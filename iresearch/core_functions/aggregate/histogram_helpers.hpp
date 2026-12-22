@@ -71,7 +71,7 @@ struct HistogramGenericFunctor : HistogramStringFunctorBase {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
 		CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
-		                                    OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+		                                    OrderModifiers());
 	}
 
 	static Vector CreateExtraState() {
@@ -79,7 +79,7 @@ struct HistogramGenericFunctor : HistogramStringFunctorBase {
 	}
 
 	static void PrepareData(const Vector &input, Vector &extra_state, UnifiedVectorFormat &result) {
-		OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+		OrderModifiers modifiers;
 		extra_state.Reserve(input.size());
 		CreateSortKeyHelpers::CreateSortKey(input, modifiers, extra_state, SortKeyUse::RESTORE);
 		input.Flatten();

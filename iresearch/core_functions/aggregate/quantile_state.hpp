@@ -216,7 +216,7 @@ public:
 
 	const Tree *ForBatch(const AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
 	                     const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
-		if (!Pays(frames, count, selects, prevs)) {
+		if (!IsCheaperThanUpdating(frames, count, selects, prevs)) {
 			return nullptr;
 		}
 		auto &built = GetOrCreate(aggr_input_data, partition);
@@ -225,7 +225,7 @@ public:
 	}
 
 private:
-	bool Pays(const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
+	bool IsCheaperThanUpdating(const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
 		auto updating = count * selects * Costs::kFrameSelect;
 		auto previous = &prevs;
 		for (idx_t i = 0; i < count; ++i) {

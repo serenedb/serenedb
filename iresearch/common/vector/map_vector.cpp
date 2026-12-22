@@ -38,7 +38,7 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
 		if (!sort_keys) {
 			sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
 			CreateSortKeyHelpers::CreateSortKey(
-			    keys, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST), *sort_key_data);
+			    keys, OrderModifiers(), *sort_key_data);
 			sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
 		}
 		seen.clear();

@@ -196,7 +196,7 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
 	}
 
 	ExpressionExecutor executor;
-	OrderModifiers modifiers {OrderType::ASCENDING, OrderByNullType::NULLS_LAST};
+	OrderModifiers modifiers;
 	const bool encode_keys;
 	DataChunk input;
 	DataChunk keys;

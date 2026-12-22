@@ -327,7 +327,7 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 		}
 
 		Vector sort_key(LogicalType::BLOB);
-		OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+		OrderModifiers modifiers;
 		// slice with a selection vector and generate sort keys
 		if (assign_count == count) {
 			CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key, SortKeyUse::RESTORE);
@@ -359,7 +359,7 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
 			finalize_data.ReturnNull();
 		} else {
 			CreateSortKeyHelpers::DecodeSortKey(state.value, finalize_data.result, finalize_data.result_idx,
-			                                    OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+			                                    OrderModifiers());
 		}
 	}
 

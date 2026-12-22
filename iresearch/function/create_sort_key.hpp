@@ -19,11 +19,12 @@ namespace duckdb {
 class Expression;
 
 struct OrderModifiers {
+	OrderModifiers() = default;
 	OrderModifiers(OrderType order_type, OrderByNullType null_type) : order_type(order_type), null_type(null_type) {
 	}
 
-	OrderType order_type;
-	OrderByNullType null_type;
+	OrderType order_type = OrderType::ASCENDING;
+	OrderByNullType null_type = OrderByNullType::NULLS_LAST;
 
 	bool operator==(const OrderModifiers &other) const {
 		return order_type == other.order_type && null_type == other.null_type;

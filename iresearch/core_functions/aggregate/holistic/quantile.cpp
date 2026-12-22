@@ -225,7 +225,7 @@ static void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_inpu
                                   Vector &states, idx_t count) {
 	D_ASSERT(input_count >= 1);
 	Vector sort_keys(LogicalType::BLOB);
-	const OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+	const OrderModifiers modifiers;
 	CreateSortKeyHelpers::CreateSortKeyWithValidity(inputs[0], sort_keys, modifiers, count, SortKeyUse::RESTORE);
 	ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
@@ -233,7 +233,7 @@ static void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_inpu
 static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_input_data, idx_t input_count,
                                           Vector &states, idx_t count) {
 	D_ASSERT(input_count >= 2);
-	static const std::vector<OrderModifiers> modifiers(2, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+	static const std::vector<OrderModifiers> modifiers(2, OrderModifiers());
 	auto &value = inputs[0];
 	auto &key = inputs[input_count - 1];
 	DataChunk pair;
@@ -269,7 +269,7 @@ struct CollatedQuantileValues : FlattenedQuantileValues<string_t> {
 template <bool COLLATED>
 static void DecodeQuantileSortKey(AggregateFinalizeData &finalize_data, string_t sort_key, Vector &result,
                                   idx_t result_idx) {
-	const OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+	const OrderModifiers modifiers;
 	if (COLLATED) {
 		auto &key = finalize_data.input.local_state->Cast<CollatedQuantileValues>().key;
 		key.Reset();

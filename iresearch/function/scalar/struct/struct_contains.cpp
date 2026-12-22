@@ -113,7 +113,7 @@ static void TemplatedStructSearch(const Vector &input_vector, const std::vector<
 template <class RETURN_TYPE, bool FIND_NULLS>
 static void StructNestedOp(const Vector &input_vector, const std::vector<Vector> &members, const Vector &target,
                            const idx_t count, Vector &result) {
-	const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+	const OrderModifiers order_modifiers;
 
 	// Set up sort keys for nested types.
 	const auto members_size = members.size();

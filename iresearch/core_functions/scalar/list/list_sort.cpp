@@ -173,7 +173,7 @@ std::array<LogicalType, 2> ListSortKeyTypes(const ListSortBindData &info) {
 
 std::array<OrderModifiers, 2> ListSortKeyModifiers(const ListSortBindData &info) {
 	return {OrderModifiers(info.order_type, info.null_order),
-	        OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST)};
+	        OrderModifiers()};
 }
 
 struct ListToSort {

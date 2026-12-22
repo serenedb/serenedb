@@ -52,7 +52,7 @@ struct ListSearchState : public FunctionLocalState {
 	void Build(const Vector &list_vec, const Vector &source_vec) {
 		const auto list = ConstantVector::GetData<list_entry_t>(list_vec)[0];
 		Vector elements(source_vec, list.offset, list.offset + list.length);
-		const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+		const OrderModifiers order_modifiers;
 		positions.clear();
 		keys = std::make_unique<Vector>(LogicalType::BLOB, list.length);
 		CreateSortKeyHelpers::CreateSortKey(elements, list.length, order_modifiers, *keys);
@@ -95,7 +95,7 @@ idx_t ListSearchMapOp(const Vector &list_vec, const Vector &source_vec, const Ve
 		state.Build(list_vec, source_vec);
 	}
 
-	const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+	const OrderModifiers order_modifiers;
 	Vector target_keys(LogicalType::BLOB, target_count);
 	CreateSortKeyHelpers::CreateSortKey(target_vec, target_count, order_modifiers, target_keys);
 
@@ -220,7 +220,7 @@ idx_t ListSearchNestedOp(const Vector &list_vec, const Vector &source_vec, const
 	Vector source_sort_key_vec(LogicalType::BLOB, source_count);
 	Vector target_sort_key_vec(LogicalType::BLOB, target_count);
 
-	const OrderModifiers order_modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+	const OrderModifiers order_modifiers;
 	// Pass explicit counts: source_vec and target_vec may have different sizes than source_count/target_count
 	// when called via dictionary expression optimization (TryExecuteDictionaryExpression uses the dictionary
 	// size as the chunk count, while the non-key arguments retain their original size).

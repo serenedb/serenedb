@@ -75,7 +75,7 @@ bool InSetSupportsType(const LogicalType &type) {
 }
 
 struct InState : public ExpressionState {
-	static inline const OrderModifiers KEY_ORDER {OrderType::ASCENDING, OrderByNullType::NULLS_LAST};
+	static inline const OrderModifiers KEY_ORDER;
 
 	InState(const Expression &expr, ExpressionExecutorState &root) : ExpressionState(expr, root) {
 	}

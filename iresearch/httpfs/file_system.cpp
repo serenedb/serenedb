@@ -177,20 +177,20 @@ void Download::Invalidate() {
   data.reset();
 }
 
-bool FileState::Probe() {
+Ranges FileState::Probe() {
+  if (const auto support = _support.load(std::memory_order_acquire);
+      support != Ranges::Unknown) {
+    return support;
+  }
   absl::MutexLock lock{&_mutex};
-  auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-    return !_probing || _support.load() != Ranges::Unknown;
-  };
-  if (!ready()) {
+  if (_probing) {
     duckdb::TaskScheduler::BlockingScope blocking;
+    auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; };
     _mutex.Await(absl::Condition{&ready});
   }
-  if (_support.load() != Ranges::Unknown) {
-    return false;
-  }
-  _probing = true;
-  return true;
+  const auto support = _support.load(std::memory_order_relaxed);
+  _probing = support == Ranges::Unknown;
+  return support;
 }
 
 void FileState::Resolve(Ranges result) {
@@ -956,13 +956,11 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
                                 duckdb::FileReadProgress* progress) {
   auto& state = *handle.state;
   const bool coordinate = handle.read.fallback;
-  bool prober = false;
-  if (coordinate) {
-    if (state.Support() == Ranges::Unsupported) {
-      return false;
-    }
-    prober = state.Probe();
+  const auto support = coordinate ? state.Probe() : Ranges::Supported;
+  if (support == Ranges::Unsupported) {
+    return false;
   }
+  bool prober = support == Ranges::Unknown;
   absl::Cleanup abandon = [&] {
     if (prober) {
       state.Abandon();

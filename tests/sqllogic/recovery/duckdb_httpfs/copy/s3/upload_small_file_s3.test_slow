@@ -29,9 +29,9 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Keep the upload requests in memory so sdb_logs_parsed can inspect them.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 CREATE TABLE web_page as (SELECT * FROM "${TEST_RESOURCES}/duckdb/data/csv/real/web_page.csv");
@@ -72,13 +72,15 @@ SELECT * FROM "s3://test-bucket/${__DATABASE__}/multipart/web_page.parquet" LIMI
 statement ok
 COPY web_page TO 's3://test-bucket/${__DATABASE__}/multipart/web_page.csv';
 
-# every logged request must carry a User-Agent that identifies duckdb
+# An empty log would also report zero requests missing SereneDB's advertised User-Agent.
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT count(*) > 0, count(*) FILTER (
+    WHERE request.headers['User-Agent'] IS NULL
+       OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
 ----
-0
+t	0
 
 query rowsort
 SELECT * FROM "s3://test-bucket/${__DATABASE__}/multipart/web_page.csv" LIMIT 10;

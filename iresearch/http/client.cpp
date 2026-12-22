@@ -885,7 +885,7 @@ Exchange::Exchange(const Request& request, const Options& options)
 }
 
 Exchange::~Exchange() {
-  Abort();
+  Drop(false);
   if (_account) {
     _account->interrupts.Unlisten(*this);
   }
@@ -941,11 +941,6 @@ void Exchange::Drop(bool keep) noexcept {
   if (keep && connection->reusable && _options.keep_alive) {
     Pool::Get().Put(std::move(connection));
   }
-}
-
-void Exchange::Abort() noexcept {
-  Drop(false);
-  _finished = true;
 }
 
 bool Exchange::Attempt() {
@@ -1120,9 +1115,9 @@ ptrdiff_t Exchange::ReadBody(std::span<char> into) {
   return _connection->ReadBody(into);
 }
 
-bool Exchange::Done() {
+bool Exchange::Done(bool keep) {
   Log();
-  Drop(true);
+  Drop(keep);
   _finished = true;
   return true;
 }
@@ -1200,9 +1195,23 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
+       bool has_agent = false;
        for (const auto& header : _request.headers) {
          add(header.name,
              Secret(header.name) ? std::string_view{"REDACTED"} : header.value);
+         has_agent |= absl::EqualsIgnoreCase(header.name, "User-Agent");
+       }
+       if (has_agent) {
+         return;
+       }
+       for (const auto& [name, value] : _options.extra_headers) {
+         if (absl::EqualsIgnoreCase(name, "User-Agent")) {
+           add("User-Agent", value);
+           has_agent = true;
+         }
+       }
+       if (!has_agent && !_options.user_agent.empty()) {
+         add("User-Agent", _options.user_agent);
        }
      })},
     {"start_time",

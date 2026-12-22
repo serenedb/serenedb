@@ -78,6 +78,8 @@ Some log types like `HTTP` will have an associated message schema. To make Seren
 
 <SqlLogicTest id="operate/logging/example_007" />
 
+In `sdb_logs_parsed('HTTP')`, `request.headers['User-Agent']` shows the user agent sent with each request, including an override set with `extra_http_headers`.
+
 To view the schema of each structure log type simply run:
 
 <SqlLogicTest id="operate/logging/example_008" />

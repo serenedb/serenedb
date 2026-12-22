@@ -1,10 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
 control substitution on
-
-# description: Test running TPC-H over a database attached over S3
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -24,6 +21,7 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# MinIO's IP endpoint needs the bucket in the path.
 statement ok
 CREATE SECRET (
     TYPE S3,
@@ -32,21 +30,105 @@ CREATE SECRET (
     SECRET '${MINIO_SECRET_KEY}',
     REGION 'eu-west-1',
     ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
     USE_SSL 'false'
 )
 
+# SereneDB cannot attach a DuckDB file. A read-only catalog snapshot preserves detach and
+# reattach while the eight SF1 tables stay on S3 as Parquet.
 statement ok
-CALL enable_logging('HTTP');
+CALL dbgen(sf=1);
 
-# every logged request must carry a User-Agent that identifies duckdb
+# Binding the views can cache small files before the attachment reads them.
+statement ok
+SET enable_external_file_cache = false;
+
+foreach tbl lineitem orders partsupp part customer supplier nation region
+
+statement ok
+COPY ${tbl} TO 's3://test-bucket/${__DATABASE__}/${tbl}.parquet';
+
+statement ok
+DROP TABLE ${tbl};
+
+statement ok
+CREATE VIEW ${tbl} AS SELECT * FROM read_parquet('s3://test-bucket/${__DATABASE__}/${tbl}.parquet');
+
+endloop
+
+statement ok
+SET enable_external_file_cache = true;
+
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT pg_backup_start('tpch') IS NOT NULL;
 ----
-0
+t
+
+system ok
+mkdir -p "$__TEST_DIR__/tpch" && cp -r "${SDB_DATADIR}/PG_VERSION" "${SDB_DATADIR}/backups" "${SDB_DATADIR}/segments" "$__TEST_DIR__/tpch/"
+
+statement ok
+COPY (SELECT encode(labelfile) FROM pg_backup_stop()) TO '${__TEST_DIR__}/tpch/backup_label' (FORMAT BLOB);
+
+# The HTTP log must be in memory for sdb_logs_parsed to see the requests.
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+ATTACH '${__TEST_DIR__}/tpch' AS db (TYPE serenedb, READ_ONLY, DATABASE '${__DATABASE__}');
+
+statement ok
+USE db;
 
 query
-select count(distinct columns(*)) from lineitem;
+SELECT database_name, readonly FROM sdb_databases() WHERE database_name = current_database();
+----
+db	t
+
+# The loop bound is exclusive, so 10 includes query 9.
+loop i 1 10
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop
+
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DETACH db;
+
+statement ok
+ATTACH '${__TEST_DIR__}/tpch' AS db (TYPE serenedb, READ_ONLY, DATABASE '${__DATABASE__}');
+
+statement ok
+USE db;
+
+# Require a GET for every table so an empty log cannot pass the User-Agent check.
+# SereneDB advertises its own agent, and a version suffix can vary for the same object.
+query
+SELECT count(DISTINCT split_part(request.url, '?', 1)) FILTER (WHERE request.type = 'GET'),
+       count(*) FILTER (
+           WHERE request.headers['User-Agent'] IS NULL
+              OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+       )
+FROM sdb_logs_parsed('HTTP')
+----
+8	0
+
+query
+SELECT count(DISTINCT COLUMNS(*)) FROM lineitem;
 ----
 1500000	200000	10000	7	50	933900	11	9	3	2	2526	2466	2554	4	7	4580667

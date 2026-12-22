@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -28,7 +27,6 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
 CREATE SECRET (
     TYPE S3,
@@ -40,11 +38,13 @@ CREATE SECRET (
     USE_SSL 'false'
 )
 
+# An unusable loopback endpoint tests secret precedence without a public DNS lookup.
 statement ok
-set s3_endpoint='ensure.secret.is.used.instead.of.duckdb.setting.com'
+set s3_endpoint='127.0.0.1:1'
 
+# The partition writes need an in-memory log because sdb_logs_parsed cannot read stdout.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # Simple table that is easy to partition
 statement ok
@@ -160,9 +160,9 @@ COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned6' (FORMAT PARQUET, PA
 statement error Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY
 COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned6' (FORMAT PARQUET, PARTITION_BY part_col, PER_THREAD_OUTPUT TRUE);
 
-# partitioning csv files is also a thing
+# SereneDB omits CSV headers by default. Each partition needs its value column names on readback.
 statement ok
-COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned7' (FORMAT CSV, PARTITION_BY part_col, OVERWRITE_OR_IGNORE TRUE);
+COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned7' (FORMAT CSV, HEADER, PARTITION_BY part_col, OVERWRITE_OR_IGNORE TRUE);
 
 query
 SELECT part_col, value_col, value2_col FROM 's3://test-bucket/${__DATABASE__}/partitioned7/part_col=0/*.csv' ORDER BY value2_col;
@@ -173,13 +173,15 @@ SELECT part_col, value_col, value2_col FROM 's3://test-bucket/${__DATABASE__}/pa
 0	2	6
 0	4	8
 
-# every logged request must carry a User-Agent that identifies duckdb
+# An empty log would also report zero requests missing SereneDB's advertised User-Agent.
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT count(*) > 0, count(*) FILTER (
+    WHERE request.headers['User-Agent'] IS NULL
+       OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
 ----
-0
+t	0
 
 query
 SELECT part_col, value_col, value2_col FROM 's3://test-bucket/${__DATABASE__}/partitioned7/part_col=1/*.csv' ORDER BY value2_col;

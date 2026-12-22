@@ -4,6 +4,7 @@
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -81,13 +82,9 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
-		idx_t match_score = 0;
-		if (prefix.empty()) {
-		} else if (prefix.size() < str.size()) {
-			match_score = StringUtil::SimilarityScore(str.substr(0, prefix.size()), prefix);
-		} else {
-			match_score = StringUtil::SimilarityScore(str, prefix);
-		}
+		const auto lower_str = absl::AsciiStrToLower(str);
+		idx_t match_score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::Byte,
+		                                      std::string_view {lower_str}.substr(0, prefix.size()), lower_prefix);
 		auto type = available_suggestions[i].suggestion_type;
 		if (str[0] == '.') {
 			if (type == SuggestionState::SUGGEST_DIRECTORY || type == SuggestionState::SUGGEST_FILE_NAME) {
@@ -96,7 +93,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 		} else if (type == SuggestionState::SUGGEST_DIRECTORY && score > 0) {
 			score--;
 		}
-		if (!absl::StrContains(absl::AsciiStrToLower(str), lower_prefix)) {
+		if (!absl::StrContains(lower_str, lower_prefix)) {
 			score += SUBSTRING_PENALTY;
 		} else if (PreferCaseMatching(type) && !absl::StrContains(str, prefix)) {
 			// for types for which we prefer case matching - add a small penalty if we are not matching case

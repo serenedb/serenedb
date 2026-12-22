@@ -649,7 +649,7 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 		SimilarCatalogEntry entry;
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
-			entry = schema.GetSimilarEntry(transaction, lookup_info);
+			entry = schema.GetSimilarEntry(transaction, lookup_info, results.empty() ? 0 : results[0].score);
 		} catch (const InterruptException &) {
 			throw;
 		} catch (const std::exception &) {
@@ -663,14 +663,11 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 			// no similar entry found
 			continue;
 		}
-		if (results.empty() || results[0].score <= entry.score) {
-			if (!results.empty() && results[0].score < entry.score) {
-				results.clear();
-			}
-
-			results.push_back(entry);
-			results.back().schema = &schema;
+		if (!results.empty() && results[0].score < entry.score) {
+			results.clear();
 		}
+		results.push_back(entry);
+		results.back().schema = &schema;
 	}
 	return results;
 }

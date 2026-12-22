@@ -10,6 +10,7 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/strings/str_split.h>
 
@@ -103,6 +104,7 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	// run the similarity ranking on both sets of candidates
 	irs::containers::NodeHashSet<std::string_view> candidates;
 	std::vector<std::pair<std::string, double>> scores;
+	double best = 0;
 	for (auto candidate : current_candidates) {
 		if (!candidates.insert(candidate).second) {
 			// already found
@@ -113,10 +115,16 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 		for (auto part : absl::StrSplit(candidate, '.', absl::SkipEmpty())) {
 			candidate_column = part;
 		}
-		scores.emplace_back(candidate, StringUtil::SimilarityRating(candidate_column, column_name));
+		const double cutoff = std::min(best, StringUtil::kSimilarityThreshold);
+		const double similarity = irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+		                                              candidate_column, column_name, cutoff);
+		if (similarity >= cutoff) {
+			scores.emplace_back(candidate, similarity);
+			best = std::max(best, similarity);
+		}
 	}
 	// get a new top-n
-	auto top_candidates = StringUtil::TopNStrings(scores);
+	auto top_candidates = StringUtil::TopNStrings(std::move(scores));
 	// get query location (prefer the current error's location, fall back to the new error's)
 	auto location = ExtractLocation(current_info);
 	if (!location.IsValid()) {

@@ -571,13 +571,13 @@ class PairRun {
     if (pattern.empty()) {
       return text.size();
     }
-    if (pattern.size() <= kWordBits) {
-      return RunWord(pattern, text);
-    }
     const uint64_t most =
       std::min(limit, Core::Largest(pattern.size(), text.size()));
     if (text.size() - pattern.size() > most) {
       return most + 1;
+    }
+    if (pattern.size() <= kWordBits) {
+      return RunWord(pattern, text, most);
     }
     if constexpr (Bounded<Core>) {
       return RunBounded(pattern, text, most);
@@ -589,6 +589,8 @@ class PairRun {
  private:
   static constexpr uint64_t kFirstBand = 4 * kWordBits;
   static constexpr size_t kProbeColumns = 64;
+  static constexpr size_t kCheckedColumns = 4;
+  static constexpr size_t kWordColumns = size_t{1} << 16;
   static constexpr double kWavesPerRoot = 1.5;
   static constexpr int64_t kProbeWaves = 8;
   static constexpr size_t kWindowColumns = 128;
@@ -758,25 +760,39 @@ class PairRun {
   }
 
   template<typename Unit>
-  uint64_t RunWord(std::span<const Unit> pattern, std::span<const Unit> text) {
+  uint64_t RunWord(std::span<const Unit> pattern, std::span<const Unit> text,
+                   uint64_t most) {
     std::array<Unit, kWordBits> padded{};
     absl::c_copy(pattern, padded.begin());
+    const uint64_t rows = ~uint64_t{0} >> (kWordBits - pattern.size());
+    const size_t columns_at_once =
+      most < Core::Largest(pattern.size(), text.size()) ? kCheckedColumns
+                                                        : kWordColumns;
     return Resolve<UnitLanesAxis>(pattern.size(), [&]<size_t kUnits> {
       using Lane = WordOf<sizeof(Unit)>;
       const auto units = simd::Load<simd::Vec<Lane, kUnits>>(padded.data());
       WordState<Core> state;
-      for (const Unit unit : text) {
-        typename Core::template Carry<uint64_t> carry;
-        Core::Step(state,
-                   uint64_t{simd::MoveMask(units == static_cast<Lane>(unit))},
-                   uint64_t{0}, carry);
-        _budget.Spend(1);
+      size_t column = 0;
+      while (true) {
+        const size_t end = std::min(text.size(), column + columns_at_once);
+        _budget.Spend(end - column);
+        for (; column < end; ++column) {
+          typename Core::template Carry<uint64_t> carry;
+          Core::Step(
+            state,
+            uint64_t{simd::MoveMask(units == static_cast<Lane>(text[column]))},
+            uint64_t{0}, carry);
+        }
+        const uint64_t distance = Core::Distance(
+          pattern.size(), column, Core::Count(state.vertical, rows), 1);
+        const size_t left = text.size() - column;
+        if (left == 0) {
+          return distance;
+        }
+        if (distance > most + left) {
+          return most + 1;
+        }
       }
-      return Core::Distance(
-        pattern.size(), text.size(),
-        Core::Count(state.vertical,
-                    ~uint64_t{0} >> (kWordBits - pattern.size())),
-        1);
     });
   }
 
@@ -1031,10 +1047,11 @@ class EditKernel {
 }  // namespace string_distance
 
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b) {
+                      std::string_view b, uint64_t limit) {
   return string_distance::WithCore(metric, [&]<typename Core> {
-    return string_distance::PairRun<Core>{nullptr}.Run(
-      unit, a, b, string_distance::kNoLimit);
+    const uint64_t distance =
+      string_distance::PairRun<Core>{nullptr}.Run(unit, a, b, limit);
+    return distance > limit ? limit + 1 : distance;
   });
 }
 

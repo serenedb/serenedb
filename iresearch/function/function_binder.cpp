@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/container/btree_map.h>
@@ -800,7 +801,9 @@ static void PlaceArguments(ClientContext &context, const T &function,
 				auto lower_name = absl::AsciiStrToLower(argument_name.GetIdentifierName());
 				std::vector<std::pair<std::string, double>> scores;
 				for (auto &option_name : option_schema->GetNames()) {
-					auto score = StringUtil::SimilarityRating(option_name.GetIdentifierName(), lower_name);
+					const double score =
+					    irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+					                        option_name.GetIdentifierName(), lower_name, similarity_threshold);
 					if (score >= similarity_threshold) {
 						scores.emplace_back(option_name.GetIdentifierName(), score);
 					}

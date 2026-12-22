@@ -129,14 +129,18 @@ std::string FormatHelp(const OptionGroup& group) {
 std::string_view FindClosestName(std::span<const std::string_view> known_names,
                                  std::string_view name) {
   std::string_view best;
-  uint64_t best_distance = std::min<uint64_t>(name.size() / 2 + 1, 3);
+  uint64_t limit = std::min<uint64_t>(name.size() / 2, 2);
 
-  for (const auto& known : known_names) {
-    const uint64_t distance = irs::EditDistance(
-      irs::EditMetric::OptimalAlignment, irs::TextUnit::Byte, name, known);
-    if (distance < best_distance) {
-      best_distance = distance;
+  for (const auto known : known_names) {
+    const uint64_t distance =
+      irs::EditDistance(irs::EditMetric::OptimalAlignment, irs::TextUnit::Byte,
+                        name, known, limit);
+    if (distance == 0) {
+      return known;
+    }
+    if (distance <= limit) {
       best = known;
+      limit = distance - 1;
     }
   }
   return best;

@@ -9,6 +9,7 @@
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 namespace duckdb {
 
@@ -48,20 +49,21 @@ optional_ptr<CatalogEntry> SchemaCatalogEntry::CreateIndex(ClientContext &contex
 }
 
 SimilarCatalogEntry SchemaCatalogEntry::GetSimilarEntry(CatalogTransaction transaction,
-                                                        const EntryLookupInfo &lookup_info) {
+                                                        const EntryLookupInfo &lookup_info, double cutoff) {
 	std::vector<std::reference_wrapper<CatalogEntry>> entries;
 	Scan(transaction, lookup_info.GetCatalogType(), [&](CatalogEntry &entry) { entries.push_back(entry); });
 	SimilarCatalogEntry result;
 	for (auto &entry_ref : entries) {
 		auto &entry = entry_ref.get();
-		if (transaction.context && !CatalogEntryRetriever(*transaction.context).Shows(entry)) {
+		const double similarity = irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+		                                              entry.name.GetIdentifierName(), lookup_info.GetEntryName(), cutoff);
+		if (similarity < cutoff || similarity <= result.score ||
+		    (transaction.context && !CatalogEntryRetriever(*transaction.context).Shows(entry))) {
 			continue;
 		}
-		auto entry_score = StringUtil::SimilarityRating(entry.name.GetIdentifierName(), lookup_info.GetEntryName());
-		if (entry_score > result.score) {
-			result.score = entry_score;
-			result.name = Identifier(entry.name.GetIdentifierName());
-		}
+		cutoff = similarity;
+		result.score = similarity;
+		result.name = Identifier(entry.name.GetIdentifierName());
 	}
 	return result;
 }

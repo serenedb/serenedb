@@ -17,6 +17,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/string_distance.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -78,21 +79,29 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(const Identifier &column_n
 
 std::vector<Identifier> BindContext::GetSimilarBindings(const Identifier &column_name) {
 	std::vector<std::pair<std::string, double>> scores;
+	double best = 0;
 	for (auto &binding_ptr : bindings_list) {
 		auto &binding = *binding_ptr;
 		for (auto &name : binding.GetColumnNames()) {
-			double distance = StringUtil::SimilarityRating(name.GetIdentifierName(), column_name.GetIdentifierName());
+			const double cutoff = std::min(best, StringUtil::kSimilarityThreshold);
+			const double similarity =
+			    irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, name.GetIdentifierName(),
+			                        column_name.GetIdentifierName(), cutoff);
+			if (similarity < cutoff) {
+				continue;
+			}
+			best = std::max(best, similarity);
 			// check if we need to qualify the column
 			auto matching_bindings = GetMatchingBindings(name);
 			if (matching_bindings.size() > 1) {
 				scores.emplace_back(
-				    absl::StrCat(binding.GetAlias().GetIdentifierName(), ".", name.GetIdentifierName()), distance);
+				    absl::StrCat(binding.GetAlias().GetIdentifierName(), ".", name.GetIdentifierName()), similarity);
 			} else {
-				scores.emplace_back(name, distance);
+				scores.emplace_back(name, similarity);
 			}
 		}
 	}
-	return StringsToIdentifiers(StringUtil::TopNStrings(scores));
+	return StringsToIdentifiers(StringUtil::TopNStrings(std::move(scores)));
 }
 
 void BindContext::AddUsingBinding(const Identifier &column_name, UsingColumnSet &set) {

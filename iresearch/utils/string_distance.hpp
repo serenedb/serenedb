@@ -22,6 +22,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 #include "iresearch/common/types/string_type.hpp"
@@ -61,7 +62,8 @@ struct DistanceBatch {
 };
 
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b);
+                      std::string_view b,
+                      uint64_t limit = std::numeric_limits<uint64_t>::max());
 
 void EditDistances(EditMetric metric, const DistanceBatch& batch,
                    const uint64_t* limits, int64_t* out);
@@ -83,7 +85,7 @@ enum class JaroMetric : uint8_t {
 };
 
 double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b);
+                      std::string_view b, double cutoff = 0);
 
 void JaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
                       const double* cutoffs, double* out);

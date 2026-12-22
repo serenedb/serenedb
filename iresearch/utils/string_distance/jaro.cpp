@@ -331,9 +331,9 @@ class JaroKernel {
 }  // namespace string_distance
 
 double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b) {
+                      std::string_view b, double cutoff) {
   return Resolve(metric, [&]<JaroMetric kMetric> {
-    return string_distance::JaroPair<kMetric>{nullptr}.Run(unit, a, b, 0);
+    return string_distance::JaroPair<kMetric>{nullptr}.Run(unit, a, b, cutoff);
   });
 }
 

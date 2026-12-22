@@ -141,16 +141,14 @@ public:
 	//! Remove the all chars from chars_to_trim char in the right end of the string
 	DUCKDB_API static void RTrim(std::string &str, std::string_view chars_to_trim);
 
-	//! Returns the similarity score between two strings (edit distance metric - lower is more similar)
-	DUCKDB_API static idx_t SimilarityScore(std::string_view s1, std::string_view s2);
-	//! Returns a normalized similarity rating between 0.0 - 1.0 (higher is more similar)
-	DUCKDB_API static double SimilarityRating(std::string_view s1, std::string_view s2);
+	static constexpr double kSimilarityThreshold = 0.5;
+
 	//! Get the top-n strings (sorted by the given score distance) from a set of scores.
 	//! The scores should be normalized between 0.0 and 1.0, where 1.0 is the highest score
 	//! At least one entry is returned (if there is one).
 	//! Strings are only returned if they have a score higher than the threshold.
 	DUCKDB_API static std::vector<std::string> TopNStrings(std::vector<std::pair<std::string, double>> scores, idx_t n = 5,
-	                                             double threshold = 0.5);
+	                                             double threshold = kSimilarityThreshold);
 	//! DEPRECATED: old TopNStrings method that uses the levenshtein distance metric instead of the normalized 0.0 - 1.0
 	//! rating
 	DUCKDB_API static std::vector<std::string> TopNStrings(const std::vector<std::pair<std::string, idx_t>> &scores, idx_t n = 5,
@@ -162,9 +160,9 @@ public:
 	//! Computes the jaro winkler distance of each string in strings, and compares it to target, then returns
 	//! TopNStrings with the given params.
 	DUCKDB_API static std::vector<std::string> TopNJaroWinkler(const std::vector<std::string> &strings, std::string_view target,
-	                                                 idx_t n = 5, double threshold = 0.5);
+	                                                 idx_t n = 5, double threshold = kSimilarityThreshold);
 	DUCKDB_API static std::vector<std::string> TopNJaroWinkler(const std::vector<std::string> &strings, const Identifier &target,
-	                                                 idx_t n = 5, double threshold = 0.5);
+	                                                 idx_t n = 5, double threshold = kSimilarityThreshold);
 	DUCKDB_API static std::string CandidatesMessage(const std::vector<std::string> &candidates,
 	                                           std::string_view candidate = "Candidate bindings");
 

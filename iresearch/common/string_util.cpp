@@ -412,7 +412,7 @@ std::vector<std::string> StringUtil::TopNStrings(std::vector<std::pair<std::stri
 	if (scores.empty()) {
 		return std::vector<std::string>();
 	}
-	absl::c_sort(scores, [](const std::pair<std::string, double> &a, const std::pair<std::string, double> &b) -> bool {
+	absl::c_stable_sort(scores, [](const std::pair<std::string, double> &a, const std::pair<std::string, double> &b) -> bool {
 		if (a.second != b.second) {
 			return a.second > b.second;
 		}
@@ -450,21 +450,20 @@ std::vector<std::string> StringUtil::TopNStrings(const std::vector<std::pair<std
 	return TopNStrings(std::move(normalized_scores), n, NormalizeScore(threshold, max_score));
 }
 
-idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
-	return irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::Byte, absl::AsciiStrToLower(s1),
-	                         absl::AsciiStrToLower(s2));
-}
-
-double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
-	return irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, s1, s2);
-}
-
 std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::string> &strings, std::string_view target, idx_t n,
                                            idx_t threshold) {
 	std::vector<std::pair<std::string, idx_t>> scores;
 	scores.reserve(strings.size());
+	const std::string lower_target = absl::AsciiStrToLower(target);
+	idx_t best = std::numeric_limits<idx_t>::max();
 	for (const std::string_view str : strings) {
-		scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
+		const idx_t limit = std::max(best, threshold);
+		const idx_t score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::Byte,
+		                                      absl::AsciiStrToLower(str.substr(0, target.size())), lower_target, limit);
+		if (score <= limit) {
+			scores.emplace_back(str, score);
+			best = std::min(best, score);
+		}
 	}
 	return TopNStrings(scores, n, threshold);
 }
@@ -478,10 +477,17 @@ std::vector<std::string> StringUtil::TopNJaroWinkler(const std::vector<std::stri
                                            double threshold) {
 	std::vector<std::pair<std::string, double>> scores;
 	scores.reserve(strings.size());
-	for (auto &str : strings) {
-		scores.emplace_back(str, SimilarityRating(str, target));
+	double best = 0;
+	for (const std::string_view str : strings) {
+		const double cutoff = std::min(best, threshold);
+		const double score =
+		    irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character, str, target, cutoff);
+		if (score >= cutoff) {
+			scores.emplace_back(str, score);
+			best = std::max(best, score);
+		}
 	}
-	return TopNStrings(scores, n, threshold);
+	return TopNStrings(std::move(scores), n, threshold);
 }
 
 std::string StringUtil::CandidatesMessage(const std::vector<std::string> &candidates, std::string_view candidate) {

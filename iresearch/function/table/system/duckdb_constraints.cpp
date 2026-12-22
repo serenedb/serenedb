@@ -34,7 +34,6 @@ struct DuckDBConstraintsData : public GlobalTableFunctionState {
 	idx_t offset;
 	idx_t constraint_offset;
 	idx_t unique_constraint_offset;
-	identifier_set_t constraint_names;
 };
 
 static std::unique_ptr<FunctionData> DuckDBConstraintsBind(ClientContext &context, TableFunctionBindInput &input,
@@ -294,16 +293,8 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 			table_oid.Append(Value::BIGINT(NumericCast<int64_t>(table.oid)));
 
 			auto info = GetExtraConstraintInfo(table, *constraint);
-			auto constraint_name = GetConstraintName(table, *constraint, info);
-			if (data.constraint_names.find(constraint_name) != data.constraint_names.end()) {
-				// duplicate constraint name
-				idx_t index = 2;
-				while (data.constraint_names.find(absl::StrCat(constraint_name, "_", index)) !=
-				       data.constraint_names.end()) {
-					index++;
-				}
-				absl::StrAppend(&constraint_name, "_", index);
-			}
+			auto constraint_name = constraint->constraint_name.empty() ? GetConstraintName(table, *constraint, info)
+			                                                           : constraint->constraint_name;
 			constraint_index.Append(Value::BIGINT(NumericCast<int64_t>(data.unique_constraint_offset++)));
 			constraint_type_vec.Append(Value(constraint_type));
 			constraint_text.Append(Value(constraint->ToString()));

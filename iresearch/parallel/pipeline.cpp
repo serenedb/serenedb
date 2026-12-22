@@ -1399,13 +1399,21 @@ void PipelineBuildState::AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pip
 	data->cte_selections.emplace_back(cte, pipeline, std::move(cte_dependency), dependency_added);
 }
 
-void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines) {
+void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
+                                               bool schedule_runtime_filters) {
 	if (data->external_input_candidates.empty() && data->buffered_consumers.empty()) {
 		return;
 	}
 	if (!data->external_input_candidates.empty()) {
 		SelectExternalInputCandidates(*data);
 	}
+	auto build_schedule = [&] {
+		auto schedule = BuildPipelineSchedule(meta_pipelines);
+		if (schedule_runtime_filters) {
+			AddRuntimeFilterDependencies(*schedule);
+		}
+		return schedule;
+	};
 	auto activate_candidate = [&](PipelineExternalInputCandidate &candidate) {
 		D_ASSERT(candidate.UsesExternalInput());
 		auto &pipeline = candidate.pipeline.get();
@@ -1458,7 +1466,7 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 
 	std::vector<RemovedOptionalPipelineDependency> removed_dependencies;
 	while (true) {
-		auto schedule = BuildPipelineSchedule(meta_pipelines);
+		auto schedule = build_schedule();
 		auto cycle = schedule->GetCycle();
 		if (cycle.empty()) {
 			std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>>
@@ -1496,7 +1504,7 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 	for (idx_t removed_idx = removed_dependencies.size(); removed_idx > 0; removed_idx--) {
 		auto &removed = removed_dependencies[removed_idx - 1];
 		MetaPipeline::AddOptionalDependency(removed.pipeline, removed.dependency);
-		auto probe_schedule = BuildPipelineSchedule(meta_pipelines);
+		auto probe_schedule = build_schedule();
 		std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>> probe_candidates;
 		if (!probe_schedule->HasCycle() &&
 		    !FindExchangeStarvedBufferedConsumer(*data, *probe_schedule, probe_candidates)) {
@@ -1527,7 +1535,7 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 	for (auto &selection : data->cte_selections) {
 		selection.cte.get().SetPipelineSelectionResolved();
 	}
-	D_ASSERT(!BuildPipelineSchedule(meta_pipelines)->HasCycle());
+	D_ASSERT(!build_schedule()->HasCycle());
 }
 
 } // namespace duckdb

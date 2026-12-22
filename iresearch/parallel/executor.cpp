@@ -307,7 +307,7 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		// Resolve graph-dependent input modes after every pipeline and dependency has been constructed.
 		std::vector<std::shared_ptr<MetaPipeline>> to_schedule;
 		root_pipeline->GetMetaPipelines(to_schedule, true, true);
-		state.ResolveExternalInputs(to_schedule);
+		state.ResolveExternalInputs(to_schedule, recursive_ctes.empty());
 
 		profiler->Initialize(plan);
 		root_pipeline->Ready();

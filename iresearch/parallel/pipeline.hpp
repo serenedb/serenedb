@@ -92,7 +92,8 @@ public:
 	                         std::shared_ptr<Pipeline> cte_dependency, PhysicalCTE &cte, idx_t consumer_idx);
 	void AddCTEPipelineSelection(PhysicalCTE &cte, Pipeline &pipeline, std::shared_ptr<Pipeline> cte_dependency,
 	                             bool dependency_added);
-	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines);
+	void ResolveExternalInputs(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
+	                           bool schedule_runtime_filters);
 
 private:
 	std::unique_ptr<PipelineBuildStateData> data;

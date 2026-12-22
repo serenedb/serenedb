@@ -62,6 +62,7 @@ struct PipelineSchedule {
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::shared_ptr<MetaPipeline>> &meta_pipelines,
                                                    PipelineScheduleMode mode = PipelineScheduleMode::COMPLETE);
+void AddRuntimeFilterDependencies(PipelineSchedule &schedule);
 void ScheduleRuntimeFilters(PipelineSchedule &schedule);
 
 } // namespace duckdb

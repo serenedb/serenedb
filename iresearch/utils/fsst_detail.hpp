@@ -24,14 +24,18 @@
 #include <absl/base/internal/endian.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::fsst::detail {
@@ -139,21 +143,26 @@ class Candidates {
 
   template<typename Table>
   void Pick(Table& table, uint32_t limit) {
-    _heap.clear();
-    _heap.reserve(_gains.size());
+    _ranked.clear();
+    _ranked.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
-      _heap.push_back(Priority{gain} << kGainShift |
-                      Priority{~symbol.num} << kNumShift | Length(symbol));
+      _ranked.push_back(Priority{gain} << kGainShift |
+                        Priority{~symbol.num} << kNumShift | Length(symbol));
     }
     _gains.erase(_gains.begin(), _gains.end());
-    absl::c_make_heap(_heap);
     table.Clear();
-    while (table.count < limit && !_heap.empty()) {
-      absl::c_pop_heap(_heap);
-      const Priority top = _heap.back();
-      _heap.pop_back();
-      table.Add(~static_cast<uint64_t>(top >> kNumShift),
-                static_cast<uint32_t>(top) & kLengthMask);
+    std::span rest{_ranked};
+    while (table.count < limit && !rest.empty()) {
+      const auto best =
+        rest.first(std::min(rest.size(), 2 * static_cast<size_t>(limit)));
+      ordering::Select(rest.data(), rest.size(), best.size(), std::greater{});
+      absl::c_sort(best, std::greater{});
+      for (auto it = best.begin(); it != best.end() && table.count < limit;
+           ++it) {
+        table.Add(~static_cast<uint64_t>(*it >> kNumShift),
+                  static_cast<uint32_t>(*it) & kLengthMask);
+      }
+      rest = rest.subspan(best.size());
     }
   }
 
@@ -177,7 +186,7 @@ class Candidates {
   };
 
   containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
-  std::vector<Priority> _heap;
+  std::vector<Priority> _ranked;
 };
 
 }  // namespace irs::fsst::detail

@@ -31,6 +31,7 @@
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/shared_object_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs::fast_text {
 
@@ -127,7 +128,6 @@ class Model final : public duckdb::ObjectCacheEntry {
     std::string word;
     std::vector<float> hidden;
     std::vector<float> output;
-    std::vector<std::pair<float, int32_t>> heap;
   };
 
   explicit Model(const std::string& location);
@@ -169,6 +169,19 @@ class Model final : public duckdb::ObjectCacheEntry {
     int32_t right;
   };
 
+  struct Scored {
+    float score;
+    int32_t id;
+  };
+
+  struct BetterScored {
+    bool operator()(const Scored& lhs, const Scored& rhs) const noexcept {
+      return lhs.score != rhs.score ? lhs.score > rhs.score : lhs.id < rhs.id;
+    }
+  };
+
+  using Best = ordering::TopValues<Scored, BetterScored>;
+
   void LoadDictionary(std::istream& in);
   void BuildTree();
   void ComputeWordVectors();
@@ -183,11 +196,8 @@ class Model final : public duckdb::ObjectCacheEntry {
   void AddWordNgrams(Scratch& scratch) const;
   void Average(const int32_t* ids, size_t count, float* out) const noexcept;
   float Sigmoid(float x) const noexcept;
-  void FindKBest(int32_t k, float threshold, const std::vector<float>& output,
-                 std::vector<std::pair<float, int32_t>>& heap) const;
-  void Dfs(int32_t k, float threshold, int32_t node, float score,
-           const float* hidden,
-           std::vector<std::pair<float, int32_t>>& heap) const;
+  void Dfs(float threshold, int32_t node, float score, const float* hidden,
+           Best& best) const;
 
   int32_t _dim = 0;
   int32_t _word_ngrams = 0;

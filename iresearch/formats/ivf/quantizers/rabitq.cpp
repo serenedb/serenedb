@@ -20,14 +20,16 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
 #include <cmath>
 #include <limits>
-#include <queue>
 #include <span>
+#include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/index/vector_kernels.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -123,11 +125,6 @@ constexpr float kTightStart[9] = {0.0f,  0.15f, 0.20f, 0.52f, 0.59f,
 
 constexpr double kExEps = 1e-5;
 
-struct NextStep {
-  float t;
-  size_t dim;
-};
-
 float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
   const size_t ex_bits = nb_bits - 1;
   constexpr int kNEnum = 10;
@@ -135,10 +132,6 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
   const float max_o = *absl::c_max_element(std::span{o_abs, d});
   const float t_end = static_cast<float>(max_code + kNEnum) / max_o;
   const float t_start = t_end * kTightStart[ex_bits];
-  std::vector<float> inv_o_abs(d);
-  for (size_t i = 0; i < d; ++i) {
-    inv_o_abs[i] = 1.0f / o_abs[i];
-  }
   std::vector<int> cur_o_bar(d);
   float sqr_denominator = static_cast<float>(d) * 0.25f;
   float numerator = 0.0f;
@@ -149,44 +142,34 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
     numerator += (cur + 0.5f) * o_abs[i];
   }
   float inv_sqrt_denom = 1.0f / std::sqrt(sqr_denominator);
-  const auto later = [](const NextStep& a, const NextStep& b) {
-    return b.t < a.t || (!(a.t < b.t) && b.dim < a.dim);
-  };
-  std::vector<NextStep> storage;
-  storage.reserve(d);
-  std::priority_queue<NextStep, std::vector<NextStep>, decltype(later)> next_t(
-    later, std::move(storage));
+  std::vector<uint64_t> steps;
   for (size_t i = 0; i < d; ++i) {
-    const float t_next = static_cast<float>(cur_o_bar[i] + 1) * inv_o_abs[i];
-    if (t_next < t_end) {
-      next_t.push({t_next, i});
-    }
+    const float inv_o_abs = 1.0f / o_abs[i];
+    int code = cur_o_bar[i];
+    do {
+      const float t = static_cast<float>(++code) * inv_o_abs;
+      if (!(t < t_end)) {
+        break;
+      }
+      steps.push_back(uint64_t{std::bit_cast<uint32_t>(t)} << 32 | i);
+    } while (code < max_code);
   }
+  ordering::RadixSortInPlace(
+    std::span{steps}, ordering::OneWord{[](uint64_t step) { return step; }});
   float max_ip = 0.0f;
   float t = 0.0f;
-  while (!next_t.empty()) {
-    const float cur_t = next_t.top().t;
-    const size_t update_id = next_t.top().dim;
-    next_t.pop();
-    cur_o_bar[update_id]++;
-    const int update_o_bar = cur_o_bar[update_id];
-    const float delta = 2.0f * update_o_bar;
+  for (const uint64_t step : steps) {
+    const auto dim = static_cast<uint32_t>(step);
+    const float delta = 2.0f * ++cur_o_bar[dim];
     sqr_denominator += delta;
-    numerator += o_abs[update_id];
+    numerator += o_abs[dim];
     const float old_denom = sqr_denominator - delta;
     inv_sqrt_denom =
       inv_sqrt_denom * (1.0f - 0.5f * delta / (old_denom + delta * 0.5f));
     const float cur_ip = numerator * inv_sqrt_denom;
     if (cur_ip > max_ip) {
       max_ip = cur_ip;
-      t = cur_t;
-    }
-    if (update_o_bar < max_code) {
-      const float t_next =
-        static_cast<float>(update_o_bar + 1) * inv_o_abs[update_id];
-      if (t_next < t_end) {
-        next_t.push({t_next, update_id});
-      }
+      t = std::bit_cast<float>(static_cast<uint32_t>(step >> 32));
     }
   }
   return t;

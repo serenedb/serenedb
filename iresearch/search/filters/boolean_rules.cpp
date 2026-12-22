@@ -500,9 +500,8 @@ LeafField AnyFieldOf(const Filter& node) {
 }
 
 LeafField RequiringLeafFieldOf(const Filter& node) {
-  return AnyFieldOf<ByTerm, ByPrefix, ByPrefixes, ByRange, ByGranularRange,
-                    ByPhrase, AutomatonFilter, LevenshteinAutomatonFilter>(
-    node);
+  return AnyFieldOf<ByPrefix, ByPrefixes, ByRange, ByGranularRange, ByPhrase,
+                    AutomatonFilter, LevenshteinAutomatonFilter>(node);
 }
 
 using Anchors = absl::btree_set<FieldRef>;

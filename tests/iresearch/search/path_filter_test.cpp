@@ -468,6 +468,10 @@ TEST(PathFilterRulesTest, ARequiredPathDropsThePresenceOfThePathsAboveIt) {
   phrase->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("a");
   phrase->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("b");
   EXPECT_EQ(1, required_with(std::move(phrase), Path({"user"})));
+  auto prefixes = Over<irs::ByPrefixes>(kName);
+  prefixes->mutable_options()->SetPrefixes(
+    {irs::bstring{Bytes("a")}, irs::bstring{Bytes("b")}});
+  EXPECT_EQ(1, required_with(std::move(prefixes), Path({"user"})));
   EXPECT_EQ(1, required_with(Any(Term(kName, "a"), Term(kName, "b")), kName));
   EXPECT_EQ(2, required_with(Term(kName, "a"), kNick));
   EXPECT_EQ(2, required_with(Term(kName, "a"), Path({"use"})));

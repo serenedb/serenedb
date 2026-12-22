@@ -226,14 +226,16 @@ std::vector<OrderedSinkRows::Part> OrderedSinkRows::TakeRows(
   std::vector<Part> parts;
   if (batch.encodes) {
     for (auto& encoded : _table.store->TakeWaiting(*batch.encoder.trx)) {
-      const auto& segment = *encoded.segment;
+      const duckdb::idx_t docs = encoded.segment->Docs();
+      const auto bytes = encoded.segment->Bytes();
+      const auto weight = Weight(encoded);
+      _memory.IncreaseUnflushedMemory(bytes);
       parts.push_back({
-        .end = segment.Docs(),
-        .bytes = segment.Bytes(),
-        .weight = Weight(encoded),
+        .encoded = std::move(encoded),
+        .end = docs,
+        .bytes = bytes,
+        .weight = weight,
       });
-      parts.back().encoded = std::move(encoded);
-      _memory.IncreaseUnflushedMemory(parts.back().bytes);
     }
   } else if (batch.raw) {
     const auto bytes = std::exchange(batch.raw_bytes, 0);
@@ -384,7 +386,7 @@ std::vector<OrderedSinkRows::Run> OrderedSinkRows::CutRest() {
       if (part.few) {
         return part.end;
       }
-      return part.raw ? STANDARD_VECTOR_SIZE : _row_group_rows;
+      return part.raw || _indexed ? STANDARD_VECTOR_SIZE : _row_group_rows;
     }();
     const auto steps = 1 + (part.end - 1) / step;
     const auto step_weight = part.weight / steps + 1;

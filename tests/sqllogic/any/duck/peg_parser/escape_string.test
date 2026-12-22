@@ -40,6 +40,9 @@ t
 statement error Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
 SELECT e'\xFF' = chr(255);
 
+statement error Invalid UTF-8 in escape string literal at byte offset 0: invalid unicode codepoint
+SELECT e'\xed\xa0\x80';
+
 query
 SELECT e'\x41' = 'A';
 ----

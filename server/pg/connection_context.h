@@ -349,8 +349,6 @@ struct NoticeTarget {
   ConnectionContext* forward_to = nullptr;
 };
 
-void HandNotices(ConnectionContext& ctx, const NoticeTarget& target);
-
 struct SystemSession {
   std::string_view user;
   std::string_view system_user;

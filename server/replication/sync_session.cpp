@@ -339,16 +339,16 @@ bool SyncSession::SetupApplyConnection() {
     if (!_database) {
       return false;
     }
-    _conn = MakeConnection(irs::Runtime::Get().Db(),
-                           {.user = _target.owner_name,
-                            .role = _target.owner_id,
-                            .database = _target.database_name,
-                            .database_id = _target.database_oid});
+    _system = std::make_unique<SystemConnection>(
+      SystemSession{.user = _target.owner_name,
+                    .role = _target.owner_id,
+                    .database = _target.database_name,
+                    .database_id = _target.database_oid},
+      NoticeTarget{.what = "subscription", .name = _target.subscription_name});
+    _conn = _system->conn.get();
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
     _connection_ctx->SetSetting("session_replication_role", "replica");
     _txn_state.emplace(_conn->context->transaction);
-    _progress =
-      sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
     return true;
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
@@ -357,14 +357,8 @@ bool SyncSession::SetupApplyConnection() {
 }
 
 void SyncSession::FinishApply() {
-  if (_in_txn) {
-    _txn_state->Rollback();
-    _in_txn = false;
-  }
-  if (_connection_ctx) {
-    HandNotices(*_connection_ctx,
-                {.what = "subscription", .name = _target.subscription_name});
-  }
+  _txn_state.reset();
+  _system.reset();
 }
 
 void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {

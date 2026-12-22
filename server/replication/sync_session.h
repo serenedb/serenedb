@@ -41,7 +41,6 @@
 #include <yaclib/async/wait.hpp>
 
 #include "network/pg/protocol_state.h"
-#include "pg/progress_registry.h"
 #include "replication/publisher_session.h"
 
 namespace duckdb {
@@ -54,6 +53,7 @@ class TableCatalogEntry;
 namespace sdb {
 
 class ConnectionContext;
+struct SystemConnection;
 
 }  // namespace sdb
 namespace sdb::catalog {
@@ -170,10 +170,10 @@ class SyncSession {
   ReplicationTarget _target;
   irs::pg::Connection _publisher;
   std::shared_ptr<duckdb::AttachedDatabase> _database;
-  std::unique_ptr<duckdb::Connection> _conn;
+  std::unique_ptr<SystemConnection> _system;
+  duckdb::Connection* _conn = nullptr;
   ConnectionContext* _connection_ctx = nullptr;
   std::optional<network::pg::ImplicitTxnState> _txn_state;
-  sdb::pg::ProgressRegistration _progress;
   std::atomic<bool> _disable_requested{false};
   std::atomic<bool> _transient{false};
   std::atomic<bool> _interrupted{false};

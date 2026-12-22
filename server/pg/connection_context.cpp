@@ -772,6 +772,8 @@ std::unique_ptr<duckdb::Connection> MakeConnection(
     std::make_shared<ConnectionContext>(db, identity));
 }
 
+namespace {
+
 void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
   if (target.forward_to) {
     ctx.ConsumeNotices([&](irs::pg::SqlErrorData& notice) {
@@ -786,6 +788,8 @@ void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
     SDB_WARN(GENERAL, target.what, " \"", target.name, "\": ", notice.errmsg);
   });
 }
+
+}  // namespace
 
 SystemConnection::SystemConnection(const SystemSession& session,
                                    const NoticeTarget& notices)

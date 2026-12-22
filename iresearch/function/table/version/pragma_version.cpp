@@ -1,3 +1,4 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/platform.hpp"
@@ -8,46 +9,22 @@
 
 namespace duckdb {
 
-struct PragmaVersionData : public GlobalTableFunctionState {
-	PragmaVersionData() : finished(false) {
-	}
+namespace {
 
-	bool finished;
+constexpr std::tuple VERSION_COLUMNS {
+    Col {"library_version", [](auto &) { return DuckDB::LibraryVersion(); }},
+    Col {"source_id", [](auto &) { return DuckDB::SourceID(); }},
+    Col {"codename", [](auto &) { return std::optional<std::string_view> {}; }},
 };
 
-static std::unique_ptr<FunctionData> PragmaVersionBind(ClientContext &context, TableFunctionBindInput &input,
-                                                  std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	names.emplace_back("library_version");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("source_id");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("codename");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	return nullptr;
-}
+constexpr std::tuple PLATFORM_COLUMNS {
+    Col {"platform", [](auto &) { return DuckDB::Platform(); }},
+};
 
-static std::unique_ptr<GlobalTableFunctionState> PragmaVersionInit(ClientContext &context, TableFunctionInitInput &input) {
-	return std::make_unique<PragmaVersionData>();
-}
-
-static void PragmaVersionFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<PragmaVersionData>();
-	if (data.finished) {
-		// finished returning values
-		return;
-	}
-	output.data[0].Append(Value(DuckDB::LibraryVersion()));
-	output.data[1].Append(Value(DuckDB::SourceID()));
-	output.data[2].Append(Value());
-
-	data.finished = true;
-}
+} // namespace
 
 void PragmaVersion::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction pragma_version("pragma_version", {}, PragmaVersionFunction);
-	pragma_version.bind = PragmaVersionBind;
-	pragma_version.init_global = PragmaVersionInit;
-	set.AddFunction(pragma_version);
+	set.AddFunction(ListingFunction<VERSION_COLUMNS, ListOneRow>("pragma_version"));
 }
 
 idx_t DuckDB::StandardVectorSize() {
@@ -66,39 +43,8 @@ std::string DuckDB::Platform() {
 	return DuckDBPlatform();
 }
 
-struct PragmaPlatformData : public GlobalTableFunctionState {
-	PragmaPlatformData() : finished(false) {
-	}
-
-	bool finished;
-};
-
-static std::unique_ptr<FunctionData> PragmaPlatformBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	names.emplace_back("platform");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	return nullptr;
-}
-
-static std::unique_ptr<GlobalTableFunctionState> PragmaPlatformInit(ClientContext &context, TableFunctionInitInput &input) {
-	return std::make_unique<PragmaPlatformData>();
-}
-
-static void PragmaPlatformFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<PragmaPlatformData>();
-	if (data.finished) {
-		// finished returning values
-		return;
-	}
-	output.data[0].Append(Value(DuckDB::Platform()));
-	data.finished = true;
-}
-
 void PragmaPlatform::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction pragma_platform("pragma_platform", {}, PragmaPlatformFunction);
-	pragma_platform.bind = PragmaPlatformBind;
-	pragma_platform.init_global = PragmaPlatformInit;
-	set.AddFunction(pragma_platform);
+	set.AddFunction(ListingFunction<PLATFORM_COLUMNS, ListOneRow>("pragma_platform"));
 }
 
 } // namespace duckdb

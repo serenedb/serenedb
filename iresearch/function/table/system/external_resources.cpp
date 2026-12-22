@@ -1,3 +1,4 @@
+#include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 
 #include "iresearch/common/error_data.hpp"
@@ -41,39 +42,14 @@ struct ExternalResourcesBindData : public TableFunctionData {
 	bool discover = false;
 };
 
-struct ExternalResourcesGlobalState : public GlobalTableFunctionState {
-	ExternalResourcesGlobalState() : offset(0) {
-	}
-	std::vector<ExternalResourceRow> rows;
-	idx_t offset;
-};
-
-static std::unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &context, TableFunctionBindInput &input,
-                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
+static std::unique_ptr<FunctionData> ExternalResourcesBind(ClientContext &, TableFunctionBindInput &input) {
 	auto result = std::make_unique<ExternalResourcesBindData>();
 	for (auto &np : input.named_parameters) {
 		if (absl::EqualsIgnoreCase(np.first.GetIdentifierName(), "discover") && !np.second.IsNull()) {
 			result->discover = BooleanValue::Get(np.second);
 		}
 	}
-
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("managed");
-	return_types.emplace_back(LogicalType::BOOLEAN);
-	names.emplace_back("state");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("reference");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("uri");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("attached_db_type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-	names.emplace_back("handle");
-	return_types.emplace_back(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	return std::move(result);
+	return result;
 }
 
 //! A stable key for a handle, so a discovered resource can be matched against a locally registered one.
@@ -157,10 +133,21 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	}
 }
 
-static std::unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientContext &context,
-                                                                  TableFunctionInitInput &input) {
+static constexpr std::tuple EXTERNAL_RESOURCE_COLUMNS {
+    Col {"name", [](auto &row) { return NonEmptyText(row.name); }},
+    Col {"type", &ExternalResourceRow::type},
+    Col {"managed", &ExternalResourceRow::managed},
+    Col {"state", [](auto &row) { return NonEmptyText(row.state); }},
+    Col {"reference", [](auto &row) { return NonEmptyText(row.reference); }},
+    Col {"uri", [](auto &row) { return NonEmptyText(row.uri); }},
+    Col {"attached_db_type", [](auto &row) { return NonEmptyText(row.attached_db_type); }},
+    Col {"handle", &ExternalResourceRow::handle,
+         [] { return LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR); }},
+};
+
+static ListedRows<ExternalResourceRow> ListExternalResources(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<ExternalResourcesBindData>();
-	auto result = std::make_unique<ExternalResourcesGlobalState>();
+	std::vector<ExternalResourceRow> rows;
 
 	// Locally registered resources — always shown (managed = true).
 	// Handles of the locally registered resources, bucketed per type - handles are only comparable within a type.
@@ -174,7 +161,7 @@ static std::unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientCon
 		row.attached_db_type = instance.attached_db_type;
 		row.managed = true;
 		managed_handles[instance.type].insert(HandleKey(instance.handle));
-		result->rows.push_back(std::move(row));
+		rows.push_back(std::move(row));
 	}
 
 	// Discovery union: for each type with a `list` callback, add the externally-existing resources that
@@ -185,41 +172,19 @@ static std::unique_ptr<GlobalTableFunctionState> ExternalResourcesInit(ClientCon
 				continue;
 			}
 			// operator[] gives an empty bucket for a type with nothing registered locally
-			DiscoverExternalResources(context, type, managed_handles[type.name], result->rows);
+			DiscoverExternalResources(context, type, managed_handles[type.name], rows);
 		}
 	}
-	return std::move(result);
-}
-
-static Value NullableString(const std::string &s) {
-	return s.empty() ? Value(LogicalType::VARCHAR) : Value(s);
-}
-
-static void ExternalResourcesFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &state = data_p.global_state->Cast<ExternalResourcesGlobalState>();
-	auto empty_handle = Value(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	idx_t count = 0;
-	while (state.offset < state.rows.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &r = state.rows[state.offset++];
-		output.data[0].Append(NullableString(r.name));
-		output.data[1].Append(Value(r.type));
-		output.data[2].Append(Value::BOOLEAN(r.managed));
-		output.data[3].Append(NullableString(r.state));
-		output.data[4].Append(NullableString(r.reference));
-		output.data[5].Append(NullableString(r.uri));
-		output.data[6].Append(NullableString(r.attached_db_type));
-		output.data[7].Append(r.handle.IsNull() ? empty_handle : r.handle);
-		count++;
-	}
+	return rows;
 }
 
 void DuckDBExternalResourcesFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction fn(Identifier("sdb_external_resources"), {}, ExternalResourcesFunction, ExternalResourcesBind,
-	                 ExternalResourcesInit);
-	fn.GetSignature().WithTypedKwargs("options",
-	                                  [](TypedKwargs &options) { options.Add("discover", LogicalType::BOOLEAN); });
-	fn.required_capability = RoleCapability::Superuser;
-	set.AddFunction(fn);
+	auto function = ListingFunction<EXTERNAL_RESOURCE_COLUMNS, ListExternalResources, ExternalResourcesBind>(
+	    "sdb_external_resources");
+	function.GetSignature().WithTypedKwargs(
+	    "options", [](TypedKwargs &options) { options.Add("discover", LogicalType::BOOLEAN); });
+	function.required_capability = RoleCapability::Superuser;
+	set.AddFunction(std::move(function));
 }
 
 //===--------------------------------------------------------------------===//

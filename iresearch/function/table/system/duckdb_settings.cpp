@@ -1,187 +1,112 @@
-#include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/function/table/listing_function.hpp"
+#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/main/settings.hpp"
+
 #include <absl/algorithm/container.h>
 #include <magic_enum/magic_enum.hpp>
 
 namespace duckdb {
-
-struct DuckDBSettingValue {
-	Identifier name;
-	Value value;
-	std::string description;
-	std::string input_type;
-	std::string scope;
-	std::vector<Value> aliases;
-
-	inline bool operator<(const DuckDBSettingValue &rhs) const {
-		return name < rhs.name;
-	};
-};
-
-struct DuckDBSettingsData : public GlobalTableFunctionState {
-	DuckDBSettingsData() : offset(0) {
-	}
-
-	std::vector<DuckDBSettingValue> settings;
-	idx_t offset;
-};
+namespace {
 
 struct DuckDBSettingsBindData : public TableFunctionData {
 	bool debug = false;
 	bool deprecated = false;
 };
 
-static std::unique_ptr<FunctionData> DuckDBSettingsBind(ClientContext &context, TableFunctionBindInput &input,
-                                                   std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	names.emplace_back("name");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("value");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("description");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("input_type");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("scope");
-	return_types.emplace_back(LogicalType::VARCHAR);
-
-	names.emplace_back("aliases");
-	return_types.emplace_back(LogicalType::LIST(LogicalType::VARCHAR));
-
-	names.emplace_back("typed_value");
-	return_types.emplace_back(LogicalType::VARIANT());
-
-	auto result = std::make_unique<DuckDBSettingsBindData>();
-	for (auto name : {"debug", "deprecated"}) {
-		auto it = input.named_parameters.find(name);
-		if (it != input.named_parameters.end() && it->second.IsNull()) {
+std::unique_ptr<FunctionData> BindSettings(ClientContext &, TableFunctionBindInput &input) {
+	const auto flag = [&](const char *name) {
+		auto entry = input.named_parameters.find(name);
+		if (entry == input.named_parameters.end()) {
+			return false;
+		}
+		if (entry->second.IsNull()) {
 			throw InvalidInputException("Cannot use NULL as argument for %s", name);
 		}
-	}
-	if (auto it = input.named_parameters.find("debug"); it != input.named_parameters.end()) {
-		result->debug = it->second.GetValue<bool>();
-	}
-
-	if (auto it = input.named_parameters.find("deprecated"); it != input.named_parameters.end()) {
-		result->deprecated = it->second.GetValue<bool>();
-	}
-
-	return std::move(result);
+		return BooleanValue::Get(entry->second);
+	};
+	auto result = std::make_unique<DuckDBSettingsBindData>();
+	result->debug = flag("debug");
+	result->deprecated = flag("deprecated");
+	return result;
 }
 
-std::unique_ptr<GlobalTableFunctionState> DuckDBSettingsInit(ClientContext &context, TableFunctionInitInput &input) {
-	auto result = std::make_unique<DuckDBSettingsData>();
-	auto &bind_data = input.bind_data->Cast<DuckDBSettingsBindData>();
+struct ListedSetting {
+	Identifier name;
+	Value value;
+	std::string_view description;
+	std::string_view input_type;
+	std::string_view scope;
+	std::vector<std::string_view> aliases;
+};
 
-	identifier_map_t<std::vector<Value>> aliases;
+constexpr std::tuple SETTING_COLUMNS {
+    Col {"name", &ListedSetting::name},
+    Col {"value", [](ClientContext &context, auto &row) { return Settings::FormatDisplayValue(context, row.value); },
+         [] { return LogicalType(LogicalType::VARCHAR); }},
+    Col {"description", &ListedSetting::description},
+    Col {"input_type", &ListedSetting::input_type},
+    Col {"scope", &ListedSetting::scope},
+    Col {"aliases", &ListedSetting::aliases},
+    Col {"typed_value",
+         [](ClientContext &context, auto &row) { return row.value.CastAs(context, LogicalType::VARIANT()); },
+         &LogicalType::VARIANT},
+};
+
+ListedRows<ListedSetting> ListSettings(ClientContext &context, TableFunctionInitInput &input) {
+	auto &bind_data = input.bind_data->Cast<DuckDBSettingsBindData>();
+	identifier_map_t<std::vector<std::string_view>> aliases;
 	for (idx_t i = 0; i < DBConfig::GetAliasCount(); i++) {
 		auto alias = DBConfig::GetAliasByIndex(i);
 		aliases[alias->setting_name].emplace_back(alias->alias);
 	}
-
 	const auto &role = Role(context, input.bound_role);
-	auto visible = [&](const std::string &name) {
-		return Settings::IsVisible(context, role, Identifier(name));
-	};
-	auto options_count = DBConfig::GetOptionCount();
-	for (idx_t i = 0; i < options_count; i++) {
+	const auto visible = [&](std::string_view name) { return Settings::IsVisible(context, role, Identifier(name)); };
+	std::vector<ListedSetting> rows;
+	for (idx_t i = 0; i < DBConfig::GetOptionCount(); i++) {
 		auto option = DBConfig::GetOptionByIndex(i);
-		D_ASSERT(option);
-		if (bind_data.debug != option->is_debug) {
+		if (bind_data.debug != option->is_debug || bind_data.deprecated != option->is_deprecated ||
+		    !visible(option->name)) {
 			continue;
 		}
-		if (bind_data.deprecated != option->is_deprecated) {
-			continue;
-		}
-		if (!visible(option->name)) {
-			continue;
-		}
-		DuckDBSettingValue value;
+		ListedSetting row {
+		    .name = Identifier(option->name),
+		    .value = Value(),
+		    .description = option->description,
+		    .input_type = option->parameter_type,
+		};
 		auto scope = option->set_global ? SettingScope::GLOBAL : SettingScope::LOCAL;
-		value.name = option->name;
 		if (option->get_setting) {
-			value.value = option->get_setting(context);
-		} else {
-			auto lookup_result = context.TryGetCurrentSetting(value.name, value.value);
-			if (lookup_result) {
-				scope = lookup_result.GetScope();
+			row.value = option->get_setting(context);
+		} else if (auto lookup = context.TryGetCurrentSetting(row.name, row.value)) {
+			scope = lookup.GetScope();
+		}
+		row.scope = magic_enum::enum_name(scope);
+		if (auto entry = aliases.find(option->name); entry != aliases.end()) {
+			for (auto alias : entry->second) {
+				if (visible(alias)) {
+					rows.push_back(row);
+					rows.back().name = Identifier(alias);
+				}
 			}
+			row.aliases = std::move(entry->second);
 		}
-		value.description = option->description;
-		value.input_type = option->parameter_type;
-		value.scope = magic_enum::enum_name(scope);
-		auto entry = aliases.find(option->name);
-		if (entry != aliases.end()) {
-			value.aliases = std::move(entry->second);
-		}
-		for (auto &alias : value.aliases) {
-			auto alias_name = alias.GetValue<Identifier>();
-			if (!visible(alias_name.GetIdentifierName())) {
-				continue;
-			}
-			DuckDBSettingValue alias_value = value;
-			alias_value.name = std::move(alias_name);
-			alias_value.aliases.clear();
-			result->settings.push_back(std::move(alias_value));
-		}
-		result->settings.push_back(std::move(value));
+		rows.push_back(std::move(row));
 	}
-	absl::c_sort(result->settings);
-	return std::move(result);
+	absl::c_sort(rows, [](const ListedSetting &x, const ListedSetting &y) { return x.name < y.name; });
+	return rows;
 }
 
-void DuckDBSettingsFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
-	auto &data = data_p.global_state->Cast<DuckDBSettingsData>();
-	if (data.offset >= data.settings.size()) {
-		// finished returning values
-		return;
-	}
-	// start returning values
-	// either fill up the chunk or return all the remaining columns
-	idx_t count = 0;
-
-	// name, LogicalType::VARCHAR
-	auto &name = output.data[0];
-	// value, LogicalType::VARCHAR
-	auto &value = output.data[1];
-	// description, LogicalType::VARCHAR
-	auto &description = output.data[2];
-	// input_type, LogicalType::VARCHAR
-	auto &input_type = output.data[3];
-	// scope, LogicalType::VARCHAR
-	auto &scope = output.data[4];
-	// aliases, LogicalType::VARCHAR[]
-	auto &aliases = output.data[5];
-	// value, LogicalType::VARIANT
-	auto &typed_value = output.data[6];
-
-	while (data.offset < data.settings.size() && count < STANDARD_VECTOR_SIZE) {
-		auto &entry = data.settings[data.offset++];
-
-		name.Append(Value(entry.name));
-		value.Append(Settings::FormatDisplayValue(context, entry.value));
-		description.Append(Value(entry.description));
-		input_type.Append(Value(entry.input_type));
-		scope.Append(Value(entry.scope));
-		aliases.Append(Value::LIST(LogicalType::VARCHAR, std::move(entry.aliases)));
-		typed_value.Append(entry.value.CastAs(context, LogicalType::VARIANT()));
-		count++;
-	}
-}
+} // namespace
 
 void DuckDBSettingsFun::RegisterFunction(BuiltinFunctions &set) {
-	TableFunction settings_fun(Identifier("sdb_settings"), {}, DuckDBSettingsFunction, DuckDBSettingsBind,
-	                           DuckDBSettingsInit);
-	settings_fun.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
+	auto function = ListingFunction<SETTING_COLUMNS, ListSettings, BindSettings>("sdb_settings");
+	function.GetSignature().WithTypedKwargs("options", [](TypedKwargs &options) {
 		options.Add("debug", LogicalType::BOOLEAN).Add("deprecated", LogicalType::BOOLEAN);
 	});
-	set.AddFunction(settings_fun);
+	set.AddFunction(std::move(function));
 }
 
 } // namespace duckdb

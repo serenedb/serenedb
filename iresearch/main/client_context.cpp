@@ -928,11 +928,16 @@ void ClientContext::WarnUser(const std::string &message, std::string_view subtyp
 
 ABSL_CONST_INIT static absl::Mutex await_mutex(absl::kConstInit);
 
-static absl::Duration TimeLeft(const optional_idx &deadline) {
-	if (!deadline.IsValid()) {
+static bool HasDeadline(const ClientContext &context) {
+	return context.query_deadline.IsValid() &&
+	       context.interrupt_state.load(std::memory_order_relaxed) != ClientInterruptState::INTERRUPTS_SUPPRESSED;
+}
+
+static absl::Duration TimeLeft(const ClientContext &context) {
+	if (!HasDeadline(context)) {
 		return absl::InfiniteDuration();
 	}
-	auto left = static_cast<int64_t>(deadline.GetIndex()) - TimePoint::Now();
+	auto left = static_cast<int64_t>(context.query_deadline.GetIndex()) - TimePoint::Now();
 	return absl::Nanoseconds(TimePoint::ToNanos(left));
 }
 
@@ -1032,7 +1037,7 @@ void ClientContext::Notify() {
 }
 
 void ClientContext::Block(const absl::Condition &ready) {
-	while (!await_mutex.AwaitWithTimeout(ready, TimeLeft(query_deadline)) || IsInterrupted()) {
+	while (!await_mutex.AwaitWithTimeout(ready, TimeLeft(*this)) || IsInterrupted()) {
 		InterruptCheck();
 	}
 }
@@ -1061,21 +1066,21 @@ void ClientContext::SuppressInterrupts() {
 	interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
 }
 
-static bool DeadlinePassed(const optional_idx &deadline) {
-	return deadline.IsValid() && static_cast<idx_t>(TimePoint::Now()) >= deadline.GetIndex();
+static bool DeadlinePassed(const ClientContext &context) {
+	return HasDeadline(context) && static_cast<idx_t>(TimePoint::Now()) >= context.query_deadline.GetIndex();
 }
 
 void ClientContext::InterruptCheck() const {
 	if (IsInterrupted()) {
 		throw InterruptException();
 	}
-	if (DeadlinePassed(query_deadline)) {
+	if (DeadlinePassed(*this)) {
 		throw InterruptException("Query exceeded maximum execution time");
 	}
 }
 
 bool ClientContext::InterruptPending() const {
-	return IsInterrupted() || DeadlinePassed(query_deadline);
+	return IsInterrupted() || DeadlinePassed(*this);
 }
 
 void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info) {

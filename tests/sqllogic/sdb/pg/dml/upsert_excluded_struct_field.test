@@ -1,0 +1,29 @@
+statement ok
+CREATE TABLE uesf (k INT PRIMARY KEY, s STRUCT(f INT, g STRUCT(h INT)), a INT, b INT, c INT);
+
+
+statement ok
+INSERT INTO uesf VALUES (1, {'f': 1, 'g': {'h': 1}}, 0, 0, 0);
+
+
+query
+INSERT INTO uesf SELECT 1, {'f': 2.6, 'g': {'h': 4.6}}, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = excluded.s.f * 10, b = (excluded.s).f * 10, c = excluded.s.g.h * 10 RETURNING a, b, c;
+----
+a	b	c
+30	30	50
+
+
+query
+INSERT INTO uesf SELECT 1, {'f': 2.6, 'g': {'h': 4.6}}, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = 7 WHERE excluded.s.f = (excluded.s).f AND excluded.s.g.h = 5 RETURNING a;
+----
+a
+7
+
+
+statement error
+INSERT INTO uesf SELECT 1, {'f': 2, 'g': {'h': 4}}, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = excluded.s.missing;
+----
+db error: ERROR: Could not find key "missing" in struct<slt:ignore>

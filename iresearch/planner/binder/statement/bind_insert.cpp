@@ -6,6 +6,7 @@
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
@@ -550,9 +551,18 @@ static std::unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &c
 static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns) {
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &names = expr->Cast<ColumnRefExpression>().ColumnNames();
-		if (names.size() == 2 && names[0] == "excluded" && columns.ColumnExists(names[1])) {
-			expr = ProposedValue(columns.GetColumn(names[1]), false);
+		if (names.size() < 2 || names[0] != "excluded" || !columns.ColumnExists(names[1])) {
+			return;
 		}
+		auto value = ProposedValue(columns.GetColumn(names[1]), false);
+		for (auto &field : names | std::views::drop(2)) {
+			std::vector<std::unique_ptr<ParsedExpression>> children;
+			children.reserve(2);
+			children.push_back(std::move(value));
+			children.push_back(ConstantExpression::String(field.GetIdentifierName()));
+			value = std::make_unique<OperatorExpression>(ExpressionType::STRUCT_EXTRACT, std::move(children));
+		}
+		expr = std::move(value);
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(

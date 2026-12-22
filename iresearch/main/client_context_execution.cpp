@@ -52,7 +52,8 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 		query_progress.Initialize();
 	}
 	// Set query deadline if max_execution_time is configured
-	auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
+	constexpr int64_t TEN_YEARS_MS = int64_t {10} * 365 * 24 * 3600 * 1000;
+	const auto max_execution_time = MinValue<int64_t>(Settings::Get<MaxExecutionTimeSetting>(*this), TEN_YEARS_MS);
 	if (max_execution_time > 0) {
 		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1000000));
 	} else {

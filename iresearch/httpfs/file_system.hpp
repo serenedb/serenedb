@@ -135,6 +135,7 @@ class RemoteHandle : public duckdb::FileHandle {
   ~RemoteHandle() override;
 
   void Close() override;
+  void LogClose();
 
   RemoteFileSystem& Fs() const noexcept;
 

@@ -119,7 +119,7 @@
                     {"name": "blob", "type": "BLOB"}
                 ],
                 "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
-                "example": "hex('\\xAA\\xBB'::BLOB)",
+                "example": "hex('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             },
             {
@@ -165,7 +165,7 @@
                     {"name": "blob", "type": "BLOB"}
                 ],
                 "description": "Converts `blob` to `VARCHAR` using hexadecimal encoding.",
-                "example": "to_hex('\\xAA\\xBB'::BLOB)",
+                "example": "to_hex('\\xAABB'::BLOB)",
                 "categories": ["blob"]
             },
             {
@@ -327,7 +327,7 @@
                     {"name": "count", "type": "BIGINT"}
                 ],
                 "description": "Repeats the `blob` `count` number of times.",
-                "example": "repeat('\\xAA\\xBB'::BLOB, 5)",
+                "example": "repeat('\\xAABB'::BLOB, 5)",
                 "categories": ["blob"]
             }
         ],

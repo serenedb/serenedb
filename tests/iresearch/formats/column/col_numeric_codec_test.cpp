@@ -286,7 +286,7 @@ class ColNumericCodecTest : public TestBase {
              irs::ColCodecParams params, uint64_t rows, uint32_t rg_size,
              const Gen& gen,
              duckdb::CompressionType compression = COMPRESSION_AUTO) {
-    irs::ColWriter w{Db(), dir.Tracker(kSeg), params.tier};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), params.tier};
     auto& cw = w.OpenColumn(kField, type,
                             {.row_group_size = rg_size,
                              .compression = compression,
@@ -2480,7 +2480,7 @@ TEST_F(ColNumericCodecTest, FloatRowGroupsKeepTheirMinAndMax) {
                  duckdb::CompressionTypeToString(codec));
     const auto write = [&](const tests::IndexDir& dir,
                            duckdb::CompressionType compression) {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Merge};
+      irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), irs::WriteTier::Merge};
       auto& cw = w.OpenColumn(
         kField, type, {.row_group_size = 8192, .compression = compression});
       for (uint64_t pos = 0; pos < kRows;) {
@@ -4059,7 +4059,7 @@ TEST_F(ColNumericCodecTest, ConstantRowGroupsKeepZeroSigns) {
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), tier};
+      irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), tier};
       auto& cw = w.OpenColumn(
         kField, type,
         {.row_group_size = kRowGroup, .codec_params = {.tier = tier}});
@@ -4131,7 +4131,7 @@ TEST_F(ColNumericCodecTest, FloatSpecialsKeepTheirBits) {
     };
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), tier};
+      irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), tier};
       auto& cw = w.OpenColumn(
         kField, type, {.row_group_size = 4096, .codec_params = {.tier = tier}});
       for (uint64_t pos = 0; pos < kRows;) {
@@ -5496,7 +5496,7 @@ void WriteValues(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
                  uint64_t rows, uint32_t rg_size, duckdb::CompressionType codec,
                  const ValueAt& value,
                  irs::DistinctStats distinct = irs::DistinctStats::None) {
-  irs::ColWriter w{db, dir.Tracker(kSeg), tier};
+  irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), tier};
   auto& cw = w.OpenColumn(kField, type,
                           {.row_group_size = rg_size,
                            .compression = codec,

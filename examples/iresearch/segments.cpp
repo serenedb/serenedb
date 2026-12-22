@@ -27,7 +27,6 @@
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/merge_writer.hpp>
-#include <iresearch/main/connection.hpp>
 #include <iresearch/store/storage.hpp>
 #include <string>
 #include <utility>
@@ -36,7 +35,7 @@ namespace examples {
 
 Segments::Segments(duckdb::DatabaseInstance& db, std::string_view root)
   : _directory{std::make_shared<const irs::SegmentDirectory>(
-      db, duckdb::FileSystem::GetFileSystem(db), std::string{root},
+      db.GetBufferManager(), db.GetFileSystem(), std::string{root},
       std::make_shared<irs::ReleasedSegments>(),
       std::make_shared<irs::HnswBases>(), false)},
     _fields{std::make_shared<const irs::FunctionFieldOptions>(
@@ -101,8 +100,7 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   }
   irs::MergeWriter merger{_directory, {.field_options = _fields.get()}};
   merger.Reset(sources);
-  duckdb::Connection connection{_directory->Db()};
-  auto segment = merger.Flush(*connection.context, irs::NextSegmentId(*_ids));
+  auto segment = merger.Flush(irs::NextSegmentId(*_ids));
   if (!segment) {
     return 0;
   }

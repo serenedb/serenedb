@@ -589,9 +589,8 @@ TEST_P(HnswIndexTest, OpenReadsTheHeaderFromTheSegmentMeta) {
   }
   irs::SegmentFiles files{.id = segment.Id()};
   files.Add(irs::kIdxFile, segment.Id(), size, {});
-  auto meta =
-    irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Base().Files());
-  const irs::SegmentReader idx{zeroed.Db(),
+  auto meta = irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
+  const irs::SegmentReader idx{zeroed.Buffers(),
                                zeroed.Fs(),
                                zeroed.Root(),
                                files,
@@ -632,7 +631,7 @@ struct WideGraph {
 
 irs::Workers TestWorkers() {
   return {
-    .scheduler = duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db()),
+    .scheduler = &irs::Runtime::Get().Db().GetScheduler(),
     .width = 4,
   };
 }
@@ -850,10 +849,10 @@ TEST(HnswGraphFormatTest, AnIndexThatEndsBeforeItsDataIsCorrupted) {
                irs::VectorQuantization::None);
   ASSERT_EQ(1U, reader.size());
   const auto& segment = reader[0].Base();
-  auto meta = irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), segment.Files());
+  auto meta = irs::ReadSegment(dir.Fs(), dir.Root(), segment.Files());
   ASSERT_EQ(1U, meta.hnsw.size());
   --meta.hnsw.front().meta.size;
-  const irs::SegmentReader shorter{dir.Db(),
+  const irs::SegmentReader shorter{dir.Buffers(),
                                    dir.Fs(),
                                    dir.Root(),
                                    segment.Files(),

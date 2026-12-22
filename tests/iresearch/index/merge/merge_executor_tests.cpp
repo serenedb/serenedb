@@ -229,7 +229,7 @@ TEST_F(MergeExecutorTest,
   EXPECT_EQ(std::vector<size_t>{index}, StartReady(work));
   work.Finish(index);
   EXPECT_TRUE(work.Done());
-  ASSERT_TRUE(ExecutePlan(*plan));
+  ASSERT_TRUE(ExecuteMerge(*plan));
   EXPECT_EQ("", MergedDifference(out, *plan));
 }
 
@@ -283,7 +283,7 @@ TEST_F(MergeExecutorTest, VectorsBuildAfterTheColumnsCommitBeforePostings) {
   const absl::Cleanup disarm = [] {
     duckdb::FaultPoints::Disarm("irs::MergeUnit::Skip");
   };
-  EXPECT_TRUE(ExecutePlan(*plan));
+  EXPECT_TRUE(ExecuteMerge(*plan));
 }
 
 TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
@@ -322,7 +322,7 @@ TEST_F(MergeExecutorTest, FailedUnitStopsTheOthers) {
     return true;
   });
   const auto prepared = calls.load();
-  EXPECT_THROW(std::ignore = ExecutePlan(*plan), irs::SqlException);
+  EXPECT_THROW(std::ignore = ExecuteMerge(*plan), irs::SqlException);
   duckdb::FaultPoints::Disarm("irs::MergeUnit");
   for (size_t unit = 0; unit != plan->Units().size(); ++unit) {
     EXPECT_FALSE(RunUnit(*plan, unit)) << unit;
@@ -338,7 +338,7 @@ TEST_F(MergeExecutorTest, NoUnitStartsAfterAFailure) {
     const auto plan = MakePlan(
       out, _plain, 1, [&] { return !prepared.load() || progress(); }, false);
     prepared.store(true);
-    return ExecutePlan(*plan);
+    return ExecuteMerge(*plan);
   };
   std::atomic<size_t> total{0};
   ASSERT_TRUE(merge([&] {
@@ -366,7 +366,7 @@ TEST_F(MergeExecutorTest, AnAbortedPlanRunsNoUnit) {
     false);
   const auto prepared = calls.load();
   plan->Abort();
-  EXPECT_FALSE(ExecutePlan(*plan));
+  EXPECT_FALSE(ExecuteMerge(*plan));
   EXPECT_EQ(prepared, calls.load());
 }
 
@@ -378,7 +378,7 @@ TEST_F(MergeExecutorTest, StoppedMergeFails) {
     out, _plain, 1, [&] { return !executing.load() || calls.fetch_add(1) < 3; },
     false);
   executing = true;
-  EXPECT_FALSE(ExecutePlan(*plan));
+  EXPECT_FALSE(ExecuteMerge(*plan));
 }
 
 TEST_F(MergeExecutorTest, SetupRunsInTheStatementOneInputPerStep) {
@@ -437,7 +437,7 @@ TEST_F(MergeExecutorTest, ThreadedMergesMatchTheInputs) {
     ResetDocMap();
     const auto out = MemoryDir();
     const auto plan = MakePlan(out, _plain, threads, {}, false);
-    ASSERT_TRUE(ExecutePlan(*plan));
+    ASSERT_TRUE(ExecuteMerge(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }
@@ -449,7 +449,7 @@ TEST_F(MergeExecutorTest, ShuffledMergesMatchTheInputs) {
     const auto out = MemoryDir();
     const auto plan = MakePlan(out, _plain, 1 + seed % 4, {}, false);
     const ShuffledUnits shuffle;
-    ASSERT_TRUE(ExecutePlan(*plan));
+    ASSERT_TRUE(ExecuteMerge(*plan));
     EXPECT_EQ("", MergedDifference(out, *plan));
   }
 }

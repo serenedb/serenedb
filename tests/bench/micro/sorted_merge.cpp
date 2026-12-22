@@ -239,10 +239,11 @@ void BM_Merge(benchmark::State& state) {
       .sort = sorted ? &spec : nullptr,
     };
     auto doc_map = irs::MakeMergeDocMap(inputs.reader.Segments());
-    irs::MergeProfile profile;
-    const auto merged = irs::MergeSegments(session.Context(), out.Directory(),
-                                           irs::NextSegmentId(out.SegmentIds()),
-                                           doc_map, options, {}, &profile);
+    irs::RunningMerge merge{session.Context(), out.Directory(),
+                            irs::NextSegmentId(out.SegmentIds()), doc_map,
+                            options};
+    const auto merged = merge.Finish();
+    const auto& profile = merge.Profile();
     if (!merged || !merged->segment) {
       state.SkipWithError("merge failed");
       return;

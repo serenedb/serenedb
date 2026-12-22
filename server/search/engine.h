@@ -48,6 +48,13 @@ class Store;
 class SearchEngine;
 
 const irs::Workers& BuildWorkers();
+irs::Workers QueryWorkers(duckdb::ClientContext& context);
+
+inline auto On(duckdb::ClientContext& context) {
+  return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
+    irs::ParallelFor(QueryWorkers(context), count, body);
+  };
+}
 
 struct MergeWorkers {
   std::shared_ptr<duckdb::SchedulerAccount> account;

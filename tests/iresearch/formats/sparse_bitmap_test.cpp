@@ -167,9 +167,9 @@ bool DocInRanges(const RangeType (&ranges)[N], irs::doc_id_t doc) {
 // per doc inside `ranges` (payload = `PayloadFor(doc)`) and a null row
 // for every doc in between. The column ends one row past the max range.
 template<size_t N>
-void WriteRanges(duckdb::DatabaseInstance& db, const tests::IndexDir& dir,
+void WriteRanges(const tests::IndexDir& dir,
                  std::string_view name, const RangeType (&ranges)[N]) {
-  irs::ColWriter w{db, dir.Tracker(name)};
+  irs::ColWriter w{dir.Buffers(), dir.Tracker(name)};
   // Use the override that lets us pick the row-group size. We pass
   // skip_validity=false (we *want* the validity bits) and
   // COMPRESSION_AUTO so the codec picks an appropriate validity
@@ -216,7 +216,7 @@ template<size_t N>
 void TestRwNext(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_next";
-  WriteRanges(db, dir, kName, ranges);
+  WriteRanges(dir, kName, ranges);
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   ASSERT_TRUE(r.HasColumn(1));
@@ -314,7 +314,7 @@ template<size_t N>
 void TestRwSeek(duckdb::DatabaseInstance& db, const RangeType (&ranges)[N]) {
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek";
-  WriteRanges(db, dir, kName, ranges);
+  WriteRanges(dir, kName, ranges);
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
@@ -376,7 +376,7 @@ void TestRwSeekNext(duckdb::DatabaseInstance& db,
                     const RangeType (&ranges)[N]) {
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_next";
-  WriteRanges(db, dir, kName, ranges);
+  WriteRanges(dir, kName, ranges);
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   const auto* col = r.Column(1);
@@ -521,7 +521,7 @@ void TestRwSeekRandom(duckdb::DatabaseInstance& db,
                       const SeekType (&seeks)[K]) {
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "tmp_seek_rand";
-  WriteRanges(db, dir, kName, ranges);
+  WriteRanges(dir, kName, ranges);
 
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kName);
   // HasColumn / Column on an *unused* id must report false / nullptr.
@@ -624,7 +624,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   // Shape (a): segment with no columns at all.
   constexpr std::string_view kName = "empty_seg";
   {
-    irs::ColWriter w{Db(), dir.Tracker(kName)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kName)};
     // No OpenColumn -> footer has zero column entries; the segment
     // still commits with a valid .col file.
     w.Commit(/*target_row=*/0);
@@ -642,7 +642,7 @@ TEST_P(SparseBitmapTestCase, read_write_empty) {
   // Shape (b): segment with a column that has zero rows.
   constexpr std::string_view kName2 = "empty_col";
   {
-    irs::ColWriter w{Db(), dir.Tracker(kName2)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kName2)};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Commit(/*target_row=*/0);
     dir.Seal(kName2, *w.TakeReader());
@@ -776,7 +776,7 @@ TEST_P(SparseBitmapTestCase, rw_sparse_blocks) {
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
   constexpr std::string_view kName = "sparse_blocks";
   {
-    irs::ColWriter w{Db(), dir.Tracker(kName)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kName)};
     auto& cw = w.OpenColumn(1, duckdb::LogicalType::BLOB,
                             {.row_group_size = kRowGroupSize});
     for (auto doc : valid_docs) {
@@ -1050,7 +1050,7 @@ TEST_P(SparseBitmapTestCase, insert_erase) {
   constexpr irs::doc_id_t kSurvivingDoc = 70000;   // valid, later RG
 
   {
-    irs::ColWriter w{Db(), dir.Tracker(kName)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kName)};
     auto& cw = w.OpenColumn(1, duckdb::LogicalType::BLOB,
                             {.row_group_size = kRowGroupSize});
     // Skip kErasedDoc -- ColumnWriter auto-pads the gap with nulls.

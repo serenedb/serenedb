@@ -655,7 +655,7 @@
         "name": "external_file_cache_local_max_block_size",
         "description": "Size in bytes of the pieces a long read of a local file the external file cache caches (cache_local_files) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
         "custom_implementation": [
             "set"
@@ -675,7 +675,7 @@
         "name": "external_file_cache_remote_max_block_size",
         "description": "Size in bytes of the pieces a long read of a remote file (e.g. HTTP/S3) is split into, which are fetched in parallel.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "4194304",
         "custom_implementation": [
             "set"
@@ -688,7 +688,7 @@
         "name": "external_file_cache_remote_min_block_size",
         "description": "Size in bytes of the blocks the external file cache keeps of the files it starts caching (32KB to 256KB): reads are rounded out to aligned blocks of this size, so tiny reads do not each cost a request.",
         "type": "UBIGINT",
-        "default_scope": "global",
+        "scope": "global",
         "default_value": "131072",
         "custom_implementation": [
             "set"

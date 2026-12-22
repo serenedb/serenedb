@@ -392,12 +392,10 @@ TEST_P(TermSplitOracleTest, SplitDictionariesMatchTheOracle) {
   const irs::BM25 bm25;
   auto& plan = MakePlan(out, inputs, sorted ? &spec : nullptr, {},
                         order != irs::MergedDocOrder::Permuted, &bm25);
-  const MergeSession session{threads};
-  ASSERT_TRUE(
-    RunSetup(plan, duckdb::TaskScheduler::QueryThreads(session.Context())));
+  ASSERT_TRUE(RunSetup(plan, threads));
   ASSERT_EQ(irs::MergeStage::Prep, plan.Stage());
   const ShuffledUnits shuffle{shuffled};
-  ASSERT_TRUE(ExecuteMerge(session.Context(), plan));
+  ASSERT_TRUE(ExecutePlan(plan));
   const auto parts = TermParts(plan);
   if (threads == 1) {
     EXPECT_TRUE(parts.empty());

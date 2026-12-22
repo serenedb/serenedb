@@ -24,7 +24,6 @@
 
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/main/config.hpp>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
@@ -637,8 +636,7 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
   }
 }
 
-NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
-                                   const duckdb::LogicalType& type,
+NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
                                    uint64_t rows)
   : NullColumnReader{id, type, NullBlocks(type, rows)} {}
 

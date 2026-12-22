@@ -225,11 +225,14 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 
 	metrics_manager = std::make_unique<MetricsManager>();
 
-	external_file_cache = std::make_unique<ExternalFileCache>(*this);
+	scheduler = std::make_unique<TaskScheduler>(*this);
+	external_file_cache = std::make_unique<ExternalFileCache>(*buffer_manager, *scheduler);
 	external_file_cache->SetEnabled(Settings::Get<EnableExternalFileCacheSetting>(config));
+	external_file_cache->SetBlockSize(Settings::Get<ExternalFileCacheRemoteMinBlockSizeSetting>(config));
+	external_file_cache->SetRemotePieceSize(Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(config));
+	external_file_cache->SetLocalPieceSize(Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(config));
 	result_set_manager = std::make_unique<ResultSetManager>(*this);
 
-	scheduler = std::make_unique<TaskScheduler>(*this);
 	object_cache =
 	    std::make_unique<ObjectCache>(ObjectCache::DefaultMaxMemory(config.options.maximum_memory), *config.buffer_pool);
 	config.buffer_pool->SetObjectCache(object_cache.get());
@@ -589,6 +592,14 @@ FileSystem &LocalDatabaseFileSystem::GetFileSystem() const {
 
 ExternalFileCache &DatabaseInstance::GetExternalFileCache() {
 	return *external_file_cache;
+}
+
+ExternalFileCache &ExternalFileCache::Get(DatabaseInstance &db) {
+	return db.GetExternalFileCache();
+}
+
+ExternalFileCache &ExternalFileCache::Get(ClientContext &context) {
+	return context.db->GetExternalFileCache();
 }
 
 ResultSetManager &DatabaseInstance::GetResultSetManager() {

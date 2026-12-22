@@ -193,7 +193,7 @@ struct StoreListing {
 std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
   std::vector<StoreListing> listings(directories.size());
   irs::ParallelFor(
-    irs::IoWorkers(irs::Runtime::Get().Db()), directories.size(),
+    irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()), directories.size(),
     [&](size_t i) {
       auto& listing = listings[i];
       listing.directory = std::move(directories[i]);
@@ -444,7 +444,8 @@ void RequirePresent(std::span<const LiveStorage> live) {
     }
   }
   std::vector<uint8_t> absent(first.size());
-  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), first.size(),
+  irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()),
+                   first.size(),
                    [&](size_t i) { absent[i] = first[i]->storage->Absent(); });
   for (size_t i = 0; i != first.size(); ++i) {
     if (absent[i]) {

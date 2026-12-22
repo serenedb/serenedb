@@ -464,6 +464,7 @@ public:
 	static constexpr idx_t DEFAULT_BLOCK_SIZE = 128ULL * 1024ULL;
 	static constexpr idx_t MIN_BLOCK_SIZE = 32ULL * 1024ULL;
 	static constexpr idx_t MAX_BLOCK_SIZE = 256ULL * 1024ULL;
+	static constexpr idx_t DEFAULT_PIECE_SIZE = 4ULL * 1024ULL * 1024ULL;
 	//! Missing runs closer than this many bytes are fetched by one request
 	static constexpr idx_t MERGE_GAP = 512ULL * 1024ULL;
 	//! The largest run of blocks fetched together
@@ -478,13 +479,13 @@ public:
 	static constexpr idx_t MAX_READ_AHEAD = 8ULL * 1024ULL * 1024ULL;
 
 public:
-	explicit ExternalFileCache(DatabaseInstance &db);
+	ExternalFileCache(BufferManager &buffer_manager, TaskScheduler &scheduler);
 	~ExternalFileCache();
 
 	static ExternalFileCache &Get(DatabaseInstance &db);
 	static ExternalFileCache &Get(ClientContext &context);
 	//! A pin owning a new buffer of [size] bytes for a read the cache does not keep
-	static FilePin AllocateUncached(DatabaseInstance &db, idx_t size);
+	static FilePin AllocateUncached(BufferManager &buffer_manager, idx_t size);
 
 	//! Registers an open of [path] whose metadata is [current], reading missing blocks from [source], which may be
 	//! set later. It shares the blocks of an earlier open that [current] validates; without [validate] it shares them
@@ -550,6 +551,18 @@ public:
 		return enabled.load(std::memory_order_relaxed);
 	}
 
+	//! The size of the blocks of files the cache starts caching
+	void SetBlockSize(idx_t size) {
+		block_size.store(size, std::memory_order_relaxed);
+	}
+	//! The size of the pieces a long read of a remote or a local file is split into
+	void SetRemotePieceSize(idx_t size) {
+		remote_piece_size.store(size, std::memory_order_relaxed);
+	}
+	void SetLocalPieceSize(idx_t size) {
+		local_piece_size.store(size, std::memory_order_relaxed);
+	}
+
 	ExternalFileCacheStatistics GetStatistics() const;
 	//! The cached blocks of files the cache can name, in memory or only in temporary files
 	std::vector<CachedFileInformation> GetCachedFileInformation() const;
@@ -603,10 +616,10 @@ private:
 	//! (InputFile::ReadAhead); returns where the bytes asked for end
 	idx_t PrefetchBlocks(InputFile &file, idx_t offset, idx_t size, ExternalFileCachePrefetch kind, idx_t needed = 0);
 
-	//! Gives [record] new blocks of [block_size] bytes for [info], returning the version it replaces; sets [sweep] when
-	//! the record is new and the records are due a sweep
-	std::optional<FileRecord> NewVersion(FileRecord &record, const ExternalFileCacheFileInfo &info, idx_t block_size,
-	                                bool &sweep) ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_lock);
+	//! Gives [record] new blocks for [info], returning the version it replaces; sets [sweep] when the record is new and
+	//! the records are due a sweep
+	std::optional<FileRecord> NewVersion(FileRecord &record, const ExternalFileCacheFileInfo &info, bool &sweep)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_lock);
 	//! Drops the blocks of [replaced], a version of a file the records no longer name, and sweeps the records when
 	//! [sweep]
 	void RetireRecord(std::optional<FileRecord> replaced, bool sweep);
@@ -642,7 +655,6 @@ private:
 	//! most PieceBlocks; the piece of its first block is read like a caller's when a reader [awaited] that block
 	void ScheduleFetch(InputFile &file, idx_t first_block, std::vector<optional_ptr<BlockMemory>> claimed, bool awaited);
 	idx_t PieceBlocks(const InputFile &file) const;
-	idx_t NewBlockSize() const;
 	//! Takes a queued fetch task, which a waiter runs itself
 	bool TakeFetchTask(std::shared_ptr<Task> &task);
 	//! Reads [targets] of [file] at [offset] from [source], its source. A read of a remote file first waits for room in
@@ -652,8 +664,11 @@ private:
 	                bool background, optional_ptr<FileReadProgress> progress);
 
 private:
-	DatabaseInstance &db;
 	BufferManager &buffer_manager;
+	TaskScheduler &scheduler;
+	std::atomic<idx_t> block_size {DEFAULT_BLOCK_SIZE};
+	std::atomic<idx_t> remote_piece_size {DEFAULT_PIECE_SIZE};
+	std::atomic<idx_t> local_piece_size {DEFAULT_PIECE_SIZE};
 
 	mutable absl::Mutex file_lock;
 	irs::containers::NodeHashMap<std::string, FileRecord> files ABSL_GUARDED_BY(file_lock);

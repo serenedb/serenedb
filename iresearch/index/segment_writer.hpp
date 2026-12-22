@@ -54,6 +54,7 @@ struct SegmentWriterOptions {
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
   const std::vector<SortKey>* sort = nullptr;
+  CodecPolicy codecs;
 };
 
 struct SegmentLimits {

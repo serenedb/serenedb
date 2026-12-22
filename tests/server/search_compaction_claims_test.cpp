@@ -70,7 +70,7 @@ class CompactionClaimsTest : public ::testing::Test {
   }
 
   size_t Compact(const irs::CompactionPolicy& policy,
-                 const irs::MergeWriter::FlushProgress& progress = {}) {
+                 const irs::MergeProgress& progress = {}) {
     const auto reader = _dir.Read();
     const auto claim =
       _claims.Select(policy, reader, std::numeric_limits<size_t>::max());
@@ -239,7 +239,7 @@ TEST_F(CompactionClaimsTest, FloorRefusesWhileAMergeIsRunning) {
 
   bool attempted = false;
   bool held = true;
-  const irs::MergeWriter::FlushProgress progress = [&] {
+  const irs::MergeProgress progress = [&] {
     if (!attempted) {
       attempted = true;
       held = _claims.ClaimFloor().Arm(_dir.SegmentIds());

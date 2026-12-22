@@ -20,7 +20,8 @@
 
 #include <absl/strings/match.h>
 
-#include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/merge/doc_map.hpp>
+#include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
@@ -66,10 +67,14 @@ TEST(CatalogLessInstance, MergesSegments) {
   CommitTerm(dir, options, "second");
   const auto inputs = dir.Read();
   ASSERT_EQ(2, inputs.size());
-  irs::MergeWriter merger{dir.Directory(), options.Writer()};
-  merger.Reset(inputs.Segments());
+  auto doc_map = irs::MakeMergeDocMap(inputs.Segments());
   const auto merged =
-    merger.Flush(*connection.context, irs::NextSegmentId(dir.SegmentIds()));
+    irs::RunningMerge{*connection.context,
+                      dir.Directory(),
+                      irs::NextSegmentId(dir.SegmentIds()),
+                      doc_map,
+                      options.Writer()}
+      .Finish();
   ASSERT_TRUE(merged && merged->segment);
   EXPECT_EQ(2, merged->segment->Docs());
 }

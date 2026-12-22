@@ -116,7 +116,7 @@ class Writer {
   tests::Reader GetSnapshot() const { return _dir.Read(); }
 
   size_t Compact(const irs::CompactionPolicy& policy,
-                 const irs::MergeWriter::FlushProgress& progress = {}) const {
+                 const irs::MergeProgress& progress = {}) const {
     return _dir.Merge(policy, _options, progress);
   }
 

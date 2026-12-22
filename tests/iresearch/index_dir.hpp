@@ -116,7 +116,7 @@ class Reader {
   size_t Merge(const std::shared_ptr<const irs::SegmentDirectory>& directory,
                const irs::SegmentWriterOptions& options, uint64_t id,
                std::span<const irs::SegmentView* const> candidates,
-               const irs::MergeWriter::FlushProgress& progress);
+               const irs::MergeProgress& progress);
   Reader Reopen(
     const std::shared_ptr<const irs::SegmentDirectory>& directory) const;
 
@@ -132,6 +132,8 @@ class IndexDir {
   IndexDir(duckdb::DatabaseInstance& db, std::string_view root);
   IndexDir(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
            std::string_view root);
+  IndexDir(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
+           std::string_view root);
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
@@ -145,7 +147,9 @@ class IndexDir {
   void Compact(std::string_view name) const;
   std::vector<std::string> Files() const;
 
-  duckdb::DatabaseInstance& Db() const noexcept { return _state->db; }
+  duckdb::BufferManager& Buffers() const noexcept {
+    return Directory()->Buffers();
+  }
   duckdb::FileSystem& Fs() const noexcept { return _state->fs; }
   const std::string& Root() const noexcept { return _state->root; }
   StorageKind Kind() const noexcept { return _state->kind; }
@@ -178,10 +182,10 @@ class IndexDir {
   void Remove(const irs::DocRemoval& removal) const;
   size_t Merge(const irs::CompactionPolicy& policy,
                const IndexOptions& options = {},
-               const irs::MergeWriter::FlushProgress& progress = {}) const;
+               const irs::MergeProgress& progress = {}) const;
   size_t Merge(std::span<const irs::SegmentView* const> candidates,
                const IndexOptions& options = {},
-               const irs::MergeWriter::FlushProgress& progress = {}) const;
+               const irs::MergeProgress& progress = {}) const;
   void Clear() const;
   Reader Read() const;
 
@@ -198,12 +202,11 @@ class IndexDir {
   };
 
   struct State {
-    State(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
+    State(duckdb::BufferManager& buffers, duckdb::FileSystem& fs,
           std::string root, StorageKind kind,
           std::shared_ptr<Segments> segments, bool owner);
     ~State();
 
-    duckdb::DatabaseInstance& db;
     duckdb::FileSystem& fs;
     std::string root;
     StorageKind kind;

@@ -97,7 +97,8 @@ tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
   std::vector<irs::WrittenSegment> segments;
   for (auto& segment :
        irs::OpenSegmentList(std::make_shared<const irs::SegmentDirectory>(
-                              db, fs, std::string{root}, nullptr,
+                              db.GetBufferManager(), fs, std::string{root},
+                              nullptr,
                               std::make_shared<irs::HnswBases>(), false),
                             text)) {
     segments.push_back({.segment = std::move(segment)});

@@ -51,8 +51,8 @@ namespace irs {
 
 class ColWriter final {
  public:
-  ColWriter(duckdb::DatabaseInstance& db, FileTracker& tracker,
-            WriteTier tier = WriteTier::Flush);
+  ColWriter(duckdb::BufferManager& buffers, FileTracker& tracker,
+            WriteTier tier = WriteTier::Flush, CodecPolicy policy = {});
   ~ColWriter();
 
   ColWriter(const ColWriter&) = delete;
@@ -123,7 +123,7 @@ class ColWriter final {
   void Rollback() noexcept;
 
   WriteContext& WriteCtx() noexcept { return _write_ctx; }
-  duckdb::DatabaseInstance& Database() const noexcept { return *_db; }
+  const CodecPolicy& Policy() const noexcept { return _policy; }
 
  private:
   struct ColumnEntry {
@@ -142,8 +142,8 @@ class ColWriter final {
   static ColumnMeta Assemble(Column& column);
 
   FileTracker& _tracker;
-  duckdb::DatabaseInstance* _db;
   WriteTier _tier;
+  CodecPolicy _policy;
   const IndexFieldOptions* _field_options = nullptr;
   ColFileWriter _file;
   std::shared_ptr<SegmentReader> _reader;

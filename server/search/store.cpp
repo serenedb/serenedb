@@ -43,8 +43,10 @@
 #include <iresearch/index/merge/merge_executor.hpp>
 #include <iresearch/index/merge/merge_order.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/database_file_opener.hpp>
 #include <iresearch/main/database_manager.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/block_manager.hpp>
@@ -206,6 +208,17 @@ size_t SortedMergeInputsMax() {
   return irs::kSortedMergeInputsMax;
 }
 
+std::unique_ptr<irs::RunningMerge> StartMerge(
+  duckdb::ClientContext& context, irs::MergeWriter& merger, uint64_t id,
+  const irs::Workers& workers, const irs::MergeProgress& progress,
+  bool presorted) {
+  auto options = merger.Options();
+  options.workers = &workers;
+  return std::make_unique<irs::RunningMerge>(context, merger.Directory(), id,
+                                             merger.Readers(), options,
+                                             progress, presorted);
+}
+
 irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
                              bool presorted = true) {
   auto& engine = GetSearchEngine();
@@ -213,9 +226,29 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
   const auto workers = engine.BackgroundWorkers(merge.threads);
   const MergeContexts::Lease context{engine.Merges(), merge};
   auto merged =
-    merger.Flush(*context, id, [] { return true; }, &workers, presorted);
+    StartMerge(*context, merger, id, workers, {}, presorted)->Finish();
   SDB_ASSERT(merged);
   return std::move(*merged);
+}
+
+irs::CodecPolicy Codecs() {
+  const auto& config = duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db());
+  const auto forced =
+    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
+  irs::CodecPolicy policy{
+    .forced = irs::codecs::IsCodec(forced)
+                ? forced
+                : duckdb::CompressionType::COMPRESSION_AUTO,
+    .shredded_rows_min =
+      duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config),
+    .shredded_type = config.options.force_variant_shredding,
+  };
+  for (const auto disabled : config.GetDisabledCompressionMethods()) {
+    if (irs::codecs::IsCodec(disabled)) {
+      policy.disabled.set(std::to_underlying(disabled));
+    }
+  }
+  return policy;
 }
 
 }  // namespace
@@ -226,6 +259,7 @@ irs::SegmentWriterOptions Store::MergeOptions(
     .scorer = _topk_scorer.get(),
     .field_options = options,
     .sort = to_disk && !_sort.empty() ? &_sort : nullptr,
+    .codecs = Codecs(),
   };
 }
 
@@ -317,7 +351,7 @@ bool Store::CloseFiles() {
 }
 
 void Store::Open() {
-  auto& db = irs::Runtime::Get().Db();
+  auto& buffers = irs::Runtime::Get().Db().GetBufferManager();
   auto& fs = catalog::StorageFileSystem();
   _on_disk = !_in_memory;
   const auto memory = MemoryRoot(_db_id, _id);
@@ -329,17 +363,17 @@ void Store::Open() {
   const bool detached = _on_disk && _read_only;
   const auto hnsw = std::make_shared<irs::HnswBases>();
   _segments = std::make_shared<const irs::SegmentDirectory>(
-    db, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
-  _writes = detached
-              ? std::make_shared<const irs::SegmentDirectory>(
-                  db, fs, fs.JoinPath(memory, "segments"), nullptr, hnsw, true)
-              : _segments;
+    buffers, fs, _root, detached ? nullptr : _released, hnsw, !OwnsFiles());
+  _writes = detached ? std::make_shared<const irs::SegmentDirectory>(
+                         buffers, fs, fs.JoinPath(memory, "segments"), nullptr,
+                         hnsw, true)
+                     : _segments;
   {
     WithPublishedConfig([&](const auto& config) { OpenVersions(config); });
   }
   if (IsSearchTable()) {
     _pieces = std::make_shared<const irs::SegmentDirectory>(
-      db, fs, fs.JoinPath(memory, "pieces"), nullptr, hnsw, true);
+      buffers, fs, fs.JoinPath(memory, "pieces"), nullptr, hnsw, true);
   }
 }
 
@@ -435,6 +469,7 @@ irs::SegmentSession Store::Session() const {
             .scorer = _topk_scorer.get(),
             .workers = &BuildWorkers(),
             .sort = _sort.empty() ? nullptr : &_sort,
+            .codecs = Codecs(),
           },
           *catalog::SegmentIds(),
           Limits()};
@@ -926,9 +961,9 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
-    self._running = self._merger.Start(
-      **self._lease, self._id, [&self] { return self.Progress(); },
-      &self._workers);
+    self._running = StartMerge(
+      **self._lease, self._merger, self._id, self._workers,
+      [&self] { return self.Progress(); }, /*presorted=*/true);
   } catch (const std::exception& e) {
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,
@@ -1013,7 +1048,7 @@ std::shared_ptr<const irs::IndexFieldOptions> Store::CompactionOptions() {
 
 absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
                                   uint32_t target_segments) {
-  const irs::MergeWriter::FlushProgress progress = [&context] {
+  const irs::MergeProgress progress = [&context] {
     SDB_IF_FAILURE("slow_vacuum_merge") {
       absl::SleepFor(absl::Milliseconds(100));
     }
@@ -1051,7 +1086,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
       }
     }
     std::vector<GroupCompaction> results(groups.size());
-    irs::ParallelFor(irs::QueryWorkers(context), groups.size(), [&](size_t g) {
+    irs::ParallelFor(QueryWorkers(context), groups.size(), [&](size_t g) {
       results[g] = CompactGroup(groups[g], progress, workers, merge);
     });
     absl::Status status;

@@ -620,7 +620,7 @@ void EnableExternalFileCacheSetting::OnSet(SettingCallbackInfo &info, Value &inp
 //===----------------------------------------------------------------------===//
 // External File Cache Block Sizes
 //===----------------------------------------------------------------------===//
-static void ValidateExternalFileCacheBlockSize(const char *name, const Value &input) {
+static uint64_t ExternalFileCacheBlockSize(const char *name, const Value &input) {
 	RefuseNull(name, input);
 	const auto bytes = input.GetValue<uint64_t>();
 	if (bytes == 0) {
@@ -629,22 +629,31 @@ static void ValidateExternalFileCacheBlockSize(const char *name, const Value &in
 	if (!IsPowerOfTwo(bytes)) {
 		throw InvalidInputException("Invalid option for %s: block size must be a power of two, got %llu", name, bytes);
 	}
+	return bytes;
 }
 
 void ExternalFileCacheLocalMaxBlockSizeSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	ValidateExternalFileCacheBlockSize(Name, input);
+	const auto bytes = ExternalFileCacheBlockSize(Name, input);
+	if (info.db) {
+		info.db->GetExternalFileCache().SetLocalPieceSize(bytes);
+	}
 }
 
 void ExternalFileCacheRemoteMaxBlockSizeSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	ValidateExternalFileCacheBlockSize(Name, input);
+	const auto bytes = ExternalFileCacheBlockSize(Name, input);
+	if (info.db) {
+		info.db->GetExternalFileCache().SetRemotePieceSize(bytes);
+	}
 }
 
 void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	ValidateExternalFileCacheBlockSize(Name, input);
-	const auto bytes = input.GetValue<uint64_t>();
+	const auto bytes = ExternalFileCacheBlockSize(Name, input);
 	if (bytes < ExternalFileCache::MIN_BLOCK_SIZE || bytes > ExternalFileCache::MAX_BLOCK_SIZE) {
 		throw InvalidInputException("Invalid option for %s: block size must be between %llu and %llu bytes, got %llu",
 		                            Name, ExternalFileCache::MIN_BLOCK_SIZE, ExternalFileCache::MAX_BLOCK_SIZE, bytes);
+	}
+	if (info.db) {
+		info.db->GetExternalFileCache().SetBlockSize(bytes);
 	}
 }
 

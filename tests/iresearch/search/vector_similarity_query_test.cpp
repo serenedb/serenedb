@@ -538,7 +538,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
   auto& db = irs::Runtime::Get().Db();
   ::tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("seg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
       kId, vtype,
       {.row_group_size = kRowGroup, .compression = COMPRESSION_UNCOMPRESSED});

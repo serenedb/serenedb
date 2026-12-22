@@ -120,7 +120,7 @@ class ColCodecCorruptionTest : public TestBase {
              uint64_t& size) {
     tests::IndexDir dir{Db(), path.string()};
     {
-      irs::ColWriter w{Db(), dir.Tracker(kSeg), irs::WriteTier::Flush};
+      irs::ColWriter w{dir.Buffers(), dir.Tracker(kSeg), irs::WriteTier::Flush};
       auto& cw = w.OpenColumn(
         kField, c.type, {.row_group_size = kRgSize, .compression = c.codec});
       for (uint64_t pos = 0; pos < c.rows;) {
@@ -1465,7 +1465,7 @@ TEST_F(ColCodecCorruptionTest,
     out->Close();
   }
   const auto file = dir.Open("tiny", duckdb::MappedFileAccess::SEQUENTIAL);
-  irs::ReadContext ctx{Db(), file.get()};
+  irs::ReadContext ctx{Db().GetBufferManager(), file.get()};
   duckdb::Vector result{LogicalType::VARCHAR, 1};
   try {
     ctx.ReadString(result, 0, 0);

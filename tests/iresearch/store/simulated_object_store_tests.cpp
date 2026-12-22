@@ -284,7 +284,7 @@ TEST(SimulatedObjectStoreTest,
 
 TEST(SimulatedObjectStoreTest, parallel_for_rethrows_what_a_body_threw) {
   ASSERT_SQL_ERROR(
-    irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db()), 4,
+    irs::ParallelFor(irs::IoWorkers(irs::Runtime::Get().Db().GetScheduler()), 4,
                      [](size_t i) {
                        if (i == 2) {
                          THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),

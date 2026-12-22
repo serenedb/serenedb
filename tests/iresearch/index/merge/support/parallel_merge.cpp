@@ -92,6 +92,11 @@ bool ExecuteMerge(duckdb::ClientContext& context, irs::MergePlan& plan) {
   return statement.Finish();
 }
 
+bool ExecuteMerge(irs::MergePlan& plan) {
+  const MergeSession session{plan.Threads()};
+  return ExecuteMerge(session.Context(), plan);
+}
+
 bool RunPrep(irs::MergePlan& plan) {
   irs::PrepWork work{plan.PrepUnits()};
   while (const auto unit = work.Pick(AnyUnitFits)) {
@@ -111,9 +116,15 @@ bool PreparePlan(irs::MergePlan& plan, size_t threads) {
   return RunSetup(plan, threads) && RunPrep(plan);
 }
 
+irs::Workers MergeWorkers(size_t threads) {
+  return {
+    .scheduler = &irs::Runtime::Get().Db().GetScheduler(),
+    .width = threads,
+  };
+}
+
 bool ExecutePlan(irs::MergePlan& plan) {
-  const MergeSession session{plan.Threads()};
-  return ExecuteMerge(session.Context(), plan);
+  return irs::RunStages(plan, MergeWorkers(plan.Threads()));
 }
 
 bool OrderKeys(irs::KeyOrder& order, size_t partitions,

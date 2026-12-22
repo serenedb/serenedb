@@ -367,10 +367,12 @@ SegmentPtr MergeInto(const tests::IndexDir& out,
                      const irs::MergeProgress& progress,
                      irs::MergeProfile* profile, bool presorted) {
   auto doc_map = irs::MakeMergeDocMap(inputs);
-  const MergeSession session{threads};
-  return Own(irs::MergeSegments(session.Context(), out.Directory(),
+  const auto workers = MergeWorkers(threads);
+  auto parallel = options;
+  parallel.workers = &workers;
+  return Own(irs::MergeSegments(out.Directory(),
                                 irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, progress, profile, presorted));
+                                parallel, progress, profile, presorted));
 }
 
 SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
@@ -378,9 +380,10 @@ SegmentPtr MergeInto(duckdb::ClientContext& context, const tests::IndexDir& out,
                      const irs::SegmentWriterOptions& options,
                      const irs::MergeProgress& progress) {
   auto doc_map = irs::MakeMergeDocMap(inputs);
-  return Own(irs::MergeSegments(context, out.Directory(),
-                                irs::NextSegmentId(out.SegmentIds()), doc_map,
-                                options, progress));
+  return Own(irs::RunningMerge{
+    context, out.Directory(), irs::NextSegmentId(out.SegmentIds()), doc_map,
+    options, progress}
+               .Finish());
 }
 
 std::shared_ptr<const irs::SegmentView> AllDeleted(
@@ -425,8 +428,7 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       const auto& base = source.Base();
       const auto& directory = base.Directory();
       auto files = base.Files();
-      auto meta = irs::ReadSegment(directory.Db(), directory.Fs(),
-                                   directory.Root(), files);
+      auto meta = irs::ReadSegment(directory.Fs(), directory.Root(), files);
       meta.columns.clear();
       meta.row_group_starts.clear();
       files.kinds &= ~irs::kColFile;
@@ -434,7 +436,7 @@ WithoutColumnStore::WithoutColumnStore(const irs::SegmentView& source)
       return std::make_shared<const irs::Segment>(
         base.Id(), base.Docs(), base.Bytes(),
         std::make_shared<const irs::SegmentReader>(
-          directory.Db(), directory.Fs(), directory.Root(), files,
+          directory.Buffers(), directory.Fs(), directory.Root(), files,
           std::move(meta), directory.Hnsw()));
     }()},
     irs::SegmentView{*segment, source.Deleted(), nullptr, 0} {}

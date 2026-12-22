@@ -23,27 +23,19 @@
 #include <iresearch/storage/block.hpp>
 #include <iresearch/storage/block_allocator.hpp>
 #include <iresearch/storage/block_manager.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 
-namespace duckdb {
-
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
 
 class BlockManager : public duckdb::BlockManager {
  public:
-  BlockManager(duckdb::DatabaseInstance& db,
+  BlockManager(duckdb::BufferManager& buffers,
                duckdb::optional_idx block_alloc_size,
-               duckdb::idx_t block_header_size) noexcept
-    : duckdb::BlockManager{duckdb::BufferManager::GetBufferManager(db),
-                           block_alloc_size, block_header_size},
-      _db{&db},
-      _allocator{&duckdb::BlockAllocator::Get(db)} {}
-
-  duckdb::DatabaseInstance& Database() noexcept { return *_db; }
+               duckdb::idx_t block_header_size)
+    : duckdb::BlockManager{buffers, block_alloc_size, block_header_size},
+      _allocator{&buffers.GetBufferPool().GetBlockAllocator()} {}
 
   std::unique_ptr<duckdb::Block> CreateBlock(
     duckdb::block_id_t block_id, duckdb::FileBuffer* source_buffer) override {
@@ -55,7 +47,6 @@ class BlockManager : public duckdb::BlockManager {
   }
 
  protected:
-  duckdb::DatabaseInstance* _db;
   duckdb::BlockAllocator* _allocator;
 };
 

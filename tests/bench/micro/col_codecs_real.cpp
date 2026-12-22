@@ -329,9 +329,9 @@ void OpenReader(ColSeg& seg) {
   auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
   const auto files = ColFiles(fs, seg.path.string());
   auto meta =
-    irs::ParseSegmentBody(CsDb(), files, irs::format_utils::View(seg.meta));
+    irs::ParseSegmentBody(files, irs::format_utils::View(seg.meta));
   seg.reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
+    CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(
       fs, seg.path.string(), irs::FileName(kSeg, irs::kColFile),
       files.Size(irs::kColFile), {}, duckdb::MappedFileAccess::RANDOM),
@@ -425,7 +425,7 @@ struct Built {
 std::shared_ptr<const irs::SegmentReader> ColWrite(irs::FileTracker& tracker,
                                                    const ColArm& arm) {
   const auto& data = Data();
-  irs::ColWriter w{CsDb(), tracker, Tier()};
+  irs::ColWriter w{CsDb().GetBufferManager(), tracker, Tier()};
   auto& cw = w.OpenColumn(
     kField, data.type,
     {.row_group_size = RowGroupSize(),
@@ -452,9 +452,9 @@ Built Measure(duckdb::FileSystem& fs, std::string_view root,
               std::string_view seg, const ColArm& arm) {
   const auto& data = Data();
   const auto files = ColFiles(fs, root);
-  auto meta = irs::ParseSegmentBody(CsDb(), files, seg);
+  auto meta = irs::ParseSegmentBody(files, seg);
   irs::SegmentReader reader{
-    CsDb(),
+    CsDb().GetBufferManager(),
     irs::format_utils::OpenInput(fs, root, irs::FileName(kSeg, irs::kColFile),
                                  files.Size(irs::kColFile), {},
                                  duckdb::MappedFileAccess::SEQUENTIAL),

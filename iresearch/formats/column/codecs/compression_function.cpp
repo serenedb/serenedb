@@ -49,7 +49,7 @@ bool CompressAs(duckdb::CompressionType type, ColumnDataCheckpointData& data) {
 
 duckdb::BufferHandle ColumnSegment::Pin() const {
   auto handle = block;
-  return ctx.Database().GetBufferManager().Pin(handle);
+  return ctx.GetBufferManager().Pin(handle);
 }
 
 duckdb::BufferHandle& ColumnFetchState::GetOrInsertHandle(

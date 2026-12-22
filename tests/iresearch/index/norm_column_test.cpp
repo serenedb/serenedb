@@ -227,7 +227,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
     tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
     std::unique_ptr<irs::SegmentReader> index;
     {
-      irs::ColWriter w{Db(), dir.Tracker("flush_empty_typed")};
+      irs::ColWriter w{dir.Buffers(), dir.Tracker("flush_empty_typed")};
       irs::SegmentNormsWriter norms{dir.Tracker("flush_empty_typed")};
       norms.Open(/*id=*/3, /*row_group_size=*/128);
       auto& cw = w.OpenColumn(/*id=*/1, duckdb::LogicalType::BIGINT);

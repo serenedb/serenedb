@@ -211,9 +211,12 @@ class EngineMergeExecutorTest : public ::testing::Test {
     const auto reader = _dir.Read();
     auto doc_map = DocMapOf(reader);
     const tests::merge::MergeSession session{threads};
-    return irs::MergeSegments(session.Context(), _dir.Directory(),
-                              irs::NextSegmentId(_dir.SegmentIds()), doc_map,
-                              _options.Writer(), progress, profile);
+    const auto merge = Start(session, doc_map, _dir, progress);
+    auto merged = merge->Finish();
+    if (profile) {
+      *profile = merge->Profile();
+    }
+    return merged;
   }
 
   std::unique_ptr<irs::RunningMerge> Start(
@@ -374,7 +377,7 @@ TEST_F(EngineMergeExecutorTest, StopAtAnyPointFailsTheMerge) {
     if (!tests::merge::RunSetup(plan, 8)) {
       return false;
     }
-    return tests::merge::ExecutePlan(plan);
+    return tests::merge::ExecuteMerge(plan);
   };
   std::atomic<size_t> calls{0};
   ASSERT_TRUE(merge([&] {
@@ -507,13 +510,13 @@ TEST_F(EngineMergeExecutorTest, UnitErrorReachesTheCaller) {
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::IndexDir failing{out.Buffers(), failing_fs, out.Root()};
   const auto planned = PlanOutput(failing);
   const irs::SegmentWriterOptions options{};
   irs::MergePlan plan{
     failing.Directory(), *planned.tracker, doc_map, options, {}};
   ASSERT_TRUE(tests::merge::RunSetup(plan, 1));
-  EXPECT_THROW(std::ignore = tests::merge::ExecutePlan(plan),
+  EXPECT_THROW(std::ignore = tests::merge::ExecuteMerge(plan),
                irs::SqlException);
 }
 
@@ -545,7 +548,7 @@ TEST_F(EngineMergeExecutorTest,
   auto doc_map = DocMapOf(reader);
   const auto out = MemoryDir();
   NoIndexFileSystem failing_fs{out.Fs()};
-  const tests::IndexDir failing{out.Db(), failing_fs, out.Root()};
+  const tests::IndexDir failing{out.Buffers(), failing_fs, out.Root()};
   const tests::merge::MergeSession session{4};
   Finished finished;
   absl::Notification installed;

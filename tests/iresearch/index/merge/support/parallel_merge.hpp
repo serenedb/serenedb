@@ -68,9 +68,13 @@ bool RunUnit(irs::MergePlan& plan, size_t unit);
 [[nodiscard]] bool ExecuteMerge(duckdb::ClientContext& context,
                                 irs::MergePlan& plan);
 
+[[nodiscard]] bool ExecuteMerge(irs::MergePlan& plan);
+
 bool RunPrep(irs::MergePlan& plan);
 
 bool PreparePlan(irs::MergePlan& plan, size_t threads);
+
+irs::Workers MergeWorkers(size_t threads);
 
 bool ExecutePlan(irs::MergePlan& plan);
 

@@ -212,10 +212,9 @@ TEST_F(MergePlanTest, AMergeOfOnlyDeletedDocsFinishesWithoutFiles) {
     _doc_map.emplace_back(deleted.back().get());
   }
   const auto out = MemoryDir();
-  const MergeSession session{1};
-  const auto merged = irs::MergeSegments(
-    session.Context(), out.Directory(), irs::NextSegmentId(out.SegmentIds()),
-    _doc_map, {.field_options = &_field_options});
+  const auto merged =
+    irs::MergeSegments(out.Directory(), irs::NextSegmentId(out.SegmentIds()),
+                       _doc_map, {.field_options = &_field_options});
   ASSERT_TRUE(merged);
   EXPECT_FALSE(merged->segment);
   EXPECT_TRUE(out.Files().empty());

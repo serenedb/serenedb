@@ -53,7 +53,6 @@
 #include <unordered_set>
 
 #include "formats/column/test_cs_helpers.hpp"
-#include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
 #include "index_dir.hpp"
@@ -102,8 +101,7 @@ irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
                              const irs::SegmentWriterOptions& options,
                              irs::MergeProfile* profile = nullptr) {
   auto doc_map = irs::MakeMergeDocMap(segments);
-  const tests::merge::MergeSession session{1};
-  return irs::MergeSegments(session.Context(), dir.Directory(),
+  return irs::MergeSegments(dir.Directory(),
                             irs::NextSegmentId(dir.SegmentIds()), doc_map,
                             options, {}, profile)
     .value_or(irs::WrittenSegment{});
@@ -111,10 +109,8 @@ irs::WrittenSegment MergeAll(const tests::IndexDir& dir,
 
 irs::WrittenSegment FlushInto(
   irs::MergeWriter& writer, const tests::IndexDir& dir,
-  const irs::MergeWriter::FlushProgress& progress = {}) {
-  const tests::merge::MergeSession session{1};
-  return writer
-    .Flush(session.Context(), irs::NextSegmentId(dir.SegmentIds()), progress)
+  const irs::MergeProgress& progress = {}) {
+  return writer.Flush(irs::NextSegmentId(dir.SegmentIds()), progress)
     .value_or(irs::WrittenSegment{});
 }
 
@@ -390,7 +386,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
   // test default progress (false)
   {
     tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-    irs::MergeWriter::FlushProgress progress;
+    irs::MergeProgress progress;
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
 
@@ -410,7 +406,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
   // test always-false progress
   {
     tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-    irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
+    irs::MergeProgress progress = []() -> bool { return false; };
     const irs::SegmentWriterOptions options{};
     irs::MergeWriter writer(dir.Directory(), options);
 
@@ -423,7 +419,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
   // test always-true progress
   {
     tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-    irs::MergeWriter::FlushProgress progress =
+    irs::MergeProgress progress =
       [&progress_call_count]() -> bool {
       ++progress_call_count;
       return true;
@@ -453,7 +449,7 @@ TEST_P(MergeWriterTestCase, test_merge_writer_flush_progress) {
     absl::Mutex mutex;
     size_t call_count = i;
     tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-    irs::MergeWriter::FlushProgress progress = [&mutex, &call_count]() -> bool {
+    irs::MergeProgress progress = [&mutex, &call_count]() -> bool {
       absl::MutexLock lock{&mutex};
       return call_count != 0 && --call_count != 0;
     };

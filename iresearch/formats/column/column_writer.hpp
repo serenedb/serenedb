@@ -74,6 +74,13 @@ struct ColumnWriterOptions {
   bool operator==(const ColumnWriterOptions&) const = default;
 };
 
+struct CodecPolicy {
+  duckdb::CompressionType forced = duckdb::CompressionType::COMPRESSION_AUTO;
+  codecs::CodecSet disabled;
+  int64_t shredded_rows_min = 30000;
+  duckdb::LogicalType shredded_type;
+};
+
 struct ColumnWriteState {
   codecs::ColumnTuning tuning;
   uint64_t list_running = 0;
@@ -278,10 +285,7 @@ class ColumnWriter final {
   field_id _id;
   duckdb::LogicalType _type;
   ColumnWriterOptions _options;
-  duckdb::CompressionType _method = duckdb::CompressionType::COMPRESSION_AUTO;
-  duckdb::CompressionType _global_method =
-    duckdb::CompressionType::COMPRESSION_AUTO;
-  codecs::CodecSet _disabled;
+  duckdb::CompressionType _method;
   std::vector<WriteChunk> _staged;
   std::vector<duckdb::VectorCache> _staged_caches;
   std::unique_ptr<duckdb::Vector> _null_pad;
@@ -296,8 +300,6 @@ class ColumnWriter final {
   StagingBudget _budget;
   bool _deferred = false;
   duckdb::Vector _distinct_hashes{duckdb::LogicalType::HASH, nullptr};
-  int64_t _variant_min_shred_size = -1;
-  duckdb::LogicalType _force_variant_shredding;
   std::vector<std::unique_ptr<ListIngest>> _ingest;
   std::vector<duckdb::UnifiedVectorFormat> _field_rows;
   ColumnMeta _meta;

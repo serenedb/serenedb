@@ -738,7 +738,7 @@ irs::SegmentFiles SegFiles(uint64_t id, uint64_t size) {
 irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
                            irs::SegmentMeta columns = {}) {
   auto& tracker = dir.Tracker(irs::FileName(id));
-  const irs::SegmentReader reader{dir.Db(), nullptr, std::move(columns)};
+  const irs::SegmentReader reader{dir.Buffers(), nullptr, std::move(columns)};
   irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
     irs::WriteSegmentColumns(out, reader);
   });
@@ -746,7 +746,7 @@ irs::SegmentFiles WriteSeg(const IndexDir& dir, uint64_t id,
 }
 
 irs::SegmentMeta ReadSeg(const IndexDir& dir, const irs::SegmentFiles& files) {
-  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(), files);
+  return irs::ReadSegment(dir.Fs(), dir.Root(), files);
 }
 
 std::string SegBytes(const IndexDir& dir, uint64_t id) {
@@ -898,7 +898,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
   auto& db = ::irs::Runtime::Get().Db();
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker(segment_name)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(segment_name)};
     populate(w);
     w.Commit(row_count);
     dir.Seal(segment_name, *w.TakeReader());
@@ -1052,7 +1052,7 @@ TEST_P(FormatTestCase, columns_rw) {
   };
 
   {
-    irs::ColWriter w{db, dir.Tracker("_1")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("_1")};
     auto& f0 = irs::tests::OpenBlobColumn(w, kF0);
     auto& f1 = irs::tests::OpenBlobColumn(w, kF1);
     irs::tests::OpenBlobColumn(w, kEmpty);  // empty column in the middle
@@ -1092,7 +1092,7 @@ TEST_P(FormatTestCase, columns_rw) {
   static constexpr irs::field_id kS2F1 = 1;
   static constexpr irs::field_id kS2F2 = 2;
   {
-    irs::ColWriter w{db, dir.Tracker("_2")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("_2")};
     auto& f0 = irs::tests::OpenBlobColumn(w, kS2F0);
     irs::tests::OpenBlobColumn(w, kS2F1);  // pushed but never written
     auto& f2 = irs::tests::OpenBlobColumn(w, kS2F2);
@@ -1401,7 +1401,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_typed")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("columns_rw_typed")};
 
     // Typed BIGINT column.
     auto& cw_int = w.OpenColumn(kIntId, duckdb::LogicalType::BIGINT);
@@ -1589,7 +1589,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   constexpr irs::field_id kRgIntId = 100;
   constexpr irs::field_id kRgStrId = 101;
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_typed_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("columns_rw_typed_rg")};
     auto& cw_int = w.OpenColumn(kRgIntId, duckdb::LogicalType::BIGINT,
                                 {.row_group_size = 512});
     duckdb::Vector batch{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
@@ -1800,7 +1800,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_bit_mask_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("columns_rw_bit_mask_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -1968,7 +1968,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_dense_mask_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("columns_rw_dense_mask_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -2160,7 +2160,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("columns_rw_big_document_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("columns_rw_big_document_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     std::string payload(kSmallPayloadSize, '\0');
@@ -2218,7 +2218,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   IndexDir dir{db, TestEnv::MemoryRoot()};
 
   {
-    irs::ColWriter w{db, dir.Tracker("_rollback_seg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("_rollback_seg")};
     irs::tests::OpenBlobColumn(w, /*id=*/1);
     w.Rollback();
   }
@@ -2234,7 +2234,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   static constexpr irs::field_id kIdCol = 7;
   static constexpr irs::field_id kNameCol = 8;
   auto write_seg = [&](const SegSpec& seg, uint64_t prefix) {
-    irs::ColWriter w{db, dir.Tracker(seg.name)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(seg.name)};
     auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
     auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
     for (uint64_t i = 0; i < seg.row_count; ++i) {
@@ -2335,7 +2335,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   constexpr uint64_t kBigRows = 2048;
   constexpr std::string_view kBigSeg = "_big";
   {
-    irs::ColWriter w{db, dir.Tracker(kBigSeg)};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker(kBigSeg)};
     auto& id_w =
       w.OpenColumn(kIdCol, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     auto& name_w = w.OpenColumn(kNameCol, duckdb::LogicalType::BLOB,
@@ -2525,7 +2525,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("same_col_empty_repeat_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("same_col_empty_repeat_rg")};
     auto& id_w = w.OpenColumn(kBigIdCol, duckdb::LogicalType::BLOB,
                               {.row_group_size = 512});
     auto& name_w = w.OpenColumn(kBigNameCol, duckdb::LogicalType::BLOB,
@@ -2718,7 +2718,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("sparse_dense_block_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("sparse_dense_block_rg")};
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
@@ -2957,7 +2957,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("border_case_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("border_case_rg")};
     auto& dense = w.OpenColumn(kBigDenseId, duckdb::LogicalType::BLOB,
                                {.row_group_size = 512});
     auto& sparse = w.OpenColumn(kBigSparseId, duckdb::LogicalType::BLOB,
@@ -3153,7 +3153,7 @@ TEST_P(FormatTestCase, columns_issue700) {
   auto& db = ::irs::Runtime::Get().Db();
   IndexDir dir{db, TestEnv::MemoryRoot()};
   {
-    irs::ColWriter w{db, dir.Tracker("issue700_rg")};
+    irs::ColWriter w{dir.Buffers(), dir.Tracker("issue700_rg")};
     auto& cw = w.OpenColumn(kBigColId, duckdb::LogicalType::BLOB,
                             {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {

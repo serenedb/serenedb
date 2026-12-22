@@ -81,14 +81,13 @@ void CommitNames(const tests::IndexDir& dir,
 
 irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
                         const irs::SegmentView& segment) {
-  return irs::ReadSegment(dir.Db(), dir.Fs(), dir.Root(),
-                          segment.Base().Files());
+  return irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
 }
 
 std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
                                                      duckdb::FileSystem& fs) {
   return std::make_shared<const irs::SegmentDirectory>(
-    dir.Db(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
+    dir.Buffers(), fs, dir.Root(), nullptr, std::make_shared<irs::HnswBases>(),
     false);
 }
 

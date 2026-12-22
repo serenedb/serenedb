@@ -111,12 +111,11 @@ CentroidsBuildParams DeepParams() {
   };
 }
 
-void WriteVectorColumn(const ::tests::IndexDir& dir,
-                       duckdb::DatabaseInstance& db, field_id id, uint32_t d,
+void WriteVectorColumn(const ::tests::IndexDir& dir, field_id id, uint32_t d,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
-  ColWriter w{db, dir.Tracker("seg")};
+  ColWriter w{dir.Buffers(), dir.Tracker("seg")};
   auto& cw = w.OpenColumn(id, atype, {.row_group_size = 4096});
   uint64_t pos = 0;
   while (pos < n) {
@@ -470,11 +469,11 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
 
   duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, *db.instance, kVec, d, data);
+  WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{
-    dir.Db(),
+    dir.Buffers(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
                             dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),
@@ -498,11 +497,11 @@ TEST(centroids_builder_test,
 
   duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, *db.instance, kVec, d, data);
+  WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
   SegmentReader r{
-    dir.Db(),
+    dir.Buffers(),
     format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
                             dir.Written("seg").Size(kColFile), {},
                             duckdb::MappedFileAccess::SEQUENTIAL),

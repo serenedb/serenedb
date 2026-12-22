@@ -88,11 +88,4 @@ class RunningMerge {
   bool _merged = false;
 };
 
-[[nodiscard]] std::optional<WrittenSegment> MergeSegments(
-  duckdb::ClientContext& context,
-  std::shared_ptr<const SegmentDirectory> directory, uint64_t id,
-  MergeDocMap& doc_map, const SegmentWriterOptions& options,
-  const MergeProgress& progress = {}, MergeProfile* profile = nullptr,
-  bool presorted = true);
-
 }  // namespace irs

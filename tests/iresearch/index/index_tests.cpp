@@ -1794,7 +1794,7 @@ TEST_P(IndexTestCase, compact_progress) {
     ASSERT_EQ(1, reader[0].Docs());
     ASSERT_EQ(1, reader[1].Docs());
 
-    irs::MergeWriter::FlushProgress progress;
+    irs::MergeProgress progress;
 
     ASSERT_NE(0, dir.Merge(policy, {}, progress));
     dir.Commit(writer);  // write compacted segment
@@ -1819,7 +1819,7 @@ TEST_P(IndexTestCase, compact_progress) {
     ASSERT_EQ(1, reader[0].Docs());
     ASSERT_EQ(1, reader[1].Docs());
 
-    irs::MergeWriter::FlushProgress progress = []() -> bool { return false; };
+    irs::MergeProgress progress = []() -> bool { return false; };
 
     ASSERT_EQ(0, dir.Merge(policy, {}, progress));
     dir.Commit(writer);  // write compacted segment
@@ -1854,7 +1854,7 @@ TEST_P(IndexTestCase, compact_progress) {
     ASSERT_EQ(max_docs, reader[0].Docs());
     ASSERT_EQ(max_docs, reader[1].Docs());
 
-    irs::MergeWriter::FlushProgress progress =
+    irs::MergeProgress progress =
       [&progress_call_count]() -> bool {
       ++progress_call_count;
       return true;
@@ -1892,7 +1892,7 @@ TEST_P(IndexTestCase, compact_progress) {
     ASSERT_EQ(max_docs, reader[0].Docs());
     ASSERT_EQ(max_docs, reader[1].Docs());
 
-    irs::MergeWriter::FlushProgress progress = [&call_count]() -> bool {
+    irs::MergeProgress progress = [&call_count]() -> bool {
       return --call_count;
     };
 

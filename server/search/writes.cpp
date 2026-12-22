@@ -52,6 +52,7 @@
 #include "connector/constraint_keys.h"
 #include "connector/full_scanner.h"
 #include "connector/search_sink_writer.hpp"
+#include "search/engine.h"
 #include "search/log_entry.h"
 #include "search/task.h"
 
@@ -353,7 +354,7 @@ std::optional<Duplicate> FindDuplicate(
   const auto below = [](const duckdb::string_t& key, std::string_view bound) {
     return key.AsView() < bound;
   };
-  irs::ParallelFor(irs::QueryWorkers(context), found.size(), [&](size_t part) {
+  irs::ParallelFor(QueryWorkers(context), found.size(), [&](size_t part) {
     const KeyRange range{
       .from = part == 0 ? std::string_view{} : bounds[part - 1],
       .to = part == bounds.size() ? std::string_view{} : bounds[part]};
@@ -860,7 +861,7 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
                         irs::DocRemovalBuilder&& positions) {
   const auto& reader = PinnedVersion(context, *store);
   auto removal =
-    std::move(positions).Finish(reader.Segments(), irs::On(context));
+    std::move(positions).Finish(reader.Segments(), On(context));
   auto& w = EnsureStoreWrites(store);
   std::vector<StoreWrites::RemovedKeys> removed;
   duckdb::StringHeap heap;
@@ -2045,7 +2046,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   for (const auto& [store_id, w] : _writes) {
     CheckChanged(w, w.changed);
   }
-  const auto parallel = irs::On(context);
+  const auto parallel = On(context);
   for (auto& [store_id, w] : _writes) {
     auto& changes = w.changes;
     if (!w.owner ||
@@ -2156,7 +2157,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
     if (!w.changes.patches.empty()) {
       w.changes.patches = table.Resolve(std::move(w.changes.patches));
       if (Logged(w)) {
-        PackPatches(w.changes.patches, kLogFrameBytes, irs::On(context));
+        PackPatches(w.changes.patches, kLogFrameBytes, On(context));
       }
     }
   }

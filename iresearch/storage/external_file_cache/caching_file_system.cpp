@@ -167,7 +167,7 @@ std::shared_ptr<InputFile> CachingFileHandle::GetInputFile() {
 }
 
 FileBufferHandleGroup CachingFileHandle::ReadUncached(idx_t nr_bytes, idx_t location) {
-	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	auto buf = ExternalFileCache::AllocateUncached(db.GetBufferManager(), nr_bytes);
 	auto handle = GetFileHandle();
 	const auto read_start = std::chrono::steady_clock::now();
 	handle->Read(context, buf.GetDataMutable(), nr_bytes, location);
@@ -218,7 +218,7 @@ std::optional<FileBufferHandleGroup> CachingFileHandle::TryReadResident(idx_t nr
 	if (CacheAllowed()) {
 		return std::nullopt;
 	}
-	auto buf = ExternalFileCache::AllocateUncached(db, nr_bytes);
+	auto buf = ExternalFileCache::AllocateUncached(db.GetBufferManager(), nr_bytes);
 	if (!GetFileHandle()->TryReadWithoutWaiting(context, buf.GetDataMutable(), nr_bytes, location)) {
 		return std::nullopt;
 	}

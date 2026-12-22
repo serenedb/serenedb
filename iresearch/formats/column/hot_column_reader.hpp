@@ -33,11 +33,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
-namespace duckdb {
-
-class DatabaseInstance;
-
-}  // namespace duckdb
 namespace irs {
 
 duckdb::BaseStatistics ChunkStatistics(const duckdb::LogicalType& type,
@@ -67,13 +62,13 @@ struct HotColumnPart {
 
 class HotColumnReader final : public ColumnReader {
  public:
-  static std::unique_ptr<ColumnReader> Make(duckdb::DatabaseInstance& db,
-                                            StagedColumn&& column,
+  static std::unique_ptr<ColumnReader> Make(StagedColumn&& column,
                                             HotChunkStats* stats);
 
   static std::unique_ptr<ColumnReader> Concat(
-    duckdb::DatabaseInstance& db, field_id id, const duckdb::LogicalType& type,
-    DistinctStats distinct, std::span<const HotColumnPart> parts);
+    duckdb::BufferManager& buffers, field_id id,
+    const duckdb::LogicalType& type, DistinctStats distinct,
+    std::span<const HotColumnPart> parts);
 
   HotColumnReader(field_id id, duckdb::LogicalType type,
                   std::vector<ColumnBlockMeta> blocks,
@@ -120,8 +115,7 @@ class HotColumnReader final : public ColumnReader {
   void NewOutputVector(ScanState&) const final {}
 
  private:
-  static std::unique_ptr<HotColumnReader> Build(duckdb::DatabaseInstance& db,
-                                                StagedColumn&& column,
+  static std::unique_ptr<HotColumnReader> Build(StagedColumn&& column,
                                                 HotChunkStats* stats);
 
   size_t ChunkOf(uint64_t row) const noexcept;

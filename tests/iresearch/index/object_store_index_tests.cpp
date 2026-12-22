@@ -57,7 +57,6 @@
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
 #include "index/index_tests.hpp"
-#include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "store/simulated_object_store.hpp"
 #include "tests_param.hpp"
@@ -339,7 +338,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{dir.Buffers(), dir.Tracker("seg")};
     auto& plain = writer.OpenColumn(
       kPlain, duckdb::LogicalType::BIGINT,
       {.row_group_size = kRgSize,
@@ -465,7 +464,7 @@ int64_t Mixed(uint64_t row) {
 
 void WriteMixedColumn(const tests::IndexDir& dir, irs::field_id id,
                       uint32_t rg_size, uint64_t rows) {
-  irs::ColWriter writer{Db(), dir.Tracker("seg")};
+  irs::ColWriter writer{dir.Buffers(), dir.Tracker("seg")};
   auto& plain =
     writer.OpenColumn(id, duckdb::LogicalType::BIGINT,
                       {.skip_validity = true, .row_group_size = rg_size});
@@ -604,7 +603,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
   tests::ObjectStore();
   const tests::IndexDir dir{Db(), Root()};
   {
-    irs::ColWriter writer{Db(), dir.Tracker("seg")};
+    irs::ColWriter writer{dir.Buffers(), dir.Tracker("seg")};
     auto& variants = writer.OpenColumn(kVariant, duckdb::LogicalType::VARIANT(),
                                        {.row_group_size = kRgSize});
     const auto source_type =
@@ -1025,9 +1024,7 @@ TEST(ObjectStoreIndexTest, a_merge_reads_its_segments_ahead) {
   const tests::IndexDir merged{Db(), TestEnv::MemoryRoot()};
   irs::MergeWriter merger{merged.Directory(), irs::SegmentWriterOptions{}};
   merger.Reset(reader);
-  const tests::merge::MergeSession session{1};
-  const auto flushed =
-    merger.Flush(session.Context(), irs::NextSegmentId(merged.SegmentIds()));
+  const auto flushed = merger.Flush(irs::NextSegmentId(merged.SegmentIds()));
   ASSERT_TRUE(flushed);
   ASSERT_NE(nullptr, flushed->segment);
   EXPECT_LT(store.Requests().get, blocks / 3);

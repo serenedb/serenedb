@@ -3,9 +3,6 @@
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -616,24 +613,16 @@ private:
 // ExternalFileCache
 //===--------------------------------------------------------------------===//
 
-ExternalFileCache::ExternalFileCache(DatabaseInstance &db_p)
-    : db(db_p), buffer_manager(BufferManager::GetBufferManager(db_p)) {
+ExternalFileCache::ExternalFileCache(BufferManager &buffer_manager_p, TaskScheduler &scheduler_p)
+    : buffer_manager(buffer_manager_p), scheduler(scheduler_p) {
 }
 
 ExternalFileCache::~ExternalFileCache() {
 	StopFetching();
 }
 
-ExternalFileCache &ExternalFileCache::Get(DatabaseInstance &db) {
-	return db.GetExternalFileCache();
-}
-
-ExternalFileCache &ExternalFileCache::Get(ClientContext &context) {
-	return context.db->GetExternalFileCache();
-}
-
-FilePin ExternalFileCache::AllocateUncached(DatabaseInstance &db, idx_t size) {
-	auto buffer = BufferManager::GetBufferManager(db).Allocate(MemoryTag::EXTERNAL_FILE_CACHE, size);
+FilePin ExternalFileCache::AllocateUncached(BufferManager &buffer_manager, idx_t size) {
+	auto buffer = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, size);
 	buffer.GetBlockHandle()->GetMemory().SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
 	const auto data = buffer.GetFileBuffer().InternalBuffer();
 	return FilePin(std::move(buffer), data, size);
@@ -672,7 +661,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks &blocks) {
 
 std::optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileRecord &record,
                                                                       const ExternalFileCacheFileInfo &info,
-                                                                      idx_t block_size, bool &sweep) {
+                                                                      bool &sweep) {
 	std::optional<FileRecord> replaced;
 	if (record.blocks) {
 		replaced = std::move(record);
@@ -680,8 +669,8 @@ std::optional<ExternalFileCache::FileRecord> ExternalFileCache::NewVersion(FileR
 		sweep = true;
 		sweep_at = NumericLimits<idx_t>::Maximum();
 	}
-	record =
-	    FileRecord {info, std::make_shared<ExternalFileCacheBlocks>(block_size, info.validation.file_size.GetIndex())};
+	record = FileRecord {info, std::make_shared<ExternalFileCacheBlocks>(block_size.load(std::memory_order_relaxed),
+	                                                                      info.validation.file_size.GetIndex())};
 	return replaced;
 }
 
@@ -699,13 +688,12 @@ std::shared_ptr<InputFile> ExternalFileCache::OpenFile(const std::string &path, 
 	FileRecord opened;
 	std::optional<FileRecord> replaced;
 	bool sweep = false;
-	const auto block_size = NewBlockSize();
 	{
 		absl::MutexLock guard(file_lock);
 		auto &record = files[path];
 		if (!record.blocks || (validate ? !CacheValidation::IsValid(record.info.validation, current.validation)
 		                                : record.info.validation.IsExpired())) {
-			replaced = NewVersion(record, current, block_size, sweep);
+			replaced = NewVersion(record, current, sweep);
 		} else if (validate) {
 			const auto preserved = record.info.validation.cache_valid_until;
 			record.info = current;
@@ -772,11 +760,10 @@ std::shared_ptr<InputFile> ExternalFileCache::CreateWrittenFile(const std::strin
 	FileRecord created;
 	std::optional<FileRecord> replaced;
 	bool sweep = false;
-	const auto block_size = NewBlockSize();
 	{
 		absl::MutexLock guard(file_lock);
 		auto &record = files[path];
-		replaced = NewVersion(record, info, block_size, sweep);
+		replaced = NewVersion(record, info, sweep);
 		created = record;
 	}
 	RetireRecord(std::move(replaced), sweep);
@@ -929,7 +916,6 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 	if (fetch) {
 		fetch->Run();
 	}
-	auto &scheduler = TaskScheduler::GetScheduler(db);
 	while (!scheduler.HasWorkers() && memory.IsLoading()) {
 		std::shared_ptr<Task> task;
 		if (!TakeFetchTask(task)) {
@@ -992,7 +978,7 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 		MarkUnused(file, offset, size);
 	};
 	if (file.ReuseForbidden()) {
-		auto result = AllocateUncached(db, size);
+		auto result = AllocateUncached(buffer_manager, size);
 		read(result.GetDataMutable());
 		return result;
 	}
@@ -1320,7 +1306,7 @@ FilePin ExternalFileCache::PinBytes(InputFile &file, idx_t offset, idx_t size) {
 		return pin;
 	}
 	auto pins = PinRange(file, offset, size);
-	auto result = AllocateUncached(db, size);
+	auto result = AllocateUncached(buffer_manager, size);
 	idx_t done = 0;
 	for (auto &pin : pins) {
 		memcpy(result.GetDataMutable() + done, pin.Ptr(), pin.Size());
@@ -1373,8 +1359,8 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 		}
 		return;
 	}
-	auto fetch = std::make_shared<ConcurrentFetch>(TaskScheduler::GetScheduler(db), file.shared_from_this(),
-	                                               plans.size(), pins.size());
+	auto fetch =
+	    std::make_shared<ConcurrentFetch>(scheduler, file.shared_from_this(), plans.size(), pins.size());
 	for (auto &plan : plans) {
 		auto &claimed = fetch->claimed.emplace_back(std::move(plan.claimed));
 		plan.claimed.clear();
@@ -1397,7 +1383,7 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 			absl::MutexLock guard(fetch_lock);
 			if (!stopped) {
 				if (!fetch_tasks) {
-					fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+					fetch_tasks = std::make_unique<TaskExecutor>(scheduler, TaskSchedulerType::ASYNC);
 				}
 				fetch_tasks->ScheduleTask([fetch]() { fetch->executor.Join(); }, "ExternalFileCacheFetchTask");
 				fetch.reset();
@@ -1591,7 +1577,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 		read_piece(offset, size);
 		return;
 	}
-	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
+	TaskExecutor executor(scheduler, TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	for (idx_t done = 0; done < size; done += piece_bytes) {
 		executor.ScheduleTask(
 		    [&read_piece, piece_offset = offset + done, piece_size = MinValue(piece_bytes, size - done)]() {
@@ -1613,7 +1599,7 @@ void ExternalFileCache::ScheduleFetch(InputFile &file, idx_t first_block, std::v
 		return;
 	}
 	if (!fetch_tasks) {
-		fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+		fetch_tasks = std::make_unique<TaskExecutor>(scheduler, TaskSchedulerType::ASYNC);
 	}
 	// the tasks keep the file open
 	const auto held = file.shared_from_this();
@@ -1731,10 +1717,6 @@ std::vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation()
 	return result;
 }
 
-idx_t ExternalFileCache::NewBlockSize() const {
-	return Settings::Get<ExternalFileCacheRemoteMinBlockSizeSetting>(db);
-}
-
 void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::span<const FileReadTarget> targets,
                                    idx_t offset, bool background, optional_ptr<FileReadProgress> progress) {
 	if (file.Info().on_disk) {
@@ -1773,8 +1755,8 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 }
 
 idx_t ExternalFileCache::PieceBlocks(const InputFile &file) const {
-	const idx_t piece = file.Info().on_disk ? Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(db)
-	                                        : Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(db);
+	const auto &piece_size = file.Info().on_disk ? local_piece_size : remote_piece_size;
+	const auto piece = piece_size.load(std::memory_order_relaxed);
 	return MaxValue<idx_t>(1, file.Blocks().BlockOf(MinValue(piece, MAX_REQUEST)));
 }
 

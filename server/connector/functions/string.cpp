@@ -35,6 +35,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/blob.hpp>
@@ -98,47 +99,22 @@ void InitcapFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-// to_bin(int32/int64) -> text -- ported from PgToBin
-template<typename T>
-void ToBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                   duckdb::Vector& result) {
+template<typename T, int DigitBits>
+void ToDigitsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                      duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
     args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      using U = std::make_unsigned_t<T>;
-      U uval = static_cast<U>(value);
-      if (uval == 0) {
-        return duckdb::StringVector::AddString(result, "0");
+      auto bits = static_cast<std::make_unsigned_t<T>>(value);
+      const auto size =
+        std::max((std::bit_width(bits) + DigitBits - 1) / DigitBits, 1);
+      auto target = duckdb::StringVector::EmptyString(result, size);
+      auto* out = target.GetDataWriteable() + size;
+      for (int i = 0; i < size; ++i) {
+        *--out = static_cast<char>('0' + (bits & ((1 << DigitBits) - 1)));
+        bits >>= DigitBits;
       }
-      char buf[sizeof(U) * 8];
-      int pos = sizeof(buf);
-      while (uval > 0) {
-        buf[--pos] = '0' + (uval & 1);
-        uval >>= 1;
-      }
-      return duckdb::StringVector::AddString(result, buf + pos,
-                                             sizeof(buf) - pos);
-    });
-}
-
-// to_oct(int32/int64) -> text -- ported from PgToOct
-template<typename T>
-void ToOctFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                   duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](T value) -> duckdb::string_t {
-      using U = std::make_unsigned_t<T>;
-      U uval = static_cast<U>(value);
-      if (uval == 0) {
-        return duckdb::StringVector::AddString(result, "0");
-      }
-      char buf[sizeof(U) * 3];
-      int pos = sizeof(buf);
-      while (uval > 0) {
-        buf[--pos] = '0' + (uval & 7);
-        uval >>= 3;
-      }
-      return duckdb::StringVector::AddString(result, buf + pos,
-                                             sizeof(buf) - pos);
+      target.Finalize();
+      return target;
     });
 }
 
@@ -1634,25 +1610,22 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
                                             duckdb::LogicalType::BIGINT,
                                             OctetLengthFunction});
 
-  // to_bin(int32), to_bin(int64)
-  loader.AddFunction(duckdb::ScalarFunction{"to_bin",
-                                            {duckdb::LogicalType::INTEGER},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToBinFunction<int32_t>});
-  loader.AddFunction(duckdb::ScalarFunction{"to_bin",
-                                            {duckdb::LogicalType::BIGINT},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToBinFunction<int64_t>});
-
-  // to_oct(int32), to_oct(int64)
-  loader.AddFunction(duckdb::ScalarFunction{"to_oct",
-                                            {duckdb::LogicalType::INTEGER},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToOctFunction<int32_t>});
-  loader.AddFunction(duckdb::ScalarFunction{"to_oct",
-                                            {duckdb::LogicalType::BIGINT},
-                                            duckdb::LogicalType::VARCHAR,
-                                            ToOctFunction<int64_t>});
+  for (const auto& [name, integer, bigint] :
+       {std::tuple{"to_bin", ToDigitsFunction<int32_t, 1>,
+                   ToDigitsFunction<int64_t, 1>},
+        std::tuple{"to_oct", ToDigitsFunction<int32_t, 3>,
+                   ToDigitsFunction<int64_t, 3>}}) {
+    duckdb::ScalarFunctionSet set{name};
+    set.AddFunction(duckdb::ScalarFunction{name,
+                                           {duckdb::LogicalType::INTEGER},
+                                           duckdb::LogicalType::VARCHAR,
+                                           integer});
+    set.AddFunction(duckdb::ScalarFunction{name,
+                                           {duckdb::LogicalType::BIGINT},
+                                           duckdb::LogicalType::VARCHAR,
+                                           bigint});
+    loader.AddFunction(std::move(set));
+  }
 
   loader.AddFunction(duckdb::ScalarFunction{
     "position",

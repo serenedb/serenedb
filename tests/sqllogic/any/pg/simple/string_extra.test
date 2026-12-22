@@ -382,6 +382,14 @@ to_oct
 0
 
 
+query
+SELECT to_bin(-5) AS bin, to_bin((-5)::bigint) AS bin_wide, to_bin('-2147483648'::int) AS bin_smallest, to_bin(5) AS bin_short,
+       to_oct(-5) AS oct, to_oct((-5)::bigint) AS oct_wide, to_oct('-9223372036854775808'::bigint) AS oct_smallest, to_oct(8) AS oct_short;
+----
+bin	bin_wide	bin_smallest	bin_short	oct	oct_wide	oct_smallest	oct_short
+11111111111111111111111111111011	1111111111111111111111111111111111111111111111111111111111111011	10000000000000000000000000000000	101	37777777773	1777777777777777777773	1000000000000000000000	10
+
+
 # encode / decode
 
 query

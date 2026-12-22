@@ -653,6 +653,78 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
                 again.output()) != keep
 
 
+def _wait_no_pins(fake: FakeS3, prefix: str) -> None:
+    deadline = time.monotonic() + 30
+    while pins := fake.keys("bucket", f"{prefix}/backups/p"):
+        assert time.monotonic() < deadline, pins
+        time.sleep(0.05)
+
+
+@pytest.mark.faults
+def test_a_canceled_backup_start_on_an_object_store_leaves_the_server_running(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"canceled-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn, server.connect() as writer, \
+                    server.connect() as backup:
+                conn.execute("CREATE TABLE docs (id INT PRIMARY KEY)")
+                conn.execute("SET sdb_faults = 'pause_search_commit_before_irs'")
+                insert = threading.Thread(target=writer.execute,
+                                          args=("INSERT INTO docs VALUES (1)",))
+                insert.start()
+                _wait_parked(conn, "pause_search_commit_before_irs")
+
+                def cancel() -> None:
+                    deadline = time.monotonic() + 30
+                    while not conn.execute(
+                            "SELECT pg_cancel_backend(pid) FROM pg_stat_progress_basebackup "
+                            "WHERE phase = 'waiting for in-flight commits'").fetchall():
+                        assert time.monotonic() < deadline
+                        time.sleep(0.05)
+
+                canceller = threading.Thread(target=cancel)
+                canceller.start()
+                with pytest.raises(psycopg.errors.QueryCanceled):
+                    backup.execute("SELECT pg_backup_start('canceled')")
+                canceller.join()
+                conn.execute("SET sdb_faults = 'pause_search_commit_before_irs:release'")
+                insert.join()
+                conn.execute("RESET sdb_faults")
+                _wait_no_pins(fake, prefix)
+                backup.execute("SELECT pg_backup_start('again')")
+                backup.execute("SELECT * FROM pg_backup_stop()")
+        finally:
+            assert server.stop() == 0, server.output()
+
+
+@pytest.mark.parametrize("terminated", [False, True], ids=["closed", "terminated"])
+def test_a_backup_on_an_object_store_ends_with_its_session(
+        tmp_path: Path, terminated: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"ended-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn, server.connect() as backup:
+                backup.execute("SELECT pg_backup_start('ended')")
+                assert len(fake.keys("bucket", f"{prefix}/backups/p")) == 1
+                if terminated:
+                    conn.execute("SELECT pg_terminate_backend(%s)",
+                                 (backup.info.backend_pid,))
+                else:
+                    backup.close()
+                _wait_no_pins(fake, prefix)
+        finally:
+            assert server.stop() == 0, server.output()
+
+
 @pytest.mark.parametrize("with_owner", [True, False])
 def test_a_backup_on_an_object_store_restores_in_another_prefix(
         tmp_path: Path, with_owner: bool) -> None:

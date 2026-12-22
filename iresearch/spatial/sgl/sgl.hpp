@@ -69,6 +69,9 @@ struct vertex_xy {
 	vertex_xy operator/(const double scalar) const {
 		return {x / scalar, y / scalar};
 	}
+	vertex_xy multiply_add(const double factor, const vertex_xy &summand) const {
+		return {x * factor + summand.x, y * factor + summand.y};
+	}
 
 	double dot(const vertex_xy &other) const {
 		return x * other.x + y * other.y;
@@ -96,6 +99,9 @@ struct vertex_xyzm {
 	}
 	vertex_xyzm operator/(const double scalar) const {
 		return {x / scalar, y / scalar, z / scalar, m / scalar};
+	}
+	vertex_xyzm multiply_add(const double factor, const vertex_xyzm &summand) const {
+		return {x * factor + summand.x, y * factor + summand.y, z * factor + summand.z, m * factor + summand.m};
 	}
 
 	double operator[](const size_t index) const {
@@ -745,103 +751,6 @@ private:
 	const char *end;
 	const char *pos;
 	const char *error;
-};
-
-enum class wkb_reader_error {
-	OK = 0,
-	UNSUPPORTED_TYPE = 1,
-	OUT_OF_BOUNDS = 2,
-	RECURSION_LIMIT = 3,
-	MIXED_ZM = 4,
-	INVALID_CHILD_TYPE = 5,
-	TRAILING_DATA = 6,
-};
-
-class wkb_reader {
-public:
-	explicit wkb_reader(allocator &alloc)
-	    : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), copy_vertices(false), allow_mixed_zm(false),
-	      nan_as_empty(false), error(wkb_reader_error::OK), srid(0), type_id(0), le(false), has_mixed_zm(false),
-	      has_any_z(false), has_any_m(false), stack_depth(0) {
-	}
-
-	bool try_parse(geometry &out, const char *buf, const size_t size) {
-		return try_parse(out, buf, buf + size);
-	}
-	bool try_parse(geometry &out, const char *cstr) {
-		return try_parse(out, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse(geometry &out, const char *buf, const char *end);
-
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *buf, const size_t size) {
-		return try_parse_stats(out_extent, out_vertex_count, buf, buf + size);
-	}
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *cstr) {
-		return try_parse_stats(out_extent, out_vertex_count, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *buf, const char *end);
-
-	// Options
-	void set_copy_vertices(const bool value) {
-		copy_vertices = value;
-	}
-	void set_allow_mixed_zm(const bool value) {
-		allow_mixed_zm = value;
-	}
-	void set_nan_as_empty(const bool value) {
-		nan_as_empty = value;
-	}
-
-	// Inspect
-	wkb_reader_error get_error() const {
-		return error;
-	}
-
-	bool parsed_mixed_zm() const {
-		return has_mixed_zm;
-	}
-	bool parsed_any_z() const {
-		return has_any_z;
-	}
-	bool parsed_any_m() const {
-		return has_any_m;
-	}
-
-	// This might allocate memory using the allocator, or return a static string.
-	// Returns nullptr if there is no error.
-	const char *get_error_message() const;
-
-private:
-	static constexpr auto MAX_STACK_DEPTH = 32;
-
-	bool skip(size_t size);
-	bool read_u8(bool &val);
-	bool read_u8(uint8_t &val);
-	bool read_u32(uint32_t &val);
-	bool read_f64(double &val);
-	bool read_point(geometry *val);
-	bool read_line(geometry *val);
-
-	allocator &alloc;
-	const char *buf;
-	const char *end;
-	const char *pos;
-
-	bool copy_vertices;
-	bool allow_mixed_zm;
-	bool nan_as_empty;
-
-	wkb_reader_error error;
-
-	uint32_t srid;
-	uint32_t type_id;
-	bool le;
-	bool has_mixed_zm;
-	bool has_any_z;
-	bool has_any_m;
-
-	size_t stack_depth;
-	uint32_t stack_buf[16] = {0};
 };
 
 } // namespace sgl

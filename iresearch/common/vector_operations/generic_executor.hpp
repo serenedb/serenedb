@@ -15,6 +15,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/shared.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -50,7 +51,7 @@ struct PrimitiveType {
 		INPUT_TYPE *data;
 	};
 
-	static bool ConstructType(STRUCT_STATE &state, idx_t i, PrimitiveType<INPUT_TYPE> &result) {
+	IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE &state, idx_t i, PrimitiveType<INPUT_TYPE> &result) {
 		auto &vdata = state.main_data;
 		auto idx = vdata.sel->get_index(i);
 		auto ptr = UnifiedVectorFormat::GetData<INPUT_TYPE>(vdata);
@@ -78,14 +79,14 @@ struct StructTypeState {
 		}
 	}
 
-	bool Read(idx_t i, TYPES &...values) const {
+	IRS_FORCE_INLINE bool Read(idx_t i, TYPES &...values) const {
 		auto child = child_data.begin();
 		return (... && ReadChild(*child++, i, values));
 	}
 
 private:
 	template <typename TYPE>
-	static bool ReadChild(const UnifiedVectorFormat &child, idx_t i, TYPE &value) {
+	IRS_FORCE_INLINE static bool ReadChild(const UnifiedVectorFormat &child, idx_t i, TYPE &value) {
 		const auto idx = child.sel->get_index(i);
 		if (!child.validity.RowIsValid(idx)) {
 			return false;
@@ -116,7 +117,7 @@ struct StructTypeUnary {
 	using STRUCT_STATE = StructTypeState<A_TYPE>;
 	using RESULT_STATE = StructTypeResult<A_TYPE>;
 
-	static bool ConstructType(STRUCT_STATE &state, idx_t i, StructTypeUnary<A_TYPE> &result) {
+	IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE &state, idx_t i, StructTypeUnary<A_TYPE> &result) {
 		return state.Read(i, result.a_val);
 	}
 
@@ -133,7 +134,8 @@ struct StructTypeBinary {
 	using STRUCT_STATE = StructTypeState<A_TYPE, B_TYPE>;
 	using RESULT_STATE = StructTypeResult<A_TYPE, B_TYPE>;
 
-	static bool ConstructType(STRUCT_STATE &state, idx_t i, StructTypeBinary<A_TYPE, B_TYPE> &result) {
+	IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE &state, idx_t i,
+	                                           StructTypeBinary<A_TYPE, B_TYPE> &result) {
 		return state.Read(i, result.a_val, result.b_val);
 	}
 
@@ -151,7 +153,8 @@ struct StructTypeTernary {
 	using STRUCT_STATE = StructTypeState<A_TYPE, B_TYPE, C_TYPE>;
 	using RESULT_STATE = StructTypeResult<A_TYPE, B_TYPE, C_TYPE>;
 
-	static bool ConstructType(STRUCT_STATE &state, idx_t i, StructTypeTernary<A_TYPE, B_TYPE, C_TYPE> &result) {
+	IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE &state, idx_t i,
+	                                           StructTypeTernary<A_TYPE, B_TYPE, C_TYPE> &result) {
 		return state.Read(i, result.a_val, result.b_val, result.c_val);
 	}
 
@@ -170,13 +173,12 @@ struct StructTypeQuaternary {
 	using STRUCT_STATE = StructTypeState<A_TYPE, B_TYPE, C_TYPE, D_TYPE>;
 	using RESULT_STATE = StructTypeResult<A_TYPE, B_TYPE, C_TYPE, D_TYPE>;
 
-	static bool ConstructType(STRUCT_STATE &state, idx_t i,
-	                          StructTypeQuaternary<A_TYPE, B_TYPE, C_TYPE, D_TYPE> &result) {
+	IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE &state, idx_t i,
+	                                           StructTypeQuaternary<A_TYPE, B_TYPE, C_TYPE, D_TYPE> &result) {
 		return state.Read(i, result.a_val, result.b_val, result.c_val, result.d_val);
 	}
 
-	static void AssignResult(RESULT_STATE &state, idx_t i,
-	                         StructTypeQuaternary<A_TYPE, B_TYPE, C_TYPE, D_TYPE> value) {
+	static void AssignResult(RESULT_STATE &state, idx_t i, StructTypeQuaternary<A_TYPE, B_TYPE, C_TYPE, D_TYPE> value) {
 		state.Write(i, value.a_val, value.b_val, value.c_val, value.d_val);
 	}
 };
@@ -223,7 +225,7 @@ private:
 	static constexpr bool IS_OPTIONAL<std::optional<T>> = true;
 
 	template <typename TYPE>
-	static bool ReadArgument(typename TYPE::STRUCT_STATE &state, idx_t i, TYPE &arg) {
+	IRS_FORCE_INLINE static bool ReadArgument(typename TYPE::STRUCT_STATE &state, idx_t i, TYPE &arg) {
 		return state.main_data.validity.RowIsValid(state.main_data.sel->get_index(i)) &&
 		       TYPE::ConstructType(state, i, arg);
 	}

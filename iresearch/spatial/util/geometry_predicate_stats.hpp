@@ -179,9 +179,9 @@ inline FilterPropagateResult ExecuteGeometryPredicatePrune(GeometryZonemapCheck 
 	}
 
 	// Every matching row's bbox intersects the constant, so the union (zonemap) must too.
-	// This is safe for unknown extents on either side: IntersectsXY() reports an intersection with them, degrading to no
-	// pruning. An empty column extent (all rows NULL or empty geometries) is disjoint from the non-empty constant and
-	// prunes.
+	// This is safe for unknown extents on either side: IntersectsXY() reports an intersection with them, degrading to
+	// no pruning. An empty column extent (all rows NULL or empty geometries) is disjoint from the non-empty constant
+	// and prunes.
 	return col_extent.IntersectsXY(const_extent) ? FilterPropagateResult::NO_PRUNING_POSSIBLE
 	                                             : FilterPropagateResult::FILTER_ALWAYS_FALSE;
 }

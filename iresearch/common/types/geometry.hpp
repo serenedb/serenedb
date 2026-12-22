@@ -99,6 +99,14 @@ struct VertexXYZM {
 	}
 };
 
+constexpr bool HasZ(VertexType type) {
+	return type == VertexType::XYZ || type == VertexType::XYZM;
+}
+
+constexpr bool HasM(VertexType type) {
+	return type == VertexType::XYM || type == VertexType::XYZM;
+}
+
 enum class NanOrdinate : uint8_t { UNKNOWN, MISSING };
 
 class GeometryExtent {
@@ -265,6 +273,41 @@ enum class GeometryStorageType : uint8_t {
 	MULTIPOLYGON_XYZM = 102,
 };
 
+enum class MixedDimensions : uint8_t { REJECT, FILL };
+
+struct WKBTypeCode {
+	static constexpr uint32_t EXTENDED_Z = 0x80000000;
+	static constexpr uint32_t EXTENDED_M = 0x40000000;
+	static constexpr uint32_t EXTENDED_SRID = 0x20000000;
+
+	static constexpr uint32_t Encode(GeometryType type, VertexType vertex_type) {
+		return static_cast<uint32_t>(type) + 1000 * static_cast<uint32_t>(vertex_type);
+	}
+
+	explicit constexpr WKBTypeCode(uint32_t code)
+	    : type_id((code & 0xFFFF) % 1000),
+	      vertex_type_id((code & 0xFFFF) / 1000 | (code & EXTENDED_Z ? 1 : 0) | (code & EXTENDED_M ? 2 : 0)),
+	      has_srid(code & EXTENDED_SRID) {
+	}
+
+	constexpr bool HasValidType() const {
+		return type_id >= 1 && type_id <= 7;
+	}
+	constexpr bool HasValidVertexType() const {
+		return vertex_type_id <= 3;
+	}
+	constexpr GeometryType GetType() const {
+		return static_cast<GeometryType>(type_id);
+	}
+	constexpr VertexType GetVertexType() const {
+		return static_cast<VertexType>(vertex_type_id);
+	}
+
+	uint32_t type_id;
+	uint32_t vertex_type_id;
+	bool has_srid;
+};
+
 class WKBWriter {
 public:
 	template <class T>
@@ -297,6 +340,11 @@ public:
 		memcpy(buffer.data() + reserved.offset, ptr, sizeof(T));
 	}
 
+	void WriteHeader(GeometryType type, VertexType vertex_type) {
+		Write<uint8_t>(1);
+		Write<uint32_t>(WKBTypeCode::Encode(type, vertex_type));
+	}
+
 	const std::vector<char> &GetBuffer() const {
 		return buffer;
 	}
@@ -315,22 +363,13 @@ public:
 	}
 
 	template <class T>
-	T Read(const bool le) {
-		if (le) {
-			return Read<T, true>();
-		} else {
-			return Read<T, false>();
-		}
-	}
-
-	template <class T, bool LE = true>
 	T Read() {
 		if (pos + sizeof(T) > end) {
 			throw InvalidInputException("Unexpected end of binary data at position %zu", pos - beg);
 		}
 		T value;
 		memcpy(&value, pos, sizeof(T));
-		value = LE ? BSwapIfBE(value) : BSwapIfLE(value);
+		value = BSwapIfBE(value);
 		pos += sizeof(T);
 		return value;
 	}
@@ -340,16 +379,14 @@ public:
 		if (byte_order != 1) {
 			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
 		}
-		const auto meta = Read<uint32_t>();
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-		if (type_id < 1 || type_id > 7) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_id);
+		const WKBTypeCode type_code(Read<uint32_t>());
+		if (!type_code.HasValidType()) {
+			throw InvalidInputException("Unsupported geometry type %d in WKB", type_code.type_id);
 		}
-		if (flag_id > 3) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", flag_id);
+		if (!type_code.HasValidVertexType()) {
+			throw InvalidInputException("Unsupported geometry flag %d in WKB", type_code.vertex_type_id);
 		}
-		return {static_cast<GeometryType>(type_id), static_cast<VertexType>(flag_id)};
+		return {type_code.GetType(), type_code.GetVertexType()};
 	}
 
 	void Skip(size_t size) {
@@ -380,10 +417,6 @@ public:
 		return pos >= end;
 	}
 
-	void Reset() {
-		pos = beg;
-	}
-
 private:
 	const char *beg;
 	const char *pos;
@@ -408,6 +441,11 @@ public:
 	//! Convert from WKB
 	DUCKDB_API static bool FromBinary(const string_t &wkb, string_t &result, StringHeap &heap, bool strict);
 	DUCKDB_API static bool FromBinary(const Vector &source, Vector &result, idx_t count, bool strict);
+	static bool TryFromBinary(const string_t &wkb, string_t &result, StringHeap &heap, std::string &error_message);
+	static bool TryFromHexBinary(const string_t &hex, string_t &result, StringHeap &heap,
+	                             MixedDimensions mixed_dimensions, std::string &error_message);
+	static bool TryNormalizeBinary(const string_t &wkb, string_t &result, StringHeap &heap,
+	                               MixedDimensions mixed_dimensions, std::string &error_message);
 
 	//! Convert to WKB
 	DUCKDB_API static void ToBinary(const Vector &source, Vector &result);

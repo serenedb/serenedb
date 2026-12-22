@@ -29,41 +29,6 @@ using LocalState = GeometryLocalState;
 struct GeometryCasts {
 
 	//------------------------------------------------------------------------------------------------------------------
-	// WKB_BLOB -> GEOMETRY
-	//------------------------------------------------------------------------------------------------------------------
-	static bool FromWKBCast(Vector &source, Vector &result, idx_t count, CastParameters &params) {
-		auto &lstate = LocalState::ResetAndGet(params);
-		auto &alloc = lstate.GetAllocator();
-
-		sgl::wkb_reader reader(alloc);
-		reader.set_nan_as_empty(true);
-
-		bool success = true;
-
-		UnaryExecutor::Execute<string_t, string_t>(
-		    source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
-			    const auto wkb_ptr = wkb.GetDataUnsafe();
-			    const auto wkb_len = wkb.GetSize();
-
-			    sgl::geometry geom;
-
-			    // Try parse, if it fails, assign error message and return NULL
-			    if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
-				    const auto error = reader.get_error_message();
-				    if (success) {
-					    success = false;
-					    HandleCastError::AssignError(error, params.error_message);
-				    }
-				    return std::nullopt;
-			    }
-
-			    return lstate.Serialize(result, geom);
-		    });
-
-		return success;
-	}
-
-	//------------------------------------------------------------------------------------------------------------------
 	// Register
 	//------------------------------------------------------------------------------------------------------------------
 	static void Register(BuiltinFunctions &loader) {
@@ -79,7 +44,6 @@ struct GeometryCasts {
 //======================================================================================================================
 
 struct ColumnsCasts {
-
 	template <typename COLUMNS>
 	static bool ToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 		ColumnsToText<COLUMNS>(source, result, count, LocalState::ResetAndGet(parameters));
@@ -153,7 +117,6 @@ struct ColumnsCasts {
 //======================================================================================================================
 
 struct BoxCasts {
-
 	static bool ToVarcharCast(Vector &source, Vector &result, idx_t count, CastParameters &) {
 		BoxToText(source, result, count);
 		return true;

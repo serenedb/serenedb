@@ -11,6 +11,7 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
@@ -103,6 +104,11 @@ private:
 class TextWriter {
 public:
 	explicit TextWriter(char *out_p) : out(out_p) {
+	}
+	template <size_t MAX_SIZE>
+	void Write(const std::array<char, MAX_SIZE> &padded, size_t size) {
+		memcpy(out, padded.data(), MAX_SIZE);
+		out += size;
 	}
 	void Write(std::string_view str) {
 		memcpy(out, str.data(), str.size());
@@ -236,6 +242,42 @@ private:
 	std::string error_message;
 	idx_t error_offset = 0;
 };
+
+constexpr std::string_view kTypeNames[] = {"INVALID",    "POINT",           "LINESTRING",   "POLYGON",
+                                           "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION"};
+
+constexpr std::string_view GetTypeName(GeometryType type) {
+	return kTypeNames[static_cast<uint8_t>(type)];
+}
+
+struct GeometryTag {
+	std::array<char, 23> text;
+	uint8_t size;
+};
+
+constexpr auto kGeometryTags = [] {
+	constexpr std::string_view kFlags[] = {" ", " Z ", " M ", " ZM "};
+	std::array<std::array<GeometryTag, std::size(kFlags)>, std::size(kTypeNames)> tags = {};
+	for (size_t type = 0; type < std::size(kTypeNames); type++) {
+		for (size_t flag = 0; flag < std::size(kFlags); flag++) {
+			auto &tag = tags[type][flag];
+			for (const auto part : {kTypeNames[type], kFlags[flag]}) {
+				for (const auto c : part) {
+					tag.text[tag.size++] = c;
+				}
+			}
+		}
+	}
+	return tags;
+}();
+
+constexpr GeometryType GetPartType(GeometryType multi_type) {
+	return static_cast<GeometryType>(static_cast<uint8_t>(multi_type) - 3);
+}
+
+constexpr uint32_t GetDimensions(VertexType type) {
+	return 2 + HasZ(type) + HasM(type);
+}
 
 //! Returns false if the text is not valid WKT, the error is recorded in the reader
 bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, bool parent_has_z, bool parent_has_m) {
@@ -548,552 +590,416 @@ bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, 
 	return true;
 }
 
-void ToStringRecursive(WKBReader &reader, TextWriter &writer, idx_t depth, bool parent_has_z, bool parent_has_m) {
-	StackDepth::Check();
-
-	// Read the byte order (should always be 1 for little-endian)
-	auto byte_order = reader.Read<uint8_t>();
-	if (byte_order != 1) {
-		throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
+class GeometryTextFormatter {
+public:
+	GeometryTextFormatter(const string_t &geom, char *out)
+	    : reader(geom.GetData(), static_cast<uint32_t>(geom.GetSize())), writer(out) {
 	}
 
-	const auto meta = reader.Read<uint32_t>();
-	const auto type = static_cast<GeometryType>((meta & 0x0000FFFF) % 1000);
-	const auto flag = (meta & 0x0000FFFF) / 1000;
-	const auto has_z = (flag & 0x01) != 0;
-	const auto has_m = (flag & 0x02) != 0;
-
-	if ((depth != 0) && ((parent_has_z != has_z) || (parent_has_m != has_m))) {
-		throw InvalidInputException("Geometry has inconsistent Z/M dimensions, starting at position %zu",
-		                            reader.GetPosition());
+	char *Format() {
+		FormatGeometry(true);
+		return writer.End();
 	}
 
-	const uint32_t dims = 2 + (has_z ? 1 : 0) + (has_m ? 1 : 0);
-	static constexpr std::string_view FLAGS[] = {" ", " Z ", " M ", " ZM "};
-	const auto flag_str = FLAGS[(has_z ? 1 : 0) + (has_m ? 2 : 0)];
+private:
+	void FormatGeometry(bool is_root) {
+		StackDepth::Check();
 
-	switch (type) {
-	case GeometryType::POINT: {
-		writer.Write("POINT");
-		writer.Write(flag_str);
-
-		double vert[4] = {0, 0, 0, 0};
-		auto all_nan = true;
-		for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-			vert[d_idx] = reader.Read<double>();
-			all_nan &= std::isnan(vert[d_idx]);
-		}
-		if (all_nan) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-			if (d_idx > 0) {
-				writer.Write(' ');
-			}
-			writer.Write(vert[d_idx]);
-		}
-		writer.Write(')');
-	} break;
-	case GeometryType::LINESTRING: {
-		writer.Write("LINESTRING");
-		;
-		writer.Write(flag_str);
-		const auto vert_count = reader.Read<uint32_t>();
-		if (vert_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-			if (vert_idx > 0) {
-				writer.Write(", ");
-			}
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-				if (d_idx > 0) {
-					writer.Write(' ');
-				}
-				auto value = reader.Read<double>();
-				writer.Write(value);
-			}
-		}
-		writer.Write(')');
-	} break;
-	case GeometryType::POLYGON: {
-		writer.Write("POLYGON");
-		writer.Write(flag_str);
-		const auto ring_count = reader.Read<uint32_t>();
-		if (ring_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-			if (ring_idx > 0) {
-				writer.Write(", ");
-			}
-			const auto vert_count = reader.Read<uint32_t>();
-			if (vert_count == 0) {
-				writer.Write("EMPTY");
-				continue;
-			}
-			writer.Write('(');
-			for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-				if (vert_idx > 0) {
-					writer.Write(", ");
-				}
-				for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-					if (d_idx > 0) {
-						writer.Write(' ');
-					}
-					auto value = reader.Read<double>();
-					writer.Write(value);
-				}
-			}
-			writer.Write(')');
-		}
-		writer.Write(')');
-	} break;
-	case GeometryType::MULTIPOINT: {
-		writer.Write("MULTIPOINT");
-		writer.Write(flag_str);
-		const auto part_count = reader.Read<uint32_t>();
-		if (part_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
-			const auto part_byte_order = reader.Read<uint8_t>();
-			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
-			}
-			const auto part_meta = reader.Read<uint32_t>();
-			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
-			const auto part_flag = (part_meta & 0x0000FFFF) / 1000;
-			const auto part_has_z = (part_flag & 0x01) != 0;
-			const auto part_has_m = (part_flag & 0x02) != 0;
-
-			if (part_type != GeometryType::POINT) {
-				throw InvalidInputException("Expected POINT in MULTIPOINT but got %d", static_cast<int>(part_type));
-			}
-
-			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTIPOINT, starting at position %zu",
-				    reader.GetPosition());
-			}
-			if (part_idx > 0) {
-				writer.Write(", ");
-			}
-			double vert[4] = {0, 0, 0, 0};
-			auto all_nan = true;
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-				vert[d_idx] = reader.Read<double>();
-				all_nan &= std::isnan(vert[d_idx]);
-			}
-			if (all_nan) {
-				writer.Write("EMPTY");
-				continue;
-			}
-			// writer.Write('(');
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-				if (d_idx > 0) {
-					writer.Write(' ');
-				}
-				writer.Write(vert[d_idx]);
-			}
-			// writer.Write(')');
-		}
-		writer.Write(')');
-
-	} break;
-	case GeometryType::MULTILINESTRING: {
-		writer.Write("MULTILINESTRING");
-		writer.Write(flag_str);
-		const auto part_count = reader.Read<uint32_t>();
-		if (part_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
-			const auto part_byte_order = reader.Read<uint8_t>();
-			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
-			}
-			const auto part_meta = reader.Read<uint32_t>();
-			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
-			const auto part_flag = (part_meta & 0x0000FFFF) / 1000;
-			const auto part_has_z = (part_flag & 0x01) != 0;
-			const auto part_has_m = (part_flag & 0x02) != 0;
-
-			if (part_type != GeometryType::LINESTRING) {
-				throw InvalidInputException("Expected LINESTRING in MULTILINESTRING but got %d",
-				                            static_cast<int>(part_type));
-			}
-			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTILINESTRING, starting at position %zu",
-				    reader.GetPosition());
-			}
-			if (part_idx > 0) {
-				writer.Write(", ");
-			}
-			const auto vert_count = reader.Read<uint32_t>();
-			if (vert_count == 0) {
-				writer.Write("EMPTY");
-				continue;
-			}
-			writer.Write('(');
-			for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-				if (vert_idx > 0) {
-					writer.Write(", ");
-				}
-				for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-					if (d_idx > 0) {
-						writer.Write(' ');
-					}
-					auto value = reader.Read<double>();
-					writer.Write(value);
-				}
-			}
-			writer.Write(')');
-		}
-		writer.Write(')');
-	} break;
-	case GeometryType::MULTIPOLYGON: {
-		writer.Write("MULTIPOLYGON");
-		writer.Write(flag_str);
-		const auto part_count = reader.Read<uint32_t>();
-		if (part_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
-			if (part_idx > 0) {
-				writer.Write(", ");
-			}
-
-			const auto part_byte_order = reader.Read<uint8_t>();
-			if (part_byte_order != 1) {
-				throw InvalidInputException("Unsupported byte order %d in WKB", part_byte_order);
-			}
-			const auto part_meta = reader.Read<uint32_t>();
-			const auto part_type = static_cast<GeometryType>((part_meta & 0x0000FFFF) % 1000);
-			const auto part_flag = (part_meta & 0x0000FFFF) / 1000;
-			const auto part_has_z = (part_flag & 0x01) != 0;
-			const auto part_has_m = (part_flag & 0x02) != 0;
-			if (part_type != GeometryType::POLYGON) {
-				throw InvalidInputException("Expected POLYGON in MULTIPOLYGON but got %d", static_cast<int>(part_type));
-			}
-			if ((has_z != part_has_z) || (has_m != part_has_m)) {
-				throw InvalidInputException(
-				    "Geometry has inconsistent Z/M dimensions in MULTIPOLYGON, starting at position %zu",
-				    reader.GetPosition());
-			}
-
-			const auto ring_count = reader.Read<uint32_t>();
-			if (ring_count == 0) {
-				writer.Write("EMPTY");
-				continue;
-			}
-			writer.Write('(');
-			for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-				if (ring_idx > 0) {
-					writer.Write(", ");
-				}
-				const auto vert_count = reader.Read<uint32_t>();
-				if (vert_count == 0) {
-					writer.Write("EMPTY");
-					continue;
-				}
-				writer.Write('(');
-				for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-					if (vert_idx > 0) {
-						writer.Write(", ");
-					}
-					for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-						if (d_idx > 0) {
-							writer.Write(' ');
-						}
-						auto value = reader.Read<double>();
-						writer.Write(value);
-					}
-				}
-				writer.Write(')');
-			}
-			writer.Write(')');
-		}
-		writer.Write(')');
-	} break;
-	case GeometryType::GEOMETRYCOLLECTION: {
-		writer.Write("GEOMETRYCOLLECTION");
-		writer.Write(flag_str);
-		const auto part_count = reader.Read<uint32_t>();
-		if (part_count == 0) {
-			writer.Write("EMPTY");
-			return;
-		}
-		writer.Write('(');
-		for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
-			if (part_idx > 0) {
-				writer.Write(", ");
-			}
-			// Recursively parse the geometry inside the collection
-			ToStringRecursive(reader, writer, depth + 1, has_z, has_m);
-		}
-		writer.Write(')');
-	} break;
-	default:
-		throw InvalidInputException("Unsupported geometry type %d in WKB", static_cast<int>(type));
-	}
-}
-
-struct WKBAnalysis {
-	uint32_t size = 0;
-	bool any_be = false;
-	bool any_z = false;
-	bool any_m = false;
-	bool any_unknown = false;
-	bool any_ewkb = false;
-	bool has_trailing_data = false;
-};
-
-WKBAnalysis AnalyzeWKB(WKBReader &reader) {
-	WKBAnalysis result;
-	// Collection children are complete WKB objects embedded in the root object.
-	uint64_t geometries_remaining = 1;
-
-	while (geometries_remaining > 0) {
-		geometries_remaining--;
-		const auto le = reader.Read<uint8_t>() == 1;
-
-		const auto meta = reader.Read<uint32_t>(le);
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-
-		// Extended WKB detection
-		const auto has_extz = (meta & 0x80000000) != 0;
-		const auto has_extm = (meta & 0x40000000) != 0;
-		const auto has_srid = (meta & 0x20000000) != 0;
-
-		const auto has_z = ((flag_id & 0x01) != 0) || has_extz;
-		const auto has_m = ((flag_id & 0x02) != 0) || has_extm;
-
-		if (has_srid) {
-			result.any_ewkb = true;
-			reader.Skip(sizeof(uint32_t)); // Skip SRID
-			                               // Do not include SRID in the size
+		const auto [type, read_type] = reader.ReadHeader();
+		if (is_root) {
+			vertex_type = read_type;
+		} else if (vertex_type != read_type) [[unlikely]] {
+			throw InvalidInputException("Geometry has inconsistent Z/M dimensions, starting at position %zu",
+			                            reader.GetPosition());
 		}
 
-		if (has_extz || has_extm || has_srid) {
-			// EWKB flags are set
-			result.any_ewkb = true;
-		}
-
-		const auto v_size = (2 + (has_z ? 1 : 0) + (has_m ? 1 : 0)) * sizeof(double);
-
-		result.any_z |= has_z;
-		result.any_m |= has_m;
-		result.any_be |= !le;
-
-		result.size += sizeof(uint8_t) + sizeof(uint32_t); // Byte order + type/meta
-
-		switch (type_id) {
-		case 1: { // POINT
-			reader.Skip(v_size);
-			result.size += v_size;
-		} break;
-		case 2: { // LINESTRING
-			const auto vert_count = reader.Read<uint32_t>(le);
-			reader.Skip(vert_count * v_size);
-			result.size += sizeof(uint32_t) + vert_count * v_size;
-		} break;
-		case 3: { // POLYGON
-			const auto ring_count = reader.Read<uint32_t>(le);
-			result.size += sizeof(uint32_t);
-			for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-				const auto vert_count = reader.Read<uint32_t>(le);
-				reader.Skip(vert_count * v_size);
-				result.size += sizeof(uint32_t) + vert_count * v_size;
-			}
-		} break;
-		case 4:   // MULTIPOINT
-		case 5:   // MULTILINESTRING
-		case 6:   // MULTIPOLYGON
-		case 7: { // GEOMETRYCOLLECTION
-			const auto part_count = reader.Read<uint32_t>(le);
-			geometries_remaining += part_count;
-			result.size += sizeof(uint32_t); // part count
-		} break;
-		default: {
-			result.any_unknown = true;
-			return result;
-		}
-		}
-	}
-	result.has_trailing_data = !reader.IsAtEnd();
-	return result;
-}
-
-void ConvertWKB(WKBReader &reader, FixedSizeBlobWriter &writer) {
-	while (!reader.IsAtEnd()) {
-		const auto le = reader.Read<uint8_t>() == 1;
-		const auto meta = reader.Read<uint32_t>(le);
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-
-		// Extended WKB detection
-		const auto has_extz = (meta & 0x80000000) != 0;
-		const auto has_extm = (meta & 0x40000000) != 0;
-		const auto has_srid = (meta & 0x20000000) != 0;
-
-		const auto has_z = ((flag_id & 0x01) != 0) || has_extz;
-		const auto has_m = ((flag_id & 0x02) != 0) || has_extm;
-
-		if (has_srid) {
-			reader.Skip(sizeof(uint32_t)); // Skip SRID
-		}
-
-		const auto v_width = static_cast<uint32_t>((2 + (has_z ? 1 : 0) + (has_m ? 1 : 0)));
-
-		writer.Write<uint8_t>(1);                                          // Always write LE
-		writer.Write<uint32_t>(type_id + (1000 * has_z) + (2000 * has_m)); // Write meta
-
-		switch (type_id) {
-		case 1: { // POINT
-			for (uint32_t d_idx = 0; d_idx < v_width; d_idx++) {
-				auto value = reader.Read<double>(le);
-				writer.Write<double>(value);
-			}
-		} break;
-		case 2: { // LINESTRING
-			const auto vert_count = reader.Read<uint32_t>(le);
-			writer.Write<uint32_t>(vert_count);
-			for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-				for (uint32_t d_idx = 0; d_idx < v_width; d_idx++) {
-					auto value = reader.Read<double>(le);
-					writer.Write<double>(value);
-				}
-			}
-		} break;
-		case 3: { // POLYGON
-			const auto ring_count = reader.Read<uint32_t>(le);
-			writer.Write<uint32_t>(ring_count);
-			for (uint32_t ring_idx = 0; ring_idx < ring_count; ring_idx++) {
-				const auto vert_count = reader.Read<uint32_t>(le);
-				writer.Write<uint32_t>(vert_count);
-				for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-					for (uint32_t d_idx = 0; d_idx < v_width; d_idx++) {
-						auto value = reader.Read<double>(le);
-						writer.Write<double>(value);
-					}
-				}
-			}
-		} break;
-		case 4:   // MULTIPOINT
-		case 5:   // MULTILINESTRING
-		case 6:   // MULTIPOLYGON
-		case 7: { // GEOMETRYCOLLECTION
-			const auto part_count = reader.Read<uint32_t>(le);
-			writer.Write<uint32_t>(part_count);
-		} break;
+		const auto &tag = kGeometryTags[static_cast<uint8_t>(type)][static_cast<uint8_t>(vertex_type)];
+		writer.Write(tag.text, tag.size);
+		switch (type) {
+		case GeometryType::POINT:
+			FormatPoint<true>();
+			break;
+		case GeometryType::LINESTRING:
+			FormatVertices();
+			break;
+		case GeometryType::POLYGON:
+			FormatRings();
+			break;
+		case GeometryType::MULTIPOINT:
+			FormatParts(type, [&] { FormatPoint<false>(); });
+			break;
+		case GeometryType::MULTILINESTRING:
+			FormatParts(type, [&] { FormatVertices(); });
+			break;
+		case GeometryType::MULTIPOLYGON:
+			FormatParts(type, [&] { FormatRings(); });
+			break;
 		default:
-			D_ASSERT(false);
+			FormatList([&] { FormatGeometry(false); });
 			break;
 		}
 	}
-}
 
-} // namespace
-
-} // namespace duckdb
-
-//----------------------------------------------------------------------------------------------------------------------
-// Public interface
-//----------------------------------------------------------------------------------------------------------------------
-namespace duckdb {
-
-static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, bool strict, bool wkb_in_heap) {
-	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
-
-	WKBAnalysis analysis;
-	try {
-		analysis = AnalyzeWKB(reader);
-	} catch (InvalidInputException &) {
-		// Truncated input (e.g. a collection declaring more children than are present) must
-		// uphold the non-strict contract: report failure instead of throwing.
-		if (strict) {
-			throw;
-		}
-		return false;
-	}
-	if (analysis.has_trailing_data) {
-		if (strict) {
-			throw InvalidInputException("Unexpected trailing data at position %zu", reader.GetPosition());
-		}
-		return false;
-	}
-	if (analysis.any_unknown) {
-		if (strict) {
-			throw InvalidInputException("Unsupported geometry type in WKB");
-		}
-		return false;
-	}
-
-	if (analysis.any_be || analysis.any_ewkb) {
-		reader.Reset();
-		// Make a new WKB with all LE
-		auto blob = heap.EmptyString(analysis.size);
-		FixedSizeBlobWriter writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob.GetSize()));
-		ConvertWKB(reader, writer);
-		blob.Finalize();
-		result = blob;
-		return true;
-	}
-
-	// Copy the WKB as-is
-	result = wkb_in_heap ? wkb : heap.AddBlob(wkb.GetData(), wkb.GetSize());
-	return true;
-}
-
-bool Geometry::FromBinary(const string_t &wkb, string_t &result, StringHeap &heap, bool strict) {
-	return ReadWKB(wkb, result, heap, strict, false);
-}
-
-bool Geometry::FromBinary(const Vector &source, Vector &result, idx_t count, bool strict) {
-	auto &heap = StringVector::GetStringHeap(result);
-	if (strict) {
-		UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) {
-			string_t geom;
-			FromBinary(wkb, geom, heap, true);
-			return geom;
+	template <typename FORMAT>
+	void FormatParts(GeometryType multi_type, FORMAT &&format_part) {
+		FormatList([&] {
+			const auto [type, read_type] = reader.ReadHeader();
+			if (type != GetPartType(multi_type)) [[unlikely]] {
+				throw InvalidInputException("Expected %s in %s but got %d", GetTypeName(GetPartType(multi_type)),
+				                            GetTypeName(multi_type), static_cast<int>(type));
+			}
+			if (vertex_type != read_type) [[unlikely]] {
+				throw InvalidInputException("Geometry has inconsistent Z/M dimensions in %s, starting at position %zu",
+				                            GetTypeName(multi_type), reader.GetPosition());
+			}
+			format_part();
 		});
+	}
+
+	template <typename FORMAT>
+	void FormatList(FORMAT &&format_item) {
+		const auto count = reader.Read<uint32_t>();
+		if (count == 0) {
+			writer.Write("EMPTY");
+			return;
+		}
+		writer.Write('(');
+		for (uint32_t i = 0; i < count; i++) {
+			if (i > 0) {
+				writer.Write(", ");
+			}
+			format_item();
+		}
+		writer.Write(')');
+	}
+
+	void FormatVertices() {
+		const auto dimensions = GetDimensions(vertex_type);
+		FormatList([&] { WriteVertex(reader.Reserve(dimensions * sizeof(double)), dimensions); });
+	}
+
+	IRS_FORCE_INLINE void WriteVertex(const char *vertex, uint32_t dimensions) {
+		for (uint32_t i = 0; i < dimensions; i++) {
+			if (i > 0) {
+				writer.Write(' ');
+			}
+			writer.Write(LoadLE<double>(const_data_ptr_cast(vertex + i * sizeof(double))));
+		}
+	}
+
+	void FormatRings() {
+		FormatList([&] { FormatVertices(); });
+	}
+
+	template <bool HAS_PARENTHESES>
+	void FormatPoint() {
+		const auto dimensions = GetDimensions(vertex_type);
+		const auto vertex = reader.Reserve(dimensions * sizeof(double));
+		auto is_empty = true;
+		for (uint32_t i = 0; i < dimensions; i++) {
+			is_empty &= std::isnan(LoadLE<double>(const_data_ptr_cast(vertex + i * sizeof(double))));
+		}
+		if (is_empty) {
+			writer.Write("EMPTY");
+			return;
+		}
+		if constexpr (HAS_PARENTHESES) {
+			writer.Write('(');
+		}
+		WriteVertex(vertex, dimensions);
+		if constexpr (HAS_PARENTHESES) {
+			writer.Write(')');
+		}
+	}
+
+	WKBReader reader;
+	TextWriter writer;
+	VertexType vertex_type = VertexType::XY;
+};
+
+constexpr std::string_view GetUnsupportedTypeName(uint32_t type_id) {
+	constexpr std::string_view kNames[] = {
+	    "CIRCULARSTRING",  "COMPOUNDCURVE",     "CURVEPOLYGON", "MULTICURVE",  "MULTISURFACE",    "CURVE",
+	    "SURFACE",         "POLYHEDRALSURFACE", "TIN",          "TRIANGLE",    "CIRCLE",          "GEODESICSTRING",
+	    "ELLIPTICALCURVE", "NURBSCURVE",        "CLOTHOID",     "SPIRALCURVE", "COMPOUNDSURFACE", "ORIENTABLESURFACE"};
+	constexpr uint32_t kFirst = 8;
+	constexpr uint32_t kAffinePlacement = 102;
+	if (type_id >= kFirst && type_id < kFirst + std::size(kNames)) {
+		return kNames[type_id - kFirst];
+	}
+	return type_id == kAffinePlacement ? "AFFINEPLACEMENT" : "UNKNOWN";
+}
+
+struct WKBHeader {
+	GeometryType type;
+	VertexType vertex_type;
+	bool is_little_endian;
+	bool is_normalized;
+};
+
+class WKBParser {
+public:
+	WKBParser(const string_t &wkb, MixedDimensions mixed_dimensions)
+	    : beg(wkb.GetData()), pos(beg), end(beg + wkb.GetSize()), mixed_dimensions(mixed_dimensions) {
+	}
+
+	template <typename SINK>
+	bool Parse(SINK &sink) {
+		pos = beg;
+		WKBHeader header;
+		if (!ReadHeader(header) || !ParseBody(sink, header)) {
+			return false;
+		}
+		if (pos != end) [[unlikely]] {
+			return SetError("Unexpected trailing data at position %zu", pos - beg);
+		}
 		return true;
 	}
 
-	auto all_ok = true;
-	UnaryExecutor::Execute<string_t, string_t>(source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
-		string_t geom;
-		if (!FromBinary(wkb, geom, heap, false)) {
-			all_ok = false;
-			return std::nullopt;
-		}
-		return geom;
-	});
-	return all_ok;
-}
+	const std::string &GetErrorMessage() const {
+		return error_message;
+	}
 
-void Geometry::ToBinary(const Vector &source, Vector &result) {
-	// We are currently using WKB internally, so just copy as-is!
-	result.Reinterpret(source);
+private:
+	template <typename SINK>
+	bool ParsePart(SINK &sink, const WKBHeader &parent) {
+		WKBHeader header;
+		return ReadHeader(header) && CheckPart(parent, header) && ParseBody(sink, header);
+	}
+
+	template <typename SINK>
+	IRS_FORCE_INLINE bool ParseBody(SINK &sink, const WKBHeader &header) {
+		sink.WriteHeader(header);
+
+		switch (header.type) {
+		case GeometryType::POINT:
+			return ParseVertices(sink, header, 1);
+		case GeometryType::LINESTRING:
+			return ParseVertices(sink, header);
+		case GeometryType::POLYGON:
+			return ParseList(sink, header, [&] { return ParseVertices(sink, header); });
+		case GeometryType::GEOMETRYCOLLECTION:
+			StackDepth::Check();
+			[[fallthrough]];
+		default:
+			return ParseList(sink, header, [&] { return ParsePart(sink, header); });
+		}
+	}
+
+	IRS_FORCE_INLINE bool ReadHeader(WKBHeader &header) {
+		uint8_t byte_order;
+		if (!Read(byte_order, true)) {
+			return false;
+		}
+		if (byte_order > 1) [[unlikely]] {
+			return SetError("Unsupported byte order %d in WKB", static_cast<int>(byte_order));
+		}
+		header.is_little_endian = byte_order == 1;
+
+		uint32_t code;
+		if (!Read(code, header.is_little_endian)) {
+			return false;
+		}
+		const WKBTypeCode type_code(code);
+		uint32_t srid = 0;
+		if (type_code.has_srid && !Read(srid, header.is_little_endian)) {
+			return false;
+		}
+		if (!type_code.HasValidVertexType()) [[unlikely]] {
+			return SetError("Unsupported geometry flag %d in WKB", type_code.vertex_type_id);
+		}
+		header.vertex_type = type_code.GetVertexType();
+		if (!type_code.HasValidType()) [[unlikely]] {
+			constexpr std::string_view kFlags[] = {"", " Z", " M", " ZM"};
+			return SetError("WKB type '%s%s' is not supported! (type id: %u, SRID: %u)",
+			                GetUnsupportedTypeName(type_code.type_id), kFlags[type_code.vertex_type_id], code, srid);
+		}
+		header.type = type_code.GetType();
+		header.is_normalized = header.is_little_endian && code == WKBTypeCode::Encode(header.type, header.vertex_type);
+		return true;
+	}
+
+	bool CheckPart(const WKBHeader &parent, const WKBHeader &part) {
+		if (parent.type != GeometryType::GEOMETRYCOLLECTION && part.type != GetPartType(parent.type)) [[unlikely]] {
+			return SetError("Unexpected geometry type %d in a collection of type %d at position %zu",
+			                static_cast<int>(part.type), static_cast<int>(parent.type), pos - beg);
+		}
+		if (parent.vertex_type != part.vertex_type && mixed_dimensions == MixedDimensions::REJECT) [[unlikely]] {
+			return SetError("Geometry has inconsistent Z/M dimensions, starting at position %zu", pos - beg);
+		}
+		return true;
+	}
+
+	template <typename SINK, typename PARSE>
+	bool ParseList(SINK &sink, const WKBHeader &header, PARSE &&parse_item) {
+		uint32_t count;
+		if (!Read(count, header.is_little_endian)) {
+			return false;
+		}
+		sink.WriteCount(count);
+		for (uint32_t i = 0; i < count; i++) {
+			if (!parse_item()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	template <typename SINK>
+	bool ParseVertices(SINK &sink, const WKBHeader &header) {
+		uint32_t count;
+		if (!Read(count, header.is_little_endian)) {
+			return false;
+		}
+		sink.WriteCount(count);
+		return ParseVertices(sink, header, count);
+	}
+
+	template <typename SINK>
+	bool ParseVertices(SINK &sink, const WKBHeader &header, idx_t count) {
+		const auto size = count * GetDimensions(header.vertex_type) * sizeof(double);
+		if (size > static_cast<idx_t>(end - pos)) [[unlikely]] {
+			return SetError("Skipping beyond end of binary data at position %zu", pos - beg);
+		}
+		sink.WriteVertices(header, pos, count);
+		pos += size;
+		return true;
+	}
+
+	template <typename T>
+	IRS_FORCE_INLINE bool Read(T &value, bool is_little_endian) {
+		if (sizeof(T) > static_cast<idx_t>(end - pos)) [[unlikely]] {
+			return SetError("Unexpected end of binary data at position %zu", pos - beg);
+		}
+		memcpy(&value, pos, sizeof(T));
+		value = is_little_endian ? BSwapIfBE(value) : BSwapIfLE(value);
+		pos += sizeof(T);
+		return true;
+	}
+
+	template <typename... ARGS>
+	[[gnu::noinline]] bool SetError(const char *format, ARGS... args) {
+		error_message = StringUtil::Format(format, args...);
+		return false;
+	}
+
+	const char *beg;
+	const char *pos;
+	const char *end;
+	MixedDimensions mixed_dimensions;
+	std::string error_message;
+};
+
+class WKBAnalyzer {
+public:
+	void WriteHeader(const WKBHeader &header) {
+		size += sizeof(uint8_t) + sizeof(uint32_t);
+		const auto vertex_type_id = static_cast<uint8_t>(header.vertex_type);
+		all_dimensions &= vertex_type_id;
+		any_dimensions |= vertex_type_id;
+		is_normalized &= header.is_normalized;
+	}
+	void WriteCount(uint32_t) {
+		size += sizeof(uint32_t);
+	}
+	void WriteVertices(const WKBHeader &, const char *, idx_t count) {
+		vertex_count += count;
+	}
+
+	bool IsNormalized() const {
+		return is_normalized && all_dimensions == any_dimensions;
+	}
+	VertexType GetVertexType() const {
+		return static_cast<VertexType>(any_dimensions);
+	}
+	idx_t GetSize() const {
+		return size + vertex_count * GetDimensions(GetVertexType()) * sizeof(double);
+	}
+
+private:
+	idx_t size = 0;
+	idx_t vertex_count = 0;
+	uint8_t all_dimensions = static_cast<uint8_t>(VertexType::XYZM);
+	uint8_t any_dimensions = static_cast<uint8_t>(VertexType::XY);
+	bool is_normalized = true;
+};
+
+class WKBNormalizer {
+public:
+	WKBNormalizer(string_t &blob, VertexType vertex_type)
+	    : writer(blob.GetDataWriteable(), static_cast<uint32_t>(blob.GetSize())), vertex_type(vertex_type) {
+	}
+
+	void WriteHeader(const WKBHeader &header) {
+		writer.Write<uint8_t>(1);
+		writer.Write<uint32_t>(WKBTypeCode::Encode(header.type, vertex_type));
+	}
+	void WriteCount(uint32_t count) {
+		writer.Write(count);
+	}
+	void WriteVertices(const WKBHeader &header, const char *vertices, idx_t count) {
+		const auto read = [&] {
+			double value;
+			memcpy(&value, vertices, sizeof(double));
+			vertices += sizeof(double);
+			return header.is_little_endian ? BSwapIfBE(value) : BSwapIfLE(value);
+		};
+		for (idx_t i = 0; i < count; i++) {
+			const auto x = read();
+			const auto y = read();
+			const auto is_empty = header.type == GeometryType::POINT && std::isnan(x) && std::isnan(y);
+			const auto missing = is_empty ? std::numeric_limits<double>::quiet_NaN() : 0.0;
+			const auto z = HasZ(header.vertex_type) ? read() : missing;
+			const auto m = HasM(header.vertex_type) ? read() : missing;
+			writer.Write(x);
+			writer.Write(y);
+			if (HasZ(vertex_type)) {
+				writer.Write(z);
+			}
+			if (HasM(vertex_type)) {
+				writer.Write(m);
+			}
+		}
+	}
+
+private:
+	FixedSizeBlobWriter writer;
+	VertexType vertex_type;
+};
+
+class NanAxes {
+public:
+	template <typename VERTEX_TYPE>
+	void Add(const VERTEX_TYPE &vertex) {
+		x |= std::isnan(vertex.x);
+		y |= std::isnan(vertex.y);
+		if constexpr (VERTEX_TYPE::HAS_Z) {
+			z |= std::isnan(vertex.z);
+		}
+		if constexpr (VERTEX_TYPE::HAS_M) {
+			m |= std::isnan(vertex.m);
+		}
+	}
+
+	bool IsEmpty() const {
+		return !x && !y && !z && !m;
+	}
+
+private:
+	bool x = false;
+	bool y = false;
+	bool z = false;
+	bool m = false;
+};
+
+bool IsStoredPoint(const string_t &wkb) {
+	constexpr std::array<char, 5> kHeader = {1, static_cast<char>(GeometryType::POINT), 0, 0, 0};
+	return wkb.GetSize() == kHeader.size() + sizeof(VertexXY) &&
+	       memcmp(wkb.GetData(), kHeader.data(), kHeader.size()) == 0;
 }
 
 //! Returns false if the text is not valid WKT, the error is recorded in the reader
-static bool TryParseWKT(TextReader &reader, string_t &result, StringHeap &heap, bool &trailing_text) {
+bool TryParseWKT(TextReader &reader, string_t &result, StringHeap &heap, bool &trailing_text) {
 	WKBWriter writer;
 	trailing_text = false;
 	if (!FromStringRecursive(reader, writer, 0, false, false)) {
@@ -1109,30 +1015,118 @@ static bool TryParseWKT(TextReader &reader, string_t &result, StringHeap &heap, 
 	return true;
 }
 
-static bool TryParseHexWKB(const string_t &text, string_t &result, StringHeap &heap) {
-	if (text.GetSize() % 2 != 0) {
+IRS_NO_INLINE bool TryRewriteBinary(const string_t &wkb, string_t &result, StringHeap &heap,
+                                    MixedDimensions mixed_dimensions, std::string &error_message) {
+	WKBParser parser(wkb, mixed_dimensions);
+	WKBAnalyzer analyzer;
+	if (!parser.Parse(analyzer)) {
+		error_message = parser.GetErrorMessage();
 		return false;
 	}
-	auto wkb = heap.EmptyString(text.GetSize() / 2);
-	const auto hex = text.GetData();
-	const auto out = wkb.GetDataWriteable();
-	for (idx_t i = 0; i < wkb.GetSize(); i++) {
-		if (!absl::IsHexDigit(hex[2 * i]) || !absl::IsHexDigit(hex[2 * i + 1])) {
-			return false;
-		}
-		out[i] = static_cast<char>(absl::HexDigitValue(hex[2 * i]) << 4 | absl::HexDigitValue(hex[2 * i + 1]));
+	if (analyzer.IsNormalized()) {
+		result = wkb;
+		return true;
 	}
-	wkb.Finalize();
-	return ReadWKB(wkb, result, heap, false, true);
+	result = heap.EmptyString(analyzer.GetSize());
+	WKBNormalizer normalizer(result, analyzer.GetVertexType());
+	parser.Parse(normalizer);
+	result.Finalize();
+	return true;
 }
 
-static bool TryParseText(const string_t &text, TextReader &reader, string_t &result, StringHeap &heap,
-                         bool &trailing_text) {
+bool TryParseText(const string_t &text, TextReader &reader, string_t &result, StringHeap &heap, bool &trailing_text) {
 	if (text.GetSize() > 0 && text.GetData()[0] == '0') {
 		trailing_text = false;
-		return TryParseHexWKB(text, result, heap) || reader.SetError("Invalid hexadecimal WKB");
+		std::string error;
+		return Geometry::TryFromHexBinary(text, result, heap, MixedDimensions::REJECT, error) ||
+		       reader.SetError("Invalid hexadecimal WKB");
 	}
 	return TryParseWKT(reader, result, heap, trailing_text);
+}
+
+} // namespace
+
+} // namespace duckdb
+
+//----------------------------------------------------------------------------------------------------------------------
+// Public interface
+//----------------------------------------------------------------------------------------------------------------------
+namespace duckdb {
+
+bool Geometry::TryNormalizeBinary(const string_t &wkb, string_t &result, StringHeap &heap,
+                                  MixedDimensions mixed_dimensions, std::string &error_message) {
+	if (IsStoredPoint(wkb)) {
+		result = wkb;
+		return true;
+	}
+	return TryRewriteBinary(wkb, result, heap, mixed_dimensions, error_message);
+}
+
+bool Geometry::TryFromBinary(const string_t &wkb, string_t &result, StringHeap &heap, std::string &error_message) {
+	if (!TryNormalizeBinary(wkb, result, heap, MixedDimensions::REJECT, error_message)) {
+		return false;
+	}
+	if (result.GetData() == wkb.GetData()) {
+		result = heap.AddBlob(wkb);
+	}
+	return true;
+}
+
+bool Geometry::FromBinary(const string_t &wkb, string_t &result, StringHeap &heap, bool strict) {
+	std::string error_message;
+	if (TryFromBinary(wkb, result, heap, error_message)) {
+		return true;
+	}
+	if (strict) {
+		throw InvalidInputException(error_message);
+	}
+	return false;
+}
+
+bool Geometry::FromBinary(const Vector &source, Vector &result, idx_t count, bool strict) {
+	auto &heap = StringVector::GetStringHeap(result);
+	auto all_ok = true;
+	UnaryExecutor::Execute<string_t, string_t>(
+	    source, result, count, [&](const string_t &wkb) -> std::optional<string_t> {
+		    string_t geom;
+		    if (!FromBinary(wkb, geom, heap, strict)) {
+			    all_ok = false;
+			    return std::nullopt;
+		    }
+		    return geom;
+	    });
+	return all_ok;
+}
+
+bool Geometry::TryFromHexBinary(const string_t &hex, string_t &result, StringHeap &heap,
+                                MixedDimensions mixed_dimensions, std::string &error_message) {
+	if (hex.GetSize() % 2 != 0) {
+		error_message = "Invalid HEX WKB string, length must be even.";
+		return false;
+	}
+	auto wkb = heap.EmptyString(hex.GetSize() / 2);
+	const auto digits = hex.GetData();
+	const auto out = wkb.GetDataWriteable();
+	for (idx_t i = 0; i < wkb.GetSize(); i++) {
+		const auto high = digits[2 * i];
+		const auto low = digits[2 * i + 1];
+		if (!absl::IsHexDigit(high) || !absl::IsHexDigit(low)) {
+			error_message = StringUtil::Format("Invalid character in HEX WKB string: '%c%c'", high, low);
+			return false;
+		}
+		out[i] = static_cast<char>(absl::HexDigitValue(high) << 4 | absl::HexDigitValue(low));
+	}
+	wkb.Finalize();
+	if (!TryNormalizeBinary(wkb, result, heap, mixed_dimensions, error_message)) {
+		error_message = absl::StrCat("Could not parse HEX WKB string: ", error_message);
+		return false;
+	}
+	return true;
+}
+
+void Geometry::ToBinary(const Vector &source, Vector &result) {
+	// We are currently using WKB internally, so just copy as-is!
+	result.Reinterpret(source);
 }
 
 bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, std::string &error_message) {
@@ -1168,10 +1162,7 @@ idx_t Geometry::TextBound(const string_t &geom) {
 }
 
 char *Geometry::WriteText(const string_t &geom, char *out) {
-	WKBReader reader(geom.GetData(), static_cast<uint32_t>(geom.GetSize()));
-	TextWriter writer(out);
-	ToStringRecursive(reader, writer, 0, false, false);
-	return writer.End();
+	return GeometryTextFormatter(geom, out).Format();
 }
 
 string_t Geometry::ToString(StringHeap &heap, const string_t &geom) {
@@ -1194,6 +1185,19 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
+	if (NAN_ORDINATE == NanOrdinate::UNKNOWN && !check_nan) {
+		auto known = extent;
+		NanAxes nan_axes;
+		for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
+			const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
+			known.Extend<NanOrdinate::MISSING>(vertex);
+			nan_axes.Add(vertex);
+		}
+		if (nan_axes.IsEmpty()) {
+			extent = known;
+			return vert_count;
+		}
+	}
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
 		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
@@ -1225,26 +1229,21 @@ static uint32_t ParseVertices(WKBReader &reader, GeometryExtent &extent, uint32_
 
 template <NanOrdinate NAN_ORDINATE>
 uint32_t Geometry::GetExtent(const string_t &wkb, GeometryExtent &extent, bool &has_any_empty) {
+	if (IsStoredPoint(wkb)) {
+		const auto vertex = LoadLE<VertexXY>(const_data_ptr_cast(wkb.GetData()) + wkb.GetSize() - sizeof(VertexXY));
+		if (vertex.AllNan()) {
+			has_any_empty = true;
+			return 0;
+		}
+		extent.Extend<NAN_ORDINATE>(vertex);
+		return 1;
+	}
 	WKBReader reader(wkb.GetData(), static_cast<uint32_t>(wkb.GetSize()));
 
 	uint32_t vertex_count = 0;
 
 	while (!reader.IsAtEnd()) {
-		const auto byte_order = reader.Read<uint8_t>();
-		if (byte_order != 1) {
-			throw InvalidInputException("Unsupported byte order %d in WKB", byte_order);
-		}
-		const auto meta = reader.Read<uint32_t>();
-		const auto type_id = (meta & 0x0000FFFF) % 1000;
-		const auto flag_id = (meta & 0x0000FFFF) / 1000;
-		if (type_id < 1 || type_id > 7) {
-			throw InvalidInputException("Unsupported geometry type %d in WKB", type_id);
-		}
-		if (flag_id > 3) {
-			throw InvalidInputException("Unsupported geometry flag %d in WKB", flag_id);
-		}
-		const auto geom_type = static_cast<GeometryType>(type_id);
-		const auto vert_type = static_cast<VertexType>(flag_id);
+		const auto [geom_type, vert_type] = reader.ReadHeader();
 
 		switch (geom_type) {
 		case GeometryType::POINT: {

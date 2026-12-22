@@ -1,5 +1,6 @@
 #include "iresearch/spatial/sgl/sgl.hpp"
 #include "iresearch/spatial/sgl/vertices.hpp"
+#include "iresearch/utils/shared.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/charconv.h>
@@ -194,7 +195,7 @@ private:
 vertex_xyzm interpolate_measure(const vertex_xyzm &beg, const vertex_xyzm &end, const double measure,
                                 const size_t m_axis) {
 	const auto beg_m = beg[m_axis];
-	auto vertex = beg + (end - beg) * ((measure - beg_m) / (end[m_axis] - beg_m));
+	auto vertex = interpolate(beg, end, (measure - beg_m) / (end[m_axis] - beg_m));
 	vertex[m_axis] = measure;
 	return vertex;
 }
@@ -268,15 +269,15 @@ void linestring::interpolate_points(allocator &alloc, const geometry &geom, doub
 		set_vertex(alloc, line[line.size() - 1], result);
 		return;
 	}
-	const auto step = get_line_length(line) * frac;
-	if (step <= 0) {
+	const auto length = get_line_length(line);
+	if (frac * length <= 0) {
 		set_vertex(alloc, line[0], result);
 		return;
 	}
 
 	result.set_type(geometry_type::MULTI_POINT);
 	line_walker walker(line);
-	for (auto target = step; walker.advance_to(target); target += step) {
+	for (auto target = frac * length; walker.advance_to(target); target += frac * length) {
 		append_point(alloc, walker.get_vertex(), result);
 	}
 }
@@ -404,8 +405,8 @@ void linestring::locate_between(allocator &alloc, const geometry &linear_geom, d
 		if (vertices.size() == 0) {
 			return;
 		}
-		auto *part = alloc.make<geometry>(vertices.size() == 1 ? geometry_type::POINT : geometry_type::LINESTRING,
-		                                  has_z, true);
+		auto *part =
+		    alloc.make<geometry>(vertices.size() == 1 ? geometry_type::POINT : geometry_type::LINESTRING, has_z, true);
 		vertices.assign_and_give_ownership(*part);
 		append_simple_part(part, out_geom);
 	};
@@ -460,7 +461,7 @@ double linestring::line_locate_point(const geometry &line_geom, const geometry &
 	visit_segments(vertex_rows<vertex_xy>(line_geom), [&](const vertex_xy &prev, const vertex_xy &next) {
 		const auto position = get_segment_position(point, prev, next);
 		const auto distance_sq = (point - sgl::interpolate(prev, next, position)).norm_sq();
-		const auto segment_length = vertex_distance(prev, next);
+		const auto segment_length = std::sqrt(vertex_distance_sq(prev, next));
 		if (distance_sq < closest_distance_sq) {
 			closest_distance_sq = distance_sq;
 			closest_length = length + position * segment_length;
@@ -562,9 +563,8 @@ void locate_in_parts(allocator &alloc, const geometry &geom, const double measur
 } // namespace
 
 void ops::locate_along(allocator &alloc, const geometry &geom, double measure, double offset, geometry &out_geom) {
-	locate_in_parts(alloc, geom, measure, measure, out_geom, [&](const geometry &line) {
-		linestring::locate_along(alloc, line, measure, offset, out_geom);
-	});
+	locate_in_parts(alloc, geom, measure, measure, out_geom,
+	                [&](const geometry &line) { linestring::locate_along(alloc, line, measure, offset, out_geom); });
 }
 
 void ops::locate_between(allocator &alloc, const geometry &geom, double measure_lower, double measure_upper,
@@ -586,7 +586,6 @@ namespace sgl {
 
 void geometry::filter_parts(void *state, bool (*select_callback)(void *state, const geometry *part),
                             void (*handle_callback)(void *state, geometry *part)) {
-
 	auto tail = get_last_part();
 
 	if (!tail) {
@@ -602,7 +601,6 @@ void geometry::filter_parts(void *state, bool (*select_callback)(void *state, co
 		auto next = curr->next;
 
 		if (select_callback(state, curr)) {
-
 			// Unlink the current part
 			prev->next = next;
 			size--;
@@ -692,7 +690,16 @@ bool point_on_segment(const vertex_xy &p, const vertex_xy &q, const vertex_xy &r
 	       p.y <= std::max(q.y, r.y);
 }
 
-bool segment_intersects(const vertex_xy &a1, const vertex_xy &a2, const vertex_xy &b1, const vertex_xy &b2) {
+bool are_disjoint(const double a1, const double a2, const double b1, const double b2) {
+	return std::max(a1, a2) < std::min(b1, b2) || std::max(b1, b2) < std::min(a1, a2);
+}
+
+IRS_FORCE_INLINE bool segment_intersects(const vertex_xy &a1, const vertex_xy &a2, const vertex_xy &b1,
+                                         const vertex_xy &b2) {
+	if (are_disjoint(a1.x, a2.x, b1.x, b2.x) || are_disjoint(a1.y, a2.y, b1.y, b2.y)) {
+		return false;
+	}
+
 	// Check if two segments intersect using the orientation method
 	// Handle degenerate cases where a segment is actually a single point
 	const bool a_is_point = (a1.x == a2.x && a1.y == a2.y);
@@ -740,7 +747,8 @@ bool has_nan(const vertex_xy &vertex) {
 	return std::isnan(vertex.x) || std::isnan(vertex.y);
 }
 
-double segment_segment_distance_sq(const vertex_xy &a1, const vertex_xy &a2, const vertex_xy &b1, const vertex_xy &b2) {
+IRS_FORCE_INLINE double segment_segment_distance_sq(const vertex_xy &a1, const vertex_xy &a2, const vertex_xy &b1,
+                                                    const vertex_xy &b2) {
 	if (segment_intersects(a1, a2, b1, b2) && !has_nan(a1) && !has_nan(a2) && !has_nan(b1) && !has_nan(b2)) {
 		return 0.0; // Segments intersect, distance is zero
 	}
@@ -953,10 +961,14 @@ bool distance_dispatch(const geometry &lhs, const geometry &rhs, distance_result
 	}
 
 	if (lhs.get_type() == geometry_type::POINT) {
-		if (lhs.is_empty()) {
+		if (lhs.is_empty() || rhs.is_empty()) {
 			return false;
 		}
 		const auto vertex = lhs.get_vertex_xy(0);
+		if (rhs.get_type() == geometry_type::POINT) {
+			result.set(vertex_distance(vertex, rhs.get_vertex_xy(0)));
+			return true;
+		}
 		return rhs.get_type() == geometry_type::POLYGON ? distance_vertex_polyg(vertex, rhs, result)
 		                                                : distance_vertex_lines(vertex, rhs, result);
 	}
@@ -970,7 +982,6 @@ bool distance_dispatch(const geometry &lhs, const geometry &rhs, distance_result
 } // namespace
 
 bool ops::get_euclidean_distance(const geometry &lhs_geom, const geometry &rhs_geom, double &result) {
-
 	// Start out with infinite distance
 	distance_result distance_result(std::numeric_limits<double>::infinity());
 
@@ -1117,7 +1128,6 @@ void force_zm(allocator &alloc, geometry &geom, const bool set_z, const bool set
 namespace sgl {
 
 void prepared_geometry::make(allocator &allocator, const geometry &geom, prepared_geometry &result) {
-
 	result.set_z(geom.has_z());
 	result.set_m(geom.has_m());
 	result.set_type(geom.get_type());
@@ -1238,8 +1248,7 @@ vertex_rows<vertex_xy> get_leaf_vertices(const prepared_geometry &line, const ui
 }
 
 template <typename CALLBACK>
-void visit_child_boxes(const prepared_geometry &line, const uint32_t level, const uint32_t entry,
-                       CALLBACK &&callback) {
+void visit_child_boxes(const prepared_geometry &line, const uint32_t level, const uint32_t entry, CALLBACK &&callback) {
 	constexpr auto NODE_SIZE = prepared_geometry::prepared_index::NODE_SIZE;
 	const auto &children = line.index.level_array[level + 1];
 	const auto end = std::min((entry + 1) * NODE_SIZE, children.entry_count);
@@ -1286,7 +1295,6 @@ point_in_polygon_result prepared_geometry::contains(const vertex_xy &vert) const
 		}
 
 		while (true) {
-
 			if (depth == 0) {
 				return location.get();
 			}
@@ -1399,7 +1407,6 @@ bool prepared_geometry::try_get_distance(const vertex_xy &vertex, double &distan
 namespace {
 
 bool try_get_prepared_distance_lines(const prepared_geometry &lhs, const prepared_geometry &rhs, double &distance) {
-
 	D_ASSERT(lhs.is_prepared() && rhs.is_prepared());
 
 	if (lhs.is_empty() || rhs.is_empty()) {
@@ -1908,683 +1915,6 @@ const char *wkt_reader::get_error_message() const {
 
 	// Return the pointer to the string
 	return str;
-}
-
-} // namespace sgl
-
-//======================================================================================================================
-// WKB Parsing
-//======================================================================================================================
-
-namespace sgl {
-
-bool wkb_reader::skip(const size_t size) {
-	if (pos + size > end) {
-		error = wkb_reader_error::OUT_OF_BOUNDS;
-		return false;
-	}
-	pos += size;
-	return true;
-}
-
-bool wkb_reader::read_u8(uint8_t &val) {
-	if (pos + sizeof(uint8_t) > end) {
-		error = wkb_reader_error::OUT_OF_BOUNDS;
-		return false;
-	}
-
-	val = *pos;
-
-	pos += sizeof(uint8_t);
-	return true;
-}
-
-bool wkb_reader::read_u8(bool &val) {
-	uint8_t tmp;
-	if (!read_u8(tmp)) {
-		return false;
-	}
-	val = tmp;
-	return true;
-}
-
-bool wkb_reader::read_u32(uint32_t &val) {
-	if (pos + sizeof(uint32_t) > end) {
-		error = wkb_reader_error::OUT_OF_BOUNDS;
-		return false;
-	}
-
-	if (le) {
-		memcpy(&val, pos, sizeof(uint32_t));
-	} else {
-		char ibuf[sizeof(uint32_t)];
-		char obuf[sizeof(uint32_t)];
-		memcpy(ibuf, pos, sizeof(uint32_t));
-		for (size_t i = 0; i < sizeof(uint32_t); i++) {
-			obuf[i] = ibuf[sizeof(uint32_t) - i - 1];
-		}
-		memcpy(&val, obuf, sizeof(uint32_t));
-	}
-
-	pos += sizeof(uint32_t);
-
-	return true;
-}
-
-bool wkb_reader::read_f64(double &val) {
-	if (pos + sizeof(double) > end) {
-		error = wkb_reader_error::OUT_OF_BOUNDS;
-		return false;
-	}
-	if (le) {
-		memcpy(&val, pos, sizeof(double));
-	} else {
-		char ibuf[sizeof(double)];
-		char obuf[sizeof(double)];
-		memcpy(ibuf, pos, sizeof(double));
-		for (size_t i = 0; i < sizeof(double); i++) {
-			obuf[i] = ibuf[sizeof(double) - i - 1];
-		}
-		memcpy(&val, obuf, sizeof(double));
-	}
-
-	pos += sizeof(double);
-
-	return true;
-}
-
-bool wkb_reader::read_point(geometry *geom) {
-	const size_t dims = 2 + geom->has_z() + geom->has_m();
-
-	bool all_nan = true;
-	double coords[4];
-
-	const auto ptr = pos;
-	for (size_t i = 0; i < dims; i++) {
-		if (!read_f64(coords[i])) {
-			return false;
-		}
-		if (!std::isnan(coords[i])) {
-			all_nan = false;
-		}
-	}
-
-	if (nan_as_empty && all_nan) {
-		geom->set_vertex_array(nullptr, 0);
-		return true;
-	}
-	if (le && !copy_vertices) {
-		geom->set_vertex_array(ptr, 1);
-		return true;
-	}
-
-	const auto data = static_cast<char *>(alloc.alloc(sizeof(double) * dims));
-	memcpy(data, coords, sizeof(double) * dims);
-	geom->set_vertex_array(data, 1);
-	return true;
-}
-
-bool wkb_reader::read_line(geometry *geom) {
-	uint32_t vertex_count;
-	if (!read_u32(vertex_count)) {
-		return false;
-	}
-
-	const auto vertex_width = geom->get_vertex_width();
-	const auto byte_size = vertex_count * vertex_width;
-
-	if (pos + byte_size > end) {
-		error = wkb_reader_error::OUT_OF_BOUNDS;
-		return false;
-	}
-
-	const auto ptr = pos;
-	pos += byte_size;
-
-	// If this is LE encoded, and we dont want to copy the vertices, we can just return the pointer
-	if (le) {
-		if (copy_vertices) {
-			const auto mem = static_cast<char *>(alloc.alloc(byte_size));
-			memcpy(mem, ptr, byte_size);
-			geom->set_vertex_array(mem, vertex_count);
-		} else {
-			geom->set_vertex_array(ptr, vertex_count);
-		}
-	} else {
-		// Otherwise, we need to allocate and swap the bytes
-		const auto mem = static_cast<char *>(alloc.alloc(byte_size));
-		for (size_t i = 0; i < vertex_count; i++) {
-			const auto src = ptr + i * vertex_width;
-			const auto dst = mem + i * vertex_width;
-
-			// Swap doubles within the vertex
-			for (size_t j = 0; j < vertex_width; j += sizeof(double)) {
-				for (size_t k = 0; k < sizeof(double); k++) {
-					dst[j + k] = src[j + sizeof(double) - k - 1];
-				}
-			}
-		}
-
-		geom->set_vertex_array(mem, vertex_count);
-	}
-	return true;
-}
-
-bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_ptr) {
-
-	// Setup state
-	buf = buf_ptr;
-	pos = buf_ptr;
-	end = end_ptr;
-
-	error = wkb_reader_error::OK;
-	stack_depth = 0;
-
-	le = false;
-	type_id = 0;
-	has_mixed_zm = false;
-	has_any_m = false;
-	has_any_z = false;
-
-	geometry *geom = &out;
-
-	while (true) {
-		if (!read_u8(le)) {
-			return false;
-		}
-		if (!read_u32(type_id)) {
-			return false;
-		}
-
-		const auto type = static_cast<geometry_type>((type_id & 0xffff) % 1000);
-		const auto flags = (type_id & 0xffff) / 1000;
-		const auto has_z = (flags == 1) || (flags == 3) || ((type_id & 0x80000000) != 0);
-		const auto has_m = (flags == 2) || (flags == 3) || ((type_id & 0x40000000) != 0);
-		const auto has_srid = (type_id & 0x20000000) != 0;
-
-		if (has_srid) {
-			// Parse the SRID, but we don't use it
-			if (!read_u32(srid)) {
-				return false;
-			}
-		}
-
-		geom->set_type(type);
-		geom->set_z(has_z);
-		geom->set_m(has_m);
-
-		has_any_z |= has_z;
-		has_any_m |= has_m;
-
-		// Compare with root
-		if (!has_mixed_zm && (out.has_m() != has_m || out.has_z() != has_z)) {
-			has_mixed_zm = true;
-			if (!allow_mixed_zm) {
-				// Error out!
-				error = wkb_reader_error::MIXED_ZM;
-				return false;
-			}
-		}
-
-		switch (geom->get_type()) {
-		case geometry_type::POINT: {
-			// Read the point data
-			if (!read_point(geom)) {
-				return false;
-			}
-		} break;
-		case geometry_type::LINESTRING: {
-			if (!read_line(geom)) {
-				return false;
-			}
-		} break;
-		case geometry_type::POLYGON: {
-			// Read the ring count
-			uint32_t ring_count;
-			if (!read_u32(ring_count)) {
-				return false;
-			}
-
-			// Read the point data;
-			for (size_t i = 0; i < ring_count; i++) {
-				const auto ring = static_cast<geometry *>(alloc.alloc(sizeof(geometry)));
-				new (ring) geometry(geometry_type::LINESTRING, has_z, has_m);
-				if (!read_line(ring)) {
-					return false;
-				}
-				geom->append_part(ring);
-			}
-		} break;
-		case geometry_type::MULTI_POINT:
-		case geometry_type::MULTI_LINESTRING:
-		case geometry_type::MULTI_POLYGON:
-		case geometry_type::GEOMETRY_COLLECTION: {
-
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
-			// Read the count
-			uint32_t count;
-			if (!read_u32(count)) {
-				return false;
-			}
-
-			if (count == 0) {
-				break;
-			}
-
-			stack_buf[stack_depth++] = count;
-
-			// Make a new child
-			const auto part_mem = alloc.alloc(sizeof(geometry));
-			const auto part_ptr = new (part_mem) geometry(geometry_type::INVALID, has_z, has_m);
-
-			geom->append_part(part_ptr);
-
-			// Set the new child as the current geometry
-			geom = part_ptr;
-
-			// Continue to the next iteration in the outer loop
-			continue;
-		}
-		default:
-			error = wkb_reader_error::UNSUPPORTED_TYPE;
-			return false;
-		}
-
-		// Inner loop
-		while (true) {
-			const auto parent = geom->get_parent();
-
-			if (stack_depth == 0) {
-				D_ASSERT(!parent);
-				if (pos == end) {
-					return true;
-				}
-				error = wkb_reader_error::TRAILING_DATA;
-				return false;
-			}
-
-			D_ASSERT(parent);
-
-			// Check that we are of the right type
-			const auto ptype = parent->get_type();
-			const auto ctype = geom->get_type();
-
-			if (ptype == geometry_type::MULTI_POINT && ctype != geometry_type::POINT) {
-				error = wkb_reader_error::INVALID_CHILD_TYPE;
-				return false;
-			}
-			if (ptype == geometry_type::MULTI_LINESTRING && ctype != geometry_type::LINESTRING) {
-				error = wkb_reader_error::INVALID_CHILD_TYPE;
-				return false;
-			}
-			if (ptype == geometry_type::MULTI_POLYGON && ctype != geometry_type::POLYGON) {
-				error = wkb_reader_error::INVALID_CHILD_TYPE;
-				return false;
-			}
-
-			// Check if we are done with the current part
-			stack_buf[stack_depth - 1]--;
-
-			if (stack_buf[stack_depth - 1] > 0) {
-				// There are still more parts to read
-				// Create a new part and append it to the parent
-				const auto part_mem = alloc.alloc(sizeof(geometry));
-				const auto part_ptr = new (part_mem) geometry(geometry_type::INVALID, has_z, has_m);
-
-				parent->append_part(part_ptr);
-
-				// Go "sideways" to the new part
-				geom = part_ptr;
-				break;
-			}
-
-			// Go upwards
-			geom = parent;
-			stack_depth--;
-		}
-	}
-}
-
-bool wkb_reader::try_parse_stats(extent_xy &out_extent, size_t &out_vertex_count, const char *buf_ptr,
-                                 const char *end_ptr) {
-
-	// Setup state
-	buf = buf_ptr;
-	pos = buf_ptr;
-	end = end_ptr;
-
-	error = wkb_reader_error::OK;
-	stack_depth = 0;
-
-	le = false;
-	type_id = 0;
-	has_mixed_zm = false;
-	has_any_m = false;
-	has_any_z = false;
-
-	uint32_t vertex_count = 0;
-	extent_xy extent = extent_xy::smallest();
-
-	while (true) {
-		if (!read_u8(le)) {
-			return false;
-		}
-		if (!read_u32(type_id)) {
-			return false;
-		}
-
-		const auto type = static_cast<geometry_type>((type_id & 0xffff) % 1000);
-		const auto flags = (type_id & 0xffff) / 1000;
-		const auto has_z = (flags == 1) || (flags == 3) || ((type_id & 0x80000000) != 0);
-		const auto has_m = (flags == 2) || (flags == 3) || ((type_id & 0x40000000) != 0);
-		const auto has_srid = (type_id & 0x20000000) != 0;
-
-		if (has_srid) {
-			// Parse the SRID, but we don't use it
-			if (!read_u32(srid)) {
-				return false;
-			}
-		}
-
-		switch (type) {
-		case geometry_type::POINT: {
-			bool all_nan = true;
-			double x;
-			double y;
-
-			if (!read_f64(x)) {
-				return false;
-			}
-			if (!read_f64(y)) {
-				return false;
-			}
-
-			all_nan = std::isnan(x) && std::isnan(y);
-
-			if (has_z) {
-				double z;
-				if (!read_f64(z)) {
-					return false;
-				}
-				all_nan = all_nan && std::isnan(z);
-			}
-			if (has_m) {
-				double m;
-				if (!read_f64(m)) {
-					return false;
-				}
-				all_nan = all_nan && std::isnan(m);
-			}
-			// For points, all NaN is usually interpreted as an empty point
-			if (nan_as_empty && all_nan) {
-				break;
-			}
-			extent.min.x = std::min(extent.min.x, x);
-			extent.min.y = std::min(extent.min.y, y);
-			extent.max.x = std::max(extent.max.x, x);
-			extent.max.y = std::max(extent.max.y, y);
-			vertex_count++;
-		} break;
-		case geometry_type::LINESTRING: {
-			uint32_t num_points;
-			if (!read_u32(num_points)) {
-				return false;
-			}
-			for (uint32_t i = 0; i < num_points; i++) {
-				double x;
-				double y;
-				if (!read_f64(x)) {
-					return false;
-				}
-				if (!read_f64(y)) {
-					return false;
-				}
-				if (has_z) {
-					if (!skip(sizeof(double))) {
-						return false;
-					}
-				}
-				if (has_m) {
-					if (!skip(sizeof(double))) {
-						return false;
-					}
-				}
-				extent.min.x = std::min(extent.min.x, x);
-				extent.min.y = std::min(extent.min.y, y);
-				extent.max.x = std::max(extent.max.x, x);
-				extent.max.y = std::max(extent.max.y, y);
-			}
-			vertex_count += num_points;
-		} break;
-		case geometry_type::POLYGON: {
-			uint32_t num_rings;
-			if (!read_u32(num_rings)) {
-				return false;
-			}
-			for (uint32_t i = 0; i < num_rings; i++) {
-				uint32_t num_points;
-				if (!read_u32(num_points)) {
-					return false;
-				}
-				for (uint32_t j = 0; j < num_points; j++) {
-					double x;
-					double y;
-					if (!read_f64(x)) {
-						return false;
-					}
-					if (!read_f64(y)) {
-						return false;
-					}
-					if (has_z) {
-						if (!skip(sizeof(double))) {
-							return false;
-						}
-					}
-					if (has_m) {
-						if (!skip(sizeof(double))) {
-							return false;
-						}
-					}
-					extent.min.x = std::min(extent.min.x, x);
-					extent.min.y = std::min(extent.min.y, y);
-					extent.max.x = std::max(extent.max.x, x);
-					extent.max.y = std::max(extent.max.y, y);
-				}
-				vertex_count += num_points;
-			}
-		} break;
-		case geometry_type::MULTI_POINT:
-		case geometry_type::MULTI_LINESTRING:
-		case geometry_type::MULTI_POLYGON:
-		case geometry_type::GEOMETRY_COLLECTION: {
-			// Check stack depth
-			if (stack_depth >= MAX_STACK_DEPTH) {
-				error = wkb_reader_error::RECURSION_LIMIT;
-				return false;
-			}
-
-			// Read the count
-			uint32_t count;
-			if (!read_u32(count)) {
-				return false;
-			}
-			if (count == 0) {
-				break;
-			}
-
-			// Push the count to the stack, go downwards and continue
-			stack_buf[stack_depth++] = count;
-			continue;
-		}
-		default:
-			error = wkb_reader_error::UNSUPPORTED_TYPE;
-			return false;
-		}
-
-		while (true) {
-			if (stack_depth == 0) {
-				if (pos != end) {
-					error = wkb_reader_error::TRAILING_DATA;
-					return false;
-				}
-				out_vertex_count = vertex_count;
-				out_extent = extent;
-				return true;
-			}
-
-			// Decrement current remaining count
-			stack_buf[stack_depth - 1]--;
-
-			// Are there still more parts to read, then break out and continue
-			if (stack_buf[stack_depth - 1] > 0) {
-				break;
-			}
-
-			// Otherwise, go upwards
-			stack_depth--;
-		}
-	}
-}
-
-const char *wkb_reader::get_error_message() const {
-	if (error == wkb_reader_error::OK) {
-		return nullptr;
-	}
-	switch (error) {
-	case wkb_reader_error::OUT_OF_BOUNDS: {
-		return "Out of bounds read (is the WKB corrupt?)";
-	}
-	case wkb_reader_error::MIXED_ZM: {
-		return "Mixed Z and M values are not allowed";
-	}
-	case wkb_reader_error::TRAILING_DATA: {
-		return "Unexpected trailing data after WKB geometry";
-	}
-	case wkb_reader_error::RECURSION_LIMIT: {
-		const auto msg = absl::StrCat("Recursion limit '", MAX_STACK_DEPTH, "' reached");
-		auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
-		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
-		return msg_buf;
-	}
-	case wkb_reader_error::UNSUPPORTED_TYPE: {
-		// Try to fish out the type anyway
-		const auto type = ((type_id & 0xffff) % 1000);
-		const auto flags = (type_id & 0xffff) / 1000;
-		const auto has_z = (flags == 1) || (flags == 3) || ((type_id & 0x80000000) != 0);
-		const auto has_m = (flags == 2) || (flags == 3) || ((type_id & 0x40000000) != 0);
-		const auto has_srid = (type_id & 0x20000000) != 0;
-
-		auto guessed_type = "UNKNOWN";
-		switch (type) {
-		case 1:
-			guessed_type = "POINT";
-			break;
-		case 2:
-			guessed_type = "LINESTRING";
-			break;
-		case 3:
-			guessed_type = "POLYGON";
-			break;
-		case 4:
-			guessed_type = "MULTIPOINT";
-			break;
-		case 5:
-			guessed_type = "MULTILINESTRING";
-			break;
-		case 6:
-			guessed_type = "MULTIPOLYGON";
-			break;
-		case 7:
-			guessed_type = "GEOMETRYCOLLECTION";
-			break;
-		case 8:
-			guessed_type = "CIRCULARSTRING";
-			break;
-		case 9:
-			guessed_type = "COMPOUNDCURVE";
-			break;
-		case 10:
-			guessed_type = "CURVEPOLYGON";
-			break;
-		case 11:
-			guessed_type = "MULTICURVE";
-			break;
-		case 12:
-			guessed_type = "MULTISURFACE";
-			break;
-		case 13:
-			guessed_type = "CURVE";
-			break;
-		case 14:
-			guessed_type = "SURFACE";
-			break;
-		case 15:
-			guessed_type = "POLYHEDRALSURFACE";
-			break;
-		case 16:
-			guessed_type = "TIN";
-			break;
-		case 17:
-			guessed_type = "TRIANGLE";
-			break;
-		case 18:
-			guessed_type = "CIRCLE";
-			break;
-		case 19:
-			guessed_type = "GEODESICSTRING";
-			break;
-		case 20:
-			guessed_type = "ELLIPTICALCURVE";
-			break;
-		case 21:
-			guessed_type = "NURBSCURVE";
-			break;
-		case 22:
-			guessed_type = "CLOTHOID";
-			break;
-		case 23:
-			guessed_type = "SPIRALCURVE";
-			break;
-		case 24:
-			guessed_type = "COMPOUNDSURFACE";
-			break;
-		case 25:
-			guessed_type = "ORIENTABLESURFACE";
-			break;
-		case 102:
-			guessed_type = "AFFINEPLACEMENT";
-			break;
-		default:
-			break;
-		}
-
-		std::string_view zm_suffix;
-		if (has_z && !has_m) {
-			zm_suffix = " Z";
-		} else if (!has_z && has_m) {
-			zm_suffix = " M";
-		} else if (has_z && has_m) {
-			zm_suffix = " ZM";
-		}
-
-		const auto msg = absl::StrCat("WKB type '", guessed_type, zm_suffix, "' is not supported! (type id: ", type_id,
-		                              ", SRID: ", has_srid ? srid : 0, ")");
-		const auto msg_buf = static_cast<char *>(alloc.alloc(msg.size() + 1));
-		memcpy(msg_buf, msg.c_str(), msg.size() + 1);
-		return msg_buf;
-	}
-	case wkb_reader_error::INVALID_CHILD_TYPE: {
-		return "Invalid child type";
-	}
-	default: {
-		return "Unknown error";
-	}
-	}
 }
 
 } // namespace sgl

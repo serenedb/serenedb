@@ -72,7 +72,6 @@ static constexpr const char *DOC_ALIAS_DESCRIPTION = R"(
 // Register
 //------------------------------------------------------------------------
 void RegisterSpatialAggregateFunctions(BuiltinFunctions &loader) {
-
 	auto agg = AggregateFunction::UnaryAggregate<GeometryExtent, string_t, string_t, ExtentAggFunction>(
 	    LogicalType::GEOMETRY(), LogicalType::GEOMETRY());
 

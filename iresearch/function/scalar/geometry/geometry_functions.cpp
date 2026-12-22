@@ -48,24 +48,18 @@ static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input)
 	const auto *header = min_blob.data();
 	const auto meta = header[0] == 1 ? absl::little_endian::Load32(header + 1) : absl::big_endian::Load32(header + 1);
 
-	const auto type_id = (meta & 0x0000FFFF) % 1000;
-	const auto flag_id = (meta & 0x0000FFFF) / 1000;
-	if (type_id < 1 || type_id > 7 || flag_id > 3) {
+	const WKBTypeCode type_code(meta);
+	if (!type_code.HasValidType() || !type_code.HasValidVertexType()) {
 		// Unsupported or invalid geometry type, we can't say anything about the types
 		return result.ToUnique();
 	}
-
-	// Z/M may also be signalled through the Extended-WKB high bits (matching Geometry::FromBinary)
-	const auto has_z = ((flag_id & 0x01) != 0) || ((meta & 0x80000000) != 0);
-	const auto has_m = ((flag_id & 0x02) != 0) || ((meta & 0x40000000) != 0);
-
-	const auto geom_type = static_cast<GeometryType>(type_id);
-	const auto vert_type = static_cast<VertexType>((has_z ? 1 : 0) | (has_m ? 2 : 0));
+	const auto geom_type = type_code.GetType();
+	const auto vert_type = type_code.GetVertexType();
 
 	// The single inferred type implies a minimum body length: a POINT serializes all of its ordinates inline
 	// (even when empty, encoded as NaNs); every other type serializes at least a 4-byte element count. If the
 	// shortest row (the exact minimum over all rows) can't hold that, the column has a truncated blob, so bail.
-	const idx_t vert_dims = 2 + (has_z ? 1 : 0) + (has_m ? 1 : 0);
+	const idx_t vert_dims = 2 + HasZ(vert_type) + HasM(vert_type);
 	const auto min_valid_size = geom_type == GeometryType::POINT ? WKB_HEADER_SIZE + vert_dims * sizeof(double)
 	                                                             : WKB_HEADER_SIZE + sizeof(uint32_t);
 

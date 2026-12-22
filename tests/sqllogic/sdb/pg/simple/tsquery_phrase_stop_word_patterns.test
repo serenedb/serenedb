@@ -46,6 +46,23 @@ id
 4
 
 
+query
+SELECT id FROM tpsw_idx WHERE body @@ to_tsquery('"ax the*~1 bx"') ORDER BY id;
+----
+id
+1
+3
+4
+
+
+query
+SELECT id FROM tpsw_idx WHERE body @@ to_tsquery('fn:phrase(ax the* bx)') ORDER BY id;
+----
+id
+1
+3
+
+
 statement ok
 DROP TABLE tpsw;
 

@@ -1240,7 +1240,7 @@ int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_ns_t input) {
 
 template <>
 int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochNanosecondsOperator::Operation<dtime_t, int64_t>(input.time());
+	return DatePart::EpochNanosecondsOperator::Operation<dtime_t, int64_t>(dtime_t(input.utc_micros()));
 }
 
 template <>
@@ -1281,7 +1281,7 @@ int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_ns_t input) {
 
 template <>
 int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochMicrosecondsOperator::Operation<dtime_t, int64_t>(input.time());
+	return input.utc_micros();
 }
 
 template <>
@@ -1301,7 +1301,7 @@ int64_t DatePart::EpochMillisOperator::Operation(dtime_t input) {
 
 template <>
 int64_t DatePart::EpochMillisOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochMillisOperator::Operation<dtime_t, int64_t>(input.time());
+	return DatePart::EpochMillisOperator::Operation<dtime_t, int64_t>(dtime_t(input.utc_micros()));
 }
 
 template <>
@@ -1547,7 +1547,7 @@ double DatePart::EpochOperator::Operation(dtime_ns_t input) {
 
 template <>
 double DatePart::EpochOperator::Operation(dtime_tz_t input) {
-	return double(input.time().value - input.offset() * Interval::MICROS_PER_SEC) / double(Interval::MICROS_PER_SEC);
+	return double(input.utc_micros()) / double(Interval::MICROS_PER_SEC);
 }
 
 template <>

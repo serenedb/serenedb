@@ -98,8 +98,8 @@ TEST(KnownGroupsTest, CountsEachGroupOnceInOneSetAndInMany) {
     const auto rows = RandomRows(400000, distinct, rng);
     const size_t groups_in_rows = Distinct(rows).size();
     for (const size_t first_most : {2 * distinct, distinct / 50 + 1}) {
-      SCOPED_TRACE(absl::StrCat("groups ", distinct, ", first set for ",
-                                first_most));
+      SCOPED_TRACE(
+        absl::StrCat("groups ", distinct, ", first set for ", first_most));
       irs::KnownGroups known{duckdb::Allocator::DefaultAllocator(), first_most,
                              kThreads};
       std::vector<size_t> counts(kThreads);
@@ -293,8 +293,7 @@ TEST(BoundedGroupsTest, TheFirstOfManyThreadsWithRowsInOrderStopsAtTheLimit) {
           chunk.Reset();
           const size_t row =
             worker * kRowsPerThread + vectors * STANDARD_VECTOR_SIZE;
-          auto* const data =
-            FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
+          auto* const data = FlatVector::GetDataMutable<int64_t>(chunk.data[0]);
           for (size_t i = 0; i != STANDARD_VECTOR_SIZE; ++i) {
             data[i] = static_cast<int64_t>((row + i) / rows_per_group);
           }

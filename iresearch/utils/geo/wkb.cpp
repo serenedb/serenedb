@@ -251,7 +251,12 @@ void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
     if (!r.ReadLatLng(ll)) {
       THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex ", i));
     }
-    cache.push_back(ll);
+    if (cache.empty() || cache.back() != ll) {
+      cache.push_back(ll);
+    }
+  }
+  if (count > 1 && cache.size() == 1) {
+    THROW_SQL_ERROR(ERR_MSG("WKB: LineString has identical vertices only"));
   }
 }
 
@@ -286,20 +291,20 @@ void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
                 " has ", vcount));
     }
     std::vector<S2Point> pts;
-    pts.reserve(vcount - 1);
+    pts.reserve(vcount);
     S2LatLng ll;
     for (uint32_t v = 0; v < vcount; ++v) {
       if (!r.ReadLatLng(ll)) {
         THROW_SQL_ERROR(
           ERR_MSG("WKB: truncated Polygon ring-", i, " vertex ", v));
       }
-      // Skip the last vertex: WKB closes the ring, S2Loop must be open.
-      if (v + 1 < vcount) {
-        pts.push_back(ll.ToPoint());
+      if (const auto point = ll.ToPoint(); pts.empty() || pts.back() != point) {
+        pts.push_back(point);
       }
     }
+    pts.pop_back();
     auto loop = std::make_unique<S2Loop>(pts, S2Debug::DISABLE);
-    if (!loop->IsValid()) {
+    if (loop->is_empty_or_full() || !loop->IsValid()) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: Polygon ring-", i, " is not a valid ", "S2 loop"));
     }

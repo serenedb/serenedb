@@ -163,10 +163,19 @@ ALTER FUNCTION fot_strict(int) RETURNS int;
 db error: ERROR: syntax error at or near "int"
 
 
+onlyif postgres
 statement ok
 ALTER FUNCTION fot_strict(int) CALLED ON NULL INPUT;
 
 
+skipif postgres
+statement error
+ALTER FUNCTION fot_strict(int) CALLED ON NULL INPUT;
+----
+db error: ERROR: ALTER FUNCTION cannot change whether a function is strict
+
+
+onlyif postgres
 query
 SELECT proisstrict, fot_strict(NULL) AS v FROM pg_proc WHERE proname = 'fot_strict';
 ----

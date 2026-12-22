@@ -111,7 +111,4 @@ inline constexpr uint32_t kCountedBits = 16;
 inline constexpr size_t kCountedPerRow = 4;
 inline constexpr size_t kFrequentLooked = size_t{1} << 9;
 
-inline constexpr size_t kReplayedShare = 3;
-inline constexpr size_t kToldShare = 8;
-
 }  // namespace irs::ordering::tuning

@@ -205,108 +205,68 @@ void SortKeyBoundaryFilter::Orders(const Vector &input, idx_t col, idx_t count) 
 	Compare(input, col, comparison, count);
 }
 
-idx_t SortKeyBoundaryFilter::Admit(DataChunk &keys, SelectionVector &sel) {
-	D_ASSERT(is_set);
+idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary &boundary, DataChunk &keys, const bool inclusive,
+                                    SelectionVector &sel) {
 	const auto count = keys.size();
+	if (!Refresh(boundary)) {
+		return count;
+	}
 	boundary_values.SetChildCardinality(count);
-	const auto after_order = modifiers[0].order_type == OrderType::DESCENDING ? int8_t(-1) : int8_t(1);
-	auto &input = keys.data[0];
-	bool any_after = false;
-	bool any_tie = false;
-	if (const auto orders = DictionaryOrders(input, count)) {
-		const auto &rows = DictionaryVector::SelVector(input);
-		for (idx_t i = 0; i < count; i++) {
-			const auto order = orders[rows.get_index(i)];
-			any_after |= order == after_order;
-			any_tie |= order == 0;
-		}
-		if (!any_after && (!any_tie || modifiers.size() == 1)) {
+	const auto sel_data = sel.data();
+	const auto tie_data = ties.data();
+	idx_t selected = 0;
+	auto tied = count;
+	bool all_tied = true;
+	const auto take_ties = [&] {
+		if (all_tied) {
 			return count;
 		}
-		GatherOrders(orders, input, count);
-	} else {
-		comparison.ResetFromCache(comparison_cache);
-		Compare(input, 0, comparison, count);
-		if (comparison.GetVectorType() == VectorType::FLAT_VECTOR) {
-			const auto compared = FlatVector::GetData<int8_t>(comparison);
-			for (idx_t i = 0; i < count; i++) {
-				any_after |= compared[i] == after_order;
-				any_tie |= compared[i] == 0;
-			}
-			if (!any_after && (!any_tie || modifiers.size() == 1)) {
-				return count;
-			}
+		std::copy_n(tie_data, tied, sel_data + selected);
+		return selected + tied;
+	};
+	for (idx_t col = 0; col < modifiers.size() && tied != 0; col++) {
+		auto &input = compare_chunk.data[col];
+		if (all_tied) {
+			input.Reference(keys.data[col]);
+		} else {
+			input.Slice(keys.data[col], ties, tied);
 		}
-	}
-	idx_t before;
-	return SelectOrdered(keys, true, sel, before);
-}
-
-idx_t SortKeyBoundaryFilter::Select(DataChunk &keys, bool inclusive, SelectionVector &sel, idx_t &before) {
-	D_ASSERT(is_set);
-	boundary_values.SetChildCardinality(keys.size());
-	Orders(keys.data[0], 0, keys.size());
-	return SelectOrdered(keys, inclusive, sel, before);
-}
-
-idx_t SortKeyBoundaryFilter::SelectOrdered(DataChunk &keys, bool inclusive, SelectionVector &sel, idx_t &before) {
-	idx_t selected = 0;
-	idx_t remaining = keys.size();
-	bool all_rows = true;
-	for (idx_t col = 0; col < modifiers.size() && remaining > 0; col++) {
-		if (col != 0) {
-			auto &input = compare_chunk.data[col];
-			if (all_rows) {
-				input.Reference(keys.data[col]);
-			} else {
-				input.Slice(keys.data[col], ties, remaining);
-			}
-			Orders(input, col, remaining);
-		}
-		const bool descending = modifiers[col].order_type == OrderType::DESCENDING;
-		const auto before_order = descending ? int8_t(1) : int8_t(-1);
-		auto sel_data = sel.data();
-		auto tie_data = ties.data();
+		Orders(input, col, tied);
+		const auto before = modifiers[col].order_type == OrderType::DESCENDING ? int8_t(1) : int8_t(-1);
 		if (comparison.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			const auto order = *ConstantVector::GetData<int8_t>(comparison);
 			if (order == 0) {
 				continue;
 			}
-			if (order == before_order) {
-				for (idx_t i = 0; i < remaining; i++) {
-					sel_data[selected++] = all_rows ? sel_t(i) : tie_data[i];
-				}
-			}
-			remaining = 0;
-			break;
+			return order == before ? take_ties() : selected;
 		}
 		const auto orders = FlatVector::GetData<int8_t>(comparison);
-		int8_t any_order = 0;
-		for (idx_t i = 0; i < remaining; i++) {
-			any_order |= orders[i];
+		bool any_before = false;
+		bool any_after = false;
+		bool any_tie = false;
+		for (idx_t i = 0; i < tied; i++) {
+			any_before |= orders[i] == before;
+			any_after |= orders[i] == -before;
+			any_tie |= orders[i] == 0;
 		}
-		if (any_order == 0) {
+		if (!any_before && !any_after) {
 			continue;
 		}
-		idx_t tie_count = 0;
-		for (idx_t i = 0; i < remaining; i++) {
-			const auto row = all_rows ? sel_t(i) : tie_data[i];
+		if (all_tied && !any_after && (!any_tie || (inclusive && col + 1 == modifiers.size()))) {
+			return count;
+		}
+		idx_t still_tied = 0;
+		for (idx_t i = 0; i < tied; i++) {
+			const auto row = all_tied ? sel_t(i) : tie_data[i];
 			sel_data[selected] = row;
-			selected += orders[i] == before_order;
-			tie_data[tie_count] = row;
-			tie_count += orders[i] == 0;
+			selected += orders[i] == before;
+			tie_data[still_tied] = row;
+			still_tied += orders[i] == 0;
 		}
-		remaining = tie_count;
-		all_rows = false;
+		tied = still_tied;
+		all_tied = false;
 	}
-	before = selected;
-	if (inclusive) {
-		auto sel_data = sel.data();
-		for (idx_t i = 0; i < remaining; i++) {
-			sel_data[selected++] = all_rows ? sel_t(i) : ties.get_index(i);
-		}
-	}
-	return selected;
+	return inclusive ? take_ties() : selected;
 }
 
 } // namespace duckdb

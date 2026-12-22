@@ -30,7 +30,6 @@
 #include <iresearch/utils/ordering/radix_sort.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>
-#include <iresearch/utils/ordering/top_k.hpp>
 #include <iresearch/utils/ordering/unstable_sort.hpp>
 #include <random>
 #include <span>
@@ -143,30 +142,6 @@ void OverRows(benchmark::State& state, Run run) {
   Count(state, n);
 }
 
-void KeepBestRows(benchmark::State& state, Values values) {
-  constexpr size_t kBatch = 2048;
-  constexpr size_t kRows = kBatch << 9;
-  const auto k = static_cast<size_t>(state.range(0));
-  const auto words = Make(values, kRows);
-  const irs::ordering::OneWord keys{
-    [](const WordRow& row) { return row.word; }};
-  std::array<WordRow, kBatch> batch;
-  for (auto _ : state) {
-    irs::ordering::TopRows top{k, keys};
-    for (size_t row = 0; row < kRows; row += kBatch) {
-      const uint64_t bound = top.Full() ? top.Worst().word : ~uint64_t{0};
-      size_t entering = 0;
-      for (size_t i = 0; i < kBatch; ++i) {
-        batch[entering] = {words[row + i], row + i};
-        entering += words[row + i] < bound;
-      }
-      top.Add(std::span{batch}.first(entering));
-    }
-    benchmark::DoNotOptimize(top.Worst());
-  }
-  Count(state, kRows);
-}
-
 struct Head {
   uint64_t words[2];
 };
@@ -221,12 +196,6 @@ void ReplayLosers(benchmark::State& state) {
       ->Arg(1000)
       ->Arg(32768)
       ->Arg(1000000);
-    benchmark::RegisterBenchmark(
-      "KeepBestRows/" + std::string{name},
-      [values](benchmark::State& state) { KeepBestRows(state, values); })
-      ->Arg(10)
-      ->Arg(1000)
-      ->Arg(100000);
   }
   const auto over = [](const char* name, auto run) {
     benchmark::RegisterBenchmark(

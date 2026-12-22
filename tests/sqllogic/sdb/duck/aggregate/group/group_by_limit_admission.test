@@ -438,7 +438,7 @@ SET threads = 4
 query
 EXPLAIN WITH RECURSIVE q(i, m, c) AS (SELECT 0, MAP {1: CASE WHEN range % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END}, 1::BIGINT FROM range(4096) UNION ALL SELECT i + 1, m, c FROM (SELECT i, m, sum(c)::BIGINT AS c FROM q GROUP BY i, m LIMIT 1) t WHERE i < 3) SELECT i, count(*), max(c) FROM q GROUP BY i ORDER BY i
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 WITH RECURSIVE q(i, m, c) AS (SELECT 0, MAP {1: CASE WHEN range % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END}, 1::BIGINT FROM range(4096) UNION ALL SELECT i + 1, m, c FROM (SELECT i, m, sum(c)::BIGINT AS c FROM q GROUP BY i, m LIMIT 1) t WHERE i < 3) SELECT i, count(*), max(c) FROM q GROUP BY i ORDER BY i
@@ -454,7 +454,7 @@ CREATE TABLE interval_maps AS SELECT MAP {range % 3000: INTERVAL 1 DAY} AS m FRO
 query
 EXPLAIN SELECT m, count(*) AS c FROM interval_maps GROUP BY m LIMIT 5000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 5000.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 5000.*
 
 query
 SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM interval_maps GROUP BY m LIMIT 5000) r

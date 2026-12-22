@@ -1,6 +1,9 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -30,6 +33,10 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 
 bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
 	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || limit <= group_count / TaskScheduler::QueryThreads(context);
+}
+
+bool GroupedAggregateData::HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups) {
+	return absl::c_any_of(groups, [](const auto &group) { return irs::IsEncodedKey(group->GetReturnType()); });
 }
 
 void GroupedAggregateData::InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups,

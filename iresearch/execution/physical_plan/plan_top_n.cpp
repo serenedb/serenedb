@@ -36,8 +36,7 @@ static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
 		group_limit.filter_column = group_limit.columns[0];
 	}
 	data.group_limit = std::move(group_limit);
-	if (data.group_limit.RanksByAggregate(data.groups.size()) ||
-	    data.group_limit.columns.size() != data.groups.size()) {
+	if (data.group_limit.RanksByAggregate(data.groups.size())) {
 		return false;
 	}
 	aggregate->FuseTopN(op.offset);

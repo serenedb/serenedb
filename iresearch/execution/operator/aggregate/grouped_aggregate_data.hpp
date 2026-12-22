@@ -54,6 +54,7 @@ public:
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
 	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t group_count);
+	static bool HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,
 	                       std::vector<std::vector<ProjectionIndex>> grouping_functions);

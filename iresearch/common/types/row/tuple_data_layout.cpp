@@ -3,8 +3,8 @@
 namespace duckdb {
 
 TupleDataLayout::TupleDataLayout()
-    : flag_width(0), data_width(0), aggr_width(0), row_width(0),
-      all_constant(true), heap_size_offset(0), validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
+    : flag_width(0), data_width(0), aggr_width(0), row_width(0), all_constant(true), heap_size_offset(0),
+      validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
 }
 
 TupleDataLayout TupleDataLayout::Copy() const {
@@ -137,46 +137,6 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p, TupleDataVali
 void TupleDataLayout::Initialize(Aggregates aggregates_p) {
 	Initialize(std::vector<LogicalType>(), std::move(aggregates_p), TupleDataValidityType::CANNOT_HAVE_NULL_VALUES,
 	           TupleDataNestednessType::TOP_LEVEL_LAYOUT);
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(const std::vector<BoundOrderByNode> &orders) {
-	idx_t width = 0;
-	for (const auto &order : orders) {
-		const auto &logical_type = order.expression->GetReturnType();
-		const auto key_width = GetSortKeyWidth(logical_type);
-		if (key_width != DConstants::INVALID_INDEX) {
-			width += key_width;
-		} else if (logical_type == LogicalType::VARCHAR && order.stats &&
-		           StringStats::HasMaxStringLength(*order.stats)) {
-			// NULL byte + maximum string length + string delimiter
-			width += 1 + StringStats::MaxStringLength(*order.stats) + 1;
-		} else {
-			// We don't know how long the key will be
-			return DConstants::INVALID_INDEX;
-		}
-	}
-	return width;
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(const std::vector<LogicalType> &types) {
-	idx_t width = 0;
-	for (const auto &type : types) {
-		const auto key_width = GetSortKeyWidth(type);
-		if (key_width == DConstants::INVALID_INDEX) {
-			return DConstants::INVALID_INDEX;
-		}
-		width += key_width;
-	}
-	return width;
-}
-
-idx_t TupleDataLayout::GetSortKeyWidth(const LogicalType &type) {
-	const auto physical_type = type.InternalType();
-	if (!TypeIsConstantSize(physical_type)) {
-		return DConstants::INVALID_INDEX;
-	}
-	// NULL byte + fixed-width type
-	return 1 + GetTypeIdSize(physical_type);
 }
 
 bool TupleDataLayout::HasNestedTypes() const {

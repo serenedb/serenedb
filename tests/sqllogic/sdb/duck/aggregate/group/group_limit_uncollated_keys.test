@@ -93,7 +93,7 @@ SELECT count(*) FROM uv GROUP BY u LIMIT 1
 query
 EXPLAIN SELECT count(*) FROM uv GROUP BY u LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 SELECT count(*) FROM sv GROUP BY s ORDER BY s LIMIT 1
@@ -128,12 +128,12 @@ physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
 query
 EXPLAIN SELECT count(*) FROM mv GROUP BY m LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 EXPLAIN SELECT count(*) FROM sv GROUP BY s LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 statement ok
 CREATE TYPE interval_list AS INTERVAL[]
@@ -154,12 +154,12 @@ SELECT c FROM (SELECT {'o': {'d': d}::interval_struct} AS s, count(*) AS c FROM 
 query
 EXPLAIN SELECT count(*) FROM iv GROUP BY [d]::interval_list LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 EXPLAIN SELECT c FROM (SELECT {'o': {'d': d}::interval_struct} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: '12:00:00+01'::TIMETZ} AS m) GROUP BY m ORDER BY m LIMIT 1
@@ -220,7 +220,7 @@ SELECT count(*) FROM (SELECT g, list(d ORDER BY d) EXPORT_STATE AS st FROM ivs G
 query
 EXPLAIN SELECT count(*) FROM (SELECT g, list(d ORDER BY d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 SELECT count(*) FROM (SELECT g, avg(d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
@@ -230,7 +230,7 @@ SELECT count(*) FROM (SELECT g, avg(d) EXPORT_STATE AS st FROM ivs GROUP BY g) G
 query
 EXPLAIN SELECT count(*) FROM (SELECT g, avg(d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
 
 query
 SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM (SELECT MAP {d: 1} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1)
@@ -290,4 +290,4 @@ SELECT count(*), sum(c) FROM (SELECT u, count(*) AS c FROM (SELECT union_value(x
 query
 EXPLAIN SELECT u, count(*) AS c FROM (SELECT union_value(x := i % 3) AS u FROM range(4096) t(i)) GROUP BY u LIMIT 3
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 3.*

@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: a GROUP BY under an ORDER BY of all its keys with a LIMIT returns its top groups in order, without a TOP_N
+# description: a GROUP BY under an ORDER BY of all or some of its keys with a LIMIT returns its top groups in order, without a TOP_N
 
 skipif postgres
 statement ok
@@ -78,7 +78,22 @@ physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*Offset: 20.*
 query
 EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
 ----
-physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*Group Limit: 15.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 15.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
+SELECT count(*), min(m), max(m), bool_and(c = (SELECT count(*) FROM t WHERE t.m = r.m AND t.k = r.k)) FROM (SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15) r
+----
+15	0	0	t
+
+query
+SELECT count(*), min(r.m), max(r.m), bool_and(r.c = f.c) FROM (SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m DESC LIMIT 5000) r JOIN (SELECT m, k, count(*) AS c FROM t GROUP BY m, k) f ON r.m = f.m AND r.k = f.k
+----
+5000	6000018	6000018	t
 
 query
 EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY k LIMIT 10 OFFSET 2039

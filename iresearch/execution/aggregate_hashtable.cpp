@@ -1025,11 +1025,10 @@ idx_t GroupedAggregateHashTable::SelectRuns(DataChunk &groups) {
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
-	sink_count += groups.size();
-
 	// check if we can use an optimized path that utilizes compressed vectors
 	auto result = TryAddCompressedGroups(groups, payload, filter);
 	if (result.IsValid()) {
+		sink_count += groups.size();
 		return result.GetIndex();
 	}
 	const auto runs = SelectRuns(groups);
@@ -1037,6 +1036,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload,
 		groups.Hash(state.hashes);
 		return AddChunk(groups, state.hashes, payload, filter);
 	}
+	sink_count += groups.size();
 	if (state.run_groups.ColumnCount() == 0) {
 		state.run_groups.InitializeEmpty(groups.GetTypes());
 	}
@@ -1149,6 +1149,7 @@ idx_t GroupedAggregateHashTable::AddChunk(DataChunk &groups, Vector &group_hashe
 	if (groups.size() == 0) {
 		return 0;
 	}
+	sink_count += groups.size();
 
 #ifdef DEBUG
 	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
@@ -1875,15 +1876,16 @@ void GroupedAggregateHashTable::CombineRows(TupleDataCollection &source, Vector 
 	source.Gather(row_locations, sel, count, buffers.group_columns.size(), buffers.hashes, incremental, nullptr);
 	FlatVector::SetSize(buffers.hashes, count);
 	const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
-	irs::Resolve(sel.IsSet(), [&]<bool SPARSE> {
-		if constexpr (SPARSE) {
-			for (idx_t i = 0; i < count; i++) {
-				buffers.rows[i] = rows[sel.get_index_unsafe(i)];
-			}
-		}
-		buffers.combined_rows = SPARSE ? buffers.rows : rows;
-		CombineRowsAt<SPARSE>(buffers.combined_rows, count, sel.data(), alive, offset);
-	});
+	if (!sel.IsSet()) {
+		buffers.combined_rows = rows;
+		CombineRowsAt<false>(rows, count, nullptr, alive, offset);
+		return;
+	}
+	for (idx_t i = 0; i < count; i++) {
+		buffers.rows[i] = rows[sel.get_index_unsafe(i)];
+	}
+	buffers.combined_rows = buffers.rows;
+	CombineRowsAt<true>(buffers.rows, count, sel.data(), alive, offset);
 }
 
 template <bool SPARSE>

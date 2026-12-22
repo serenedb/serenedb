@@ -46,8 +46,6 @@ Compaction is on by default, for tables and inverted indexes on views alike: eve
 
 The session settings of the same names hold the defaults a new table or index takes.
 
-A table that keeps its [insertion order](../reference/postgresql-compatibility/behavior-differences.md#insertion-order) merges only segments that lie next to each other, so small segments between large ones wait until enough of them lie side by side. Such a table can hold more segments than another one written the same way.
-
 The same background task settles a table that stops receiving writes: once it finds nothing left to merge and no write arrived since, it writes the rows the table holds in memory to segments and merges them, so a table left alone ends up in a few large segments.
 
 Background merges and every write of a table's in-memory rows to its segments, including the one `VACUUM (FLUSH_TABLE)` asks for, belong to no session: `statement_timeout` does not stop them, and while queries run they share the CPU with them as one more session would. Each of them, its vector index builds included, runs on at most [`compaction_threads`](../reference/settings.md#search-and-indexing) threads, half of `threads` by default; several tables merge at the same time. A `VACUUM` merge and its vector index builds run on the `threads` of its session.
@@ -120,8 +118,6 @@ A table holds its committed rows in memory, indexed and searchable, together wit
 | Parallel `INSERT` / `UPDATE` | ≈ `segment_memory_max` x threads |
 
 Lower `segment_memory_max` to cap that peak, raise it for larger segments and less compaction work.
-
-A parallel write that keeps the [insertion order](../reference/postgresql-compatibility/behavior-differences.md#insertion-order) also holds the rows it has read ahead of rows that are still missing, up to a quarter of `memory_limit`. Past that, it reads on only as fast as the missing rows arrive.
 
 A table with a [sort key](../reference/sql/statements/create-table.md#sort-keys) counts the memory its sorting needs within `segment_memory_max`: a large write to it produces smaller segments than the same write to a table without one, and it writes its rows from memory to disk sooner. The difference is largest for tables with few, narrow columns. Writing those rows to disk in key order holds, on top of that limit, one column of those rows or one indexed term's occurrences for each part of the write that runs at once; it runs only as many parts at once as fit in the memory it shares with queries ([Background compaction](#background-compaction)), and always at least one.
 

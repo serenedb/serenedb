@@ -124,7 +124,8 @@ With `preserve_insertion_order` on, these file readers return rows in the order 
 Tables follow it too:
 
 - `INSERT ... SELECT`, `CREATE TABLE ... AS` and `COPY ... FROM` store the rows in the order of their source. Rows of later statements lie behind them, in the order the transactions commit. [`MERGE`](../sql/statements/merge-into.md) and `INSERT ... ON CONFLICT DO UPDATE` add their rows in any order.
-- A query that uses only the [clauses](#clauses) above returns the rows of a table in the order the table stores them, and so does a search through an [inverted index](../../search/index.md) on the table. The [`rowid`](../sql/select/index.md#row-ids) rises with that order.
+- A query that uses only the [clauses](#clauses) above returns the rows of a table in the order the table stores them, and so does a search through an [inverted index](../../search/index.md) on the table. A [vector search](../../search/vector-search.md) without `ORDER BY` returns its rows in any order.
+- `row_number() OVER ()` and the [`rowid`](../sql/select/index.md#row-ids) count the rows in that order.
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/insertion_order_of_a_table" />
 

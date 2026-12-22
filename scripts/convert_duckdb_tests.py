@@ -304,7 +304,6 @@ AREAS = [
      "serened indexes a list column element by element"),
     ("index/art/issues/test_art_fuzzer.test", "sdb", "serened refuses an indexed expression that reads no column"),
     ("index/art/scan/test_art_null_bytes.test", "sdb", "serened reads a BLOB literal as PostgreSQL reads a bytea"),
-    ("index/art/test_art_tx_update_key.test", "sdb", "serened's rowid is the row's position in storage"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
     ("parallelism/interquery/*", "pg duck", "concurrent transactions on our tables"),

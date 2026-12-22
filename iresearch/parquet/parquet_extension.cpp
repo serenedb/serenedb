@@ -617,6 +617,10 @@ static bool IsTypeLossy(const LogicalType &type) {
 	return type.id() == LogicalTypeId::HUGEINT || type.id() == LogicalTypeId::UHUGEINT;
 }
 
+static bool IsLossyInExport(const LogicalType &type) {
+	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
+}
+
 static bool IsLossyAliasedType(const LogicalType &type) {
 	return type.HasAlias() && TypeVisitor::Contains(type, IsTypeLossy);
 }
@@ -673,45 +677,28 @@ static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectI
 
 	bool any_change = false;
 
+	const bool exports = input.copy_to_type == CopyToType::EXPORT_DATABASE;
+	const auto stored_as_text = [&](const LogicalType &type) {
+		return IsTypeNotSupported(type) || (exports && IsLossyInExport(type));
+	};
+
 	for (auto &expr : input.select_list) {
 		const auto &type = expr->GetReturnType();
 		const auto &name = expr->GetAlias();
 
 		// Spatial types need to be encoded into WKB when writing GeoParquet.
 		// But dont perform this conversion if this is a EXPORT DATABASE statement
-		if (input.copy_to_type == CopyToType::COPY_TO_FILE && IsExtensionGeometryType(type, context)) {
+		if (!exports && IsExtensionGeometryType(type, context)) {
 			// Cast the column to GEOMETRY
 			auto cast_expr =
 			    BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::GEOMETRY(), false);
 			cast_expr->SetAlias(name);
 			result.push_back(std::move(cast_expr));
 			any_change = true;
-		} else if (TypeVisitor::Contains(type, IsLossyAliasedType)) {
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyAliasedTypes(type), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// If this is an EXPORT DATABASE statement, we dont want to write "lossy" types, instead cast them to VARCHAR
-		else if (input.copy_to_type == CopyToType::EXPORT_DATABASE && TypeVisitor::Contains(type, IsTypeLossy)) {
-			// Replace all lossy types with VARCHAR
+		} else if (TypeVisitor::Contains(type, IsLossyAliasedType) || TypeVisitor::Contains(type, stored_as_text)) {
 			auto new_type = TypeVisitor::VisitReplace(
-			    type, [](const LogicalType &ty) -> LogicalType { return IsTypeLossy(ty) ? LogicalType::VARCHAR : ty; });
-
-			// Cast the column to the new type
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Else look if there is any unsupported type
-		else if (TypeVisitor::Contains(type, IsTypeNotSupported)) {
-			// If there is at least one unsupported type, replace all unsupported types with varchar
-			// and perform a CAST
-			auto new_type = TypeVisitor::VisitReplace(type, [](const LogicalType &ty) -> LogicalType {
-				return IsTypeNotSupported(ty) ? LogicalType::VARCHAR : ty;
-			});
+			    ReplaceLossyAliasedTypes(type),
+			    [&](const LogicalType &ty) -> LogicalType { return stored_as_text(ty) ? LogicalType::VARCHAR : ty; });
 
 			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
 			cast_expr->SetAlias(name);

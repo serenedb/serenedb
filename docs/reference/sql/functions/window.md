@@ -1,9 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/window_functions
-title: "Window Functions: OVER, PARTITION BY and frames"
+title: "SQL window functions: OVER, PARTITION BY and frames"
 sidebar_label: Window Functions
-description: "Rank rows, compare a row with the previous one and compute moving averages with window functions such as row_number and lag. Covers framing and QUALIFY."
+description: "SQL window functions in SereneDB: rank rows, compare with the previous row, compute running totals and moving averages, and filter with QUALIFY."
 split: headings
 sidebar_position: 2
 ---
@@ -15,83 +15,149 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 import useBaseUrl from "@docusaurus/useBaseUrl";
 
-<!-- markdownlint-disable MD001 -->
+A [window function](https://en.wikipedia.org/wiki/Window_function_%28SQL%29) computes a value for each row from a set of related rows, its window, and returns every row instead of collapsing them into groups. Here `OVER (PARTITION BY store ORDER BY day)` gives each store's rows their own window, sorted by day, and `sum` adds up the revenue of the days so far:
 
-SereneDB supports [window functions](https://en.wikipedia.org/wiki/Window_function_%28SQL%29), which can use multiple rows to calculate a value for each row. Window functions are [blocking operators](../../../analytics/performance/index.md#blocking-operators), i.e., they require their entire input to be buffered, making them one of the most memory-intensive operators in SQL.
+<SqlLogicTest id="reference/sql/functions/window/running_total" />
 
-Window functions are available in SQL since [SQL:2003](https://en.wikipedia.org/wiki/SQL:2003) and are supported by major SQL database systems.
+Window functions come in three kinds: ranking functions such as `row_number` and `rank`, value functions that read another row of the window such as `lag`, `lead` and `first_value`, and every [aggregate function](./aggregates.md) followed by `OVER`. They are part of the SQL standard since [SQL:2003](https://en.wikipedia.org/wiki/SQL:2003), and most SQL databases have them.
 
 Window functions are a large part of what an [OLAP database](https://serenedb.com/use-cases/olap-database) answers in SQL: rankings, running totals and period-over-period comparisons.
 
-## Examples
+A window function has to see all the rows of its input before it returns the first one: it is a [blocking operator](../../../analytics/performance/index.md#blocking-operators), and on large inputs one of the operators that needs the most memory.
 
-Generate a `row_number` column to enumerate rows:
+<a id="examples"></a>
 
-<SqlLogicTest id="reference/sql/functions/window/example_001" />
+The examples on this page use the daily revenue of two stores:
+
+<SqlLogicTest id="reference/sql/functions/window/store_sales" />
+
+## Rank rows (`row_number`, `rank`, `dense_rank`)
+
+`row_number` numbers the rows of the window 1, 2, 3 and so on. `rank` and `dense_rank` give rows with equal values, called peers, the same number: after a tie `rank` skips numbers and `dense_rank` does not. Rank Lisbon's days by revenue:
+
+<SqlLogicTest id="reference/sql/functions/window/rank" />
+
+The two days with 150 tie for second place: `row_number` still tells them apart, `rank` continues at 4, `dense_rank` at 3.
+
+`ntile(n)` splits the window into `n` buckets of nearly equal size, `percent_rank` gives the relative rank from 0 to 1, and `cume_dist` the share of rows that sort before the current row or are its peers:
+
+<SqlLogicTest id="reference/sql/functions/window/distribution" />
+
+Without `ORDER BY` in the window, as in `row_number() OVER ()`, the rows are numbered in whatever order they arrive:
+
+<SqlLogicTest id="reference/sql/functions/window/row_number_unordered" />
 
 <DocCallout type="tip">
 
-If you only need a number for each row in a table, you can use the [`rowid` pseudocolumn](../select/index.md#row-ids).
+To number the rows of a table, the [`rowid` pseudocolumn](../select/index.md#row-ids) does it without a window function:
+
+<SqlLogicTest id="reference/sql/functions/window/rowid" />
 
 </DocCallout>
 
-Generate a `row_number` column to enumerate rows, ordered by `time`:
+## Compare with the previous row (`lag`, `lead`)
 
-<SqlLogicTest id="reference/sql/functions/window/example_002" />
+`lag(expr)` returns `expr` from the row before the current one in the window, `lead(expr)` from the row after it. A second argument sets how many rows back or ahead to look, and a third the value to return when there is no such row, instead of `NULL`. The change of revenue from one day to the next is `revenue - lag(revenue)`:
 
-Generate a `row_number` column to enumerate rows, ordered by `time` and partitioned by `region`:
+<SqlLogicTest id="reference/sql/functions/window/lag_lead" />
 
-<SqlLogicTest id="reference/sql/functions/window/example_003" />
+The third argument is converted to the type of `expr`, and a value that does not convert fails the query:
 
-Compute the difference between the current and the previous-by-`time` `amount`:
+<SqlLogicTest id="reference/sql/functions/window/lag_default_cast" />
 
-<SqlLogicTest id="reference/sql/functions/window/example_004" />
+To skip `NULL` values when looking back, write `IGNORE NULLS` inside the parentheses, as shown in [Nulls](#nulls).
 
-Compute the percentage of the total `amount` of sales per `region` for each row:
+## Running totals and moving averages (frames)
 
-<SqlLogicTest id="reference/sql/functions/window/example_005" />
+An aggregate with `OVER` computes over the rows of the current row's frame. With `ORDER BY` in the window and no frame clause, the frame runs from the first row of the partition to the current row and its peers, so `sum` gives a running total, as in the first example on this page.
+
+A frame clause sets the frame. `ROWS BETWEEN 2 PRECEDING AND CURRENT ROW` covers the current row and the two rows before it. `RANGE BETWEEN INTERVAL 2 DAYS PRECEDING AND CURRENT ROW` covers the rows whose `day` is at most two days before the current row's. The two give different averages for Porto, which has no row for March 5:
+
+<SqlLogicTest id="reference/sql/functions/window/moving_average" />
+
+On March 6, the three rows reach back to March 3, while the three days hold only March 4 and 6. [Framing](#framing) describes `ROWS`, `RANGE`, `GROUPS` and `EXCLUDE` in full.
+
+## First and last values
+
+`first_value(expr)` and `last_value(expr)` return `expr` from the first and the last row of the frame, and `nth_value(expr, n)` from its `n`-th row. With `ORDER BY` in the window the default frame ends at the current row and its peers, so `last_value` returns the value of the current row, or of its last peer when there are ties. To get the partition's last value on every row, give the frame an end of `UNBOUNDED FOLLOWING`:
+
+<SqlLogicTest id="reference/sql/functions/window/first_last" />
+
+`nth_value` returns `NULL` while the frame has fewer than `n` rows.
+
+<a id="filtering-the-results-of-window-functions-using-qualify"></a>
+
+## Filter on a window result (`QUALIFY`)
+
+`WHERE` and `HAVING` are evaluated before window functions, so they cannot filter on a window function's result. The [`QUALIFY` clause](../select/window-and-qualify.md#qualify-clause) can, without a subquery or a [`WITH` clause](../select/with.md) around the query. Keep the best day of each store:
+
+<SqlLogicTest id="reference/sql/functions/window/qualify" />
+
+## Window functions vs `GROUP BY`
+
+`GROUP BY` returns one row per group. A window function returns every row and adds the value computed over its window. The total revenue per store, as groups:
+
+<SqlLogicTest id="reference/sql/functions/window/group_by" />
+
+The same total next to each day, and each day's share of it:
+
+<SqlLogicTest id="reference/sql/functions/window/share_of_total" />
+
+Window functions are evaluated after `GROUP BY` and `HAVING`, so they can rank the groups themselves:
+
+<SqlLogicTest id="reference/sql/functions/window/rank_groups" />
 
 ## Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-Window functions can be used in the `SELECT` list, in `ORDER BY` and in [`QUALIFY`](../select/window-and-qualify.md), which filters on their results. `WHERE`, `GROUP BY` and `HAVING` are evaluated before them, so a window function there fails with `WHERE clause cannot contain window functions!`. To share `OVER` specifications between functions, use the statement's [`WINDOW` clause](../select/window-and-qualify.md) and use the `OVER ⟨window_name⟩` syntax.
+Window functions can be used in the `SELECT` list, in `ORDER BY` and in [`QUALIFY`](../select/window-and-qualify.md), which filters on their results:
+
+<SqlLogicTest id="reference/sql/functions/window/order_by_window" />
+
+`WHERE`, `GROUP BY` and `HAVING` are evaluated before them, so a window function in one of these clauses fails:
+
+<SqlLogicTest id="reference/sql/functions/window/where_error" />
+
+To share `OVER` specifications between functions, define them in the statement's [`WINDOW` clause](../select/window-and-qualify.md) and refer to them with `OVER ⟨window_name⟩`, as in [`WINDOW` clauses](#window-clauses).
 
 ## General-Purpose Window Functions
 
-The table below shows the available general window functions.
+These functions exist only as window functions and always take an `OVER` clause.
 
-| Name                                                                                                                            | Description                                                                                                                                                                                                                                                                                                                                                                                                          |
-| :------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`cume_dist([ORDER BY ordering])`](#cume_distorder-by-ordering)                                                                 | The cumulative distribution: (number of partition rows preceding or peer with current row) / total partition rows.                                                                                                                                                                                                                                                                                                   |
-| [`dense_rank()`](#dense_rank)                                                                                                   | The rank of the current row _without gaps;_ this function counts peer groups.                                                                                                                                                                                                                                                                                                                                        |
-| [`fill(expr [ ORDER BY ordering])`](#fillexpr-order-by-ordering)                                                                | Fill in missing values using linear interpolation with `ORDER BY` as the X-axis.                                                                                                                                                                                                                                                                                                                                     |
-| [`first_value(expr[ ORDER BY ordering][ IGNORE NULLS])`](#first_valueexpr-order-by-ordering-ignore-nulls)                       | Returns `expr` evaluated at the row that is the first row (with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame.                                                                                                                                                                                                                                                                            |
-| [`lag(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`](#lagexpr-offset-default-order-by-ordering-ignore-nulls)   | Returns `expr` evaluated at the row that is `offset` rows (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) before the current row within the window frame; if there is no such row, instead return `default` (which must be of the same type as `expr`). Both `offset` and `default` are evaluated with respect to the current row. If omitted, `offset` defaults to `1` and default to `NULL`. |
-| [`last_value(expr[ ORDER BY ordering][ IGNORE NULLS])`](#last_valueexpr-order-by-ordering-ignore-nulls)                         | Returns `expr` evaluated at the row that is the last row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame.                                                                                                                                                                                                                                                                  |
-| [`lead(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`](#leadexpr-offset-default-order-by-ordering-ignore-nulls) | Returns `expr` evaluated at the row that is `offset` rows after the current row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) within the window frame; if there is no such row, instead return `default` (which must be of the same type as `expr`). Both `offset` and `default` are evaluated with respect to the current row. If omitted, `offset` defaults to `1` and default to `NULL`.  |
-| [`nth_value(expr, nth[ ORDER BY ordering][ IGNORE NULLS])`](#nth_valueexpr-nth-order-by-ordering-ignore-nulls)                  | Returns `expr` evaluated at the nth row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame (counting from 1); `NULL` if no such row.                                                                                                                                                                                                                                          |
-| [`ntile(num_buckets[ ORDER BY ordering])`](#ntilenum_buckets-order-by-ordering)                                                 | An integer ranging from 1 to `num_buckets`, dividing the partition as equally as possible.                                                                                                                                                                                                                                                                                                                           |
-| [`percent_rank([ORDER BY ordering])`](#percent_rankorder-by-ordering)                                                           | The relative rank of the current row: `(rank() - 1) / (total partition rows - 1)`.                                                                                                                                                                                                                                                                                                                                   |
-| [`rank([ORDER BY ordering])`](#rankorder-by-ordering)                                                                           | The rank of the current row _with gaps;_ same as `row_number` of its first peer.                                                                                                                                                                                                                                                                                                                                     |
-| [`row_number([ORDER BY ordering])`](#row_numberorder-by-ordering)                                                               | The number of the current row within the partition, counting from 1.                                                                                                                                                                                                                                                                                                                                                 |
+| Name                                                                                                                            | Description                                                                                                                                                           |
+| :------------------------------------------------------------------------------------------------------------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`cume_dist([ORDER BY ordering])`](#cume_distorder-by-ordering)                                                                 | Share of the partition's rows that sort before the current row or are its peers.                                                                                      |
+| [`dense_rank()`](#dense_rank)                                                                                                   | Rank of the current row, with no gaps after ties: the number of its peer group.                                                                                       |
+| [`fill(expr [ ORDER BY ordering])`](#fillexpr-order-by-ordering)                                                                | `expr`, with `NULL` values replaced by linear interpolation along the ordering.                                                                                       |
+| [`first_value(expr[ ORDER BY ordering][ IGNORE NULLS])`](#first_valueexpr-order-by-ordering-ignore-nulls)                       | `expr` at the first row of the frame (the first non-`NULL` one with `IGNORE NULLS`).                                                                                  |
+| [`lag(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`](#lagexpr-offset-default-order-by-ordering-ignore-nulls)   | `expr` at the row `offset` rows before the current one (1 by default), or `default` (`NULL` by default) when there is none.                                           |
+| [`last_value(expr[ ORDER BY ordering][ IGNORE NULLS])`](#last_valueexpr-order-by-ordering-ignore-nulls)                         | `expr` at the last row of the frame (the last non-`NULL` one with `IGNORE NULLS`).                                                                                    |
+| [`lead(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`](#leadexpr-offset-default-order-by-ordering-ignore-nulls) | `expr` at the row `offset` rows after the current one (1 by default), or `default` (`NULL` by default) when there is none.                                            |
+| [`nth_value(expr, nth[ ORDER BY ordering][ IGNORE NULLS])`](#nth_valueexpr-nth-order-by-ordering-ignore-nulls)                  | `expr` at the `nth` row of the frame, counting from 1; `NULL` when the frame has no such row.                                                                         |
+| [`ntile(num_buckets[ ORDER BY ordering])`](#ntilenum_buckets-order-by-ordering)                                                 | Bucket number from 1 to `num_buckets`, splitting the partition into buckets of nearly equal size.                                                                     |
+| [`percent_rank([ORDER BY ordering])`](#percent_rankorder-by-ordering)                                                           | Relative rank of the current row, `(rank() - 1) / (rows in the partition - 1)`.                                                                                       |
+| [`rank([ORDER BY ordering])`](#rankorder-by-ordering)                                                                           | Rank of the current row, with gaps after ties: the `row_number` of its first peer.                                                                                    |
+| [`row_number([ORDER BY ordering])`](#row_numberorder-by-ordering)                                                               | Position of the current row in its partition, counting from 1.                                                                                                        |
 
-#### `cume_dist([ORDER BY ordering])`
+Every function here except `dense_rank` takes an `ORDER BY` inside its parentheses. It sorts the rows of the frame for this function only, in place of the window's ordering: see [ORDER BY arguments](#order-by-arguments).
+
+### `cume_dist([ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | The cumulative distribution: (number of partition rows preceding or peer with current row) / total partition rows. If an `ORDER BY` clause is specified, the distribution is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | The number of rows in the partition that sort before the current row or are its peers, divided by the number of rows in the partition. With an `ORDER BY` argument, it is computed within the frame, sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | `DOUBLE` |
 | **Example** | `cume_dist()` |
 
 </div>
 
-#### `dense_rank()`
+### `dense_rank()`
 
 <div className="docs-table-properties">
 
-| **Description** | The rank of the current row _without gaps;_ this function counts peer groups. |
+| **Description** | The rank of the current row, where peers share a rank and the next rank follows without a gap; in other words, the number of the current row's peer group. |
 | :--- | :--- |
 | **Return type** | `BIGINT` |
 | **Example** | `dense_rank()` |
@@ -99,110 +165,110 @@ The table below shows the available general window functions.
 
 </div>
 
-#### `fill(expr[ ORDER BY ordering])`
+### `fill(expr[ ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | Replaces `NULL` values of `expr` with a linear interpolation based on the closest non-`NULL` values and the sort values. Both values must support arithmetic and there must be only one ordering key. For missing values at the ends, linear extrapolation is used. Failure to interpolate results in the `NULL` value being retained. |
+| **Description** | Returns `expr`, with each `NULL` replaced by a value interpolated in a straight line between the nearest non-`NULL` values before and after it, using the sort values as the X axis. `NULL` values at either end of the partition are extrapolated from the nearest two values. `expr` and the sort value must support arithmetic, and the ordering must have exactly one key. Where no value can be computed, the `NULL` stays. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `fill(column)` |
 
 </div>
 
-#### `first_value(expr[ ORDER BY ordering][ IGNORE NULLS])`
+### `first_value(expr[ ORDER BY ordering][ IGNORE NULLS])`
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the row that is the first row (with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame. If an `ORDER BY` clause is specified, the first row number is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` at the first row of the frame; with `IGNORE NULLS`, at the first row of the frame where `expr` is not `NULL`. With an `ORDER BY` argument, the first row is the first one of the frame sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `first_value(column)` |
 
 </div>
 
-#### `lag(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`
+### `lag(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the row that is `offset` rows (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) before the current row within the window frame; if there is no such row, instead return `default` (which must be of the same type as `expr`). Both `offset` and `default` are evaluated with respect to the current row. If omitted, `offset` defaults to `1` and default to `NULL`. If an `ORDER BY` clause is specified, the lagged row number is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` at the row `offset` rows before the current row within the frame, counting only rows where `expr` is not `NULL` if `IGNORE NULLS` is given. When there is no such row, returns `default`, converted to the type of `expr`. `offset` and `default` are evaluated for each row, so they can depend on it. `offset` is 1 and `default` is `NULL` when omitted. With an `ORDER BY` argument, rows are counted in that ordering instead of the window's. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `lag(column, 3, 0)` |
 
 </div>
 
-#### `last_value(expr[ ORDER BY ordering][ IGNORE NULLS])`
+### `last_value(expr[ ORDER BY ordering][ IGNORE NULLS])`
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the row that is the last row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame. If an `ORDER BY` clause is specified, the last row is determined within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` at the last row of the frame; with `IGNORE NULLS`, at the last row of the frame where `expr` is not `NULL`. With an `ORDER BY` argument, the last row is the last one of the frame sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `last_value(column)` |
 
 </div>
 
-#### `lead(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`
+### `lead(expr[, offset[, default]][ ORDER BY ordering][ IGNORE NULLS])`
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the row that is `offset` rows after the current row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) within the window frame; if there is no such row, instead return `default` (which must be of the same type as `expr`). Both `offset` and `default` are evaluated with respect to the current row. If omitted, `offset` defaults to `1` and default to `NULL`. If an `ORDER BY` clause is specified, the leading row number is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` at the row `offset` rows after the current row within the frame, counting only rows where `expr` is not `NULL` if `IGNORE NULLS` is given. When there is no such row, returns `default`, converted to the type of `expr`. `offset` and `default` are evaluated for each row, so they can depend on it. `offset` is 1 and `default` is `NULL` when omitted. With an `ORDER BY` argument, rows are counted in that ordering instead of the window's. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `lead(column, 3, 0)` |
 
 </div>
 
-#### `nth_value(expr, nth[ ORDER BY ordering][ IGNORE NULLS])`
+### `nth_value(expr, nth[ ORDER BY ordering][ IGNORE NULLS])`
 
 <div className="docs-table-properties">
 
-| **Description** | Returns `expr` evaluated at the nth row (among rows with a non-null value of `expr` if `IGNORE NULLS` is set) of the window frame (counting from 1); `NULL` if no such row. If an `ORDER BY` clause is specified, the nth row number is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Returns `expr` at the `nth` row of the frame, counting from 1 and, with `IGNORE NULLS`, only rows where `expr` is not `NULL`. Returns `NULL` when the frame has fewer rows. With an `ORDER BY` argument, rows are counted in that ordering instead of the window's. |
 | :--- | :--- |
 | **Return type** | Same type as `expr` |
 | **Example** | `nth_value(column, 2)` |
 
 </div>
 
-#### `ntile(num_buckets[ ORDER BY ordering])`
+### `ntile(num_buckets[ ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | An integer ranging from 1 to `num_buckets`, dividing the partition as equally as possible. If an `ORDER BY` clause is specified, the ntile is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | Splits the partition into `num_buckets` buckets whose sizes differ by at most one row, and returns the current row's bucket, from 1 to `num_buckets`. With an `ORDER BY` argument, the buckets are formed within the frame, sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | `BIGINT` |
 | **Example** | `ntile(4)` |
 
 </div>
 
-#### `percent_rank([ORDER BY ordering])`
+### `percent_rank([ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | The relative rank of the current row: `(rank() - 1) / (total partition rows - 1)`. If an `ORDER BY` clause is specified, the relative rank is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | The relative rank of the current row, `(rank() - 1) / (rows in the partition - 1)`, which is 0 for the first peer group. With an `ORDER BY` argument, it is computed within the frame, sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | `DOUBLE` |
 | **Example** | `percent_rank()` |
 
 </div>
 
-#### `rank([ORDER BY ordering])`
+### `rank([ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | The rank of the current row _with gaps_; same as `row_number` of its first peer. If an `ORDER BY` clause is specified, the rank is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | The rank of the current row, where peers share a rank and the next rank skips the numbers they took; the same as the `row_number` of the current row's first peer. With an `ORDER BY` argument, it is computed within the frame, sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | `BIGINT` |
 | **Example** | `rank()` |
 
 </div>
 
-#### `row_number([ORDER BY ordering])`
+### `row_number([ORDER BY ordering])`
 
 <div className="docs-table-properties">
 
-| **Description** | The number of the current row within the partition, counting from 1. If an `ORDER BY` clause is specified, the row number is computed within the frame using the provided ordering instead of the frame ordering. |
+| **Description** | The position of the current row in its partition, counting from 1. With an `ORDER BY` argument, it is computed within the frame, sorted by that ordering. |
 | :--- | :--- |
 | **Return type** | `BIGINT` |
 | **Example** | `row_number()` |
@@ -211,184 +277,136 @@ The table below shows the available general window functions.
 
 ## Aggregate Window Functions
 
-All [aggregate functions](./aggregates.md) can be used in a windowing context, including the optional [`FILTER` clause](../select/index.md). The `first` and `last` aggregate functions are shadowed by the respective general-purpose window functions, with the minor consequence that the `FILTER` clause is not available for these but `IGNORE NULLS` is.
+Every [aggregate function](./aggregates.md) works as a window function when followed by `OVER`, with its optional [`FILTER` clause](../select/index.md#filter-clause). The aggregates `first` and `last` are the exception for `FILTER`: as window functions they run as `first_value` and `last_value`, which accept `IGNORE NULLS` but not `FILTER`:
+
+<SqlLogicTest id="reference/sql/functions/window/first_filter_error" />
 
 ## DISTINCT Arguments
 
-All aggregate window functions support using a `DISTINCT` clause for the arguments. When the `DISTINCT` clause is
-provided, only distinct values are considered in the computation of the aggregate. This is typically used in combination
-with the `COUNT` aggregate to get the number of distinct elements; but it can be used together with any aggregate
-function in the system. There are some aggregates that are insensitive to duplicate values (e.g., `min`, `max`) and for
-them this clause is parsed and ignored.
+Aggregate window functions accept `DISTINCT` before their arguments, and then aggregate each distinct value once. The common case is `count(DISTINCT ...)`, but it works with any aggregate. For aggregates that duplicates cannot change, such as `min` and `max`, `DISTINCT` is accepted and has no effect. Count orders and distinct customers up to each day:
 
-<SqlLogicTest id="reference/sql/functions/window/example_006" />
+<SqlLogicTest id="reference/sql/functions/window/orders" />
+
+<SqlLogicTest id="reference/sql/functions/window/distinct" />
 
 ## ORDER BY Arguments
 
-All aggregate window functions support using an `ORDER BY` argument clause that is _different_ from the window ordering.
-When the `ORDER BY` argument clause is provided, the values being aggregated are sorted before applying the function.
-Usually this is not important, but there are some order-sensitive aggregates that can have indeterminate results (e.g.,
-`mode`, `list` and `string_agg`). These can be made deterministic by ordering the arguments. For order-insensitive
-aggregates, this clause is parsed and ignored.
+Aggregate window functions accept an `ORDER BY` inside their parentheses, which can differ from the window's ordering, and sort the values by it before aggregating them. It matters for aggregates whose result depends on the order of their input, such as `mode`, `list` and `string_agg`, whose result is otherwise not deterministic; for the others it is accepted and has no effect. The most frequent product up to each day, with ties going to the most recent order:
 
-<SqlLogicTest id="reference/sql/functions/window/example_007" />
+<SqlLogicTest id="reference/sql/functions/window/order_by_argument" />
 
-The SQL standard does not provide for using `ORDER BY` with general-purpose window functions, but we have extended all
-of these functions (except `dense_rank`) to accept this syntax and use framing to restrict the range that the secondary
-ordering applies to.
+The SQL standard has no argument `ORDER BY` for the general-purpose window functions; SereneDB accepts it for all of them except `dense_rank`, and applies the ordering within the frame. With `first_value(day ORDER BY revenue DESC)`, each row gets the day with the highest revenue among the rows of its frame:
 
-<SqlLogicTest id="reference/sql/functions/window/example_008" />
+<SqlLogicTest id="reference/sql/functions/window/best_day" />
 
-The frame still applies: with `ORDER BY date` in the window, the default frame ends at the current row, so on Ada's row `first_value` sees only Ada's result, and on Bob's row it sees both and picks Bob's faster time. Add `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` to the window to rank the whole partition on every row.
+The window orders by `day`, so its default frame ends at the current row and its peers: `best_day_so_far` looks only at the days up to the current one. With `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING` the frame is the whole partition, and `best_day` is the same on every row of a store.
 
-Note that there is no comma separating the arguments from the `ORDER BY` clause.
+The argument `ORDER BY` follows the arguments without a comma. `dense_rank` rejects it:
+
+<SqlLogicTest id="reference/sql/functions/window/dense_rank_order_by" />
 
 ## Nulls
 
-All [general-purpose window functions](#general-purpose-window-functions) that accept `IGNORE NULLS` respect nulls by default. This default behavior can optionally be made explicit via `RESPECT NULLS`.
+The general-purpose functions that accept `IGNORE NULLS` respect `NULL` values unless it is given; `RESPECT NULLS` says so explicitly. Both go inside the parentheses, after the arguments. With `IGNORE NULLS`, `lag` and `last_value` return the last known value:
 
-In contrast, all [aggregate window functions](#aggregate-window-functions) (except for `list` and its aliases, which can be made to ignore nulls via a `FILTER`) ignore nulls and do not accept `RESPECT NULLS`. For example, `sum(column) OVER (ORDER BY time) AS cumulativeColumn` computes a cumulative sum where rows with a `NULL` value of `column` have the same value of `cumulativeColumn` as the row that precedes them.
+<SqlLogicTest id="reference/sql/functions/window/readings" />
+
+<SqlLogicTest id="reference/sql/functions/window/nulls" />
+
+[Aggregate window functions](#aggregate-window-functions) skip `NULL` values: the running `sum` stays at its last value on the rows where `temp` is `NULL`. They accept neither `IGNORE NULLS` nor `RESPECT NULLS`:
+
+<SqlLogicTest id="reference/sql/functions/window/aggregate_ignore_nulls_error" />
+
+`list` and its aliases are the exception: they keep `NULL` values, and a `FILTER` leaves them out:
+
+<SqlLogicTest id="reference/sql/functions/window/list_filter" />
 
 ## Evaluation
 
-Windowing works by breaking a relation up into independent _partitions_,
-_ordering_ those partitions,
-and then computing a new column for each row as a function of the nearby values.
-Some window functions depend only on the partition boundary and the ordering,
-but a few (including all the aggregates) also use a _frame_.
-Frames are specified as a number of rows on either side (_preceding_ or _following_) of the _current row_.
-The distance can be specified as a number of _rows_,
-as a _range_ of values using the partition's ordering value and a distance,
-or as a number of _groups_ (sets of rows with the same sort value).
+A window function splits its input into independent _partitions_, sorts each partition by the window's _ordering_, and computes a value for each row from the rows around it. Some functions need only the partition and the ordering. Others, all aggregates among them, also use a _frame_: a range of rows before (_preceding_) and after (_following_) the _current row_. The range is counted in _rows_, as a _range_ of values of the ordering key, or in _groups_ of rows with equal sort values.
 
-The full syntax is shown in the diagram in [Syntax](#syntax), and this diagram illustrates the computation environment:
+The diagram in [Syntax](#syntax) gives the full grammar, and this figure shows how partition, ordering and frame relate:
 
 <img src={useBaseUrl("/images/framing-light.png")} alt="The Window Computation Environment" title="Figure 1: The Window Computation Environment" className="lightmode-img" />
 <img src={useBaseUrl("/images/framing-dark.png")} alt="The Window Computation Environment" title="Figure 1: The Window Computation Environment" className="darkmode-img" />
 
 ### Partition and Ordering
 
-Partitioning breaks the relation up into independent, unrelated pieces.
-Partitioning is optional, and if none is specified then the entire relation is treated as a single partition.
-Window functions cannot access values outside of the partition containing the row they are being evaluated at.
+`PARTITION BY` splits the rows into partitions that are computed separately; a function never sees rows of another partition. Without `PARTITION BY`, all rows form one partition.
 
-Ordering is also optional, but without it the results of [general-purpose window functions](#general-purpose-window-functions) and [order-sensitive aggregate functions](./aggregates.md#order-by-clause-in-aggregate-functions), and the order of [framing](#framing) are not well-defined. Each partition is ordered using the same ordering clause.
+`ORDER BY` is optional too. Without it, the results of the [general-purpose window functions](#general-purpose-window-functions) and of [order-sensitive aggregates](./aggregates.md#order-by-clause-in-aggregate-functions) are not well-defined, nor is the order in which a [frame](#framing) moves. All partitions are sorted by the same ordering.
 
-Here is a table of power generation data. To load it from a CSV file, run:
+`row_number` numbers each store's days, starting again at 1 for every store:
 
-<SqlLogicTest id="reference/sql/functions/window/example_009" />
+<SqlLogicTest id="reference/sql/functions/window/partition_order" />
 
-After partitioning by plant and ordering by date, it will have this layout:
-
-<SqlLogicTest id="reference/sql/functions/window/example_018" />
-
-In what follows,
-we shall use this table (or small sections of it) to illustrate various pieces of window function evaluation.
-
-The simplest window function is `row_number()`.
-This function just computes the 1-based row number within the partition using the query:
-
-<SqlLogicTest id="reference/sql/functions/window/example_010" />
-
-The row number restarts at 1 for each `Plant` partition.
-
-Note that even though the function is computed with an `ORDER BY` clause,
-the result does not have to be sorted,
-so the `SELECT` also needs to be explicitly sorted if that is desired.
+The `ORDER BY` inside `OVER` sorts the rows for the function only. To return the rows in an order, the query needs its own `ORDER BY`.
 
 ### Framing
 
-Framing specifies a set of rows relative to each row where the function is evaluated.
-The distance from the current row is given as an expression either `PRECEDING` or `FOLLOWING` the current row in the order specified by the `ORDER BY` clause in the `OVER` specification.
-This distance can either be specified as an integral number of `ROWS` or `GROUPS`,
-or as a `RANGE` delta expression. It is invalid for a frame to start after it ends.
-For a `RANGE` specification, there must be only one ordering expression and it must support subtraction unless only the sentinel boundary values `UNBOUNDED PRECEDING` / `UNBOUNDED FOLLOWING` / `CURRENT ROW` are used.
-Using the [`EXCLUDE` clause](#exclude-clause), rows comparing equal to the current row in the specified ordering expression (so-called peers) can be excluded from the frame.
+The frame of each row is given by its start and end: `UNBOUNDED PRECEDING`, `UNBOUNDED FOLLOWING`, `CURRENT ROW`, or a distance followed by `PRECEDING` or `FOLLOWING`, which counts in the order of the window's `ORDER BY`. With `ROWS` and `GROUPS` the distance is a whole number; with `RANGE` it is a value subtracted from or added to the current row's sort value. A frame that starts after it ends is an error:
 
-The default frame is unbounded (i.e., the entire partition) when no `ORDER BY` clause is present and `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` when an `ORDER BY` clause is present. By default, the `CURRENT ROW` boundary value (but not the `CURRENT ROW` in the `EXCLUDE` clause) means the current row and all its peers when `RANGE` or `GROUP` framing are used but it means only the current row when `ROWS` framing is used.
+<SqlLogicTest id="reference/sql/functions/window/frame_order_error" />
+
+A `RANGE` frame with a distance takes exactly one ordering expression, and its type must support subtraction. With only `UNBOUNDED PRECEDING`, `UNBOUNDED FOLLOWING` and `CURRENT ROW` as bounds, it takes any ordering:
+
+<SqlLogicTest id="reference/sql/functions/window/range_keys_error" />
+
+The [`EXCLUDE` clause](#exclude-clause) removes the current row or its peers, the rows with the same sort value, from the frame.
+
+Without a frame clause, the frame is the whole partition when the window has no `ORDER BY`, and `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW` when it has one. As a bound, `CURRENT ROW` means the current row and its peers in `RANGE` and `GROUPS` frames, and only the current row in `ROWS` frames; in `EXCLUDE CURRENT ROW` it is always only the current row. So with the default frame, peers get the same running total:
+
+<SqlLogicTest id="reference/sql/functions/window/peers" />
 
 #### `ROWS` Framing
 
-Here is a simple `ROW` frame query, using an aggregate function:
+A `ROWS` frame counts rows. Sum each day's revenue with the day before and the day after it:
 
-<SqlLogicTest id="reference/sql/functions/window/example_011" />
-
-This query computes the `sum` of each point and the points on either side of it:
+<SqlLogicTest id="reference/sql/functions/window/rows_frame" />
 
 <img src={useBaseUrl("/images/blog/windowing/moving-sum.jpg")} alt="Moving SUM of three values" title="Figure 2: A moving SUM of three values"/>
 
-Notice that at the edge of the partition, there are only two values added together.
-This is because frames are cropped to the edge of the partition.
+At the first and last row of each store the sum has only two values: a frame stops at the edge of its partition.
 
 #### `RANGE` Framing
 
-Returning to the power data, suppose the data is noisy.
-We might want to compute a 7 day moving average for each plant to smooth out the noise.
-To do this, we can use this window query:
-
-<SqlLogicTest id="reference/sql/functions/window/example_012" />
-
-This query partitions the data by `Plant` (to keep the different power plants' data separate),
-orders each plant's partition by `Date` (to put the energy measurements next to each other),
-and uses a `RANGE` frame of three days on either side of each day for the `avg`
-(to handle any missing days).
+A `RANGE` frame covers the rows whose sort value lies within a distance of the current row's. With dates, the distance is an interval, so a missing day leaves the frame smaller instead of reaching further back, as Porto's average for March 6 shows in [Running totals and moving averages](#running-totals-and-moving-averages-frames).
 
 #### `GROUPS` Framing
 
-The third type of framing counts _groups_ of rows relative the current row.
-A _group_ in this framing is a set of values with identical `ORDER BY` values.
-If we assume that power is being generated on every day,
-we can use `GROUPS` framing to compute the moving average of all power generated in the system
-without having to resort to date arithmetic:
+A `GROUPS` frame counts groups of peers: rows with the same `ORDER BY` value. Over both stores, ordered by `day`, `GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW` takes the current day and the day with data before it, however many rows each day has, without date arithmetic:
 
-<SqlLogicTest id="reference/sql/functions/window/example_013" />
+<SqlLogicTest id="reference/sql/functions/window/groups_frame" />
 
-Notice how the values for each date are the same.
+All rows of one day get the same value, because they are peers.
 
 #### `EXCLUDE` Clause
 
-`EXCLUDE` is an optional modifier to the frame clause for excluding rows around the `CURRENT ROW`.
-This is useful when you want to compute some aggregate value of nearby rows
-to see how the current row compares to it.
+`EXCLUDE` at the end of a frame clause removes rows around the current row from the frame. It is the way to compare a row with its neighbours. The average revenue of the days just before and after each day, without the day itself:
 
-In the following example, we want to know how an athlete's time in an event compares to
-the average of all the times recorded for their event within ±10 days:
+<SqlLogicTest id="reference/sql/functions/window/exclude" />
 
-<SqlLogicTest id="reference/sql/functions/window/example_014" />
+`EXCLUDE` takes one of four options:
 
-There are four options for `EXCLUDE` that specify how to treat the current row:
+-   `CURRENT ROW`: removes the current row.
+-   `GROUP`: removes the current row and its peers, the rows with the same `ORDER BY` value.
+-   `TIES`: removes the peers but keeps the current row, which leaves a gap on each side of it.
+-   `NO OTHERS`: removes nothing, the default.
 
--   `CURRENT ROW` – exclude just the current row
--   `GROUP` – exclude the current row and all its “peers” (rows that have the same `ORDER BY` value)
--   `TIES` – exclude all peer rows, but _not_ the current row (this makes a hole on either side)
--   `NO OTHERS` – don't exclude anything (the default)
+<SqlLogicTest id="reference/sql/functions/window/exclude_options" />
 
-Exclusion is implemented for both windowed aggregates as well as for the `first`, `last` and `nth_value` functions.
+`EXCLUDE` applies to aggregate window functions and to `first_value`, `last_value` and `nth_value`, with the aggregates `first` and `last` among them.
 
 ### `WINDOW` Clauses
 
-Multiple different `OVER` clauses can be specified in the same `SELECT`, and each will be computed separately.
-Often, however, we want to use the same layout for multiple window functions.
-The `WINDOW` clause can be used to define a _named_ window that can be shared between multiple window functions:
+Each `OVER (...)` in a `SELECT` is computed on its own. When several functions use the same window, the [`WINDOW` clause](../select/window-and-qualify.md#window-clause) names it once, and the functions refer to it with `OVER name`. Functions that share a window also share the work of partitioning and sorting the rows, which makes the query faster. The clause can define several windows, separated by commas, and one window can build on another by naming it before its own frame:
 
-<SqlLogicTest id="reference/sql/functions/window/example_015" />
+<SqlLogicTest id="reference/sql/functions/window/named_windows" />
 
-The three window functions will also share the data layout, which will improve performance.
-
-Multiple windows can be defined in the same `WINDOW` clause by comma-separating them:
-
-<SqlLogicTest id="reference/sql/functions/window/example_016" />
-
-The queries above do not use a number of clauses commonly found in select statements, like `WHERE`, `GROUP BY`, etc. For more complex queries you can find where `WINDOW` clauses fall in the canonical order of the [`SELECT statement`](../select/index.md).
-
-### Filtering the Results of Window Functions Using `QUALIFY`
-
-Window functions are executed after the [`WHERE`](../select/index.md) and [`HAVING`](../select/index.md) clauses have been already evaluated, so it's not possible to use these clauses to filter the results of window functions The [`QUALIFY` clause](../select/window-and-qualify.md) avoids the need for a subquery or [`WITH` clause](../select/with.md) to perform this filtering.
+The [`SELECT` statement](../select/index.md) shows where `WINDOW` goes among `WHERE`, `GROUP BY` and the other clauses.
 
 ### Box and Whisker Queries
 
-All aggregates can be used as windowing functions, including the complex statistical functions.
-These function implementations have been optimized for windowing,
-and we can use the window syntax to write queries that generate the data for moving box-and-whisker plots:
+Statistical aggregates such as `quantile_cont` work over moving frames like any other aggregate, and are built to compute efficiently as the frame moves. With `min`, `max` and the quartiles over the same window, one query returns the data for a moving box-and-whisker plot:
 
-<SqlLogicTest id="reference/sql/functions/window/example_017" />
+<SqlLogicTest id="reference/sql/functions/window/box_whisker" />

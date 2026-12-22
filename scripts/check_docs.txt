@@ -9,7 +9,6 @@ reference/sql/functions/aggregates.md copied
 reference/sql/functions/struct.md copied
 reference/sql/functions/text.md copied
 reference/sql/functions/union.md copied
-reference/sql/functions/window.md copied
 reference/sql/select/grouping-sets.md copied
 reference/sql/select/joins.md copied
 reference/sql/select/set-operations.md copied

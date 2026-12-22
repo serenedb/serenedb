@@ -49,7 +49,7 @@ Window functions run after `GROUP BY`, so they can rank groups. Number the regio
 
 <SqlLogicTest id="analytics/analytical-sql/rank" />
 
-[Window functions](../reference/sql/functions/window.md) lists the functions and the frames they take.
+[SQL window functions](../reference/sql/functions/window.md) groups the functions by task (ranking, the previous and next row, running totals and frames) and describes each one.
 
 ## Filter rows with `QUALIFY`
 

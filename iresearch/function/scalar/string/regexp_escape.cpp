@@ -7,7 +7,7 @@ namespace {
 
 struct EscapeOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto escaped_pattern = RE2::QuoteMeta(input.AsView());
 		return heap.AddString(escaped_pattern);
 	}

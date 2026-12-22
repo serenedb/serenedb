@@ -787,9 +787,11 @@ BENCHMARK(BM_KWayMerge)
 
 int Main(int argc, char** argv) {
   benchmark::Initialize(&argc, argv);
+  sdb::bench::InitEngine();
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
   Cache().clear();
+  sdb::bench::StopEngine();
   return 0;
 }
 

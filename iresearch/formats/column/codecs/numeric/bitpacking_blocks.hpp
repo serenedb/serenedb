@@ -24,7 +24,6 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
 #include <iresearch/common/helper.hpp>
 #include <limits>
 #include <span>
@@ -151,6 +150,19 @@ class BitpackingBlocks {
     return bytes;
   }
 
+  uint64_t TailPadding() const noexcept {
+    const size_t values = _size % kBlockValues;
+    if (values == 0) {
+      return 0;
+    }
+    constexpr size_t kLanes = bitpack::kBlockLanes<V>;
+    constexpr size_t kWordBits = bitpack::kBlockRows<V>;
+    const unsigned bits = Width(_bits.back());
+    const size_t rows = (values + kLanes - 1) / kLanes;
+    const size_t words = (rows * bits + kWordBits - 1) / kWordBits;
+    return words * kLanes * sizeof(V) - bitpack::PackedBytes(values, bits);
+  }
+
   uint64_t StreamBytes(uint32_t frame_values) const noexcept {
     const size_t per = frame_values / kBlockValues;
     uint64_t bytes = 0;
@@ -170,8 +182,8 @@ class BitpackingBlocks {
       const auto [lo, hi] = BoundsOf<kSigned>(values, count);
       _first[b] = lo;
       _base[b] = lo;
-      _bits[b] = static_cast<uint8_t>(StreamWidth(static_cast<V>(hi - lo)));
-      const auto offsets = StreamBlockBytes(count, _bits[b]);
+      _bits[b] = static_cast<uint8_t>(std::bit_width(static_cast<V>(hi - lo)));
+      const auto offsets = bitpack::PackedBytes(count, _bits[b]);
       if (count < 2 || offsets <= sizeof(uint64_t)) {
         continue;
       }
@@ -184,16 +196,16 @@ class BitpackingBlocks {
       if (count > kSampledSteps) {
         const auto [low, high] = StepBounds(values, kSampledSteps);
         if (sizeof(uint64_t) +
-              StreamBlockBytes(count,
-                               StreamWidth(static_cast<V>(high - low))) >=
+              bitpack::PackedBytes(
+                count, std::bit_width(static_cast<V>(high - low))) >=
             offsets) {
           continue;
         }
       }
       const auto [least, most] = StepBounds(values, count);
-      const unsigned width = StreamWidth(static_cast<V>(most - least));
+      const unsigned width = std::bit_width(static_cast<V>(most - least));
       if (width <= kBlockDeltaBits &&
-          sizeof(uint64_t) + StreamBlockBytes(count, width) < offsets) {
+          sizeof(uint64_t) + bitpack::PackedBytes(count, width) < offsets) {
         _first[b] = values[0];
         _base[b] = least;
         _bits[b] = static_cast<uint8_t>(kBlockDelta | width);
@@ -202,8 +214,7 @@ class BitpackingBlocks {
   }
 
   void AppendStream(BlockRows<V> rows, size_t first, size_t count,
-                    std::string& out) {
-    _scratch.resize(kBlockValues);
+                    std::string& out) const {
     const size_t at = out.size();
     out.resize_and_overwrite(
       at + StreamFrameBytes(first, count), [&](char* buf, size_t size) {
@@ -216,35 +227,13 @@ class BitpackingBlocks {
           const uint8_t kind = _bits[g];
           duckdb::Store(_first[g], bases + b * sizeof(V));
           widths[b] = kind;
-          const size_t n = Values(g);
-          const V* in = rows.Block(g);
-          unsigned bits = kind;
           if (kind & kBlockDelta) {
             duckdb::Store(uint64_t{_base[g]}, packed);
             packed += sizeof(uint64_t);
-            if (kind == kStreamAlternates) {
-              continue;
-            }
-            bits = kind & kBlockDeltaBits;
-            if (bits == 0) {
-              continue;
-            }
-            _scratch[0] = _base[g];
-            for (size_t i = 1; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
-            }
-            in = _scratch.data();
           }
-          if (n == kBlockValues) {
-            Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
-          } else if (bits != 0) {
-            for (size_t i = 0; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - _base[g]);
-            }
-            duckdb::BitpackingPrimitives::PackBuffer<V, false>(
-              packed, _scratch.data(), n, bits);
+          if (kind != kStreamAlternates) {
+            packed = PackOne(rows, g, packed);
           }
-          packed += StreamBlockBytes(n, bits);
         }
         return size;
       });
@@ -274,7 +263,8 @@ class BitpackingBlocks {
     size_t samples = 0;
     for (size_t b = 0; b < rows.Blocks(); b += kSampleStride, ++samples) {
       const auto [lo, hi] = StepBounds(rows.Block(b), rows.BlockSize(b));
-      sampled += PackedBytes(std::bit_width(static_cast<V>(hi - lo)));
+      sampled += bitpack::PackedBytes(kBlockValues,
+                                      std::bit_width(static_cast<V>(hi - lo)));
     }
     SDB_ASSERT(samples != 0);
     return sampled * rows.Blocks() / samples;
@@ -327,9 +317,9 @@ class BitpackingBlocks {
     const auto widths = std::exchange(_bits, {});
     PlanSteps(rows);
     for (size_t b = 0; b < _bits.size(); ++b) {
-      const auto for_bytes = PackedBytes<V>(widths[b], Values(b));
+      const auto for_bytes = bitpack::PackedBytes(Values(b), widths[b]);
       const auto delta_bytes = (_own[b] ? sizeof(uint64_t) : 0) +
-                               PackedBytes<V>(DeltaWidth(b), Values(b));
+                               bitpack::PackedBytes(Values(b), DeltaWidth(b));
       const bool allowed =
         DeltaWidth(b) == 0 || offsets_only.empty() || offsets_only[b] == 0;
       if (allowed && DeltaWidth(b) <= kBlockDeltaBits &&
@@ -343,8 +333,7 @@ class BitpackingBlocks {
   }
 
   void Append(BlockRows<V> rows, size_t first, size_t count,
-              BlockBases<V> stored, std::string& out) {
-    _scratch.resize(kBlockValues);
+              BlockBases<V> stored, std::string& out) const {
     const size_t at = out.size();
     out.resize_and_overwrite(
       at + Bytes(first, count, stored.bytes), [&](char* buf, size_t size) {
@@ -360,35 +349,11 @@ class BitpackingBlocks {
                      uint64_t{base} >> (8 * stored.bytes) == 0);
           std::memcpy(bases + b * stored.bytes, &base, stored.bytes);
           widths[b] = _bits[g];
-          const unsigned bits = Width(_bits[g]);
           if (OwnStep(_bits[g])) {
             duckdb::Store(uint64_t{_base[g]}, packed);
             packed += sizeof(uint64_t);
           }
-          if (bits == 0) {
-            continue;
-          }
-          const size_t n = Values(g);
-          const V* in = rows.Block(g);
-          if (_bits[g] & kBlockDelta) {
-            _scratch[0] = _base[g];
-            for (size_t i = 1; i < n; ++i) {
-              _scratch[i] = static_cast<V>(in[i] - in[i - 1]);
-            }
-            in = _scratch.data();
-          } else if (n < kBlockValues) {
-            std::memcpy(_scratch.data(), in, n * sizeof(V));
-            in = _scratch.data();
-          }
-          if (n < kBlockValues) {
-            std::fill_n(_scratch.data() + n, kBlockValues - n, _base[g]);
-            _words.resize(kBlockValues * sizeof(V) / sizeof(LaneWord<V>));
-            Pack<V>(bits, in, _words.data(), _base[g]);
-            std::memcpy(packed, _words.data(), PackedBytes<V>(bits, n));
-          } else {
-            Pack<V>(bits, in, reinterpret_cast<LaneWord<V>*>(packed), _base[g]);
-          }
-          packed += PackedBytes<V>(bits, n);
+          packed = PackOne(rows, g, packed);
         }
         return size;
       });
@@ -422,16 +387,16 @@ class BitpackingBlocks {
            (kBlockDelta | kBlockOwnStep);
   }
 
-  static unsigned StreamWidth(V range) noexcept {
-    constexpr unsigned kWordBits = 8 * sizeof(uint64_t);
-    const unsigned bits = std::bit_width(range);
-    return bits + 1 == kWordBits ? kWordBits : bits;
-  }
-
-  static uint64_t StreamBlockBytes(size_t values, unsigned bits) noexcept {
-    return values == kBlockValues
-             ? PackedBytes(bits)
-             : duckdb::BitpackingPrimitives::GetRequiredSize(values, bits);
+  uint8_t* PackOne(BlockRows<V> rows, size_t block,
+                   uint8_t* packed) const noexcept {
+    const size_t values = Values(block);
+    const unsigned bits = Width(_bits[block]);
+    if (_bits[block] & kBlockDelta) {
+      bitpack::PackSteps(rows.Block(block), values, bits, _base[block], packed);
+    } else {
+      bitpack::PackBlock(rows.Block(block), values, bits, _base[block], packed);
+    }
+    return packed + bitpack::PackedBytes(values, bits);
   }
 
   uint64_t StreamBytes(size_t block) const noexcept {
@@ -439,11 +404,8 @@ class BitpackingBlocks {
     if (kind == kStreamAlternates) {
       return sizeof(uint64_t);
     }
-    if (kind & kBlockDelta) {
-      return sizeof(uint64_t) +
-             StreamBlockBytes(Values(block), kind & kBlockDeltaBits);
-    }
-    return StreamBlockBytes(Values(block), kind);
+    return (kind & kBlockDelta ? sizeof(uint64_t) : 0) +
+           bitpack::PackedBytes(Values(block), Width(kind));
   }
 
   uint64_t StreamFrameBytes(size_t first, size_t count) const noexcept {
@@ -468,7 +430,7 @@ class BitpackingBlocks {
   uint64_t StoredBytes(size_t block) const noexcept {
     const auto bits = _bits[block];
     return (OwnStep(bits) ? sizeof(uint64_t) : 0) +
-           PackedBytes<V>(Width(bits), Values(block));
+           bitpack::PackedBytes(Values(block), Width(bits));
   }
 
   static BlockBounds<V> StepBounds(const V* values, size_t count) noexcept {
@@ -562,14 +524,14 @@ class BitpackingBlocks {
   }
 
   uint64_t OwnStepBytes(size_t b) const noexcept {
-    return sizeof(uint64_t) + PackedBytes<V>(DeltaWidth(b), Values(b));
+    return sizeof(uint64_t) + bitpack::PackedBytes(Values(b), DeltaWidth(b));
   }
 
   uint64_t SharedStepBytes(size_t b, V step) const noexcept {
     return static_cast<S>(_base[b]) < static_cast<S>(step)
              ? kNoShare
-             : PackedBytes<V>(std::bit_width(static_cast<V>(_top[b] - step)),
-                              Values(b));
+             : bitpack::PackedBytes(
+                 Values(b), std::bit_width(static_cast<V>(_top[b] - step)));
   }
 
   V LeastBytesStep(size_t first, size_t end) const noexcept {
@@ -595,8 +557,6 @@ class BitpackingBlocks {
   std::vector<uint8_t> _bits;
   std::vector<uint8_t> _own;
   size_t _size = 0;
-  ScratchVector<V> _scratch;
-  ScratchVector<LaneWord<V>> _words;
 };
 
 }  // namespace irs::codecs::numeric

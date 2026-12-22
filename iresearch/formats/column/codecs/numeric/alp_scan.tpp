@@ -41,13 +41,6 @@
 namespace irs::codecs::alp {
 
 inline constexpr duckdb::idx_t kDecodeDistance = kVectorSize / 64;
-inline constexpr uint32_t kPackedAlignment = sizeof(uint32_t);
-
-constexpr duckdb::idx_t PackedPadding(duckdb::idx_t vector_start,
-                                      uint32_t header_size) noexcept {
-  return (kPackedAlignment - (vector_start + header_size) % kPackedAlignment) %
-         kPackedAlignment;
-}
 
 struct SegmentLayout {
   duckdb::const_data_ptr_t base = nullptr;
@@ -109,15 +102,6 @@ IRS_FORCE_INLINE inline std::span<const uint8_t> VectorBytes(
     ThrowVectorOffsets(codec);
   }
   return {layout.base + start, end - start};
-}
-
-IRS_FORCE_INLINE inline void CheckPackedAlignment(
-  const SegmentLayout& layout, duckdb::const_data_ptr_t packed,
-  std::string_view codec) {
-  if ((packed - layout.base) % kPackedAlignment != 0) [[unlikely]] {
-    ThrowVectorOffsets(codec);
-  }
-  SDB_ASSERT(reinterpret_cast<uintptr_t>(packed) % kPackedAlignment == 0);
 }
 
 template<typename State>

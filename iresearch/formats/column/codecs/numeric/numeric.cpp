@@ -567,7 +567,8 @@ class DictBitpacking {
   }
 
   uint64_t Bytes() const noexcept {
-    return _blocks.Bytes(kBitpackingFrameRows, Stored().bytes);
+    return _blocks.Bytes(kBitpackingFrameRows, Stored().bytes) +
+           _blocks.TailPadding();
   }
 
   void Append(NumericFrameMeta&, uint32_t begin, uint32_t count,
@@ -657,8 +658,9 @@ class DictionaryReader final : public FrameReader<T> {
     const auto end = this->EndRow(f);
     if (!this->Shuffled()) {
       const auto rows = std::min<uint64_t>(count, end - row);
-      DecodeCodes(this->Source(f, this->Meta(f), row),
-                  static_cast<uint32_t>(rows), out);
+      const auto* source = this->Source(f, this->Meta(f), row);
+      this->ReadAhead(row, rows, source, rows * this->_f.stored);
+      DecodeCodes(source, static_cast<uint32_t>(rows), out);
       return rows;
     }
     if (this->FirstRow(f) != row || end - row > count) {
@@ -676,11 +678,8 @@ class DictionaryReader final : public FrameReader<T> {
       return this->Get(row);
     }
     if (this->Packed()) {
-      const auto block = this->template BlockAt<uint32_t>(row);
-      const auto index = static_cast<uint32_t>(row % kBlockValues);
-      const auto base = static_cast<uint32_t>(block.base);
-      return Entry(
-        UnpackValue<uint32_t>(block.packed, block.bits, index, base));
+      return Entry(this->template ValueOf<uint32_t>(
+        this->template BlockAt<uint32_t>(row), row % kBlockValues));
     }
     uint32_t code = 0;
     if (this->Shuffled()) {
@@ -725,14 +724,13 @@ class DictionaryReader final : public FrameReader<T> {
 
   void UnpackBlock(uint64_t first, uint64_t rows, U* out) {
     const auto block = this->template BlockAt<uint32_t>(first);
+    this->ReadAhead(first, rows, block.packed,
+                    bitpack::PackedBytes(rows, block.bits));
     const auto base = static_cast<uint32_t>(block.base);
     if (_codes.size() < kBlockValues) {
       _codes.resize(kBlockValues);
     }
-    Unpack<uint32_t>(
-      block.bits,
-      this->template BlockWords<uint32_t>(block.packed, block.bits, rows),
-      _codes.data(), base);
+    bitpack::UnpackBlock(block.packed, rows, block.bits, base, _codes.data());
     const auto largest = uint64_t{base} + (uint64_t{1} << block.bits) - 1;
     Gather<uint32_t>(reinterpret_cast<const uint8_t*>(_codes.data()),
                      static_cast<uint32_t>(rows), out, largest >= _own.count);

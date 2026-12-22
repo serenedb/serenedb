@@ -591,7 +591,7 @@ BlockBases<Bits<sizeof(T)>> FrameBases(Values<T>& values, uint32_t begin,
 template<typename T>
 uint64_t SteppedBytes(const BitpackingBlocks<Bits<sizeof(T)>>& blocks,
                       Values<T>& values) {
-  uint64_t bytes = 0;
+  uint64_t bytes = blocks.TailPadding();
   const auto n = static_cast<uint32_t>(values.Size());
   for (uint32_t begin = 0; begin < n; begin += kBitpackingFrameRows) {
     const auto count = std::min(n - begin, kBitpackingFrameRows);

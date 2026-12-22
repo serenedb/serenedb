@@ -106,29 +106,30 @@ Data layout per segment, one block of one column holding a whole row group:
 |   (dict_bitpacking: the bases themselves, in the     |
 |   bytes that hold the largest index), their width    |
 |   bytes, padding to 8 bytes, then each block's       |
-|   values minus its base, bitpacked; a block of       |
-|   fewer than 1024 values ends with the last word     |
-|   its values reach                                   |
+|   values minus its base, bitpacked                   |
+|   a packed block of 1024 values has lanes of words   |
+|   as wide as the values: 1024 bits hold one word     |
+|   of every lane, and value i is in lane i % lanes;   |
+|   fewer values are one stream of bits                |
 |   a block of bitpacking whose width byte has its     |
 |   top bit set stores differences: its base is its    |
 |   first value, its low six bits the width of the     |
 |   differences minus the frame's step, or minus its   |
 |   own smallest difference, which then starts the     |
-|   block in 8 bytes, when the next bit is set; a      |
-|   frame that is one arithmetic run stores nothing:   |
-|   its first value is the frame's min, or its max     |
-|   when the difference is negative                    |
+|   block in 8 bytes, when the next bit is set; the    |
+|   first value's difference is 0, and every lane of   |
+|   a whole block holds a run of neighbouring          |
+|   differences; a frame that is one arithmetic run    |
+|   stores nothing: its first value is the frame's     |
+|   min, or its max when the difference is negative    |
 |   delta_bitpacking: bitpacking that stores           |
 |   differences in every block they fit                |
 |   rle_bitpacking: 1024 runs per frame, run values    |
 |   and run lengths each as bases in their full        |
 |   width, width bytes, padding to 8 bytes and the     |
-|   packed values minus the base; a block of fewer     |
-|   than 1024 runs packs its values 32 at a time,      |
-|   each group in 4 * width bytes; values that need    |
-|   63 bits are stored in 64; a width byte with its    |
-|   top bit set stores differences: the base is the    |
-|   first value, 8 bytes hold the smallest             |
+|   packed values minus the base; a width byte with    |
+|   its top bit set stores differences: the base is    |
+|   the first value, 8 bytes hold the smallest         |
 |   difference and the low six bits are the width of   |
 |   the differences minus it; with the next bit set    |
 |   too, the block alternates between its base and     |

@@ -105,6 +105,7 @@ add_library(
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/wire_format_tests.cpp
+    formats/column/alp_algorithm_test.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
@@ -259,6 +260,7 @@ add_library(
     utils/ngram_match_utils_tests.cpp
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
+    utils/packed_block_test.cpp
     utils/pg_errcodes_test.cpp
     utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp

@@ -26,26 +26,21 @@
 #include <iresearch/storage/arena_allocator.hpp>
 #include <span>
 
-#include "iresearch/formats/posting/block_codec.hpp"
-#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/packed_block.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
 
 class PackedU32Column : util::Noncopyable {
   struct PackedBlock {
-    const uint32_t* data;
+    const byte_type* data;
     uint32_t bits;
     uint32_t base;
   };
 
  public:
-  static constexpr size_t kBlockValues = 1024;
-  static constexpr size_t kSimdValues = block_codec::kBlock;
-  static constexpr uint32_t kRawBits = 32;
-
-  static_assert(kBlockValues % kSimdValues == 0);
+  static constexpr size_t kLeastCapacity = 256;
 
   explicit PackedU32Column(duckdb::ArenaAllocator& arena) noexcept
     : _arena{&arena} {}
@@ -99,7 +94,7 @@ class PackedU32Column : util::Noncopyable {
   }
 
   uint64_t Size() const noexcept {
-    return _packed.size() * kBlockValues +
+    return _packed.size() * bitpack::kBlockValues +
            static_cast<uint64_t>(_tail - _staging);
   }
 
@@ -114,8 +109,9 @@ class PackedU32Column : util::Noncopyable {
     std::span<const uint32_t> Next() noexcept {
       if (_block < _col->_packed.size()) {
         const auto& blk = _col->_packed[_block++];
-        Unpack(blk, _buf.data());
-        return {_buf.data(), kBlockValues};
+        bitpack::UnpackBlock(blk.data, bitpack::kBlockValues, blk.bits,
+                             blk.base, _buf.data());
+        return {_buf.data(), bitpack::kBlockValues};
       }
       if (!_tail_read && _col->_tail != _col->_staging) {
         _tail_read = true;
@@ -126,32 +122,8 @@ class PackedU32Column : util::Noncopyable {
     }
 
    private:
-    static void Unpack(const PackedBlock& blk, uint32_t* out) noexcept {
-      if (blk.bits == 0) {
-        std::fill_n(out, kBlockValues, blk.base);
-        return;
-      }
-      if (blk.bits == kRawBits) {
-        std::memcpy(out, blk.data, kBlockValues * sizeof(uint32_t));
-        return;
-      }
-      const auto* src = reinterpret_cast<const byte_type*>(blk.data);
-      const block_codec::U32x8 base = block_codec::U32x8{} + blk.base;
-      Resolve<ByteAxis<block_codec::kMaxWidth + 1>>(
-        blk.bits, [&]<uint32_t B>() IRS_FORCE_INLINE {
-          for (size_t at = 0; at != kBlockValues; at += kSimdValues) {
-            bitpack::UnpackRows<uint32_t, block_codec::kLanes, B>(
-              src, [&]<uint32_t S>(block_codec::U32x8 v) IRS_FORCE_INLINE {
-                v += base;
-                std::memcpy(out + at + S * block_codec::kLanes, &v, sizeof(v));
-              });
-            src += block_codec::PackedSize(kSimdValues, B);
-          }
-        });
-    }
-
     const PackedU32Column* _col;
-    alignas(32) std::array<uint32_t, kBlockValues> _buf;
+    alignas(32) std::array<uint32_t, bitpack::kBlockValues> _buf;
     size_t _block = 0;
     bool _tail_read = false;
   };
@@ -171,21 +143,16 @@ class PackedU32Column : util::Noncopyable {
     }
   }
 
-  uint32_t* Alloc16(size_t bytes) {
-    const auto raw =
-      reinterpret_cast<uintptr_t>(_arena->AllocateAligned(bytes + 8));
-    return reinterpret_cast<uint32_t*>((raw + 15) & ~uintptr_t{15});
-  }
-
   IRS_NO_INLINE void Grow() {
     const auto staged = static_cast<size_t>(_tail - _staging);
-    if (staged == kBlockValues) {
+    if (staged == bitpack::kBlockValues) {
       Seal();
       return;
     }
     const auto capacity =
-      _staging ? std::min(staged * 4, kBlockValues) : kSimdValues;
-    auto* buf = Alloc16(capacity * sizeof(uint32_t));
+      _staging ? std::min(staged * 4, bitpack::kBlockValues) : kLeastCapacity;
+    auto* buf = reinterpret_cast<uint32_t*>(
+      _arena->AllocateAligned(capacity * sizeof(uint32_t)));
     if (staged) {
       std::memcpy(buf, _staging, staged * sizeof(uint32_t));
     }
@@ -197,32 +164,15 @@ class PackedU32Column : util::Noncopyable {
   void Seal() {
     uint32_t mn = _staging[0];
     uint32_t mx = _staging[0];
-    for (size_t i = 1; i < kBlockValues; ++i) {
+    for (size_t i = 1; i < bitpack::kBlockValues; ++i) {
       mn = std::min(mn, _staging[i]);
       mx = std::max(mx, _staging[i]);
     }
     const uint32_t bits = std::bit_width(mx - mn);
-    const uint32_t* out = nullptr;
-    if (bits == kRawBits) {
-      auto* buf = Alloc16(kBlockValues * sizeof(uint32_t));
-      std::memcpy(buf, _staging, kBlockValues * sizeof(uint32_t));
-      out = buf;
-    } else if (bits != 0) {
-      auto* buf = Alloc16(math::DivCeil64(kBlockValues * bits, 8));
-      for (size_t i = 0; i != kBlockValues; ++i) {
-        _staging[i] -= mn;
-      }
-      auto* dst = reinterpret_cast<byte_type*>(buf);
-      Resolve<ByteAxis<block_codec::kMaxWidth + 1>>(
-        bits, [&]<uint32_t B>() IRS_FORCE_INLINE {
-          for (size_t at = 0; at != kBlockValues; at += kSimdValues) {
-            block_codec::PackVertical<B, false>(_staging + at, dst);
-            dst += block_codec::PackedSize(kSimdValues, B);
-          }
-        });
-      out = buf;
-    }
-    _packed.push_back({out, bits, mn});
+    auto* packed = _arena->AllocateAligned(
+      bitpack::PackedBytes(bitpack::kBlockValues, bits));
+    bitpack::PackBlock(_staging, bitpack::kBlockValues, bits, mn, packed);
+    _packed.push_back({packed, bits, mn});
     _tail = _staging;
   }
 

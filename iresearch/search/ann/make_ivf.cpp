@@ -24,10 +24,10 @@
 #include <memory>
 
 #include "iresearch/search/ann/family.hpp"
+#include "iresearch/search/ann/ivf_scan.hpp"
 #include "iresearch/search/ann/route.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/resolve.hpp"
-#include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -83,91 +83,45 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
     });
 }
 
-template<typename Cluster>
-class VectorChain : public Root {
+class IvfScanRoot : public Root {
  public:
-  template<typename Args>
-  VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
-              const TermReader& field, const irs::detail::ScoreArgs& score,
-              irs::detail::TableFilter* table, size_t count,
-              const VectorState& state, Args&& args)
-    : _clusters{count, std::forward<Args>(args)},
-      _fetcher{fetcher},
-      _table{table},
-      _boost{score.boost},
-      _width{state.rescore_width} {
-    _score = irs::detail::PrepareBlockScorer(score, segment, field.meta(),
-                                             _provider, _block);
-    if (_width > 0.f) {
-      _clusters.EnableErrors();
+  IvfScanRoot(const KnnVectorQuery& query, const irs::detail::ScoreArgs& score,
+              irs::detail::TableFilter* table)
+    : _state{query.State()},
+      _scan{MakeQuantizerReader(_state.codebook), score.boost,
+            _state.rescore_width, nullptr} {
+    _scan.Score(score, query.Segment(), _state.reader->meta(), table);
+    const bool centroids =
+      _state.cluster_centroids.size() == _state.cookies.size() * _state.d;
+    const auto count = static_cast<uint32_t>(_state.cookies.size());
+    _clusters.reserve(count);
+    _probes.reserve(count);
+    for (uint32_t c = 0; c < count; ++c) {
+      _clusters.push_back({
+        .record = {.meta = _state.cookies[c],
+                   .pos = {.pay_start = _state.pay_starts[c],
+                           .pos_offset = _state.pay_lanes[c]}},
+        .first = c,
+        .count = 1,
+      });
+      _probes.push_back(
+        {.query = 0,
+         .centroid = centroids
+                       ? _state.cluster_centroids.data() + size_t{c} * _state.d
+                       : nullptr});
     }
   }
 
   void Run(Collector& collector) final {
-    Resolve(_width > 0.f, [&]<bool Width> { Scan<Width>(collector); });
+    ScanIvfClusters(irs::detail::DocOf(*_state.reader), *_state.payload,
+                    _clusters, _probes, {&_scan, 1}, {&collector, 1}, nullptr);
   }
 
  private:
-  static constexpr uint32_t kRun = Cluster::kRun;
-
-  struct Batch {
-    ABSL_CACHELINE_ALIGNED score_t scores[kRun];
-    ABSL_CACHELINE_ALIGNED doc_id_t docs[kRun];
-    ABSL_CACHELINE_ALIGNED score_t spread[kRun];
-    ABSL_CACHELINE_ALIGNED doc_id_t all[kRun];
-  };
-
-  template<bool Errors>
-  void Scan(Collector& collector) {
-    Batch batch;
-    for (size_t i = 0, n = _clusters.size(); i != n; ++i) {
-      auto& cluster = _clusters[i];
-      if (_table && i != 0) {
-        _table->Rewind();
-      }
-      for (;;) {
-        const auto floor = collector.Floor();
-        cluster.SetThreshold(floor);
-        if (!cluster.NextRun()) {
-          break;
-        }
-        const auto docs = cluster.RunDocs();
-        auto n = irs::detail::FilterSpread<Errors>(
-          docs.data(), cluster.RunScores().data(), cluster.RunErrors().data(),
-          _width, floor, static_cast<uint32_t>(docs.size()), batch.docs, _block,
-          batch.spread);
-        FetchAndScore(_fetcher, _score, batch.docs, batch.scores, n);
-        n = Spread(batch, n);
-        collector.Append(batch.docs, batch.scores, batch.spread, n);
-      }
-    }
-  }
-
-  uint32_t Spread(Batch& batch, uint32_t n) {
-    if (!_table) {
-      for (uint32_t i = 0; i < n; ++i) {
-        batch.spread[i] *= _boost;
-      }
-      return n;
-    }
-    std::copy_n(batch.docs, n, batch.all);
-    const auto live = _table->Narrow(batch.docs, batch.scores, n);
-    for (uint32_t i = 0, j = 0; j < live; ++i) {
-      if (batch.all[i] == batch.docs[j]) {
-        batch.spread[j++] = _boost * batch.spread[i];
-      }
-    }
-    return live;
-  }
-
-  ABSL_CACHELINE_ALIGNED score_t _block[kRun];
-  irs::detail::VectorClusters<Cluster> _clusters;
-  irs::detail::ScaleProvider _provider;
-  ScoreFunction _score;
-  ColumnArgsFetcher& _fetcher;
-  irs::detail::TableFilter* _table;
-  score_t _boost;
-  float _width;
+  const VectorState& _state;
+  IvfQueryScan _scan;
+  std::vector<IvfCluster> _clusters;
+  std::vector<IvfProbe> _probes;
 };
 
 }  // namespace
@@ -184,15 +138,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &routed.fetcher,
                                 .boost = Boost()};
-  const auto& field = *State().reader;
-  return detail::ResolveClusters<detail::AcceptAll>(
-    *this,
-    [&]<typename Cluster>(size_t count,
-                          const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return std::make_unique<ann::VectorChain<Cluster>>(
-        routed.fetcher, Segment(), field, score, routed.table, count, State(),
-        feed);
-    });
+  return std::make_unique<ann::IvfScanRoot>(*this, score, routed.table);
 }
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {

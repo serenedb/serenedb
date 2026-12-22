@@ -181,11 +181,13 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
     missing();
     _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
                                                   *_index_file));
+    _entries.try_emplace(id);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
     _centroids.emplace(id,
                        std::make_unique<CentroidsTree>(ivf, id, *_index_file));
+    _entries.try_emplace(id);
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
@@ -268,6 +270,22 @@ const CentroidsTree* SegmentReader::Centroids(
   return it == _centroids.end() ? nullptr : it->second.get();
 #endif
 }
+
+#ifndef IRESEARCH_NO_VECTOR
+const AnnEntries* SegmentReader::Entries(field_id ann,
+                                         const ColumnReader& list) const {
+  const auto it = _entries.find(ann);
+  if (it == _entries.end() || list.Type().id() != duckdb::LogicalTypeId::LIST) {
+    return nullptr;
+  }
+  return it->second
+    .Get([&] {
+      ReadContext ctx{*this};
+      return std::make_unique<const AnnEntries>(list, ctx);
+    })
+    .get();
+}
+#endif
 
 PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
   return _pieces.emplace_back(*this, std::move(meta), width);

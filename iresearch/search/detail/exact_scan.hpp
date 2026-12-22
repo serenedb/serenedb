@@ -47,16 +47,22 @@ class ExactScanner {
     : _reader{query.Column(), query.Columns(),
               static_cast<uint32_t>(query.Column().ArraySize())},
       _threshold{query.Threshold()},
+      _entries{query.Entries()},
       _inclusive{query.Inclusive()},
       _keep_missing{admits_missing && !_threshold} {
-    _reader.SetQuery(query.Query(), query.Metric());
+    if (_entries) {
+      _reader.SetMaxSim(query.Query(), *_entries);
+    } else {
+      _reader.SetQuery(query.Query(), query.Metric());
+    }
     _last = query.Segment().Docs();
     _doc = _last;
     _end = _last;
     if (prefilter) {
       _matches = docs::MakeRoot(*prefilter, {});
     }
-    if (const auto& column = query.Column(); MayHaveNullRows(column)) {
+    if (const auto& column = query.Column();
+        !_entries && MayHaveNullRows(column)) {
       _validity.emplace(query.Columns(), column);
     }
   }
@@ -109,6 +115,19 @@ class ExactScanner {
   uint32_t NextDocs(doc_id_t* docs) {
     for (;;) {
       auto n = Collect(docs);
+      if (n != 0 && _entries && !_keep_missing) {
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < n; ++i) {
+          const auto row = static_cast<uint32_t>(docs[i]);
+          if (_entries->First(row) != _entries->End(row)) {
+            docs[kept++] = docs[i];
+          }
+        }
+        if (kept == 0) {
+          continue;
+        }
+        return kept;
+      }
       if (n == 0 || !_validity || _keep_missing) {
         return n;
       }
@@ -198,6 +217,7 @@ class ExactScanner {
   uint32_t _len = 0;
   std::optional<Validity> _validity;
   std::optional<score_t> _threshold;
+  const AnnEntries* _entries;
   bool _inclusive;
   bool _keep_missing;
   doc_id_t _doc;

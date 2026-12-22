@@ -1190,9 +1190,11 @@ bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
   return true;
 }
 
-void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
+void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
                          std::span<const MergeSource> donors,
                          const Workers& workers) {
+  const bool multi = column.Type().id() == duckdb::LogicalTypeId::LIST;
+  const auto& col = multi ? *column.Child() : column;
   _d = static_cast<uint32_t>(col.ArraySize());
   _rows = col.RowCount();
   SDB_ASSERT(_d != 0);
@@ -1213,8 +1215,9 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   const auto m = _info.m;
   const auto ef = _info.ef_construction;
   SDB_ASSERT(m != 0 && ef != 0);
-  const auto donor =
-    PickMergeDonor(donors, _info.index_id, _d, _info.metric, m, workers);
+  const auto donor = multi ? MergeDonor{}
+                           : PickMergeDonor(donors, _info.index_id, _d,
+                                            _info.metric, m, workers);
 
   if (_qw && RotatesCodes(_info, _d)) {
     auto vectors =

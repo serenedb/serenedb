@@ -53,6 +53,7 @@ inline std::span<const byte_type> FloatSpan(
 }
 
 inline constexpr size_t kFastScanBbs = 32;
+inline constexpr size_t kFastScanQueries = 4;
 
 inline constexpr size_t kFastScanBits = 4;
 
@@ -215,6 +216,59 @@ class FastScanLut {
   faiss::AlignedTable<uint8_t> _packed;
   std::vector<float> _step;
   std::vector<float> _bias;
+};
+
+class JointFastScan {
+ public:
+  template<typename LutOf>
+  void Start(std::span<QuantizerReader* const> readers, size_t nsq,
+             LutOf lut_of) {
+    constexpr size_t kPairBytes = 2 * kFastScanKsub;
+    const size_t pairs = nsq / 2;
+    _nsq = nsq;
+    _luts.resize(readers.size() * nsq * kFastScanKsub);
+    ForGroups(readers.size(), [&](size_t first, size_t nq, uint8_t* luts) {
+      for (size_t q = 0; q < nq; ++q) {
+        const FastScanLut& lut = lut_of(*readers[first + q]);
+        for (size_t p = 0; p < pairs; ++p) {
+          std::memcpy(luts + (p * nq + q) * kPairBytes,
+                      lut.Packed() + p * kPairBytes, kPairBytes);
+        }
+      }
+    });
+  }
+
+  template<typename Finish>
+  void Score(size_t queries, std::span<const byte_type> block,
+             size_t group_bytes, Finish finish) {
+    SDB_ASSERT(block.size() % group_bytes == 0);
+    const size_t groups = block.size() / group_bytes;
+    ForGroups(queries, [&](size_t first, size_t nq, const uint8_t* luts) {
+      std::array<uint16_t, kFastScanQueries * kFastScanBbs> accu;
+      for (size_t g = 0; g < groups; ++g) {
+        const byte_type* codes = block.data() + g * group_bytes;
+        faiss::accumulate_to_mem(static_cast<int>(nq), kFastScanBbs,
+                                 static_cast<int>(_nsq), codes, luts,
+                                 accu.data());
+        for (size_t q = 0; q < nq; ++q) {
+          finish(first + q, codes, accu.data() + q * kFastScanBbs,
+                 g * kFastScanBbs);
+        }
+      }
+    });
+  }
+
+ private:
+  template<typename Visit>
+  void ForGroups(size_t queries, Visit visit) {
+    for (size_t first = 0; first < queries; first += kFastScanQueries) {
+      visit(first, std::min(kFastScanQueries, queries - first),
+            _luts.data() + first * _nsq * kFastScanKsub);
+    }
+  }
+
+  faiss::AlignedTable<uint8_t> _luts;
+  size_t _nsq = 0;
 };
 
 inline constexpr size_t kGatherAhead = 4;

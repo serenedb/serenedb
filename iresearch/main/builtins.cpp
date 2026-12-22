@@ -82,6 +82,12 @@ std::unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementSca
 	return nullptr;
 }
 
+void RunSearchJoin(ClientContext &context, std::unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	PlanSearchJoin(context, plan);
+#endif
+}
+
 void RunSearchConstantFolding(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
 	CTEFilterPusher::ClearDependencies(*plan);

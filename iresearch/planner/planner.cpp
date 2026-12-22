@@ -81,13 +81,12 @@ void Planner::Optimize() {
 	RenderSQLExplain(plan, context, *binder);
 }
 
-// Pre-decorrelation pass: replace LogicalTrigger with LogicalDependentJoin so the standard
-// FlattenDependentJoins machinery can decorrelate the trigger body.
-static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
+static void PrepareDependentJoins(ClientContext &context, Binder &binder, std::unique_ptr<LogicalOperator> &plan) {
 	StackDepth::Check();
+	auto &op = *plan;
 	for (auto &child : op.children) {
 		if (child) {
-			RewriteTriggersToDependent(binder, *child);
+			PrepareDependentJoins(context, binder, child);
 		}
 	}
 	for (idx_t i = 0; i < op.children.size(); i++) {
@@ -108,6 +107,9 @@ static void RewriteTriggersToDependent(Binder &binder, LogicalOperator &op) {
 		dep_join->children.push_back(std::move(trig.children[0]));
 		dep_join->children.push_back(std::move(trig.children[1]));
 		op.children[i] = std::move(dep_join);
+	}
+	if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+		RunSearchJoin(context, plan);
 	}
 }
 
@@ -230,7 +232,7 @@ void Planner::CreatePlan(SQLStatement &statement) {
 	}
 	CheckParameterGaps(statement);
 	if (this->plan) {
-		RewriteTriggersToDependent(*this->binder, *this->plan);
+		PrepareDependentJoins(context, *this->binder, this->plan);
 		RecursiveDependentJoinPlanner::Plan(*this->binder, this->plan);
 		this->plan = FlattenDependentJoins::DecorrelateIndependent(*this->binder, std::move(this->plan));
 		D_ASSERT_V(!ContainsDependentJoin(*this->plan));

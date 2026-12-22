@@ -45,6 +45,12 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
             HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
             QueryBuilder::ptr&& index_part, AnnQueryCache* cache);
 
+  void SetQuery(std::span<const float> query);
+
+  void Search(HnswSearchScratch& scratch, std::vector<score_t>* spreads,
+              detail::TableFilter* table = nullptr,
+              detail::TableFilter* columns = nullptr) const;
+
   std::vector<ScoreDoc> RunSearch(
     detail::TableFilter* table = nullptr,
     detail::TableFilter* columns = nullptr,
@@ -83,7 +89,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
              std::vector<score_t>& spreads) const;
 
   const HnswData* _data;
-  Lazy<PreparedDistance> _distance;
+  std::optional<Lazy<PreparedDistance>> _distance;
   AnnQueryCache* _cache;
   QueryBuilder::ptr _inner;
   QueryBuilder::ptr _index_part;

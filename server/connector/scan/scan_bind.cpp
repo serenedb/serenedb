@@ -47,6 +47,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -493,6 +494,7 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
     mode("sdb_hnsw_column_filter", irs::HnswColumnFilter::Auto);
   vs.exact = irs::GetBoolSetting(context, "sdb_ann_force_exact");
   vs.rescore_width = AnnRescoreWidth(context, vs);
+  vs.maxsim_overfetch = count("sdb_maxsim_overfetch");
 }
 
 TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
@@ -901,6 +903,7 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
     o->metric = vs.metric;
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
+    o->maxsim = vs.maxsim;
     o->inner = std::move(inner);
     o->index_part = std::move(index_part);
     o->has_column_part = has_column_part;
@@ -927,6 +930,12 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   o->rescore_width = vs.rescore_all || vs.top_k == 0 ? 0.f : vs.rescore_width;
   o->hnsw_filter_mode = vs.hnsw_filter_mode;
   o->hnsw_column_filter = vs.hnsw_column_filter;
+  o->maxsim = vs.maxsim;
+  if (vs.maxsim) {
+    o->maxsim_depth = static_cast<uint32_t>(
+      std::min<uint64_t>(uint64_t{vs.top_k} * vs.maxsim_overfetch,
+                         std::numeric_limits<uint32_t>::max()));
+  }
   return f;
 }
 

@@ -7,6 +7,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/where_binder.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
+#include "iresearch/planner/operator/logical_dependent_join.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -182,7 +183,11 @@ BoundStatement Binder::BindNearestJoin(JoinRef &ref) {
 	lateral_join->right = std::make_unique<SubqueryRef>(std::move(select_statement), std::move(target_alias));
 	lateral_join->condition = ConstantExpression::Boolean(true);
 	lateral_join->query_location = ref.query_location;
-	return Bind(*lateral_join);
+	auto result = Bind(*lateral_join);
+	if (result.plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+		result.plan->Cast<LogicalDependentJoin>().exact_nearest = !ref.nearest_approx;
+	}
+	return result;
 }
 
 BoundStatement Binder::Bind(JoinRef &ref) {

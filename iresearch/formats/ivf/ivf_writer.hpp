@@ -89,6 +89,9 @@ class IvfTermReader final : public BasicTermReader, public TermPayloadWriter {
   TermOnlyIterator& iterator() const final;
   field_id id() const final { return _meta.id; }
   FieldProperties properties() const final { return _meta; }
+  uint64_t PrecomputedDocsCount() const noexcept final {
+    return _cluster_docs.size();
+  }
 
   TermPayloadWriter* PayloadWriter() const final {
     SDB_ASSERT(_qw);

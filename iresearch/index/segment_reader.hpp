@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
@@ -47,6 +48,8 @@
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
@@ -95,6 +98,9 @@ class SegmentReader final {
   std::span<const TermReader* const> Fields(field_id field) const;
   const HnswIndex* Hnsw(field_id field) const noexcept;
   const CentroidsTree* Centroids(field_id field) const noexcept;
+#ifndef IRESEARCH_NO_VECTOR
+  const AnnEntries* Entries(field_id ann, const ColumnReader& list) const;
+#endif
   const PostingsReader& Postings() const noexcept { return _postings; }
   const SegmentNorms& Norms() const noexcept { return _norms; }
   template<typename Self>
@@ -141,6 +147,8 @@ class SegmentReader final {
 #ifndef IRESEARCH_NO_VECTOR
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
+  containers::NodeHashMap<field_id, Lazy<std::unique_ptr<const AnnEntries>>>
+    _entries;
 #endif
 };
 

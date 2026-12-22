@@ -593,8 +593,7 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
         ? FoldPostings(*_index_part, static_cast<doc_id_t>(segment.Docs()))
         : segment.Docs() - segment.LiveDocs()},
     _exact{segment.Column(opts.column_id)},
-    _query{opts.query.size(),
-           [&](float& slot, size_t i) noexcept { slot = opts.query[i]; }},
+    _query{opts.query.size()},
     _metric{opts.metric},
     _d{static_cast<uint32_t>(opts.query.size())},
     _record_size{record_size},
@@ -608,9 +607,16 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
     _column_filter{opts.hnsw_column_filter},
     _has_column_part{opts.has_column_part},
     _inclusive{limits.inclusive} {
+  SetQuery(opts.query);
+}
+
+void HnswQuery::SetQuery(std::span<const float> query) {
+  SDB_ASSERT(query.size() == _d);
+  absl::c_copy(query, _query.data());
   if (_metric == VectorMetric::Cosine) {
     duckdb::L2NormalizeOp::Operation(_query.data(), _query.data(), _d);
   }
+  _distance.emplace();
 }
 
 template<typename Dist>
@@ -754,7 +760,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
 }
 
 const HnswQuery::PreparedDistance& HnswQuery::Distance() const {
-  return _distance.Get([&] {
+  return _distance->Get([&] {
     PreparedDistance prepared;
     std::span<const float> query = _query;
     if (_data->rotation) {
@@ -845,12 +851,10 @@ void HnswQuery::Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
   nearest.resize(kept);
 }
 
-std::vector<ScoreDoc> HnswQuery::RunSearch(
-  detail::TableFilter* table, detail::TableFilter* columns,
-  std::vector<score_t>* spreads) const {
-  HnswSearchScratch scratch;
-  std::vector<score_t> widened;
-  bool wide = false;
+void HnswQuery::Search(HnswSearchScratch& scratch,
+                       std::vector<score_t>* spreads,
+                       detail::TableFilter* table,
+                       detail::TableFilter* columns) const {
   if (table && !table->Foldable()) {
     table = nullptr;
   }
@@ -859,7 +863,7 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
   }
   if (!table && ScansByColumn()) {
     ScanColumn(scratch);
-    return CollectHits(scratch.nearest, _segment);
+    return;
   }
   const auto& distance = Distance();
   WithHnswDist(*_data, _query, distance.codebook, distance.panorama.get(),
@@ -873,13 +877,21 @@ std::vector<ScoreDoc> HnswQuery::RunSearch(
                  }
                  if constexpr (requires { dist.qr; }) {
                    if (spreads && _ef != 0 && _rescore_width > 0.f) {
-                     Widen(*dist.qr, scratch, widened);
-                     wide = true;
+                     Widen(*dist.qr, scratch, *spreads);
                    }
                  }
                });
-  auto hits = wide ? CollectHits(scratch.nearest, _segment, widened, *spreads)
-                   : CollectHits(scratch.nearest, _segment);
+}
+
+std::vector<ScoreDoc> HnswQuery::RunSearch(
+  detail::TableFilter* table, detail::TableFilter* columns,
+  std::vector<score_t>* spreads) const {
+  HnswSearchScratch scratch;
+  std::vector<score_t> widened;
+  Search(scratch, spreads ? &widened : nullptr, table, columns);
+  auto hits = widened.empty()
+                ? CollectHits(scratch.nearest, _segment)
+                : CollectHits(scratch.nearest, _segment, widened, *spreads);
   if (_ef == 0 && _data->stats && _exact && !hits.empty()) {
     RerankExactDistances(_segment, *_exact, _d, _query, _metric, hits);
     std::erase_if(hits, [&](const ScoreDoc& hit) {

@@ -162,6 +162,7 @@ add_library(
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp
+    search/ann_batch_test.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp
     search/bm25_test.cpp
@@ -191,6 +192,7 @@ add_library(
     search/levenshtein_filter_test.cpp
     search/lm_test.cpp
     search/masked_leaf_test.cpp
+    search/maxsim_test.cpp
     search/merge_consistency_test.cpp
     search/nested_filter_test.cpp
     search/ngram_similarity_filter_tests.cpp

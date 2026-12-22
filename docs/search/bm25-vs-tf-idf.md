@@ -31,6 +31,8 @@ score = idf × tf / (tf + k1 × (1 - b + b × dl / avgdl))
 - `k1` (default `1.2`) sets how quickly repeats of a word stop adding to the score.
 - `b` (default `0.75`) sets how strongly the row's length scales the score, from `0` (off) to `1` (full).
 
+The classic Okapi BM25 formula also multiplies the numerator by `k1 + 1`. SereneDB leaves that factor out, as Lucene does ([LUCENE-8563](https://issues.apache.org/jira/browse/LUCENE-8563)), so its scores are comparable with Lucene's. The factor is the same for every term, so leaving it out does not change the order of results.
+
 [How IDF is calculated](#how-idf-is-calculated) and [how TF and IDF combine](#how-tf-idf-and-bm25-combine-tf-and-idf) work through both parts, and [Custom parameters](#custom-parameters) shows how to tune `k1` and `b`.
 
 ### BM25 in one SQL query

@@ -280,7 +280,8 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr);
 // functions, excluding the index-only match sugar.
 bool IsStrictComparisonShape(const duckdb::Expression& expr);
 
-std::optional<duckdb::Value> ExactColumnValue(const duckdb::LogicalType& type,
+std::optional<duckdb::Value> ExactColumnValue(duckdb::ClientContext& context,
+                                              const duckdb::LogicalType& type,
                                               const duckdb::Value& value);
 
 absl::Status SetupTermClause(irs::TermClause& clause,

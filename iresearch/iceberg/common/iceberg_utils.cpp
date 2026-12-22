@@ -20,11 +20,14 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
+#include <optional>
 #include <string_view>
+#include <vector>
 
 namespace duckdb {
 
@@ -251,6 +254,31 @@ std::string IcebergUtils::GetStorageLocation(CatalogEntryRetriever &retriever, c
 	return storage_location;
 }
 
+namespace {
+
+std::optional<std::string_view> RelativeTo(std::string_view location, std::string_view path) {
+	if (absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) && absl::ConsumePrefix(&path, "/")) {
+		return path;
+	}
+	return std::nullopt;
+}
+
+std::string TableRoot(const std::string &metadata_file, const IcebergTableMetadata &metadata, FileSystem &fs) {
+	constexpr std::string_view kDefault = "metadata";
+	const auto path = Path::FromString(metadata_file);
+	const auto &parts = path.GetPathSegments();
+	const auto recorded = metadata.GetMetadataPath(fs);
+	for (const auto directory : {RelativeTo(metadata.GetLocation(), recorded).value_or(kDefault), kDefault}) {
+		const std::vector<std::string_view> steps = absl::StrSplit(directory, '/', absl::SkipEmpty());
+		if (parts.size() > steps.size() && std::equal(steps.rbegin(), steps.rend(), parts.rbegin() + 1)) {
+			return path.Parent(static_cast<int>(steps.size()) + 1).ToString();
+		}
+	}
+	return path.Parent().ToString();
+}
+
+}
+
 IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever &retriever, const std::string &input,
                                                            const IcebergOptions &options) {
 	auto &context = retriever.GetContext();
@@ -275,13 +303,11 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever
 	auto caching_fs = std::make_shared<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
 	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
+	auto metadata = IcebergTableMetadata::FromTableMetadata(table_metadata);
 	if (options.allow_moved_paths && table_location == metadata_path) {
-		const auto path = Path::FromString(metadata_path);
-		const auto& parts = path.GetPathSegments();
-		const bool in_metadata = parts.size() >= 2 && parts[parts.size() - 2] == "metadata";
-		table_location = path.Parent(in_metadata ? 2 : 1).ToString();
+		table_location = TableRoot(metadata_path, metadata, fs);
 	}
-	return IcebergResolvedMetadata(std::move(table_location), IcebergTableMetadata::FromTableMetadata(table_metadata));
+	return IcebergResolvedMetadata(std::move(table_location), std::move(metadata));
 }
 
 // Function to decompress a gz file content string
@@ -291,22 +317,20 @@ std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs
 	return GZipFileSystem::UncompressGZIPString(gzipped_string);
 }
 
-std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &recorded_location,
-                                      const std::string &recorded_path, FileSystem &fs) {
-	const auto location = absl::StripSuffix(recorded_location, "/");
-	std::string_view relative = recorded_path;
-	if (absl::ConsumePrefix(&relative, location) && absl::ConsumePrefix(&relative, "/")) {
-		return fs.JoinPath(iceberg_path, std::string{relative});
+std::string IcebergUtils::GetFullPath(std::string_view iceberg_path, std::string_view recorded_location,
+                                      std::string_view recorded_path) {
+	if (const auto relative = RelativeTo(recorded_location, recorded_path)) {
+		return FileSystem::JoinPath(iceberg_path, *relative);
 	}
 
 	const auto lower = absl::AsciiStrToLower(recorded_path);
 	const auto start = std::max(lower.rfind("/metadata/") + 1, lower.rfind("/data/") + 1);
 	if (start != 0 || absl::StartsWith(lower, "data/") || absl::StartsWith(lower, "metadata/")) {
-		return fs.JoinPath(iceberg_path, recorded_path.substr(start));
+		return FileSystem::JoinPath(iceberg_path, recorded_path.substr(start));
 	}
 
 	throw InvalidConfigurationException("Could not create full path from Iceberg Path (%s) and the relative path (%s)",
-	                                    iceberg_path, recorded_path);
+	                                    std::string {iceberg_path}, std::string {recorded_path});
 }
 
 } // namespace duckdb

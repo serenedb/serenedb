@@ -211,7 +211,7 @@ IcebergScanPlanner::GetDataFile(idx_t file_id, absl::MutexLock &guard) const {
 			auto &data_file = manifest_entry.data_file;
 			auto entry_path = data_file.file_path;
 			if (GetOptions().allow_moved_paths) {
-				entry_path = IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, entry_path, fs);
+				entry_path = IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, entry_path);
 			}
 			IcebergPartition partition {manifest_file.partition_spec_id, data_file.partition_info};
 			shared_state->data_file_partitions[entry_path] = partition;
@@ -275,7 +275,7 @@ IcebergDataFileDescriptor IcebergScanPlanner::CreateDataFileDescriptor(const Bou
 	IcebergDataFileDescriptor task;
 	task.original_file_path = file.file_path;
 	task.file_path = GetOptions().allow_moved_paths
-	                     ? IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, file.file_path, fs)
+	                     ? IcebergUtils::GetFullPath(GetPath(), GetMetadata().location, file.file_path)
 	                     : file.file_path;
 	task.file_format = file.file_format;
 	task.file_size_in_bytes = file.file_size_in_bytes;

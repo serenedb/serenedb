@@ -79,3 +79,38 @@ statement error
 SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/unplaced', allow_moved_paths = true);
 ----
 <REGEX>:.*Could not create full path from Iceberg Path \(.*/edge_moved/unplaced\) and the relative path \(/elsewhere/snap-.*
+
+
+# A metadata file belongs to the table its metadata directory is in: the one write.metadata.path
+# names inside the table, or metadata. In any other directory it belongs to a table right there.
+statement count 1
+COPY (SELECT 42::BIGINT AS a) TO '${__TEST_DIR__}/own/one' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/own/one/meta');
+
+statement count 1
+COPY (SELECT 42::BIGINT AS a) TO '${__TEST_DIR__}/own/two' (FORMAT ICEBERG, "write.metadata.path" '${__TEST_DIR__}/own/two/deep/meta');
+
+system ok
+cd "$__TEST_DIR__/own" && for d in one/meta two/deep/meta; do mv $d/*.metadata.json $d/v1.metadata.json; done && cp one/meta/v1.metadata.json one/ && cp -R one/meta one/metadata && cp -R . ../own_moved
+
+foreach file one/meta one/metadata one two/deep/meta
+
+query
+SELECT a FROM iceberg_scan('${__TEST_DIR__}/own/${file}/v1.metadata.json', allow_moved_paths = true);
+----
+a
+42
+
+endloop
+
+system ok
+mv "$__TEST_DIR__/own" "$__TEST_DIR__/own_gone"
+
+foreach file one/meta one/metadata one two/deep/meta
+
+query
+SELECT a FROM iceberg_scan('${__TEST_DIR__}/own_moved/${file}/v1.metadata.json', allow_moved_paths = true);
+----
+a
+42
+
+endloop

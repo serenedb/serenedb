@@ -26,6 +26,7 @@
 #include <cstring>
 #include <functional>
 #include <iresearch/common/helper.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <span>
 #include <string>
 #include <utility>

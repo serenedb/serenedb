@@ -1,6 +1,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"

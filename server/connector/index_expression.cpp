@@ -30,6 +30,7 @@
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/optimizer/optimizer.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/bound_parameter_map.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>

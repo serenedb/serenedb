@@ -7,6 +7,8 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
+#include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/function/scalar_function.hpp"
 
 #include <absl/algorithm/container.h>
 

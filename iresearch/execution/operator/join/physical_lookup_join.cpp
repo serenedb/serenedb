@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/join/physical_lookup_join.hpp"
 
 #include "iresearch/common/sorting/row_sort.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"

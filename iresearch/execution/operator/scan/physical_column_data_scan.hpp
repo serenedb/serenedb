@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/optionally_owned_ptr.hpp"
+#include "iresearch/common/table_index.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 

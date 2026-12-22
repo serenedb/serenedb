@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
+#include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
 namespace duckdb {

@@ -4,6 +4,7 @@
 #include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/json/json_deserializer.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"

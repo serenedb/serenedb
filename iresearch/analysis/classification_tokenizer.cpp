@@ -20,12 +20,6 @@
 
 #include "classification_tokenizer.hpp"
 
-#include <fasttext.h>
-
-#include <istream>
-#include <string_view>
-
-#include "iresearch/analysis/fast_text_model.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -46,8 +40,12 @@ Tokenizer::ptr ClassificationTokenizer::Make(const Options& opts,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("classify_text: threshold must be in [0, 1]"));
   }
-  auto model = irs::fast_text::GetOrBuildModel<fasttext::FastText>(
-    ctx.cache, opts.model_location);
+  auto model = fast_text::GetOrBuildModel(ctx.cache, opts.model_location);
+  if (!model->Supervised()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("classify_text: ", opts.model_location,
+                            " is not a supervised model"));
+  }
   return std::make_unique<ClassificationTokenizer>(opts, std::move(model));
 }
 
@@ -62,12 +60,10 @@ ClassificationTokenizer::ClassificationTokenizer(const Options& options,
 
 template<TokenLayout Layout>
 bool ClassificationTokenizer::DoFill(duckdb::string_t raw, TokenSink& sink) {
-  fast_text::TextBuf text{raw.AsView()};
-  std::istream ss{&text};
-  _predictions.clear();
-  _model->predictLine(ss, _predictions, _top_k, static_cast<float>(_threshold));
-
-  for (const auto& [score, label] : _predictions) {
+  _model->Predict(raw.AsView(), _top_k, static_cast<float>(_threshold),
+                  _scratch, _predictions);
+  for (const auto& prediction : _predictions) {
+    const auto label = _model->Label(prediction.label);
     sink.Emit<Layout>(label.data(), static_cast<uint32_t>(label.size()), 1);
   }
   return true;

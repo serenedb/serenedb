@@ -145,11 +145,7 @@ struct Tls {
   SSL_SESSION* FindSession(const std::string& peer) {
     absl::MutexLock lock{&mutex};
     auto it = sessions.find(peer);
-    if (it == sessions.end()) {
-      return nullptr;
-    }
-    SSL_SESSION_up_ref(it->second);
-    return it->second;
+    return it == sessions.end() ? nullptr : SSL_SESSION_dup(it->second);
   }
 
   void StoreSession(const std::string& peer, SSL_SESSION* session) {
@@ -196,8 +192,10 @@ struct TlsGlue {
     if (stream == nullptr) {
       return 0;
     }
-    Tls::Get().StoreSession(stream->_peer, session);
-    return 1;
+    if (auto* copy = SSL_SESSION_dup(session)) {
+      Tls::Get().StoreSession(stream->_peer, copy);
+    }
+    return 0;
   }
 
   static int OnCertificateRequest(SSL* ssl, void*) {

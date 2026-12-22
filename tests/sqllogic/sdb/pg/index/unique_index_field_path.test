@@ -1,0 +1,56 @@
+statement ok
+CREATE TABLE uifp_t (id INT, s STRUCT(f VARCHAR, g STRUCT(h INT)), f VARCHAR);
+
+
+statement ok
+CREATE UNIQUE INDEX uifp_f ON uifp_t ((s.f));
+
+
+statement ok
+CREATE UNIQUE INDEX uifp_h ON uifp_t ((uifp_t.s.g.h));
+
+
+statement ok
+INSERT INTO uifp_t VALUES (1, {'f': 'a', 'g': {'h': 1}}, 'x'), (2, {'f': 'b', 'g': {'h': 2}}, 'x');
+
+
+statement error
+INSERT INTO uifp_t VALUES (3, {'f': 'a', 'g': {'h': 3}}, 'y');
+----
+db error: ERROR: duplicate key value violates unique constraint "uifp_f"
+DETAIL: Key (s.f)=(a) already exists.
+
+
+statement error duplicate key value violates unique constraint "uifp_h"
+INSERT INTO uifp_t VALUES (3, {'f': 'c', 'g': {'h': 2}}, 'y');
+
+
+statement ok
+ALTER TABLE uifp_t DROP COLUMN f;
+
+
+statement ok
+INSERT INTO uifp_t VALUES (3, {'f': 'c', 'g': {'h': 3}});
+
+
+statement error duplicate key value violates unique constraint "uifp_f"
+INSERT INTO uifp_t VALUES (4, {'f': 'c', 'g': {'h': 4}});
+
+
+statement ok
+CREATE INDEX uifp_plain ON uifp_t USING inverted (id, (s.f));
+
+
+query
+SELECT id FROM uifp_plain WHERE s.f @@ ts_phrase('b');
+----
+id
+2
+
+
+statement error Referenced column "z" not found in FROM clause!
+CREATE INDEX uifp_missing ON uifp_t USING inverted (z);
+
+
+statement ok
+DROP TABLE uifp_t;

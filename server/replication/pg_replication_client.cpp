@@ -67,6 +67,7 @@
 #include <utility>
 
 #include "catalog/catalog.h"
+#include "catalog/dependency.h"
 #include "catalog/entry/subscription.h"
 #include "catalog/transaction.h"
 #include "iresearch/utils/down_cast.hpp"
@@ -1054,13 +1055,11 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
               }
               std::vector<std::string_view> names;
               for (const auto& expression : index.parsed_expressions) {
-                if (expression->GetExpressionClass() !=
-                    duckdb::ExpressionClass::COLUMN_REF) {
+                const auto* column = catalog::PlainColumn(*table, *expression);
+                if (!column) {
                   return;
                 }
-                names.push_back(expression->Cast<duckdb::ColumnRefExpression>()
-                                  .GetColumnName()
-                                  .GetIdentifierName());
+                names.push_back(column->GetIdentifierName());
               }
               add_unique(names);
             });

@@ -316,12 +316,8 @@ struct IndexShape {
 
 std::string IndexAttribute(const duckdb::CatalogEntry& relation,
                            const duckdb::ParsedExpression& expression) {
-  if (expression.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    const auto& reference = expression.Cast<duckdb::ColumnRefExpression>();
-    const auto& names = reference.ColumnNames();
-    if (catalog::ColumnPart(relation, reference) + 1 == names.size()) {
-      return QuoteIdentifier(names.back().GetIdentifierName());
-    }
+  if (const auto* column = catalog::PlainColumn(relation, expression)) {
+    return QuoteIdentifier(column->GetIdentifierName());
   }
   auto text = ExpressionText(relation, expression);
   const bool function_like =

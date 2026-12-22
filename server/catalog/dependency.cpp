@@ -1990,6 +1990,18 @@ size_t ColumnPart(const duckdb::CatalogEntry& relation,
   return 0;
 }
 
+const duckdb::Identifier* PlainColumn(
+  const duckdb::CatalogEntry& relation,
+  const duckdb::ParsedExpression& expression) {
+  if (expression.GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
+    return nullptr;
+  }
+  const auto& reference = expression.Cast<duckdb::ColumnRefExpression>();
+  const auto& names = reference.ColumnNames();
+  return ColumnPart(relation, reference) + 1 == names.size() ? &names.back()
+                                                             : nullptr;
+}
+
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema) {
   return !schema.Cast<duckdb::SchemaCatalogEntry>()

@@ -62,6 +62,7 @@
 #include <optional>
 
 #include "catalog/catalog.h"
+#include "catalog/dependency.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
 #include "connector/column_id.h"
@@ -181,9 +182,8 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
 
   for (size_t i = 0; i < _info->parsed_expressions.size(); ++i) {
     auto& expr = _info->parsed_expressions[i];
-    if (expr->GetExpressionType() == duckdb::ExpressionType::COLUMN_REF) {
-      auto& col_ref = expr->Cast<duckdb::ColumnRefExpression>();
-      const auto& col_name = col_ref.GetColumnName().GetIdentifierName();
+    if (const auto* column = catalog::PlainColumn(_relation, *expr)) {
+      const auto& col_name = column->GetIdentifierName();
       if (!resolve_column(col_name)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
@@ -262,7 +262,8 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
             continue;
           }
           const auto& expr = *_info->parsed_expressions[i];
-          if (expr.GetExpressionType() != duckdb::ExpressionType::COLUMN_REF) {
+          const auto* column = catalog::PlainColumn(table, expr);
+          if (!column) {
             const auto& bound = *_bound_expressions[i];
             parts.push_back({.expression = NormalizedExpression(
                                bound, _relation.oid, column_ids, context),
@@ -270,16 +271,14 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
                              .type = bound.GetReturnType()});
             continue;
           }
-          const auto& name =
-            expr.Cast<duckdb::ColumnRefExpression>().GetColumnName();
-          if (table.GetColumn(name).Category() ==
+          if (table.GetColumn(*column).Category() ==
               duckdb::TableColumnType::GENERATED_VIRTUAL) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
               ERR_MSG(
                 "indexes on virtual generated columns are not supported"));
           }
-          parts.push_back({.column = name});
+          parts.push_back({.column = *column});
         }
         state->unique_key = search::UniqueIndexKey(
           table, static_cast<irs::field_id>(index_entry.oid), state->index_name,

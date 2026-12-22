@@ -89,6 +89,10 @@ void FollowSchemaMove(duckdb::CatalogTransaction transaction,
 size_t ColumnPart(const duckdb::CatalogEntry& relation,
                   const duckdb::ColumnRefExpression& reference);
 
+const duckdb::Identifier* PlainColumn(
+  const duckdb::CatalogEntry& relation,
+  const duckdb::ParsedExpression& expression);
+
 bool IsNested(duckdb::CatalogTransaction transaction,
               const duckdb::CatalogEntry& schema);
 

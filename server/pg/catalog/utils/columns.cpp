@@ -188,15 +188,8 @@ std::vector<int16_t> IndexAttnums(duckdb::ClientContext& context,
   };
   return MapIndexExpressions<int16_t>(
     index, [&](const duckdb::ParsedExpression& expression) -> int16_t {
-      if (expression.GetExpressionClass() !=
-          duckdb::ExpressionClass::COLUMN_REF) {
-        return 0;
-      }
-      const auto& reference = expression.Cast<duckdb::ColumnRefExpression>();
-      const auto& names = reference.ColumnNames();
-      return catalog::ColumnPart(relation, reference) + 1 == names.size()
-               ? attnum(names.back())
-               : 0;
+      const auto* column = catalog::PlainColumn(relation, expression);
+      return column ? attnum(*column) : 0;
     });
 }
 

@@ -1,0 +1,81 @@
+# allow_moved_paths finds a table's files by the location its metadata records, whatever the
+# directories above them are called (serenedb/serenedb#4189).
+control substitution on
+
+system ok
+mkdir -p "$__TEST_DIR__/lake/a" "$__TEST_DIR__/lake/b/metadata/ns" "$__TEST_DIR__/lake/c" "$__TEST_DIR__/lake/d/data"
+
+foreach table a/metadata b/metadata/ns/orders c/data d/data/orders
+
+statement count 1
+COPY (SELECT 42::BIGINT AS a, 'x' AS b) TO '${__TEST_DIR__}/lake/${table}' (FORMAT ICEBERG);
+
+endloop
+
+system ok
+cp -R "$__TEST_DIR__/lake" "$__TEST_DIR__/moved"
+
+system ok
+mv "$__TEST_DIR__/lake" "$__TEST_DIR__/gone"
+
+foreach table a/metadata b/metadata/ns/orders c/data d/data/orders
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/moved/${table}', allow_moved_paths = true);
+----
+a	b
+42	x
+
+query
+SELECT count(*) FROM iceberg_metadata('${__TEST_DIR__}/moved/${table}', allow_moved_paths = true);
+----
+count
+1
+
+statement error
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/moved/${table}');
+----
+<REGEX>:.*(No files found|Cannot open file|No such file).*
+
+
+endloop
+
+# A path under the recorded location is read relative to it, and only when a directory boundary
+# follows the location. Other paths are read from their last data or metadata directory, which
+# may start a path recorded relative to the table; a path with neither is refused.
+statement count 1
+COPY (SELECT 42::BIGINT AS a, 'x' AS b) TO '${__TEST_DIR__}/edge/t_old' (FORMAT ICEBERG);
+
+system ok
+mkdir -p "$__TEST_DIR__/edge_moved" && for c in prefix metadata data unplaced; do cp -R "$__TEST_DIR__/edge/t_old" "$__TEST_DIR__/edge_moved/$c"; done
+
+# The metadata records the location .../t, a prefix of the directory .../t_old its files are in.
+system ok
+sed -i.bak -e 's#/edge/t_old"#/edge/t"#' "$__TEST_DIR__"/edge_moved/prefix/metadata/*.metadata.json
+
+system ok
+sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"metadata/\1"#' "$__TEST_DIR__"/edge_moved/metadata/metadata/*.metadata.json
+
+system ok
+cp "$__TEST_DIR__"/edge_moved/data/metadata/snap-*.avro "$__TEST_DIR__/edge_moved/data/data/" && sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"data/\1"#' "$__TEST_DIR__"/edge_moved/data/metadata/*.metadata.json
+
+system ok
+sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"/elsewhere/\1"#' "$__TEST_DIR__"/edge_moved/unplaced/metadata/*.metadata.json
+
+system ok
+mv "$__TEST_DIR__/edge" "$__TEST_DIR__/edge_gone"
+
+foreach case prefix metadata data
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/${case}', allow_moved_paths = true);
+----
+a	b
+42	x
+
+endloop
+
+statement error
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/unplaced', allow_moved_paths = true);
+----
+<REGEX>:.*Could not create full path from Iceberg Path \(.*/edge_moved/unplaced\) and the relative path \(/elsewhere/snap-.*

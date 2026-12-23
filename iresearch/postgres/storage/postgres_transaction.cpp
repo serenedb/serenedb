@@ -131,9 +131,7 @@ PostgresPoolConnection PostgresTransaction::TakeConnection() {
 }
 
 const std::string &PostgresTransaction::GetExportedSnapshot() {
-	if (exported_snapshot.empty()) {
-		exported_snapshot = Query("SELECT pg_export_snapshot()")->GetString(0, 0);
-	}
+	exported.Call([&] { exported_snapshot = Query("SELECT pg_export_snapshot()")->GetString(0, 0); });
 	return exported_snapshot;
 }
 

@@ -70,6 +70,7 @@ private:
 	AccessMode access_mode;
 	PostgresIsolationLevel isolation_level;
 	std::string temporary_schema;
+	irs::BlockingOnce exported;
 	std::string exported_snapshot;
 	absl::Mutex referenced_entries_lock;
 	reference_map_t<CatalogEntry, std::shared_ptr<CatalogEntry>> referenced_entries;

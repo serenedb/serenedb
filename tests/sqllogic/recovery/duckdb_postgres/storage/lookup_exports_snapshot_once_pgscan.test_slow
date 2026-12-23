@@ -1,0 +1,66 @@
+control substitution on
+
+# The threads of a lookup read one snapshot, which their transaction exports for them once.
+
+statement ok
+SET late_materialization_lookup_max_rows = 10000;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pglx_${__DATABASE__} (TYPE postgres, remote true);
+
+
+statement ok
+CREATE SCHEMA pglx_${__DATABASE__}.s${__DATABASE__}_lx;
+
+
+statement ok
+CALL postgres_execute('pglx_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_lx.t AS SELECT i AS id, md5(i::text) AS note, repeat(''x'', 50) AS pad FROM generate_series(1, 20000) i');
+
+
+statement ok
+CALL postgres_execute('pglx_${__DATABASE__}', 'ANALYZE s${__DATABASE__}_lx.t');
+
+
+query
+EXPLAIN (FORMAT compact) SELECT * FROM pglx_${__DATABASE__}.s${__DATABASE__}_lx.t WHERE length(note) > id % 7 ORDER BY note LIMIT 5000;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5000) Key: ctid
+  TOP_N (est=5000) Top: 5000; Order By: note ASC
+    PROJECTION (est=<slt:ignore>) Projections: id, note, rowid
+      FILTER (est=<slt:ignore>) Expression: (length(note) > CAST((id % 7) AS BIGINT))
+        POSTGRES_SCAN (est=<slt:ignore>) Table: t; Projections: note, id; Column Filter: optional: Dynamic Filter (note < ?)
+  POSTGRES_SCAN (est=5000) Table: t; Projections: pad
+
+
+statement ok
+CALL enable_logging('PostgresQueryLog', storage = 'memory');
+
+
+query
+SELECT count(*), count(pad), sum(length(pad)) FROM (SELECT * FROM pglx_${__DATABASE__}.s${__DATABASE__}_lx.t WHERE length(note) > id % 7 ORDER BY note LIMIT 5000);
+----
+count	count	sum
+5000	5000	250000
+
+
+query
+SELECT count(*) FILTER (WHERE query LIKE '%unnest(%') AS lookups,
+       count(*) FILTER (WHERE query = 'SELECT pg_export_snapshot()') <= 1 AS exported_once
+FROM sdb_logs_parsed('PostgresQueryLog');
+----
+lookups	exported_once
+3	t
+
+
+statement ok
+CALL disable_logging();
+
+
+statement ok
+DROP SCHEMA pglx_${__DATABASE__}.s${__DATABASE__}_lx CASCADE;
+
+
+statement ok
+DETACH pglx_${__DATABASE__};

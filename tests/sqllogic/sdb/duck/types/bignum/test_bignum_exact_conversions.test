@@ -39,7 +39,7 @@ number	nearest
 
 query
 SELECT count(*) AS different
-FROM (SELECT (hash(i)::HUGEINT * hash(i + 1)::HUGEINT * (CASE WHEN i % 2 = 0 THEN 1 ELSE -1 END) // 7)::TEXT || (i % 1000)::TEXT AS n FROM range(20000) t(i))
+FROM (SELECT (hash(i)::HUGEINT * (hash(i + 1) % 9000000000000000000)::HUGEINT * (CASE WHEN i % 2 = 0 THEN 1 ELSE -1 END) // 7)::TEXT || (i % 1000)::TEXT AS n FROM range(20000) t(i))
 WHERE n::BIGNUM::DOUBLE <> n::DOUBLE
 ----
 different

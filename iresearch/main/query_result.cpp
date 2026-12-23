@@ -241,6 +241,14 @@ std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 	return produced;
 }
 
+std::unique_ptr<QueryResult> QueryResult::Finish(std::unique_ptr<QueryResult> pending) {
+	if (auto produced = pending->TakeCollectorResult()) {
+		return produced;
+	}
+	pending->Complete();
+	return pending;
+}
+
 //===--------------------------------------------------------------------===//
 // Format
 //===--------------------------------------------------------------------===//

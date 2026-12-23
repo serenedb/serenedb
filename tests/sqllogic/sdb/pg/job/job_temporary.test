@@ -27,7 +27,7 @@ query
 SELECT database_name, schema_name, suspended, sql FROM sdb_jobs() WHERE job_name = 'jtmp_every';
 ----
 database_name	schema_name	suspended	sql
-temp	pg_temp	t	CREATE TEMPORARY JOB pg_temp.jtmp_every EVERY INTERVAL '00:00:01' SUSPENDED AS INSERT INTO jtmp_scratch (VALUES (1));
+temp	pg_temp	t	CREATE TEMPORARY JOB pg_temp.jtmp_every EVERY INTERVAL '00:00:01' SUSPENDED AS 'INSERT INTO jtmp_scratch VALUES (1)';
 
 
 query

@@ -277,9 +277,9 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                                  "Interrupted!"};
       }
       session.wire_sink = sink;
-      auto result = context->Submit(std::move(step.statement), parameters);
+      auto pending = context->Submit(std::move(step.statement), parameters);
       session.wire_sink.reset();
-      result->Complete();
+      const auto result = duckdb::QueryResult::Finish(std::move(pending));
       if (result->HasError()) {
         return result->GetErrorObject();
       }

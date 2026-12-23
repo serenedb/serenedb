@@ -174,7 +174,7 @@ public:
 	DUCKDB_API idx_t RowCount();
 	//! Ends the query if it is still open. Idempotent.
 	DUCKDB_API void Close();
-	DUCKDB_API std::unique_ptr<QueryResult> TakeCollectorResult();
+	static std::unique_ptr<QueryResult> Finish(std::unique_ptr<QueryResult> pending);
 
 	//! Returns the name of the column for the given index
 	DUCKDB_API const Identifier &ColumnName(idx_t index) const;
@@ -228,6 +228,7 @@ private:
 	//! recorded, and reports it as an error state
 	QueryResultState Cancelled();
 	void CompleteInternal(ClientContextLock &lock);
+	std::unique_ptr<QueryResult> TakeCollectorResult();
 	void HandleFetchFailure(ClientContextLock &lock, ErrorData error);
 	//! Ends the query and records a commit failure on this result without throwing
 	void EndQuery(ClientContextLock &lock, bool invalidate_transaction = false);

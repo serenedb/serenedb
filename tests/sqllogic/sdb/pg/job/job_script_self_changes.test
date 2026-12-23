@@ -214,7 +214,7 @@ query
 SELECT body, schedule FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jss_reborn';
 ----
 body	schedule
-INSERT INTO jss_log (VALUES (11, 'reborn'))	AFTER INTERVAL '02:00:00'
+INSERT INTO jss_log VALUES (11, 'reborn')	AFTER INTERVAL '02:00:00'
 
 
 statement ok

@@ -209,11 +209,7 @@ inline duckdb::QueryParameters DrivenQuery() {
 
 inline std::unique_ptr<duckdb::QueryResult> FinishDrive(
   ClosingPending& pending) {
-  auto result = pending->TakeCollectorResult();
-  if (!result) {
-    pending->Complete();
-    result = pending.Release();
-  }
+  auto result = duckdb::QueryResult::Finish(pending.Release());
   ThrowIfError(*result);
   return result;
 }

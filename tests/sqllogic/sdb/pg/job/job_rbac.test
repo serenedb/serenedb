@@ -167,7 +167,7 @@ query
 SELECT body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jr_kostya_job';
 ----
 body
-INSERT INTO jr_kostya_log (VALUES (1, current_user))
+INSERT INTO jr_kostya_log VALUES (1, current_user)
 
 
 statement ok

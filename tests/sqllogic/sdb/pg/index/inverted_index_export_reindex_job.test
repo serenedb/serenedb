@@ -131,8 +131,8 @@ ALTER JOB public.exrj_old_idx SET SCHEDULE AFTER INTERVAL '00:15:00';
 ALTER JOB public.exrj_paused_idx SET SCHEDULE AFTER INTERVAL '00:10:00';
 ALTER JOB public.exrj_paused_idx SUSPEND;
 ALTER JOB public.exrj_renamed_idx RENAME TO exrj_old_idx;
-CREATE JOB public.exrj_paused_run AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB exrj_paused_idx;
-CREATE JOB public.exrj_refresh AFTER INTERVAL '01:00:00' SUSPENDED AS EXECUTE JOB exrj_idx;
+CREATE JOB public.exrj_paused_run AFTER INTERVAL '01:00:00' SUSPENDED AS 'EXECUTE JOB exrj_paused_idx';
+CREATE JOB public.exrj_refresh AFTER INTERVAL '01:00:00' SUSPENDED AS 'EXECUTE JOB exrj_idx';
 
 
 query

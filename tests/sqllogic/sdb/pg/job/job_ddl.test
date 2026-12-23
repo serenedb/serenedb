@@ -91,14 +91,14 @@ SELECT job_name, schema_name, schedule, schedule_kind, suspended, running, body
 FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 job_name	schema_name	schedule	schedule_kind	suspended	running	body
-jd_babsky	public	AFTER INTERVAL '01:00:00'	AFTER	f	f	INSERT INTO jd_skuf (VALUES ('arelav', 1))
+jd_babsky	public	AFTER INTERVAL '01:00:00'	AFTER	f	f	INSERT INTO jd_skuf VALUES ('arelav', 1)
 
 
 query
 SELECT replace(sql, current_database() || '.', '') AS sql FROM sdb_jobs() WHERE job_name = 'jd_babsky';
 ----
 sql
-CREATE JOB public.jd_babsky AFTER INTERVAL '01:00:00' AS INSERT INTO jd_skuf (VALUES ('arelav', 1));
+CREATE JOB public.jd_babsky AFTER INTERVAL '01:00:00' AS 'INSERT INTO jd_skuf VALUES (''arelav'', 1)';
 
 
 query
@@ -147,7 +147,7 @@ query
 SELECT schedule, body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 schedule	body
-AFTER INTERVAL '01:00:00'	INSERT INTO jd_skuf (VALUES ('arelav', 1))
+AFTER INTERVAL '01:00:00'	INSERT INTO jd_skuf VALUES ('arelav', 1)
 
 
 statement ok
@@ -158,7 +158,7 @@ query
 SELECT schedule, body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_babsky';
 ----
 schedule	body
-EVERY INTERVAL '00:30:00'	INSERT INTO jd_skuf (VALUES ('vedernikoff', 2))
+EVERY INTERVAL '00:30:00'	INSERT INTO jd_skuf VALUES ('vedernikoff', 2)
 
 
 statement error
@@ -708,28 +708,92 @@ CREATE JOB jd_invalid AFTER 1 HOUR AS SELECT $1;
 db error: ERROR: <slt:ignore>CREATE JOB cannot have parameters<slt:ignore>
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing, jd_other;
+statement ok
+CREATE TABLE jd_several (id SERIAL, v INT);
+
+
+statement ok
+CREATE TABLE jd_several_other (v INT);
+
+
+statement ok
+INSERT INTO jd_several (v) VALUES (1), (2);
+
+
+statement ok
+CREATE JOB jd_several_truncate AFTER 1 HOUR SUSPENDED AS TRUNCATE jd_several, jd_several_other;
+
+
+statement ok
+CREATE JOB jd_several_restart AFTER 1 HOUR SUSPENDED AS TRUNCATE jd_several RESTART IDENTITY;
+
+
+statement ok
+CREATE JOB jd_several_not_null AFTER 1 HOUR SUSPENDED AS ALTER TABLE jd_several ADD COLUMN c INT NOT NULL DEFAULT 0;
+
+
+statement ok
+CREATE JOB jd_several_volatile AFTER 1 HOUR SUSPENDED AS ALTER TABLE jd_several ADD COLUMN r DOUBLE DEFAULT random();
+
+
+statement ok
+EXECUTE JOB jd_several_not_null;
+
+
+statement ok
+EXECUTE JOB jd_several_volatile;
+
+
+query
+SELECT id, v, c, r IS NOT NULL AS has_r FROM jd_several ORDER BY id;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+id	v	c	has_r
+1	1	0	t
+2	2	0	t
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing RESTART IDENTITY;
+statement ok
+EXECUTE JOB jd_several_truncate;
+
+
+query
+SELECT count(*) AS n FROM jd_several;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+n
+0
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN c INT NOT NULL DEFAULT 0;
+statement ok
+EXECUTE JOB jd_several_restart;
+
+
+statement ok
+INSERT INTO jd_several (v) VALUES (3);
+
+
+query
+SELECT id, v, c, r IS NOT NULL AS has_r FROM jd_several;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+id	v	c	has_r
+1	3	0	t
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN r DOUBLE DEFAULT random();
+query
+SELECT job_name, body, last_status FROM sdb_jobs() WHERE database_name = current_database() AND starts_with(job_name, 'jd_several_') ORDER BY job_name;
 ----
-db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
+job_name	body	last_status
+jd_several_not_null	ALTER TABLE jd_several ADD COLUMN c INT NOT NULL DEFAULT 0	success
+jd_several_restart	TRUNCATE jd_several RESTART IDENTITY	success
+jd_several_truncate	TRUNCATE jd_several, jd_several_other	success
+jd_several_volatile	ALTER TABLE jd_several ADD COLUMN r DOUBLE DEFAULT random()	success
+
+
+statement ok
+DROP JOB jd_several_truncate, jd_several_restart, jd_several_not_null, jd_several_volatile;
+
+
+statement ok
+DROP TABLE jd_several, jd_several_other;
 
 
 statement ok
@@ -760,10 +824,10 @@ query
 SELECT job_name, body FROM sdb_jobs() WHERE database_name = current_database() AND starts_with(job_name, 'jd_drop_') ORDER BY job_name;
 ----
 job_name	body
-jd_drop_dict	DROP TEXT SEARCH DICTIONARY jd_dict, jd_dict_missing;
-jd_drop_proc	DROP PROCEDURE jd_proc(INTEGER);
-jd_drop_roles	DROP ROLE IF EXISTS jd_role_a, jd_role_b;
-jd_drop_server	DROP SERVER IF EXISTS jd_server_a, jd_server_b CASCADE;
+jd_drop_dict	DROP TEXT SEARCH DICTIONARY jd_dict, jd_dict_missing
+jd_drop_proc	DROP PROCEDURE jd_proc(INTEGER)
+jd_drop_roles	DROP ROLE IF EXISTS jd_role_a, jd_role_b
+jd_drop_server	DROP SERVER IF EXISTS jd_server_a, jd_server_b CASCADE
 
 
 statement ok
@@ -815,7 +879,7 @@ query
 SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_show_tables';
 ----
 body	run_count	last_status
-PRAGMA show_tables;	1	success
+PRAGMA show_tables	1	success
 
 
 statement ok
@@ -846,7 +910,7 @@ query
 SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_profiling';
 ----
 body	run_count	last_status
-PRAGMA disable_profiling;	1	success
+PRAGMA disable_profiling	1	success
 
 
 statement ok
@@ -857,16 +921,27 @@ statement ok
 CREATE TABLE jd_pivot (c text, n int);
 
 
-statement error
-CREATE JOB jd_invalid AFTER 1 HOUR AS PIVOT jd_pivot ON c USING sum(n);
-----
-db error: ERROR: PIVOT statements with pivot elements extracted from the data cannot be used in jobs.
-In order to use PIVOT in a job the PIVOT values must be manually specified, e.g.:
-PIVOT ... ON c IN (val1, val2, ...)
+statement ok
+INSERT INTO jd_pivot VALUES ('a', 1), ('b', 2);
 
 
 statement ok
-INSERT INTO jd_pivot VALUES ('a', 1), ('b', 2);
+CREATE JOB jd_pivot_bare AFTER 1 HOUR SUSPENDED AS PIVOT jd_pivot ON c USING sum(n);
+
+
+statement ok
+EXECUTE JOB jd_pivot_bare;
+
+
+query
+SELECT body, run_count, last_status FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jd_pivot_bare';
+----
+body	run_count	last_status
+PIVOT jd_pivot ON c USING sum(n)	1	success
+
+
+statement ok
+DROP JOB jd_pivot_bare;
 
 
 statement ok

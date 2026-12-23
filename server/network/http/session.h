@@ -309,12 +309,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
           }
         }
       }
-      auto result = pending->TakeCollectorResult();
-      if (!result) {
-        pending->Complete();
-        result = std::move(pending);
-      }
-      co_return result;
+      co_return duckdb::QueryResult::Finish(std::move(pending));
     } catch (const std::exception& ex) {
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }

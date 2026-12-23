@@ -310,7 +310,7 @@ The `sdb_jobs()` function provides metadata about the [jobs](../sql/statements/c
 | `run_count`          | The number of runs, scheduled and manual, since the job was created or replaced or the server started.                               | `BIGINT`      |
 | `failure_count`      | The number of those runs that failed.                                                                                                | `BIGINT`      |
 | `comment`            | Always `NULL`.                                                                                                                       | `VARCHAR`     |
-| `body`               | What the job runs: one statement as normalized SQL text, several statements as written.                                              | `VARCHAR`     |
+| `body`               | What the job runs, as written.                                                                                                       | `VARCHAR`     |
 | `sql`                | The definition of the job, expressed as a `CREATE JOB` SQL statement.                                                                | `VARCHAR`     |
 
 ## `sdb_keywords`

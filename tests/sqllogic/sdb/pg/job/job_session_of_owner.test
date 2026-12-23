@@ -1,0 +1,171 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE jso_sessions;
+
+
+statement ok
+CREATE ROLE jso_owner_${__DATABASE__};
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} SET statement_timeout = '1h';
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} SET timezone = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} SET search_path = 'pg_catalog';
+
+
+statement ok
+ALTER DATABASE jso_sessions SET extra_float_digits = 0;
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} IN DATABASE jso_sessions SET jso.note = 'both';
+
+
+connection c database=jso_sessions
+statement ok
+CREATE TABLE jso_seen (name TEXT, value TEXT);
+
+
+connection c database=jso_sessions
+statement ok
+CREATE TABLE jso_level (value TEXT);
+
+
+connection c database=jso_sessions
+statement ok
+GRANT ALL ON jso_seen, jso_level TO jso_owner_${__DATABASE__};
+
+
+connection c database=jso_sessions
+statement ok
+GRANT CREATE ON SCHEMA public TO jso_owner_${__DATABASE__};
+
+
+connection c database=jso_sessions
+statement ok
+SET ROLE jso_owner_${__DATABASE__};
+
+
+connection c database=jso_sessions
+statement ok
+SET integer_division = false;
+
+
+connection c database=jso_sessions
+statement ok
+CREATE JOB jso_settings AFTER 1 HOUR SUSPENDED AS
+INSERT INTO jso_seen
+SELECT name, current_setting(name)
+FROM (VALUES ('statement_timeout'), ('TimeZone'), ('extra_float_digits'), ('jso.note'), ('search_path'), ('session_authorization')) AS s (name)
+UNION ALL
+SELECT '7 / 2', (7 / 2)::TEXT;
+
+
+connection c database=jso_sessions
+statement ok
+EXECUTE JOB jso_settings;
+
+
+connection c database=jso_sessions
+query
+SELECT name, replace(value, '${__DATABASE__}', 'DB') AS value FROM jso_seen ORDER BY name;
+----
+name	value
+7 / 2	3
+TimeZone	Asia/Tokyo
+extra_float_digits	0
+jso.note	both
+search_path	public
+session_authorization	jso_owner_DB
+statement_timeout	1h
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} SET statement_timeout = '100ms';
+
+
+connection c database=jso_sessions
+statement ok
+CREATE JOB jso_slow AFTER 1 HOUR SUSPENDED AS SELECT pg_sleep(30);
+
+
+connection c database=jso_sessions
+statement error
+EXECUTE JOB jso_slow;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+ALTER ROLE jso_owner_${__DATABASE__} RESET statement_timeout;
+
+
+connection c database=jso_sessions
+statement ok
+CREATE JOB jso_isolation AFTER 1 HOUR SUSPENDED AS $$
+    BEGIN;
+    INSERT INTO jso_level SELECT current_setting('transaction_isolation');
+    SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+    COMMIT;
+$$;
+
+
+connection c database=jso_sessions
+statement ok
+BEGIN;
+
+
+connection c database=jso_sessions
+statement ok
+INSERT INTO jso_level SELECT current_setting('transaction_isolation');
+
+
+connection c database=jso_sessions
+statement error
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+----
+db error: ERROR: SET TRANSACTION ISOLATION LEVEL must be called before any query
+
+
+connection c database=jso_sessions
+statement ok
+ROLLBACK;
+
+
+connection c database=jso_sessions
+statement error
+EXECUTE JOB jso_isolation;
+----
+db error: ERROR: SET TRANSACTION ISOLATION LEVEL must be called before any query
+
+
+connection c database=jso_sessions
+query
+SELECT count(*) AS n FROM jso_level;
+----
+n
+0
+
+
+query
+SELECT count(*) > 0 AS terminated FROM pg_stat_activity
+WHERE CASE WHEN datname = 'jso_sessions' THEN pg_terminate_backend(pid) ELSE false END;
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE jso_sessions;
+
+
+statement ok
+DROP ROLE jso_owner_${__DATABASE__};

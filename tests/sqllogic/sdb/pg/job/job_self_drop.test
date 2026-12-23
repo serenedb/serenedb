@@ -86,7 +86,7 @@ query
 SELECT body, schedule, run_count FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jsd_replace';
 ----
 body	schedule	run_count
-INSERT INTO jsd_log (VALUES (2))	AFTER INTERVAL '02:00:00'	0
+INSERT INTO jsd_log VALUES (2)	AFTER INTERVAL '02:00:00'	0
 
 
 statement ok

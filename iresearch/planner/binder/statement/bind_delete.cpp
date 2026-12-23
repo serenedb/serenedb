@@ -128,40 +128,23 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 		VerifyTruncateGroup(node, table);
 	}
 
-	auto columns_as_expressions = table.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES;
-	if (columns_as_expressions) {
-		// Bind the row id before the table columns so it remains the first delete expression.
-		BindRowIdColumns(table, get, del->expressions);
-	}
-
-	if (!node.returning_list.empty()) {
-		// Add all physical columns for RETURNING
-		if (columns_as_expressions) {
-			BindDeleteReturningColumns(table, get, del->return_columns, del->expressions, get);
-		} else {
-			BindDeleteReturningColumns(table, get, del->return_columns);
-		}
-	}
-
 	del->AddChild(std::move(root));
-
-	if (!columns_as_expressions) {
-		// Bind external table row IDs after the returning columns to preserve their scan layout.
-		BindRowIdColumns(table, get, del->expressions);
-	}
+	BindRowIdColumns(table, get, del->expressions);
 
 	if (!node.returning_list.empty()) {
-		del->return_chunk = true;
-
-		auto update_table_index = GenerateTableIndex();
-		del->table_index = update_table_index;
-
-		auto &returned_virtual_columns = del->returning_virtual_columns;
-		std::unique_ptr<LogicalOperator> del_as_logicaloperator = std::move(del);
-		// Include virtual columns (like rowid) so they can be referenced in RETURNING
-		auto virtual_columns = table.GetVirtualColumns();
-		return BindReturning(node, std::move(node.returning_list), table, target, node.table->alias, update_table_index,
-		                     std::move(del_as_logicaloperator), std::move(virtual_columns), &returned_virtual_columns);
+		auto &deleted = *del;
+		deleted.return_chunk = true;
+		auto returning = BindReturning(node, std::move(node.returning_list), table, target, node.table->alias,
+		                               deleted.table_index, std::move(del), table.GetVirtualColumns(), &deleted.returned);
+		if (deleted.returned.empty()) {
+			deleted.returned.emplace_back(table.GetRowIdColumns().front());
+		}
+		for (auto &column : deleted.returned) {
+			if (!column.IsVirtualColumn()) {
+				deleted.expressions.push_back(get.ReadColumn(column.GetPrimaryIndex()));
+			}
+		}
+		return returning;
 	}
 	BoundStatement result;
 	result.plan = std::move(del);

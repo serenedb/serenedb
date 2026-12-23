@@ -707,21 +707,12 @@ private:
 	//! Append references to the scanned pre-update (OLD) value of every physical column, in table order, to the
 	//! UPDATE child projection (before rowid). Records the input-chunk offset of the OLD block on the update.
 	void BindOldRowCapture(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj, LogicalUpdate &update);
-	//! Build a mapping from storage column index to scan chunk index for RETURNING.
-	//! Ensures all physical columns are present in the scan.
-	//! return_columns[storage_idx] = scan_chunk_idx
-	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns);
-	//! Overload for MERGE INTO: also creates projection expressions and maps to projection indices
-	//! return_columns[storage_idx] = projection_expr_idx
-	void BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns,
-	                                std::vector<std::unique_ptr<Expression>> &projection_expressions,
-	                                LogicalOperator &target_binding);
 	static virtual_column_map_t MergeActionColumn();
 	BoundStatement BindReturning(QueryNode &node, std::vector<std::unique_ptr<ParsedExpression>> returning_list,
 	                             TableCatalogEntry &table, const RelationChecks &target, const Identifier &alias,
 	                             TableIndex update_table_index, std::unique_ptr<LogicalOperator> child_operator,
 	                             virtual_column_map_t virtual_columns = virtual_column_map_t(),
-	                             optional_ptr<std::vector<column_t>> bound_virtual_columns = nullptr);
+	                             optional_ptr<std::vector<ColumnIndex>> returned = nullptr);
 
 	std::unique_ptr<QueryNode> BindTableMacro(FunctionExpression &function, MacroCatalogEntry &macro_func, idx_t depth,
 	                                     optional_ptr<MacroFunction> &definition, BodyScope &scope);

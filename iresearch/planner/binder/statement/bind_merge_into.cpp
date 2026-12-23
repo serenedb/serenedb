@@ -472,9 +472,10 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	// If RETURNING is present and we have a DELETE action, add all physical columns to the scan
 	// so the delete passes them through. Generated columns will be computed in the RETURNING projection by the binder.
 	if (has_delete_action && !node.returning_list.empty()) {
-		auto &target_binding = join_ref.get().children[inverted ? 0 : 1];
-		BindDeleteReturningColumns(table, get, merge_into->delete_return_columns, projection_expressions,
-		                           *target_binding);
+		for (auto &column : table.GetColumns().Physical()) {
+			merge_into->delete_return_columns.push_back(projection_expressions.size());
+			projection_expressions.push_back(get.ReadColumn(column.Logical().index));
+		}
 	}
 
 	merge_into->row_id_start = projection_expressions.size();

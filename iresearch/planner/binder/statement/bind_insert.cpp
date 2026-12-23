@@ -943,14 +943,17 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		insert->return_chunk = true;
 		auto insert_table_index = GenerateTableIndex();
 		insert->table_index = insert_table_index;
-		auto &returned_virtual_columns = insert->returning_virtual_columns;
+		auto &returned = insert->returned;
 		std::unique_ptr<LogicalOperator> index_as_logicaloperator = std::move(insert);
 
-		return BindReturning(node, std::move(node.returning_list), table, target,
-		                     node.table_ref ? node.table_ref->alias : Identifier(), insert_table_index,
-		                     std::move(index_as_logicaloperator),
-		                     action_type == OnConflictAction::REPLACE ? MergeActionColumn() : virtual_column_map_t(),
-		                     &returned_virtual_columns);
+		auto returning = BindReturning(
+		    node, std::move(node.returning_list), table, target, node.table_ref ? node.table_ref->alias : Identifier(),
+		    insert_table_index, std::move(index_as_logicaloperator),
+		    action_type == OnConflictAction::REPLACE ? MergeActionColumn() : virtual_column_map_t(), &returned);
+		if (returned.empty()) {
+			returned.emplace_back((*table.GetColumns().Physical().begin()).Logical().index);
+		}
+		return returning;
 	}
 
 	D_ASSERT(result.types.size() == result.names.size());

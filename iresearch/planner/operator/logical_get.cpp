@@ -8,6 +8,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
 #include <absl/strings/ascii.h>
@@ -162,6 +163,15 @@ ProjectionIndex LogicalGet::TryGetProjectionIndex(idx_t col_idx) const {
 		}
 	}
 	return ProjectionIndex();
+}
+
+std::unique_ptr<Expression> LogicalGet::ReadColumn(column_t column) {
+	auto position = TryGetProjectionIndex(column);
+	if (!position.IsValid()) {
+		position = AddColumnId(column);
+	}
+	return std::make_unique<BoundColumnRefExpression>(GetColumnType(ColumnIndex(column)),
+	                                                  ColumnBinding(table_index, position));
 }
 
 const ColumnIndex &LogicalGet::GetColumnIndex(ColumnBinding binding) const {

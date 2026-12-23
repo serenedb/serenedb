@@ -224,23 +224,9 @@ void Binder::BindOldRowCapture(TableCatalogEntry &table, LogicalGet &get, Logica
 	// input-chunk index of each so the operator can locate the OLD image without assuming a contiguous layout.
 	// rowid is appended afterwards, so it stays the last input column. A column that is SET to a constant is not
 	// otherwise scanned, so we add it to the scan here.
-	auto &column_ids = get.GetColumnIds();
 	for (auto &column : table.GetColumns().Physical()) {
-		auto logical_index = column.Logical().index;
-		optional_idx get_pos;
-		for (idx_t i = 0; i < column_ids.size(); i++) {
-			if (column_ids[i].GetPrimaryIndex() == logical_index) {
-				get_pos = i;
-				break;
-			}
-		}
-		if (!get_pos.IsValid()) {
-			get_pos = column_ids.size();
-			get.AddColumnId(logical_index);
-		}
 		update.old_row_columns.push_back(proj.expressions.size());
-		proj.expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-		    column.Type(), ColumnBinding(get.table_index, ProjectionIndex(get_pos.GetIndex()))));
+		proj.expressions.push_back(get.ReadColumn(column.Logical().index));
 	}
 }
 

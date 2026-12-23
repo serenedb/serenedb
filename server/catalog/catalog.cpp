@@ -806,7 +806,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   if (op.action_type == duckdb::OnConflictAction::THROW) {
     auto& insert = planner.Make<connector::SereneDBSearchInsert>(
       table, std::move(op.bound_constraints), op.types,
-      op.estimated_cardinality, op.return_chunk);
+      op.estimated_cardinality, op.returned);
     insert.children.emplace_back(*plan);
     connector::ShareScanPayloads(*plan);
     return insert;
@@ -833,7 +833,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   }
   auto& upsert = planner.Make<connector::SereneDBSearchUpsert>(
     table, std::move(op.bound_constraints), op.types, op.estimated_cardinality,
-    op.return_chunk, replace, in_place, std::move(target), std::move(patched),
+    op.returned, replace, in_place, std::move(target), std::move(patched),
     op.set_columns);
   upsert.children.emplace_back(*plan);
   return upsert;
@@ -868,8 +868,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanDelete(
   }
   auto& del = planner.Make<connector::SereneDBSearchDelete>(
     entry, std::move(op.expressions), op.types, op.estimated_cardinality,
-    op.return_chunk, std::move(op.return_columns), op.returning_virtual_columns,
-    op.row_id_handling);
+    op.returned, op.row_id_handling);
   del.children.emplace_back(plan);
   return del;
 }

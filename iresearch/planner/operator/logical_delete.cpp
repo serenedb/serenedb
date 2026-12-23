@@ -31,21 +31,18 @@ std::vector<TableIndex> LogicalDelete::GetTableIndex() const {
 
 std::vector<ColumnBinding> LogicalDelete::GetColumnBindings() {
 	if (return_chunk) {
-		// Include table columns + virtual columns (e.g., rowid)
-		return GenerateColumnBindings(table_index, table.GetTypes().size() + returning_virtual_columns.size());
+		return GenerateColumnBindings(table_index, returned.size());
 	}
 	return {ColumnBinding(table_index, ProjectionIndex(0))};
 }
 
 void LogicalDelete::ResolveTypes() {
 	if (return_chunk) {
-		types = table.GetTypes();
-		// Add virtual columns (e.g., rowid)
-		auto virtual_columns = table.GetVirtualColumns();
-		for (auto column_id : returning_virtual_columns) {
-			auto entry = virtual_columns.find(column_id);
-			D_ASSERT(entry != virtual_columns.end());
-			types.push_back(entry->second.type);
+		const auto virtual_columns = table.GetVirtualColumns();
+		for (auto &column : returned) {
+			const auto index = column.GetPrimaryIndex();
+			types.push_back(column.IsVirtualColumn() ? virtual_columns.at(index).type
+			                                         : table.GetColumn(LogicalIndex(index)).Type());
 		}
 	} else {
 		types.emplace_back(LogicalType::BIGINT);

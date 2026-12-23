@@ -105,6 +105,8 @@ public:
 	void SetColumnIds(std::vector<ColumnIndex> &&column_ids);
 	ProjectionIndex AddColumnId(column_t column_id);
 	ProjectionIndex TryGetProjectionIndex(idx_t col_idx) const;
+	//! Reference a column, adding it to the scan if it is not read yet
+	std::unique_ptr<Expression> ReadColumn(column_t column);
 	const std::vector<ColumnIndex> &GetColumnIds() const;
 	std::vector<ColumnIndex> &GetMutableColumnIds();
 	std::vector<ColumnBinding> GetColumnBindings() override;

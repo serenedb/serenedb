@@ -125,13 +125,12 @@ static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientConte
 		LogicalDelete delete_op(op.table, TableIndex(0));
 		delete_op.expressions = PlanMergeRowIdReferences(op, plan);
 		delete_op.return_chunk = op.return_chunk;
-		for (auto column : op.delete_return_columns) {
-			if (column == DConstants::INVALID_INDEX) {
-				delete_op.return_columns.push_back(column);
-				continue;
+		if (op.return_chunk) {
+			for (auto &column : op.table.GetColumns().Physical()) {
+				const auto index = op.delete_return_columns[column.StorageOid()];
+				delete_op.returned.emplace_back(column.Logical().index);
+				delete_op.expressions.push_back(std::make_unique<BoundReferenceExpression>(plan.types[index], index));
 			}
-			delete_op.return_columns.push_back(delete_op.expressions.size());
-			delete_op.expressions.push_back(std::make_unique<BoundReferenceExpression>(plan.types[column], column));
 		}
 		delete_op.bound_constraints = CopyBoundConstraints(op);
 		delete_op.estimated_cardinality = cardinality;
@@ -148,6 +147,11 @@ static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientConte
 
 		LogicalInsert insert(op.table, TableIndex(0));
 		insert.return_chunk = op.return_chunk;
+		if (op.return_chunk) {
+			for (auto &column : op.table.GetColumns().Physical()) {
+				insert.returned.emplace_back(column.Logical().index);
+			}
+		}
 		insert.bound_constraints = CopyBoundConstraints(op);
 		for (auto &def : op.bound_defaults) {
 			insert.bound_defaults.push_back(def->Copy());

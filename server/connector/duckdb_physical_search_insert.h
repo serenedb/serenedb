@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <bitset>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/planner/bound_constraint.hpp>
@@ -36,14 +35,14 @@ namespace sdb::connector {
 
 class SereneDBSearchInsert : public duckdb::PhysicalOperator {
  public:
-  // Insert mode: pre-existing target table. `return_chunk` is RETURNING: the
-  // operator then hands back the rows it inserted rather than their count, and
-  // `types` is the whole row.
+  // Insert mode: pre-existing target table. `returned` is RETURNING: the
+  // operator then hands back these columns of the rows it inserted rather than
+  // their count.
   SereneDBSearchInsert(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
     std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk);
+    const std::vector<duckdb::ColumnIndex>& returned);
 
   // CTAS mode: create the target table from `info` in GetGlobalSinkState.
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan,
@@ -90,7 +89,7 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
   // does not exist until the sink runs.
   duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
   std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
-  bool _return_chunk = false;
+  std::vector<duckdb::idx_t> _returned;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
 
  private:
@@ -111,8 +110,9 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
     std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk, bool replace, bool in_place,
-    std::vector<ColumnId> target, std::vector<ReplacedColumn> patched,
+    const std::vector<duckdb::ColumnIndex>& returned, bool replace,
+    bool in_place, std::vector<ColumnId> target,
+    std::vector<ReplacedColumn> patched,
     std::vector<duckdb::PhysicalIndex> assigned);
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
@@ -133,11 +133,6 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
  private:
-  using Rows = std::bitset<STANDARD_VECTOR_SIZE>;
-
-  void Return(duckdb::ColumnDataCollection& returned, duckdb::DataChunk& chunk,
-              const Rows& replaced) const;
-
   bool _replace;
   bool _in_place;
   std::vector<ColumnId> _target;

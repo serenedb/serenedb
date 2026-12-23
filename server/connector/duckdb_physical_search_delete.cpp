@@ -39,7 +39,7 @@
 #include "connector/column_id.h"
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
-#include "connector/search_sink_writer.hpp"
+#include "connector/search_sink_rows.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 
@@ -73,37 +73,28 @@ SereneDBSearchDelete::SereneDBSearchDelete(
   duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
   std::vector<std::unique_ptr<duckdb::Expression>> expressions,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, std::vector<duckdb::idx_t> return_columns,
-  const std::vector<duckdb::column_t>& returning_virtual_columns,
+  const std::vector<duckdb::ColumnIndex>& returned,
   duckdb::RowIdHandling row_id_handling)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              std::move(types), estimated_cardinality),
     _table(&table),
-    _return_chunk(return_chunk),
-    _return_columns(std::move(return_columns)),
     _row_id_handling(row_id_handling) {
   SDB_ASSERT(table.GetRowIdColumns().size() == 1);
   const auto& rowid =
     expressions.front()->Cast<duckdb::BoundReferenceExpression>();
   _rowid = {rowid.Index(), rowid.GetReturnType()};
-  for (auto& column : _return_columns) {
-    if (column != duckdb::DConstants::INVALID_INDEX) {
-      column =
-        expressions[column]->Cast<duckdb::BoundReferenceExpression>().Index();
+  auto read = expressions.begin() + 1;
+  for (const auto& column : returned) {
+    if (!column.IsVirtualColumn()) {
+      _returned.push_back(
+        (*read++)->Cast<duckdb::BoundReferenceExpression>().Index());
+    } else if (column.GetPrimaryIndex() == kColumnIdentifierDocAddress) {
+      _returned.push_back(_rowid.input_col_idx);
+    } else {
+      SDB_ASSERT(column.GetPrimaryIndex() == kColumnIdentifierTableOid);
+      _returned.push_back(duckdb::DConstants::INVALID_INDEX);
     }
   }
-  SDB_ASSERT(!_return_chunk ||
-             absl::c_find(_return_columns, duckdb::DConstants::INVALID_INDEX) ==
-               _return_columns.end());
-  for (const auto column_id : returning_virtual_columns) {
-    if (column_id == kColumnIdentifierDocAddress) {
-      _return_columns.emplace_back(_rowid.input_col_idx);
-      continue;
-    }
-    SDB_ASSERT(column_id == kColumnIdentifierTableOid);
-    _return_columns.emplace_back(duckdb::DConstants::INVALID_INDEX);
-  }
-  SDB_ASSERT(!_return_chunk || _return_columns.size() == GetTypes().size());
 }
 
 std::string SereneDBSearchDelete::GetName() const { return "DELETE"; }
@@ -130,7 +121,7 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
   }
 
   state->sdb_txn = &transaction;
-  if (_return_chunk) {
+  if (!_returned.empty()) {
     state->returned.emplace(context, GetTypes());
   }
   return state;
@@ -139,7 +130,7 @@ SereneDBSearchDelete::GetGlobalSinkState(duckdb::ClientContext& context) const {
 std::unique_ptr<duckdb::LocalSinkState> SereneDBSearchDelete::GetLocalSinkState(
   duckdb::ExecutionContext& context) const {
   auto lstate = std::make_unique<SearchDeleteLocalState>();
-  if (_return_chunk) {
+  if (!_returned.empty()) {
     lstate->returned.emplace(context.client, GetTypes());
   }
   return lstate;
@@ -164,20 +155,11 @@ duckdb::SinkResultType SereneDBSearchDelete::Sink(
   }
 
   if (lstate.returned) {
-    duckdb::DataChunk row;
-    row.InitializeEmpty(GetTypes());
-    for (duckdb::idx_t i = 0; i < row.ColumnCount(); ++i) {
-      if (const auto from = _return_columns[i];
-          from != duckdb::DConstants::INVALID_INDEX) {
-        row.data[i].Reference(chunk.data[from]);
-      } else {
-        row.data[i].Reference(
-          duckdb::Value::BIGINT(static_cast<int64_t>(_table->oid)),
-          duckdb::count_t(num_rows));
-      }
-    }
-    row.SetCardinalityUnsafe(num_rows);
-    lstate.returned->Append(row);
+    AppendReturned(
+      *lstate.returned, _returned, chunk, [&](duckdb::Vector& oid) {
+        oid.Reference(duckdb::Value::BIGINT(static_cast<int64_t>(_table->oid)),
+                      duckdb::count_t(num_rows));
+      });
   }
 
   lstate.delete_count += num_rows;

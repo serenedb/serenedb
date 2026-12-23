@@ -34,16 +34,14 @@ namespace sdb::connector {
 
 class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
  public:
-  // `return_chunk` is RETURNING: `types` is then the table row followed by the
-  // virtual columns `returning_virtual_columns` lists, in that order, and
-  // `return_columns` maps each table column to the expression that reads it.
-  // Otherwise the operator reports the row count and `types` is one BIGINT.
+  // `returned` is RETURNING: the operator then hands back these columns of the
+  // rows it deleted rather than their count. `expressions` reads the row id,
+  // then each table column among them.
   SereneDBSearchDelete(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
     std::vector<std::unique_ptr<duckdb::Expression>> expressions,
     std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-    bool return_chunk, std::vector<duckdb::idx_t> return_columns,
-    const std::vector<duckdb::column_t>& returning_virtual_columns,
+    const std::vector<duckdb::ColumnIndex>& returned,
     duckdb::RowIdHandling row_id_handling);
 
   std::string GetName() const final;
@@ -76,8 +74,7 @@ class SereneDBSearchDelete final : public duckdb::PhysicalOperator {
  private:
   duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
   primary_key::PKColumn _rowid;
-  bool _return_chunk = false;
-  std::vector<duckdb::idx_t> _return_columns;
+  std::vector<duckdb::idx_t> _returned;
   duckdb::RowIdHandling _row_id_handling;
 };
 

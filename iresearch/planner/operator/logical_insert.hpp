@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
@@ -43,7 +44,7 @@ public:
 	irs::containers::NodeHashSet<column_t> on_conflict_filter;
 	std::vector<PhysicalIndex> set_columns;
 	bool replace_in_place = false;
-	std::vector<column_t> returning_virtual_columns;
+	std::vector<ColumnIndex> returned;
 
 public:
 	void Serialize(Serializer &serializer) const override;

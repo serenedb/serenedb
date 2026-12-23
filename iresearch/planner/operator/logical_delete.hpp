@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/row_id_handling.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
@@ -26,8 +27,7 @@ public:
 	TableCatalogEntry &table;
 	TableIndex table_index;
 	bool return_chunk;
-	std::vector<idx_t> return_columns;
-	std::vector<column_t> returning_virtual_columns;
+	std::vector<ColumnIndex> returned;
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
 	//! True iff this LogicalDelete originated from a TRUNCATE TABLE statement.
 	//! Catalogs may dispatch to a fast-path truncate operator instead of the

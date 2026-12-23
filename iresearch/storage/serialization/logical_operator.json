@@ -785,8 +785,8 @@
       },
       {
         "id": 16604,
-        "name": "returning_virtual_columns",
-        "type": "std::vector<column_t>"
+        "name": "returned",
+        "type": "std::vector<ColumnIndex>"
       }
     ],
     "constructor": [
@@ -822,8 +822,8 @@
       },
       {
         "id": 204,
-        "name": "return_columns",
-        "type": "std::vector<idx_t>"
+        "name": "returned",
+        "type": "std::vector<ColumnIndex>"
       },
       {
         "id": 16584,
@@ -840,11 +840,6 @@
         "name": "row_id_handling",
         "type": "RowIdHandling",
         "default": "RowIdHandling::ASSUME_UNIQUE"
-      },
-      {
-        "id": 16587,
-        "name": "returning_virtual_columns",
-        "type": "std::vector<column_t>"
       }
     ],
     "constructor": [

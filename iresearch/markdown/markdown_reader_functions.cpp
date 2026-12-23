@@ -621,7 +621,7 @@ static void MarkdownFileScan(ClientContext &context, TableFunctionInput &input, 
 	state.filters.UseOrder(input.filter_order);
 	while (state.position < state.rows) {
 		const idx_t first = state.position;
-		const idx_t count = MinValue<idx_t>(state.rows - first, STANDARD_VECTOR_SIZE);
+		const idx_t count = std::min<idx_t>(state.rows - first, STANDARD_VECTOR_SIZE);
 		state.position += count;
 		const auto kept = WriteRows<KIND>(bind, state, state.filters, state.writing, count, output,
 		                                  [&](idx_t i) { return first + i; });

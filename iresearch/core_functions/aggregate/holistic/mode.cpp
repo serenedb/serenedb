@@ -141,7 +141,7 @@ struct ModeString {
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Assign(Vector &result, INPUT_TYPE input) {
-		return StringVector::AddStringOrBlob(result, input);
+		return StringVector::CopyBlob(result, input);
 	}
 
 	static bool IsEqual(const string_t &left, const string_t &right) {
@@ -377,7 +377,7 @@ struct BaseModeFunction {
 		}
 		auto &i = (*state.frequency_map)[key];
 		++i.count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		++state.count;
 	}
 
@@ -397,7 +397,7 @@ struct BaseModeFunction {
 		for (auto &val : *source.frequency_map) {
 			auto &i = (*target.frequency_map)[val.first];
 			i.count += val.second.count;
-			i.first_row = MinValue(i.first_row, val.second.first_row);
+			i.first_row = std::min(i.first_row, val.second.first_row);
 		}
 		target.count += source.count;
 	}
@@ -421,7 +421,7 @@ struct TypedModeFunction : BaseModeFunction<TYPE_OP> {
 		}
 		auto &i = (*state.frequency_map)[key];
 		i.count += count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		state.count += count;
 	}
 };

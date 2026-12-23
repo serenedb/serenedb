@@ -277,7 +277,7 @@ bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	return was_type_manually_set[i];
 }
 
-std::string CSVReaderOptions::ToString(const String &current_file_path) const {
+std::string CSVReaderOptions::ToString(std::string_view current_file_path) const {
 	auto &delimiter = dialect_options.state_machine_options.delimiter;
 	auto &quote = dialect_options.state_machine_options.quote;
 	auto &escape = dialect_options.state_machine_options.escape;
@@ -289,7 +289,7 @@ std::string CSVReaderOptions::ToString(const String &current_file_path) const {
 	auto &header = dialect_options.header;
 	auto &date_format = dialect_options.date_format.at(LogicalType::DATE);
 	auto &timestamp_format = dialect_options.date_format.at(LogicalType::TIMESTAMP);
-	return absl::StrCat("  file = ", current_file_path.AsView(),
+	return absl::StrCat("  file = ", current_file_path,
 	                    "\n  delimiter = ", delimiter.FormatValue(), " ", delimiter.FormatSet(),
 	                    "\n  quote = ", quote.FormatValue(), " ", quote.FormatSet(),
 	                    "\n  escape = ", escape.FormatValue(), " ", escape.FormatSet(),

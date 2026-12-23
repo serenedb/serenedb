@@ -162,7 +162,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer, idx_t write_siz
 			copied_buffer_offset = total_written;
 			copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
 		}
-		auto append_size = MinValue(write_size - offset, copied_buffer->Remaining());
+		auto append_size = std::min(write_size - offset, copied_buffer->Remaining());
 		copied_buffer->Append(buffer + offset, append_size);
 		total_written += append_size;
 		offset += append_size;
@@ -262,7 +262,7 @@ void AsyncFileWriter::WriteDataSynchronously(data_ptr_t buffer, idx_t write_size
 			copied_buffer_offset = total_written;
 			copied_buffer = std::make_unique<CopiedAsyncWriteBuffer>(client_context, AsyncWriteConfig::COPIED_BUFFER_CAPACITY);
 		}
-		auto append_size = MinValue(write_size - input_offset, copied_buffer->Remaining());
+		auto append_size = std::min(write_size - input_offset, copied_buffer->Remaining());
 		copied_buffer->Append(buffer + input_offset, append_size);
 		total_written += append_size;
 		input_offset += append_size;

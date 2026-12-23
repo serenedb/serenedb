@@ -68,7 +68,7 @@ void CopyRange(InputFile &file, idx_t offset, idx_t count, data_ptr_t target) {
 		const auto at = offset + done;
 		auto pin = file.GetCache().Pin(file, blocks.BlockOf(at));
 		const auto in_block = blocks.OffsetInBlock(at);
-		const auto chunk = MinValue(count - done, blocks.BlockSize() - in_block);
+		const auto chunk = std::min(count - done, blocks.BlockSize() - in_block);
 		memcpy(target + done, pin.Ptr() + in_block, chunk);
 		done += chunk;
 	}
@@ -141,7 +141,7 @@ private:
 		if (needed <= file->heap_capacity) {
 			return;
 		}
-		const auto capacity = MaxValue(needed, MaxValue(2 * file->heap_capacity, MIN_HEAP_CAPACITY));
+		const auto capacity = std::max(needed, std::max(2 * file->heap_capacity, MIN_HEAP_CAPACITY));
 		auto grown = std::make_unique_for_overwrite<data_t[]>(capacity);
 		const auto size = file->size.load(std::memory_order_relaxed);
 		if (size != 0) {
@@ -341,7 +341,7 @@ void MemoryFileSystem::Compact(const std::vector<std::string> &paths) {
 	compacted.reserve(sources.size());
 	for (auto &file : sources) {
 		const auto size = file->size.load(std::memory_order_relaxed);
-		auto span = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, MaxValue<idx_t>(size, 1), false);
+		auto span = buffer_manager.Allocate(MemoryTag::EXTERNAL_FILE_CACHE, std::max<idx_t>(size, 1), false);
 		CopyRange(*file->blocks, 0, size, span.GetDataMutable());
 		auto &packed = compacted.emplace_back(
 		    std::make_shared<MemoryFile>(file->path, file->created, nullptr, span.GetBlockHandle()));
@@ -394,7 +394,7 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 int64_t MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes) {
 	auto &handle = handle_p.Cast<MemoryFileHandle>();
 	const auto size = handle.file->size.load(std::memory_order_acquire);
-	const auto bytes = handle.position >= size ? 0 : MinValue(NumericCast<idx_t>(nr_bytes), size - handle.position);
+	const auto bytes = handle.position >= size ? 0 : std::min(NumericCast<idx_t>(nr_bytes), size - handle.position);
 	if (bytes > 0) {
 		Read(handle_p, buffer, NumericCast<int64_t>(bytes), handle.position);
 	}

@@ -13,6 +13,7 @@
 #include "iresearch/execution/operator/csv_scanner/state_machine_options.hpp"
 #include <map>
 #include <optional>
+#include <string_view>
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -195,7 +196,7 @@ struct CSVReaderOptions {
 	//! Verify options are not conflicting
 	void Verify(MultiFileOptions &file_options);
 
-	std::string ToString(const String &current_file_path) const;
+	std::string ToString(std::string_view current_file_path) const;
 	//! If the type for column with idx i was manually set
 	bool WasTypeManuallySet(idx_t i) const;
 

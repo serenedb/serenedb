@@ -7,7 +7,7 @@
 namespace duckdb {
 
 void ExpressionDepthCheck::Verify(ParsedExpression &expr, idx_t depth) {
-	deepest = MaxValue(deepest, depth);
+	deepest = std::max(deepest, depth);
 	ParsedExpressionIterator::EnumerateChildren(expr, [&](ParsedExpression &child) { Verify(child, depth + 1); });
 	if (expr.GetExpressionClass() != ExpressionClass::SUBQUERY) {
 		return;

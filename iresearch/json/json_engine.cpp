@@ -600,11 +600,11 @@ bool JsonWalkPushdown(const Expression &expr) {
 }
 
 void JsonScanGlobal::Detect() {
-	const idx_t limit = MinValue(options.maximum_object_size * 2, source->Size());
+	const idx_t limit = std::min(options.maximum_object_size * 2, source->Size());
 	auto &allocator = BufferAllocator::Get(context);
 	JSONTreeParser parser(read_flags, allocator);
 	parser.SetUtf8Replacement(Utf8Replacement(options.utf8_validation));
-	idx_t want = MinValue(RowWindow::PIECE, limit);
+	idx_t want = std::min(RowWindow::PIECE, limit);
 	auto detect = allocator.Allocate(want + JSON_PADDING);
 	idx_t read = 0;
 	while (true) {
@@ -626,7 +626,7 @@ void JsonScanGlobal::Detect() {
 		    JsonDetectFormat(data, read, complete, parser, format, record_type)) {
 			return;
 		}
-		want = format == JSONFormat::ARRAY ? limit : MinValue(want * 2, limit);
+		want = format == JSONFormat::ARRAY ? limit : std::min(want * 2, limit);
 		detect.Reallocate(want + JSON_PADDING);
 	}
 }
@@ -721,7 +721,7 @@ JsonScan::JsonScan(JsonScanGlobal &global_p)
 				trees.back().predicates.push_back(path);
 			}
 		}
-		walk_leaves.resize(MaxValue<idx_t>(walk_leaves.size(), predicates.size()));
+		walk_leaves.resize(std::max<idx_t>(walk_leaves.size(), predicates.size()));
 	}
 }
 
@@ -803,7 +803,7 @@ void JsonScan::Load(optional_ptr<TableFunctionInput> input) {
 	file_offset = from;
 	cursor = 0;
 	count = 0;
-	ReadWindow(from, MinValue(limit - from, JSON_READ_BYTES));
+	ReadWindow(from, std::min(limit - from, JSON_READ_BYTES));
 	if (!first) {
 		while (true) {
 			auto newline = NextNewline(data + cursor, size - cursor);
@@ -834,7 +834,7 @@ void JsonScan::LoadValueRange() {
 		ReadWindow(begin, limit - begin);
 		while (file_offset + size < limit && ReadMore()) {
 		}
-		span = MinValue(size, limit - file_offset);
+		span = std::min(size, limit - file_offset);
 		if (publish && first && array) {
 			global.Publish(unit, JsonRangeOrigin::BEFORE_ARRAY,
 			               JsonRangeTransfer(data, span, JsonRangeOrigin::BEFORE_ARRAY, true));
@@ -888,13 +888,13 @@ bool JsonScan::ReadMore(bool may_idle) {
 		idle = true;
 		return false;
 	}
-	const idx_t keep = count != 0 ? MinValue(starts[0], cursor) : cursor;
+	const idx_t keep = count != 0 ? std::min(starts[0], cursor) : cursor;
 	if (may_idle && window.Stitches(file_offset + keep)) {
 		idle = true;
 		return false;
 	}
-	const idx_t rest = limit > window.read_to ? MinValue(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
-	return ReadWindow(file_offset + keep, MaxValue(rest, size - cursor));
+	const idx_t rest = limit > window.read_to ? std::min(limit - window.read_to, JSON_READ_BYTES) : JSON_TAIL_BYTES;
+	return ReadWindow(file_offset + keep, std::max(rest, size - cursor));
 }
 
 bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
@@ -918,7 +918,7 @@ bool JsonScan::ReadWindow(idx_t keep, idx_t piece) {
 }
 
 idx_t JsonScan::CutRecords(idx_t &searched_to) {
-	const idx_t from = MaxValue(searched_to, begin);
+	const idx_t from = std::max(searched_to, begin);
 	const idx_t end = window.Parted() ? window.PartsEnd() : file_offset + size;
 	idx_t last = DConstants::INVALID_INDEX;
 	if (window.Parted()) {

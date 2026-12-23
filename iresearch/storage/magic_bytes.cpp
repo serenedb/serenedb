@@ -39,7 +39,7 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 	char buffer[MAGIC_BYTES_READ_SIZE] = {};
 	idx_t to_read = 0;
 	if (seekable) {
-		to_read = MinValue<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
+		to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
 		if (to_read) {
 			handle->Read(context, buffer, to_read, 0);
 		}

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -43,6 +40,7 @@ create temp table unfiltered_plan as select * from iceberg_scan_plan('my_datalak
 query
 select count(*) from unfiltered_plan;
 ----
+count
 3
 
 # Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
@@ -60,12 +58,14 @@ select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_fi
 query
 select count(*), sum(record_count) from filtered_plan;
 ----
+count	sum
 2	20
 
 query
 select count(*) > 0 from sdb_logs()
 where type = 'Iceberg' and contains(message, 'skipped ''manifest_file''');
 ----
+?column?
 t
 
 statement ok
@@ -78,11 +78,13 @@ set variable filtered_scan_tasks = (select list(task) from filtered_plan task);
 query
 select count(*), min(id), max(id) from iceberg_scan_tasks(getvariable('filtered_scan_tasks'));
 ----
+count	min	max
 13	17	29
 
 query
 select distinct row_filter from filtered_plan;
 ----
+row_filter
 part = 2 AND id >= 17
 
 # A nonpartition predicate prunes files by their metrics.
@@ -90,6 +92,7 @@ query
 select count(*), sum(record_count)
 from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id >= 25');
 ----
+count	sum
 1	10
 
 # SQL typed literals and Boolean expressions survive task transport.
@@ -101,6 +104,7 @@ set variable filtered_scan_tasks = (select list(task) from (
 query
 select id from iceberg_scan_tasks(getvariable('filtered_scan_tasks')) order by id;
 ----
+id
 1
 2
 28
@@ -110,11 +114,13 @@ select id from iceberg_scan_tasks(getvariable('filtered_scan_tasks')) order by i
 query
 select count(*) from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='id > 20 AND id < 10');
 ----
+count
 0
 
 query
 select count(*) from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_row_filter', row_filter='false');
 ----
+count
 0
 
 # Turning on server planning must preserve the predicate and exact row results,
@@ -129,6 +135,7 @@ set variable filtered_scan_tasks = (select list(task) from (
 query
 select count(*), min(id), max(id) from iceberg_scan_tasks(getvariable('filtered_scan_tasks'));
 ----
+count	min	max
 13	17	29
 
 statement ok

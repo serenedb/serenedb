@@ -277,8 +277,6 @@ inline CopyKind ClassifyCopy(duckdb::SQLStatement& statement) {
   }
   // The CSV header default is not decided here: this runs before binding, so it
   // cannot see the format of a target that only resolves later (COPY TO $1).
-  // The `copy_csv_header_default` setting, which serened pins off, covers every
-  // target shape from the binder instead.
   if (info.is_from) {
     return {info.file_path == "/dev/stdin" ? CopyDir::FromStdin : CopyDir::None,
             format};

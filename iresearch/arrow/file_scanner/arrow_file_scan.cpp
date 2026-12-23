@@ -43,8 +43,8 @@ void DeduplicateChildNames(ArrowSchema &schema) {
 
 std::pair<idx_t, idx_t> PartRows(idx_t length, idx_t part, idx_t parts) {
 	const auto rows = AlignValue<idx_t, STANDARD_VECTOR_SIZE>((length + parts - 1) / parts);
-	const auto begin = MinValue<idx_t>(rows * part, length);
-	return {begin, MinValue<idx_t>(begin + rows, length)};
+	const auto begin = std::min<idx_t>(rows * part, length);
+	return {begin, std::min<idx_t>(begin + rows, length)};
 }
 
 struct BatchSlice {
@@ -173,7 +173,7 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 	std::vector<BlockRange> split;
 	for (auto &claim : claims) {
 		const auto parts =
-		    MinValue<idx_t>(parts_per_claim, static_cast<idx_t>(blocks[claim.begin].body_length) / min_claim_bytes);
+		    std::min<idx_t>(parts_per_claim, static_cast<idx_t>(blocks[claim.begin].body_length) / min_claim_bytes);
 		if (claim.end != claim.begin + 1 || parts < 2 || !reader.PlainRecordBatch(blocks[claim.begin])) {
 			split.push_back(std::move(claim));
 			continue;
@@ -217,7 +217,7 @@ idx_t ArrowFile::ClaimCount() const {
 	if (stream_claims) {
 		return stream_threads;
 	}
-	return MaxValue<idx_t>(claims.size(), 1);
+	return std::max<idx_t>(claims.size(), 1);
 }
 
 bool ArrowFile::HasFooter() const {
@@ -475,7 +475,7 @@ void ArrowFile::Scan(ClientContext &context, ArrowFileLocalState &lstate, option
 				return;
 			}
 		}
-		const auto count = MinValue<idx_t>(lstate.count_rows_left, STANDARD_VECTOR_SIZE);
+		const auto count = std::min<idx_t>(lstate.count_rows_left, STANDARD_VECTOR_SIZE);
 		chunk.SetChildCardinality(count);
 		lstate.count_rows_left -= count;
 		return;
@@ -662,13 +662,13 @@ void ArrowFile::Lookup(ClientContext &context, ArrowFileLocalState &lstate, opti
 
 double ArrowFile::Progress() const {
 	if (!claims.empty()) {
-		const auto started = MinValue<idx_t>(next_claim.load(), claims.size());
+		const auto started = std::min<idx_t>(next_claim.load(), claims.size());
 		return 100.0 * static_cast<double>(started) / static_cast<double>(claims.size());
 	}
 	if (file_size == 0) {
 		return 100;
 	}
-	const auto offset = MinValue<idx_t>(progress_offset->load(), file_size);
+	const auto offset = std::min<idx_t>(progress_offset->load(), file_size);
 	return 100.0 * static_cast<double>(offset) / static_cast<double>(file_size);
 }
 

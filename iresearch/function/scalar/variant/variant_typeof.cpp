@@ -1,6 +1,5 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/algorithm.hpp"
 

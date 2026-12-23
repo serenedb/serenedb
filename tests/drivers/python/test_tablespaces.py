@@ -2271,13 +2271,21 @@ def test_store_requests_are_logged(tmp_path: Path) -> None:
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
                 fake.reset()
                 assert _matches(server) == [1]
-                logged = dict(conn.execute(
-                    "SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') "
-                    "WHERE request.url LIKE %s GROUP BY ALL",
-                    (f"%/logged-{tmp_path.name}/%",)).fetchall())
+
+                def logged() -> int:
+                    return conn.execute(
+                        "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
+                        "WHERE request.type = 'GET' AND request.url LIKE %s",
+                        (f"%/logged-{tmp_path.name}/%",)).fetchone()[0]
+
+                def settled() -> bool:
+                    served = fake.requests["GET"]
+                    time.sleep(0.2)
+                    return logged() == fake.requests["GET"] == served > 0
+
+                assert _eventually(settled), (logged(), fake.requests)
         finally:
             server.stop()
-    assert logged.get("GET") == fake.requests["GET"] > 0, (logged, fake.requests)
 
 
 def test_an_index_is_created_again_where_it_was_dropped(tmp_path: Path) -> None:

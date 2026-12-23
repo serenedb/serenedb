@@ -21,7 +21,6 @@
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 
 #include <absl/algorithm/container.h>
-#include <faiss/utils/distances.h>
 
 #include <algorithm>
 #include <cmath>
@@ -198,8 +197,7 @@ std::shared_ptr<const PanoramaQuery> AnnQueryCache::Get(
         narrow ? bytes->scales[row] * entry->unit *
                    ByteDot(bytes->codes.data() + size_t{row} * d,
                            entry->narrow.data(), d)
-               : faiss::fvec_inner_product(basis->data() + size_t{row} * d,
-                                           query.data(), d);
+               : InnerProduct(basis->data() + size_t{row} * d, query.data(), d);
     }
     if (entry->done.fetch_add(1, std::memory_order_acq_rel) + 1 == slices) {
       HnswPanoramaTails(out.rotated.data(), d, out.tails.data());

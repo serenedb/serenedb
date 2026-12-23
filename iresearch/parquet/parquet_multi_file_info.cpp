@@ -244,7 +244,7 @@ void LookupRowGroup(ClientContext &context, ParquetReader &reader, ParquetReadGl
 	auto i = begin;
 	while (i < end) {
 		const auto vector_start = offset_of(i) / STANDARD_VECTOR_SIZE * STANDARD_VECTOR_SIZE;
-		const auto vector_end = MinValue<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
+		const auto vector_end = std::min<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
 		if (vector_start > scan_state.offset_in_group) {
 			reader.SkipRows(scan_state, vector_start - scan_state.offset_in_group);
 		}
@@ -313,7 +313,7 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 		i = end;
 	}
 	cursor.reader_lstate.scan_state.op = nullptr;
-	const auto workers = MinValue<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
+	const auto workers = std::min<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
 	if (workers <= 1) {
 		for (const auto &[group, begin, end] : ranges) {
 			LookupRowGroup(context, reader, reader_gstate, cursor, group, pks, begin, end, survivors, output);

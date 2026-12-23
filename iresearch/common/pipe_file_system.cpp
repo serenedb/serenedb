@@ -36,7 +36,7 @@ private:
 
 int64_t PipeFile::ReadChunk(void *buffer, int64_t nr_bytes) {
 	if (!prefix.empty()) {
-		auto count = MinValue<idx_t>(prefix.size(), NumericCast<idx_t>(nr_bytes));
+		auto count = std::min<idx_t>(prefix.size(), NumericCast<idx_t>(nr_bytes));
 		memcpy(buffer, prefix.data(), count);
 		prefix.erase(0, count);
 		return NumericCast<int64_t>(count);

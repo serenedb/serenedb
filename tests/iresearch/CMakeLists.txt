@@ -41,6 +41,7 @@ add_library(
     analysis/classification_tokenizer_test.cpp
     analysis/collation_tokenizer_test.cpp
     analysis/delimited_tokenizer_tests.cpp
+    analysis/fast_text_model_test.cpp
     analysis/filter_tokens_tokenizer_tests.cpp
     analysis/geo_tokenizer_tests.cpp
     analysis/html_strip_tokenizer_tests.cpp
@@ -101,7 +102,9 @@ add_library(
     duckdb/immutable_strings_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
+    duckdb/string_type_tests.cpp
     duckdb/table_function_tests.cpp
+    duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/wire_format_tests.cpp
@@ -123,9 +126,16 @@ add_library(
     formats/formats_test_case_base.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp
+    formats/ivf/fast_scan_test.cpp
+    formats/ivf/kmeans_test.cpp
+    formats/ivf/knn_test.cpp
+    formats/ivf/pq_codebook_test.cpp
     formats/ivf/quantizer_test.cpp
+    formats/ivf/random_test.cpp
+    formats/ivf/scalar_codec_test.cpp
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
+    formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp
     index/assert_format.cpp
@@ -160,8 +170,10 @@ add_library(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    index/vector_kernels_test.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
+    parser/query_completeness_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp
@@ -239,8 +251,10 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/fsst_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
+    utils/jaro_winkler_test.cpp
     utils/json_leaf_test.cpp
     utils/levenshtein_utils_test.cpp
     utils/lower_bound_test.cpp
@@ -273,7 +287,9 @@ add_library(
     utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
+    utils/static_init_features.cpp
     utils/string_tests.cpp
+    utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp
     utils/wavelet_matrix_test.cpp
     utils/wildcard_utils_test.cpp

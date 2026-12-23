@@ -349,6 +349,14 @@ def test_psql_output_to_file_long_form(tmp_path: Path) -> None:
     assert "42" in out.read_text()
 
 
+def test_psql_output_to_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
+    out = tmp_path / "missing" / "psql_out.txt"
+    r = _run(_conn_args() + ["-o", str(out), "-c", "SELECT 42 AS answer;"])
+    assert r.returncode == 1
+    assert "42" not in r.stdout
+    assert str(out) in r.stderr
+
+
 def test_psql_no_psqlrc() -> None:
     r = _run(_conn_args() + ["-X", "-c", "SELECT 1;"])
     assert r.returncode == 0, r.stderr
@@ -1135,9 +1143,9 @@ def test_docs_index_lists_sections() -> None:
 def test_docs_renders_a_page_with_its_sections() -> None:
     r = _docs_shell("search/inverted-index.md")
     assert r.returncode == 0, r.stderr
-    assert "path: search/inverted-index.md#Indexes" in r.stdout
+    assert "path: search/inverted-index.md#Index_types_and_CREATE_INDEX" in r.stdout
     assert "Sections" in r.stdout
-    assert ".docs search/inverted-index.md#Indexes#Index_Types" in r.stdout
+    assert ".docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types" in r.stdout
 
 
 def test_docs_looks_up_an_object_by_name() -> None:
@@ -1176,7 +1184,7 @@ def test_docs_number_opens_an_item_of_the_last_list() -> None:
 def test_docs_number_walks_into_a_page_section() -> None:
     r = _docs_session(".docs search/inverted-index.md", ".docs 1")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.count("path: search/inverted-index.md#Indexes") >= 2
+    assert r.stdout.count("path: search/inverted-index.md#Index_types_and_CREATE_INDEX") >= 2
 
 
 def test_docs_all_renders_every_match() -> None:
@@ -1215,8 +1223,14 @@ def test_docs_a_page_name_offers_every_page_of_that_name() -> None:
 def test_docs_a_page_documenting_an_object_is_listed_once() -> None:
     r = _docs_shell("union")
     assert r.returncode == 0, r.stderr
-    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union"
+    page = ".docs reference/sql/statements/create-text-search-dictionary/union.md#union:_merge_the_tokens_of_several_analyzers"
     assert r.stdout.count(page) == 1
+
+
+def test_docs_a_statement_name_opens_its_page() -> None:
+    r = _docs_shell("COPY")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("path: reference/sql/statements/copy.md#COPY:")
 
 
 _SHELL_PAGE = "reference/cli/serenedb-shell.md"
@@ -1745,7 +1759,7 @@ def test_docs_question_mark_shows_the_index() -> None:
 def test_docs_opens_a_pasted_site_url() -> None:
     r = _docs_shell("https://serenedb.com/docs/sql/indexes#index-types")
     assert r.returncode == 0, r.stderr
-    assert r.stdout.startswith("path: search/inverted-index.md#Indexes#Index_Types\n")
+    assert r.stdout.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n")
     site = _docs_shell("https://serenedb.com/docs/sql/functions/search/scoring")
     assert site.stdout == _docs_shell("reference/sql/functions/search/scoring.md").stdout
     assert _docs_shell("sql/functions/search/scoring").stdout == site.stdout

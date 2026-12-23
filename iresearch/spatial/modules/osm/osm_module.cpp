@@ -52,7 +52,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < enum_values.size(); i++) {
 		auto str = enum_values[i];
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
 
 	// Set return types
@@ -83,7 +83,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto member_varchar_data = FlatVector::GetDataMutable<string_t>(member_varchar_vector);
 	for (idx_t i = 0; i < member_enum_values.size(); i++) {
 		auto str = member_enum_values[i];
-		member_varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(member_varchar_vector, str);
+		member_varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(member_varchar_vector, str);
 	}
 
 	return_types.push_back(
@@ -244,11 +244,11 @@ public:
 		if (file_size && size > file_size - bytes_read.load()) {
 			throw ParserException("Unexpected end of file when reading Blob");
 		}
-		auto capacity = file_size ? size : MinValue<idx_t>(size, 1024 * 1024);
+		auto capacity = file_size ? size : std::min<idx_t>(size, 1024 * 1024);
 		auto blob_buffer = buffer_manager.GetBufferAllocator().Allocate(capacity);
 		ReadPart(blob_buffer.get(), capacity, "Blob");
 		while (capacity < size) {
-			auto next = MinValue(size, capacity * 2);
+			auto next = std::min(size, capacity * 2);
 			blob_buffer.Reallocate(next);
 			ReadPart(blob_buffer.get() + capacity, next - capacity, "Blob");
 			capacity = next;

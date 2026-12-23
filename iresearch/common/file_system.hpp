@@ -207,7 +207,7 @@ public:
 		written += size;
 		while (size > 0) {
 			auto &target = targets[index];
-			const auto chunk = MinValue(size, target.size - offset);
+			const auto chunk = std::min(size, target.size - offset);
 			if (target.data && index >= told) {
 				memcpy(target.data + offset, data, chunk);
 			}

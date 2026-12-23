@@ -241,7 +241,7 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>
 
-To join a table with the elements of its array column, see [LATERAL unnest](./unnest.md#lateral-unnest-join-a-table-with-its-arrays).
+To join a table with the elements of its array column, see [LATERAL unnest](./unnest.md#unnest-a-column-in-from).
 
 ### Positional Joins
 
@@ -277,11 +277,9 @@ Attach prices to stock trades:
 
 <SqlLogicTest id="reference/sql/select/joins/example_037" />
 
-The `ASOF` join requires at least one inequality condition on the ordering field.
-The inequality can be any inequality condition (`>=`, `>`, `<=`, `<`)
-on any data type, but the most common form is `>=` on a temporal type.
-Any other conditions must be equalities (or `NOT DISTINCT`).
-This means that the left/right order of the tables is significant.
+The `ASOF` join requires one inequality condition (`>=`, `>`, `<=` or `<`) on the ordering field, most often `>=` on a temporal type. Its other key conditions are equalities (`=` or `IS NOT DISTINCT FROM`), so the left/right order of the tables is significant.
+
+An inner or left `ASOF` join also accepts conditions of any other form, such as `<>` or an `OR`: each left row is paired with the nearest right row that satisfies them. A right or full `ASOF` join refuses such conditions, and so does a join whose key conditions compare `STRUCT`, list or array values.
 
 `ASOF` joins each left side row with at most one right side row.
 It can be specified as an `OUTER` join to find unpaired rows

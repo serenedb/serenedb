@@ -63,8 +63,6 @@ void AppendBlocks(const std::shared_ptr<duckdb::InputFile>& file,
 
 class IndexInputTest : public TestBase {
  protected:
-  ~IndexInputTest() override { _pool.SetLimit(_limit, ""); }
-
   duckdb::DuckDB LimitedInstance(uint64_t spare) {
     duckdb::DBConfig config;
     config.options.maximum_memory = _used + spare;
@@ -73,7 +71,6 @@ class IndexInputTest : public TestBase {
   }
 
   duckdb::BufferPool& _pool = duckdb::BufferPool::Get();
-  const uint64_t _limit = _pool.GetMaxMemory();
   const uint64_t _used = _pool.GetUsedMemory();
 };
 

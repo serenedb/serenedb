@@ -1,5 +1,4 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -272,8 +271,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 		}
 		auto call = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
 		auto &name = call->GetQualifiedNameMutable();
-		const auto &system = Catalog::GetSystemCatalog(context);
-		if (name.Catalog() == system.GetName() && name.Schema() == system.GetDefaultSchema()) {
+		if (name.Catalog() == Identifier::SystemCatalog()) {
 			name.StripCatalog();
 		}
 		function->function = std::move(call);

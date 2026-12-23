@@ -58,22 +58,28 @@ struct ICUDateFunc {
 		struct CacheEntry {
 			//! The resolved time zone (nullptr if the name is invalid)
 			std::unique_ptr<TimeZone> tz;
-			//! Copy of the base calendar with the time zone applied (nullptr if the name is invalid)
-			CalendarPtr calendar;
+			//! Copy of the base calendar with the time zone applied (empty if the name is invalid)
+			std::optional<TZCalendar> calendar;
 			//! The resolution error for invalid time zone names
 			std::string error;
 		};
 
-		explicit CalendarCacheState(Calendar &base) : base_calendar(base.Copy()) {
+		explicit CalendarCacheState(const BindData &info)
+		    : base_calendar(info.calendar->Copy()), cal_setting(info.cal_setting) {
 		}
 
 		//! Returns a calendar for the time zone. Throws for unknown zones.
-		Calendar *GetCalendar(const string_t &tz_id);
-		//! Sets the time zone for the calendar.
-		//! For unknown zones, fills error_message if provided and throws otherwise.
-		void SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message = nullptr);
-		//! Sets the time zone for the calendar and returns false if it is not valid.
-		bool TrySetTimeZone(Calendar *calendar, const string_t &tz_id);
+		TZCalendar &GetTZCalendar(const string_t &tz_id);
+		Calendar *GetCalendar(const string_t &tz_id) {
+			return GetTZCalendar(tz_id).GetCalendar();
+		}
+		Calendar *TryGetCalendar(const string_t &tz_id) {
+			auto &entry = GetEntry(tz_id);
+			return entry.calendar ? entry.calendar->GetCalendar() : nullptr;
+		}
+		const std::string &GetError(const string_t &tz_id) {
+			return GetEntry(tz_id).error;
+		}
 		const TimeZone *TryGetTimeZone(const string_t &tz_id) {
 			return GetEntry(tz_id).tz.get();
 		}
@@ -83,12 +89,13 @@ struct ICUDateFunc {
 		}
 
 	private:
-		const CacheEntry &GetEntry(const string_t &tz_id);
+		CacheEntry &GetEntry(const string_t &tz_id);
 
 		CalendarPtr base_calendar;
+		std::string cal_setting;
 		irs::containers::NodeHashMap<std::string, CacheEntry> cache;
 		//! Exploit locality for timestamp rows
-		const std::pair<const std::string, CacheEntry> *last = nullptr;
+		std::pair<const std::string, CacheEntry> *last = nullptr;
 	};
 
 	//! Binds a default calendar object for use by the function

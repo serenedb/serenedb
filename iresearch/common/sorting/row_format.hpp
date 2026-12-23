@@ -40,6 +40,7 @@
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
@@ -171,7 +172,8 @@ class RowFormat {
 class RowSlices {
  public:
   duckdb::SelectionVector Slice(size_t begin, size_t count) {
-    return duckdb::SelectionVector{_rows.data() + begin, count};
+    return begin == 0 ? *duckdb::FlatVector::IncrementalSelectionVector()
+                      : duckdb::SelectionVector{_rows.data() + begin, count};
   }
 
  private:
@@ -188,7 +190,10 @@ class RowGatherer {
   void Gather(size_t count, duckdb::DataChunk& to);
 
  private:
-  void GatherSlice(size_t begin, size_t count, duckdb::DataChunk& to);
+  void PrefetchLines(std::span<const duckdb::data_ptr_t> rows, size_t begin,
+                     size_t end) const;
+  void GatherSlice(size_t begin, size_t count, size_t next,
+                   duckdb::DataChunk& to);
   void GatherColumn(size_t at, const duckdb::SelectionVector& rows,
                     size_t count, duckdb::DataChunk& to);
   void GatherTexts(size_t begin, size_t count, size_t column, size_t words,
@@ -196,6 +201,7 @@ class RowGatherer {
 
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
+  size_t _row_lines = 0;
   std::vector<uint32_t> _sliced;
   std::vector<uint32_t> _nested;
   RowSlices _slices;

@@ -33,6 +33,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace irs {
 namespace {
@@ -199,6 +200,10 @@ RowGatherer::RowGatherer(const RowFormat& format,
                            type == duckdb::PhysicalType::VARCHAR;
     (is_sliced ? _sliced : _nested).push_back(i);
   }
+  if (const size_t width = format.Width();
+      width > ABSL_CACHELINE_SIZE || !format.Layout().AllConstant()) {
+    _row_lines = math::DivCeil64(width, ABSL_CACHELINE_SIZE) + 1;
+  }
 }
 
 data_ptr_t* RowGatherer::Rows() {
@@ -209,9 +214,12 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   duckdb::TupleDataCollection::ResetCachedCastVectors(_state,
                                                       _state.column_ids);
-  const size_t together = _format.RowsTogether();
+  const size_t slices_in_cache = _row_lines == 0 ? 1 : 2;
+  const size_t together = _format.RowsTogether() / slices_in_cache;
+  PrefetchLines({Rows(), std::min(count, together)}, 0, _row_lines);
   for (size_t begin = 0; begin < count; begin += together) {
-    GatherSlice(begin, std::min(count - begin, together), to);
+    const size_t size = std::min(count - begin, together);
+    GatherSlice(begin, size, std::min(count - begin - size, together), to);
   }
   for (const uint32_t i : _nested) {
     GatherColumn(i, all, count, to);
@@ -219,27 +227,30 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
   to.SetChildCardinality(count);
 }
 
-void RowGatherer::GatherSlice(size_t begin, size_t count,
-                              duckdb::DataChunk& to) {
-  if (const size_t width = _format.Width();
-      width > ABSL_CACHELINE_SIZE || !_format.Layout().AllConstant()) {
-    const data_ptr_t* const rows = Rows() + begin;
-    for (size_t i = 0; i < count; ++i) {
-      for (size_t at = 0; at < width; at += ABSL_CACHELINE_SIZE) {
-        __builtin_prefetch(rows[i] + at);
-      }
-      __builtin_prefetch(rows[i] + width - 1);
+void RowGatherer::PrefetchLines(std::span<const data_ptr_t> rows, size_t begin,
+                                size_t end) const {
+  const size_t last = _format.Width() - 1;
+  for (size_t line = begin; line < end; ++line) {
+    const size_t at = std::min(line * ABSL_CACHELINE_SIZE, last);
+    for (const data_ptr_t row : rows) {
+      __builtin_prefetch(row + at);
     }
   }
-  const auto& all = *FlatVector::IncrementalSelectionVector();
+}
+
+void RowGatherer::GatherSlice(size_t begin, size_t count, size_t next,
+                              duckdb::DataChunk& to) {
   const auto slice = _slices.Slice(begin, count);
-  const bool is_whole = begin == 0 && count <= _format.RowsTogether();
-  for (const uint32_t i : _sliced) {
+  const std::span<const data_ptr_t> next_rows{Rows() + begin + count, next};
+  for (size_t at = 0; at < _sliced.size(); ++at) {
+    PrefetchLines(next_rows, _row_lines * at / _sliced.size(),
+                  _row_lines * (at + 1) / _sliced.size());
+    const uint32_t i = _sliced[at];
     const auto column = _state.column_ids[i];
     if (const size_t words = _format.Columns().TextWords(column); words != 0) {
       GatherTexts(begin, count, column, words, to.data[i]);
     } else {
-      GatherColumn(i, is_whole ? all : slice, count, to);
+      GatherColumn(i, slice, count, to);
     }
   }
 }

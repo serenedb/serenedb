@@ -113,9 +113,8 @@ class RowUnit {
   static size_t KeyBytes(const RowFormat& format);
 
   size_t Size() const { return _size; }
-  size_t CachedBytes() const {
-    return std::max(_size * _format.Width() + _heap.Used(),
-                    _size * _key_bytes / 2);
+  size_t Bytes() const {
+    return _size * (_format.Width() + _key_bytes) + _heap.Used();
   }
 
   void Append(duckdb::DataChunk& rows);

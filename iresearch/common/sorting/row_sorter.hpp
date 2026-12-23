@@ -109,7 +109,7 @@ class RowSorter {
   size_t PartRows(size_t pieces, size_t runs) const;
   size_t CountParts(size_t rows, size_t part_rows) const;
 
-  bool IsFull(const RowUnit& unit) const;
+  bool IsFull(const RowUnit& unit, size_t chunk_bytes) const;
   void SortUnit(Local& local);
   size_t CountUnit(Local& local) const;
   void CutPieces(Local& local);

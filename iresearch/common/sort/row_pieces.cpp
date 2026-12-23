@@ -135,9 +135,7 @@ void RowUnit::LocateRows(size_t begin, size_t count) {
 
 void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count) {
   LocateRows(_size + begin, count);
-  const auto slice = count == rows.size()
-                       ? *FlatVector::IncrementalSelectionVector()
-                       : _slices.Slice(begin, count);
+  const auto slice = _slices.Slice(begin, count);
   if (!_format.Layout().AllConstant()) {
     TupleDataCollection::ComputeHeapSizes(_state, rows, slice, count);
     const auto* const sizes =

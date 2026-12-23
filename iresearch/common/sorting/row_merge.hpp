@@ -46,12 +46,12 @@ namespace irs {
 using SortedPieces = std::vector<SortedPiece>;
 using SpilledRuns = std::vector<SpilledRun>;
 
-inline constexpr size_t kSharedCaches = size_t{3} << 23;
+inline constexpr size_t kSharedCache = size_t{1} << 24;
 
 inline size_t CachedBytes(size_t threads) {
-  constexpr size_t kMost = size_t{1} << 22;
-  return std::clamp(kSharedCaches / threads, ordering::kLeastCachedBytes,
-                    kMost);
+  constexpr size_t kOwnCache = size_t{1} << 20;
+  constexpr size_t kMost = 6 * kOwnCache;
+  return std::min(kOwnCache + kSharedCache / threads, kMost);
 }
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,

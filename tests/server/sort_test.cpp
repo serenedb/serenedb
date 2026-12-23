@@ -965,6 +965,27 @@ TEST_F(SortTest, PiecesWhoseTextsShareDifferentStarts) {
   }
 }
 
+TEST_F(SortTest, PiecesOfShortAndOfLongRows) {
+  std::mt19937_64 rng{31};
+  const auto table = TableOf(
+    {LogicalType::UBIGINT, LogicalType::VARCHAR, LogicalType::BIGINT},
+    8 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+      const auto number = static_cast<int64_t>(rng() % 3000);
+      if (i == 2) {
+        return Value::BIGINT(number);
+      }
+      const bool is_long = row / STANDARD_VECTOR_SIZE % 2 != 0;
+      return Value{absl::StrCat(number, std::string(is_long ? 200 : 0, 'x'))};
+    });
+  for (const size_t key : {1, 2}) {
+    SCOPED_TRACE(key);
+    Check(table,
+          {{key, duckdb::OrderType::ASCENDING,
+            duckdb::OrderByNullType::NULLS_LAST}},
+          {0, 1, 2}, 2);
+  }
+}
+
 TEST_F(SortTest, WidePiecesWhoseNumbersVaryDifferently) {
   std::mt19937_64 rng{8};
   const std::vector<std::vector<Numbers>> mixes{

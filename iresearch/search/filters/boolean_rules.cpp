@@ -499,10 +499,14 @@ LeafField AnyFieldOf(const Filter& node) {
   return leaf;
 }
 
+LeafField ExpansionField(const Filter& node) {
+  return AnyFieldOf<ByPrefix, ByPrefixes, ByRange, ByGranularRange,
+                    AutomatonFilter, LevenshteinAutomatonFilter>(node);
+}
+
 LeafField RequiringLeafFieldOf(const Filter& node) {
-  return AnyFieldOf<ByTerm, ByPrefix, ByPrefixes, ByRange, ByGranularRange,
-                    ByPhrase, AutomatonFilter, LevenshteinAutomatonFilter>(
-    node);
+  const auto leaf = AnyFieldOf<ByTerm, ByPhrase>(node);
+  return field_limits::valid(leaf.field) ? leaf : ExpansionField(node);
 }
 
 bool IsNullMarker(DictRef dict) noexcept {
@@ -1180,61 +1184,176 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
   return true;
 }
 
-bool CountsFromTerms(const Filter& filter, const SegmentView& segment,
-                     bool prefer_parallel) {
+namespace {
+
+bool AddMember(CountTerms& out, LeafField leaf,
+               CountTerms::Multiplicity count) {
+  using enum CountTerms::Multiplicity;
+  if (!field_limits::valid(leaf.field)) {
+    return false;
+  }
+  auto& member = out.members[static_cast<size_t>(leaf.dict.member)];
+  if (!field_limits::valid(out.field)) {
+    out.field = leaf.field;
+    out.layout = leaf.dict.layout;
+  } else if (out.field != leaf.field || out.layout != leaf.dict.layout ||
+             (IsList(out.layout) && member == None)) {
+    return false;
+  }
+  member = member == None ? count : Many;
+  return true;
+}
+
+bool AddExpansion(CountTerms& out, const Filter& filter, LeafField leaf) {
+  using enum CountTerms::Multiplicity;
   const auto type = filter.type();
-  if (type == Type<ByTerm>::id() || IsEmptyFilter(filter)) {
-    return true;
-  }
-  if (IsAllDocs(filter)) {
-    return !prefer_parallel;
-  }
-  const auto disjoint = [&](field_id field, DictRef dict) {
-    const auto* reader = segment.Field(field, dict);
-    return !reader || reader->single_valued;
-  };
-  if (type == Type<BooleanFilter>::id()) {
-    const auto& node = irs::utils::downCast<BooleanFilter>(filter);
-    const auto counts = [&](const Clauses& clauses) {
-      if (!clauses.filters.empty()) {
-        return clauses.size() == 1 && CountsFromTerms(*clauses.filters.front(),
-                                                      segment, prefer_parallel);
-      }
-      const auto& terms = clauses.terms;
-      SDB_ASSERT(!terms.empty());
-      const auto& first = terms.front();
-      return terms.size() == 1 || (SameField(first, terms.back()) &&
-                                   disjoint(first.field, first.dict));
-    };
-    if (IsDisjunction(node)) {
-      const auto& should = node.Bucket(Occur::Should);
-      return (!prefer_parallel || should.size() == 1) && counts(should);
-    }
-    if (!IsConjunction(node)) {
-      return false;
-    }
-    const auto& must = node.Bucket(Occur::Must);
-    const auto& excluded = node.Bucket(Occur::MustNot);
-    if (excluded.empty()) {
-      return counts(must);
-    }
-    return !prefer_parallel && must.size() == 1 && !must.filters.empty() &&
-           IsAllDocs(*must.filters.front()) && counts(excluded);
-  }
+  out.split_for_output &= type == Type<ByGranularRange>::id();
   if (type == Type<LevenshteinAutomatonFilter>::id()) {
     const auto& options =
       irs::utils::downCast<LevenshteinAutomatonFilter>(filter).options();
     if (options.max_terms == 1 && !options.with_ties) {
-      return true;
+      return AddMember(out, leaf, One);
     }
   }
-  if (prefer_parallel && type == Type<ByGranularRange>::id()) {
-    return false;
+  return AddMember(out, leaf, Many);
+}
+
+TermBounds ExpansionBounds(const Filter& filter) {
+  if (filter.type() == Type<ByPrefix>::id()) {
+    const auto& prefix = irs::utils::downCast<ByPrefix>(filter).options().term;
+    return {prefix, UpperBoundOf(prefix)};
   }
-  const auto leaf =
-    AnyFieldOf<ByPrefix, ByPrefixes, ByRange, ByGranularRange, AutomatonFilter,
-               LevenshteinAutomatonFilter>(filter);
-  return field_limits::valid(leaf.field) && disjoint(leaf.field, leaf.dict);
+  if (filter.type() == Type<ByRange>::id()) {
+    const auto& range = irs::utils::downCast<ByRange>(filter).options().range;
+    return {RangeLower(range.min, range.min_type),
+            RangeUpper(range.max, range.max_type)};
+  }
+  return {};
+}
+
+std::optional<CountTerms> AnalyzeClauses(const BooleanFilter& node,
+                                         Occur occur) {
+  using enum CountTerms::Multiplicity;
+  const auto& clauses = node.Bucket(occur);
+  SDB_ASSERT(!clauses.empty());
+  if (clauses.size() == 1) {
+    return clauses.filters.empty() ? CountTerms{}
+                                   : AnalyzeCount(*clauses.filters.front());
+  }
+  if (occur == Occur::Must && !clauses.filters.empty()) {
+    return std::nullopt;
+  }
+  CountTerms out{.split_for_output = occur != Occur::Must};
+  const auto terms = node.Terms(occur);
+  for (auto rest = terms; !rest.empty();) {
+    const auto& first = rest.front();
+    const auto end =
+      SameField(first, rest.back())
+        ? rest.end()
+        : absl::c_partition_point(rest, [&](const TermClause& term) {
+            return SameField(first, term);
+          });
+    const auto size = static_cast<size_t>(end - rest.begin());
+    if (!AddMember(out, {first.field, first.dict}, size == 1 ? One : Many)) {
+      return std::nullopt;
+    }
+    rest = rest.subspan(size);
+  }
+  if (clauses.filters.empty()) {
+    return out;
+  }
+  struct Span {
+    DictRef dict;
+    TermBounds bounds;
+  };
+  absl::InlinedVector<Span, 4> spans;
+  spans.reserve(clauses.filters.size());
+  for (const auto& child : clauses.filters) {
+    const auto leaf = ExpansionField(*child);
+    if (!AddExpansion(out, *child, leaf)) {
+      return std::nullopt;
+    }
+    auto bounds = ExpansionBounds(*child);
+    const auto it = absl::c_lower_bound(
+      terms, bounds.lower, [&](const TermClause& term, const bstring& lower) {
+        return std::tie(term.dict, term.term) < std::tie(leaf.dict, lower);
+      });
+    if (it != terms.end() && it->dict == leaf.dict &&
+        (bounds.upper.empty() || it->term < bounds.upper)) {
+      return std::nullopt;
+    }
+    spans.emplace_back(leaf.dict, std::move(bounds));
+  }
+  absl::c_sort(spans, [](const Span& a, const Span& b) {
+    return std::tie(a.dict, a.bounds.lower) < std::tie(b.dict, b.bounds.lower);
+  });
+  for (size_t i = 1; i < spans.size(); ++i) {
+    const auto& prev = spans[i - 1];
+    if (prev.dict == spans[i].dict &&
+        (prev.bounds.upper.empty() ||
+         prev.bounds.upper > spans[i].bounds.lower)) {
+      return std::nullopt;
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+std::optional<CountTerms> AnalyzeCount(const Filter& filter) {
+  const auto type = filter.type();
+  if (IsEmptyFilter(filter) || type == Type<ByTerm>::id()) {
+    return CountTerms{};
+  }
+  if (IsAllDocs(filter)) {
+    return CountTerms{.split_for_output = true};
+  }
+  if (type == Type<BooleanFilter>::id()) {
+    const auto& node = irs::utils::downCast<BooleanFilter>(filter);
+    if (IsDisjunction(node)) {
+      return AnalyzeClauses(node, Occur::Should);
+    }
+    if (!IsConjunction(node)) {
+      return std::nullopt;
+    }
+    const auto& must = node.Bucket(Occur::Must);
+    const auto& excluded = node.Bucket(Occur::MustNot);
+    if (excluded.empty()) {
+      return AnalyzeClauses(node, Occur::Must);
+    }
+    if (must.size() != 1 || must.filters.empty() ||
+        !IsAllDocs(*must.filters.front())) {
+      return std::nullopt;
+    }
+    auto result = AnalyzeClauses(node, Occur::MustNot);
+    if (result) {
+      result->split_for_output = true;
+    }
+    return result;
+  }
+  CountTerms out{.split_for_output = true};
+  if (!AddExpansion(out, filter, ExpansionField(filter))) {
+    return std::nullopt;
+  }
+  return out;
+}
+
+bool CountsFromTerms(const CountTerms& terms, const SegmentView& segment) {
+  using enum CountTerms::Multiplicity;
+  if (!field_limits::valid(terms.field)) {
+    return true;
+  }
+  bool disjoint = true;
+  auto selected = None;
+  for (const auto* reader : segment.Fields(terms.field)) {
+    const auto dict = reader->meta().dict;
+    const auto count = terms.members[static_cast<size_t>(dict.member)];
+    if (dict.layout == terms.layout && count != None) {
+      selected = selected == None ? count : Many;
+      disjoint &= reader->single_valued;
+    }
+  }
+  return selected != Many || disjoint;
 }
 
 size_t AcceptorRank(const Filter& filter) noexcept {

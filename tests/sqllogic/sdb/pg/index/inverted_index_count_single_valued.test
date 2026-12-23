@@ -445,7 +445,11 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Starts With {Field: body(string); Prefix: cat; Posting Lists: 2; Estimated Matches: 6,144; Postings: 6,144; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 4,096
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,096}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,096}
+
+
+statement ok
+SET threads = 2
 
 
 statement ok

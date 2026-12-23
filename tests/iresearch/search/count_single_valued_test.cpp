@@ -450,7 +450,9 @@ TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
   const auto& segment = reader[0];
 
   const auto whole = [&](const irs::Filter& filter, bool parallel = false) {
-    return irs::optimizer::CountsFromTerms(filter, segment, parallel);
+    const auto terms = irs::optimizer::AnalyzeCount(filter);
+    return terms && !(parallel && terms->split_for_output) &&
+           irs::optimizer::CountsFromTerms(*terms, segment);
   };
   const auto check = [&]<typename F> {
     F filter;
@@ -526,8 +528,75 @@ TEST_P(CountSingleValuedTest, term_filters_count_from_terms) {
   negated.Add(Term(kMulti, 5), irs::Occur::MustNot);
   EXPECT_TRUE(whole(negated));
   EXPECT_FALSE(whole(negated, true));
+  negated.Add(
+    irs::TermClause{.field = kMulti, .dict = irs::NumericLayout::kNulls},
+    irs::Occur::MustNot);
+  EXPECT_TRUE(whole(negated));
   negated.Add(Term(kMulti, 6), irs::Occur::MustNot);
   EXPECT_FALSE(whole(negated));
+
+  irs::BooleanFilter mixed;
+  mixed.Add(Term(kSingle, 5), irs::Occur::Should);
+  mixed.Add(
+    irs::TermClause{.field = kSingle, .dict = irs::NumericLayout::kNulls},
+    irs::Occur::Should);
+  mixed.SetMinShouldMatch(1);
+  EXPECT_TRUE(whole(mixed));
+  mixed.Add(
+    irs::TermClause{.field = kSingle, .dict = irs::StringLayout::kStrings},
+    irs::Occur::Should);
+  EXPECT_FALSE(whole(mixed));
+
+  irs::BooleanFilter elements;
+  elements.Add(irs::TermClause{.field = kSingle,
+                               .dict = irs::NumericListLayout::kNumbers,
+                               .term = Encode(5)},
+               irs::Occur::Should);
+  elements.Add(irs::TermClause{.field = kSingle,
+                               .dict = irs::NumericListLayout::kNullElements},
+               irs::Occur::Should);
+  elements.SetMinShouldMatch(1);
+  EXPECT_FALSE(whole(elements));
+}
+
+TEST(CountTermBounds, union_requires_disjoint_intervals) {
+  const auto prefix = [](irs::bstring term) {
+    auto filter = std::make_unique<irs::ByPrefix>();
+    *filter->mutable_field_id() = kSingle;
+    filter->mutable_options()->term = std::move(term);
+    return filter;
+  };
+  const auto range = [](irs::BoundType end) {
+    auto filter = std::make_unique<irs::ByRange>();
+    *filter->mutable_field_id() = kSingle;
+    auto& bounds = filter->mutable_options()->range;
+    bounds.max = {'b'};
+    bounds.max_type = end;
+    return filter;
+  };
+  const auto can_union = [](irs::Filter::ptr left, irs::Filter::ptr right) {
+    irs::BooleanFilter filter;
+    filter.Add(std::move(left), irs::Occur::Should);
+    filter.Add(std::move(right), irs::Occur::Should);
+    filter.SetMinShouldMatch(1);
+    return irs::optimizer::AnalyzeCount(filter);
+  };
+  EXPECT_TRUE(can_union(prefix({'b'}), range(irs::BoundType::Exclusive)));
+  EXPECT_FALSE(can_union(prefix({'b'}), range(irs::BoundType::Inclusive)));
+  EXPECT_TRUE(can_union(prefix({'a', 0xff}), prefix({'b'})));
+  EXPECT_FALSE(can_union(prefix({0xff}), prefix({0xff, 0})));
+  EXPECT_FALSE(can_union(prefix({'a'}), prefix({'a', 'b'})));
+  EXPECT_FALSE(can_union(prefix({'a'}), std::make_unique<irs::ByPhrase>()));
+
+  irs::BooleanFilter filter;
+  filter.Add(prefix({'a'}), irs::Occur::Should);
+  filter.Add(irs::TermClause{.field = kSingle, .term = {'b'}},
+             irs::Occur::Should);
+  filter.SetMinShouldMatch(1);
+  EXPECT_TRUE(irs::optimizer::AnalyzeCount(filter));
+  filter.Add(irs::TermClause{.field = kSingle, .term = {'a', 0}},
+             irs::Occur::Should);
+  EXPECT_FALSE(irs::optimizer::AnalyzeCount(filter));
 }
 
 TEST_P(CountSingleValuedTest, split_counts_cut_through_runs_of_rows) {

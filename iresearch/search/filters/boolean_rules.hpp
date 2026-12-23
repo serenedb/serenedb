@@ -20,6 +20,11 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <optional>
+
+#include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/filters/filter_optimizer.hpp"
 
@@ -37,8 +42,22 @@ void InitOrAcceptorFusion();
 
 size_t AcceptorRank(const Filter& filter) noexcept;
 
-bool CountsFromTerms(const Filter& filter, const SegmentView& segment,
-                     bool prefer_parallel);
+struct CountTerms {
+  enum class Multiplicity : uint8_t {
+    None,
+    One,
+    Many,
+  };
+
+  field_id field = field_limits::invalid();
+  std::array<Multiplicity, kDictMembers> members{};
+  DictLayout layout = DictLayout::String;
+  bool split_for_output = false;
+};
+
+std::optional<CountTerms> AnalyzeCount(const Filter& filter);
+
+bool CountsFromTerms(const CountTerms& terms, const SegmentView& segment);
 
 bool NormalizeTerms(BooleanFilter& node, bool scored);
 

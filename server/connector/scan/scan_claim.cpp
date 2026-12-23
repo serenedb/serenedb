@@ -487,11 +487,17 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
 
   const auto where = g.ClaimedWhere();
-  const bool counts_where =
-    g.shape == ScanShape::Count && g.col_filters.empty() && where;
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
-  const bool prefer_parallel = !single && g.segment_order.size() < threads;
+  const bool serial = threads == 1 || single;
+  const bool count_only =
+    g.shape == ScanShape::Count && g.col_filters.empty() &&
+    (!g.pushed_filters || g.pushed_filters->GetMultiColumnFilters().empty());
+  const auto terms = count_only && !serial && where
+                       ? irs::optimizer::AnalyzeCount(*where)
+                       : std::nullopt;
+  const bool count_terms =
+    terms && (!terms->split_for_output || g.segment_order.size() >= threads);
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   std::vector<duckdb::RowGroupOrderKey> keys;
@@ -513,9 +519,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     const auto count = groups.Count();
     const bool split =
       g.splittable && count > 1 &&
-      !(counts_where && !segment.skips && !sub.HasDeletes() &&
+      !(count_only && !segment.skips && !sub.HasDeletes() &&
         !UsesColumnForms(g, sub) &&
-        irs::optimizer::CountsFromTerms(*where, sub, prefer_parallel));
+        (serial ||
+         (count_terms && irs::optimizer::CountsFromTerms(*terms, sub))));
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
       ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);

@@ -13,13 +13,13 @@ CREATE TEXT SEARCH DICTIONARY counts_words AS split_text() WITH (frequency, posi
 statement ok
 CREATE TABLE counts_docs (
   id INTEGER PRIMARY KEY, code VARCHAR NOT NULL, n INTEGER NOT NULL,
-  body VARCHAR NOT NULL, tag VARCHAR, net CIDR, bucket INTEGER
+  body VARCHAR NOT NULL, tag VARCHAR, net CIDR, bucket INTEGER, category VARCHAR
 ) WITH (compaction_interval = 0, row_group_size = 2048);
 
 
 statement ok
-CREATE INDEX counts_idx ON counts_docs USING inverted (id, code, n, body counts_words, tag, net)
-  INCLUDE (bucket);
+CREATE INDEX counts_idx ON counts_docs USING inverted
+  (id, code, n, body counts_words, tag, net, category) INCLUDE (bucket);
 
 
 statement ok
@@ -31,7 +31,7 @@ SELECT i, (ARRAY['car', 'cart', 'can', 'dog'])[1 + i % 4], i % 64,
                   ELSE 'shared dog' END ||
        CASE i // 2048 WHEN 0 THEN ' left' WHEN 1 THEN ' middle' ELSE ' right' END,
        NULL, CASE WHEN i % 2 = 0 THEN '10.0.0.0/8'::CIDR ELSE '192.168.0.0/16'::CIDR END,
-       i // 2048
+       i // 2048, (ARRAY[NULL, 'car', 'cart', 'dog'])[1 + i % 4]
 FROM range(6144) t(i) ORDER BY i;
 
 
@@ -344,7 +344,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Or {Posting Lists: 2; Estimated Matches: 5,760; Postings: 9,216; Time: 0µs}
             Terms {Field: body(string); Values: 'cat', 'dog'}
         Index Filter Execute: Total: 0µs; Rows: 6,144
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 6,144}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 6,144}
 
 
 query
@@ -361,7 +361,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           And {Posting Lists: 2; Estimated Matches: 3,456; Postings: 9,216; Time: 0µs}
             Terms {Field: body(string); Values: 'cat', 'dog'}
         Index Filter Execute: Total: 0µs; Rows: 3,072
-          count::Subtract {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 3,072}
+          count::Subtract {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3,072}
 
 
 query
@@ -379,7 +379,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Should {Min Match: 2}
               Terms {Field: body(string); Values: 'cat', 'dog', 'fox'}
         Index Filter Execute: Total: 0µs; Rows: 4,608
-          count::BooleanWindow {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,608}
+          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
 
 
 query
@@ -397,7 +397,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Should {Min Match: 2}
               Terms {Field: code(string); Values: 'can', 'car', 'cart'}
         Index Filter Execute: Total: 0µs; Rows: 0
-          count::BooleanWindow {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 0}
+          count::BooleanWindow {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 0}
 
 
 query
@@ -413,7 +413,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Phrase {Field: body(string); Parts: "Term:cat(0, 0); Term:dog(1, 1);"; Posting Lists: 2; Estimated Matches: 3,991; Postings: 9,216; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::Walk<lead::TwoPhase> {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -433,7 +433,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Must Not
               Terms {Field: body(string); Values: 'dog'}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -450,7 +450,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Not {Posting Lists: 2; Estimated Matches: 1,152; Postings: 6,144; Time: 0µs}
             Terms {Field: body(string); Values: 'cat', 'cats'}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::Subtract {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::Subtract {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -468,7 +468,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Terms {Field: code(string); Values: 'car'}
             Terms {Field: n(numeric); Values: 4}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -487,7 +487,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Granular Range {Field: n(numeric); Range: >=2, <=5; Posting Lists: 4; Estimated Matches: 384; Postings: 384; Time: 0µs}
             Granular Range {Field: n(numeric); Range: >=4, <=8; Posting Lists: 5; Estimated Matches: 480; Postings: 480; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 672
-          count::WholeCount {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 672}
+          count::WholeCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 672}
 
 
 query
@@ -539,7 +539,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Starts With {Field: body(string); Prefix: shar; Posting Lists: 2; Estimated Matches: 6,144; Postings: 7,680; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 6,144
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 6,144}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 6,144}
 
 
 query
@@ -556,7 +556,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Or {Posting Lists: 2; Estimated Matches: 3,413; Postings: 4,096; Time: 0µs}
             Terms {Field: body(string); Values: 'left', 'right'}
         Index Filter Execute: Total: 0µs; Rows: 4,096
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,096}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,096}
 
 
 query
@@ -572,7 +572,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Starts With {Field: body(string); Prefix: fo; Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::TermCount {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -589,7 +589,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Or {Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
             Terms {Field: body(string); Values: 'absent', 'fox'}
         Index Filter Execute: Total: 0µs; Rows: 1,536
-          count::TermCount {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 1,536}
+          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 1,536}
 
 
 query
@@ -605,7 +605,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Starts With Any {Field: net(cidr); Prefixes: 17, 0.0.0.0/0 .. 10.1.0.0/16; Posting Lists: 1; Estimated Matches: 3,072; Postings: 3,072; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 3,072
-          count::TermCount {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 3,072}
+          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3,072}
 
 
 query
@@ -637,7 +637,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Levenshtein {Field: body(string); Target: cats; Max Terms: 0; Posting Lists: 2; Estimated Matches: 6,144; Postings: 6,144; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 4,608
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,608}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
 
 
 query
@@ -765,6 +765,106 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE code LIKE 'do%' OR code LIKE 'car%';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=4608, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Or {Estimated Matches: 3,552; Total: 0µs; Time: 0µs}
+            Starts With {Field: code(string); Prefix: do; Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
+            Starts With {Field: code(string); Prefix: car; Posting Lists: 2; Estimated Matches: 3,072; Postings: 3,072; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,608
+          count::WholeCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE code LIKE 'car%' OR code = 'dog';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=4608, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Or {Posting Lists: 1; Estimated Matches: 3,552; Postings: 1,536; Total: 0µs; Time: 0µs}
+            Terms {Field: code(string); Values: 'dog'}
+            Starts With {Field: code(string); Prefix: car; Posting Lists: 2; Estimated Matches: 3,072; Postings: 3,072; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,608
+          count::WholeCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE code < 'car' OR code > 'cart';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=3072, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Or {Estimated Matches: 2,688; Total: 0µs; Time: 0µs}
+            Range {Field: code(string); Range: <car; Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
+            Range {Field: code(string); Range: >cart; Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 3,072
+          count::WholeCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3,072}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE category LIKE 'car%' OR category IS NULL;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=4608, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Or {Posting Lists: 1; Estimated Matches: 3,552; Postings: 1,536; Total: 0µs; Time: 0µs}
+            Terms {Field: category(null)}
+            Starts With {Field: category(string); Prefix: car; Posting Lists: 2; Estimated Matches: 3,072; Postings: 3,072; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,608
+          count::WholeCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE body @@ ts_starts_with('fo');
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=1536, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Starts With {Field: body(string); Prefix: fo; Posting Lists: 1; Estimated Matches: 1,536; Postings: 1,536; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 1,536
+<REGEX>:          count::TermCount \{Plans: (1; Calls: 7|2; Calls: 8); (Plan: 0µs; )?Time: 0µs; Rows: 1,536\}
+
+
+query
+SELECT
+  (SELECT count(*) FROM counts_idx WHERE code LIKE 'do%' OR code LIKE 'car%') AS prefixes,
+  (SELECT count(*) FROM counts_idx WHERE code LIKE 'car%' OR code = 'dog') AS prefix_term,
+  (SELECT count(*) FROM counts_idx WHERE code < 'car' OR code > 'cart') AS ranges,
+  (SELECT count(*) FROM counts_idx WHERE category LIKE 'car%' OR category IS NULL) AS prefix_null,
+  (SELECT count(*) FROM counts_idx WHERE body @@ ts_starts_with('fo')) AS multi_prefix;
+----
+prefixes	prefix_term	ranges	prefix_null	multi_prefix
+4608	4608	3072	4608	1536
+
+
+query
 SELECT
   (SELECT count(*) FROM counts_idx WHERE body @@ ts_any(['fox', 'fox'])) AS repeated_term,
   (SELECT count(*) FROM counts_idx WHERE code IN ('car', 'can', 'car')) AS in_list,
@@ -783,7 +883,7 @@ SET threads = 1;
 statement ok
 INSERT INTO counts_docs
 SELECT 6144 + id, code, n, CASE WHEN id % 2 = 0 THEN 'cat' ELSE 'cats' END,
-       CASE WHEN id % 2 = 0 THEN 'car' ELSE 'cart' END, NULL, bucket
+       CASE WHEN id % 2 = 0 THEN 'car' ELSE 'cart' END, NULL, bucket, category
 FROM counts_docs;
 
 
@@ -800,7 +900,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
           Starts With {Field: body(string); Prefix: cat; Posting Lists: 4; Estimated Matches: 12,288; Postings: 12,288; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 10,752
-          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,608}
+          count::BooleanBitset {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,608}
           count::WholeCount {Plans: 1; Calls: 3; <slt:ignore>Time: 0µs; Rows: 6,144}
 
 
@@ -835,7 +935,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Terms {Field: tag(string); Values: 'absent', 'car'}
             Terms {Field: tag(null)}
         Index Filter Execute: Total: 0µs; Rows: 3,072
-          count::Subtract {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 3,072}
+          count::Subtract {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 3,072}
 
 
 query
@@ -874,10 +974,68 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
-SELECT count(*) AS two_segments FROM counts_idx WHERE code IN ('car', 'can', 'car');
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE category IN ('car', 'cart') OR category IS NULL;
 ----
-two_segments
-6144
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=2457, rows=9216, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          Or {Posting Lists: 6; Estimated Matches: 7,104; Postings: 9,216; Time: 0µs}
+            Terms {Field: category(string); Values: 'car', 'cart'}
+            Terms {Field: category(null)}
+        Index Filter Execute: Total: 0µs; Rows: 9,216
+          count::WholeCount {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 9,216}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE category NOT IN ('car', 'cart');
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=2457, rows=3072, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          Not {Posting Lists: 6; Estimated Matches: 3,072; Postings: 9,216; Time: 0µs}
+            Terms {Field: category(string); Values: 'car', 'cart'}
+            Terms {Field: category(null)}
+        Index Filter Execute: Total: 0µs; Rows: 3,072
+          count::Subtract {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 3,072}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM counts_idx WHERE category NOT LIKE 'car%';
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=2457, rows=3072, time=0.000000s) Index: counts_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
+          Not {Posting Lists: 2; Estimated Matches: 3,072; Postings: 3,072; Total: 0µs; Time: 0µs}
+            Terms {Field: category(null)}
+            Starts With {Field: category(string); Prefix: car; Posting Lists: 4; Estimated Matches: 6,144; Postings: 6,144; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 3,072
+          count::Subtract {Plans: 2; Calls: 6; Plan: 0µs; Time: 0µs; Rows: 3,072}
+
+
+query
+SELECT
+  (SELECT count(*) FROM counts_idx WHERE code IN ('car', 'can', 'car')) AS two_segments,
+  (SELECT count(*) FROM counts_idx WHERE category IN ('car', 'cart') OR category IS NULL) AS in_null,
+  (SELECT count(*) FROM counts_idx WHERE category NOT IN ('car', 'cart')) AS not_in,
+  (SELECT count(*) FROM counts_idx WHERE category NOT LIKE 'car%') AS not_prefix;
+----
+two_segments	in_null	not_in	not_prefix
+6144	9216	3072	3072
 
 
 statement ok

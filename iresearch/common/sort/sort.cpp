@@ -12,6 +12,8 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
+#include <utility>
+
 namespace duckdb {
 
 Sort::Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
@@ -141,7 +143,8 @@ public:
 	    : merging(range.begin >= std::min<idx_t>(range.end, sorter.SortedRows())
 	                  ? irs::RowSorter::Merging {}
 	                  : sorter.StartMerge(batch_rows, range)),
-	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
+	      parts(merging.merge ? merging.merge->Parts() : 0), rows(merging.merge ? merging.merge->Rows() : 0),
+	      unfinished_parts(parts) {
 	}
 
 	idx_t MaxThreads() override {
@@ -161,8 +164,10 @@ public:
 
 	irs::RowSorter::Merging merging;
 	const idx_t parts;
+	const idx_t rows;
 	std::atomic<idx_t> next_part {0};
 	std::atomic<idx_t> unfinished_parts;
+	std::atomic<idx_t> given_rows {0};
 
 	//! Materialized column data (optional)
 	std::unique_ptr<BatchedDataCollection> column_data;
@@ -176,6 +181,7 @@ public:
 	irs::RowGatherer gatherer;
 	irs::RowMerge::Scan::Buffers buffers;
 	idx_t part = 0;
+	idx_t unreported_rows = 0;
 	std::optional<irs::RowMerge::Scan> scan;
 	std::unique_ptr<irs::PartsAhead> ahead;
 };
@@ -231,15 +237,13 @@ static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate
 	}
 }
 
-SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
-	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
-	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
+static SourceResultType NextChunk(SortGlobalSourceState &gstate, SortLocalSourceState &lstate, DataChunk &chunk,
+                                  const InterruptState &interrupt) {
 	if (!lstate.ahead) {
 		return NextRows(gstate, lstate, chunk) ? SourceResultType::HAVE_MORE_OUTPUT : SourceResultType::FINISHED;
 	}
-	const auto result = lstate.ahead->Next(chunk, input.interrupt_state);
+	const auto result = lstate.ahead->Next(chunk, interrupt);
 	lstate.part = lstate.ahead->Part();
-	gstate.unfinished_parts.store(gstate.parts - lstate.part, std::memory_order_relaxed);
 	if (result == SourceResultType::FINISHED) {
 		lstate.ahead.reset();
 		gstate.FreeRows();
@@ -247,11 +251,23 @@ SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSou
 	return result;
 }
 
+SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
+	static constexpr idx_t PROGRESS_STEPS = 1024;
+	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
+	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
+	const auto result = NextChunk(gstate, lstate, chunk, input.interrupt_state);
+	lstate.unreported_rows += chunk.size();
+	if (result == SourceResultType::FINISHED || lstate.unreported_rows >= gstate.rows / PROGRESS_STEPS) {
+		gstate.given_rows.fetch_add(std::exchange(lstate.unreported_rows, 0), std::memory_order_relaxed);
+	}
+	return result;
+}
+
 ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
 	ProgressData progress;
-	progress.done = static_cast<double>(gstate.parts - gstate.unfinished_parts.load(std::memory_order_relaxed));
-	progress.total = static_cast<double>(gstate.parts);
+	progress.done = static_cast<double>(gstate.given_rows.load(std::memory_order_relaxed));
+	progress.total = static_cast<double>(gstate.rows);
 	return progress;
 }
 

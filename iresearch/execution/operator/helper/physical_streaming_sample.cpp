@@ -46,15 +46,35 @@ public:
 
 	// Counters for row-count SYSTEM sampling.
 	idx_t system_rows_seen;
+
+	bool takes_vector = false;
+	idx_t left_in_vector = 0;
 };
 
 void PhysicalStreamingSample::SystemSamplePercent(DataChunk &input, DataChunk &result, OperatorState &state_p) const {
-	// system sampling: we throw one dice per chunk
+	// system sampling: we throw one dice per vector
 	auto &state = state_p.Cast<StreamingSampleOperatorState>();
-	double rand = state.random.NextRandom();
-	if (rand <= percentage) {
-		// rand is smaller than sample_size: output chunk
+	if (!sample_options->repeatable) {
+		if (state.random.NextRandom() <= percentage) {
+			result.Reference(input);
+		}
+		return;
+	}
+	idx_t result_count = 0;
+	SelectionVector sel(input.size());
+	for (idx_t i = 0; i < input.size(); i++) {
+		if (state.left_in_vector == 0) {
+			state.takes_vector = state.random.NextRandom() <= percentage;
+			state.left_in_vector = STANDARD_VECTOR_SIZE;
+		}
+		state.left_in_vector--;
+		sel.set_index(result_count, i);
+		result_count += state.takes_vector;
+	}
+	if (result_count == input.size()) {
 		result.Reference(input);
+	} else if (result_count > 0) {
+		result.Slice(input, sel, result_count);
 	}
 }
 

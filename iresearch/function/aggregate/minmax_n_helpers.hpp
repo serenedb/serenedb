@@ -106,7 +106,6 @@ public:
 	}
 
 private:
-	static constexpr uint32_t FIRST_ENTRIES = 16;
 	static constexpr bool HAS_VALUES = !std::is_same_v<V, NoValue>;
 
 	struct Entry {
@@ -126,7 +125,7 @@ private:
 	};
 
 	void Grow(ArenaAllocator &allocator) {
-		const auto grown = std::min(n, std::max(4 * allocated, FIRST_ENTRIES));
+		const auto grown = std::min(n, std::max(2 * allocated, uint32_t {1}));
 		const auto old_bytes = allocated * sizeof(Entry);
 		const auto bytes = grown * sizeof(Entry);
 		entries = reinterpret_cast<Entry *>(

@@ -189,6 +189,7 @@ void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
 
 bool RowSorter::IsFull(const RowUnit& unit) const {
   constexpr size_t kLeastUnitsPerLimit = 32;
+  constexpr size_t kLeastRows = STANDARD_VECTOR_SIZE / 4;
   if (unit.CachedBytes() >= UnitBytes()) {
     return true;
   }
@@ -201,7 +202,7 @@ bool RowSorter::IsFull(const RowUnit& unit) const {
     return sorted + unit.Size() * _threads >= limit;
   }
   const size_t rows = limit / std::max(2 * _threads, kLeastUnitsPerLimit);
-  return unit.Size() >= std::max<size_t>(rows, STANDARD_VECTOR_SIZE);
+  return unit.Size() >= std::max(rows, kLeastRows);
 }
 
 void RowSorter::SortUnit(Local& local) {

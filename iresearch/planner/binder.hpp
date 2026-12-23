@@ -320,6 +320,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
 public:
 	DUCKDB_API static std::shared_ptr<Binder> CreateBinder(ClientContext &context, optional_ptr<Binder> parent = nullptr,
 	                                                  BinderType binder_type = BinderType::REGULAR_BINDER);
+	//! A binder for a part of this statement that sees the rows given to it and no enclosing query
+	std::shared_ptr<Binder> CreateRowBinder();
 	static std::vector<QualifiedName> TruncateIdentitySequences(ClientContext &context, TableCatalogEntry &table);
 	static bool DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
 	                                 const IdentifierEquality &equals);
@@ -492,7 +494,6 @@ public:
 		}
 	}
 	void CheckColumnRead(Binding &binding, const Identifier &column);
-	void AdoptPrivilegeChecks(Binder &other);
 	void CheckPrivileges();
 	optional_ptr<CatalogEntry> BindRoutine(const QualifiedName &name, RoutineReference &routine, AclMode use,
 	                                       OnEntryNotFound if_not_found, CatalogType type = CatalogType::MACRO_ENTRY,
@@ -583,7 +584,6 @@ public:
 	static optional_ptr<ParsedExpression> GetResolvedColumnExpression(ParsedExpression &root_expr);
 
 	void SetAlwaysRequireRebind();
-	void AdoptStatementProperties(Binder &other);
 	void SetInsideSubquery();
 	bool IsInsideSubquery() const;
 

@@ -43,6 +43,12 @@ std::shared_ptr<Binder> Binder::CreateBinder(ClientContext &context, optional_pt
 	return std::shared_ptr<Binder>(new Binder(context, parent ? parent->shared_from_this() : nullptr, binder_type));
 }
 
+std::shared_ptr<Binder> Binder::CreateRowBinder() {
+	auto binder = CreateBinder(context, this);
+	binder->active_binders.clear();
+	return binder;
+}
+
 Binder::Binder(ClientContext &context, std::shared_ptr<Binder> parent_p, BinderType binder_type)
     : context(context), bind_context(*this), parent(std::move(parent_p)), binder_type(binder_type),
       global_binder_state(parent ? parent->global_binder_state : std::make_shared<GlobalBinderState>()),
@@ -439,23 +445,6 @@ void Binder::SetAlwaysRequireRebind() {
 	properties.always_require_rebind = true;
 }
 
-void Binder::AdoptStatementProperties(Binder &other) {
-	auto &properties = GetStatementProperties();
-	auto &source = other.GetStatementProperties();
-	D_ASSERT(&source != &properties);
-	for (auto &[name, identity] : source.read_databases) {
-		auto entry = properties.read_databases.emplace(name, identity);
-		D_ASSERT(entry.first->second == identity);
-	}
-	for (auto &[name, modification] : source.modified_databases) {
-		auto entry = properties.modified_databases.emplace(name, modification);
-		D_ASSERT(entry.first->second.identity == modification.identity);
-		entry.first->second.modifications |= modification.modifications;
-	}
-	properties.parallel_unsafe |= source.parallel_unsafe;
-	properties.always_require_rebind |= source.always_require_rebind;
-}
-
 void Binder::AddTableName(std::string table_name) {
 	global_binder_state->table_names.insert(std::move(table_name));
 }
@@ -561,7 +550,7 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 	std::vector<LogicalType> types;
 	std::vector<Identifier> names;
 
-	auto binder = Binder::CreateBinder(context);
+	auto binder = CreateRowBinder();
 
 	std::vector<ColumnIndex> bound_columns;
 	idx_t column_count = 0;
@@ -575,7 +564,6 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 	}
 	const auto table_column_count = bound_columns.size();
 
-	binder->acting = acting;
 	binder->bind_context
 	    .AddBaseTable(update_table_index, alias, names, types, bound_columns, table, std::move(virtual_columns))
 	    .checks = global_binder_state->trigger_bases.count(node) ? RelationChecks() : ReadChecks(table, target);
@@ -613,8 +601,6 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;
 	properties.return_type = StatementReturnType::QUERY_RESULT;
-	AdoptPrivilegeChecks(*binder);
-	AdoptStatementProperties(*binder);
 	return result;
 }
 

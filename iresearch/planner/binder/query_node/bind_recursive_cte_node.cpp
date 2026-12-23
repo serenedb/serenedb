@@ -50,7 +50,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
 
 	// Create temporary binder to bind expressions
-	auto aggregate_binder = Binder::CreateBinder(context, nullptr);
+	auto aggregate_binder = CreateRowBinder();
 	ErrorData error;
 	FunctionBinder function_binder(*aggregate_binder);
 	aggregate_binder->bind_context.AddGenericBinding(setop_index, statement.ctename, result.names, result.types);
@@ -206,8 +206,6 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			    expr->ToString());
 		}
 	}
-	AdoptPrivilegeChecks(*aggregate_binder);
-	AdoptStatementProperties(*aggregate_binder);
 
 	if (key_targets.empty() && !payload_references.empty()) {
 		throw BinderException("USING KEY clause requires at least one key column.");

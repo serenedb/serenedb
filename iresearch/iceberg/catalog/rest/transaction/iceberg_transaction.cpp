@@ -1,6 +1,7 @@
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction.hpp"
 
 #include "iresearch/common/assert.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -409,6 +410,9 @@ void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::ve
 		return;
 	}
 	try {
+		SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
+			throw IOException("intentional debug error");
+		}
 		fs.RemoveFiles(paths);
 		DUCKDB_LOG(context, IcebergLogType, "Iceberg Transaction Cleanup, deleted %llu %s(s)",
 		           static_cast<uint64_t>(paths.size()), description);

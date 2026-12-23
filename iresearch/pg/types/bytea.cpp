@@ -33,14 +33,15 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
+
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::pg {
 namespace {
 
 irs::pg::SqlErrorData InvalidHexDigit(std::string_view text) {
   int length = 1;
-  duckdb::Utf8Proc::UTF8ToCodepoint(text.data(), length, text.size());
+  irs::utf8_utils::Utf8ToCodepoint(text.data(), length, text.size());
   return SQL_ERROR_DATA(
     ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("invalid hexadecimal digit: \"",

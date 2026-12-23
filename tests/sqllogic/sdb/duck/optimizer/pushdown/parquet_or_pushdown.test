@@ -1,0 +1,73 @@
+control substitution on
+
+# description: Test Parquet With Pushing Down of OR Filters
+
+# SereneDB identifies scan predicates as column filters. A residual FILTER counts the rows that pass optional filters.
+statement ok
+SET explain_output_format='CLI'
+
+# Multiple column in the root OR node, don't push down
+query
+EXPLAIN SELECT tbl.a, tbl.b FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a, b) WHERE a=1 OR b=false
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*FILTER.*a = 1.*OR.*b = false.*PARQUET_SCAN.*
+
+query
+EXPLAIN SELECT tbl.a, tbl.b FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a, b) WHERE a=1 OR b=false
+----
+explain_key	explain_value
+physical_plan	<!REGEX>:.*PARQUET_SCAN.*Column Filter:.*
+
+# Single column in the root OR node
+query
+EXPLAIN SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR a=2
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*a = 1.*OR.*a = 2.*
+
+# Single column + root OR node with AND
+query
+EXPLAIN SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR (a>3 AND a<5)
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*a = 1.*OR.*a > 3.*AND.*a < 5.*
+
+# Single column multiple ORs
+query
+EXPLAIN SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR a>3 OR a<5
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*a = 1.*OR.*a > 3.*OR.*a < 5.*
+
+# Testing not equal
+query
+EXPLAIN SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a!=1 OR a>3 OR a<2
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*PARQUET_SCAN.*Column Filter:.*a != 1.*OR.*a > 3.*OR.*a < 2.*
+
+# Multiple OR filters connected with ANDs
+query
+EXPLAIN SELECT tbl.a, tbl.b, tbl.c FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a,b,c) WHERE (a<2 OR a>3) AND (a=1 OR a=4) AND (b=false OR c=1);
+----
+explain_key	explain_value
+physical_plan	<REGEX>:.*FILTER.*b = false.*OR.*c = 1.*PARQUET_SCAN.*Column Filter:.*a < 2.*OR.*a > 3.*AND.*a = 1.*OR.*a = 4.*
+
+# Testing the number of rows filtered (column "a" has eight values: 0 .. 7)
+statement ok
+PRAGMA enable_profiling
+
+# should return 2 rows: 0 and 7
+query
+EXPLAIN ANALYZE SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a<1 OR a>6;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*FILTER.*2 rows.*PARQUET_SCAN.*Column Filter:.*a < 1.*OR.*a > 6.*
+
+# should return 1 row: 0
+query
+EXPLAIN ANALYZE SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a<1 OR a>8;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*FILTER.*1 row.*PARQUET_SCAN.*Column Filter:.*a < 1.*OR.*a > 8.*

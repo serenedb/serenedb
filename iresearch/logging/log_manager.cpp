@@ -240,7 +240,7 @@ void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_lo
 
 		new_config.enabled_log_types.insert(lookup->name);
 
-		min_log_level = MinValue(min_log_level, lookup->level);
+		min_log_level = std::min(min_log_level, lookup->level);
 	}
 
 	new_config.level = min_log_level;

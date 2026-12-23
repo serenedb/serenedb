@@ -126,9 +126,9 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 				if (target_distinct.source == DistinctCountSource::CARDINALITY || target_distinct.distinct_count == 0) {
 					continue;
 				}
-				auto source_count = MinValue(source_distinct.distinct_count, source_stats->cardinality);
-				auto target_count = MinValue(target_distinct.distinct_count, target_stats->cardinality);
-				fraction = MinValue(fraction, static_cast<double>(source_count) / static_cast<double>(target_count));
+				auto source_count = std::min(source_distinct.distinct_count, source_stats->cardinality);
+				auto target_count = std::min(target_distinct.distinct_count, target_stats->cardinality);
+				fraction = std::min(static_cast<double>(source_count) / static_cast<double>(target_count), fraction);
 			}
 			if (valid_columns && fraction <= MAX_KEY_RATIO &&
 			    (!best || fraction < best_fraction ||
@@ -166,7 +166,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator &op) {
 		auto stats = *target_stats;
 		stats.cardinality = LossyNumericCast<idx_t>(std::ceil(static_cast<double>(stats.cardinality) * best_fraction));
 		for (auto &column : stats.columns) {
-			column.distinct_count.distinct_count = MinValue(column.distinct_count.distinct_count, stats.cardinality);
+			column.distinct_count.distinct_count = std::min(column.distinct_count.distinct_count, stats.cardinality);
 		}
 		restricted_stats.emplace(target, std::move(stats));
 		cte_info_map[best->source]->references.push_back(*source_ref);

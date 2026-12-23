@@ -54,17 +54,19 @@
 #include "iresearch/common/string_format.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+#include <absl/strings/strip.h>
 #include <absl/strings/substitute.h>
 
 #include <span>
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -84,6 +86,7 @@
 #include "linenoise/highlighting.hpp"
 #include "iresearch/shell/shell_extension.hpp"
 #include <ctype.h>
+#include <fast_float/fast_float.h>
 #include <algorithm>
 #include <cerrno>
 #include <cmath>
@@ -91,6 +94,7 @@
 #if !defined(_WIN32) && !defined(WIN32)
 #include <fcntl.h>
 #include <signal.h>
+#include <sys/wait.h>
 #if !defined(__RTP__) && !defined(_WRS_KERNEL)
 #include <pwd.h>
 #endif
@@ -122,6 +126,7 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/posix.hpp"
 
 #include <tuple>
 #include <utility>
@@ -465,6 +470,15 @@ ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
 ShellState::~ShellState() {
 	interrupt_context.store(nullptr, std::memory_order_release);
 	StopInterruptWatcher();
+	last_result.reset();
+	conn.reset();
+	db.reset();
+	if (engine.close) {
+		engine.close();
+	}
+	doXdgOpen = 0;
+	ResetOutput();
+	ClearTempFile();
 }
 
 bool ShellState::IsSpace(char c) {
@@ -505,7 +519,7 @@ idx_t ShellState::RenderLength(const char *str, idx_t str_len) {
 #else
 	idx_t n = 0;
 	for (idx_t i = 0; i < str_len; i++) {
-		if (!duckdb::Utf8Proc::IsContinuation(str[i])) {
+		if (!irs::utf8_utils::IsContinuation(str[i])) {
 			n++;
 		}
 	}
@@ -521,27 +535,50 @@ idx_t ShellState::RenderLength(const std::string &str) {
 	return RenderLength(str.c_str(), str.size());
 }
 
-int ShellState::RunInitialCommand(const char *sql, bool bail) {
-	int rc = 0;
-	if (sql[0] == '.') {
-		rc = DoMetaCommand(sql);
-		if (rc && bail) {
-			return rc == 2 ? false : rc;
-		}
-	} else if (sql[0] == '\\') {
+std::optional<int> ShellState::RunCommandLine(const char *text) {
+	if (text[0] == '.') {
+		return DoMetaCommand(text);
+	}
+	if (text[0] == '\\') {
 		bool query_consumed = false;
-		rc = DoBackslashCommand(sql, std::string_view(), query_consumed);
-		if (rc && bail) {
-			return rc == 2 ? false : rc;
-		}
-	} else {
-		std::string zErrMsg;
-		BEGIN_TIMER;
-		auto res = ExecuteSQL(sql);
-		END_TIMER;
-		if (res == SuccessState::FAILURE && bail) {
-			return 1;
-		}
+		return DoBackslashCommand(text, std::string_view(), query_consumed);
+	}
+	if (text[0] == '!') {
+		return RunSystemCommand(text + 1);
+	}
+	return std::nullopt;
+}
+
+int ShellState::RunInitialCommand(const char *sql, bool bail) {
+	if (const auto rc = RunCommandLine(sql)) {
+		return bail && *rc != 2 ? *rc : 0;
+	}
+	BEGIN_TIMER;
+	auto res = ExecuteSQL(sql);
+	END_TIMER;
+	return res == SuccessState::FAILURE && bail ? 1 : 0;
+}
+
+int ShellState::RunSystemCommand(std::string_view command) {
+	if (safe_mode) {
+		Print(PrintOutput::STDERR, "!/.shell/.system cannot be used in -safe mode\n");
+		return 1;
+	}
+	const std::string text {absl::StripAsciiWhitespace(command)};
+	if (text.empty()) {
+		PrintDatabaseError("Invalid Command Error: Invalid usage of command '!'\n\nUsage: '!CMD ARGS...'");
+		return 1;
+	}
+	fflush(out);
+	fflush(stdout);
+	int status = system(text.c_str());
+#if !defined(_WIN32) && !defined(WIN32)
+	if (WIFEXITED(status)) {
+		status = WEXITSTATUS(status);
+	}
+#endif
+	if (status) {
+		Print(PrintOutput::STDERR, absl::StrCat("System command returns ", status, "\n"));
 	}
 	return 0;
 }
@@ -570,21 +607,23 @@ static int notNormalFile(const char *zFile) {
 ** If zLine is not NULL then it is a malloced buffer returned from
 ** a previous call to this routine that may be reused.
 */
-static char *local_getline(char *zLine, FILE *in) {
+static char *local_getline(char *&zLine, FILE *in) {
 	idx_t nLine = zLine == 0 ? 0 : 100;
 	idx_t n = 0;
 
 	while (1) {
 		if (n + 100 > nLine) {
 			nLine = nLine * 2 + 100;
-			zLine = (char *)realloc(zLine, nLine);
-			if (!zLine) {
+			auto *resized = (char *)realloc(zLine, nLine);
+			if (!resized) {
 				shell_out_of_memory();
 			}
+			zLine = resized;
 		}
 		if (fgets(&zLine[n], nLine - n, in) == 0) {
 			if (n == 0) {
 				free(zLine);
+				zLine = nullptr;
 				return 0;
 			}
 			zLine[n] = 0;
@@ -617,7 +656,7 @@ static char *local_getline(char *zLine, FILE *in) {
 ** be freed by the caller or else passed back into this routine via the
 ** zPrior argument for reuse.
 */
-char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
+char *ShellState::OneInputLine(FILE *in, char *&zPrior, int isContinuation) {
 	if (in) {
 		// use local_getline when reading from a file
 		// don't print prompt in this scenario
@@ -636,6 +675,9 @@ char *ShellState::OneInputLine(FILE *in, char *zPrior, int isContinuation) {
 			prompt_text = continuePrompt;
 		}
 		free(zPrior);
+		zPrior = nullptr;
+		// probing the terminal inside the line editor is not possible - detect before editing
+		DetectDarkLightMode();
 		return linenoise(prompt_text);
 	}
 #endif
@@ -670,44 +712,39 @@ static int hexDigitValue(char c) {
 ** Interpret zArg as an integer value, possibly with suffixes.
 */
 int64_t ShellState::StringToInt(const std::string &arg) {
-	int64_t v = 0;
-	static const struct {
-		const char *zSuffix;
-		int iMult;
-	} aMult[] = {
-	    {"KiB", 1024}, {"MiB", 1024 * 1024}, {"GiB", 1024 * 1024 * 1024},
-	    {"KB", 1000},  {"MB", 1000000},      {"GB", 1000000000},
-	    {"K", 1000},   {"M", 1000000},       {"G", 1000000000},
+	struct Unit {
+		std::string_view name;
+		int64_t factor;
 	};
-	int i;
-	int isNeg = 0;
-	auto zArg = arg.c_str();
-	if (zArg[0] == '-') {
-		isNeg = 1;
-		zArg++;
-	} else if (zArg[0] == '+') {
-		zArg++;
+	static constexpr Unit kUnits[] = {
+	    {"KiB", 1 << 10}, {"MiB", 1 << 20},   {"GiB", 1 << 30},
+	    {"KB", 1'000},    {"MB", 1'000'000}, {"GB", 1'000'000'000},
+	    {"K", 1'000},     {"M", 1'000'000},  {"G", 1'000'000'000},
+	};
+	std::string_view text = arg;
+	const bool negative = absl::ConsumePrefix(&text, "-");
+	if (!negative) {
+		absl::ConsumePrefix(&text, "+");
 	}
-	if (zArg[0] == '0' && zArg[1] == 'x') {
-		int x;
-		zArg += 2;
-		while ((x = hexDigitValue(zArg[0])) >= 0) {
-			v = (v << 4) + x;
-			zArg++;
-		}
-	} else {
-		while (IsDigit(zArg[0])) {
-			v = v * 10 + zArg[0] - '0';
-			zArg++;
-		}
-	}
-	for (i = 0; i < ArraySize(aMult); i++) {
-		if (absl::EqualsIgnoreCase(aMult[i].zSuffix, zArg)) {
-			v *= aMult[i].iMult;
+	const int base = absl::ConsumePrefix(&text, "0x") ? 16 : 10;
+	uint64_t digits = 0;
+	const auto parsed = fast_float::from_chars(text.data(), text.data() + text.size(), digits, base);
+	text.remove_prefix(parsed.ptr - text.data());
+	__int128 value = digits;
+	for (const auto &unit : kUnits) {
+		if (absl::EqualsIgnoreCase(unit.name, text)) {
+			value *= unit.factor;
 			break;
 		}
 	}
-	return isNeg ? -v : v;
+	if (negative) {
+		value = -value;
+	}
+	const auto result = static_cast<int64_t>(value);
+	if (parsed.ec == std::errc::result_out_of_range || result != value) {
+		throw InvalidInputException("The number \"%s\" is out of range", arg);
+	}
+	return result;
 }
 
 /*
@@ -824,23 +861,7 @@ std::string ShellState::EscapeCString(std::string_view str) {
 }
 
 void ShellState::Exit(int exit_code) {
-	const auto close = GetReference() ? GetReference()->engine.close : nullptr;
-	if (GetReference()) {
-		GetReference()->PrintExitHint(exit_code);
-	}
-	if (exit_code == 0) {
-		// clean-up shell state if this is a successful exit
-		auto shell_state = GetReference();
-		if (shell_state) {
-			delete shell_state;
-		}
-		shell_state = nullptr;
-	}
-	if (close) {
-		close();
-	}
-	// then exit
-	exit(exit_code);
+	throw ShellExitException {exit_code};
 }
 
 extern "C" {
@@ -873,11 +894,9 @@ static void InterruptHandler(int NotUsed) {
 void ShellState::StartInterruptWatcher() {
 #if !defined(_WIN32) && !defined(WIN32)
 	int ends[2];
-	if (pipe(ends) != 0) {
+	if (!irs::OpenPipe(ends)) {
 		return;
 	}
-	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
 	fcntl(ends[1], F_SETFL, O_NONBLOCK);
 	interrupt_pipe[0] = ends[0];
 	interrupt_watcher = std::thread([this, read_end = ends[0]] {
@@ -1992,8 +2011,8 @@ bool ShellState::ImportData(const std::vector<std::string> &args) {
 		} else if (strcmp(z, "-v") == 0) {
 			// verbose - ignore
 		} else if (strcmp(z, "-ascii") == 0) {
-			Print(PrintOutput::STDERR, "-ascii mode is no longer supported for .import");
-			ShellState::Exit(1);
+			Print(PrintOutput::STDERR, "-ascii mode is no longer supported for .import\n");
+			return false;
 		} else if (strcmp(z, "-csv") == 0) {
 			function = "read_csv";
 		} else if (strcmp(z, "-parquet") == 0) {
@@ -2241,20 +2260,15 @@ bool ShellState::ReadFromFile(const std::string &file) {
 		Print(PrintOutput::STDERR, absl::StrCat("Error: recursive .read of \"", file, "\"\n"));
 		return false;
 	}
-	FILE *inSaved = in;
-	int savedLineno = lineno;
-	int rc;
-	if (notNormalFile(file.c_str()) || (in = fopen(file.c_str(), "rb")) == 0) {
+	absl::Cleanup deactivate = [&] {
+		active_read_files.erase(canonical_file);
+	};
+	auto *input = notNormalFile(file.c_str()) ? nullptr : fopen(file.c_str(), "rb");
+	if (!input) {
 		Print(PrintOutput::STDERR, absl::StrCat("Error: cannot open \"", file, "\"\n"));
-		rc = 1;
-	} else {
-		rc = ProcessInput(InputMode::FILE);
-		fclose(in);
+		return false;
 	}
-	active_read_files.erase(canonical_file);
-	in = inSaved;
-	lineno = savedLineno;
-	return rc == 0;
+	return ProcessInputFile(input, InputMode::FILE) == 0;
 }
 
 bool ShellState::DisplaySchemas(const std::vector<std::string> &args) {
@@ -2533,7 +2547,7 @@ LIMIT 5)");
 
 	// page width: terminal width, clamped to a readable range
 	idx_t content_width = GetMaxRenderWidth();
-	content_width = duckdb::MaxValue<idx_t>(40, duckdb::MinValue<idx_t>(content_width, 98));
+	content_width = std::max<idx_t>(40, std::min<idx_t>(content_width, 98));
 
 	// coloring is only applied on an interactive console (matching the shell's SQL highlighter);
 	// structural elements: reference markers/rules like the EXPLAIN layout (gray), section headings
@@ -2546,7 +2560,7 @@ LIMIT 5)");
 		if (!style.layout_on.empty()) {
 			style.layout_off = ShellHighlight::ResetTerminalCode();
 		}
-		if (linenoiseGetTerminalColorMode() == LINENOISE_LIGHT_MODE) {
+		if (highlight_mode == HighlightMode::LIGHT_MODE) {
 			style.heading_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::BOLD);
 			style.path_on = ShellHighlight::TerminalCode(PrintColor::BLACK, PrintIntensity::STANDARD);
 		} else {
@@ -2754,6 +2768,7 @@ MetadataResult ShellState::ToggleTimer(ShellState &state, const std::vector<std:
 	if (args.size() < 2 || args.size() > 3) {
 		return MetadataResult::PRINT_USAGE;
 	}
+	const auto enable = state.StringToBool(args[1]);
 	if (args.size() == 3) {
 		auto digits = ShellState::StringToInt(args[2]);
 		if (digits < 0 || digits > 9) {
@@ -2762,7 +2777,7 @@ MetadataResult ShellState::ToggleTimer(ShellState &state, const std::vector<std:
 		}
 		timerDigits = static_cast<int>(digits);
 	}
-	state.SetTimer(state.StringToBool(args[1]));
+	state.SetTimer(enable);
 	return MetadataResult::SUCCESS;
 }
 
@@ -2779,6 +2794,49 @@ bool ShellState::SetTimer(bool enable) {
 	return true;
 }
 
+namespace {
+
+void SkipSpaces(const std::string &zLine, idx_t &pos) {
+	while (pos < zLine.size() && ShellState::IsSpace(zLine[pos])) {
+		pos++;
+	}
+}
+
+std::string ParseMetaCommandArgument(const std::string &zLine, idx_t &pos) {
+	std::string arg;
+	if (zLine[pos] == '\'' || zLine[pos] == '"') {
+		// quoted argument - scan until next quote
+		auto quote = zLine[pos];
+		// skip over the initial quote
+		pos++;
+
+		while (pos < zLine.size() && zLine[pos] != quote) {
+			if (zLine[pos] == '\\' && quote == '"' && pos + 1 < zLine.size()) {
+				// skip over any escaped characters
+				arg += zLine[pos++];
+			}
+			arg += zLine[pos++];
+		}
+		if (pos < zLine.size()) {
+			// skip over the final quote
+			pos++;
+		}
+		if (quote == '"') {
+			arg = resolve_backslashes(arg);
+		}
+	} else {
+		// unquoted argument - scan until the next space
+		while (pos < zLine.size() && !ShellState::IsSpace(zLine[pos])) {
+			arg += zLine[pos];
+			pos++;
+		}
+		arg = resolve_backslashes(arg);
+	}
+	return arg;
+}
+
+} // namespace
+
 /*
 ** If an input line begins with "." then invoke this routine to
 ** process that line.
@@ -2790,51 +2848,12 @@ int ShellState::DoMetaCommand(const std::string &zLine) {
 	std::vector<std::string> args;
 	// skip initial dot
 	idx_t pos = 1;
-	while (pos < zLine.size()) {
-		// skip initial spaces
-		while (pos < zLine.size() && IsSpace(zLine[pos])) {
-			pos++;
-		}
-		if (pos >= zLine.size()) {
-			break;
-		}
-		std::string arg;
-		if (zLine[pos] == '\'' || zLine[pos] == '"') {
-			// quoted argument - scan until next quote
-			auto quote = zLine[pos];
-			// skip over the initial quote
-			pos++;
-
-			while (pos < zLine.size() && zLine[pos] != quote) {
-				if (zLine[pos] == '\\' && quote == '"' && pos + 1 < zLine.size()) {
-					// skip over any escaped characters
-					arg += zLine[pos++];
-				}
-				arg += zLine[pos++];
-			}
-			if (pos < zLine.size()) {
-				// skip over the final quote
-				pos++;
-			}
-			if (quote == '"') {
-				arg = resolve_backslashes(arg);
-			}
-		} else {
-			// unquoted argument - scan until the next space
-			while (pos < zLine.size() && !IsSpace(zLine[pos])) {
-				arg += zLine[pos];
-				pos++;
-			}
-			arg = resolve_backslashes(arg);
-		}
-		args.push_back(std::move(arg));
-	}
-
-	/* Process the input line.
-	 */
-	if (args.empty()) {
+	SkipSpaces(zLine, pos);
+	if (pos >= zLine.size()) {
 		return 0; /* no tokens, no error */
 	}
+	args.push_back(ParseMetaCommandArgument(zLine, pos));
+	SkipSpaces(zLine, pos);
 	ClearTempFile();
 
 	std::string error_msg;
@@ -2845,6 +2864,14 @@ int ShellState::DoMetaCommand(const std::string &zLine) {
 		rc = 1;
 	} else {
 		auto &command = *metadata_command;
+		if (command.raw_arguments && pos < zLine.size()) {
+			args.push_back(zLine.substr(pos));
+			pos = zLine.size();
+		}
+		while (pos < zLine.size()) {
+			args.push_back(ParseMetaCommandArgument(zLine, pos));
+			SkipSpaces(zLine, pos);
+		}
 		MetadataResult result = MetadataResult::PRINT_USAGE;
 		try {
 			if (command.argument_count == 0 || command.argument_count == args.size()) {
@@ -2918,168 +2945,22 @@ static bool _all_whitespace(const char *z) {
 	return true;
 }
 
-enum class SQLParseState { SEMICOLON, WHITESPACE, NORMAL };
+namespace {
 
-static const char *skipDollarQuotedString(const char *zSql, const char *delimiterStart, idx_t delimiterLength) {
-	for (; *zSql; zSql++) {
-		if (*zSql == '$') {
-			// found a dollar
-			// move forward and find the next dollar
-			zSql++;
-			auto start = zSql;
-			while (*zSql && *zSql != '$') {
-				zSql++;
-			}
-			if (!zSql[0]) {
-				// reached end of string while looking for the dollar
-				return nullptr;
-			}
-			// check if the dollar quoted string name matches
-			if (delimiterLength == idx_t(zSql - start)) {
-				if (memcmp(start, delimiterStart, delimiterLength) == 0) {
-					return zSql;
-				}
-			}
-			// dollar does not match - reset position to start and keep looking
-			zSql = start - 1;
-		}
-	}
-	// unterminated
-	return nullptr;
+duckdb::QueryCompleteness CheckCompleteness(const char *zSql) {
+	auto &conn = ShellState::Get().conn;
+	auto parser = conn ? duckdb::Parser(*conn->context) : duckdb::Parser::GetBuiltinParser();
+	return parser.CheckCompleteness(zSql);
 }
 
-enum class SQLScanResult { COMPLETE, INCOMPLETE, UNTERMINATED };
-
-static SQLScanResult ScanSQL(const char *zSql) {
-	auto state = SQLParseState::NORMAL;
-
-	for (; *zSql; zSql++) {
-		SQLParseState next_state;
-		switch (*zSql) {
-		case ';':
-			next_state = SQLParseState::SEMICOLON;
-			break;
-		case ' ':
-		case '\r':
-		case '\t':
-		case '\n':
-		case '\f': { /* White space is ignored */
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '/': { /* C-style comments */
-			if (zSql[1] != '*') {
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			zSql += 2;
-			while (zSql[0] && (zSql[0] != '*' || zSql[1] != '/')) {
-				zSql++;
-			}
-			if (zSql[0] == 0) {
-				// unterminated c-style string
-				return SQLScanResult::UNTERMINATED;
-			}
-			zSql++;
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '-': { /* SQL-style comments from "--" to end of line */
-			if (zSql[1] != '-') {
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			while (*zSql && *zSql != '\n') {
-				zSql++;
-			}
-			if (*zSql == 0) {
-				// unterminated SQL-style comment - return whether or not we had a semicolon right before it
-				return state == SQLParseState::SEMICOLON ? SQLScanResult::COMPLETE : SQLScanResult::INCOMPLETE;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		case '$': { /* Dollar-quoted strings */
-			// check if this is a dollar-quoted string
-			idx_t next_dollar = 0;
-			for (idx_t idx = 1; zSql[idx]; idx++) {
-				if (zSql[idx] == '$') {
-					// found the next dollar
-					next_dollar = idx;
-					break;
-				}
-				// all characters can be between A-Z, a-z, underscore, or \200 - \377
-				if (zSql[idx] >= 'A' && zSql[idx] <= 'Z') {
-					continue;
-				}
-				if (zSql[idx] >= 'a' && zSql[idx] <= 'z') {
-					continue;
-				}
-				if (zSql[idx] == '_') {
-					continue;
-				}
-				if (zSql[idx] >= '\200' && zSql[idx] <= '\377') {
-					continue;
-				}
-				// the first character CANNOT be a numeric, only subsequent characters
-				if (idx > 1 && zSql[idx] >= '0' && zSql[idx] <= '9') {
-					continue;
-				}
-				// not a dollar quoted string
-				break;
-			}
-			if (next_dollar == 0) {
-				// not a dollar quoted string
-				next_state = SQLParseState::NORMAL;
-				break;
-			}
-			auto start = zSql + 1;
-			zSql += next_dollar;
-			const char *delimiterStart = start;
-			idx_t delimiterLength = zSql - start;
-			zSql++;
-			// skip the dollar quoted string
-			zSql = skipDollarQuotedString(zSql, delimiterStart, delimiterLength);
-			if (!zSql) {
-				// unterminated dollar string
-				return SQLScanResult::UNTERMINATED;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-			//		case '`': /* Grave-accent quoted symbols used by MySQL */
-		case '"': /* single- and double-quoted strings */
-		case '\'': {
-			int c = *zSql;
-			zSql++;
-			while (*zSql && *zSql != c) {
-				zSql++;
-			}
-			if (*zSql == 0) {
-				// unterminated single or double quoted string
-				return SQLScanResult::UNTERMINATED;
-			}
-			next_state = SQLParseState::WHITESPACE;
-			break;
-		}
-		default:
-			next_state = SQLParseState::NORMAL;
-		}
-		// white space is ignored (no change in state)
-		if (next_state != SQLParseState::WHITESPACE) {
-			state = next_state;
-		}
-	}
-	// the statement is complete only if we end in a semicolon
-	return state == SQLParseState::SEMICOLON ? SQLScanResult::COMPLETE : SQLScanResult::INCOMPLETE;
-}
+} // namespace
 
 bool ShellState::SQLIsComplete(const char *zSql) {
-	return ScanSQL(zSql) == SQLScanResult::COMPLETE;
+	return CheckCompleteness(zSql) == duckdb::QueryCompleteness::Complete;
 }
 
 bool ShellState::SQLEndsInsideLiteral(const char *zSql) {
-	return ScanSQL(zSql) == SQLScanResult::UNTERMINATED;
+	return CheckCompleteness(zSql) == duckdb::QueryCompleteness::Unterminated;
 }
 
 static const char *BackslashCommandStart(const char *line) {
@@ -3180,7 +3061,11 @@ int ShellState::ProcessInput(InputMode mode) {
 	int rc;                /* Error code */
 	idx_t errCnt = 0;      /* Number of errors seen */
 	idx_t numCtrlC = 0;
-	auto outer_executing_from_input = executing_from_input;
+	absl::Cleanup release = [&, outer_executing_from_input = executing_from_input] {
+		free(zSql);
+		free(zInput);
+		executing_from_input = outer_executing_from_input;
+	};
 	executing_from_input = true;
 	lineno = 0;
 	while (!quit_requested && (errCnt == 0 || !GetBailOnError(mode) || (!in && stdin_is_interactive))) {
@@ -3269,6 +3154,18 @@ int ShellState::ProcessInput(InputMode mode) {
 			}
 			continue;
 		}
+		if (zLine[0] == '!' && nSql == 0) {
+			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
+				puts(zLine);
+			}
+			if (mode == InputMode::STANDARD) {
+				ShellAddHistory(zLine);
+			}
+			if (RunSystemCommand(zLine + 1)) {
+				errCnt++;
+			}
+			continue;
+		}
 		auto backslash_command = BackslashCommandStart(zLine);
 		if (backslash_command && (nSql == 0 || !SQLEndsInsideLiteral(zSql))) {
 			if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
@@ -3297,10 +3194,11 @@ int ShellState::ProcessInput(InputMode mode) {
 		nLine = StringLength(zLine);
 		if (nSql + nLine + 2 >= nAlloc) {
 			nAlloc = nSql + nLine + 100;
-			zSql = (char *)realloc(zSql, nAlloc);
-			if (!zSql) {
+			auto *resized = (char *)realloc(zSql, nAlloc);
+			if (!resized) {
 				shell_out_of_memory();
 			}
+			zSql = resized;
 		}
 		nSqlPrior = nSql;
 		if (nSql == 0) {
@@ -3334,10 +3232,17 @@ int ShellState::ProcessInput(InputMode mode) {
 	if (nSql && !quit_requested && !_all_whitespace(zSql)) {
 		errCnt += RunOneSqlLine(mode, zSql);
 	}
-	free(zSql);
-	free(zInput);
-	executing_from_input = outer_executing_from_input;
 	return errCnt > 0;
+}
+
+int ShellState::ProcessInputFile(FILE *file, InputMode mode) {
+	absl::Cleanup restore = [&, saved_in = in, saved_lineno = lineno] {
+		fclose(file);
+		in = saved_in;
+		lineno = saved_lineno;
+	};
+	in = file;
+	return ProcessInput(mode);
 }
 
 static bool IsCopyEndMarker(const std::string &line) {
@@ -3437,7 +3342,7 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		if (copy_in_offset == copy_in_line.size() && (copy_in_done || !ReadCopyLine())) {
 			break;
 		}
-		auto count = duckdb::MinValue<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
+		auto count = std::min<idx_t>(size - read, copy_in_line.size() - copy_in_offset);
 		memcpy(buffer + read, copy_in_line.data() + copy_in_offset, count);
 		copy_in_offset += count;
 		read += count;
@@ -3597,23 +3502,16 @@ std::string ShellState::ReadFileContents(const std::string &filename) {
 */
 
 bool ShellState::ProcessFile(const std::string &file, InputMode input_mode, bool default_duckdb_rc) {
-	FILE *inSaved = in;
-	int savedLineno = lineno;
-	int rc = 0;
-
-	in = fopen(file.c_str(), "rb");
-	if (in) {
-		rc = ProcessInput(input_mode);
-		fclose(in);
-	} else if (input_mode != InputMode::DUCKDB_RC || !default_duckdb_rc) {
+	if (auto *input = fopen(file.c_str(), "rb")) {
+		return ProcessInputFile(input, input_mode) == 0;
+	}
+	if (input_mode != InputMode::DUCKDB_RC || !default_duckdb_rc) {
 		// we always error in regular file reading mode
 		// when reading the init file we only error if the file is explicitly specified by the user
 		PrintDatabaseError(absl::StrCat("IO Error: Failed to open file \"", file, "\""));
-		rc = 1;
+		return false;
 	}
-	in = inSaved;
-	lineno = savedLineno;
-	return rc == 0;
+	return true;
 }
 
 bool ShellState::ProcessDuckDBRC(const char *file) {
@@ -3647,7 +3545,7 @@ static char *linenoise_format(const char *zLine) {
 	if (!state.conn) {
 		return nullptr;
 	}
-	if (zLine[0] == '.' || zLine[0] == '#' || zLine[0] == '\3' || BackslashCommandStart(zLine)) {
+	if (zLine[0] == '.' || zLine[0] == '#' || zLine[0] == '!' || zLine[0] == '\3' || BackslashCommandStart(zLine)) {
 		return nullptr;
 	}
 	try {
@@ -3697,7 +3595,7 @@ static void linenoise_completion(const char *zLine, linenoiseCompletions *lc) {
 			}
 			return;
 		}
-		if (zLine[0] == '#' || BackslashCommandStart(zLine)) {
+		if (zLine[0] == '#' || zLine[0] == '!' || BackslashCommandStart(zLine)) {
 			return;
 		}
 		auto zSql = absl::StrCat("CALL sql_auto_complete(", SQLString::ToString(zLine), ")");
@@ -3931,10 +3829,9 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 void ShellState::PrintExitHint(int rc) {
 	// a failed run through a pipe may well be a coding agent that does not know the mode exists - but only when
 	// nothing identified one (the environment, -agent) and nothing declined (-no-agent)
-	if (rc == 0 || stdout_is_console || agent_mode_active || agent_mode != OptionType::DEFAULT || exit_hint_printed) {
+	if (rc == 0 || stdout_is_console || agent_mode_active || agent_mode != OptionType::DEFAULT) {
 		return;
 	}
-	exit_hint_printed = true;
 	std::string name, marker;
 	if (DetectAgentEnvironment(name, marker)) {
 		// an agent that chose its output format itself (-csv, ...) needs no hint
@@ -4030,6 +3927,10 @@ void ShellState::PrintQueryEstimate(const std::string &sql, const duckdb::SQLSta
 void ShellState::DetectDarkLightMode() {
 #ifdef HAVE_LINENOISE
 	ShellHighlight highlight(*this);
+	if (!ShellHighlight::IsEnabled()) {
+		// no colors are printed - no need to detect
+		return;
+	}
 	if (highlight_mode != HighlightMode::AUTOMATIC) {
 		// highlight mode is specified by the user - avoid setting manually
 		return;
@@ -4039,7 +3940,8 @@ void ShellState::DetectDarkLightMode() {
 		return;
 	}
 	// detect terminal colors
-	auto terminal_color = linenoiseGetTerminalColorMode();
+	// the terminal is not queried while stdin is read by the shell itself (-batch) - only COLORFGBG is used then
+	auto terminal_color = linenoiseGetTerminalColorMode(rl_version == ReadLineVersion::LINENOISE && (stdin_is_interactive || !readStdin));
 	if (terminal_color == LINENOISE_DARK_MODE) {
 		highlight_mode = HighlightMode::DARK_MODE;
 		highlight.ToggleMode(HighlightMode::DARK_MODE);
@@ -4100,15 +4002,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 	data.stderr_is_console = IsStdStreamAConsole(2);
 
 	data.Initialize();
-	// Honour the NO_COLOR convention (https://no-color.org/): when the
-	// variable is present and non-empty, suppress ANSI colour output
-	// across all three paths -- the master highlighter (help text,
-	// section headers), result rendering, and error rendering.
-	if (const char *v = std::getenv("NO_COLOR"); v && *v) {
-		data.highlighting_enabled = false;
-		data.highlight_results = OptionType::OFF;
-		data.highlight_errors = OptionType::OFF;
-	}
 	data.subcommand = subcommand;
 	data.engine = engine;
 	if (subcommand == duckdb_shell::ShellSubcommand::PSQL) {
@@ -4127,6 +4020,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (const char *v = std::getenv("PGUSER"); v && *v) {
 			data.psql_user = v;
 		}
+	}
+
+	auto no_color = getenv("NO_COLOR");
+	if (no_color && no_color[0]) {
+		// https://no-color.org - can still be turned on explicitly with .highlight on
+		ShellHighlight::SetHighlighting(false);
 	}
 
 	/* On Windows, we must translate command-line arguments into UTF-8.
@@ -4303,8 +4202,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		data.PrintAgentHelp(PrintOutput::STDERR, true);
 	}
 
-	data.DetectDarkLightMode();
-
 	// PSQL auto-attach: with all connection params now resolved (env vars,
 	// then flags, then positionals all populated psql_*), synthesise an
 	// ATTACH against the remote pg-wire endpoint and run it before the
@@ -4350,7 +4247,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		                 "\" (TYPE postgres);USE \"", db_id, "\";");
 		auto rc = data.RunInitialCommand(attach.c_str(), /*bail=*/true);
 		if (rc != 0) {
-			ShellState::Exit(rc);
 			return rc;
 		}
 	}
@@ -4374,7 +4270,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 		if (has_runner) {
 			rc = data.RunInitialCommand("BEGIN;", /*bail=*/true);
 			if (rc != 0) {
-				ShellState::Exit(rc);
 				return rc;
 			}
 			std::string err;
@@ -4396,6 +4291,9 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			continue;
 		}
 		auto result = option.post_init_callback(data, call.arguments);
+		if (result == MetadataResult::FAIL) {
+			return 1;
+		}
 		if (result == MetadataResult::EXIT) {
 			return 0;
 		}
@@ -4413,22 +4311,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			if (data.quit_requested) {
 				break;
 			}
-			if (cmd[0] == '.') {
-				rc = data.DoMetaCommand(cmd);
-				if (rc) {
-					return rc == 2 ? 0 : rc;
+			if (const auto command_rc = data.RunCommandLine(cmd.c_str())) {
+				if (*command_rc) {
+					return *command_rc == 2 ? 0 : *command_rc;
 				}
-			} else if (cmd[0] == '\\') {
-				bool query_consumed = false;
-				rc = data.DoBackslashCommand(cmd, std::string_view(), query_consumed);
-				if (rc) {
-					return rc == 2 ? 0 : rc;
-				}
-			} else {
-				auto success = data.ExecuteSQL(cmd.c_str());
-				if (success != SuccessState::SUCCESS) {
-					return rc != 0 ? rc : 1;
-				}
+			} else if (data.ExecuteSQL(cmd) != SuccessState::SUCCESS) {
+				return 1;
 			}
 		}
 	} else {
@@ -4455,6 +4343,12 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			if (zHistory) {
 				data.ShellLoadHistory(zHistory);
 			}
+			absl::Cleanup save_history = [&] {
+				if (zHistory) {
+					data.ShellSetHistoryMaxLength(2000);
+					data.ShellSaveHistory(zHistory);
+				}
+			};
 #ifdef HAVE_LINENOISE
 			if (data.rl_version == ReadLineVersion::LINENOISE) {
 				linenoiseSetCompletionCallback(linenoise_completion);
@@ -4462,58 +4356,38 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engi
 			}
 #endif
 			data.in = 0;
+			// the line editor needs the colors up front
+			data.DetectDarkLightMode();
 			rc = data.ProcessInput(InputMode::STANDARD);
-			if (zHistory) {
-				data.ShellSetHistoryMaxLength(2000);
-				data.ShellSaveHistory(zHistory);
-			}
 		} else {
 			data.in = stdin;
 			rc = data.ProcessInput(InputMode::STANDARD);
 		}
 	}
-#if !defined(_WIN32) && !defined(WIN32)
-	signal(SIGINT, SIG_IGN);
-#else
-	SetConsoleCtrlHandler(ConsoleCtrlHandler, FALSE);
-#endif
-	data.PrintExitHint(rc);
-	data.SetTableName(0);
-	data.last_result.reset();
-	data.interrupt_context.store(nullptr, std::memory_order_release);
-	data.StopInterruptWatcher();
-	data.db.reset();
-	data.conn.reset();
-	data.ResetOutput();
-	data.doXdgOpen = 0;
-	data.ClearTempFile();
 	return rc;
 }
 
 int Run(int argc, char **argv, ShellSubcommand subcommand, ShellEngine engine) {
-	auto &shell_state = ShellState::GetReference();
 	int rc = 0;
 	try {
 		rc = RunShell(argc, argv, subcommand, engine);
+	} catch (const ShellExitException &exit) {
+		rc = exit.exit_code;
 	} catch (std::exception &ex) {
 		rc = 1;
 		ErrorData error(ex);
-		fputs(absl::StrCat("Exited due to error: ", error.Message()).c_str(), stderr);
+		fputs(absl::StrCat("Exited due to error: ", error.Message(), "\n").c_str(), stderr);
 	}
-	try {
-		// destroy shell state prior to program clean-up
-		if (shell_state) {
-			delete shell_state;
-		}
-		shell_state = nullptr;
-	} catch (std::exception &ex) {
-		rc = 1;
-		ErrorData error(ex);
-		fputs(absl::StrCat("Error during clean-up due to error: ", error.Message()).c_str(), stderr);
-	}
-	if (engine.close) {
-		engine.close();
-	}
+#if !defined(_WIN32) && !defined(WIN32)
+	signal(SIGINT, SIG_IGN);
+	signal(SIGPIPE, SIG_IGN);
+#else
+	SetConsoleCtrlHandler(ConsoleCtrlHandler, FALSE);
+#endif
+	auto &shell_state = ShellState::GetReference();
+	shell_state->PrintExitHint(rc);
+	delete shell_state;
+	shell_state = nullptr;
 	return rc;
 }
 

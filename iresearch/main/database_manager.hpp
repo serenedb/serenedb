@@ -13,7 +13,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 
 namespace duckdb {
@@ -100,7 +99,7 @@ public:
 	std::vector<std::shared_ptr<AttachedDatabase>> GetDatabases();
 	//! Returns the number of remote catalogs currently attached.
 	idx_t GetRemoteCatalogCount() const {
-		return remote_catalog_count.load();
+		return remote_catalog_count.load(std::memory_order_acquire);
 	}
 	//! Removes all databases from the catalog set. This is necessary for the database instance's destructor,
 	//! as the database manager has to be alive when destroying the catalog set objects.
@@ -164,9 +163,15 @@ private:
 	//! The current transaction number
 	std::atomic<transaction_t> current_transaction_id;
 	//! Count of remote catalogs currently attached; used to skip the remote pushdown optimizer when zero
-	std::atomic<CheckedInteger<idx_t, InternalException>> remote_catalog_count;
+	std::atomic<idx_t> remote_catalog_count;
 
 private:
+	void RemoveRemoteCatalog() {
+		if (remote_catalog_count.fetch_sub(1, std::memory_order_acq_rel) == 0) [[unlikely]] {
+			ThrowRemoteCatalogUnderflow();
+		}
+	}
+	[[noreturn, gnu::noinline]] static void ThrowRemoteCatalogUnderflow();
 	//! Rename an existing database
 	void RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
 	                    OnEntryNotFound if_not_found);

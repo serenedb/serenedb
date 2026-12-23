@@ -8,7 +8,7 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "iresearch/common/json_document.hpp"
 

@@ -1,0 +1,9 @@
+statement ok
+SET pivot_filter_threshold = 0;
+
+query
+SELECT * FROM (VALUES ('g0', 'g', 1000), ('g0', 'h', 1)) t(g, c, v)
+PIVOT (sum(v) FOR c IN ('g', 'h') GROUP BY g);
+----
+g	g:1	h
+g0	1000	1

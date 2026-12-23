@@ -25,7 +25,7 @@ static void AssignManifestFirstRowIds(const IcebergTableMetadata &metadata,
 			D_ASSERT(manifest_file.counts && manifest_file.counts->added_rows_count &&
 			         manifest_file.counts->existing_rows_count);
 			next_row_id =
-			    MaxValue<int64_t>(next_row_id, *manifest_file.first_row_id + *manifest_file.counts->added_rows_count +
+			    std::max<int64_t>(next_row_id, *manifest_file.first_row_id + *manifest_file.counts->added_rows_count +
 			                                       *manifest_file.counts->existing_rows_count);
 			continue;
 		}

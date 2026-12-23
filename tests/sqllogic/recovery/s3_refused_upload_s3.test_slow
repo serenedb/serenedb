@@ -13,12 +13,15 @@ CREATE SECRET minio (
 statement ok
 SET GLOBAL http_retries = 0;
 
-loop i 0 40
+# The first part fails while the next one is being handed over.
+statement ok
+SET sdb_faults = 'async_write_fails_during_handover';
 
 statement error HTTP 404
-COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/refused_${i}.csv' (FORMAT csv);
+COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/refused.csv' (FORMAT csv);
 
-endloop
+statement ok
+RESET sdb_faults;
 
 statement ok
 COPY (SELECT 1 AS i) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_accepted.csv' (FORMAT csv);

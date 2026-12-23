@@ -415,7 +415,7 @@ void FileLogStorage::VerifyPath(const std::string &path) {
 	if (path.empty()) {
 		throw InvalidConfigurationException("The 'file' log storage needs a path");
 	}
-	if (FileSystem::IsRemoteFile(path)) {
+	if (DatabaseFileSystem::IsRemote(path)) {
 		throw InvalidConfigurationException("Cannot log to '%s': log files must be on a local disk", path);
 	}
 }

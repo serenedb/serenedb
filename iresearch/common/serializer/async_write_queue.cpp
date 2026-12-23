@@ -1135,6 +1135,16 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(SchedulePolicy 
 			RethrowTaskError();
 		}
 
+		SDB_IF_FAILURE("async_write_fails_during_handover") {
+			const auto others_finished = [&] {
+				absl::MutexLock guard(lock);
+				return submitted_requests == 1 && (!local_error || write_queue->HasError());
+			};
+			while (!others_finished()) {
+				TaskScheduler::YieldThread();
+			}
+		}
+
 		auto request_size = request.Size();
 		ErrorData adoption_error;
 		auto adoption = write_queue->TryAdoptAccountedWrite(request, adoption_error);
@@ -1353,6 +1363,15 @@ std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreateMateriali
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(idx_t offset, idx_t size,
                                                           optional_ptr<const ErrorData> error) {
 	(void)offset;
+	SDB_IF_FAILURE("async_write_fails_during_handover") {
+		const auto last_taken = [&] {
+			absl::MutexLock guard(lock);
+			return submitted_requests == 1;
+		};
+		while (error && last_taken()) {
+			TaskScheduler::YieldThread();
+		}
+	}
 	bool refill = false;
 	auto refill_policy = SchedulePolicy::THRESHOLD;
 	idx_t discarded_bytes = 0;

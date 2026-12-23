@@ -919,8 +919,8 @@ bool AsOfProbeBuffer::InSamePartition(const irs::ordering::WordRow &left_row,
 	}
 	const irs::RowFormat::Plan::Rows left_keys {left->side.partition};
 	const irs::RowFormat::Plan::Rows right_keys {right->side.partition};
-	const irs::ordering::WordRow left_key {left_keys.Word(left_row.row, 0), left_row.row};
-	const irs::ordering::WordRow right_key {right_keys.Word(right_row.row, 0), right_row.row};
+	const auto left_key = left->side.partition.SortKeys().ItemOf(left_row.row);
+	const auto right_key = right->side.partition.SortKeys().ItemOf(right_row.row);
 	return left_key.word == right_key.word && !right_keys.Less(right_key, left_keys, left_key, 0);
 }
 

@@ -32,7 +32,6 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
-#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
@@ -55,7 +54,6 @@ inline duckdb::data_ptr_t RowAt(uint64_t row) {
 
 class RowValues {
  public:
-  static constexpr uint32_t kNullRank = 2;
   static constexpr uint32_t kParts = kNullRank + 1;
 
   static constexpr size_t PartOf(size_t key, uint32_t part) {

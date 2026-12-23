@@ -495,13 +495,12 @@ class KeyTable {
     return key;
   }
 
-  KeyPlan::Rows Rows() const { return KeyPlan::Rows{*_plan}; }
   KeyPlan::Keys Keys() const { return _plan->SortKeys(); }
 
   std::vector<WordRow> Items() const {
     std::vector<WordRow> items;
     for (size_t row = 0; row < _columns[0].size(); ++row) {
-      items.push_back({Rows().Word(row, 0), row});
+      items.push_back(Keys().ItemOf(row));
     }
     return items;
   }
@@ -758,7 +757,7 @@ TEST(OrderingTest, SelectionOfRowsReadsTheWholeKey) {
     for (size_t i = 0; i < n; ++i) {
       ASSERT_FALSE(seen[items[i].row]);
       seen[items[i].row] = true;
-      ASSERT_EQ(items[i].word, table.Rows().Word(items[i].row, 0));
+      ASSERT_EQ(items[i].word, table.Keys().ItemOf(items[i].row).word);
       const Key key = table.Of(items[i].row);
       ASSERT_TRUE(i < nth ? key <= keys[nth] : key >= keys[nth]);
     }

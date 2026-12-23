@@ -119,37 +119,25 @@ RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {
   Parts parts;
   parts.reserve(3 * keys.size());
   for (size_t i = 0; i < keys.size(); ++i) {
+    const auto type = _columns.KeyTypes()[i].InternalType();
     const auto& modifiers = _columns.KeyModifiers()[i];
     const KeyRange& range = ranges[i];
-    RowValues::Source source{
-      .offset = static_cast<uint32_t>(Layout().GetOffsets()[keys[i].column]),
-      .column = static_cast<uint32_t>(keys[i].column),
-      .key = static_cast<uint32_t>(i),
-      .type = _columns.KeyTypes()[i].InternalType(),
-      .is_text_word = keys[i].is_text_word,
-      .has_null = range.has_null,
-      .nulls_first =
-        modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST,
-      .flip = FlipOf(modifiers),
+    const auto source_of = [&](uint32_t part) {
+      return RowValues::Source{
+        .offset = static_cast<uint32_t>(Layout().GetOffsets()[keys[i].column]),
+        .column = static_cast<uint32_t>(keys[i].column),
+        .key = static_cast<uint32_t>(i),
+        .part = part,
+        .type = type,
+        .is_text_word = keys[i].is_text_word,
+        .has_null = range.has_null,
+        .nulls_first = NullsFirst(modifiers),
+        .flip = FlipOf(modifiers),
+        .null_word = part == kNullRank ? 0 : range.words[part].least,
+      };
     };
-    const size_t words = OrderedWordsOf(source.type);
-    if (words == 0) {
-      parts.push_back({.source = source,
-                       .flip = source.flip,
-                       .shared = range.shared.bytes.size(),
-                       .is_text = true,
-                       .nulls_first = source.nulls_first});
-      continue;
-    }
-    if (range.has_null && !range.words[0].Empty()) {
-      source.part = RowValues::kNullRank;
-      parts.push_back({.source = source, .range = {0, 1, 1}});
-    }
-    for (uint32_t part = 0; part < words; ++part) {
-      source.part = part;
-      source.null_word = range.words[part].least;
-      parts.push_back({.source = source, .range = range.words[part]});
-    }
+    VisitKeyParts(type, modifiers, range, source_of,
+                  [&](const auto& part) { parts.push_back(part); });
   }
   return parts;
 }
@@ -163,8 +151,7 @@ std::vector<ordering::KeyBits::Field> RowFormat::StartFields(
   fields.reserve(ranges.size() * RowValues::kParts);
   for (size_t key = 0; key < ranges.size(); ++key) {
     const KeyRange& range = ranges[key];
-    const bool nulls_first = _columns.KeyModifiers()[key].null_type ==
-                             duckdb::OrderByNullType::NULLS_FIRST;
+    const bool nulls_first = NullsFirst(_columns.KeyModifiers()[key]);
     const bool all_null = range.has_null && range.words[0].Empty();
     fields.push_back(same(range.words[0].least));
     fields.push_back(same(range.words[1].least));

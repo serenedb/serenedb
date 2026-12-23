@@ -32,6 +32,7 @@
 #include <functional>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/optional_idx.hpp>
+#include <iresearch/common/sorting/key_vectors.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
 #include <iresearch/common/sorting/row_format.hpp>
 #include <iresearch/common/sorting/row_pieces.hpp>
@@ -40,6 +41,7 @@
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/interval.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/execution/execution_context.hpp>
@@ -969,6 +971,81 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       all.push_back(type);
     }
     ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), streams));
+  }
+}
+
+TEST_F(SortTest, VectorsAndRowsPackAKeyTheSameWay) {
+  constexpr size_t kRows = STANDARD_VECTOR_SIZE;
+  auto& context = *_connection.context;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  const auto check = [&](const Table& table, const std::vector<Order>& orders) {
+    const auto nodes = NodesOf(table, orders);
+    const std::vector<duckdb::idx_t> projection{0};
+    const irs::KeyedRows columns{nodes, table.types, projection,
+                                 irs::KeyedRows::Texts::Packed};
+    const irs::RowFormat format{context, columns};
+    duckdb::ExpressionExecutor executor{context};
+    for (const auto& node : nodes) {
+      executor.AddExpression(*node.expression);
+    }
+    duckdb::DataChunk values;
+    values.Initialize(allocator, columns.OrderTypes());
+    executor.Execute(*table.chunks[0], values);
+    duckdb::DataChunk rows;
+    columns.Initialize(allocator, rows);
+    columns.Fill(*table.chunks[0], values, rows);
+    duckdb::SelectionVector backwards{kRows};
+    for (size_t row = 0; row != kRows; ++row) {
+      backwards.set_index(row, kRows - 1 - row);
+    }
+    duckdb::DataChunk reversed;
+    reversed.InitializeEmpty(columns.Types());
+    reversed.Slice(rows, backwards, kRows);
+
+    irs::RowUnit unit{format, allocator};
+    unit.Append(rows, kRows, false);
+    unit.Sort();
+    const auto piece = unit.TakeFirst(kRows, false);
+    const auto plan = format.PlanFor(piece.ranges);
+    irs::KeyVectors vectors{columns.KeyTypes(), columns.KeyModifiers(),
+                            piece.ranges};
+    irs::KeyVectors selected{columns.KeyTypes(), columns.KeyModifiers(),
+                             piece.ranges};
+    for (size_t i = 0; i != columns.Keys().size(); ++i) {
+      const size_t column = columns.Keys()[i].column;
+      vectors.Set(i, rows.data[column]);
+      selected.Set(i, reversed.data[column]);
+    }
+    const size_t number = format.Layout().GetOffsets()[columns.Output()[0]];
+    for (size_t at = 0; at != kRows; ++at) {
+      const uint64_t address = piece.Row(at);
+      const auto row = duckdb::Load<uint64_t>(irs::RowAt(address) + number);
+      const uint64_t word = plan.SortKeys().ItemOf(address).word;
+      ASSERT_EQ(word, vectors.SortKeys().ItemOf(row).word);
+      ASSERT_EQ(word, selected.SortKeys().ItemOf(kRows - 1 - row).word);
+    }
+  };
+  std::mt19937_64 rng{13};
+  for (const auto& type : AllTypes()) {
+    const std::vector types{LogicalType{LogicalType::UBIGINT}, type,
+                            LogicalType{LogicalType::BIGINT}};
+    for (const bool only_nulls : {false, true}) {
+      SCOPED_TRACE(absl::StrCat(type.ToString(), " only nulls: ", only_nulls));
+      const auto table = TableOf(types, kRows, [&](size_t, size_t i) {
+        return i == 1 && only_nulls ? Value{type}
+                                    : RandomValue(types[i], rng, 1000);
+      });
+      ASSERT_NO_FATAL_FAILURE(check(
+        table,
+        {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST},
+         {2, duckdb::OrderType::DESCENDING,
+          duckdb::OrderByNullType::NULLS_FIRST}}));
+      ASSERT_NO_FATAL_FAILURE(
+        check(table, {{1, duckdb::OrderType::DESCENDING,
+                       duckdb::OrderByNullType::NULLS_FIRST},
+                      {2, duckdb::OrderType::ASCENDING,
+                       duckdb::OrderByNullType::NULLS_LAST}}));
+    }
   }
 }
 

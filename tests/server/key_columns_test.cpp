@@ -229,6 +229,32 @@ TEST(KeyColumnsTest, NullsOfDifferentChunksAreEqual) {
   ExpectOrdered(order, rows, shape);
 }
 
+TEST(KeyColumnsTest, KeysOfOnlyNullsHaveNoNullPart) {
+  const Shape shape{
+    "bigint_bigint",
+    {duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT},
+    {kAscNullsLast, kDescNullsFirst},
+  };
+  std::vector<Row> rows;
+  for (int64_t i = 0; i != 100; ++i) {
+    rows.push_back({duckdb::Value{duckdb::LogicalType::BIGINT},
+                    duckdb::Value::BIGINT(i * 7 % 100)});
+  }
+  rows.push_back({duckdb::Value::BIGINT(1), duckdb::Value::BIGINT(1)});
+  irs::KeyColumns keys{shape.types, shape.modifiers, 0, kOwnsText};
+  std::vector<uint32_t> order(rows.size());
+  const auto check = [&](std::span<const Row> added, size_t parts) {
+    AppendRows(keys, shape, added);
+    EXPECT_EQ(parts, keys.KeyParts().size());
+    const size_t size = keys.Rows();
+    irs::KeyColumns::Sorter{keys}.Sort(0, size, order.data());
+    ExpectOrdered(std::span{order}.first(size), std::span{rows}.first(size),
+                  shape);
+  };
+  check(std::span{rows}.first(100), 2);
+  check(std::span{rows}.last(1), 3);
+}
+
 TEST(KeyColumnsTest, TellsWhetherRowsWereInOrder) {
   const Shape shape{"bigint", {duckdb::LogicalType::BIGINT}, {kAscNullsLast}};
   std::vector<Row> rows;

@@ -31,6 +31,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/uhugeint.hpp"
+#include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -68,6 +69,28 @@ IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
     return static_cast<uint64_t>(static_cast<int64_t>(value)) ^ kSign;
   } else {
     return value;
+  }
+}
+
+template<size_t Part, typename T, typename Use>
+void WithOrderedWords(const duckdb::UnifiedVectorFormat& format, uint64_t flip,
+                      uint64_t null_word, Use&& use) {
+  const auto& sel = *format.sel;
+  const auto word_at = [data = duckdb::UnifiedVectorFormat::GetData<T>(format),
+                        flip](size_t at) {
+    return OrderedWord<Part>(data[at]) ^ flip;
+  };
+  if (!format.validity.CannotHaveNull()) {
+    use([&sel, &validity = format.validity, word_at, null_word](size_t row) {
+      const auto at = sel.get_index(row);
+      return validity.RowIsValid(at) ? word_at(at) : null_word;
+    });
+  } else if (sel.IsSet()) {
+    use([&sel, word_at](size_t row) {
+      return word_at(sel.get_index_unsafe(row));
+    });
+  } else {
+    use(word_at);
   }
 }
 

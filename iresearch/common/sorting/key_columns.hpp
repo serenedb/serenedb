@@ -28,9 +28,11 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -82,6 +84,10 @@ inline uint64_t FlipOf(const duckdb::OrderModifiers& modifiers) {
                                                                : 0;
 }
 
+inline bool NullsFirst(const duckdb::OrderModifiers& modifiers) {
+  return modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST;
+}
+
 struct SharedText {
   static constexpr size_t kMost = 256;
 
@@ -116,6 +122,33 @@ struct KeyRange {
 
   void Add(const KeyRange& other);
 };
+
+inline constexpr uint32_t kNullRank = 2;
+
+template<typename SourceOf, typename Visit>
+void VisitKeyParts(duckdb::PhysicalType type,
+                   const duckdb::OrderModifiers& modifiers,
+                   const KeyRange& range, const SourceOf& source_of,
+                   const Visit& visit) {
+  using Part = ordering::KeyPart<std::invoke_result_t<SourceOf, uint32_t>>;
+  const size_t words = OrderedWordsOf(type);
+  if (words == 0) {
+    visit(Part{
+      .source = source_of(0),
+      .flip = FlipOf(modifiers),
+      .shared = range.shared.bytes.size(),
+      .is_text = true,
+      .nulls_first = NullsFirst(modifiers),
+    });
+    return;
+  }
+  if (range.has_null && !range.words[0].Empty()) {
+    visit(Part{.source = source_of(kNullRank), .range = {0, 1, 1}});
+  }
+  for (uint32_t part = 0; part < words; ++part) {
+    visit(Part{.source = source_of(part), .range = range.words[part]});
+  }
+}
 
 class KeyColumns {
  public:
@@ -153,33 +186,10 @@ class KeyColumns {
   void VisitParts(Visit visit) const {
     for (size_t i = 0; i < _columns.size(); ++i) {
       const Column& column = _columns[i];
-      if (column.is_text) {
-        visit(
-          ordering::KeyPart<KeyArrays::Source>{
-            .source = {.texts = column.texts.data(),
-                       .nulls =
-                         column.has_null ? column.nulls.data() : nullptr},
-            .range = {},
-            .flip = column.is_encoded ? 0 : column.Flip(),
-            .is_text = true,
-            .nulls_first = column.NullsFirst(),
-          },
-          i);
-        continue;
-      }
-      if (column.has_null && column.has_value) {
-        visit(
-          ordering::KeyPart<KeyArrays::Source>{
-            .source = {.words = column.null_ranks.data()}, .range = {0, 1, 1}},
-          i);
-      }
-      for (size_t part = 0; part < column.words_per_row; ++part) {
-        visit(
-          ordering::KeyPart<KeyArrays::Source>{
-            .source = {.words = column.words[part].data()},
-            .range = column.ranges[part]},
-          i);
-      }
+      VisitKeyParts(
+        column.type, column.key_modifiers, column.range,
+        [&](uint32_t part) { return column.SourceOf(part); },
+        [&](const auto& part) { visit(part, i); });
     }
   }
   Parts KeyParts();
@@ -206,34 +216,28 @@ class KeyColumns {
   struct Column {
     Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers);
 
-    uint64_t Flip() const { return FlipOf(modifiers); }
-    bool NullsFirst() const {
-      return modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST;
-    }
-
+    KeyArrays::Source SourceOf(uint32_t part) const;
     void Clear();
 
     duckdb::PhysicalType type;
     duckdb::OrderModifiers modifiers;
-    bool is_text = false;
-    bool is_encoded = false;
-    bool has_value = false;
-    bool has_null = false;
-    size_t words_per_row = 0;
-    std::array<ScratchVector<uint64_t>, 2> words;
-    std::array<ordering::WordRange, 2> ranges;
-    std::array<uint64_t, 2> null_words{};
+    duckdb::OrderModifiers key_modifiers;
+    bool is_text;
+    bool is_encoded;
+    size_t words_per_row;
+    KeyRange range;
     KeyRange expected;
+    std::array<ScratchVector<uint64_t>, 2> words;
+    std::array<uint64_t, 2> null_words{};
     ScratchVector<uint64_t> null_ranks;
     ScratchVector<duckdb::string_t> texts;
     ScratchVector<uint8_t> nulls;
-    SharedText shared;
     size_t shared_rows = 0;
   };
 
   void AppendFixed(Column& column, const duckdb::Vector& values, size_t count);
   void AppendText(Column& column, const duckdb::Vector& values, size_t count);
-  const SharedText& Share(Column& column) const;
+  void ShareTexts();
 
   std::vector<Column> _columns;
   duckdb::DataChunk _encoded;

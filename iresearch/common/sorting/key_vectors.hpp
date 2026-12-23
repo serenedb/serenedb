@@ -27,7 +27,6 @@
 #include <vector>
 
 #include "iresearch/common/sorting/key_columns.hpp"
-#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -50,8 +49,6 @@ class KeyVectors {
 
   class Values {
    public:
-    static constexpr uint32_t kNullRank = 2;
-
     struct Source {
       uint32_t column = 0;
       uint32_t part = 0;
@@ -71,11 +68,12 @@ class KeyVectors {
         });
         return;
       }
+      const uint64_t null_word = column.null_words[source.part];
       duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
         if (source.part == 0) {
-          WithWords<0, T>(column, use);
+          WithOrderedWords<0, T>(column.format, column.flip, null_word, use);
         } else if constexpr (kOrderedWords<T> == 2) {
-          WithWords<1, T>(column, use);
+          WithOrderedWords<1, T>(column.format, column.flip, null_word, use);
         }
       });
     }
@@ -91,26 +89,6 @@ class KeyVectors {
     }
 
    private:
-    template<size_t Part, typename T, typename Use>
-    static void WithWords(const Column& column, Use& use) {
-      const auto& format = column.format;
-      const auto& sel = *format.sel;
-      const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
-      const uint64_t flip = column.flip;
-      if (format.validity.CannotHaveNull()) {
-        use([&sel, data, flip](uint64_t row) {
-          return OrderedWord<Part>(data[sel.get_index(row)]) ^ flip;
-        });
-        return;
-      }
-      use([&sel, &validity = format.validity, data, flip,
-           null_word = column.null_words[Part]](uint64_t row) {
-        const auto at = sel.get_index(row);
-        return validity.RowIsValid(at) ? OrderedWord<Part>(data[at]) ^ flip
-                                       : null_word;
-      });
-    }
-
     const Column* _columns;
   };
 

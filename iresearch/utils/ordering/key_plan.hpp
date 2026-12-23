@@ -92,12 +92,6 @@ class KeyPlan {
       _plan->PrefetchWords(items, n, depth);
     }
 
-    uint64_t Word(uint64_t row, size_t depth) const {
-      WordRow item{0, row};
-      Load(&item, 1, depth);
-      return item.word;
-    }
-
     size_t Next(const WordRow& item, size_t depth) const {
       return _plan->GoesOn(item.word, depth) ? depth + kTextStep
                                              : DepthOf(StepOf(depth) + 1);

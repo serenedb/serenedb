@@ -128,12 +128,6 @@ void RowMerge::SplitInto(size_t parts) {
   _edges = std::make_unique<SharedEdge[]>(_parts - 1);
 }
 
-ordering::WordRow RowMerge::ItemOf(uint64_t row) const {
-  Item item{0, row};
-  _plan.SortKeys().Load(&item, 1, 0);
-  return item;
-}
-
 template<typename Row, typename ItemOf>
 void RowMerge::LoadKeys(std::span<Row> rows, ItemOf item_of) const {
   ScratchVector<Item> items(rows.size());
@@ -465,8 +459,9 @@ size_t RowMerge::RowsBefore(size_t input, uint64_t rows,
                             const SpilledPage& page,
                             const Border& border) const {
   return PartitionIndex(0, page.rows, [&](size_t row) {
-    return IsBefore(
-      {ItemOf(rows + row * _format.Width()), input, page.first + row}, border);
+    return IsBefore({_plan.SortKeys().ItemOf(rows + row * _format.Width()),
+                     input, page.first + row},
+                    border);
   });
 }
 
@@ -474,7 +469,8 @@ size_t RowMerge::PagesBefore(const SpilledRun& run, size_t input,
                              const Border& border) const {
   return PartitionIndex(0, run.pages.size(), [&](size_t i) {
     const SpilledPage& page = run.pages[i];
-    return IsBefore({ItemOf(page), input, page.first}, border);
+    return IsBefore(
+      {_plan.SortKeys().ItemOf(page.FirstRow()), input, page.first}, border);
   });
 }
 
@@ -599,15 +595,13 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
 ordering::WordRow RowMerge::PartSource::Least(size_t input) const {
   const Input& from = _inputs[input];
   SDB_ASSERT(from.run);
-  return _merge.ItemOf(from.run->run.pages[from.run->first]);
+  return SortKeys().ItemOf(from.run->run.pages[from.run->first].FirstRow());
 }
 
 ordering::WordRow RowMerge::PartSource::At(size_t input, size_t row) const {
   const Input& from = _inputs[input];
-  Item item{0, from.run ? from.run->reader.RowsFrom(row).first
-                        : from.piece->Row(from.begin + row)};
-  SortKeys().Load(&item, 1, 0);
-  return item;
+  return SortKeys().ItemOf(from.run ? from.run->reader.RowsFrom(row).first
+                                    : from.piece->Row(from.begin + row));
 }
 
 RunReader::Cut RowMerge::PartSource::CutPage(const Input& from, size_t page,

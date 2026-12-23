@@ -28,9 +28,7 @@ namespace irs {
 
 SortedRuns::Source::Item SortedRuns::Source::At(size_t input,
                                                 size_t row) const {
-  Item item{0, Begin(input) + row};
-  SortKeys().Load(&item, 1, 0);
-  return item;
+  return SortKeys().ItemOf(Begin(input) + row);
 }
 
 size_t SortedRuns::Source::Load(size_t input, size_t, size_t begin,

@@ -35,38 +35,21 @@ std::vector<KeyVectors::Column> ColumnsOf(
     column.type = types[i].InternalType();
     column.flip = FlipOf(modifiers[i]);
     column.null_words = {ranges[i].words[0].least, ranges[i].words[1].least};
-    column.nulls_first =
-      modifiers[i].null_type == duckdb::OrderByNullType::NULLS_FIRST;
+    column.nulls_first = NullsFirst(modifiers[i]);
   }
   return columns;
 }
 
 KeyVectors::Plan PlanOf(std::span<const KeyVectors::Column> columns,
+                        std::span<const duckdb::OrderModifiers> modifiers,
                         std::span<const KeyRange> ranges) {
   using Values = KeyVectors::Values;
   std::vector<ordering::KeyPart<Values::Source>> parts;
   for (uint32_t i = 0; i < columns.size(); ++i) {
-    const auto& column = columns[i];
-    const size_t words = OrderedWordsOf(column.type);
-    if (words == 0) {
-      SDB_ASSERT(column.type == duckdb::PhysicalType::VARCHAR);
-      parts.push_back({
-        .source = {.column = i},
-        .flip = column.flip,
-        .shared = ranges[i].shared.bytes.size(),
-        .is_text = true,
-        .nulls_first = column.nulls_first,
-      });
-      continue;
-    }
-    if (ranges[i].has_null) {
-      parts.push_back({.source = {.column = i, .part = Values::kNullRank},
-                       .range = {0, 1, 1}});
-    }
-    for (uint32_t part = 0; part < words; ++part) {
-      parts.push_back({.source = {.column = i, .part = part},
-                       .range = ranges[i].words[part]});
-    }
+    VisitKeyParts(
+      columns[i].type, modifiers[i], ranges[i],
+      [&](uint32_t part) { return Values::Source{.column = i, .part = part}; },
+      [&](const auto& part) { parts.push_back(part); });
   }
   return KeyVectors::Plan{Values{columns.data()}, parts};
 }
@@ -77,6 +60,6 @@ KeyVectors::KeyVectors(std::span<const duckdb::LogicalType> types,
                        std::span<const duckdb::OrderModifiers> modifiers,
                        std::span<const KeyRange> ranges)
   : _columns{ColumnsOf(types, modifiers, ranges)},
-    _plan{PlanOf(_columns, ranges)} {}
+    _plan{PlanOf(_columns, modifiers, ranges)} {}
 
 }  // namespace irs

@@ -106,11 +106,7 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
   for (const ordering::WordRow& item : sorted) {
     batch.rows.push_back(static_cast<duckdb::sel_t>(item.row));
   }
-  const auto item_of = [&](size_t row) {
-    ordering::WordRow item{0, batch.rows[row]};
-    keys.Load(&item, 1, 0);
-    return item;
-  };
+  const auto item_of = [&](size_t row) { return keys.ItemOf(batch.rows[row]); };
   batch.rows_before_last_key =
     is_in_order ? count - 1
                 : PartitionIndex(

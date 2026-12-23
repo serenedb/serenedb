@@ -184,8 +184,6 @@ class RowMerge {
     std::vector<Input> _inputs;
   };
 
-  Item ItemOf(uint64_t row) const;
-  Item ItemOf(const SpilledPage& page) const { return ItemOf(page.FirstRow()); }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
   bool HoldsWords(const SortedPiece& piece) const;

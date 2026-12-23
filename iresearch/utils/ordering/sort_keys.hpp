@@ -140,6 +140,12 @@ class CachedWord {
     _rows.Load(items, n, depth);
   }
 
+  WordRow ItemOf(uint64_t row) const {
+    WordRow item{0, row};
+    Load(&item, 1, 0);
+    return item;
+  }
+
   bool ReadsTextAfter(size_t depth) const {
     return _rows.ReadsTextAfter(depth);
   }

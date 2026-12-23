@@ -88,12 +88,12 @@ struct SortedPiece {
       };
     };
     const auto word_at = value_of(source.part);
-    if (source.part == RowValues::kNullRank || !source.has_null ||
+    if (source.part == kNullRank || !source.has_null ||
         !ranges[source.key].has_null) {
       use(word_at);
       return;
     }
-    use([rank_at = value_of(RowValues::kNullRank), word_at,
+    use([rank_at = value_of(kNullRank), word_at,
          valid = uint64_t{source.nulls_first}, null_word = source.null_word](
           size_t i) { return rank_at(i) == valid ? word_at(i) : null_word; });
   }

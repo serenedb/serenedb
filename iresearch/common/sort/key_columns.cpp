@@ -31,7 +31,6 @@
 #include <utility>
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/stream_copy.hpp"
@@ -42,25 +41,11 @@ namespace {
 template<size_t Part, typename T>
 void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
                uint64_t flip, uint64_t null_word, uint64_t* IRS_RESTRICT to) {
-  const T* IRS_RESTRICT const data =
-    duckdb::UnifiedVectorFormat::GetData<T>(format);
-  const auto& sel = *format.sel;
-  if (!format.validity.CannotHaveNull()) {
+  WithOrderedWords<Part, T>(format, flip, null_word, [&](auto word_of) {
     for (size_t i = 0; i < count; ++i) {
-      const auto at = sel.get_index(i);
-      to[i] = format.validity.RowIsValid(at)
-                ? OrderedWord<Part>(data[at]) ^ flip
-                : null_word;
+      to[i] = word_of(i);
     }
-  } else if (sel.IsSet()) {
-    for (size_t i = 0; i < count; ++i) {
-      to[i] = OrderedWord<Part>(data[sel.get_index(i)]) ^ flip;
-    }
-  } else {
-    for (size_t i = 0; i < count; ++i) {
-      to[i] = OrderedWord<Part>(data[i]) ^ flip;
-    }
-  }
+  });
 }
 
 template<typename T>
@@ -125,9 +110,17 @@ KeyColumns::Column::Column(const duckdb::LogicalType& type,
                            duckdb::OrderModifiers modifiers)
   : type{type.InternalType()},
     modifiers{modifiers},
-    words_per_row{OrderedWordsOf(this->type)} {
-  is_text = words_per_row == 0;
-  is_encoded = IsEncodedKey(type);
+    key_modifiers{IsEncodedKey(type) ? duckdb::OrderModifiers{} : modifiers},
+    is_text{OrderedWordsOf(this->type) == 0},
+    is_encoded{IsEncodedKey(type)},
+    words_per_row{OrderedWordsOf(this->type)} {}
+
+KeyArrays::Source KeyColumns::Column::SourceOf(uint32_t part) const {
+  if (is_text) {
+    return {.texts = texts.data(),
+            .nulls = range.has_null ? nulls.data() : nullptr};
+  }
+  return {.words = part == kNullRank ? null_ranks.data() : words[part].data()};
 }
 
 KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
@@ -169,7 +162,7 @@ void KeyColumns::Reserve(size_t rows) {
     for (size_t part = 0; part < column.words_per_row; ++part) {
       column.words[part].resize(_capacity);
     }
-    if (column.has_null) {
+    if (column.range.has_null) {
       if (column.is_text) {
         column.nulls.resize(_capacity);
       } else {
@@ -209,6 +202,8 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   duckdb::UnifiedVectorFormat format;
   values.ToUnifiedFormat(format);
   const auto& sel = *format.sel;
+  const uint64_t flip = FlipOf(column.modifiers);
+  const bool nulls_first = NullsFirst(column.modifiers);
   const auto is_valid = [&](size_t i) {
     return format.validity.RowIsValid(sel.get_index(i));
   };
@@ -225,40 +220,40 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   if (valid != count) {
     column.null_ranks.resize(_capacity);
     uint64_t* const ranks = column.null_ranks.data();
-    if (!std::exchange(column.has_null, true)) {
-      std::fill_n(ranks, _rows, uint64_t{column.NullsFirst()});
+    if (!std::exchange(column.range.has_null, true)) {
+      std::fill_n(ranks, _rows, uint64_t{nulls_first});
     }
     for (size_t i = 0; i < count; ++i) {
-      ranks[_rows + i] = is_valid(i) == column.NullsFirst();
+      ranks[_rows + i] = is_valid(i) == nulls_first;
     }
-  } else if (column.has_null) {
-    std::fill_n(column.null_ranks.data() + _rows, count,
-                uint64_t{column.NullsFirst()});
+  } else if (column.range.has_null) {
+    std::fill_n(column.null_ranks.data() + _rows, count, uint64_t{nulls_first});
   }
-  const bool starts = valid != 0 && !std::exchange(column.has_value, true);
+  const bool starts = valid != 0 && column.range.words[0].Empty();
   duckdb::VisitPhysicalType(column.type, [&]<typename T>() {
     const auto add = [&]<size_t Part>() {
       uint64_t* const words = column.words[Part].data();
-      ordering::WordRange& range = column.ranges[Part];
+      ordering::WordRange& range = column.range.words[Part];
       if (starts) {
         const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
         const uint64_t word =
-          OrderedWord<Part>(data[sel.get_index(first)]) ^ column.Flip();
+          OrderedWord<Part>(data[sel.get_index(first)]) ^ flip;
         range = {word, word, 0};
         column.null_words[Part] = word;
         std::fill_n(words, _rows, word);
       }
-      FillWords<Part, T>(format, count, column.Flip(), column.null_words[Part],
+      FillWords<Part, T>(format, count, flip, column.null_words[Part],
                          words + _rows);
+      if (valid == 0) {
+        return;
+      }
       if constexpr (std::is_integral_v<T>) {
         if (valid == count) {
-          range.Add(RangeOf<T>(format, count, column.Flip()));
+          range.Add(RangeOf<T>(format, count, flip));
           return;
         }
       }
-      if (column.has_value) {
-        range.Add(ordering::WordRange::Of(words + _rows, count));
-      }
+      range.Add(ordering::WordRange::Of(words + _rows, count));
     };
     add.template operator()<0>();
     if constexpr (kOrderedWords<T> == 2) {
@@ -295,48 +290,49 @@ void KeyColumns::AppendText(Column& column, const duckdb::Vector& values,
   if (has_null) {
     column.nulls.resize(_capacity);
     uint8_t* const nulls = column.nulls.data();
-    if (!std::exchange(column.has_null, true)) {
+    if (!std::exchange(column.range.has_null, true)) {
       std::fill_n(nulls, _rows, uint8_t{0});
     }
     for (size_t i = 0; i < count; ++i) {
       nulls[_rows + i] = !format.validity.RowIsValid(sel.get_index(i));
     }
-  } else if (column.has_null) {
+  } else if (column.range.has_null) {
     std::fill_n(column.nulls.data() + _rows, count, uint8_t{0});
   }
 }
 
-const SharedText& KeyColumns::Share(Column& column) const {
-  const duckdb::string_t* const texts = column.texts.data();
-  const uint8_t* const nulls = column.has_null ? column.nulls.data() : nullptr;
-  size_t row = column.shared_rows;
-  for (; row < _rows && !column.shared.Differs(); ++row) {
-    if (!nulls || nulls[row] == 0) {
-      column.shared.Add(texts[row].AsView());
+void KeyColumns::ShareTexts() {
+  for (Column& column : _columns) {
+    if (!column.is_text) {
+      continue;
+    }
+    const duckdb::string_t* const texts = column.texts.data();
+    const uint8_t* const nulls =
+      column.range.has_null ? column.nulls.data() : nullptr;
+    SharedText& shared = column.range.shared;
+    size_t& row = column.shared_rows;
+    for (; row < _rows && !shared.Differs(); ++row) {
+      if (!nulls || nulls[row] == 0) {
+        shared.Add(texts[row].AsView());
+      }
     }
   }
-  column.shared_rows = row;
-  return column.shared;
 }
 
 void KeyColumns::Column::Clear() {
-  const bool keeps_ranks = !is_text && expected.has_null;
-  has_value = keeps_ranks;
-  has_null = keeps_ranks;
-  shared.Clear();
+  range = expected;
+  range.shared.Clear();
+  range.has_null = !is_text && expected.has_null;
   shared_rows = 0;
-  ranges = expected.words;
-  for (size_t part = 0; part < ranges.size(); ++part) {
-    null_words[part] = keeps_ranks ? ranges[part].least : 0;
+  for (size_t part = 0; part < null_words.size(); ++part) {
+    null_words[part] = range.has_null ? range.words[part].least : 0;
   }
 }
 
 void KeyColumns::DropRows() {
+  ShareTexts();
   for (Column& column : _columns) {
-    if (column.is_text) {
-      Share(column);
-      column.shared_rows = 0;
-    }
+    column.shared_rows = 0;
   }
   _rows = 0;
   _heap.Reset();
@@ -355,7 +351,7 @@ void KeyColumns::Expect(size_t i, const KeyRange& range) {
   Column& column = _columns[i];
   column.expected = range;
   column.Clear();
-  if (column.has_null) {
+  if (column.range.has_null) {
     column.null_ranks.resize(_capacity);
   }
 }
@@ -404,26 +400,19 @@ void KeyRange::Add(const KeyRange& other) {
 }
 
 KeyColumns::Parts KeyColumns::KeyParts() {
+  ShareTexts();
   Parts parts;
   parts.reserve(3 * _columns.size());
-  VisitParts([&](auto part, size_t column) {
-    if (part.is_text) {
-      part.shared = Share(_columns[column]).bytes.size();
-    }
-    parts.push_back(part);
-  });
+  VisitParts([&](const auto& part, size_t) { parts.push_back(part); });
   return parts;
 }
 
 std::vector<KeyRange> KeyColumns::Ranges() {
+  ShareTexts();
   std::vector<KeyRange> ranges;
   ranges.reserve(_columns.size());
-  for (Column& column : _columns) {
-    ranges.push_back({
-      .words = column.ranges,
-      .shared = column.is_text ? Share(column) : SharedText{},
-      .has_null = column.has_null,
-    });
+  for (const Column& column : _columns) {
+    ranges.push_back(column.range);
   }
   return ranges;
 }

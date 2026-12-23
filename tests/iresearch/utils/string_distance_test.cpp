@@ -331,13 +331,15 @@ struct Draws {
 
 struct Batch {
   bool constant;
+  bool flat;
   std::vector<Text> texts;
   std::vector<duckdb::string_t> a;
   std::vector<duckdb::string_t> b;
   std::vector<uint32_t> first;
   std::vector<uint32_t> rows;
 
-  Batch(Draws& draws, const Sizes& sizes) : constant{draws.Below(2) == 0} {
+  Batch(Draws& draws, const Sizes& sizes)
+    : constant{draws.Below(2) == 0}, flat{draws.Below(2) == 0} {
     const auto& alphabet = kAlphabets[draws.Below(kAlphabets.size())];
     const auto& other = draws.Below(4) == 0
                           ? kAlphabets[draws.Below(kAlphabets.size())]
@@ -360,7 +362,7 @@ struct Batch {
       }();
       a.push_back(texts.emplace_back(x).Value());
       b.push_back(texts.emplace_back(y).Value());
-      if (draws.Below(8) != 0) {
+      if (flat || draws.Below(8) != 0) {
         rows.push_back(static_cast<uint32_t>(i));
       }
     }
@@ -374,7 +376,7 @@ struct Batch {
             .sel = constant ? first.data() : nullptr,
             .constant = constant},
       .b = {.data = b.data(), .sel = nullptr, .constant = false},
-      .rows = rows.data(),
+      .rows = flat ? nullptr : rows.data(),
       .count = rows.size(),
       .context = nullptr,
     };
@@ -382,8 +384,9 @@ struct Batch {
 
   std::string Describe(uint32_t row) const {
     return absl::StrCat("row ", row, " of ", a.size(),
-                        constant ? ", constant" : ", columns", ", sizes ",
-                        a[row].GetSize(), " and ", b[row].GetSize());
+                        constant ? ", constant" : ", columns",
+                        flat ? ", flat" : "", ", sizes ", a[row].GetSize(),
+                        " and ", b[row].GetSize());
   }
 };
 

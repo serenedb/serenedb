@@ -64,6 +64,17 @@ struct StringArgument {
   const duckdb::string_t& operator[](size_t row) const noexcept {
     return data[sel ? sel[row] : row];
   }
+
+  template<bool kFlat>
+  IRS_FORCE_INLINE const duckdb::string_t& At(size_t row) const noexcept {
+    return kFlat ? data[row] : (*this)[row];
+  }
+};
+
+enum class RowLayout : uint8_t {
+  Flat,
+  Selected,
+  Scattered,
 };
 
 struct DistanceBatch {
@@ -74,8 +85,14 @@ struct DistanceBatch {
   size_t count;
   duckdb::ClientContext* context;
 
-  uint32_t RowAt(size_t i) const noexcept {
-    return rows ? rows[i] : static_cast<uint32_t>(i);
+  size_t RowAt(size_t i) const noexcept { return rows ? rows[i] : i; }
+
+  RowLayout Layout(bool skips_a) const noexcept {
+    if (IsScattered()) {
+      return RowLayout::Scattered;
+    }
+    return !rows && !b.sel && (skips_a || !a.sel) ? RowLayout::Flat
+                                                  : RowLayout::Selected;
   }
 
   bool IsScattered() const noexcept {
@@ -102,8 +119,8 @@ struct DistanceBatch {
     if (i + 2 * kRowsAhead >= count) {
       return;
     }
-    const uint32_t soon = RowAt(i + kRowsAhead);
-    const uint32_t later = RowAt(i + 2 * kRowsAhead);
+    const size_t soon = RowAt(i + kRowsAhead);
+    const size_t later = RowAt(i + 2 * kRowsAhead);
     for (const auto* texts : {&a, &b}) {
       if (!texts->constant) {
         const auto& text = (*texts)[soon];

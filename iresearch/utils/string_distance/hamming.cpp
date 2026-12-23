@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
@@ -42,71 +43,73 @@
 namespace irs::string_distance {
 namespace {
 
-struct Comparison {
-  int64_t different = 0;
-  bool wide = false;
-};
-
-template<typename Unit, bool kLower = false>
-IRS_FORCE_INLINE Comparison Compare(const Unit* IRS_RESTRICT a,
-                                    const Unit* IRS_RESTRICT b,
-                                    size_t size) noexcept {
-  using Lane = WordOf<sizeof(Unit)>;
-  using Block = simd::Vec<Lane, kBlock / sizeof(Unit)>;
-  constexpr size_t kRun = 128 / sizeof(Unit);
-  const auto unit_of = [](Unit unit) IRS_FORCE_INLINE {
-    return kLower && static_cast<Lane>(unit - 'A') <= 'Z' - 'A'
-             ? static_cast<Unit>(unit | 0x20)
-             : unit;
-  };
-  Comparison result;
-  size_t at = 0;
-  for (; at + kRun <= size; at += kRun) {
-    Lane different = 0;
-    Lane seen = 0;
-    for (size_t i = 0; i < kRun; ++i) {
-      different += unit_of(a[at + i]) != unit_of(b[at + i]);
-      seen |= a[at + i] | b[at + i];
-    }
-    result.different += different;
-    result.wide |= seen >= kNonAscii;
-  }
-  constexpr size_t kStep = simd::kLanes<Block>;
-  simd::U8x16 seen{};
-  const auto compare = [&](const simd::U8x16& x,
-                           const simd::U8x16& y) IRS_FORCE_INLINE {
-    seen |= x | y;
-    return uint32_t{
-      simd::MoveMask(std::bit_cast<Block>(kLower ? ToLower(x) : x) !=
-                     std::bit_cast<Block>(kLower ? ToLower(y) : y))};
-  };
-  if (size < kStep) {
-    const auto load = [&](const Unit* units) IRS_FORCE_INLINE {
-      return LoadBlock(reinterpret_cast<const uint8_t*>(units),
-                       size * sizeof(Unit), 0);
-    };
-    result.different = std::popcount(compare(load(a), load(b)));
-  } else if (at != size) {
-    const auto load = [&](const Unit* units, size_t from) IRS_FORCE_INLINE {
-      return simd::Load<simd::U8x16>(units + from);
-    };
-    for (; at + kStep < size; at += kStep) {
-      result.different += std::popcount(compare(load(a, at), load(b, at)));
-    }
-    const size_t last = size - kStep;
-    result.different +=
-      std::popcount(compare(load(a, last), load(b, last)) >> (at - last));
-  }
-  result.wide |= simd::AnyHighBit(seen);
-  return result;
-}
-
 constexpr int64_t kMisaligned = -1;
 
+struct Comparison {
+  int64_t different = kMisaligned;
+  bool wide = true;
+};
+
+template<bool kLower, typename Block>
+IRS_FORCE_INLINE uint64_t FindDifferences(const uint8_t* a, const uint8_t* b,
+                                          Block& seen) noexcept {
+  const auto unit = [](const Block& bytes) IRS_FORCE_INLINE {
+    if constexpr (!kLower) {
+      return bytes;
+    } else if constexpr (sizeof(Block) == sizeof(Bytes)) {
+      return LowerLanes(bytes);
+    } else {
+      return ToLower(bytes);
+    }
+  };
+  const auto x = simd::Load<Block>(a);
+  const auto y = simd::Load<Block>(b);
+  seen |= x | y;
+  return simd::MoveMask(unit(x) != unit(y));
+}
+
+template<typename F>
+IRS_FORCE_INLINE auto WithBothEnds(size_t size, F&& f) noexcept {
+  SDB_ASSERT(kBlock <= size && size <= kWordBits);
+  if (size < sizeof(simd::U8x32)) {
+    return f.template operator()<simd::U8x16>(size - sizeof(simd::U8x16));
+  }
+  return f.template operator()<simd::U8x32>(size - sizeof(simd::U8x32));
+}
+
+template<bool kLower>
+IRS_FORCE_INLINE Comparison CompareWord(const uint8_t* a, const uint8_t* b,
+                                        size_t size) noexcept {
+  return WithBothEnds(size, [&]<typename Block>(size_t last) IRS_FORCE_INLINE {
+    Block seen{};
+    const uint64_t different = FindDifferences<kLower>(a, b, seen) |
+                               FindDifferences<kLower>(a + last, b + last, seen)
+                                 << last;
+    return Comparison{.different = std::popcount(different),
+                      .wide = simd::AnyHighBit(seen)};
+  });
+}
+
+template<bool kLower>
+IRS_FORCE_INLINE Comparison CompareWords(const uint8_t* a, const uint8_t* b,
+                                         size_t size) noexcept {
+  SDB_ASSERT(size > kWordBits);
+  Bytes seen{};
+  int64_t different = 0;
+  size_t at = 0;
+  for (; at + kWordBits < size; at += kWordBits) {
+    different += std::popcount(FindDifferences<kLower>(a + at, b + at, seen));
+  }
+  const size_t last = size - kWordBits;
+  different += std::popcount(
+    FindDifferences<kLower>(a + last, b + last, seen) >> (at - last));
+  return {.different = different, .wide = simd::AnyHighBit(seen)};
+}
+
 struct ByteMasks {
-  uint64_t different = 0;
-  uint64_t a = 0;
-  uint64_t b = 0;
+  uint64_t different;
+  uint64_t a;
+  uint64_t b;
 
   template<typename Block>
   IRS_FORCE_INLINE static ByteMasks Of(const Block& a,
@@ -116,12 +119,6 @@ struct ByteMasks {
     return {.different = simd::MoveMask(a != b),
             .a = simd::MoveMask(std::bit_cast<Signed>(a) < kLeast),
             .b = simd::MoveMask(std::bit_cast<Signed>(b) < kLeast)};
-  }
-
-  IRS_FORCE_INLINE void Add(const ByteMasks& masks, size_t at) noexcept {
-    different |= masks.different << at;
-    a |= masks.a << at;
-    b |= masks.b << at;
   }
 };
 
@@ -145,43 +142,39 @@ struct CharacterCount {
   }
 };
 
-IRS_FORCE_INLINE ByteMasks MasksOf(const uint8_t* a, const uint8_t* b,
-                                   size_t size) noexcept {
-  ByteMasks masks;
-  const auto ends = [&]<typename Block> IRS_FORCE_INLINE {
-    const size_t last = size - sizeof(Block);
-    masks = ByteMasks::Of(simd::Load<Block>(a), simd::Load<Block>(b));
-    masks.Add(
-      ByteMasks::Of(simd::Load<Block>(a + last), simd::Load<Block>(b + last)),
-      last);
-  };
-  if (size >= sizeof(simd::U8x32)) {
-    ends.template operator()<simd::U8x32>();
-  } else if (size >= kBlock) {
-    ends.template operator()<simd::U8x16>();
-  } else {
-    masks = ByteMasks::Of(LoadBlock(a, size, 0), LoadBlock(b, size, 0));
-  }
-  return masks;
-}
-
 IRS_FORCE_INLINE int64_t CompareAligned(const uint8_t* a, const uint8_t* b,
                                         size_t size) noexcept {
   CharacterCount count;
+  if (size <= kWordBits) {
+    return WithBothEnds(
+      size, [&]<typename Block>(size_t last) IRS_FORCE_INLINE {
+        const auto start =
+          ByteMasks::Of(simd::Load<Block>(a), simd::Load<Block>(b));
+        const auto end = ByteMasks::Of(simd::Load<Block>(a + last),
+                                       simd::Load<Block>(b + last));
+        count.Add(start.different | end.different << last,
+                  start.a | end.a << last);
+        return start.a == start.b && end.a == end.b ? count.Finish()
+                                                    : kMisaligned;
+      });
+  }
+  const auto masks_at = [&](size_t at) IRS_FORCE_INLINE {
+    return ByteMasks::Of(simd::Load<Bytes>(a + at), simd::Load<Bytes>(b + at));
+  };
   size_t at = 0;
   for (; at + kWordBits < size; at += kWordBits) {
-    const auto masks =
-      ByteMasks::Of(simd::Load<Bytes>(a + at), simd::Load<Bytes>(b + at));
+    const auto masks = masks_at(at);
     if (masks.a != masks.b) {
       return kMisaligned;
     }
     count.Add(masks.different, masks.a);
   }
-  const auto masks = MasksOf(a + at, b + at, size - at);
+  const size_t last = size - kWordBits;
+  const auto masks = masks_at(last);
   if (masks.a != masks.b) {
     return kMisaligned;
   }
-  count.Add(masks.different, masks.a);
+  count.Add(masks.different >> (at - last), masks.a >> (at - last));
   return count.Finish();
 }
 
@@ -407,63 +400,117 @@ class CharacterPairs {
   std::array<uint8_t, kMostPlanes * kStride> _bytes;
 };
 
-template<TextUnit kUnit, bool kScattered>
+constexpr uint32_t kInlined = duckdb::string_t::INLINE_LENGTH;
+constexpr size_t kHalf = kBlock / 2;
+
+constexpr auto kInOrder = [] {
+  std::array<std::array<uint8_t, kBlock>, kBlock - kInlined + 1> orders;
+  for (size_t stored = kInlined; stored <= kBlock; ++stored) {
+    for (size_t i = 0; i < kBlock; ++i) {
+      orders[stored - kInlined][i] =
+        static_cast<uint8_t>(i < kHalf    ? i + kHalf
+                             : i < stored ? i + kHalf - stored
+                                          : kNonAscii);
+    }
+  }
+  return orders;
+}();
+
+IRS_FORCE_INLINE simd::U8x16 LoadEndFirst(const duckdb::string_t& text,
+                                          size_t stored) noexcept {
+  const char* const data = DataOf(text);
+  return simd::Join(simd::Load<simd::U8x8>(data + stored - kHalf),
+                    simd::Load<simd::U8x8>(data));
+}
+
+template<TextUnit kUnit>
+IRS_FORCE_INLINE void CompareLong(const uint8_t* a, const uint8_t* b,
+                                  size_t size, Comparison& result) noexcept {
+  constexpr bool kBytes = kUnit != TextUnit::Character;
+  if (size > kWordBits && (kBytes || *a < kNonAscii)) {
+    result = CompareWords<kUnit == TextUnit::ByteToLower>(a, b, size);
+    if (kBytes || !result.wide) {
+      return;
+    }
+  }
+  result = {.different = CompareAligned(a, b, size)};
+}
+
+template<Isa kIsa, TextUnit kUnit, bool kConstant, RowLayout kLayout>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
+  constexpr bool kFlat = kLayout == RowLayout::Flat;
   constexpr bool kLower = kUnit == TextUnit::ByteToLower;
   constexpr bool kBytes = kUnit != TextUnit::Character;
-  const DistanceBatch ordered = ConstantFirst(batch);
+  const StringArgument a = batch.a;
+  const StringArgument b = batch.b;
+  const size_t count = batch.count;
+  const duckdb::string_t constant = kConstant ? a[0] : duckdb::string_t{};
+  const uint32_t constant_size = constant.GetSize();
+  const uint32_t constant_stored =
+    std::clamp(constant_size, kInlined, uint32_t{kBlock});
+  const auto constant_bytes = LoadEndFirst(constant, constant_stored);
   CharacterPairs characters;
-  InterruptBudget budget{ordered.context};
-  for (size_t i = 0; i < ordered.count; ++i) {
-    if constexpr (kScattered) {
-      ordered.PrefetchAhead(i);
+  InterruptBudget budget{batch.context};
+  for (size_t i = 0; i < count; ++i) {
+    if constexpr (kLayout == RowLayout::Scattered) {
+      batch.PrefetchAhead(i);
     }
-    const uint32_t at = ordered.RowAt(i);
-    const auto& x = ordered.a[at];
-    const auto& y = ordered.b[at];
+    const size_t at = kFlat ? i : batch.RowAt(i);
+    const auto& x = kConstant ? constant : a.At<kFlat>(at);
+    const auto& y = b.At<kFlat>(at);
+    const uint32_t size = kConstant ? constant_size : x.GetSize();
     int64_t different = kMisaligned;
-    if (x.GetSize() == y.GetSize() && x.IsInlined()) {
-      const auto x_bytes = std::bit_cast<simd::U8x16>(x);
-      const auto y_bytes = std::bit_cast<simd::U8x16>(y);
-      if (kBytes || !simd::AnyHighBit(x_bytes | y_bytes)) {
-        out[at] =
-          std::popcount(simd::MoveMask((kLower ? ToLower(x_bytes) : x_bytes) !=
-                                       (kLower ? ToLower(y_bytes) : y_bytes)));
+    if (size != y.GetSize()) [[unlikely]] {
+      if (kBytes) {
+        out[at] = kImpossible;
         continue;
       }
-      const auto masks = ByteMasks::Of(x_bytes, y_bytes);
+      budget.Spend(std::max<uint32_t>(size, y.GetSize()) / kWordChunks);
+    } else if (size <= kBlock) {
+      const uint32_t stored =
+        kConstant ? constant_stored : std::max(size, kInlined);
+      const auto x_bytes = kConstant ? constant_bytes : LoadEndFirst(x, stored);
+      const auto y_bytes = LoadEndFirst(y, stored);
+      if (kBytes || !simd::AnyHighBit(x_bytes | y_bytes)) [[likely]] {
+        const uint32_t bytes =
+          simd::MoveMask((kLower ? ToLower(x_bytes) : x_bytes) !=
+                         (kLower ? ToLower(y_bytes) : y_bytes));
+        out[at] = std::popcount(bytes & ((1U << stored) - 1));
+        continue;
+      }
+      const auto order =
+        simd::Load<simd::U8x16>(kInOrder[stored - kInlined].data());
+      const auto masks = ByteMasks::Of(simd::Lookup16(x_bytes, order),
+                                       simd::Lookup16(y_bytes, order));
       if (masks.a == masks.b) {
-        CharacterCount count;
-        count.Add(masks.different, masks.a);
-        different = count.different;
+        CharacterCount changed;
+        changed.Add(masks.different, masks.a);
+        different = changed.different;
       }
     } else {
-      budget.Spend(x.GetSize() / kWordChunks);
-      const uint8_t* x_data = AsBytes(x.AsView()).data();
-      const uint8_t* y_data = AsBytes(y.AsView()).data();
-      if (x.GetSize() != y.GetSize()) {
-        if (kBytes) {
-          out[at] = kImpossible;
+      budget.Spend(size / kWordChunks);
+      const uint8_t* const x_data = AsBytes(x.AsView()).data();
+      const uint8_t* const y_data = AsBytes(y.AsView()).data();
+      if (size <= kWordBits && (kBytes || *x_data < kNonAscii)) [[likely]] {
+        const auto result = CompareWord<kLower>(x_data, y_data, size);
+        if (kBytes || !result.wide) [[likely]] {
+          out[at] = result.different;
           continue;
         }
-      } else {
-        if (kBytes || *x_data < kNonAscii) {
-          const auto [bytes, wide] =
-            Compare<uint8_t, kLower>(x_data, y_data, x.GetSize());
-          if (kBytes || !wide) {
-            out[at] = bytes;
-            continue;
-          }
-        }
-        different = CompareAligned(x_data, y_data, x.GetSize());
       }
+      Comparison result;
+      Compiled<kIsa, CompareLong<kUnit>>::Run(x_data, y_data, size, result);
+      if (kBytes || !result.wide) {
+        out[at] = result.different;
+        continue;
+      }
+      different = result.different;
     }
     if constexpr (!kBytes) {
-      const bool constant = ordered.a.constant;
       out[at] = different == 0 || (different != kMisaligned &&
-                                   characters.Trusts(x.AsView(), constant))
+                                   characters.Trusts(x.AsView(), kConstant))
                   ? different
-                  : characters.Count(x.AsView(), constant, y.AsView());
+                  : characters.Count(x.AsView(), kConstant, y.AsView());
     }
   }
 }
@@ -485,10 +532,14 @@ int64_t HammingDistance(TextUnit unit, std::string_view a, std::string_view b) {
 }
 
 void HammingDistances(const DistanceBatch& batch, int64_t* out) {
+  const DistanceBatch ordered = ConstantFirst(batch);
   Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
-    Resolve(batch.unit, [&]<TextUnit kUnit> {
-      Resolve(batch.IsScattered(), [&]<bool kScattered> {
-        Compiled<kIsa, CompareRows<kUnit, kScattered>>::Run(batch, out);
+    Resolve(ordered.unit, [&]<TextUnit kUnit> {
+      Resolve(ordered.a.constant, [&]<bool kConstant> {
+        Resolve(ordered.Layout(kConstant), [&]<RowLayout kLayout> {
+          Compiled<kIsa, CompareRows<kIsa, kUnit, kConstant, kLayout>>::Run(
+            ordered, out);
+        });
       });
     });
   });

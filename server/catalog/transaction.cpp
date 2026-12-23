@@ -1041,6 +1041,10 @@ void SessionTransaction::AcquireTableGatesForChecks(
 
 void SessionTransaction::AcquireTableGatesForWrites(
   duckdb::ClientContext& context) {
+  // A COMMIT with constraint checks took all its gates before its plan ran.
+  if (!_table_gates.empty()) {
+    return;
+  }
   for (const auto& [store_id, store] : _search.CommittingStores()) {
     _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
   }
@@ -1050,9 +1054,7 @@ void SessionTransaction::PrepareCommit(duckdb::ClientContext& context) {
   SDB_ASSERT(_search.PendingChecks().empty() ||
              context.transaction.GetAutoRollback());
   _search.PrepareCommit(context);
-  if (_table_gates.empty()) {
-    AcquireTableGatesForWrites(context);
-  }
+  AcquireTableGatesForWrites(context);
   _search.CatchUpRows(context);
 }
 

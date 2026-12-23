@@ -102,6 +102,24 @@ resources
 
 endloop
 
+statement ok
+CONNECT TO NEW TEMPORARY EXTERNAL RESOURCE 'database@local';
+
+query
+SELECT count(*) AS tables FROM pg_tables WHERE schemaname = 'public';
+----
+tables
+0
+
+statement ok
+DISCONNECT;
+
+query
+SELECT resources FROM leftover;
+----
+resources
+0
+
 # Another session can detach the new attachment and take its name before the transaction rolls back.
 foreach name first second
 

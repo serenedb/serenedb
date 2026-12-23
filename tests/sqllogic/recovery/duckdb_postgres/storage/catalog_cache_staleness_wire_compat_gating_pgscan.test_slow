@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: pg_staleness_query_enabled gates automatic staleness detection, default tied to pg_use_information_schema_introspection
@@ -29,10 +25,12 @@ connection con1
 statement ok
 DROP TABLE IF EXISTS wc1.public.staleness_gating_tbl1
 
+# Check the named count before and after each remote change so both connections expose the expected catalog state.
 connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
 ----
+count
 0
 
 connection con2
@@ -47,6 +45,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc1' AND table_name = 'staleness_gating_tbl1'
 ----
+count
 1
 
 connection con1
@@ -83,6 +82,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
 ----
+count
 0
 
 connection con2
@@ -97,6 +97,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc2' AND table_name = 'staleness_gating_tbl2'
 ----
+count
 0
 
 connection con2
@@ -138,6 +139,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
 ----
+count
 0
 
 connection con2
@@ -152,6 +154,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc3' AND table_name = 'staleness_gating_tbl3'
 ----
+count
 1
 
 connection con1
@@ -193,6 +196,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
 ----
+count
 0
 
 connection con2
@@ -207,6 +211,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc4' AND table_name = 'staleness_gating_tbl4'
 ----
+count
 0
 
 connection con2
@@ -231,9 +236,14 @@ DETACH wc4
 statement ok
 SET GLOBAL pg_staleness_query_enabled = TRUE
 
+# Pass the literal ${SCHEMA} placeholder through to the scanner in both custom queries.
+control substitution off
+
 connection con1
 statement ok
 SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE relkind IN (''r'',''v'',''m'',''f'',''p'') AND pg_namespace.nspname = ${SCHEMA} ORDER BY pg_class.oid'
+
+control substitution on
 
 connection con1
 statement ok
@@ -247,6 +257,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
 ----
+count
 0
 
 connection con2
@@ -261,6 +272,7 @@ connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc5' AND table_name = 'staleness_gating_tbl5'
 ----
+count
 1
 
 connection con1
@@ -282,11 +294,12 @@ DETACH wc5
 # ---------------------------------------------------------------------------
 # Missing ${SCHEMA} placeholder is rejected before running
 # ---------------------------------------------------------------------------
+# The setting must name the missing placeholder at validation time, before any remote query runs.
 connection con1
 statement error
 SET GLOBAL pg_staleness_query='SELECT pg_class.oid, relname, pg_class.xmin FROM pg_class ORDER BY pg_class.oid'
 ----
-<REGEX>:.*pg_staleness_query must contain a \$\{SCHEMA\} placeholder.*
+db error: ERROR: pg_staleness_query must contain a ${SCHEMA} placeholder
 
 
 # ---------------------------------------------------------------------------
@@ -304,21 +317,27 @@ connection con1
 statement ok
 CREATE TABLE wc7.public.staleness_gating_tbl7 AS SELECT 1 AS x
 
+control substitution off
+
 connection con1
 statement ok
 SET GLOBAL pg_staleness_query='SELECT pg_class.oid FROM pg_class JOIN pg_namespace ON relnamespace = pg_namespace.oid WHERE pg_namespace.nspname = ${SCHEMA}'
+
+control substitution on
 
 connection con1
 query
 SELECT count(*) FROM sdb_tables() WHERE database_name = 'wc7'
 ----
+count
 0
 
+# The query is valid SQL. Only the scanner can report the missing name and revision columns at lookup.
 connection con1
 statement error
 SELECT x FROM wc7.public.staleness_gating_tbl7
 ----
-<REGEX>:.*pg_staleness_query must return at least 3 columns.*
+db error: ERROR: pg_staleness_query must return at least 3 columns (identity, name, revision marker), got 1
 
 
 connection con1

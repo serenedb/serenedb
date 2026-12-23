@@ -420,7 +420,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 
 	if (table_metadata.snapshots) {
 		for (auto &snapshot : *table_metadata.snapshots) {
-			res.snapshots.emplace(snapshot.snapshot_id, IcebergSnapshot::ParseSnapshot(snapshot, res));
+			res.snapshots.emplace(snapshot.snapshot_id, IcebergSnapshot::ParseSnapshot(snapshot));
 		}
 	}
 	if (table_metadata.snapshot_log) {

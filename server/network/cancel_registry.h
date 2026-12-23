@@ -68,15 +68,12 @@ struct CancelToken final : duckdb::ClientContextState {
     std::shared_ptr<TransportBase> locked;
     {
       absl::MutexLock lock{&mu};
-      canceled = true;
-      if (ctx) {
-        ctx->Interrupt();
-      }
       locked = session.lock();
     }
     if (locked) {
       locked->Stop();
     }
+    Cancel();
   }
   void Attach(duckdb::ClientContext& context, duckdb::idx_t login_role) {
     role.store(login_role, std::memory_order_relaxed);

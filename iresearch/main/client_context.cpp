@@ -13,6 +13,7 @@
 #include <chrono>
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/time_point.hpp"
@@ -1028,6 +1029,7 @@ void ClientContext::Interrupt() {
 		Notify();
 		scheduler_account->interrupts.Interrupt();
 	}
+	SDB_PARK_ONCE_ON_FAILURE("pause_after_interrupt");
 }
 
 absl::Mutex &ClientContext::AwaitMutex() {

@@ -119,6 +119,33 @@ def test_an_attach_stops_waiting_for_a_server_that_never_answers(
         assert silent.closed_by_clients()
 
 
+@pytest.mark.faults
+def test_a_terminated_session_closes_without_the_error_of_its_statement(own_server_module) -> None:
+    sslmode, answer, _ = STAGES["startup"]
+    dsn = own_server_module.dsn()
+    with (_silent_server(answer) as silent,
+          psycopg.connect(dsn, autocommit=True) as conn,
+          psycopg.connect(dsn, autocommit=True) as other,
+          psycopg.connect(dsn, autocommit=True) as watcher):
+        pid = conn.info.backend_pid
+
+        def terminate() -> None:
+            silent.waited_for.wait(CONNECT_TIMEOUT)
+            other.execute("SELECT pg_terminate_backend(%s)", (pid,))
+
+        terminator = threading.Thread(target=terminate)
+        watcher.execute("SET sdb_faults = 'pause_after_interrupt'")
+        terminator.start()
+        try:
+            with pytest.raises(psycopg.OperationalError) as ended:
+                conn.execute(silent.attach(sslmode))
+            assert ended.value.sqlstate is None, ended.value
+            watcher.execute("SET sdb_faults = '-pause_after_interrupt:parked'")
+        finally:
+            watcher.execute("RESET sdb_faults")
+            terminator.join()
+
+
 @pytest.mark.parametrize("stage", ["startup", "query"])
 def test_a_shutdown_does_not_wait_for_a_server_that_never_answers(own_server, stage: str) -> None:
     sslmode, answer, more = STAGES[stage]

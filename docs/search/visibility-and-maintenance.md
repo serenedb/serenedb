@@ -41,8 +41,8 @@ Compaction is on by default, for tables and inverted indexes on views alike: eve
 | Option | Default | Controls |
 |---|---|---|
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
 
 The session settings of the same names hold the defaults a new table or index takes.
 
@@ -110,7 +110,7 @@ Tuning is mostly about the background cadence and segment layout; use only the o
 
 ## Write memory {#write-memory}
 
-A table holds its committed rows in memory, indexed and searchable, together with the deletes and in-place updates of the rows on its segments, until they reach `segment_memory_max`, set in the table's `CREATE TABLE ... WITH (segment_memory_max = ...)` clause and defaulting to 256 MB. It then frees memory in the background: it writes its rows to disk as one segment when they take most of it, and otherwise rewrites the segment holding the most deletes and updates, without its deleted rows. A write also holds up to `compaction_floor_segment_bytes` of its own rows, 2 MB by default, before it indexes them: below that size a segment of their own would be one compaction merges right away; a write with more rows writes them to disk as segments of its own. A write that commits while its table already holds `segment_memory_max` in memory, because the background write is still running, writes its rows to disk as a segment of its own too, so the memory a table holds stays near its limit. `segment_memory_max` is below 4 GiB. Estimate the peak for one writing transaction as:
+A table holds its committed rows in memory, indexed and searchable, together with the deletes and in-place updates of the rows on its segments, until they reach `segment_memory_max`, set in the table's `CREATE TABLE ... WITH (segment_memory_max = ...)` clause and defaulting to 256 MiB. It then frees memory in the background: it writes its rows to disk as one segment when they take most of it, and otherwise rewrites the segment holding the most deletes and updates, without its deleted rows. A write also holds up to `compaction_floor_segment_bytes` of its own rows, 2 MiB by default, before it indexes them: below that size a segment of their own would be one compaction merges right away; a write with more rows writes them to disk as segments of its own. A write that commits while its table already holds `segment_memory_max` in memory, because the background write is still running, writes its rows to disk as a segment of its own too, so the memory a table holds stays near its limit. `segment_memory_max` is below 4 GiB. Estimate the peak for one writing transaction as:
 
 | Write | Peak memory |
 | :--- | :--- |
@@ -123,7 +123,7 @@ A table with a [sort key](../reference/sql/statements/create-table.md#sort-keys)
 
 ```sql
 CREATE TABLE docs (id BIGINT, body TEXT)
-  WITH (segment_memory_max = 134217728);  -- 128 MB
+  WITH (segment_memory_max = 134217728);  -- 128 MiB
 ```
 
 <DocCallout type="tip">

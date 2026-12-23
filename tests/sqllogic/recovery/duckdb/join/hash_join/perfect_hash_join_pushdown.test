@@ -4,10 +4,6 @@ control comparemode duckdb
 # description: Perfect hash lookup and NULL-safe runtime filters work together
 
 statement ok
-SET VARIABLE check_perfect_activation =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer');
-
-statement ok
 SET disabled_optimizers='compressed_materialization,statistics_propagation,join_order,build_side_probe_side';
 
 statement ok
@@ -39,13 +35,10 @@ SELECT count(*),sum(b.v) FROM pushdown_probe p JOIN pushdown_build b ON p.k IS N
 statement ok
 CALL disable_logging();
 
-# Logical plan serialization does not retain runtime filter pushdown.
 query
-SELECT NOT getvariable('check_perfect_activation') OR
-    (bool_or(event='Lookup' AND info['backend']='bitmap') AND
-     bool_or(event='Lookup' AND info['backend']='direct') AND
-     (current_setting('debug_verify_serializer') OR
-      bool_or(event='PublishRuntimeFilter' AND info['kind']='PREFIX_RANGE')))
+SELECT bool_or(event='Lookup' AND info['backend']='bitmap') AND
+    bool_or(event='Lookup' AND info['backend']='direct') AND
+    bool_or(event='PublishRuntimeFilter' AND info['kind']='PREFIX_RANGE')
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin';
 ----

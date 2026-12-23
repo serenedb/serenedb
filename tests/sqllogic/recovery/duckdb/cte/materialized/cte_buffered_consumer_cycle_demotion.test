@@ -70,7 +70,7 @@ CALL truncate_sdb_logs();
 
 # The streaming consumers can trip the progress-stall heuristic while the producer hands off.
 statement ok
-SET debug_verify_progress_ignore='STALLED:CTE_SCAN';
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
 
 # Protection: an ordered pair of early-stopping consumers of one producer keeps streaming.
 query

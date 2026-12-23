@@ -249,7 +249,7 @@ class SharedPattern {
 
   explicit operator bool() const noexcept { return _chunks != 0; }
 
-  template<typename Word>
+  template<Isa kIsa, typename Word>
   IRS_FORCE_INLINE static void Match(const SharedPattern& pattern,
                                      const Bytes* unit, size_t word,
                                      LaneWords<Word>& out) {
@@ -295,11 +295,16 @@ class LanePatterns {
     }
   }
 
-  template<typename Word>
+  template<Isa kIsa, typename Word>
   IRS_FORCE_INLINE static void Match(const LanePatterns& patterns,
                                      const Bytes* unit, size_t word,
                                      LaneWords<Word>& out) {
     std::array<Bytes, sizeof(Word)> match{};
+    std::array<Bytes, kChunkUnits> bits;
+    if constexpr (kIsa == Isa::Avx512) {
+      absl::c_transform(patterns._row_bits, bits.begin(),
+                        [](uint8_t bit) { return Bytes{} + bit; });
+    }
     const size_t first = word * kWordBits;
     for (size_t i = 0;
          i < match.size() && first + i * kChunkUnits < patterns.longest; ++i) {
@@ -311,8 +316,12 @@ class LanePatterns {
           if constexpr (kPlanes == 2) {
             different |= unit[1] ^ pattern[bit * kPlanes + 1];
           }
-          match[i] |= std::bit_cast<Bytes>(different == 0) &
-                      static_cast<uint8_t>(1U << bit);
+          const auto matched = std::bit_cast<Bytes>(different == 0);
+          if constexpr (kIsa == Isa::Avx512) {
+            match[i] += matched & bits[bit];
+          } else {
+            match[i] |= matched & static_cast<uint8_t>(1U << bit);
+          }
         }
       };
       if (patterns.planes == 1) {
@@ -325,6 +334,7 @@ class LanePatterns {
   }
 
  private:
+  std::array<uint8_t, kChunkUnits> _row_bits{1, 2, 4, 8, 16, 32, 64, 128};
   std::array<Bytes, kWordBits * kMaxPlanes> _inline;
   std::unique_ptr<Bytes[]> _heap;
 };

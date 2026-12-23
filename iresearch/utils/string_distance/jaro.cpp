@@ -112,8 +112,8 @@ IRS_FORCE_INLINE void MatchLanes(const Pattern& pattern, LaneGroup& group,
     group, 1, budget,
     [&]<bool kAll>(const Bytes* unit, const Bytes& active) IRS_FORCE_INLINE {
       auto& match = matches[at];
-      Compiled<kIsa, Pattern::template Match<Word>>::Run(pattern, unit, 0,
-                                                         match);
+      Compiled<kIsa, Pattern::template Match<kIsa, Word>>::Run(pattern, unit, 0,
+                                                               match);
       std::array<Bytes, kParts> bytes;
       bytes.fill(kAll ? ~Bytes{} : active);
       const auto running = Widen<Word>(bytes.data());

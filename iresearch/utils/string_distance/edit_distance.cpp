@@ -418,7 +418,7 @@ IRS_FORCE_INLINE void StepLanes(const Pattern& pattern, LaneGroup& group,
   std::array<Bytes, kMostWords * sizeof(States) / sizeof(Bytes)> memory;
   auto* const states = reinterpret_cast<States*>(memory.data());
   std::fill_n(states, words, States{});
-  using Match = Compiled<kIsa, Pattern::template Match<Word>>;
+  using Match = Compiled<kIsa, Pattern::template Match<kIsa, Word>>;
   ForEachUnit<kIsa>(
     group, words, budget,
     [&]<bool kAll>(const Bytes* unit, const Bytes& active) IRS_FORCE_INLINE {

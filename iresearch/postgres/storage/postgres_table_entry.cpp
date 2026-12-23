@@ -21,16 +21,20 @@
 namespace duckdb {
 
 PostgresTableEntry::PostgresTableEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
-    : TableCatalogEntry(catalog, schema, info), columns(std::move(info.columns)) {
-	irs::containers::ReserveMore(postgres_names, columns.LogicalColumnCount());
-	irs::containers::ReserveMore(postgres_types, columns.LogicalColumnCount());
-	for (idx_t c = 0; c < columns.LogicalColumnCount(); c++) {
-		auto &col = columns.GetColumnMutable(LogicalIndex(c));
+    : TableCatalogEntry(catalog, schema, info), columns(false, info.columns.IsCaseSensitive()) {
+	irs::containers::ReserveMore(postgres_names, info.columns.LogicalColumnCount());
+	irs::containers::ReserveMore(postgres_types, info.columns.LogicalColumnCount());
+	for (auto &created : info.columns.Logical()) {
+		auto col = created.Copy();
 		if (col.GetType().HasAlias() && !PostgresUtils::IsBuiltinType(col.GetType())) {
 			col.TypeMutable() = PostgresUtils::RemoveAlias(col.GetType());
 		}
+		if (const auto sql = col.DefaultSQL(); !sql.IsNull()) {
+			col.SetRemoteDefault(StringValue::Get(sql));
+		}
 		postgres_types.push_back(PostgresUtils::CreateEmptyPostgresType(col.GetType()));
 		postgres_names.push_back(col.GetName().GetIdentifierName());
+		columns.AddColumn(std::move(col));
 	}
 	approx_num_pages.store(0, std::memory_order_release);
 }
@@ -165,11 +169,11 @@ static irs::pg::RemoteType ToRemoteType(const PostgresType &pg_type) {
 	return result;
 }
 
-std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes() const {
+std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes(std::span<const PhysicalIndex> written) const {
 	std::vector<irs::pg::RemoteType> result;
-	result.reserve(postgres_types.size());
-	for (auto &pg_type : postgres_types) {
-		result.push_back(ToRemoteType(pg_type));
+	result.reserve(written.size());
+	for (const auto column : written) {
+		result.push_back(ToRemoteType(postgres_types[column.index]));
 	}
 	return result;
 }
@@ -178,8 +182,7 @@ std::string PostgresTableEntry::SelectColumns(std::span<const PhysicalIndex> wri
 	return absl::StrCat("SELECT ", written.empty() ? "*" : "",
 	                    absl::StrJoin(written, ", ",
 	                                  [&](std::string *out, const PhysicalIndex &column) {
-		                                  absl::StrAppend(out,
-		                                                  PostgresUtils::WriteIdentifier(postgres_names[column.index]));
+		                                  absl::StrAppend(out, PostgresUtils::WriteIdentifier(postgres_names[column.index]));
 	                                  }),
 	                    " FROM ", PostgresUtils::WriteIdentifier(ParentSchemaName().GetIdentifierName()), ".",
 	                    PostgresUtils::WriteIdentifier(name.GetIdentifierName()));

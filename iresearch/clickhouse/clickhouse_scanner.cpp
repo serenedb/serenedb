@@ -141,7 +141,7 @@ std::string ScanSql(const ClickHouseRead& read, std::string_view where) {
                         ? std::string{}
                         : ClickHouseQuoteIdentifier(bind.rowid_column);
   const auto select =
-    SelectList(read, row_id.empty() ? "CAST(NULL AS Nullable(Int64))"
+    SelectList(read, row_id.empty() ? "toInt64(0)"
                                     : absl::StrCat("toInt64(", row_id, ")"));
   auto from = absl::StrCat(
     bind.table.empty() ? absl::StrCat("(", bind.sql, ")") : TableName(bind),

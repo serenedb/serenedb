@@ -80,6 +80,9 @@ static std::unique_ptr<PostgresResult> RunStalenessQuery(PostgresTransaction &tr
 }
 
 void PostgresCatalogSet::RefreshStalenessSignature(PostgresTransaction &transaction, bool use_transaction_connection) {
+	if (use_transaction_connection) {
+		transaction.StageCatalogChange(*this);
+	}
 	auto &context = *transaction.GetContext();
 	auto staleness_query = GetStalenessQuery(context);
 	if (staleness_query.empty()) {
@@ -90,7 +93,7 @@ void PostgresCatalogSet::RefreshStalenessSignature(PostgresTransaction &transact
 	auto signature = ComputeStalenessSignature(*result);
 	if (transaction.GetTransactionState() == PostgresTransactionState::TRANSACTION_STARTED) {
 		// transaction still open - only valid on commit, since xmin reverts on rollback
-		transaction.StageStalenessSignature(*this, std::move(signature));
+		transaction.StageCatalogChange(*this, std::move(signature));
 		return;
 	}
 	staleness_signature = std::move(signature);

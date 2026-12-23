@@ -88,7 +88,7 @@ The columns of an attached table, and of the result of `postgres_query`, take th
 
 A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../reference/settings.md#database-connectors) is on, the default, and fails the query otherwise.
 
-`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
+`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE`, also with `AS`, `ALTER TABLE … ADD COLUMN` and `CREATE TYPE` give each column or field the PostgreSQL type that maps to its type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. `BIT` becomes `bit varying`, in arrays too, so a value of any length keeps all its bits. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
 ### Changes of a table in PostgreSQL {#remote-changes}
 
@@ -100,7 +100,7 @@ SereneDB reads the definition of an attached table once. After an `ALTER TABLE` 
 - **An added column:** `SELECT *` leaves it out until `CALL pg_clear_cache()`, which makes SereneDB read the definitions of all attached PostgreSQL tables again.
 - **A new primary key:** an inverted index finds its rows by [the key it was built with](../../search/files-and-data-lakes.md#the-default-key) until a `REINDEX INDEX` moves it to the new key. When the key is an added column, run `CALL pg_clear_cache()` first.
 
-An `INSERT` that meets such a change, an added column too, writes nothing and fails with SQLSTATE `40001`; repeat it. The same goes for an `UPDATE` of a column that has another type.
+An `INSERT` that meets such a change writes nothing and fails with SQLSTATE `40001`; repeat it. The same goes for an `UPDATE` of a column that has another type. An added column stops only an `INSERT` that leaves no column out.
 
 With [`pg_staleness_query_enabled`](../../reference/settings.md#database-connectors) on, SereneDB asks PostgreSQL for changed types and added columns before every query.
 
@@ -110,7 +110,13 @@ With [`pg_staleness_query_enabled`](../../reference/settings.md#database-connect
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
+
+PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
+
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+
+`CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 

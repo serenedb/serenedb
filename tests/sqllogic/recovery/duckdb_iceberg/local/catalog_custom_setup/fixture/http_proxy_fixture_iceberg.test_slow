@@ -1,0 +1,113 @@
+control substitution on
+
+# The fixture suffix keeps this loopback proxy with its local REST catalog out of BigLake runs.
+
+# description: Test http proxy
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+set logging_level='debug';
+
+# The local catalog starts empty. Load the original twelve rows into a private namespace.
+statement ok
+CREATE SECRET seed_storage (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}', URL_STYLE 'path', USE_SSL false);
+
+statement ok
+ATTACH '' AS seed (TYPE ICEBERG, URI '${ICEBERG_REST_URL}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+CREATE SCHEMA seed.default_${__DATABASE__};
+
+statement ok
+CREATE TABLE seed.default_${__DATABASE__}.table_unpartitioned (dt DATE, number INTEGER, letter VARCHAR)
+WITH ('format-version'='2');
+
+statement ok
+INSERT INTO seed.default_${__DATABASE__}.table_unpartitioned
+SELECT DATE '2023-03-01' + i::INT, i + 1, chr((97 + i)::INT) FROM range(12) t(i);
+
+statement ok
+DETACH seed;
+
+statement ok
+DROP SECRET seed_storage;
+
+# Give each test a loopback proxy and a fresh log so other fixture traffic cannot satisfy these checks.
+system async ok
+python3 recovery/duckdb_iceberg/local/catalog_custom_setup/fixture/iceberg_proxy.py plain '$__TEST_DIR__'
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/proxy.url'
+
+statement ok
+SET VARIABLE proxy_url = (SELECT content FROM read_text('${__TEST_DIR__}/proxy.url'));
+
+# Both endpoints use local HTTP, so no mitmproxy CA file is needed.
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0,
+    http_proxy (getvariable('proxy_url')),
+    VERIFY_SSL 0
+);
+
+statement ok
+CREATE SECRET http_proxy (
+    TYPE HTTP,
+    http_proxy (getvariable('proxy_url'))
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+select * from my_datalake.default_${__DATABASE__}.table_unpartitioned order by all;
+----
+dt	number	letter
+2023-03-01	1	a
+2023-03-02	2	b
+2023-03-03	3	c
+2023-03-04	4	d
+2023-03-05	5	e
+2023-03-06	6	f
+2023-03-07	7	g
+2023-03-08	8	h
+2023-03-09	9	i
+2023-03-10	10	j
+2023-03-11	11	k
+2023-03-12	12	l
+
+# Catalog requests are logged by the REST client. Only the storage secret must route
+# the manifest GET through the proxy.
+query
+SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET' AND response.status = 'OK_200'
+  AND request.url LIKE '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/table_unpartitioned%';
+----
+?column?
+t
+
+query
+SELECT count(*) > 0 FROM read_csv('${__TEST_DIR__}/proxy.csv', header=true)
+WHERE verb = 'GET' AND status IN (200, 206)
+  AND url LIKE 'http://${MINIO_HOST}:${MINIO_PORT}/${MINIO_BUCKET}/warehouse/%/metadata/snap%.avro';
+----
+?column?
+t
+
+system ok
+rm '$__TEST_DIR__/proxy.url'
+
+wait

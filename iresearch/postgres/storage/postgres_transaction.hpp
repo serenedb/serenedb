@@ -12,6 +12,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include <absl/synchronization/mutex.h>
+#include <optional>
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/storage/postgres_connection_pool.hpp"
 #include "iresearch/utils/blocking_once.hpp"
@@ -60,7 +61,7 @@ public:
 		return access_mode;
 	}
 	const std::string &GetExportedSnapshot();
-	void StageStalenessSignature(PostgresCatalogSet &catalog_set, std::string signature);
+	void StageCatalogChange(PostgresCatalogSet &catalog_set, std::optional<std::string> signature = std::nullopt);
 
 private:
 	PostgresCatalog &postgres_catalog;
@@ -74,8 +75,14 @@ private:
 	std::string exported_snapshot;
 	absl::Mutex referenced_entries_lock;
 	reference_map_t<CatalogEntry, std::shared_ptr<CatalogEntry>> referenced_entries;
-	absl::Mutex pending_signatures_lock;
-	std::vector<std::pair<std::reference_wrapper<PostgresCatalogSet>, std::string>> pending_signatures;
+	struct CatalogChange {
+		PostgresCatalogSet &set;
+		std::optional<std::string> signature;
+	};
+	absl::Mutex changes_lock;
+	std::vector<CatalogChange> pending_changes;
+	std::vector<CatalogChange> TakeCatalogChanges();
+	void DiscardCatalogChanges();
 
 private:
 	//! Retrieves the connection **without** starting a transaction if none is active

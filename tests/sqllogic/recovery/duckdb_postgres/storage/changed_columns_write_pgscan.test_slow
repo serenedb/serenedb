@@ -95,7 +95,7 @@ INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (4, 400.125, 'four', 8);
 statement error
 INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (9, 1, 'nine', -1);
 ----
-db error: ERROR: Failed to execute query "INSERT INTO "s<slt:ignore>_cw"."w"  VALUES ('9','1.000','nine','-1')": ERROR:  value for domain s<slt:ignore>_cw.positive violates check constraint "positive_check"
+db error: ERROR: Failed to execute query "INSERT INTO "s<slt:ignore>_cw"."w" VALUES ('9','1.000','nine','-1')": ERROR:  value for domain s<slt:ignore>_cw.positive violates check constraint "positive_check"
 
 
 statement ok
@@ -151,6 +151,30 @@ HINT: Repeat the query.
 
 statement ok
 INSERT INTO pg.s${__DATABASE__}_cw.b (id, price) VALUES (3, 300.5);
+
+
+# An INSERT that leaves a column out names the others, so one more column in PostgreSQL does not matter.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cw.b ADD COLUMN more int DEFAULT 9');
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b (id, price) VALUES (5, 350.5);
+
+
+query
+SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.b WHERE id = 5');
+----
+id	price	extra	more
+5	350.5	NULL	9
+
+
+statement ok
+CALL postgres_execute('pg', 'DELETE FROM s${__DATABASE__}_cw.b WHERE id = 5');
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cw.b DROP COLUMN more');
 
 
 statement ok

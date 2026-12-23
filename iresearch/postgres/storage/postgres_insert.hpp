@@ -23,7 +23,7 @@ class PostgresInsert : public PhysicalOperator {
 public:
 	//! INSERT INTO
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-	               LogicalOperator &op, TableCatalogEntry &table);
+	               LogicalOperator &op, TableCatalogEntry &table, std::vector<PhysicalIndex> columns);
 	//! CREATE TABLE AS
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
 	               LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info);
@@ -34,6 +34,8 @@ public:
 	optional_ptr<SchemaCatalogEntry> schema;
 	//! Create table info, in case of CREATE TABLE AS
 	std::unique_ptr<BoundCreateTableInfo> info;
+	//! The columns the rows hold values for
+	std::vector<PhysicalIndex> columns;
 	//! Whether or not we can keep the copy alive during Sink calls
 	bool keep_copy_alive = true;
 	//! Whether to use plain INSERTs instead of COPY
@@ -50,13 +52,7 @@ public:
 
 public:
 	// Sink interface
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override {
-		if (use_plain_inserts) {
-			return GetGlobalSinkStatePlain(context);
-		} else {
-			return GetGlobalSinkStateCopy(context);
-		}
-	}
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const override;
 
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override {
 		if (use_plain_inserts) {
@@ -88,8 +84,7 @@ public:
 
 private:
 	static bool UsePlainInserts(PostgresCatalog &pg_catalog, ClientContext &context);
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkStateCopy(ClientContext &context) const;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkStatePlain(ClientContext &context) const;
+	std::span<const PhysicalIndex> NamedColumns(const PostgresTableEntry &table) const;
 	SinkResultType SinkCopy(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkResultType SinkPlain(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkFinalizeType FinalizeCopy(Pipeline &pipeline, Event &event, ClientContext &context,

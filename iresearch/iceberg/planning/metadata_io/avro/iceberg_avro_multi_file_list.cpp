@@ -20,9 +20,9 @@ IcebergManifestListScanInfo::~IcebergManifestListScanInfo() {
 
 IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     const IcebergTableMetadata &metadata, const IcebergSnapshotScanInfo &snapshot_info,
-    std::vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options, FileSystem &fs,
+    std::vector<IcebergManifestListEntry> &manifest_files, const IcebergOptions &options,
     const std::string &iceberg_path, optional_ptr<ManifestEntryReadState> read_state, std::vector<idx_t> manifest_indexes_p)
-    : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), manifest_files(manifest_files), options(options), fs(fs),
+    : IcebergAvroScanInfo(TYPE, metadata, snapshot_info), manifest_files(manifest_files), options(options),
       iceberg_path(iceberg_path), read_state(read_state) {
 	if (manifest_indexes_p.empty()) {
 		manifest_indexes_p.reserve(manifest_files.size());

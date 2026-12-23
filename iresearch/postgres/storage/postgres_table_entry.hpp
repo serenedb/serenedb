@@ -67,10 +67,10 @@ public:
 
 	//! Get the copy format (text or binary) that should be used when writing data to this table
 	PostgresCopyFormat GetCopyFormat(ClientContext &context);
-	std::vector<irs::pg::RemoteType> GetRemoteTypes() const;
-	std::string SelectColumns(std::span<const PhysicalIndex> written = {}) const;
+	std::vector<irs::pg::RemoteType> GetRemoteTypes(std::span<const PhysicalIndex> written) const;
+	std::string SelectColumns(std::span<const PhysicalIndex> written) const;
 	void CheckColumns(ClientContext &context, const irs::pg::Result &described,
-	                  std::span<const PhysicalIndex> written = {}) const;
+	                  std::span<const PhysicalIndex> written) const;
 
 	static dbconnector::attached::AttachedTable Lookup(ClientContext &ctx, QualifiedName name);
 

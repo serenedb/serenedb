@@ -9,11 +9,11 @@ INSERT INTO contains_empty VALUES (1, ['a'], MAP {'a': 1}, 'a'), (2, [NULL], MAP
 query
 SELECT id, contains(l, ''), list_contains(l, ''), contains(m, ''), contains(s, '') FROM contains_empty ORDER BY id;
 ----
-1	false	false	false	true
-2	false	false	true	true
-3	false	false	false	NULL
-4	true	true	NULL	true
-5	NULL	NULL	NULL	true
+1	f	f	f	t
+2	f	f	t	t
+3	f	f	f	NULL
+4	t	t	NULL	t
+5	NULL	NULL	NULL	t
 
 query
 SELECT id FROM contains_empty WHERE contains(m, '') ORDER BY id;

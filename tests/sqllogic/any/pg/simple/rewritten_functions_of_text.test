@@ -48,7 +48,7 @@ SELECT id, regexp_replace(s, '^(abc)$', '\0') AS zero, regexp_replace(s, '^(abc)
 ----
 id	zero	one
 1	xabc	xabc
-2	\0	abc
+2	\\0	abc
 3	abcx	abcx
 
 

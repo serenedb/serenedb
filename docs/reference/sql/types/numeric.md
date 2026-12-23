@@ -50,6 +50,8 @@ But sometimes you need numbers that are even bigger than what is supported by a 
 
 Unlike variable-length integer implementations in other systems, there are limits to `BIGNUM`: the maximal and minimal representable values are approximately `±4.27e20201778`. Those are numbers with 20,201,779 decimal digits and storing a single such number requires 8 megabytes.
 
+A `REAL`, `DOUBLE` or `DECIMAL` cast to `BIGNUM` is rounded, as by the casts to the other integer types. A `BIGNUM` cast to a type that can't hold it fails, and `TRY_CAST` returns `NULL`.
+
 ## Fixed-Point Decimals
 
 The data type `DECIMAL(WIDTH, SCALE)` (also available under the alias `NUMERIC(WIDTH, SCALE)`) represents an exact fixed-point decimal value. When creating a value of type `DECIMAL`, the `WIDTH` and `SCALE` can be specified to define which size of decimal values can be held in the field. The `WIDTH` field determines how many digits can be held, and the `scale` determines the number of digits after the decimal point. For example, the type `DECIMAL(3, 2)` can fit the value `1.23`, but cannot fit the value `12.3` or the value `1.234`. The default `WIDTH` and `SCALE` is `DECIMAL(38, 10)`, if none are specified, so a bare `DECIMAL` or `NUMERIC` column rounds every value to 10 digits after the decimal point. PostgreSQL's unconstrained `numeric` keeps any number of digits; declare the scale you need, such as `DECIMAL(38, 18)`, where that matters.

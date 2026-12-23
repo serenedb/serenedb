@@ -1,6 +1,7 @@
 #include "iresearch/common/operator/convert_to_string.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/string_cast.hpp"
+#include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/types/string_heap.hpp"
 
 namespace duckdb {
@@ -112,6 +113,10 @@ std::string ConvertToString::Operation(timestamp_tz_ns_t input) {
 template <>
 std::string ConvertToString::Operation(string_t input) {
 	return input.GetString();
+}
+template <>
+std::string ConvertToString::Operation(bignum_t input) {
+	return Bignum::BignumToVarchar(input);
 }
 
 } // namespace duckdb

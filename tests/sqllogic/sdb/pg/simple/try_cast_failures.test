@@ -125,46 +125,53 @@ total	present
 statement error
 SELECT '128'::BIGNUM::TINYINT;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 128 is out of range for type INT8
 
 
 statement error
 SELECT '-129'::BIGNUM::TINYINT;
 ----
-db error: ERROR: Negative bignum too small for type
+db error: ERROR: BIGNUM value -129 is out of range for type INT8
 
 
 statement error
 SELECT '32768'::BIGNUM::SMALLINT;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 32768 is out of range for type INT16
 
 
 statement error
 SELECT '-2147483649'::BIGNUM::INTEGER;
 ----
-db error: ERROR: Negative bignum too small for type
+db error: ERROR: BIGNUM value -2147483649 is out of range for type INT32
 
 
 statement error
 SELECT '9223372036854775808'::BIGNUM::BIGINT;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 9223372036854775808 is out of range for type INT64
 
 
 statement error
 SELECT '256'::BIGNUM::UTINYINT;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 256 is out of range for type UINT8
 
 
 statement error
 SELECT '18446744073709551616'::BIGNUM::UBIGINT;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 18446744073709551616 is out of range for type UINT64
 
 
 statement error
 SELECT max(b::BIGNUM::SMALLINT) FROM try_cast_failures;
 ----
-db error: ERROR: Positive bignum too large for type
+db error: ERROR: BIGNUM value 5000000000 is out of range for type INT16
+
+
+query
+SELECT count(*) AS rows, count(TRY_CAST(b::BIGNUM AS SMALLINT)) AS present FROM try_cast_failures;
+----
+rows	present
+10	8

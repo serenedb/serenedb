@@ -89,16 +89,16 @@ size_t RowSorter::UnitBytes() const {
   constexpr size_t kLeast = size_t{1} << 16;
   constexpr size_t kMost = size_t{1} << 25;
   constexpr size_t kMostOwnCache = size_t{5} << 19;
-  constexpr size_t kUnits = 512;
+  constexpr size_t kShareOfThreads = 32;
   const size_t beside = RowUnit::BytesBesideRow(_format);
   const size_t row = CollectedRowBytes() + beside;
   size_t wanted = CachedBytes(_threads);
   if (_format.RowsStay()) {
     wanted = std::min(wanted / beside * row, kMost);
   } else {
-    wanted =
-      std::max(wanted, std::min(SortedRows() / kUnits * row,
-                                kMostOwnCache + kSharedCache / _threads));
+    wanted = std::max(
+      wanted, std::min(SortedRows() / (kShareOfThreads * _threads) * row,
+                       kMostOwnCache + kSharedCache / _threads));
   }
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
@@ -585,8 +585,8 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
 
 size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
   constexpr size_t kLeastAhead = size_t{1} << 23;
-  constexpr size_t kShareAhead = 16;
-  constexpr size_t kOfPiece = size_t{1} << 11;
+  constexpr size_t kShareAhead = 64;
+  constexpr size_t kLeastOfPiece = size_t{1} << 10;
   constexpr size_t kRowOverhead = 16;
   const size_t helpers = std::min(threads, merge->Parts());
   if (helpers < 2) {
@@ -598,12 +598,15 @@ size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
   size_t parts = merge->Parts();
   size_t ahead = helpers * bytes_of(parts);
   if (merge->CanSplit()) {
+    const size_t of_piece =
+      std::clamp(merge->Pieces(), kLeastOfPiece, 2 * kLeastOfPiece);
     const size_t least_rows =
-      merge->Pieces() * kOfPiece / (output_row_bytes + kRowOverhead);
-    ahead = std::min(
-      ahead,
-      std::max(kLeastAhead, std::min(needed_bytes / kShareAhead,
-                                     helpers * least_rows * output_row_bytes)));
+      merge->Pieces() * of_piece / (output_row_bytes + kRowOverhead);
+    const size_t least_ahead = helpers * least_rows * output_row_bytes;
+    const size_t share = needed_bytes / kShareAhead * of_piece / kLeastOfPiece *
+                         of_piece / kLeastOfPiece;
+    ahead =
+      std::min(ahead, std::max(kLeastAhead, std::min(share, least_ahead)));
     const size_t part_rows =
       std::max(ahead / (helpers * output_row_bytes), least_rows);
     parts = std::max(parts, merge->Rows() / part_rows);

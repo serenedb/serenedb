@@ -603,6 +603,9 @@ IRS_FORCE_INLINE int64_t CountEqual(const Unit* a, const Unit* b,
 template<typename Core>
 class PairRun {
  public:
+  static constexpr size_t kHeadBlock = 2 * kBlock;
+  static constexpr uint64_t kMostInBlock = kHeadBlock / 2;
+
   IRS_FORCE_INLINE explicit PairRun(duckdb::ClientContext* context) noexcept
     : _budget{context},
       _units{context, _inline},
@@ -611,13 +614,23 @@ class PairRun {
       _spare{_inline} {}
 
   static size_t HeadUnits(uint64_t limit) noexcept {
-    const size_t block = limit <= kFewEdits        ? kBlock
-                         : limit <= kHeadBlock / 2 ? kHeadBlock
-                                                   : 0;
+    const size_t block = limit <= kFewEdits      ? kBlock
+                         : limit <= kMostInBlock ? kHeadBlock
+                                                 : 0;
     return block + 2 * limit;
   }
 
   InterruptBudget& Budget() noexcept { return _budget; }
+
+  template<typename Unit>
+  static bool BlockExceeds(std::span<const Unit> pattern,
+                           std::span<const Unit> text,
+                           uint64_t limit) noexcept {
+    return limit <= kFewEdits
+             ? CountUnmatched<kBlock>(pattern, text, limit) > limit
+             : limit <= kMostInBlock &&
+                 CountUnmatched<kHeadBlock>(pattern, text, limit) > limit;
+  }
 
   template<typename Unit>
   bool Exceeds(std::span<const Unit> pattern, std::span<const Unit> text,
@@ -838,7 +851,6 @@ class PairRun {
   }
 
  private:
-  static constexpr size_t kHeadBlock = 2 * kBlock;
   static constexpr int32_t kFirstCredit = 16;
   static constexpr uint64_t kFirstBand = 4 * kWordBits;
   static constexpr size_t kWholeTable = 2;
@@ -851,16 +863,6 @@ class PairRun {
   template<typename Word>
   static constexpr uint64_t kMostNarrow = 8 * sizeof(Word) - 2;
   static constexpr size_t kMostPlanned = size_t{1} << 15;
-
-  template<typename Unit>
-  static bool BlockExceeds(std::span<const Unit> pattern,
-                           std::span<const Unit> text,
-                           uint64_t limit) noexcept {
-    return limit <= kFewEdits
-             ? CountUnmatched<kBlock>(pattern, text, limit) > limit
-             : limit <= kHeadBlock / 2 &&
-                 CountUnmatched<kHeadBlock>(pattern, text, limit) > limit;
-  }
 
   struct WavePlan {
     uint64_t last;
@@ -1260,6 +1262,7 @@ class EditKernel {
   EditKernel(const DistanceBatch& batch, const uint64_t* limits, int64_t* out,
              const DistanceCheck<int64_t>& check) noexcept
     : _unit{batch.unit},
+      _shares_pattern{batch.a.constant || batch.b.constant},
       _limits{limits},
       _out{out},
       _check{check},
@@ -1458,12 +1461,21 @@ class EditKernel {
                                                kNoLimit));
       return true;
     }
-    if (text.size() <= 2 * kWordBits) {
-      if (_credit <= 0 || !LookUnrelated(pattern, text)) {
+    const bool lanes_win =
+      _shares_pattern || Core::kSwaps != Swaps::None || HasAvx512();
+    if (lanes_win && text.size() <= 2 * kWordBits) {
+      const bool in_block =
+        _shares_pattern && limit <= PairRun<Core>::kMostInBlock;
+      if (_credit <= 0 || !LookUnrelated(pattern, text) ||
+          (in_block && !_pair.BlockExceeds(pattern, text, limit))) {
         _credit -= kHeadCost;
         return false;
       }
       _credit += kSettledGain;
+      if (in_block) {
+        Store(at, limit + 1);
+        return true;
+      }
     }
     Store(at, _pair.RunUnits(pattern, text, limit));
     return true;
@@ -1496,6 +1508,7 @@ class EditKernel {
   }
 
   const TextUnit _unit;
+  const bool _shares_pattern;
   const uint64_t* const _limits;
   int64_t* const _out;
   const DistanceCheck<int64_t> _check;

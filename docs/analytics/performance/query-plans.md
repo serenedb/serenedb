@@ -67,8 +67,6 @@ The `explain_output` setting chooses which plans `EXPLAIN` prints.
 
 <SqlLogicTest id="analytics/performance/query-plans/example_005" />
 
-`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query you can run. When a view calls the built-in table function `range`, the exported query calls `pg_catalog."range"` so a macro earlier on the search path cannot replace it.
-
 <a id="the-explain-analyze-statement"></a>
 
 ## `EXPLAIN ANALYZE`
@@ -118,6 +116,8 @@ The `html` format:
 <SqlLogicTest id="analytics/performance/query-plans/profiling_001" />
 
 Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
+
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog."range"(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
 
 <a id="pragmas"></a>
 

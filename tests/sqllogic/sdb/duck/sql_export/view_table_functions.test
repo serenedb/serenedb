@@ -5,6 +5,9 @@ statement ok
 CREATE VIEW exported_series AS SELECT i FROM pg_catalog.generate_series(3, 5) t(i);
 
 statement ok
+CREATE VIEW exported_docs AS SELECT count(*) > 0 AS found FROM sdb_docs.objects();
+
+statement ok
 SET explain_output_format = 'CLI';
 
 query
@@ -31,6 +34,12 @@ i
 3
 4
 5
+
+query
+SELECT * FROM exported_docs;
+----
+found
+t
 
 # Omitting pg_catalog would let the earlier schema replace the built-in during verification.
 statement ok

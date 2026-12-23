@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
@@ -577,7 +578,10 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    _force_variant_shredding = config.options.force_variant_shredding;
+    if (const auto forced = SDB_FAILURE_VALUE("force_variant_shredding")) {
+      _force_variant_shredding =
+        duckdb::VariantShredding::ForcedShreddingType(*forced);
+    }
   }
   _meta.id = _id;
   _meta.type = _type;

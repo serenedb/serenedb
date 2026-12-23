@@ -1,11 +1,10 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+statement ok
+SET preserve_insertion_order=true;
 
 # description: Batched Parquet write memory usage
 
-mode skip "Test is failing at random depending on threads / available memory in the specific machine that run this job"
 statement ok
 SELECT setseed(0.72);
 
@@ -29,3 +28,4 @@ SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/random_uuids.parq
 EXCEPT
 SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/random_uuids_copy.parquet';
 ----
+varchar	uuid	rownum

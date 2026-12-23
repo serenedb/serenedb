@@ -46,7 +46,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
 	//! Flatten the values of the given linked list into the chunk cached in the finalize local state
 	static FlattenedQuantileValues &Flatten(AggregateFinalizeData &finalize_data, const LinkedList &linked_list) {
 		const auto type = PrimitiveToLogicalType<INPUT_TYPE>();
-		const auto required_capacity = MaxValue<idx_t>(linked_list.total_capacity, 1);
+		const auto required_capacity = std::max<idx_t>(linked_list.total_capacity, 1);
 		D_ASSERT(finalize_data.input.local_state);
 		auto &values = finalize_data.input.local_state->Cast<FlattenedQuantileValues>();
 		if (values.capacity < required_capacity) {
@@ -118,8 +118,8 @@ public:
 	using Costs = QuantileWindowCosts<INPUT_TYPE>;
 
 	QuantileWindowTree(const idx_t count, const idx_t threads)
-	    : rows_per_task(MaxValue(count / threads, MinValue<idx_t>(MaxValue<idx_t>(count, 1), STANDARD_VECTOR_SIZE))),
-	      sample_rows(MinValue<idx_t>(count, threads * STANDARD_VECTOR_SIZE)) {
+	    : rows_per_task(std::max(count / threads, std::min<idx_t>(std::max<idx_t>(count, 1), STANDARD_VECTOR_SIZE))),
+	      sample_rows(std::min<idx_t>(count, threads * STANDARD_VECTOR_SIZE)) {
 	}
 
 	const Tree *ForBatch(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
@@ -151,7 +151,7 @@ public:
 		}
 		const auto excess = updating - reading;
 		if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess <
-		    MaxValue(seen, sample_rows) * Costs::kTreeBuild) {
+		    std::max(seen, sample_rows) * Costs::kTreeBuild) {
 			return nullptr;
 		}
 		return GetOrCreate(aggr_input_data, partition);
@@ -200,7 +200,7 @@ struct QuantileOperation {
 	                       data_ptr_t g_state) {
 		D_ASSERT(partition.inputs);
 
-		const auto threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
+		const auto threads = std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
 		auto &state = *reinterpret_cast<STATE *>(g_state);
 		state.window_tree = std::make_unique<QuantileWindowTree<INPUT_TYPE>>(partition.count, threads);
 	}
@@ -304,7 +304,7 @@ public:
 		_values.Clear();
 		_free.fill(nullptr);
 		_large.clear();
-		_chunks.resize(MinValue<idx_t>(_chunks.size(), 1));
+		_chunks.resize(std::min<idx_t>(_chunks.size(), 1));
 		_next = _chunks.empty() ? nullptr : _chunks[0].get();
 		_left = _chunks.empty() ? 0 : kChunkSize;
 	}
@@ -352,7 +352,7 @@ private:
 
 	static uint64_t Key(const string_t &value) {
 		uint64_t key = 0;
-		memcpy(&key, value.GetData(), MinValue<idx_t>(sizeof(key), value.GetSize()));
+		memcpy(&key, value.GetData(), std::min<idx_t>(sizeof(key), value.GetSize()));
 		return BSwapIfLE(key);
 	}
 

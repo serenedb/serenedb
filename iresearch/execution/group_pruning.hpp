@@ -196,7 +196,7 @@ public:
 
 private:
 	idx_t FirstCompaction() const {
-		return MaxValue<idx_t>(4 * pruning.limit, 2 * STANDARD_VECTOR_SIZE);
+		return std::max<idx_t>(4 * pruning.limit, 2 * STANDARD_VECTOR_SIZE);
 	}
 	void Compact();
 	void Shrink();
@@ -221,7 +221,7 @@ struct WideBins {
 	static constexpr uint32_t MAXIMUM = NumericLimits<uint32_t>::Maximum();
 
 	static void Add(Word words[], const uint32_t bin, const uint64_t amount) {
-		words[bin] = uint32_t(MinValue<uint64_t>(words[bin] + amount, MAXIMUM));
+		words[bin] = uint32_t(std::min<uint64_t>(words[bin] + amount, MAXIMUM));
 	}
 	static uint32_t Get(const Word words[], const uint32_t bin) {
 		return words[bin];
@@ -232,7 +232,7 @@ struct ExtremeBins : WideBins {
 	static constexpr bool ADDS = false;
 
 	static void Add(Word words[], const uint32_t bin, const uint64_t load) {
-		words[bin] = MaxValue(words[bin], uint32_t(load));
+		words[bin] = std::max(words[bin], uint32_t(load));
 	}
 };
 
@@ -246,7 +246,7 @@ struct PackedBins {
 		auto &word = words[bin / BINS_PER_WORD];
 		const auto shift = bin % BINS_PER_WORD * 2;
 		const auto load = uint32_t(word >> shift) & MAXIMUM;
-		const auto sum = uint32_t(MinValue<uint64_t>(load + amount, MAXIMUM));
+		const auto sum = uint32_t(std::min<uint64_t>(load + amount, MAXIMUM));
 		word ^= uint64_t(load ^ sum) << shift;
 	}
 	static uint32_t Get(const Word words[], const uint32_t bin) {

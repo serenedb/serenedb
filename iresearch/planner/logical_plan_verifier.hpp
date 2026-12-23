@@ -17,7 +17,7 @@ struct LogicalPlanVerificationState;
 
 class LogicalPlanVerifier : private ColumnBindingResolver {
 public:
-	static void Verify(ClientContext &context, LogicalOperator &op);
+	static void Verify(LogicalOperator &op);
 	DUCKDB_API static LogicalPlanVerificationResult<LogicalPlanVerificationSuccess> VerifyAlways(LogicalOperator &op);
 
 private:

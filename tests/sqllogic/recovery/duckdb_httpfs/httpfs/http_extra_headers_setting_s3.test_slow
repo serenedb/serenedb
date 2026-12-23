@@ -1,0 +1,108 @@
+control substitution on
+
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+# description: Test extra HTTP headers from the extra_http_headers setting
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET enable_external_file_cache=false;
+
+query
+SELECT current_setting('extra_http_headers');
+----
+current_setting
+{}
+
+statement ok
+COPY (SELECT 1 AS a) TO 's3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv' (HEADER);
+
+statement ok
+SET extra_http_headers = MAP {'X-Setting-One': 'one', 'X-Setting-Two': 'two'};
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv');
+
+query
+SELECT DISTINCT request.headers['X-Setting-One'], request.headers['X-Setting-Two']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET'
+----
+headers	headers
+one	two
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+CREATE SECRET extra_http_headers_setting_override (
+    TYPE HTTP,
+    EXTRA_HTTP_HEADERS MAP {
+        'X-Setting-One': 'secret'
+    }
+);
+
+statement ok
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv');
+
+query
+SELECT DISTINCT request.headers['X-Setting-One'], request.headers['X-Setting-Two']
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET'
+----
+headers	headers
+secret	two
+
+statement ok
+DROP SECRET extra_http_headers_setting_override;
+
+# SET replaces the map, so compose to add a header
+statement ok
+SET extra_http_headers = map_concat(current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR), MAP {'X-Setting-Three': 'three'});
+
+connection other
+query
+SELECT (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-One'], (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-Three'];
+----
+current_setting	current_setting
+one	three
+
+statement error NULL is not a valid option for extra_http_headers
+SET extra_http_headers = NULL;
+
+statement error extra_http_headers value for "X-Setting-Null" must not be NULL
+SET extra_http_headers = MAP {'X-Setting-Null': NULL};
+
+statement ok
+CREATE SECRET extra_http_headers_null (
+    TYPE HTTP,
+    EXTRA_HTTP_HEADERS MAP {
+        'X-Secret-Null': NULL
+    }
+);
+
+statement error extra_http_headers value for "X-Secret-Null" must not be NULL
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv')

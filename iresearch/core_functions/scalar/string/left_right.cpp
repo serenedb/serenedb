@@ -40,7 +40,7 @@ static string_t LeftScalarFunction(Vector &result, const string_t &str, int64_t 
 	}
 
 	int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
-	pos = MaxValue<int64_t>(0, num_characters + pos);
+	pos = std::max<int64_t>(0, num_characters + pos);
 	return OP::Substring(result, str, 1, pos);
 }
 
@@ -95,14 +95,14 @@ template <class OP>
 static string_t RightScalarFunction(Vector &result, const string_t &str, int64_t pos) {
 	int64_t num_characters = OP::template Operation<string_t, int64_t>(str);
 	if (pos >= 0) {
-		int64_t len = MinValue<int64_t>(num_characters, pos);
+		int64_t len = std::min<int64_t>(num_characters, pos);
 		int64_t start = num_characters - len + 1;
 		return OP::Substring(result, str, start, len);
 	}
 
 	int64_t len = 0;
 	if (pos != std::numeric_limits<int64_t>::min()) {
-		len = num_characters - MinValue<int64_t>(num_characters, -pos);
+		len = num_characters - std::min<int64_t>(num_characters, -pos);
 	}
 	int64_t start = num_characters - len + 1;
 	return OP::Substring(result, str, start, len);

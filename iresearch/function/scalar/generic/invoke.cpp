@@ -100,7 +100,7 @@ void MarkUnconditionalReads(const Expression &expr, std::vector<bool> &read) {
 		}
 		auto &children = function.GetChildren();
 		const auto eager =
-		    function.Function().HasBindLambdaCallback() ? MinValue<idx_t>(1, children.size()) : children.size();
+		    function.Function().HasBindLambdaCallback() ? std::min<idx_t>(1, children.size()) : children.size();
 		for (idx_t i = 0; i < eager; i++) {
 			MarkUnconditionalReads(*children[i], read);
 		}

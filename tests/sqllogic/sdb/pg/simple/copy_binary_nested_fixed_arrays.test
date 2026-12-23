@@ -1,0 +1,58 @@
+# COPY FROM reads back the binary form COPY TO writes for fixed-size arrays inside lists and arrays, and lists inside them.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE cbn (id INTEGER, la INTEGER[2][], al INTEGER[][2], aa FLOAT[3][2], lla INTEGER[2][][], ma MAP(TEXT, INTEGER[2]), ta TEXT[2][], sa STRUCT(v INTEGER[2][]));
+
+
+statement count 3
+INSERT INTO cbn VALUES
+  (1, [[1, 2]::INTEGER[2], [3, 4]::INTEGER[2]], [[5], [6]]::INTEGER[][2], [[1, 2, 3], [4, 5, 6]]::FLOAT[3][2], [[[1, 2]::INTEGER[2]], [[3, 4]::INTEGER[2]]], MAP {'k': [7, 8]::INTEGER[2]}, [['a', NULL]::TEXT[2]], {'v': [[9, 10]::INTEGER[2]]}),
+  (2, [], [[], []]::INTEGER[][2], [[NULL, 0, 0], [0, 0, NULL]]::FLOAT[3][2], [], MAP {}, [], {'v': []}),
+  (3, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+statement count 3
+COPY cbn TO '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbn_back AS SELECT * FROM cbn WITH NO DATA;
+
+
+statement count 3
+COPY cbn_back FROM '${__TEST_DIR__}/cbn.bin' (FORMAT binary);
+
+
+query
+SELECT count(*) AS differing FROM cbn a FULL JOIN cbn_back b ON a.id = b.id WHERE a::TEXT IS DISTINCT FROM b::TEXT;
+----
+differing
+0
+
+
+query
+SELECT la::TEXT AS la, al::TEXT AS al, lla::TEXT AS lla, ta::TEXT AS ta FROM cbn_back WHERE id = 1;
+----
+la	al	lla	ta
+[[1, 2], [3, 4]]	[[5], [6]]	[[[1, 2]], [[3, 4]]]	[[a, NULL]]
+
+
+statement ok
+COPY (SELECT [[1, 2, 3]::INTEGER[3]] AS v) TO '${__TEST_DIR__}/cbn_three.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbn_two (v INTEGER[2][]);
+
+
+statement error
+COPY cbn_two FROM '${__TEST_DIR__}/cbn_three.bin' (FORMAT binary);
+----
+<REGEX>:.*incorrect binary data format.*
+
+
+statement ok
+DROP TABLE cbn, cbn_back, cbn_two;

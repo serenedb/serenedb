@@ -1,0 +1,38 @@
+# COPY's binary form gives back the arrays of columns declared with a size, one level deep or nested.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE cbads (id INT, a INTEGER[2], t TEXT[3], n INTEGER[2][2]);
+
+
+statement ok
+INSERT INTO cbads VALUES
+  (1, ARRAY[1, 2], ARRAY['a', NULL, 'a string longer than twelve bytes'], ARRAY[ARRAY[1, 2], ARRAY[3, 4]]),
+  (2, ARRAY[NULL, -7], ARRAY['', 'b', 'c'], ARRAY[ARRAY[5, NULL], ARRAY[NULL, 8]]),
+  (3, NULL, NULL, NULL);
+
+
+statement ok
+COPY cbads TO '${__TEST_DIR__}/cbads.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE cbads_back (id INT, a INTEGER[2], t TEXT[3], n INTEGER[2][2]);
+
+
+statement ok
+COPY cbads_back FROM '${__TEST_DIR__}/cbads.bin' (FORMAT binary);
+
+
+query
+SELECT id, a, t, n FROM cbads_back ORDER BY id;
+----
+id	a	t	n
+1	{1,2}	{a,NULL,"a string longer than twelve bytes"}	{{1,2},{3,4}}
+2	{NULL,-7}	{"",b,c}	{{5,NULL},{NULL,8}}
+3	NULL	NULL	NULL
+
+statement ok
+DROP TABLE cbads, cbads_back;

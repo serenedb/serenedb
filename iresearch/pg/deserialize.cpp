@@ -1451,6 +1451,10 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   return fns;
 }
 
+int32_t BinaryArrayDim(std::string_view data, int32_t depth) {
+  return absl::big_endian::Load<int32_t>(data.data() + 12 + depth * 8);
+}
+
 // Reconstruct one LIST dimension of a PG multidimensional array into `vec` at
 // `index`. The serializer (FlattenArray) emits a single row-major leaf stream:
 // dims `[depth..ndim)` describe the remaining nesting, so a list of dims[depth]
@@ -1458,17 +1462,25 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
 // from the stream (int32 len, -1 = NULL, then len bytes). `offset` advances
 // through the leaf stream. The DuckDB column type mirrors the dimension count.
 bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
-                     size_t& offset, const int32_t* dims, int32_t ndim,
-                     int32_t depth, duckdb::Vector& vec, duckdb::idx_t index,
+                     size_t& offset, int32_t ndim, int32_t depth,
+                     duckdb::Vector& vec, duckdb::idx_t index,
                      DeserializationFunction<VectorSink> leaf_fn) {
-  const auto count = static_cast<duckdb::idx_t>(dims[depth]);
-  const auto cur = duckdb::ListVector::GetListSize(vec);
-  duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetChildMutable(vec);
+  const auto count = static_cast<duckdb::idx_t>(BinaryArrayDim(data, depth));
+  const auto& type = vec.GetType();
+  const bool fixed = type.id() == duckdb::LogicalTypeId::ARRAY;
+  if (fixed && count != duckdb::ArrayType::GetSize(type)) {
+    return false;
+  }
+  const auto cur = fixed ? index * count : duckdb::ListVector::GetListSize(vec);
+  if (!fixed) {
+    duckdb::ListVector::Reserve(vec, cur + count);
+  }
+  auto& child = fixed ? duckdb::ArrayVector::GetChildMutable(vec)
+                      : duckdb::ListVector::GetChildMutable(vec);
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto child_index = cur + i;
     if (depth + 1 < ndim) {
-      if (!DecodeBinaryDim(ctx, data, offset, dims, ndim, depth + 1, child,
+      if (!DecodeBinaryDim(ctx, data, offset, ndim, depth + 1, child,
                            child_index, leaf_fn)) {
         return false;
       }
@@ -1494,8 +1506,10 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
     }
     offset += len;
   }
-  Out<duckdb::list_entry_t>(vec)[index] = {cur, count};
-  duckdb::ListVector::SetListSize(vec, cur + count);
+  if (!fixed) {
+    Out<duckdb::list_entry_t>(vec)[index] = {cur, count};
+    duckdb::ListVector::SetListSize(vec, cur + count);
+  }
   return true;
 }
 
@@ -1503,54 +1517,55 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
 // ndim x (int32 size, int32 lower_bound), then the flattened leaf stream of
 // int32 len (-1 = NULL) + bytes. The column type is authoritative and the
 // dimensions drive the multi-dim rebuild. Each LIST/MAP level is one wire
-// dimension (MAP is physically a LIST of key/value structs); the serialize side
-// rejects ragged nestings, so a well-formed array is always rectangular here.
+// dimension (MAP is physically a LIST of key/value structs, ARRAY has a fixed
+// size); the serialize side rejects ragged nestings, so a well-formed array is
+// always rectangular here.
 bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
   if (data.size() < 12) {
     return false;
   }
   const auto ndim = absl::big_endian::Load<int32_t>(data.data());
-  const auto cur = duckdb::ListVector::GetListSize(vec);
+  const bool fixed = vec.GetType().id() == duckdb::LogicalTypeId::ARRAY;
+  const auto set_empty = [&] {
+    if (!fixed) {
+      Out<duckdb::list_entry_t>(vec)[row] = {
+        duckdb::ListVector::GetListSize(vec), 0};
+    }
+    return !fixed;
+  };
   if (ndim == 0) {
-    Out<duckdb::list_entry_t>(vec)[row] = {cur, 0};
-    return true;
+    return set_empty();
   }
   if (ndim < 0 || data.size() < 12 + static_cast<size_t>(ndim) * 8) {
     return false;
   }
   size_t offset = 12 + static_cast<size_t>(ndim) * 8;
-  std::vector<int32_t> dims(static_cast<size_t>(ndim));
+  bool empty = false;
   for (int32_t d = 0; d < ndim; ++d) {
-    const auto size = absl::big_endian::Load<int32_t>(data.data() + 12 + d * 8);
+    const auto size = BinaryArrayDim(data, d);
     if (size < 0) {
       return false;
     }
-    dims[static_cast<size_t>(d)] = size;
+    empty |= size == 0;
   }
   // Resolve the leaf element deserializer once (the element type is fixed for
-  // the whole array). LIST and MAP each contribute one dimension; ARRAY targets
-  // aren't reconstructed by the multi-dim path.
-  const auto* leaf = &duckdb::ListType::GetChildType(vec.GetType());
+  // the whole array). LIST, MAP and ARRAY each contribute one dimension.
+  const auto* leaf = &ChildOf(vec.GetType());
   int32_t levels = 1;
-  for (; levels < ndim; ++levels) {
-    if (leaf->id() == duckdb::LogicalTypeId::ARRAY ||
-        !IsArrayDimension(*leaf)) {
-      break;
-    }
-    leaf = &duckdb::ListType::GetChildType(*leaf);
+  for (; levels < ndim && IsArrayDimension(*leaf); ++levels) {
+    leaf = &ChildOf(*leaf);
   }
-  const bool empty = absl::c_linear_search(dims, 0);
   if (empty && levels < ndim) {
-    Out<duckdb::list_entry_t>(vec)[row] = {cur, 0};
-    return true;
+    return set_empty();
   }
   if (levels < ndim) {
     return false;
   }
   uint64_t entries = 0;
   uint64_t product = 1;
-  for (const auto size : dims) {
+  for (int32_t d = 0; d < ndim; ++d) {
+    const auto size = BinaryArrayDim(data, d);
     product *= static_cast<uint64_t>(size);
     entries += product;
     if (empty ? entries > data.size() : product > (data.size() - offset) / 4) {
@@ -1564,55 +1579,8 @@ bool DeserializeBinaryList(DeserializeContext& ctx, std::string_view data,
   if (leaf_fn == nullptr) {
     return false;
   }
-  return DecodeBinaryDim(ctx, data, offset, dims.data(), ndim, 0, vec, row,
-                         leaf_fn);
-}
-
-bool DeserializeBinaryFixedArray(DeserializeContext& ctx, std::string_view data,
-                                 duckdb::Vector& vec, duckdb::idx_t row) {
-  if (data.size() < 20) {
-    return false;
-  }
-  const auto& type = vec.GetType();
-  const auto size = duckdb::ArrayType::GetSize(type);
-  const auto& child_type = duckdb::ArrayType::GetChildType(type);
-  if (child_type.IsNested() &&
-      child_type.id() != duckdb::LogicalTypeId::STRUCT) {
-    return false;
-  }
-  const auto ndim = absl::big_endian::Load<int32_t>(data.data());
-  const auto count = absl::big_endian::Load<int32_t>(data.data() + 12);
-  if (ndim != 1 || count < 0 || static_cast<duckdb::idx_t>(count) != size) {
-    return false;
-  }
-  const auto leaf_fn =
-    GetDeserialization<VectorSink>(child_type, VarFormat::Binary);
-  if (leaf_fn == nullptr) {
-    return false;
-  }
-  auto& child = duckdb::ArrayVector::GetChildMutable(vec);
-  size_t offset = 20;
-  for (duckdb::idx_t i = 0; i < size; ++i) {
-    if (offset + 4 > data.size()) {
-      return false;
-    }
-    const auto len = absl::big_endian::Load<int32_t>(data.data() + offset);
-    offset += 4;
-    const auto index = row * size + i;
-    if (len == -1) {
-      duckdb::FlatVector::SetNull(child, index, true);
-      continue;
-    }
-    if (len < 0 || static_cast<size_t>(len) > data.size() - offset) {
-      return false;
-    }
-    VectorSink sink{child, index};
-    if (!leaf_fn(ctx, data.substr(offset, len), sink)) {
-      return false;
-    }
-    offset += len;
-  }
-  return offset == data.size();
+  return DecodeBinaryDim(ctx, data, offset, ndim, 0, vec, row, leaf_fn) &&
+         (!fixed || offset == data.size());
 }
 
 // PG composite binary: int32 nfields, then per field int32 type_oid,
@@ -2160,8 +2128,7 @@ struct NestedAdapter<ValueSink> {
   template<NestedVectorFn Fn>
   static bool Run(DeserializeContext& ctx, std::string_view data,
                   ValueSink& sink) {
-    if constexpr (Fn == &DeserializeBinaryList ||
-                  Fn == &DeserializeBinaryFixedArray) {
+    if constexpr (Fn == &DeserializeBinaryList) {
       if (DecodeNumberArrayValue(data, sink)) {
         return true;
       }
@@ -2594,8 +2561,8 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<Nested<DeserializeBinaryList>,
                            Nested<DeserializeTextList>, Sink>(binary);
     case ARRAY:
-      return SelectDecoder<Nested<DeserializeBinaryFixedArray>, DefaultText,
-                           Sink>(binary);
+      return SelectDecoder<Nested<DeserializeBinaryList>, DefaultText, Sink>(
+        binary);
     case TUPLE:
     case STRUCT:
       if (IsCtid(type)) {

@@ -65,6 +65,18 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	return result;
 }
 
+void ArrowListCopyOptions(ClientContext &context, CopyOptionsInput &input) {
+	auto &copy_options = input.options;
+	for (auto option :
+	     {"compression", "codec", "compression_level", "kv_metadata", "field_metadata", "size_metadata"}) {
+		copy_options[option] = CopyOption(LogicalType::ANY, CopyOptionMode::WRITE_ONLY);
+	}
+	copy_options["chunk_size"] = CopyOption(LogicalType::UBIGINT, CopyOptionMode::WRITE_ONLY);
+	copy_options["type_metadata_namespace"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::WRITE_ONLY);
+	copy_options["utf8_validation"] = CopyOption(LogicalType::ANY, CopyOptionMode::READ_ONLY);
+	copy_options["file_row_number"] = CopyOption(LogicalType::BOOLEAN, CopyOptionMode::READ_ONLY);
+}
+
 std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctionBindInput &input,
                                         const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
 	D_ASSERT(names.size() == sql_types.size());
@@ -300,6 +312,7 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader) {
 	CopyFunction function("arrows");
 	function.writes_typed_columns = true;
+	function.copy_options = ArrowListCopyOptions;
 	function.copy_to_bind = ArrowWriteBind;
 	function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
 	function.copy_to_initialize_local = ArrowWriteInitializeLocal;

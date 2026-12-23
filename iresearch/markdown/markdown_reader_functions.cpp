@@ -107,6 +107,9 @@ static void HandleUnreadableFile(ClientContext &context, const MarkdownReader::M
 static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
                                  MarkdownReader::MarkdownReadOptions &options) {
 	for (const auto &kv : named_parameters) {
+		if (kv.second.IsNull()) {
+			continue;
+		}
 		const auto &key = kv.first.GetIdentifierName();
 		if (key == "extract_metadata") {
 			options.extract_metadata = BooleanValue::Get(kv.second);
@@ -142,32 +145,27 @@ static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
 		} else if (key == "section_filter") {
 			options.section_filter = StringValue::Get(kv.second);
 		} else if (key == "extract_extensions") {
-			// Opt-in add-on extractors. Comma-separated VARCHAR -- each token is a flavor
-			// ('obsidian' -> wikilinks + tags) or a feature ('wikilinks', 'tags').
-			// NULL/unset is the default (no extensions); unknown tokens throw.
-			if (!kv.second.IsNull()) {
-				const auto &raw = StringValue::Get(kv.second);
-				std::vector<std::string_view> tokens = absl::StrSplit(raw, ',', absl::SkipEmpty());
-				if (tokens.empty()) {
-					tokens.emplace_back(raw);
+			const auto &raw = StringValue::Get(kv.second);
+			std::vector<std::string_view> tokens = absl::StrSplit(raw, ',', absl::SkipEmpty());
+			if (tokens.empty()) {
+				tokens.emplace_back(raw);
+			}
+			for (auto tok : tokens) {
+				tok = absl::StripAsciiWhitespace(tok);
+				if (tok.empty()) {
+					continue;
 				}
-				for (auto tok : tokens) {
-					tok = absl::StripAsciiWhitespace(tok);
-					if (tok.empty()) {
-						continue;
-					}
-					if (tok == "obsidian") {
-						options.extract_wikilinks = true;
-						options.extract_tags = true;
-					} else if (tok == "wikilinks") {
-						options.extract_wikilinks = true;
-					} else if (tok == "tags") {
-						options.extract_tags = true;
-					} else {
-						throw InvalidInputException("Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
-						                            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
-						                            tok);
-					}
+				if (tok == "obsidian") {
+					options.extract_wikilinks = true;
+					options.extract_tags = true;
+				} else if (tok == "wikilinks") {
+					options.extract_wikilinks = true;
+				} else if (tok == "tags") {
+					options.extract_tags = true;
+				} else {
+					throw InvalidInputException("Unknown extract_extensions feature: '%s'. Known: 'obsidian' "
+					                            "(flavor expanding to wikilinks+tags), 'wikilinks', 'tags'.",
+					                            tok);
 				}
 			}
 		} else {
@@ -772,10 +770,10 @@ static std::unique_ptr<FunctionData> MarkdownBind(ClientContext &context, TableF
 	ParseMarkdownOptions(named_parameters, options);
 
 	Value paths = input.inputs[0];
-	if (paths.type().id() == LogicalTypeId::VARIANT) {
+	if (paths.type().id() == LogicalTypeId::VARIANT && !paths.IsNull()) {
 		paths = VariantValue::GetValue(paths);
 	}
-	if (KIND == MarkdownReadKind::SECTIONS) {
+	if (KIND == MarkdownReadKind::SECTIONS && !paths.IsNull()) {
 		std::string fragment;
 		if (paths.type().id() == LogicalTypeId::VARCHAR) {
 			auto parsed = ParseFragmentFromPath(paths.ToString());

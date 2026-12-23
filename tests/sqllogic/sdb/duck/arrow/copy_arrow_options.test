@@ -1,0 +1,44 @@
+control substitution on
+
+
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, COMPRESION 'zstd');
+----
+db error: ERROR: Unrecognized option "compresion" for arrow<slt:ignore>"compression"<slt:ignore>
+
+
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, CHUNK_SIZE NULL);
+----
+db error: ERROR: NULL is not supported as a valid option for COPY option "chunk_size"
+
+
+statement error
+COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, FILE_ROW_NUMBER true);
+----
+db error: ERROR: Option "file_row_number" is not supported for writing - only for reading
+
+
+statement ok
+COPY (SELECT i FROM range(10) AS r (i)) TO '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, CODEC 'zstd', COMPRESSION_LEVEL 3, CHUNK_SIZE '10', SIZE_METADATA, KV_METADATA {'a': 'b'}, FIELD_METADATA {'i': {'c': 'd'}}, TYPE_METADATA_NAMESPACE 'sdb', ROW_GROUP_SIZE 100);
+
+
+statement ok
+CREATE TABLE copy_arrow_options (i BIGINT);
+
+
+statement ok
+COPY copy_arrow_options FROM '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, UTF8_VALIDATION 'strict');
+
+
+statement error
+COPY copy_arrow_options FROM '${__TEST_DIR__}/copy_arrow_options.arrow' (FORMAT arrow, CHUNK_SIZE 10);
+----
+db error: ERROR: Option "chunk_size" is not supported for reading - only for writing
+
+
+query
+SELECT count(*) AS n, sum(i) AS total FROM copy_arrow_options;
+----
+n	total
+10	45

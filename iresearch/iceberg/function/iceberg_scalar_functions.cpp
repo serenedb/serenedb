@@ -101,7 +101,7 @@ static void IcebergBucketTimestampNs(DataChunk &input, ExpressionState &state, V
 static void IcebergBucketTimestampTzNs(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<int32_t, timestamp_tz_ns_t, int32_t>(
 	    input.data[0], input.data[1], result, input.size(), [](int32_t n, timestamp_tz_ns_t val) -> int32_t {
-		    return (IcebergHash::HashTimestampTzNs(val) & 0x7FFFFFFF) % n;
+		    return IcebergBucketOf(n, IcebergHash::HashTimestampTzNs(val));
 	    });
 }
 

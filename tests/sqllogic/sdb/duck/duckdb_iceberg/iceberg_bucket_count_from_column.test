@@ -1,0 +1,39 @@
+statement ok
+CREATE TABLE ibc (n INT, v TIMESTAMPTZ_NS);
+
+
+statement ok
+INSERT INTO ibc VALUES (0, '2024-01-15 12:34:56.789012345+02'), (-1, '2024-01-15 12:34:56.789012345+02'), (NULL, '2024-01-15 12:34:56.789012345+02'), (16, '2024-01-15 12:34:56.789012345+02'), (16, NULL);
+
+
+statement error
+SELECT iceberg_bucket(n, v) FROM ibc WHERE n = 0;
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got 0
+
+
+statement error
+SELECT iceberg_bucket(n, v) FROM ibc WHERE n = -1;
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got -1
+
+
+query
+SELECT n, v IS NULL AS missing, iceberg_bucket(n, v) = iceberg_bucket(16, v) AS same FROM ibc WHERE n > 0 OR n IS NULL ORDER BY n, missing;
+----
+n	missing	same
+16	f	t
+16	t	NULL
+NULL	f	NULL
+
+
+statement error
+SELECT iceberg_bucket(n, v::TIMESTAMP_NS) FROM ibc WHERE n = 0;
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got 0
+
+
+statement error
+SELECT iceberg_bucket(n, v::DATE) FROM ibc WHERE n = 0;
+----
+db error: ERROR: iceberg_bucket: modulo must be a positive integer, got 0

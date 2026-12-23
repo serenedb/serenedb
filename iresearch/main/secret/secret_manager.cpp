@@ -286,6 +286,9 @@ BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, C
 			throw BinderException("Unknown parameter %s for secret type %s with %sprovider %s", Identifier(param.first),
 			                      type, default_string, provider);
 		}
+		if (param.second.IsNull()) {
+			continue;
+		}
 
 		// Cast the provided value to the expected type
 		std::string error_msg;

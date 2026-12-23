@@ -741,8 +741,9 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     duckdb::Value current;
-    const bool ok = context.TryGetCurrentSetting(setting, current);
-    SDB_ASSERT(ok);
+    if (!context.TryGetCurrentSetting(setting, current) || current.IsNull()) {
+      return std::string{};
+    }
     return duckdb::Settings::FormatDisplayValue(context, current).ToString();
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {

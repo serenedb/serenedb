@@ -8,6 +8,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 
 #include "iresearch/common/uhugeint.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -1836,56 +1837,72 @@ std::string Value::NestedToSQLString(const Value &value, const std::function<std
 //===--------------------------------------------------------------------===//
 // Type-specific getters
 //===--------------------------------------------------------------------===//
+namespace {
+
+[[noreturn]] IRS_NO_INLINE void ThrowGetOnNull(const LogicalType &type) {
+	throw InternalException("Calling a getter of type %s on a NULL value", type.ToString());
+}
+
+template <typename T>
+T GetNonNull(const Value &value) {
+	if (value.IsNull()) {
+		ThrowGetOnNull(value.type());
+	}
+	return value.GetValueUnsafe<T>();
+}
+
+} // namespace
+
 bool BooleanValue::Get(const Value &value) {
-	return value.GetValueUnsafe<bool>();
+	return GetNonNull<bool>(value);
 }
 
 int8_t TinyIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<int8_t>();
+	return GetNonNull<int8_t>(value);
 }
 
 int16_t SmallIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<int16_t>();
+	return GetNonNull<int16_t>(value);
 }
 
 int32_t IntegerValue::Get(const Value &value) {
-	return value.GetValueUnsafe<int32_t>();
+	return GetNonNull<int32_t>(value);
 }
 
 int64_t BigIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<int64_t>();
+	return GetNonNull<int64_t>(value);
 }
 
 hugeint_t HugeIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<hugeint_t>();
+	return GetNonNull<hugeint_t>(value);
 }
 
 uint8_t UTinyIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<uint8_t>();
+	return GetNonNull<uint8_t>(value);
 }
 
 uint16_t USmallIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<uint16_t>();
+	return GetNonNull<uint16_t>(value);
 }
 
 uint32_t UIntegerValue::Get(const Value &value) {
-	return value.GetValueUnsafe<uint32_t>();
+	return GetNonNull<uint32_t>(value);
 }
 
 uint64_t UBigIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<uint64_t>();
+	return GetNonNull<uint64_t>(value);
 }
 
 uhugeint_t UhugeIntValue::Get(const Value &value) {
-	return value.GetValueUnsafe<uhugeint_t>();
+	return GetNonNull<uhugeint_t>(value);
 }
 
 float FloatValue::Get(const Value &value) {
-	return value.GetValueUnsafe<float>();
+	return GetNonNull<float>(value);
 }
 
 double DoubleValue::Get(const Value &value) {
-	return value.GetValueUnsafe<double>();
+	return GetNonNull<double>(value);
 }
 
 const std::string &StringValue::Get(const Value &value) {
@@ -1911,11 +1928,11 @@ LogicalType TypeValue::GetType(const Value &value) {
 }
 
 timestamp_t TimestampValue::Get(const Value &value) {
-	return value.GetValueUnsafe<timestamp_t>();
+	return GetNonNull<timestamp_t>(value);
 }
 
 interval_t IntervalValue::Get(const Value &value) {
-	return value.GetValueUnsafe<interval_t>();
+	return GetNonNull<interval_t>(value);
 }
 
 const std::vector<Value> &StructValue::GetChildren(const Value &value) {

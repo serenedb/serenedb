@@ -518,6 +518,37 @@ private:
 	const std::vector<NameBinding> &resolved;
 };
 
+std::vector<std::string> SecretScope(const Value &scope) {
+	if (scope.IsNull()) {
+		return {};
+	}
+	const auto prefixes = [&] -> std::span<const Value> {
+		if (scope.type() == LogicalType::VARCHAR) {
+			return {&scope, 1};
+		}
+		if (scope.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
+			return ListValue::GetChildren(scope);
+		}
+		if (scope.type().InternalType() == PhysicalType::STRUCT) {
+			return StructValue::GetChildren(scope);
+		}
+		throw InvalidInputException("Create Secret scope must be of type VARCHAR or LIST(VARCHAR)");
+	}();
+	std::vector<std::string> result;
+	result.reserve(prefixes.size());
+	for (const auto &prefix : prefixes) {
+		if (prefix.IsNull()) {
+			throw InvalidInputException("Create Secret scope must not contain a NULL");
+		}
+		if (prefix.type() != LogicalType::VARCHAR) {
+			throw InvalidInputException(
+			    "Invalid input to scope parameter of create secret: only struct of VARCHARs is allowed");
+		}
+		result.push_back(StringValue::Get(prefix));
+	}
+	return result;
+}
+
 } // namespace
 
 void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const SelectStatement &stmt,
@@ -1583,73 +1614,31 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 		auto &info = stmt.info->Cast<CreateSecretInfo>();
 
-		// We need to execute all expressions in the CreateSecretInfo to construct a CreateSecretInput
 		ConstantBinder default_binder(*this, context, "Secret Parameter");
-
-		std::string provider_string, type_string;
-		std::vector<std::string> scope_strings;
-
-		if (info.provider) {
-			auto bound_provider = default_binder.Bind(info.provider);
-			if (bound_provider->HasParameter()) {
+		const auto evaluate = [&](std::unique_ptr<ParsedExpression> &expression) {
+			const auto bound = default_binder.Bind(expression);
+			if (bound->HasParameter()) {
 				throw InvalidInputException("Create Secret expressions can not have parameters!");
 			}
-			provider_string =
-			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
-		}
-		if (info.type) {
-			auto bound_type = default_binder.Bind(info.type);
-			if (bound_type->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
-			}
-			type_string =
-			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
-		}
-		if (info.scope) {
-			auto bound_scope = default_binder.Bind(info.scope);
-			if (bound_scope->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
-			}
-			// Execute all scope expressions
-			Value scope = ExpressionExecutor::EvaluateScalar(context, *bound_scope, true);
-			if (scope.type() == LogicalType::VARCHAR) {
-				scope_strings.push_back(scope.ToString());
-			} else if (scope.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
-				for (const auto &item : ListValue::GetChildren(scope)) {
-					scope_strings.push_back(item.GetValue<std::string>());
-				}
-			} else if (scope.type().InternalType() == PhysicalType::STRUCT) {
-				// struct expression with empty keys is also allowed for backwards compatibility to when the create
-				// secret statement would be parsed differently: this allows CREATE SECRET (TYPE x, SCOPE ('bla',
-				// 'bloe'))
-				for (const auto &child : StructValue::GetChildren(scope)) {
-					if (child.type() != LogicalType::VARCHAR) {
-						throw InvalidInputException(
-						    "Invalid input to scope parameter of create secret: only struct of VARCHARs is allowed");
-					}
-					scope_strings.push_back(child.GetValue<std::string>());
-				}
-			} else {
-				throw InvalidInputException("Create Secret scope must be of type VARCHAR or LIST(VARCHAR)");
-			}
+			return ExpressionExecutor::EvaluateScalar(context, *bound, true);
+		};
+		const auto evaluate_name = [&](std::unique_ptr<ParsedExpression> &expression) {
+			return Identifier(expression ? absl::AsciiStrToLower(evaluate(expression).ToString()) : std::string());
+		};
+		auto provider = evaluate_name(info.provider);
+		auto type = evaluate_name(info.type);
+		auto scope = info.scope ? SecretScope(evaluate(info.scope)) : std::vector<std::string>();
+		case_insensitive_map_t<Value> options;
+		for (auto &[name, expression] : info.options) {
+			options.emplace(name, evaluate(expression));
 		}
 
-		// Execute all options expressions
-		case_insensitive_map_t<Value> bound_options;
-		for (auto &option : info.options) {
-			auto bound_value = default_binder.Bind(option.second);
-			if (bound_value->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
-			}
-			bound_options.insert({option.first, ExpressionExecutor::EvaluateScalar(context, *bound_value, true)});
-		}
-
-		CreateSecretInput create_secret_input {Identifier(type_string),
-		                                       Identifier(provider_string),
+		CreateSecretInput create_secret_input {std::move(type),
+		                                       std::move(provider),
 		                                       Identifier(info.storage_type),
 		                                       info.GetSecretName(),
-		                                       scope_strings,
-		                                       bound_options,
+		                                       std::move(scope),
+		                                       std::move(options),
 		                                       info.on_conflict,
 		                                       info.persist_type};
 

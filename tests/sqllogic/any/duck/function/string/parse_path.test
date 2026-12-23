@@ -462,6 +462,27 @@ SELECT parse_filename('');
 ----
 (empty)
 
+statement ok
+CREATE TABLE options_per_row (i INT, p VARCHAR, b BOOLEAN, s VARCHAR);
+
+statement ok
+INSERT INTO options_per_row VALUES (1, '/x/a.csv', NULL, NULL), (2, '/x/b.csv', true, 'forward_slash'), (3, '/x\c.csv', true, 'backslash'), (4, NULL, true, 'system'), (5, '/x/d.csv', NULL, 'system'), (6, '/a directory/with a name longer than twelve bytes.csv', true, NULL);
+
+query
+SELECT i, parse_filename(p, b), parse_filename(p, b, s), parse_dirname(p, s), parse_dirpath(p, s), parse_path(p, s) FROM options_per_row ORDER BY i;
+----
+1	a.csv	a.csv	/	/x	{/,x,a.csv}
+2	b	b	/	/x	{/,x,b.csv}
+3	c	c	/x	/x	{/x,c.csv}
+4	NULL	NULL	NULL	NULL	NULL
+5	d.csv	d.csv	/	/x	{/,x,d.csv}
+6	with a name longer than twelve bytes	with a name longer than twelve bytes	/	/a directory	{/,"a directory","with a name longer than twelve bytes.csv"}
+
+query
+SELECT parse_filename(p, b), parse_dirname(p, s), parse_dirpath(p, s) FROM options_per_row WHERE i = 3;
+----
+c	/x	/x
+
 # test incorrect usage
 statement error
 SELECT parse_filename(true);

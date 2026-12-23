@@ -1,0 +1,172 @@
+statement ok
+CREATE TABLE rci (id INT, a INT, g TEXT, arr INT[], extra INT);
+
+
+statement ok
+INSERT INTO rci VALUES (1, 10, 'x', '{5,6}', 0), (2, 20, 'y', '{7}', 0);
+
+
+statement ok
+CREATE VIEW rci_describe AS SELECT column_name, column_type FROM (DESCRIBE SELECT a FROM rci);
+
+
+statement ok
+CREATE VIEW rci_summarize AS SELECT column_name, max FROM (SUMMARIZE SELECT a AS v FROM rci);
+
+
+statement ok
+CREATE VIEW rci_summarize_table AS SELECT count(*) AS n FROM (SUMMARIZE rci);
+
+
+statement ok
+CREATE VIEW rci_pivot AS SELECT id, x, y FROM (FROM rci PIVOT (sum(a) FOR g IN ('x', 'y') GROUP BY id));
+
+
+statement ok
+CREATE VIEW rci_pivot_passes AS SELECT p.id FROM (rci PIVOT (sum(a) FOR g IN ('x', 'y'))) p;
+
+
+statement ok
+CREATE VIEW rci_unpivot AS SELECT id, name, value FROM (FROM rci UNPIVOT (value FOR name IN (a AS first, extra AS second)));
+
+
+statement ok
+CREATE VIEW rci_match AS SELECT g, first_a FROM rci MATCH_RECOGNIZE (PARTITION BY g ORDER BY id MEASURES first(r.a) AS first_a PATTERN (r+) DEFINE r AS r.a > 0);
+
+
+statement ok
+CREATE VIEW rci_match_rows AS SELECT id, a, total FROM rci MATCH_RECOGNIZE (PARTITION BY g ORDER BY id MEASURES sum(a) AS total ALL ROWS PER MATCH PATTERN (r+) DEFINE r AS a > 0);
+
+
+statement ok
+CREATE VIEW rci_named_argument AS SELECT id, v FROM rci, (SELECT unnest([a]) AS v) q;
+
+
+statement ok
+CREATE TABLE rci_log (x INT);
+
+
+statement ok
+CREATE TRIGGER rci_trigger AFTER INSERT ON rci FOR EACH ROW INSERT INTO rci_log SELECT x FROM unnest(NEW.arr) AS q (x);
+
+
+statement error depend
+ALTER TABLE rci DROP COLUMN g;
+
+
+statement ok
+ALTER TABLE rci RENAME COLUMN a TO amount;
+
+
+statement ok
+ALTER TABLE rci RENAME COLUMN g TO grp;
+
+
+statement ok
+ALTER TABLE rci RENAME COLUMN id TO ident;
+
+
+statement ok
+ALTER TABLE rci RENAME COLUMN arr TO items;
+
+
+query
+SELECT * FROM rci_describe;
+----
+column_name	column_type
+a	integer
+
+
+query
+SELECT * FROM rci_summarize;
+----
+column_name	max
+v	20
+
+
+query
+SELECT * FROM rci_summarize_table;
+----
+n
+5
+
+
+query
+SELECT * FROM rci_pivot ORDER BY id;
+----
+id	x	y
+1	10	NULL
+2	NULL	20
+
+
+query
+SELECT * FROM rci_pivot_passes ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT * FROM rci_unpivot ORDER BY id, name;
+----
+id	name	value
+1	first	10
+1	second	0
+2	first	20
+2	second	0
+
+
+query
+SELECT * FROM rci_match ORDER BY g;
+----
+g	first_a
+x	10
+y	20
+
+
+query
+SELECT * FROM rci_match_rows ORDER BY id;
+----
+id	a	total
+1	10	10
+2	20	20
+
+
+query
+SELECT * FROM rci_named_argument ORDER BY id;
+----
+id	v
+1	10
+2	20
+
+
+statement ok
+INSERT INTO rci VALUES (3, 30, 'x', '{8,9}', 0);
+
+
+query
+SELECT x FROM rci_log ORDER BY x;
+----
+x
+8
+9
+
+
+statement ok
+ALTER TABLE rci RENAME TO rci_renamed;
+
+
+query
+SELECT (SELECT n FROM rci_summarize_table) AS columns, (SELECT max FROM rci_summarize) AS max, (SELECT count(*) FROM rci_pivot) AS pivoted, (SELECT count(*) FROM rci_match) AS matched;
+----
+columns	max	pivoted	matched
+5	30	3	2
+
+
+statement ok
+DROP TABLE rci_renamed CASCADE;
+
+
+statement ok
+DROP TABLE rci_log;

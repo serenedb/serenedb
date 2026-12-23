@@ -184,7 +184,6 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	manifest_files[0].manifest_entries.reset();
 
 	IcebergOptions options;
-	auto &fs = FileSystem::GetFileSystem(commit_state.context);
 	auto &table_metadata = commit_state.table_info.table_metadata;
 
 	IcebergSnapshotScanInfo snapshot_info;
@@ -192,7 +191,7 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	snapshot_info.schema_id = schema_id;
 
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", table_metadata, commit_state.context);
+	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, "", table_metadata, commit_state.context);
 	auto reader = std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
 	while (!reader->Finished()) {
 		reader->Read();

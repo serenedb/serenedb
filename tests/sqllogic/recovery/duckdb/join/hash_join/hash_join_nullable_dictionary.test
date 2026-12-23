@@ -6,16 +6,10 @@ control substitution on
 # description: Shared hash join emission preserves dictionaries across matched and unmatched rows
 
 statement ok
-SET debug_enable_caching_operators=false;
+SET sdb_faults = 'disable_caching_operators';
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation,compressed_materialization';
-
-statement ok
-CREATE MACRO check_dictionary_emission() AS
-    NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer')
-    AND current_setting('debug_verify_vector')='NONE';
 
 foreach key_type BIGINT VARCHAR
 
@@ -32,14 +26,14 @@ INSERT INTO b VALUES (0,'a_non_inline_zero_payload'),(2,NULL),(7,'orphan'),(NULL
 # Unique LEFT preserves output positions, including payload NULLs and missing keys.
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p LEFT JOIN b ON p.k=b.k;
 ----
 5000	4000	true
 
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p LEFT JOIN b ON p.k IS NOT DISTINCT FROM b.k;
 ----
 5000	3000	true
@@ -54,7 +48,7 @@ FROM p LEFT JOIN b ON p.k IS NOT DISTINCT FROM b.k;
 # SINGLE uses the same output path without changing scalar-subquery semantics.
 query
 SELECT count(*),count(*) FILTER (WHERE v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(v)='DICTIONARY_VECTOR')
 FROM (SELECT i,(SELECT b.v FROM b WHERE b.k=p.k) v FROM p);
 ----
 5000	4000	true
@@ -65,7 +59,7 @@ INSERT INTO b VALUES (0,'another_non_inline_zero_payload');
 # Duplicate LEFT emits its unmatched rows in a separate chunk.
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p LEFT JOIN b ON p.k=b.k;
 ----
 6000	4000	true
@@ -73,14 +67,14 @@ FROM p LEFT JOIN b ON p.k=b.k;
 # Both the probe phase and the final build scan retain the dictionaries.
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p FULL JOIN b ON p.k=b.k;
 ----
 6002	4000	true
 
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p FULL JOIN b ON p.k IS NOT DISTINCT FROM b.k;
 ----
 6001	3000	true
@@ -99,7 +93,7 @@ CREATE TABLE residual_probe AS SELECT i,(i%5)::${key_type} k,10 cutoff FROM rang
 query
 SELECT count(*),count(*) FILTER (WHERE v IS DISTINCT FROM
            CASE WHEN i%5=1 THEN 30 WHEN i%5=2 THEN 40 END),
-       NOT check_dictionary_emission() OR bool_and(vector_type(v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(v)='DICTIONARY_VECTOR')
 FROM (SELECT i,(SELECT b.v FROM residual_build b WHERE b.k=p.k AND b.v!=p.cutoff) v
       FROM residual_probe p);
 ----
@@ -132,21 +126,21 @@ INSERT INTO fact VALUES (7,0);
 # The inner join supplies dictionary indices stored in the outer join's row layout.
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p LEFT JOIN (SELECT f.k,d.v FROM fact f JOIN dim d USING(d)) b ON p.k=b.k;
 ----
 5000	3000	true
 
 query
 SELECT count(*),count(*) FILTER (WHERE b.v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(b.v)='DICTIONARY_VECTOR')
 FROM p FULL JOIN (SELECT f.k,d.v FROM fact f JOIN dim d USING(d)) b ON p.k=b.k;
 ----
 5001	3000	true
 
 query
 SELECT count(*),count(*) FILTER (WHERE v IS NULL),
-       NOT check_dictionary_emission() OR bool_and(vector_type(v)='DICTIONARY_VECTOR')
+       bool_and(vector_type(v)='DICTIONARY_VECTOR')
 FROM (SELECT i,(SELECT d.v FROM fact f JOIN dim d USING(d) WHERE f.k=p.k) v FROM p);
 ----
 5000	3000	true

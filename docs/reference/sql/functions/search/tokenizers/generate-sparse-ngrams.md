@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_sparse_ngrams
     - /docs/sql/statements/create_text_search_dictionary/sparse-ngram
-title: "generate_sparse_ngrams"
+title: "generate_sparse_ngrams: substring search"
+sidebar_label: generate_sparse_ngrams
 description: "Index code, logs and URLs for substring search with sparse variable-length n-grams, then find any fragment with ts_all and confirm matches with LIKE."
 split: headings
 sidebar_position: 12
@@ -10,7 +11,7 @@ sidebar_position: 12
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# generate_sparse_ngrams
+# generate_sparse_ngrams: substring search
 
 The `generate_sparse_ngrams` template indexes text for **substring search** — finding an arbitrary fragment anywhere inside a value, the way `LIKE '%fragment%'` does, but accelerated by an inverted index instead of a full scan.
 

@@ -177,20 +177,20 @@ void Download::Invalidate() {
   data.reset();
 }
 
-bool FileState::Probe() {
+Ranges FileState::Probe() {
+  if (const auto support = _support.load(std::memory_order_acquire);
+      support != Ranges::Unknown) {
+    return support;
+  }
   absl::MutexLock lock{&_mutex};
-  auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) {
-    return !_probing || _support.load() != Ranges::Unknown;
-  };
-  if (!ready()) {
+  if (_probing) {
     duckdb::TaskScheduler::BlockingScope blocking;
+    auto ready = [&]() ABSL_SHARED_LOCKS_REQUIRED(_mutex) { return !_probing; };
     _mutex.Await(absl::Condition{&ready});
   }
-  if (_support.load() != Ranges::Unknown) {
-    return false;
-  }
-  _probing = true;
-  return true;
+  const auto support = _support.load(std::memory_order_relaxed);
+  _probing = support == Ranges::Unknown;
+  return support;
 }
 
 void FileState::Resolve(Ranges result) {
@@ -353,30 +353,37 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
 }
 
 RemoteHandle::~RemoteHandle() {
-  if (!upload) {
-    return;
-  }
-  if (std::uncaught_exceptions() == 0) {
+  if (upload) {
+    if (std::uncaught_exceptions() == 0) {
+      try {
+        upload->Finalize();
+      } catch (...) {
+      }
+    }
     try {
-      Close();
-      return;
+      upload->Abort();
     } catch (...) {
     }
   }
   try {
-    upload->Abort();
+    LogClose();
   } catch (...) {
   }
 }
 
 void RemoteHandle::Close() {
-  if (!upload) {
-    return;
+  if (upload) {
+    auto etag = upload->Finalize();
+    if (!etag.empty()) {
+      meta.etag = std::move(etag);
+    }
   }
-  auto etag = upload->Finalize();
-  if (!etag.empty()) {
-    meta.etag = std::move(etag);
-  }
+  LogClose();
+}
+
+void RemoteHandle::LogClose() {
+  DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+  logger.reset();
 }
 
 RemoteFileSystem& RemoteHandle::Fs() const noexcept {
@@ -465,6 +472,11 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   if (!handle) {
     return nullptr;
   }
+  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
+    handle->logger = context->logger;
+  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
+    handle->logger = db->GetLogManager().GlobalLoggerReference();
+  }
   DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
   return handle;
 }
@@ -517,11 +529,6 @@ void RemoteFileSystem::Configure(
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
   handle.store->MutableOptions().stats = StatsOf(*handle.query, opener);
-  if (context) {
-    handle.logger = context->logger;
-  } else if (db) {
-    handle.logger = db->GetLogManager().GlobalLoggerReference();
-  }
 }
 
 void RemoteFileSystem::Adopt(RemoteHandle& handle, const ObjectMeta& meta) {
@@ -954,13 +961,11 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
                                 duckdb::FileReadProgress* progress) {
   auto& state = *handle.state;
   const bool coordinate = handle.read.fallback;
-  bool prober = false;
-  if (coordinate) {
-    if (state.Support() == Ranges::Unsupported) {
-      return false;
-    }
-    prober = state.Probe();
+  const auto support = coordinate ? state.Probe() : Ranges::Supported;
+  if (support == Ranges::Unsupported) {
+    return false;
   }
+  bool prober = support == Ranges::Unknown;
   absl::Cleanup abandon = [&] {
     if (prober) {
       state.Abandon();
@@ -1257,6 +1262,7 @@ void RemoteFileSystem::AbortFileWrite(duckdb::FileHandle& handle) {
   if (remote.upload) {
     remote.upload->Abort();
   }
+  remote.LogClose();
 }
 
 duckdb::FileWriteMode RemoteFileSystem::GetWriteMode(

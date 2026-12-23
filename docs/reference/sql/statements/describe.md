@@ -5,7 +5,8 @@ redirect_from:
     - /docs/guides/meta/describe
     - /docs/preview/guides/meta/describe
     - /docs/stable/guides/meta/describe
-title: DESCRIBE
+title: "DESCRIBE: list columns and their types"
+sidebar_label: DESCRIBE
 description: "List the column names and types of a table, view, query or file with DESCRIBE, and keep the list in a table of its own."
 sidebar_position: 25
 split: headings

@@ -172,6 +172,7 @@ private:
 		}
 	}
 	[[noreturn, gnu::noinline]] static void ThrowRemoteCatalogUnderflow();
+	void ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached);
 	//! Rename an existing database
 	void RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
 	                    OnEntryNotFound if_not_found);

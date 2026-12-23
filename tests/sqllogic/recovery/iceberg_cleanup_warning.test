@@ -42,32 +42,29 @@ count
 
 
 # Without the warning in the log, the COPY still reports its own error.
+foreach place,unlogged errors_only,logging_level='error' silent,enable_logging=false
+
 statement ok
-SET logging_level = 'error';
+SET ${unlogged};
 
 
-statement error an Iceberg table already exists at this location
+statement error
 COPY (
-  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/errors_only/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/${place}/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
   SELECT * FROM other
-) TO '${__TEST_DIR__}/errors_only' (FORMAT ICEBERG);
-
-statement ok
-RESET logging_level;
-
-
-statement ok
-SET enable_logging = false;
+) TO '${__TEST_DIR__}/${place}' (FORMAT ICEBERG);
+----
+db error: ERROR: <slt:ignore>an Iceberg table already exists at this location<slt:ignore>
 
 
-statement error an Iceberg table already exists at this location
-COPY (
-  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/unlogged/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
-  SELECT * FROM other
-) TO '${__TEST_DIR__}/unlogged' (FORMAT ICEBERG);
+endloop
 
 statement ok
 SET enable_logging = true;
+
+
+statement ok
+RESET logging_level;
 
 
 query

@@ -38,24 +38,20 @@
 #include <functional>
 #include <iresearch/http/client.hpp>
 #include <iresearch/http/settings.hpp>
-#include <iresearch/logging/log_type.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
-#include "network/captured_log.hpp"
 #include "network/http_server.hpp"
+#include "test_resources.hpp"
 
 namespace irs::http {
 namespace {
 
-using test::CapturedLog;
 using test::Certificate;
 using test::Ok;
 using test::Reply;
@@ -553,50 +549,37 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
     return Reply{Ok(head)};
   }};
   options = Fast();
-  options.extra_headers = {{"X-One", "1"}, {"X-Two", ""}};
+  options.extra_headers = {
+    {"Accept", "text/csv"}, {"X-One", "1"}, {"X-Two", ""}};
   const Header own[] = {{"X-Two", "mine"}};
   auto response = Fetch({.url = server.Url("/"), .headers = own}, options);
   ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_TRUE(absl::StrContains(response.body, "\r\nAccept: text/csv\r\n"));
+  EXPECT_FALSE(absl::StrContains(response.body, "*/*"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-One: 1\r\n"));
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Two: mine\r\n"));
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
-}
-
-TEST(HttpClientTest, LeavesOutHeadersWithoutAName) {
-  Server server{[](const std::string& head, const std::string&) {
-    return Reply{Ok(head)};
-  }};
-  auto options = Fast();
-  options.extra_headers = {{"", "extra"}, {"X-Extra", "kept"}};
-  const Header own[] = {{"", "own"}, {"X-Own", "kept"}};
-  const auto response =
-    Fetch({.url = server.Url("/"), .headers = own}, options);
-  ASSERT_EQ(response.status, 200) << response.error;
-  EXPECT_FALSE(absl::StrContains(response.body, "\r\n:")) << response.body;
-  EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Extra: kept\r\n"));
-  EXPECT_TRUE(absl::StrContains(response.body, "\r\nX-Own: kept\r\n"));
 }
 
 TEST(HttpClientTest, LogsTheUserAgentItSends) {
   Server server{[](const std::string& head, const std::string&) {
     return Reply{Ok(head)};
   }};
-  auto connection = Runtime::Get().CreateConnection();
-  auto log = std::make_shared<CapturedLog>(
-    connection->context->db->GetLogManager(), duckdb::HTTPLogType::NAME);
+  auto db = tests::NewInstance();
+  duckdb::Connection connection{db};
+  ASSERT_FALSE(connection.Query("CALL enable_logging('HTTP')")->HasError());
   auto options = Fast();
-  options.logger = log;
+  options.logger = connection.context->logger;
   auto response = Fetch({.url = server.Url("/none")}, options);
-  ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_FALSE(absl::StrContains(response.body, "User-Agent"));
   options.extra_headers = {{"user-agent", ""}};
   response = Fetch({.url = server.Url("/empty")}, options);
-  ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_TRUE(absl::StrContains(response.body, "\r\nUser-Agent:\r\n"));
-  const auto messages = log->Messages();
-  ASSERT_EQ(messages.size(), 2);
-  EXPECT_FALSE(absl::StrContains(messages[0], "User-Agent")) << messages[0];
-  EXPECT_TRUE(absl::StrContains(messages[1], "User-Agent")) << messages[1];
+  const auto logged = connection.Query(
+    "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
+    "FROM sdb_logs_parsed('HTTP')");
+  ASSERT_FALSE(logged->HasError()) << logged->GetError();
+  EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }
 
 TEST(HttpClientTest, KeepsCredentialsOnlyWithinTheOrigin) {

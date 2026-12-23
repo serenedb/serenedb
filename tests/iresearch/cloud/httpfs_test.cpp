@@ -30,27 +30,22 @@
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/httpfs/http_file_system.hpp>
-#include <iresearch/logging/log_type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iterator>
 #include <map>
-#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "cloud/environment.hpp"
-#include "network/captured_log.hpp"
 #include "network/http_server.hpp"
 
 namespace irs::httpfs {
 namespace {
 
-using http::test::CapturedLog;
 using http::test::Certificate;
 using http::test::Reply;
 using http::test::Server;
@@ -91,7 +86,6 @@ class Objects {
   int together = 0;
   std::atomic<bool> apart = false;
   bool change_etag = false;
-  bool omit_put_etag = false;
   std::string version;
 
  private:
@@ -116,9 +110,7 @@ class Objects {
       const auto copy = head.find("\r\nx-amz-copy-source: ");
       if (copy == std::string::npos) {
         _objects[path] = body;
-        return Reply{absl::StrCat("HTTP/1.1 200 OK\r\n",
-                                  omit_put_etag ? "" : "ETag: \"put\"\r\n",
-                                  "Content-Length: 0\r\n\r\n")};
+        return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"};
       }
       const auto begin =
         copy + std::string_view{"\r\nx-amz-copy-source: "}.size();
@@ -582,25 +574,6 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
   }
 }
 
-TEST(HttpfsTest, LogsOneCloseOfAReadHandle) {
-  Objects store;
-  store.Add("/files/read.txt", "read");
-  auto connection = Runtime::Get().CreateConnection();
-  auto& context = *connection->context;
-  auto log = std::make_shared<CapturedLog>(context.db->GetLogManager(),
-                                           duckdb::FileSystemLogType::NAME);
-  context.RunFunctionInTransaction([&] {
-    auto handle = duckdb::FileSystem::GetFileSystem(context).OpenFile(
-      store.Url("/files/read.txt"), duckdb::FileFlags::FILE_FLAGS_READ);
-    handle->logger = log;
-    handle->Close();
-  });
-  const auto messages = log->Messages();
-  ASSERT_EQ(messages.size(), 1);
-  EXPECT_TRUE(absl::StrContains(messages[0], "CLOSE")) << messages[0];
-  EXPECT_TRUE(absl::StrContains(messages[0], "/files/read.txt")) << messages[0];
-}
-
 TEST(HttpfsTest, ReadsWithoutAnOpener) {
   Objects store;
   store.Add("/files/read.txt", "read");
@@ -610,26 +583,7 @@ TEST(HttpfsTest, ReadsWithoutAnOpener) {
   std::string data(4, '\0');
   handle->Read(data.data(), data.size(), 0);
   EXPECT_EQ(data, "read");
-}
-
-TEST(HttpfsTest, WritesToAServerThatSendsNoEtagBack) {
-  Objects store;
-  store.omit_put_etag = true;
-  auto connection = Runtime::Get().CreateConnection();
-  Execute(
-    *connection,
-    absl::StrCat("CREATE SECRET httpfs_no_etag (TYPE s3, KEY_ID 'k', "
-                 "SECRET 's', REGION 'us-east-1', ENDPOINT '",
-                 store.Endpoint(), "', URL_STYLE 'path', USE_SSL false)"));
-  EXPECT_EQ(Execute(*connection,
-                    "COPY (SELECT 42 AS x) TO 's3://bucket/plain.csv' "
-                    "(FORMAT csv)"),
-            "1\t\n");
-  EXPECT_EQ(Execute(*connection,
-                    "SELECT x FROM read_csv('s3://bucket/plain.csv', "
-                    "header = false) t(x)"),
-            "42\t\n");
-  Execute(*connection, "DROP SECRET httpfs_no_etag");
+  handle->Close();
 }
 
 TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {

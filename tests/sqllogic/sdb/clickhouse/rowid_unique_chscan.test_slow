@@ -44,8 +44,11 @@ UPDATE chu.default.dup SET val = 'same' WHERE id = 1;
 statement error
 UPDATE chu.default.dup SET val = val || '!' WHERE id = 1;
 
-statement error is not unique
+statement error
 UPDATE chu.default.dup SET val = DEFAULT WHERE id = 1;
+----
+db error: ERROR: Refusing to UPDATE ClickHouse table "dup": the key "id" used as the row identifier is not unique (a MergeTree ORDER BY key is a sorting prefix, not a uniqueness constraint), so this statement could UPDATE row(s) sharing a key value that it did not match. Use a table whose key is unique.
+
 
 query
 SELECT id, val FROM chu.default.dup ORDER BY ALL;

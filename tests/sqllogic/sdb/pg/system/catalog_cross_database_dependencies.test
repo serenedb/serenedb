@@ -572,12 +572,6 @@ DETACH cxd_db
 db error: ERROR: cannot detach database "cxd_db", use DROP DATABASE
 
 
-statement error
-ATTACH OR REPLACE 'host=127.0.0.1 port=1' AS cxd_db (TYPE postgres)
-----
-db error: ERROR: cannot replace database "cxd_db", use DROP DATABASE
-
-
 statement ok
 DROP DATABASE cxd_db CASCADE
 

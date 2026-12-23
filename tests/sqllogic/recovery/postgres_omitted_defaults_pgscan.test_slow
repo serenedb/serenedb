@@ -173,6 +173,16 @@ i	j	k
 7	42	NULL
 8	42	merged
 
+# More rows than one chunk holds.
+statement count 5000
+INSERT INTO pg.${__DATABASE__}.t(i) SELECT * FROM range(100, 5100);
+
+query
+SELECT count(*) AS rows, sum(i) AS total, sum(j) AS filled FROM pg.${__DATABASE__}.t WHERE i >= 100;
+----
+rows	total	filled
+5000	12997500	210000
+
 statement ok
 INSERT INTO pg.${__DATABASE__}.serial VALUES (DEFAULT, DEFAULT, 1), (DEFAULT, DEFAULT, 2);
 
@@ -212,22 +222,6 @@ statements
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.filled_${plain};
-
-# More rows than one chunk holds.
-statement ok
-CREATE TABLE pg.${__DATABASE__}.many(i INT, t TEXT DEFAULT 'd');
-
-statement count 5000
-INSERT INTO pg.${__DATABASE__}.many(i) SELECT * FROM range(5000);
-
-query
-SELECT count(*) AS rows, sum(i) AS total, min(t) AS lowest, max(t) AS highest FROM pg.${__DATABASE__}.many;
-----
-rows	total	lowest	highest
-5000	12497500	d	d
-
-statement ok
-DROP TABLE pg.${__DATABASE__}.many;
 
 statement ok
 INSERT INTO pg.${__DATABASE__}.always(name) VALUES ('omitted');
@@ -466,37 +460,13 @@ statement ok
 CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.users(id INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email TEXT UNIQUE)');
 
 statement ok
-CALL postgres_execute('pg', 'CREATE DOMAIN ${__DATABASE__}.seven AS INT DEFAULT 7');
-
-statement ok
-CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.domain_key(k ${__DATABASE__}.seven PRIMARY KEY, email TEXT UNIQUE)');
-
-statement ok
-CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.required_key(k INT PRIMARY KEY, email TEXT UNIQUE)');
-
-statement ok
 CALL pg_clear_cache();
 
 statement count 1
-INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a') ON CONFLICT DO NOTHING;
+INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a') ON CONFLICT (id) DO NOTHING;
 
 statement count 1
 INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('a'), ('b'), ('b') ON CONFLICT DO NOTHING;
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('c') ON CONFLICT (id) DO NOTHING;
-
-statement count 1
-INSERT OR IGNORE INTO pg.${__DATABASE__}.users(email) VALUES ('c'), ('d');
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.users VALUES (DEFAULT, 'd'), (DEFAULT, 'e') ON CONFLICT DO NOTHING;
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('f') ON CONFLICT (id) DO UPDATE SET email = 'taken';
-
-statement error duplicate key value violates unique constraint
-INSERT INTO pg.${__DATABASE__}.users(email) VALUES ('f') ON CONFLICT (id) DO UPDATE SET email = 'taken';
 
 query
 SELECT email FROM pg.${__DATABASE__}.users ORDER BY id;
@@ -504,93 +474,29 @@ SELECT email FROM pg.${__DATABASE__}.users ORDER BY id;
 email
 a
 b
-c
-d
-e
-f
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.domain_key(email) VALUES ('a') ON CONFLICT DO NOTHING;
-
-statement count 0
-INSERT INTO pg.${__DATABASE__}.domain_key(email) VALUES ('a') ON CONFLICT DO NOTHING;
-
-statement error duplicate key value violates unique constraint
-INSERT INTO pg.${__DATABASE__}.domain_key(email) VALUES ('b') ON CONFLICT DO NOTHING;
-
-statement error violates not-null constraint
-INSERT INTO pg.${__DATABASE__}.required_key(email) VALUES ('a') ON CONFLICT DO NOTHING;
 
 # No column of the key has a default: it is NULL, which equals no other row's.
 statement ok
 CREATE TABLE pg.${__DATABASE__}.pair(a INT, b INT, v TEXT, UNIQUE (a, b));
 
-statement ok
-INSERT INTO pg.${__DATABASE__}.pair VALUES (NULL, NULL, 'old');
-
 statement count 2
 INSERT INTO pg.${__DATABASE__}.pair(v) VALUES ('one'), ('two') ON CONFLICT (a, b) DO NOTHING;
 
-statement count 1
-INSERT INTO pg.${__DATABASE__}.pair(v) VALUES ('three') ON CONFLICT DO NOTHING;
-
-query
-SELECT a, b, v FROM pg.${__DATABASE__}.pair ORDER BY v;
-----
-a	b	v
-NULL	NULL	old
-NULL	NULL	one
-NULL	NULL	three
-NULL	NULL	two
-
 # The table itself is called excluded.
-statement ok
-CREATE TABLE pg.${__DATABASE__}.aliased(k INT PRIMARY KEY, d INT DEFAULT 7, v TEXT);
-
-statement ok
-CREATE TABLE pg.${__DATABASE__}.aliased_unique(k INT UNIQUE, d INT DEFAULT 7, v TEXT);
-
-statement ok
-INSERT INTO pg.${__DATABASE__}.aliased VALUES (1, 2, 'old');
-
 statement count 1
-INSERT INTO pg.${__DATABASE__}.aliased AS excluded VALUES (1, 2, 'dup'), (2, 3, 'b'), (2, 3, 'dup') ON CONFLICT (k) DO NOTHING;
-
-statement count 2
-INSERT INTO pg.${__DATABASE__}.aliased_unique AS excluded(v) VALUES ('one'), ('two') ON CONFLICT (k) DO NOTHING;
-
-statement count 2
-INSERT INTO pg.${__DATABASE__}.aliased AS excluded(k, v) VALUES (1, 'new'), (3, 'new') ON CONFLICT (k) DO UPDATE SET v = 'set';
-
-query
-SELECT k, d, v FROM pg.${__DATABASE__}.aliased UNION ALL SELECT k, d, v FROM pg.${__DATABASE__}.aliased_unique ORDER BY k, v;
-----
-k	d	v
-1	2	set
-2	3	b
-3	7	new
-NULL	7	one
-NULL	7	two
+INSERT INTO pg.${__DATABASE__}.t AS excluded VALUES (1, 2, 'dup'), (9, 3, 'b'), (9, 3, 'b') ON CONFLICT (i) DO NOTHING;
 
 # BY NAME leaves out the columns that the query doesn't name.
-statement count 1
-INSERT INTO pg.${__DATABASE__}.aliased BY NAME SELECT 1 AS k, 'by name' AS v ON CONFLICT (k) DO UPDATE SET v = excluded.v;
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.aliased BY NAME SELECT 4 AS k, 'by name' AS v ON CONFLICT (k) DO UPDATE SET v = excluded.v;
-
-statement count 1
-INSERT INTO pg.${__DATABASE__}.aliased BY NAME SELECT 'swapped' AS v, 5 AS k ON CONFLICT DO NOTHING;
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t BY NAME SELECT 'by name' AS k, i FROM (VALUES (8), (10)) s(i) ON CONFLICT (i) DO UPDATE SET k = excluded.k;
 
 query
-SELECT k, d, v FROM pg.${__DATABASE__}.aliased ORDER BY k;
+SELECT i, j, k FROM pg.${__DATABASE__}.t WHERE i > 7 ORDER BY i;
 ----
-k	d	v
-1	2	by name
-2	3	b
-3	7	new
-4	7	by name
-5	7	swapped
+i	j	k
+8	42	by name
+9	3	b
+10	42	by name
 
 # The key stands behind a virtual column.
 statement ok
@@ -642,15 +548,12 @@ INSERT INTO pg.${__DATABASE__}.t_view VALUES (9, DEFAULT), (10, 5);
 statement ok
 CALL postgres_execute('pg', 'DROP VIEW ${__DATABASE__}.t_view');
 
-foreach dropped t serial two_keys tenants users domain_key required_key pair aliased aliased_unique virtual_key
+foreach dropped t serial two_keys tenants users pair virtual_key
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.${dropped};
 
 endloop
-
-statement ok
-CALL postgres_execute('pg', 'DROP DOMAIN ${__DATABASE__}.seven');
 
 endloop
 

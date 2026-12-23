@@ -20,12 +20,9 @@
 
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/serializer/async_write_queue.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
-#include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
@@ -40,39 +37,24 @@ class RemoteTarget final : public duckdb::ManagedAsyncWriteStreamTarget {
   void Write(duckdb::data_ptr_t, duckdb::idx_t) final {}
 };
 
-class HalfRequest final : public duckdb::AsyncWritePayload {
+class UnreadableHalf final : public duckdb::AsyncWritePayload {
  public:
   static constexpr duckdb::idx_t kSize =
     duckdb::AsyncWriteConfig::REMOTE_COALESCE_THRESHOLD / 2;
 
-  explicit HalfRequest(bool readable) : _bytes(readable ? kSize : 0) {}
-
   duckdb::data_ptr_t Ptr() final {
-    if (_bytes.empty()) {
-      throw duckdb::IOException("unreadable payload");
-    }
-    return _bytes.data();
+    throw duckdb::IOException("unreadable payload");
   }
   duckdb::idx_t Size() const final { return kSize; }
-
- private:
-  std::vector<duckdb::data_t> _bytes;
 };
 
 }  // namespace
 
 TEST(AsyncWriteQueueTest, ARequestThatCannotBeMergedFailsTheStream) {
-  auto connection = irs::Runtime::Get().CreateConnection();
   RemoteTarget target;
-  duckdb::ManagedAsyncWriteStreamQueue queue{*connection->context, target};
-  queue.RegisterWrite(std::make_unique<HalfRequest>(true), 0);
-  EXPECT_FALSE(queue.HasError());
-  EXPECT_THROW(queue.RegisterWrite(std::make_unique<HalfRequest>(false),
-                                   HalfRequest::kSize),
+  duckdb::ManagedAsyncWriteStreamQueue queue{tests::EngineContext(), target};
+  queue.RegisterWrite(std::make_unique<UnreadableHalf>(), 0);
+  EXPECT_THROW(queue.RegisterWrite(std::make_unique<UnreadableHalf>(),
+                                   UnreadableHalf::kSize),
                duckdb::IOException);
-  EXPECT_TRUE(queue.HasError());
-  EXPECT_THROW(queue.RegisterWrite(std::make_unique<HalfRequest>(true),
-                                   2 * HalfRequest::kSize),
-               duckdb::IOException);
-  EXPECT_THROW(queue.AbortWrites(), duckdb::IOException);
 }

@@ -114,8 +114,7 @@ class SQLStatement;
 //!    to this catalog.
 //!  - APPLY_DEFAULTS: the server fills in the columns a write leaves out or gives as DEFAULT, so an
 //!    insert holds values for the others only and an update hands DEFAULT on.
-//!  - UNIQUE_KEYS: the server refuses a second row with the same primary or unique key, so a write may
-//!    leave a key to it that can't be checked here.
+//!  - UNIQUE_KEYS: the server itself refuses a second row with the same primary or unique key.
 enum class RemoteCapability : uint8_t {
 	IS_REMOTE,
 	EXECUTE_QUERY_NODE,

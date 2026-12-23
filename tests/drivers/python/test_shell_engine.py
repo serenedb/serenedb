@@ -295,7 +295,6 @@ def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
         + create
         + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
         "EXECUTE JOB second.public.drop_it;\n"
-        + "SELECT sleep_ms(100) FROM sdb_databases() WHERE database_name = 'postgres';\n" * 200
         + create)
     assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
 

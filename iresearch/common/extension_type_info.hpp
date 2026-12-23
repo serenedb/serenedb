@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include "iresearch/common/types/value.hpp"
 
@@ -29,7 +30,7 @@ struct ExtensionTypeInfo {
 	static constexpr const char *BASE_OID_PROPERTY = "base_oid";
 
 	std::vector<LogicalTypeModifier> modifiers;
-	irs::containers::NodeHashMap<std::string, Value> properties;
+	std::map<std::string, Value> properties;
 
 public:
 	void Serialize(Serializer &serializer) const;

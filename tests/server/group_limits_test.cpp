@@ -32,6 +32,7 @@
 #include <iresearch/execution/group_limits.hpp>
 #include <iresearch/planner/group_limit.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/distinct_estimate.hpp>
 #include <random>
 #include <span>
 #include <string>
@@ -237,7 +238,8 @@ TEST(FoundGroupsTest, ThreadsStopWhenTheyHaveTheLimitTogether) {
         if (distinct > 3 * limit) {
           const size_t rows_at_once =
             std::clamp<size_t>(limit / threads, 64, STANDARD_VECTOR_SIZE);
-          EXPECT_LE(all.size(), limit + limit / 10 + threads * rows_at_once);
+          const double needed_rows = irs::DrawsForDistinct(limit, distinct);
+          EXPECT_LE(all.size(), 1.1 * needed_rows + threads * rows_at_once);
         }
       }
     }

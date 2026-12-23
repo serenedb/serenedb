@@ -302,6 +302,11 @@ std::optional<uint32_t> TryGetMinMatchModifier(
 }
 
 bool TermsAreValues(const SearchColumnInfo& info) {
+  const auto element = irs::analysis::ElementType(info.logical_type).id();
+  if (element != duckdb::LogicalTypeId::VARCHAR &&
+      element != duckdb::LogicalTypeId::BLOB) {
+    return true;
+  }
   return !info.tokenizer.analyzer || info.tokenizer.analyzer->type() ==
                                        irs::Type<irs::KeywordTokenizer>::id();
 }

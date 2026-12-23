@@ -356,7 +356,6 @@ public:
 	DUCKDB_API BoundStatement Bind(SQLStatement &statement);
 	DUCKDB_API BoundStatement BindCopyTo(CopyStatement &stmt, const CopyFunction &function, CopyToType copy_to_type);
 	DUCKDB_API BoundStatement Bind(QueryNode &node);
-	//! The query whose rows COPY ... TO of a table writes
 	static std::unique_ptr<QueryNode> CopyTableQuery(CatalogEntryRetriever &retriever, const CopyInfo &info);
 	void BindCopyOptions(CopyInfo &info);
 	static void AddGenericCopyOptions(identifier_map_t<CopyOption> &copy_options);
@@ -391,7 +390,6 @@ public:
 	static std::unique_ptr<ParsedExpression> QualifiedGeneratedExpression(ClientContext &context,
 	                                                                 const TableCatalogEntry &table,
 	                                                                 const ColumnDefinition &column);
-	//! The same over rows that only have the columns `is_given` accepts: the others are computed inline
 	static std::unique_ptr<ParsedExpression>
 	GeneratedExpressionOver(ClientContext &context, const TableCatalogEntry &table, const ColumnDefinition &column,
 	                        absl::FunctionRef<bool(const ColumnDefinition &)> is_given);

@@ -150,8 +150,6 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 	auto &table = insert.table;
 	auto source_bindings = root->GetColumnBindings();
 
-	// The value of a physical column: the user value (reordered from the source) or, when unmapped, its DEFAULT
-	// expression. Both are logical-safe (column refs / constants).
 	auto bind_column = [&](const ColumnDefinition &col) -> std::unique_ptr<Expression> {
 		if (col.IsComputed()) {
 			return std::make_unique<BoundConstantExpression>(Value(col.Type()));
@@ -373,8 +371,6 @@ void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifi
 			}
 		}
 	} else {
-		// insert by position and no columns specified - a row has a value for every column a statement can set, or for
-		// every (stored) column of the table, DEFAULT for the generated ones
 		auto &all_columns = table.GetColumns();
 		const auto has_value = [&](const ColumnDefinition &col) {
 			return !col.IsComputed() || value_count == all_columns.LogicalColumnCount() ||

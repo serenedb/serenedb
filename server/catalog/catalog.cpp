@@ -137,6 +137,9 @@ duckdb::PhysicalOperator& ComputeGeneratedColumns(
   duckdb::PhysicalPlanGenerator& planner, duckdb::PhysicalOperator& rows,
   std::vector<duckdb::StoredGeneratedColumn> columns, size_t column_count,
   absl::FunctionRef<duckdb::idx_t(duckdb::PhysicalIndex)> position) {
+  if (columns.empty()) {
+    return rows;
+  }
   std::vector<std::vector<duckdb::StoredGeneratedColumn>> steps;
   std::vector<size_t> available_at(column_count);
   for (auto& generated : columns) {

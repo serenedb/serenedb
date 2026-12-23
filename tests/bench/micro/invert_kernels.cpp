@@ -380,8 +380,9 @@ void RunScatterShape(benchmark::State& state, IndexFeatures features,
   state.counters["scratch_blocks_MB"] = scratch.blocks.size() *
                                         ScatterScratch::kBlockValues *
                                         sizeof(uint32_t) / 1048576.0;
-  state.counters["scratch_cursors_MB"] =
-    scratch.cursors.capacity() * sizeof(uint32_t) / 1048576.0;
+  state.counters["scratch_rank_MB"] =
+    (scratch.cursors.capacity() * sizeof(uint32_t) + scratch.terms.Bytes()) /
+    1048576.0;
   state.counters["log_occ"] = static_cast<double>(field->Log().Size());
 }
 

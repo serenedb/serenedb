@@ -359,6 +359,7 @@ TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
 TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
   Rng rng{26};
   irs::ordering::SortBuffer<KeyAndPlace> buffer;
+  size_t most = 0;
   for (size_t round = 0; round != 200; ++round) {
     SCOPED_TRACE(round);
     const auto words = RandomWords(rng, RandomSize(rng, round));
@@ -378,6 +379,8 @@ TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
       ASSERT_FALSE(seen[sorted[i].place]);
       seen[sorted[i].place] = true;
     }
+    most = std::max(most, n);
+    ASSERT_EQ(buffer.Bytes(), 2 * most * sizeof(KeyAndPlace));
   }
 }
 

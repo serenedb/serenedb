@@ -14,63 +14,153 @@ CREATE TEXT SEARCH DICTIONARY words AS
     WITH (frequency, position);
 
 
-# The ids run against the places of the rows.
+# The numbers run against the places of the rows.
 statement ok
-CREATE TABLE pg.s${__DATABASE__}_ik.early AS SELECT 51 - i AS id, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
-
-
-statement ok
-CREATE TABLE pg.s${__DATABASE__}_ik.late AS SELECT 51 - i AS id, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
+CREATE TABLE pg.s${__DATABASE__}_ik.early AS SELECT 51 - i AS n, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
 
 
 statement ok
-CREATE VIEW early AS SELECT id, body FROM pg.s${__DATABASE__}_ik.early;
+CREATE VIEW early AS SELECT n, body FROM pg.s${__DATABASE__}_ik.early;
 
 
 statement ok
-CREATE VIEW late AS SELECT id, body FROM pg.s${__DATABASE__}_ik.late;
-
-
-# One table gets its primary key before CREATE INDEX, after SereneDB read its definition, the other one after CREATE INDEX.
-statement ok
-CREATE INDEX late_idx ON late USING inverted(body words) INCLUDE (id);
+CREATE TABLE pg.s${__DATABASE__}_ik.late AS SELECT 51 - i AS n, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
 
 
 statement ok
-CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.early ADD PRIMARY KEY (id)');
+CREATE VIEW late AS SELECT n, body FROM pg.s${__DATABASE__}_ik.late;
 
 
 statement ok
-CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.late ADD PRIMARY KEY (id)');
+CREATE TABLE pg.s${__DATABASE__}_ik.again AS SELECT 51 - i AS n, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
 
 
 statement ok
-CREATE INDEX early_idx ON early USING inverted(body words) INCLUDE (id);
+CREATE VIEW again AS SELECT n, body FROM pg.s${__DATABASE__}_ik.again;
+
+
+statement ok
+CREATE TABLE pg.s${__DATABASE__}_ik.added AS SELECT 51 - i AS n, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
+
+
+statement ok
+CREATE VIEW added AS SELECT n, body FROM pg.s${__DATABASE__}_ik.added;
+
+
+# SereneDB read this table before it got a primary key, CREATE INDEX takes the key all the same.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.early ADD PRIMARY KEY (n)');
+
+
+statement ok
+CREATE INDEX early_idx ON early USING inverted(body words) INCLUDE (n);
 
 
 query
-EXPLAIN (FORMAT compact) SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT n, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=5) Key: ctid
+LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     STREAMING_LIMIT (est=0) Limit: 5
       IRESEARCH_SCAN (est=10) Index: early_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: early_idx; Projections: id, pk
+    IRESEARCH_SCAN (est=5) Index: early_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+# An index keeps its key, and REINDEX takes the one the table has now.
+statement ok
+CREATE INDEX again_idx ON again USING inverted(body words) INCLUDE (n);
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.again ADD PRIMARY KEY (n)');
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: ctid
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: again_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: again_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: body
 
 
 statement ok
-PREPARE early_search AS SELECT id, body FROM early_idx WHERE body @@ ts_phrase($1) ORDER BY id;
+REINDEX INDEX again_idx;
 
 
 query
-EXECUTE early_search('fox 7');
+EXPLAIN (FORMAT compact) SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
 ----
-id	body
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: n
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: again_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: again_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+# A key in a column that SereneDB does not know yet.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.added ADD COLUMN id bigserial PRIMARY KEY');
+
+
+statement ok
+CREATE INDEX added_idx ON added USING inverted(body words) INCLUDE (n);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: ctid
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: added_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: added_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+statement ok
+CREATE INDEX late_idx ON late USING inverted(body words) INCLUDE (n);
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.late ADD PRIMARY KEY (n)');
+
+
+statement ok
+PREPARE late_search AS SELECT n, body FROM late_idx WHERE body @@ ts_phrase($1) ORDER BY n;
+
+
+query
+EXECUTE late_search('fox 8');
+----
+n	body
+8	red fox 8
+
+
+query
+SELECT n, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8') UNION ALL SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox 9') UNION ALL SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox 10') ORDER BY n;
+----
+n	body
 7	red fox 7
+8	red fox 8
+9	red fox 9
+10	red fox 10
 
 
 statement ok
@@ -78,29 +168,31 @@ CALL pg_clear_cache();
 
 
 query
-EXECUTE early_search('fox 7');
+EXECUTE late_search('fox 8');
 ----
-id	body
-7	red fox 7
+n	body
+8	red fox 8
 
 
 query
-SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+SELECT n, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8') UNION ALL SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox 9') UNION ALL SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox 10') ORDER BY n;
 ----
-id	body
+n	body
 7	red fox 7
+8	red fox 8
 9	red fox 9
+10	red fox 10
 
 
 query
-SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || id) FROM (SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
+SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || n) FROM (SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
 ----
 count	count
 5	5
 
 
 query
-EXPLAIN (FORMAT compact) SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
 ----
 QUERY PLAN
 LOOKUP_JOIN (est=5) Key: ctid
@@ -109,7 +201,7 @@ LOOKUP_JOIN (est=5) Key: ctid
       IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: id, pk
+    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: body
 
 
@@ -133,16 +225,18 @@ ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYP
 
 connection after_crash
 query
-SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+SELECT n, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8') UNION ALL SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox 9') UNION ALL SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox 10') ORDER BY n;
 ----
-id	body
+n	body
 7	red fox 7
+8	red fox 8
 9	red fox 9
+10	red fox 10
 
 
 connection after_crash
 query
-SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || id) FROM (SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
+SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || n) FROM (SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
 ----
 count	count
 5	5
@@ -151,15 +245,15 @@ count	count
 # REINDEX moves an index to the primary key, also under a prepared search and beside a transaction that goes on reading the old rows.
 connection after_crash
 statement ok
-PREPARE late_search AS SELECT id, body FROM late_idx WHERE body @@ ts_phrase($1) ORDER BY id;
+PREPARE late_search AS SELECT n, body FROM late_idx WHERE body @@ ts_phrase($1) ORDER BY n;
 
 
 connection after_crash
 query
-EXECUTE late_search('fox 9');
+EXECUTE late_search('fox 8');
 ----
-id	body
-9	red fox 9
+n	body
+8	red fox 8
 
 
 connection reader
@@ -169,15 +263,10 @@ BEGIN ISOLATION LEVEL REPEATABLE READ;
 
 connection reader
 query
-SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8');
 ----
-id	body
-9	red fox 9
-
-
-connection after_crash
-statement ok
-REINDEX INDEX early_idx;
+n	body
+8	red fox 8
 
 
 connection after_crash
@@ -185,12 +274,17 @@ statement ok
 REINDEX INDEX late_idx;
 
 
+connection after_crash
+statement ok
+REINDEX INDEX added_idx;
+
+
 connection reader
 query
-SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8');
 ----
-id	body
-9	red fox 9
+n	body
+8	red fox 8
 
 
 connection reader
@@ -200,48 +294,50 @@ COMMIT;
 
 connection after_crash
 query
-EXECUTE late_search('fox 9');
+EXECUTE late_search('fox 8');
 ----
-id	body
-9	red fox 9
+n	body
+8	red fox 8
 
 
 connection after_crash
 query
-SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+SELECT n, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox 8') UNION ALL SELECT n, body FROM again_idx WHERE body @@ ts_phrase('fox 9') UNION ALL SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox 10') ORDER BY n;
 ----
-id	body
+n	body
 7	red fox 7
+8	red fox 8
 9	red fox 9
+10	red fox 10
 
 
 connection after_crash
 query
-EXPLAIN (FORMAT compact) SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+EXPLAIN (FORMAT compact) SELECT n, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=5) Key: id
-  LOOKUP_JOIN (est=5) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 5
-      IRESEARCH_SCAN (est=10) Index: early_idx; Projections: iresearch_pk
-        Index Filter:
-          Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: early_idx; Projections: id, pk
-  INDEX_SOURCE (est=5) Projections: body
-
-
-connection after_crash
-query
-EXPLAIN (FORMAT compact) SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
-----
-QUERY PLAN
-LOOKUP_JOIN (est=5) Key: id
+LOOKUP_JOIN (est=5) Key: n
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     STREAMING_LIMIT (est=0) Limit: 5
       IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: id, pk
+    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: n, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+connection after_crash
+query
+EXPLAIN (FORMAT compact) SELECT n, body FROM added_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: id
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: added_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: added_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: body
 
 

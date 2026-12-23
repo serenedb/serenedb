@@ -63,7 +63,10 @@
 #include <ranges>
 
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/postgres/storage/postgres_schema_entry.hpp"
 #include "iresearch/postgres/storage/postgres_table_entry.hpp"
+#include "iresearch/postgres/storage/postgres_table_set.hpp"
+#include "iresearch/postgres/storage/postgres_transaction.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -156,6 +159,17 @@ std::vector<ExternalKeyColumn> FindKeyColumns(
                       col.GetType());
   }
   return cols;
+}
+
+std::vector<ExternalKeyColumn> PrimaryKeyColumns(
+  const duckdb::TableCatalogEntry& table,
+  const duckdb::TableCatalogEntry& defined) {
+  const auto pk = defined.GetPrimaryKey();
+  if (!pk) {
+    return {};
+  }
+  return FindKeyColumns(table,
+                        pk->Cast<duckdb::UniqueConstraint>().GetColumnNames());
 }
 
 // The stored pk column's type for an ExternalColumnKey index: the key
@@ -390,17 +404,13 @@ std::optional<ViewFastPath> ExternalFastPath(
     return ExternalColumnKeyFastPath(std::move(out),
                                      FindKeyColumns(table, key_columns));
   }
-  if (const auto pk = table.GetPrimaryKey()) {
-    return ExternalColumnKeyFastPath(
-      std::move(out),
-      FindKeyColumns(table,
-                     pk->Cast<duckdb::UniqueConstraint>().GetColumnNames()));
-  }
-  if (!postgres) {
+  out.key_columns = PrimaryKeyColumns(table, table);
+  if (!postgres && out.key_columns.empty()) {
     return std::nullopt;
   }
-  out.pk_spec =
-    unique_ctid ? PkSpec::ExternalPostgresCtid : PkSpec::ExternalColumnKey;
+  out.pk_spec = unique_ctid && out.key_columns.empty()
+                  ? PkSpec::ExternalPostgresCtid
+                  : PkSpec::ExternalColumnKey;
   return out;
 }
 
@@ -638,18 +648,22 @@ std::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
     std::move(types), std::move(names), std::move(virtual_columns));
 }
 
+duckdb::TableCatalogEntry& FindCatalogTable(duckdb::ClientContext& context,
+                                            const CatalogTableRef& table) {
+  return duckdb::Catalog::GetEntry(
+           context, duckdb::CatalogType::TABLE_ENTRY,
+           duckdb::QualifiedName(duckdb::Identifier{table.catalog},
+                                 duckdb::Identifier{table.schema},
+                                 duckdb::Identifier{table.table}))
+    .Cast<duckdb::TableCatalogEntry>();
+}
+
 std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto& entry =
-    duckdb::Catalog::GetEntry(
-      context, duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
-                            duckdb::Identifier{fp.catalog_ref->schema},
-                            duckdb::Identifier{fp.catalog_ref->table}))
-      .Cast<duckdb::TableCatalogEntry>();
+  auto& entry = FindCatalogTable(context, *fp.catalog_ref);
   std::optional<duckdb::BoundAtClause> at_clause;
   if (fp.pinned_iceberg_snapshot_id != 0) {
     at_clause.emplace("version",
@@ -722,6 +736,27 @@ std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
 }
 
 }  // namespace
+
+void ViewFastPath::ReadKey(duckdb::ClientContext& context) {
+  auto& table = FindCatalogTable(context, *catalog_ref);
+  auto& catalog = table.ParentCatalog();
+  if (catalog.GetCatalogType() != "postgres") {
+    return;
+  }
+  auto& schema =
+    table.ParentSchema(context).Cast<duckdb::PostgresSchemaEntry>();
+  const auto info = duckdb::PostgresTableSet::GetTableInfo(
+    duckdb::PostgresTransaction::Get(context, catalog), schema,
+    catalog_ref->table);
+  if (!info) {
+    return;
+  }
+  const duckdb::PostgresTableEntry current{catalog, schema, *info};
+  key_columns = PrimaryKeyColumns(table, current);
+  pk_spec = current.unique_ctid && key_columns.empty()
+              ? PkSpec::ExternalPostgresCtid
+              : PkSpec::ExternalColumnKey;
+}
 
 std::unique_ptr<duckdb::LogicalGet> BindTableScan(
   duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,

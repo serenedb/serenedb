@@ -155,6 +155,8 @@ struct ViewFastPath {
   duckdb::LogicalType GeneratedPkType() const;
 
   void RequireKey() const;
+
+  void ReadKey(duckdb::ClientContext& context);
 };
 
 // key_columns: user lookup key columns; empty = auto (the table's key).

@@ -204,13 +204,16 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
 
   auto view_info = view.GetInfo();
   auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
-  const auto fp = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
-                                      view.BindsAsOwner(),
-                                      catalog::ParseKeyColumns(info->options));
+  const auto key_columns = catalog::ParseKeyColumns(info->options);
+  auto fp = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
+                                view.BindsAsOwner(), key_columns);
   duckdb::optional_ptr<duckdb::LogicalGet> leaf;
   std::vector<std::unique_ptr<duckdb::Expression>> pk_refs;
   std::optional<std::pair<size_t, duckdb::ProjectionIndex>> file_index;
   if (fp) {
+    if (!taken && key_columns.empty() && IsExternalPK(fp->pk_spec)) {
+      fp->ReadKey(context);
+    }
     fp->RequireKey();
     leaf = &LeafScan(*plan);
     EnableIcebergSort(leaf->bind_data.get());

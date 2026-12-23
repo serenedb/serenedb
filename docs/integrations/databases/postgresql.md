@@ -98,7 +98,7 @@ SereneDB reads the definition of an attached table once. After an `ALTER TABLE` 
 - **An enum type with a new label or a composite type with a new field:** the first query that reads a value with it fails with `incorrect binary data format`. Repeat the query.
 - **A dropped or renamed column:** the first query that names the column fails with the error of PostgreSQL. The next query knows the columns the table has.
 - **An added column:** `SELECT *` leaves it out until `CALL pg_clear_cache()`, which makes SereneDB read the definitions of all attached PostgreSQL tables again.
-- **A new primary key:** an inverted index finds its rows by [the key it was built with](../../search/files-and-data-lakes.md#the-default-key). To move it to the new key, run `CALL pg_clear_cache()` and then `REINDEX INDEX`.
+- **A new primary key:** an inverted index finds its rows by [the key it was built with](../../search/files-and-data-lakes.md#the-default-key) until a `REINDEX INDEX` moves it to the new key. When the key is an added column, run `CALL pg_clear_cache()` first.
 
 An `INSERT` that meets such a change, an added column too, writes nothing and fails with SQLSTATE `40001`; repeat it. The same goes for an `UPDATE` of a column that has another type.
 

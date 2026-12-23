@@ -80,13 +80,11 @@ class NativeIndexSource final : public ViewIndexSourceBase {
                  std::span<const ColumnId> bind_column_ids);
   void BindExternal(duckdb::ClientContext& context,
                     std::span<const duckdb::idx_t> projected_columns,
-                    std::span<const duckdb::LogicalType> projected_types,
-                    std::span<const ColumnId> bind_column_ids);
+                    std::span<const duckdb::LogicalType> projected_types);
   void BindFiles(duckdb::ClientContext& context,
                  const search::FileManifest* file_manifest,
                  std::span<const duckdb::idx_t> projected_columns,
-                 std::span<const duckdb::LogicalType> projected_types,
-                 std::span<const ColumnId> bind_column_ids);
+                 std::span<const duckdb::LogicalType> projected_types);
   // Re-keys the scan's output-slot-keyed filters onto this reader's projected
   // columns, dropping non-lookup slots (e.g. the score) that have no source
   // column -- forwarding those to the reader mismatches column types.

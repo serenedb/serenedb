@@ -313,7 +313,7 @@ std::unique_ptr<ScanBindData> MakeTableScanBindData(
 
 std::unique_ptr<ScanBindData> MakeViewScanBindData(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view,
-  const duckdb::case_insensitive_map_t<duckdb::Value>& index_options) {
+  const catalog::InvertedIndexEntry& index) {
   auto view_info = view.GetInfo();
   auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
   auto data = std::make_unique<ScanBindData>();
@@ -323,7 +323,7 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   data->relation.kind = ScanEntryKind::InvertedIndex;
   spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
                                        view.BindsAsOwner(),
-                                       catalog::ParseKeyColumns(index_options));
+                                       catalog::ParseKeyColumns(index.options));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {
     data->lookup.label = FormatLookupLabel(*spec.fast_path);
@@ -336,15 +336,14 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
                         : view_base.types;
   const auto names = duckdb::CreateViewInfo::VisibleNames(
     std::move(view_base.names), view_base.aliases);
-  irs::containers::ReserveMore(data->columns.ids, names.size());
+  data->columns.ids = index.ColumnIds(names);
   irs::containers::ReserveMore(data->columns.types, names.size());
   irs::containers::ReserveMore(spec.column_names, names.size());
   for (duckdb::idx_t i = 0; i < names.size(); ++i) {
-    data->columns.ids.emplace_back(i);
     data->columns.types.emplace_back(types[i]);
     spec.column_names.emplace_back(names[i].GetIdentifierName());
     if (types[i] != view_base.types[i]) {
-      spec.changed_columns.emplace_back(i);
+      spec.changed_columns.emplace_back(data->columns.ids[i]);
     }
   }
   return data;
@@ -453,7 +452,7 @@ std::unique_ptr<ScanBindData> BindIndexScan(
   auto data =
     relation.type == duckdb::CatalogType::VIEW_ENTRY
       ? MakeViewScanBindData(context, relation.Cast<duckdb::ViewCatalogEntry>(),
-                             entry.options)
+                             entry)
       : MakeTableScanBindData(relation.Cast<duckdb::TableCatalogEntry>(),
                               search_table ? ScanEntryKind::SearchTableIndex
                                            : ScanEntryKind::InvertedIndex,
@@ -598,12 +597,20 @@ duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
     .index;
 }
 
+std::optional<size_t> ScanBindData::ViewColumn(ColumnId col_id) const {
+  const auto ids = std::span{columns.ids}.first(view->column_names.size());
+  const auto it = absl::c_find(ids, col_id);
+  if (it == ids.end()) {
+    return std::nullopt;
+  }
+  return it - ids.begin();
+}
+
 std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
   if (view) {
-    const auto idx = static_cast<size_t>(col_id);
-    const auto& names = view->column_names;
-    return idx < names.size() ? std::string_view{names[idx]}
-                              : std::string_view{};
+    const auto column = ViewColumn(col_id);
+    return column ? std::string_view{view->column_names[*column]}
+                  : std::string_view{};
   }
   const auto* column = FindColumnById(*relation.table_entry, col_id);
   return column ? column->Name().GetIdentifierName() : std::string_view{};
@@ -611,9 +618,8 @@ std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
 
 duckdb::LogicalType ScanBindData::ColumnTypeById(ColumnId col_id) const {
   if (view) {
-    const auto idx = static_cast<size_t>(col_id);
-    return idx < columns.types.size() ? columns.types[idx]
-                                      : duckdb::LogicalType::INVALID;
+    const auto column = ViewColumn(col_id);
+    return column ? columns.types[*column] : duckdb::LogicalType::INVALID;
   }
   const auto* column = FindColumnById(*relation.table_entry, col_id);
   if (!column && relation.inverted_config) {
@@ -658,14 +664,13 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
 
 void ScanBindData::IterateColumns(const ColumnVisitor& cb) const {
   if (view) {
-    const auto& names = view->column_names;
-    for (size_t i = 0; i < names.size(); ++i) {
-      cb(static_cast<ColumnId>(i), columns.types[i]);
+    for (size_t i = 0; i < view->column_names.size(); ++i) {
+      cb(view->column_names[i], columns.types[i]);
     }
     return;
   }
   for (const auto& column : relation.table_entry->GetColumns().Logical()) {
-    cb(TableColumnId(column), column.Type());
+    cb(column.Name().GetIdentifierName(), column.Type());
   }
 }
 
@@ -742,10 +747,11 @@ std::unique_ptr<duckdb::FunctionData> ScanBind(
   }
   auto data = BindIndexScan(
     context, irs::utils::downCast<catalog::InvertedIndexEntry>(index));
-  data->IterateColumns([&](ColumnId id, const duckdb::LogicalType& type) {
-    return_types.emplace_back(type);
-    names.emplace_back(data->ColumnNameById(id));
-  });
+  data->IterateColumns(
+    [&](std::string_view name, const duckdb::LogicalType& type) {
+      return_types.emplace_back(type);
+      names.emplace_back(name);
+    });
   return data;
 }
 

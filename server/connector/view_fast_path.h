@@ -128,7 +128,7 @@ struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   std::optional<CatalogTableRef> catalog_ref;
-  // Source-side names post CAST-peel. Empty for `SELECT *`.
+  // Source-side names post CAST-peel. Empty = by position.
   std::vector<std::string> projection_columns;
   std::string function_name;
   bool is_glob = false;

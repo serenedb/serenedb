@@ -112,9 +112,8 @@ connector::ColumnId ColumnIdByName(const connector::ScanBindData& bind_data,
   if (bind_data.view) {
     const auto& names = bind_data.view->column_names;
     const auto it = absl::c_find(names, name);
-    return it == names.end()
-             ? connector::kInvalidColumnId
-             : static_cast<connector::ColumnId>(it - names.begin());
+    return it == names.end() ? connector::kInvalidColumnId
+                             : bind_data.columns.ids[it - names.begin()];
   }
   const auto& columns = bind_data.relation.table_entry->GetColumns();
   const duckdb::Identifier key{name};

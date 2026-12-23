@@ -1,0 +1,107 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER visci_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY visci_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CREATE SCHEMA visci_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+CREATE TABLE visci_${__DATABASE__}.${__DATABASE__}.t (id INTEGER, secret TEXT, body TEXT, note TEXT);
+
+
+statement count 2
+INSERT INTO visci_${__DATABASE__}.${__DATABASE__}.t VALUES (1, 'x', 'red fox', 'plain'), (2, 'y', 'grey owl', 'a fox');
+
+
+statement ok
+CREATE VIEW visci_v AS SELECT * FROM visci_${__DATABASE__}.${__DATABASE__}.t;
+
+
+statement ok
+CREATE INDEX visci_idx ON visci_v USING inverted(body visci_en, (upper(note)) visci_en) INCLUDE (note);
+
+
+statement ok
+ALTER TABLE visci_${__DATABASE__}.${__DATABASE__}.t DROP COLUMN secret;
+
+
+query
+SELECT * FROM visci_v ORDER BY id;
+----
+id	body	note
+1	red fox	plain
+2	grey owl	a fox
+
+
+query
+SELECT note FROM visci_idx WHERE body @@ 'fox';
+----
+note
+plain
+
+
+query
+SELECT note FROM visci_idx WHERE upper(note) @@ 'FOX';
+----
+note
+a fox
+
+
+statement count 1
+INSERT INTO visci_${__DATABASE__}.${__DATABASE__}.t VALUES (3, 'old fox', 'a cat');
+
+
+statement ok
+REINDEX INDEX visci_idx;
+
+
+query
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visci_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed	files_rescanned
+delta	1	0	0	0
+
+
+query
+SELECT note FROM visci_idx WHERE body @@ 'fox' ORDER BY note;
+----
+note
+a cat
+plain
+
+
+query
+SELECT note FROM visci_idx WHERE upper(note) @@ 'CAT' OR upper(note) @@ 'FOX' ORDER BY note;
+----
+note
+a cat
+a fox
+
+
+statement ok
+DROP VIEW visci_v CASCADE;
+
+
+statement ok
+DROP TABLE visci_${__DATABASE__}.${__DATABASE__}.t;
+
+
+statement ok
+DROP SCHEMA visci_${__DATABASE__}.${__DATABASE__};
+
+
+statement ok
+DROP SERVER visci_${__DATABASE__};

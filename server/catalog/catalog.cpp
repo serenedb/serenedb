@@ -1019,6 +1019,7 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindCreateViewIndex(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("unique indexes on views are not supported"));
   }
+  connector::RequireIndexedColumns(binder.context, *stmt.info, view);
   BindIndexDefinition(binder, stmt, view);
   return connector::BindCreateIndexOnView(binder, stmt, view, std::move(plan));
 }

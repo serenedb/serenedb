@@ -147,6 +147,37 @@ bool IndexNameTaken(duckdb::ClientContext& context,
                               info.GetIndexName()) != nullptr;
 }
 
+void RequireIndexedColumns(duckdb::ClientContext& context,
+                           const duckdb::CreateInfo& info,
+                           duckdb::ViewCatalogEntry& view) {
+  const auto* pass = dynamic_cast<const SereneDBCreateIndexInfo*>(&info);
+  if (!pass || pass->source_index.empty()) {
+    return;
+  }
+  auto& schema = view.ParentSchema(context);
+  const auto index =
+    schema.GetEntry(schema.GetCatalogTransaction(context),
+                    duckdb::CatalogType::INDEX_ENTRY, pass->source_index);
+  const auto columns = view.GetColumnInfo();
+  if (!index || !columns) {
+    return;
+  }
+  const auto names =
+    duckdb::CreateViewInfo::VisibleNames(columns->names, view.aliases);
+  for (const auto& column :
+       index->Cast<catalog::InvertedIndexEntry>().UsedColumns()) {
+    if (!absl::c_contains(names, column.name)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("index \"", index->name.GetIdentifierName(),
+                "\" uses column \"", column.name, "\", which view \"",
+                view.name.GetIdentifierName(), "\" does not have"),
+        ERR_HINT("Drop the index and create it again with the columns the "
+                 "view has."));
+    }
+  }
+}
+
 std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,
@@ -208,6 +239,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     }
   }
 
+  SDB_IF_FAILURE("view_index_without_columns") { view_base.aliases.clear(); }
   auto names = duckdb::CreateViewInfo::VisibleNames(std::move(view_base.names),
                                                     view_base.aliases);
   const auto kept_index = binder.GenerateTableIndex();

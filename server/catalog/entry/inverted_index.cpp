@@ -777,6 +777,46 @@ std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
   return result;
 }
 
+std::vector<ColumnRecord> InvertedIndexEntry::UsedColumns() const {
+  auto columns = _config->columns;
+  if (columns.empty()) {
+    for (size_t i = 0; i < parsed_expressions.size(); ++i) {
+      const auto& key = *parsed_expressions[i];
+      if (key.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+        columns.push_back({.id = _config->keys[i].column_id,
+                           .name = key.Cast<duckdb::ColumnRefExpression>()
+                                     .GetColumnName()
+                                     .GetIdentifierName()});
+      }
+    }
+  }
+  return columns;
+}
+
+std::vector<irs::field_id> InvertedIndexEntry::ColumnIds(
+  std::span<const duckdb::Identifier> view_columns) const {
+  const auto columns = UsedColumns();
+  duckdb::identifier_map_t<irs::field_id> used;
+  for (const auto& column : columns) {
+    used.emplace(column.name, column.id);
+  }
+  for (const auto id : column_ids) {
+    if (id < view_columns.size() &&
+        absl::c_none_of(
+          columns, [&](const auto& column) { return column.id == id; })) {
+      used.try_emplace(view_columns[id], id);
+    }
+  }
+  const auto unused = *absl::c_max_element(column_ids) + 1;
+  std::vector<irs::field_id> ids;
+  ids.reserve(view_columns.size());
+  for (const auto& column : view_columns) {
+    const auto it = used.find(column);
+    ids.emplace_back(it == used.end() ? unused + ids.size() : it->second);
+  }
+  return ids;
+}
+
 void InvertedIndexEntry::StoreConfig(
   duckdb::CatalogTransaction transaction,
   std::shared_ptr<const InvertedIndexConfig> config) const {

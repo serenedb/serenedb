@@ -33,6 +33,10 @@ bool IndexNameTaken(duckdb::ClientContext& context,
                     const duckdb::CreateIndexInfo& info,
                     duckdb::CatalogEntry& relation);
 
+void RequireIndexedColumns(duckdb::ClientContext& context,
+                           const duckdb::CreateInfo& info,
+                           duckdb::ViewCatalogEntry& view);
+
 std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
   duckdb::Binder& binder, duckdb::CreateStatement& stmt,
   duckdb::ViewCatalogEntry& view,

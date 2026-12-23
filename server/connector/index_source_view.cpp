@@ -47,7 +47,6 @@ void ViewIndexSourceBase::InitProjection(
   duckdb::ClientContext& context,
   std::span<const duckdb::idx_t> projected_columns,
   std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids,
   absl::FunctionRef<duckdb::idx_t(std::string_view)> col_by_name,
   absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column) {
   _real_proj_slots.reserve(projected_columns.size());
@@ -58,15 +57,10 @@ void ViewIndexSourceBase::InitProjection(
     if (bind_col == duckdb::DConstants::INVALID_INDEX) {
       continue;
     }
-    SDB_ASSERT(bind_col < bind_column_ids.size());
-    duckdb::idx_t source_col;
-    if (_fast_path.projection_columns.empty()) {
-      source_col = bind_column_ids[bind_col];
-    } else {
-      const auto view_col_idx = bind_column_ids[bind_col];
-      SDB_ASSERT(view_col_idx < _fast_path.projection_columns.size());
-      source_col = col_by_name(_fast_path.projection_columns[view_col_idx]);
-    }
+    const auto& names = _fast_path.projection_columns;
+    SDB_ASSERT(names.empty() || bind_col < names.size());
+    const auto source_col =
+      names.empty() ? bind_col : col_by_name(names[bind_col]);
     _real_proj_slots.push_back(proj);
     _scratch_types.push_back(add_source_column(source_col));
     _projected_types.push_back(projected_types[proj]);

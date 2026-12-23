@@ -321,6 +321,9 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   duckdb::optional_idx GetLayoutVersion(
     duckdb::ClientContext& context) const final;
 
+  std::vector<ColumnRecord> UsedColumns() const;
+  std::vector<irs::field_id> ColumnIds(
+    std::span<const duckdb::Identifier> view_columns) const;
   void StoreConfig(duckdb::CatalogTransaction transaction,
                    std::shared_ptr<const InvertedIndexConfig> config) const;
 

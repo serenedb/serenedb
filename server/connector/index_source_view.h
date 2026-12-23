@@ -71,7 +71,6 @@ class ViewIndexSourceBase : public irs::IndexSource {
     duckdb::ClientContext& context,
     std::span<const duckdb::idx_t> projected_columns,
     std::span<const duckdb::LogicalType> projected_types,
-    std::span<const ColumnId> bind_column_ids,
     absl::FunctionRef<duckdb::idx_t(std::string_view)> col_by_name,
     absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column);
 

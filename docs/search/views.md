@@ -48,7 +48,9 @@ The next sections search a view over a table of documents.
 
 Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](#include-columns) the columns the queries return; over [files](./files-and-data-lakes.md) the columns it does not store are read live from the source instead.
 
-The index and its queries name the columns as the view shows them: over `CREATE VIEW v (key, words) AS …` they are `key` and `words`, not the names in the view's query. An index that an older SereneDB release created with the names in the query must be dropped and created again; `REINDEX` cannot repair it.
+The index and its queries name the columns as the view shows them: over `CREATE VIEW v (key, words) AS …` they are `key` and `words`, not the names in the view's query. The index finds its columns by these names, so the source of a `SELECT *` view can gain, lose or reorder other columns. When a column the index uses is gone from the source or renamed there, [`REINDEX INDEX`](#refreshing-the-index) fails and names it, while queries that do not use the column keep working.
+
+An index that an older SereneDB release created finds the columns inside its expressions by position until a `REINDEX INDEX` reads new data. If it was created with the names in the view's query, it must be dropped and created again.
 
 <SqlLogicTest id="search/views-examples/example_001" />
 

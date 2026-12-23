@@ -30,6 +30,7 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/execution_context.hpp>
 #include <iresearch/formats/column/filter_selection.hpp>
+#include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -52,10 +53,9 @@ NativeIndexSource::NativeIndexSource(
     BindTable(context, *table, projected_columns, projected_types,
               bind_column_ids);
   } else if (IsExternalPK(_fast_path.pk_spec)) {
-    BindExternal(context, projected_columns, projected_types, bind_column_ids);
+    BindExternal(context, projected_columns, projected_types);
   } else {
-    BindFiles(context, file_manifest, projected_columns, projected_types,
-              bind_column_ids);
+    BindFiles(context, file_manifest, projected_columns, projected_types);
   }
   if (_no_files) {
     return;
@@ -127,13 +127,14 @@ void NativeIndexSource::BindTable(
     id_to_pos.emplace(TableColumnId(col), pos++);
   }
   InitProjection(
-    context, projected_columns, projected_types, bind_column_ids,
+    context, projected_columns, projected_types,
     [&](std::string_view) -> duckdb::idx_t {
       SDB_ASSERT(false, "table index sources resolve columns by id");
       return 0;
     },
-    [&](duckdb::idx_t col_id) {
-      auto it = id_to_pos.find(col_id);
+    [&](duckdb::idx_t bind_col) {
+      SDB_ASSERT(bind_col < bind_column_ids.size());
+      auto it = id_to_pos.find(bind_column_ids[bind_col]);
       SDB_ENSURE(it != id_to_pos.end(), "column id is not on the store table");
       SDB_ASSERT(it->second < columns.LogicalColumnCount());
       return add_column(duckdb::LogicalIndex(it->second));
@@ -143,8 +144,7 @@ void NativeIndexSource::BindTable(
 void NativeIndexSource::BindExternal(
   duckdb::ClientContext& context,
   std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids) {
+  std::span<const duckdb::LogicalType> projected_types) {
   _source = BindFastPathSource(context, _fast_path);
   const SourceColumns by_name{_source->names,
                               &duckdb::Identifier::GetIdentifierName};
@@ -156,8 +156,8 @@ void NativeIndexSource::BindExternal(
       [&](const ExternalKeyColumn& key) { return by_name(key.name); });
   }
   auto& column_ids = _source->GetMutableColumnIds();
-  InitProjection(context, projected_columns, projected_types, bind_column_ids,
-                 by_name, [&](duckdb::idx_t column) {
+  InitProjection(context, projected_columns, projected_types, by_name,
+                 [&](duckdb::idx_t column) {
                    if (column >= _source->names.size()) {
                      THROW_SQL_ERROR(
                        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
@@ -173,8 +173,7 @@ void NativeIndexSource::BindExternal(
 void NativeIndexSource::BindFiles(
   duckdb::ClientContext& context, const search::FileManifest* file_manifest,
   std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types,
-  std::span<const ColumnId> bind_column_ids) {
+  std::span<const duckdb::LogicalType> projected_types) {
   _by_file = true;
   auto fast_path = _fast_path;
   if (IsGlobPK(fast_path.pk_spec)) {
@@ -229,9 +228,11 @@ void NativeIndexSource::BindFiles(
   };
   auto& column_ids = _source->GetMutableColumnIds();
   duckdb::idx_t column = 0;
+  auto source_names = multi_bd.names;
+  duckdb::QueryResult::DeduplicateColumns(source_names);
   InitProjection(
-    context, projected_columns, projected_types, bind_column_ids,
-    SourceColumns{multi_bd.names, &duckdb::Identifier::GetIdentifierName},
+    context, projected_columns, projected_types,
+    SourceColumns{source_names, &duckdb::Identifier::GetIdentifierName},
     [&](duckdb::idx_t file_col_idx) {
       SDB_ASSERT(file_col_idx < multi_bd.types.size());
       if (reader_bind.file_row_number_idx == file_col_idx) {

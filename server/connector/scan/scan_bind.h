@@ -306,8 +306,9 @@ struct ScanBindData final : duckdb::FunctionData {
   bool HasPushdowns() const noexcept;
 
   using ColumnVisitor =
-    std::function<void(ColumnId, const duckdb::LogicalType&)>;
+    std::function<void(std::string_view, const duckdb::LogicalType&)>;
 
+  std::optional<size_t> ViewColumn(ColumnId col_id) const;
   std::string_view ColumnNameById(ColumnId col_id) const;
   duckdb::LogicalType ColumnTypeById(ColumnId col_id) const;
   duckdb::LogicalType FieldType(ColumnId col_id, irs::DictRef dict) const;

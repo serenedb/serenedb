@@ -41,6 +41,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
+#include "catalog/entry/inverted_index.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
@@ -275,17 +276,23 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
         if (index.where_clause) {
           collect(*index.where_clause);
         }
-      } else {
+      } else if (const auto columns = ViewColumns(
+                   Context(), object.Cast<duckdb::ViewCatalogEntry>())) {
+        const auto ids =
+          index.Cast<catalog::InvertedIndexEntry>().ColumnIds(columns->names);
         irs::containers::ReserveMore(attnums, index.column_ids.size());
-        for (const auto column : index.column_ids) {
-          attnums.push_back(static_cast<int32_t>(column + 1));
+        for (size_t i = 0; i < ids.size(); ++i) {
+          if (absl::c_contains(index.column_ids, ids[i])) {
+            attnums.push_back(static_cast<int32_t>(i + 1));
+          }
         }
       }
       for (const auto attnum : attnums) {
         Depend(kPgClassTable, index.oid, 0, kPgClassTable, object.oid, attnum,
                'a');
       }
-      if (absl::c_none_of(index.parsed_expressions, [](const auto& expression) {
+      if (attnums.empty() ||
+          absl::c_none_of(index.parsed_expressions, [](const auto& expression) {
             return expression->GetExpressionClass() ==
                    duckdb::ExpressionClass::COLUMN_REF;
           })) {

@@ -1,0 +1,339 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgsc_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgsc_${__DATABASE__}.s${__DATABASE__}_sc;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgsc_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_sc.docs (id int PRIMARY KEY, secret text, body text, title text, note text)');
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_sc.docs VALUES (1, ''x'', ''red fox'', ''one'', ''plain''), (2, ''y'', ''grey owl'', ''two'', ''a fox'')');
+
+
+statement ok
+CREATE VIEW pgsc_docs AS SELECT * FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_docs_idx ON pgsc_docs USING inverted(body pgsc_en_${__DATABASE__}, (upper(note)) pgsc_en_${__DATABASE__}) INCLUDE (title);
+
+
+statement ok
+CREATE VIEW pgsc_picked AS SELECT id, body, title, note FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_picked_idx ON pgsc_picked USING inverted(body pgsc_en_${__DATABASE__}) INCLUDE (title);
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE body @@ 'fox';
+----
+id	secret	body	title	note
+1	x	red fox	one	plain
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_sc.docs DROP COLUMN secret');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT id, body, title, note FROM pgsc_docs_idx WHERE body @@ 'fox';
+----
+id	body	title	note
+1	red fox	one	plain
+
+
+query
+SELECT * FROM pgsc_docs ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+2	grey owl	two	a fox
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE body @@ 'fox';
+----
+id	body	title	note
+1	red fox	one	plain
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE upper(note) @@ 'FOX';
+----
+id	body	title	note
+2	grey owl	two	a fox
+
+
+query
+SELECT note, title FROM pgsc_docs_idx WHERE title = 'two';
+----
+note	title
+a fox	two
+
+
+query
+SELECT * FROM pgsc_picked_idx WHERE body @@ 'fox';
+----
+id	body	title	note
+1	red fox	one	plain
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_sc.docs VALUES (3, ''old fox'', ''three'', ''a cat'')');
+
+
+statement ok
+REINDEX INDEX pgsc_docs_idx;
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+3	old fox	three	a cat
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE upper(note) @@ 'FOX' OR upper(note) @@ 'CAT' ORDER BY id;
+----
+id	body	title	note
+2	grey owl	two	a fox
+3	old fox	three	a cat
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'DROP TABLE s${__DATABASE__}_sc.docs');
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_sc.docs (extra text, note text, title text, body text, id int PRIMARY KEY)');
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_sc.docs VALUES (''e1'', ''plain'', ''one'', ''red fox'', 1), (''e2'', ''a fox'', ''two'', ''grey owl'', 2), (''e3'', ''a cat'', ''three'', ''old fox'', 3), (''e4'', ''new fox'', ''four'', ''blue dog'', 4)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT count(*) FROM pgsc_docs;
+----
+count
+4
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+extra	note	title	body	id
+e1	plain	one	red fox	1
+e3	a cat	three	old fox	3
+
+
+statement ok
+REINDEX INDEX pgsc_docs_idx;
+
+
+query
+SELECT * FROM pgsc_docs_idx WHERE upper(note) @@ 'FOX' ORDER BY id;
+----
+extra	note	title	body	id
+e2	a fox	two	grey owl	2
+e4	new fox	four	blue dog	4
+
+
+query
+SELECT * FROM pgsc_picked_idx WHERE body @@ 'fox';
+----
+id	body	title	note
+1	red fox	one	plain
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_sc.docs RENAME COLUMN body TO text');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT count(*) FROM pgsc_docs;
+----
+count
+4
+
+
+query
+SELECT id, text, title FROM pgsc_docs_idx WHERE upper(note) @@ 'FOX' ORDER BY id;
+----
+id	text	title
+2	grey owl	two
+4	blue dog	four
+
+
+statement error
+SELECT id FROM pgsc_docs_idx WHERE text @@ 'fox';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement error
+REINDEX INDEX pgsc_docs_idx;
+----
+db error: ERROR: index "pgsc_docs_idx" uses column "body", which view "pgsc_docs" does not have
+HINT: Drop the index and create it again with the columns the view has.
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_sc.docs RENAME COLUMN text TO body');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+REINDEX INDEX pgsc_docs_idx;
+
+
+query
+SELECT id, body FROM pgsc_docs_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	body
+1	red fox
+3	old fox
+
+
+statement ok
+CREATE VIEW pgsc_exclude AS SELECT * EXCLUDE (extra) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_exclude_idx ON pgsc_exclude USING inverted(body pgsc_en_${__DATABASE__});
+
+
+query
+SELECT * FROM pgsc_exclude_idx WHERE body @@ 'fox' ORDER BY id;
+----
+note	title	body	id
+plain	one	red fox	1
+a cat	three	old fox	3
+
+
+statement ok
+CREATE VIEW pgsc_columns AS SELECT COLUMNS('id|body') FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_columns_idx ON pgsc_columns USING inverted(body pgsc_en_${__DATABASE__});
+
+
+query
+SELECT * FROM pgsc_columns_idx WHERE body @@ 'fox' ORDER BY id;
+----
+body	id
+red fox	1
+old fox	3
+
+
+statement ok
+CREATE VIEW pgsc_rename AS SELECT * RENAME (body AS words) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_rename_idx ON pgsc_rename USING inverted(words pgsc_en_${__DATABASE__});
+
+
+query
+SELECT * FROM pgsc_rename_idx WHERE words @@ 'fox' ORDER BY id;
+----
+extra	note	title	words	id
+e1	plain	one	red fox	1
+e3	a cat	three	old fox	3
+
+
+statement ok
+CREATE VIEW pgsc_aliases AS SELECT * FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs AS t(a, b, c, d, e);
+
+
+statement ok
+CREATE INDEX pgsc_aliases_idx ON pgsc_aliases USING inverted(d pgsc_en_${__DATABASE__});
+
+
+query
+SELECT * FROM pgsc_aliases_idx WHERE d @@ 'fox' ORDER BY e;
+----
+a	b	c	d	e
+e1	plain	one	red fox	1
+e3	a cat	three	old fox	3
+
+
+statement ok
+CREATE VIEW pgsc_replace AS SELECT * REPLACE (id::text AS id) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_replace_idx ON pgsc_replace USING inverted(body pgsc_en_${__DATABASE__});
+
+
+query
+SELECT id, pg_typeof(id) AS type, body FROM pgsc_replace_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	type	body
+1	text	red fox
+3	text	old fox
+
+
+statement ok
+CREATE VIEW pgsc_named (a, b, c, words, key) AS SELECT * FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_named_idx ON pgsc_named USING inverted(words pgsc_en_${__DATABASE__});
+
+
+query
+SELECT key, words, b FROM pgsc_named_idx WHERE words @@ 'fox' ORDER BY key;
+----
+key	words	b
+1	red fox	plain
+3	old fox	a cat
+
+
+statement ok
+DROP VIEW pgsc_docs, pgsc_picked, pgsc_exclude, pgsc_columns, pgsc_rename, pgsc_aliases, pgsc_replace, pgsc_named CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgsc_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgsc_${__DATABASE__}.s${__DATABASE__}_sc CASCADE;
+
+
+statement ok
+DETACH pgsc_${__DATABASE__};

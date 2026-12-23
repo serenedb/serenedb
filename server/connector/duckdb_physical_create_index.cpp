@@ -207,16 +207,19 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     }
   }
 
-  std::vector<catalog::ColumnRecord> columns;
-  if (_relation.type == duckdb::CatalogType::VIEW_ENTRY) {
-    columns.reserve(_info->column_ids.size());
-    for (size_t i = 0; i < _info->column_ids.size(); ++i) {
-      const auto position = _info->column_ids[i];
-      columns.push_back({.id = position,
-                         .name = _info->names[position].GetIdentifierName(),
-                         .type = _info->scan_types[i]});
+  const auto used_columns = [&](const duckdb::IndexCatalogEntry& index) {
+    std::vector<catalog::ColumnRecord> columns;
+    if (_relation.type == duckdb::CatalogType::VIEW_ENTRY) {
+      columns.reserve(index.column_ids.size());
+      for (size_t i = 0; i < index.column_ids.size(); ++i) {
+        const auto& name = _info->names[_info->column_ids[i]];
+        columns.push_back({.id = index.column_ids[i],
+                           .name = name.GetIdentifierName(),
+                           .type = _info->scan_types[i]});
+      }
     }
-  }
+    return columns;
+  };
 
   duckdb::optional_ptr<const duckdb::IndexCatalogEntry> created;
   duckdb::idx_t created_id;
@@ -251,7 +254,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
         index.Config()->columns.empty()) {
       auto config =
         std::make_shared<catalog::InvertedIndexConfig>(*index.Config());
-      config->columns = std::move(columns);
+      config->columns = used_columns(index);
       index.StoreConfig(transaction, std::move(config));
       source = _schema_entry.GetEntry(
         transaction, duckdb::CatalogType::INDEX_ENTRY, extras->source_index);
@@ -267,8 +270,9 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     }
     auto entry = _schema_entry.CreateIndex(transaction, *_info, _relation);
     if (entry) {
-      SDB_IF_FAILURE("view_index_without_columns") { columns.clear(); }
       auto& index_entry = entry->Cast<catalog::InvertedIndexEntry>();
+      auto columns = used_columns(index_entry);
+      SDB_IF_FAILURE("view_index_without_columns") { columns.clear(); }
       auto config = BindInvertedIndexConfig(context, index_entry, _relation,
                                             _bound_expressions, pk_type,
                                             std::move(columns));
@@ -387,20 +391,13 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
   }
 
   state->table_id = _relation.oid;
-  // One slot per entry of info.column_ids, in that order, then the row
+  // One slot per entry of the index's column_ids, in that order, then the row
   // identifier the bind appends. Position i is column_ids[i] -- nothing here
   // may reorder or widen it.
-  state->columns.reserve(_info->column_ids.size());
-  const auto* table = _relation.type == duckdb::CatalogType::TABLE_ENTRY
-                        ? &_relation.Cast<duckdb::TableCatalogEntry>()
-                        : nullptr;
-  for (size_t chunk_idx = 0; chunk_idx < _info->column_ids.size();
-       ++chunk_idx) {
-    const auto position = _info->column_ids[chunk_idx];
-    const auto id = table ? TableColumnId(table->GetColumns().GetColumn(
-                              duckdb::LogicalIndex(position)))
-                          : ColumnId{position};
-    state->columns.emplace_back(id, _info->scan_types[chunk_idx], chunk_idx);
+  const auto column_ids = KeyColumnIds(_relation, created->column_ids);
+  state->columns.reserve(column_ids.size());
+  for (size_t i = 0; i < column_ids.size(); ++i) {
+    state->columns.emplace_back(column_ids[i], _info->scan_types[i], i);
   }
   state->pk_base_col_idx = state->columns.size();
 

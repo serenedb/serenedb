@@ -171,7 +171,7 @@ void DeclareNext(ScanGlobalState& g, const AheadScratch& scratch) {
 }
 
 void DeclareStarts(ScanGlobalState& g, const AheadScratch& scratch) {
-  if (g.Ordered()) {
+  if (g.Ordered() || g.in_order) {
     const auto end = AheadUnits(g, 0, g.units.Size(), g.ahead_rgs);
     DeclareUnits(g, scratch, 0, end, g.ahead_rgs);
     return;

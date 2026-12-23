@@ -111,10 +111,6 @@ SereneDBSearchDelete::SereneDBSearchDelete(
              absl::c_find(_return_columns, duckdb::DConstants::INVALID_INDEX) ==
                _return_columns.end());
   for (const auto column_id : returning_virtual_columns) {
-    if (column_id == kColumnIdentifierDocAddress) {
-      _return_columns.emplace_back(_rowid.input_col_idx);
-      continue;
-    }
     if (column_id == kColumnIdentifierPlace) {
       _place_column = _return_columns.size();
       _return_columns.emplace_back(_rowid.input_col_idx);

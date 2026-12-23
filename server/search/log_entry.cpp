@@ -640,7 +640,8 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay* replay,
         runs.push_back(ReadRuns(segment));
       });
     });
-  if (!runs.empty() && runs.size() != added.size()) {
+  const bool placed = !runs.empty() || (replay && replay->InsertionOrder());
+  if (placed && runs.size() != added.size()) {
     Corrupted("segments without the places of their rows");
   }
   runs.resize(added.size());

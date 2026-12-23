@@ -598,15 +598,12 @@ bool SearchTableEntry::ScanColumnSegmentInfo(
 
 duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
   duckdb::virtual_column_map_t result;
-  result.reserve(8);
+  result.reserve(7);
   result.insert({connector::kColumnIdentifierTableOid,
                  duckdb::TableColumn{duckdb::Identifier{"tableoid"},
                                      duckdb::LogicalType::BIGINT}});
   result.insert({connector::kColumnIdentifierPlace,
                  duckdb::TableColumn{duckdb::Identifier{"rowid"},
-                                     duckdb::LogicalType::ROW_TYPE}});
-  result.insert({connector::kColumnIdentifierDocAddress,
-                 duckdb::TableColumn{duckdb::Identifier{"iresearch_pk"},
                                      duckdb::LogicalType::ROW_TYPE}});
   AddPostgresSystemColumns(result);
   return result;
@@ -614,6 +611,10 @@ duckdb::virtual_column_map_t SearchTableEntry::GetVirtualColumns() const {
 
 std::vector<duckdb::column_t> SearchTableEntry::GetRowIdColumns() const {
   return {connector::kColumnIdentifierDocAddress};
+}
+
+duckdb::column_t SearchTableEntry::GetNamedRowIdColumn() const {
+  return connector::kColumnIdentifierPlace;
 }
 
 std::unique_ptr<duckdb::RowIdSet> SearchTableEntry::GetMatchedRowSet(

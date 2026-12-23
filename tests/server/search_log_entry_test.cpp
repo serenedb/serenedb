@@ -467,9 +467,14 @@ TEST(SearchLogEntry, ReplayRefusesSegmentsWithoutTheRunsOfTheirRows) {
   const auto refusal = [&](const std::vector<Places>& runs) {
     return Refusal(AddRecord(irs::kSegFile, sizes, runs), written);
   };
+  constexpr std::string_view kUnplaced =
+    "search WAL: segments without the places of their rows";
   EXPECT_EQ("", refusal({{{0, 0}, {3, 7}}}));
-  EXPECT_EQ("search WAL: segments without the places of their rows",
-            refusal({{{0, 0}}, {{0, 5}}}));
+  EXPECT_EQ(kUnplaced, refusal({{{0, 0}}, {{0, 5}}}));
+  auto ordered = AddedSegments({{4, {}}});
+  EXPECT_EQ("", Refusal(Record(ordered), written));
+  ordered.insertion_order = 0;
+  EXPECT_EQ(kUnplaced, Refusal(Record(ordered), written));
   constexpr std::string_view kPlaces =
     "search WAL: the places of a segment's rows";
   EXPECT_EQ(kPlaces, refusal({{}}));

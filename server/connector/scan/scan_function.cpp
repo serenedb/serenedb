@@ -779,12 +779,12 @@ duckdb::virtual_column_map_t ScanGetVirtualColumns(
     result.insert({kColumnIdentifierGeneratedPk,
                    duckdb::TableColumn("pk", *GeneratedPkTypeOf(bind))});
   }
-  result.insert_or_assign(
-    kColumnIdentifierDocAddress,
-    duckdb::TableColumn(bind.relation.kind == ScanEntryKind::SearchTable
-                          ? "rowid"
-                          : "iresearch_pk",
-                        duckdb::LogicalType::BIGINT));
+  result.insert(
+    {kColumnIdentifierDocAddress,
+     duckdb::TableColumn(bind.relation.kind == ScanEntryKind::SearchTable
+                           ? "rowid"
+                           : "iresearch_pk",
+                         duckdb::LogicalType::BIGINT)});
   result.insert({kColumnIdentifierTableOid,
                  duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
   if (bind.relation.kind == ScanEntryKind::SearchTable &&

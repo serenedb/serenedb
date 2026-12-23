@@ -52,7 +52,7 @@ If it does, check that the [`preserve_insertion_order` setting](../../reference/
 
 <SqlLogicTest id="analytics/performance/index/example_001" />
 
-With `false`, SereneDB may return the rows of a query without `ORDER BY`, and store the rows a statement writes to a table, in any order, which can lower the memory it needs.
+With `false`, SereneDB may return the rows of a query without `ORDER BY` in any order, which can lower the memory it needs. With `true`, such a query can also take many times longer when it reads a large table and returns its rows.
 
 ## Filter conditions that can fail
 

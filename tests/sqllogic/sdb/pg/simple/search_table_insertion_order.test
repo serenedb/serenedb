@@ -175,6 +175,41 @@ FROM (SELECT i, lag(i) OVER () AS prev FROM sio_squares);
 n	misplaced
 1999998	0
 
+# ctid sorts the rows as rowid does, and COUNT(t.*) counts a row without values.
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= i) AS misplaced
+FROM (SELECT i, lag(i) OVER (ORDER BY ctid) AS prev FROM sio_squares);
+----
+n	misplaced
+1999998	0
+
+statement ok
+CREATE TABLE sio_nulls AS SELECT CASE WHEN i % 2 = 0 THEN i END AS i FROM range(4) t(i);
+
+query
+SELECT count(*) AS n, count(b.*) AS b_rows, count(b.i) AS b_values
+FROM (VALUES (1), (2), (NULL)) a(i) LEFT JOIN sio_nulls b ON b.i IS NOT DISTINCT FROM a.i;
+----
+n	b_rows	b_values
+4	3	1
+
+query
+DELETE FROM sio_nulls WHERE i = 2 RETURNING i, ctid IS NOT NULL AS has_ctid;
+----
+i	has_ctid
+2	t
+
+statement error
+SELECT iresearch_pk FROM sio_nulls;
+----
+db error: ERROR: Referenced column "iresearch_pk" not found in FROM clause!
+Candidate bindings: "i"
+
+
+statement ok
+DROP TABLE sio_nulls;
+
 # From another table, through a filter that keeps one row in a thousand of most
 # batches and every row of the last ones.
 

@@ -225,7 +225,7 @@ static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate
 			lstate.scan.emplace(*gstate.merging.merge, lstate.part, lstate.buffers);
 		}
 		lstate.scan->Forget();
-		if (lstate.scan->Next(lstate.gatherer, chunk) != 0) {
+		if (lstate.scan->Next(lstate.gatherer, chunk, gstate.merging.chunk_rows) != 0) {
 			return true;
 		}
 		lstate.scan.reset();

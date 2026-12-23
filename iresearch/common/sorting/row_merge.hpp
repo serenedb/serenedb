@@ -165,6 +165,7 @@ class RowMerge {
 
     struct Input {
       uint64_t first_row = 0;
+      const uint64_t* places = nullptr;
       const uint64_t* words = nullptr;
       size_t size;
       std::unique_ptr<RunPages> run;
@@ -237,13 +238,15 @@ class RowMerge::Scan {
 
   size_t First() const { return _source.First(); }
   size_t Next(std::span<ordering::WordRow> rows);
-  size_t Next(RowGatherer& gatherer, duckdb::DataChunk& to);
+  size_t Next(RowGatherer& gatherer, duckdb::DataChunk& to,
+              size_t most = STANDARD_VECTOR_SIZE);
   void Forget() { _source.Forget(); }
 
  private:
   bool Fetch();
   template<typename Use>
   size_t Take(size_t count, Use use);
+  size_t Peek(std::span<duckdb::data_ptr_t> rows) const;
 
   PartSource _source;
   std::optional<ordering::SortedMerge<PartSource>> _merge;

@@ -935,7 +935,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       keys.Reset();
       executor.Execute(*chunk, keys);
       columns.Reference(*chunk, keys, rows);
-      unit.Append(rows);
+      unit.Append(rows, streams);
     }
     unit.Sort();
     const auto piece = unit.TakeFirst(unit.Size(), streams);
@@ -1310,6 +1310,44 @@ TEST_F(SortTest, TheTopOfRowsThatGetBetterOrWorse) {
       InMemoryAndThroughFiles([&] {
         CheckTop(table, orders, 1, 0, 10000);
         CheckTop(table, orders, 4, 3000, 20000);
+      });
+    }
+  }
+}
+
+TEST_F(SortTest, LongRowsAndTheirTop) {
+  Run("SET threads = 32");
+  std::mt19937_64 rng{23};
+  std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT,
+                                 LogicalType::VARCHAR};
+  types.insert(types.end(), 40, LogicalType::HUGEINT);
+  const auto long_rows = [&](size_t rows, int64_t step) {
+    return TableOf(types, rows, [&, step](size_t row, size_t i) {
+      if (i > 2) {
+        return Value::HUGEINT(static_cast<int64_t>(row + i));
+      }
+      const int64_t number = step == 0
+                               ? static_cast<int64_t>(rng() % 5000)
+                               : 1000000 + step * static_cast<int64_t>(row);
+      return i == 1 ? Value::BIGINT(number)
+                    : Value{absl::StrCat("a start that all share, ", number)};
+    });
+  };
+  const auto by = [](size_t key) {
+    return std::vector<Order>{
+      {key, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  };
+  const auto large = long_rows(16 * STANDARD_VECTOR_SIZE + 100, 0);
+  Check(large, by(1), {0, 1, 5}, 2);
+  Check(large, by(2), {0, 2, 5}, 3);
+  for (const int64_t step : {-1, 0, 1}) {
+    SCOPED_TRACE(step);
+    const auto table = long_rows(6 * STANDARD_VECTOR_SIZE + 100, step);
+    for (const size_t key : {1, 2}) {
+      SCOPED_TRACE(key);
+      InMemoryAndThroughFiles([&] {
+        CheckTop(table, by(key), 1, 0, 2049);
+        CheckTop(table, by(key), 4, 500, 3000);
       });
     }
   }

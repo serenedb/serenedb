@@ -210,17 +210,29 @@ data_ptr_t* RowGatherer::Rows() {
   return FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
 }
 
-void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
+size_t RowGatherer::RowsAhead() const {
+  return _row_lines == 0 ? 0 : _format.RowsTogether() / 2;
+}
+
+void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
+                         std::span<const data_ptr_t> next) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   duckdb::TupleDataCollection::ResetCachedCastVectors(_state,
                                                       _state.column_ids);
-  const size_t slices_in_cache = _row_lines == 0 ? 1 : 2;
-  const size_t together = _format.RowsTogether() / slices_in_cache;
-  PrefetchLines({Rows(), std::min(count, together)}, 0, _row_lines);
-  for (size_t begin = 0; begin < count; begin += together) {
-    const size_t size = std::min(count - begin, together);
-    GatherSlice(begin, size, std::min(count - begin - size, together), to);
+  const std::span<const data_ptr_t> rows{Rows(), count};
+  const size_t together =
+    _row_lines == 0 ? _format.RowsTogether() : RowsAhead();
+  if (const size_t first = std::min(count, together); _fetched < first) {
+    PrefetchLines(rows.first(first).subspan(_fetched), 0, _row_lines);
   }
+  for (size_t begin = 0; begin < count; begin += together) {
+    const size_t end = std::min(begin + together, count);
+    GatherSlice(
+      begin, end - begin,
+      end == count ? next : rows.subspan(end, std::min(count - end, together)),
+      to);
+  }
+  _fetched = next.size();
   for (const uint32_t i : _nested) {
     GatherColumn(i, all, count, to);
   }
@@ -238,12 +250,12 @@ void RowGatherer::PrefetchLines(std::span<const data_ptr_t> rows, size_t begin,
   }
 }
 
-void RowGatherer::GatherSlice(size_t begin, size_t count, size_t next,
+void RowGatherer::GatherSlice(size_t begin, size_t count,
+                              std::span<const data_ptr_t> next,
                               duckdb::DataChunk& to) {
   const auto slice = _slices.Slice(begin, count);
-  const std::span<const data_ptr_t> next_rows{Rows() + begin + count, next};
   for (size_t at = 0; at < _sliced.size(); ++at) {
-    PrefetchLines(next_rows, _row_lines * at / _sliced.size(),
+    PrefetchLines(next, _row_lines * at / _sliced.size(),
                   _row_lines * (at + 1) / _sliced.size());
     const uint32_t i = _sliced[at];
     const auto column = _state.column_ids[i];

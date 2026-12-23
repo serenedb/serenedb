@@ -75,6 +75,7 @@ class RowSorter {
     std::unique_ptr<RowMerge> merge;
     std::unique_ptr<duckdb::TemporaryMemoryState> memory;
     size_t needed_bytes = 0;
+    size_t chunk_rows = 0;
     size_t output_row_bytes = 0;
     size_t output_page_bytes = 0;
     size_t page_bytes = 0;
@@ -103,6 +104,13 @@ class RowSorter {
   };
 
   size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
+  bool LeavesCache() const {
+    return _sorted_bytes.load(std::memory_order_relaxed) >= kSharedCache;
+  }
+  size_t HeldCopies() const { return _format.RowsStay() ? 1 : 2; }
+  size_t CollectedRowBytes() const {
+    return std::max(RowBytes(), _format.Width());
+  }
   size_t UnitBytes() const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;

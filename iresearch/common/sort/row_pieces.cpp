@@ -30,6 +30,7 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/stream_copy.hpp"
 
 namespace irs {
 
@@ -97,43 +98,62 @@ size_t RowUnit::KeyBytes(const RowFormat& format) {
   for (const auto& type : format.Columns().KeyTypes()) {
     bytes += KeyColumns::ColumnBytes(type);
   }
-  return bytes;
+  return bytes + (format.RowsStay() ? sizeof(uint64_t) : 0);
 }
 
-void RowUnit::MakeRoom(size_t rows) {
-  if (rows * _format.Width() <= _rows.GetSize()) {
-    return;
+data_ptr_t RowUnit::MakeRoom(size_t count) {
+  const size_t width = _format.Width();
+  const size_t bytes = count * width;
+  if (_format.RowsStay()) {
+    const data_ptr_t rows =
+      _rows.emplace_back(_allocator.Allocate(bytes)).get();
+    for (size_t i = 0; i < count; ++i) {
+      _places.push_back(reinterpret_cast<uintptr_t>(rows) + i * width);
+    }
+    return rows;
   }
-  auto more =
-    _allocator.Allocate(std::max(rows * _format.Width(), 2 * _rows.GetSize()));
-  std::copy_n(_rows.get(), _size * _format.Width(), more.get());
-  _rows = std::move(more);
+  const size_t used = _size * width;
+  const size_t room = _rows.empty() ? 0 : _rows.front().GetSize();
+  if (used + bytes > room) {
+    auto more = _allocator.Allocate(std::max(used + bytes, 2 * room));
+    if (used != 0) {
+      std::copy_n(_rows.front().get(), used, more.get());
+    }
+    _rows.clear();
+    _rows.push_back(std::move(more));
+  }
+  return _rows.front().get() + used;
 }
 
-void RowUnit::Append(duckdb::DataChunk& rows) {
+void RowUnit::Append(duckdb::DataChunk& rows, bool streams) {
   const size_t count = rows.size();
-  MakeRoom(_size + count);
-  TupleDataCollection::ToUnifiedFormat(_state, rows);
+  const size_t width = _format.Width();
   const size_t together = _format.RowsTogether();
+  const data_ptr_t to = MakeRoom(count);
+  const data_ptr_t stage =
+    _format.RowsStay() && streams ? RoomFor(_stage, together * width) : nullptr;
+  TupleDataCollection::ToUnifiedFormat(_state, rows);
+  _key_values.Reset();
   for (size_t begin = 0; begin < count; begin += together) {
-    AppendSlice(rows, begin, std::min(count - begin, together));
+    const size_t size = std::min(count - begin, together);
+    const data_ptr_t place = to + begin * width;
+    AppendSlice(rows, begin, size, stage ? stage : place);
+    if (stage) {
+      StreamCopy(place, stage, size * width);
+    }
   }
   AppendKeys(rows);
   _size += count;
 }
 
-void RowUnit::LocateRows(size_t begin, size_t count) {
+void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count,
+                          data_ptr_t to) {
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
-  const data_ptr_t first = RowAt(Row(begin));
   const size_t width = _format.Width();
   for (size_t i = 0; i < count; ++i) {
-    locations[i] = first + i * width;
+    locations[i] = to + i * width;
   }
-}
-
-void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count) {
-  LocateRows(_size + begin, count);
   const auto slice = _slices.Slice(begin, count);
   if (!_format.Layout().AllConstant()) {
     TupleDataCollection::ComputeHeapSizes(_state, rows, slice, count);
@@ -152,21 +172,23 @@ void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count) {
     }
   }
   _format.Rows().Scatter(_state, rows, slice, count);
-  _format.StoreTextWords(rows, begin, count,
-                         FlatVector::GetData<data_ptr_t>(_state.row_locations));
+  _format.StoreTextWords(rows, begin, count, locations);
+  const auto keys = _format.Columns().Keys();
+  for (size_t i = 0; i < keys.size(); ++i) {
+    if (auto& texts = _key_values.data[i];
+        texts.GetType().InternalType() == PhysicalType::VARCHAR) {
+      _format.Rows().Gather(_state.row_locations,
+                            *FlatVector::IncrementalSelectionVector(), count,
+                            keys[i].column, texts, slice, nullptr);
+    }
+  }
 }
 
 void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
-  const auto& all = *FlatVector::IncrementalSelectionVector();
   const auto keys = _format.Columns().Keys();
-  _key_values.Reset();
   for (size_t i = 0; i < keys.size(); ++i) {
-    auto& values = _key_values.data[i];
-    if (values.GetType().InternalType() == PhysicalType::VARCHAR) {
-      LocateRows(_size, rows.size());
-      _format.Rows().Gather(_state.row_locations, all, rows.size(),
-                            keys[i].column, values, all, nullptr);
-    } else {
+    if (auto& values = _key_values.data[i];
+        values.GetType().InternalType() != PhysicalType::VARCHAR) {
       values.Reference(rows.data[keys[i].column]);
     }
   }
@@ -181,13 +203,24 @@ void RowUnit::Sort() {
 SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
   constexpr size_t kMostMoved = 512;
   const auto row_of = [&](size_t at) { return SortedRow(at); };
-  const size_t texts = count == _size ? _heap.Used() : HeapBytes(count, row_of);
+  const bool stay = _format.RowsStay() && 2 * count > _size;
+  const size_t texts =
+    stay || count == _size ? _heap.Used() : HeapBytes(count, row_of);
   const bool moves_texts =
-    texts <= std::max(count * kMostMoved, _heap.Used() / 2);
+    !stay && texts <= std::max(count * kMostMoved, _heap.Used() / 2);
   const bool holds_words =
     count * _format.Width() + texts > count * ABSL_CACHELINE_SIZE;
   SortedPiece piece;
-  piece.rows = CopyRows(count, moves_texts ? texts : 0, streams, row_of);
+  if (stay) {
+    piece.rows = std::exchange(_rows, {});
+    piece.places = std::make_unique_for_overwrite<uint64_t[]>(count);
+    for (size_t i = 0; i < count; ++i) {
+      piece.places[i] = row_of(i);
+    }
+  } else {
+    piece.rows.push_back(
+      CopyRows(count, moves_texts ? texts : 0, streams, row_of));
+  }
   piece.size = count;
   piece.width = _format.Width();
   piece.ranges = _keys.Ranges();
@@ -203,6 +236,10 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
 }
 
 void RowUnit::Clear() {
+  if (_format.RowsStay()) {
+    _rows.clear();
+    _places.clear();
+  }
   _heap.Restart();
   _keys.Clear();
   _size = 0;
@@ -210,7 +247,10 @@ void RowUnit::Clear() {
 
 void RowUnit::Shorten(SortedPiece& piece, size_t count) {
   const auto row_of = [&](size_t at) { return piece.Row(at); };
-  piece.rows = CopyRows(count, HeapBytes(count, row_of), false, row_of);
+  auto rows = CopyRows(count, HeapBytes(count, row_of), false, row_of);
+  piece.rows.clear();
+  piece.rows.push_back(std::move(rows));
+  piece.places.reset();
   piece.texts = {};
   if (piece.words) {
     auto words = std::make_unique_for_overwrite<uint64_t[]>(count);

@@ -142,6 +142,10 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
+  bool RowsStay() const {
+    constexpr size_t kMostCopied = 512;
+    return _width > kMostCopied;
+  }
 
   std::string SortKeyOf(uint64_t row) const;
   Plan PlanFor(std::span<const KeyRange> ranges) const;
@@ -187,12 +191,15 @@ class RowGatherer {
   RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
 
   duckdb::data_ptr_t* Rows();
-  void Gather(size_t count, duckdb::DataChunk& to);
+  size_t RowsAhead() const;
+  void Gather(size_t count, duckdb::DataChunk& to,
+              std::span<const duckdb::data_ptr_t> next = {});
 
  private:
   void PrefetchLines(std::span<const duckdb::data_ptr_t> rows, size_t begin,
                      size_t end) const;
-  void GatherSlice(size_t begin, size_t count, size_t next,
+  void GatherSlice(size_t begin, size_t count,
+                   std::span<const duckdb::data_ptr_t> next,
                    duckdb::DataChunk& to);
   void GatherColumn(size_t at, const duckdb::SelectionVector& rows,
                     size_t count, duckdb::DataChunk& to);
@@ -202,6 +209,7 @@ class RowGatherer {
   const RowFormat& _format;
   duckdb::TupleDataChunkState _state;
   size_t _row_lines = 0;
+  size_t _fetched = 0;
   std::vector<uint32_t> _sliced;
   std::vector<uint32_t> _nested;
   RowSlices _slices;

@@ -491,6 +491,7 @@ RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
     if (begin < end) {
       _inputs.push_back({
         .first_row = piece.Row(begin),
+        .places = piece.places ? piece.places.get() + begin : nullptr,
         .words = merge._holds_words ? piece.words.get() + begin : nullptr,
         .size = end - begin,
         .piece = &piece,
@@ -581,6 +582,12 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
     return size;
   }
   const size_t size = std::min(count, from.size - begin);
+  if (from.places) {
+    for (size_t i = 0; i < size; ++i) {
+      to[i].row = from.places[begin + i];
+    }
+    return size;
+  }
   const uint64_t rows = from.first_row + begin * width;
   for (size_t i = 0; i < size; ++i) {
     to[i].row = rows + i * width;
@@ -644,6 +651,10 @@ void RowMerge::PartSource::Locate(std::span<ordering::InputRows> rows,
     if (from.words) {
       PrefetchLines(from.words + begin, count * sizeof(uint64_t),
                     ABSL_CACHELINE_SIZE);
+    } else if (from.places) {
+      for (size_t i = 0; i < count; ++i) {
+        __builtin_prefetch(RowAt(to[i].row));
+      }
     } else {
       PrefetchLines(RowAt(to->row), count * width,
                     std::max<size_t>(width, ABSL_CACHELINE_SIZE));
@@ -707,17 +718,34 @@ size_t RowMerge::Scan::Take(size_t count, Use use) {
   return taken;
 }
 
-size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to) {
+size_t RowMerge::Scan::Peek(std::span<duckdb::data_ptr_t> to) const {
+  std::array<ordering::WordRow, 256> located;
+  auto rows = _given.items;
+  if (_given.count != 0) {
+    rows = std::span{located}.first(_source.RowsFrom(
+      _given.input, _given.begin,
+      std::min({_given.count, located.size(), to.size()}), located.data()));
+  }
+  const size_t count = std::min(rows.size(), to.size());
+  for (size_t i = 0; i < count; ++i) {
+    to[i] = RowAt(rows[i].row);
+  }
+  return count;
+}
+
+size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to,
+                            size_t most) {
   duckdb::data_ptr_t* const locations = gatherer.Rows();
   const size_t count =
-    Take(STANDARD_VECTOR_SIZE,
-         [&](size_t at, std::span<const ordering::WordRow> rows) {
-           for (size_t i = 0; i < rows.size(); ++i) {
-             locations[at + i] = RowAt(rows[i].row);
-           }
-         });
+    Take(most, [&](size_t at, std::span<const ordering::WordRow> rows) {
+      for (size_t i = 0; i < rows.size(); ++i) {
+        locations[at + i] = RowAt(rows[i].row);
+      }
+    });
   if (count != 0) {
-    gatherer.Gather(count, to);
+    std::array<duckdb::data_ptr_t, STANDARD_VECTOR_SIZE> next;
+    const auto ahead = std::span{next}.first(gatherer.RowsAhead());
+    gatherer.Gather(count, to, ahead.first(Peek(ahead)));
   }
   return count;
 }

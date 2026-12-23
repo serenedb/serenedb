@@ -57,6 +57,14 @@ size_t OutputBytes(const std::vector<duckdb::LogicalType>& types) {
     });
 }
 
+size_t CachedRows(size_t row_bytes, size_t threads) {
+  constexpr size_t kShare = 3;
+  constexpr size_t kStep = 64;
+  const size_t rows =
+    CachedBytes(threads) / kShare / std::max<size_t>(row_bytes, 1);
+  return std::clamp<size_t>(rows / kStep * kStep, kStep, STANDARD_VECTOR_SIZE);
+}
+
 }  // namespace
 
 RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
@@ -78,8 +86,12 @@ size_t RowSorter::UnitBytes() const {
   constexpr size_t kMost = size_t{1} << 25;
   constexpr size_t kUnits = 1024;
   const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
-  const size_t wanted =
-    std::clamp(sorted / kUnits, CachedBytes(_threads), kMost);
+  size_t cached = CachedBytes(_threads);
+  if (_format.RowsStay()) {
+    const size_t keys = RowUnit::KeyBytes(_format);
+    cached = std::min(cached / keys * (CollectedRowBytes() + keys), kMost);
+  }
+  const size_t wanted = std::clamp(sorted / kUnits, cached, kMost);
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
@@ -90,12 +102,12 @@ size_t RowSorter::PageBytes() const {
 }
 
 size_t RowSorter::CollectingBytes() const {
-  const size_t row = std::max(RowBytes(), _format.Width());
+  const size_t row = CollectedRowBytes();
   const size_t keys = RowUnit::KeyBytes(_format);
   const size_t unit_rows =
     std::max<size_t>(UnitBytes() / (row + keys), STANDARD_VECTOR_SIZE);
   return _collecting.load(std::memory_order_relaxed) * unit_rows *
-         (2 * row + keys);
+         (HeldCopies() * row + keys);
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
@@ -180,8 +192,11 @@ void RowSorter::ForgetRows(size_t count) {
 }
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
+  if (rows.size() == 0) {
+    return;
+  }
   const size_t before = local.unit->Bytes();
-  local.unit->Append(rows);
+  local.unit->Append(rows, LeavesCache());
   const size_t chunk_bytes = local.unit->Bytes() - before;
   if (IsFull(*local.unit, chunk_bytes)) {
     SortUnit(local);
@@ -192,8 +207,7 @@ void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
 bool RowSorter::IsFull(const RowUnit& unit, size_t chunk_bytes) const {
   constexpr size_t kLeastUnitsPerLimit = 32;
   constexpr size_t kLeastRows = STANDARD_VECTOR_SIZE / 4;
-  const size_t columns_and_rows = 2 * chunk_bytes;
-  if (unit.Bytes() + columns_and_rows > UnitBytes()) {
+  if (unit.Bytes() + HeldCopies() * chunk_bytes > UnitBytes()) {
     return true;
   }
   if (!_known) {
@@ -215,10 +229,8 @@ void RowSorter::SortUnit(Local& local) {
   if (rows == 0) {
     unit.Clear();
   } else {
-    const bool streams =
-      _sorted_bytes.load(std::memory_order_relaxed) >= kSharedCache;
     const auto& piece =
-      local.pieces.emplace_back(unit.TakeFirst(rows, streams));
+      local.pieces.emplace_back(unit.TakeFirst(rows, LeavesCache()));
     _sorted_rows.fetch_add(rows, std::memory_order_relaxed);
     _sorted_bytes.fetch_add(piece.Bytes(), std::memory_order_relaxed);
   }
@@ -513,6 +525,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
     std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),
                                std::exchange(_runs, {}), parts);
   const auto& types = _format.Columns().OutputTypes();
+  const size_t output_bytes = OutputBytes(types);
   const bool holds_rows =
     runs != 0 || absl::c_any_of(types, [](const duckdb::LogicalType& type) {
       return type.IsNested();
@@ -521,7 +534,8 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
     .merge = std::move(merge),
     .memory = std::move(_memory),
     .needed_bytes = _used + threads * merging_bytes,
-    .output_row_bytes = OutputBytes(types) + (holds_rows ? RowBytes() : 0),
+    .chunk_rows = CachedRows(output_bytes, _threads),
+    .output_row_bytes = output_bytes + (holds_rows ? RowBytes() : 0),
     .output_page_bytes = runs * page_bytes,
     .page_bytes = page_bytes,
     .threads = threads,
@@ -543,10 +557,14 @@ size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
   size_t parts = merge->Parts();
   size_t ahead = helpers * bytes_of(parts);
   if (merge->CanSplit()) {
-    ahead = std::min(ahead, std::max(kLeastAhead, needed_bytes / kShareAhead));
+    const size_t least_rows =
+      merge->Pieces() * kOfPiece / (output_row_bytes + kRowOverhead);
+    ahead = std::min(
+      ahead,
+      std::max(kLeastAhead, std::min(needed_bytes / kShareAhead,
+                                     helpers * least_rows * output_row_bytes)));
     const size_t part_rows =
-      std::max(ahead / (helpers * output_row_bytes),
-               merge->Pieces() * kOfPiece / (output_row_bytes + kRowOverhead));
+      std::max(ahead / (helpers * output_row_bytes), least_rows);
     parts = std::max(parts, merge->Rows() / part_rows);
   }
   const size_t held = RoomFor(context, ahead) / bytes_of(parts);

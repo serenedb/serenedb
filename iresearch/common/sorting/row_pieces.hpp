@@ -55,7 +55,8 @@ class RowHeap {
 };
 
 struct SortedPiece {
-  duckdb::AllocatedData rows;
+  std::vector<duckdb::AllocatedData> rows;
+  std::unique_ptr<uint64_t[]> places;
   std::unique_ptr<uint64_t[]> words;
   size_t size = 0;
   size_t width = 0;
@@ -64,7 +65,9 @@ struct SortedPiece {
   RowHeap texts;
 
   uint64_t Row(size_t at) const {
-    return reinterpret_cast<uintptr_t>(rows.get()) + at * width;
+    return places
+             ? places[at]
+             : reinterpret_cast<uintptr_t>(rows.front().get()) + at * width;
   }
 
   void Prefetch(size_t at) const {
@@ -95,8 +98,14 @@ struct SortedPiece {
   }
 
   size_t Bytes() const {
-    return rows.GetSize() + texts.Bytes() +
-           (words ? size * sizeof(uint64_t) : 0);
+    size_t bytes = texts.Bytes();
+    for (const auto& block : rows) {
+      bytes += block.GetSize();
+    }
+    for (const auto* beside : {places.get(), words.get()}) {
+      bytes += beside ? size * sizeof(uint64_t) : 0;
+    }
+    return bytes;
   }
 };
 
@@ -114,7 +123,7 @@ class RowUnit {
     return _size * (_format.Width() + _key_bytes) + _heap.Used();
   }
 
-  void Append(duckdb::DataChunk& rows);
+  void Append(duckdb::DataChunk& rows, bool streams);
   void Sort();
   uint64_t SortedRow(size_t at) const { return Row(_order[at]); }
   SortedPiece TakeFirst(size_t count, bool streams);
@@ -124,11 +133,14 @@ class RowUnit {
 
  private:
   uint64_t Row(size_t at) const {
-    return reinterpret_cast<uintptr_t>(_rows.get()) + at * _format.Width();
+    return _format.RowsStay()
+             ? _places[at]
+             : reinterpret_cast<uintptr_t>(_rows.front().get()) +
+                 at * _format.Width();
   }
-  void MakeRoom(size_t rows);
-  void LocateRows(size_t begin, size_t count);
-  void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count);
+  duckdb::data_ptr_t MakeRoom(size_t count);
+  void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count,
+                   duckdb::data_ptr_t to);
   void AppendKeys(duckdb::DataChunk& rows);
   template<typename RowOf>
   size_t HeapBytes(size_t count, const RowOf& row_of) const;
@@ -139,7 +151,9 @@ class RowUnit {
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
   const size_t _key_bytes;
-  duckdb::AllocatedData _rows;
+  std::vector<duckdb::AllocatedData> _rows;
+  std::vector<uint64_t> _places;
+  ScratchVector<duckdb::data_t> _stage;
   size_t _size = 0;
   RowHeap _heap;
   duckdb::TupleDataChunkState _state;

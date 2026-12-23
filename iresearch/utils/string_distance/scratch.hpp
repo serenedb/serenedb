@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -82,7 +83,7 @@ class Scratch {
     words += std::min(words / 2, kMostSlack);
     _memory = {};
     _small.reset();
-    _large.Reset();
+    _large.reset();
     if (words <= kUntrackedWords) {
       _small = std::make_unique_for_overwrite<uint64_t[]>(words);
       _memory = {_small.get(), words};
@@ -91,13 +92,13 @@ class Scratch {
     auto& allocator = _context ? duckdb::BufferAllocator::Get(*_context)
                                : duckdb::Allocator::DefaultAllocator();
     _large = allocator.Allocate(words * sizeof(uint64_t));
-    _memory = {reinterpret_cast<uint64_t*>(_large.get()), words};
+    _memory = {reinterpret_cast<uint64_t*>(_large->get()), words};
   }
 
   duckdb::ClientContext* _context;
   std::span<uint64_t> _memory;
   std::unique_ptr<uint64_t[]> _small;
-  duckdb::AllocatedData _large;
+  std::optional<duckdb::AllocatedData> _large;
 };
 
 inline constexpr size_t kInlineWords =

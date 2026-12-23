@@ -6,6 +6,42 @@ control substitution on
 statement ok
 SET allow_asterisks_in_http_paths = true;
 
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+foreach name doc doc_*
+
+statement ok
+COPY (SELECT 1 AS a) TO 's3://test-bucket-public/${__DATABASE__}/${name}.md' (FORMAT MARKDOWN);
+
+endloop
+
+# A ? starts the query string of a URL. A * is part of the name.
+foreach url doc.md?x=1 doc_*.md
+
+query
+SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/${url}');
+----
+count
+1
+
+endloop
+
 # An unsupported directory check must still let the HTTP reader report a missing file.
 statement error
 SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/missing_*.md');

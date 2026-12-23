@@ -82,14 +82,17 @@ std::unique_ptr<BoundStatement> Binder::TryExpandTriggers(QueryNode &node, Table
 	// Triggers without an OF list are unrestricted and always fire.
 	if (event_type == TriggerEventType::UPDATE_EVENT && node.type == QueryNodeType::UPDATE_QUERY_NODE) {
 		auto &update_node = node.Cast<UpdateQueryNode>();
-		identifier_set_t updated_columns;
+		logical_index_set_t updated_columns;
 		if (update_node.set_info) {
-			updated_columns.insert(update_node.set_info->columns.begin(), update_node.set_info->columns.end());
+			for (auto &column : update_node.set_info->columns) {
+				updated_columns.insert(table.GetColumnIndex(column, true));
+			}
 		}
 		auto trigger_does_not_fire = [&](std::reference_wrapper<const TriggerCatalogEntry> trig) {
 			const auto &of_cols = trig.get().columns;
-			return !of_cols.empty() &&
-			       absl::c_none_of(of_cols, [&](const Identifier &c) { return updated_columns.count(c) > 0; });
+			return !of_cols.empty() && absl::c_none_of(of_cols, [&](Identifier column) {
+				return updated_columns.contains(table.GetColumnIndex(column, true));
+			});
 		};
 		auto drop_non_firing = [&](std::vector<std::reference_wrapper<const TriggerCatalogEntry>> &triggers) {
 			std::erase_if(triggers, trigger_does_not_fire);
@@ -327,14 +330,14 @@ static std::vector<std::pair<column_t, Identifier>> ReferencedVirtualColumns(std
 	for (auto &expr : returning_list) {
 		ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(*expr, [&](const ColumnRefExpression &cr) {
 			auto &cn = cr.ColumnNames();
-			if (cn.empty()) {
+			if (cn.empty() || real_names.contains(cn.back())) {
 				return;
 			}
 			for (auto &vc : virtual_cols) {
 				if (real_names.find(vc.second.name) != real_names.end()) {
 					continue;
 				}
-				if (cn.back() == vc.second.name && seen.insert(vc.first).second) {
+				if (SameInAnyCase(cn.back(), vc.second.name) && seen.insert(vc.first).second) {
 					result.emplace_back(vc.first, vc.second.name);
 				}
 			}

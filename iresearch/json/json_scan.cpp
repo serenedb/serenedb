@@ -364,7 +364,7 @@ void JSONScan::FinalizeBind(JSONScanData &json_data, std::vector<Identifier> &na
 }
 
 void JSONScan::DeduplicateColumnNames(std::vector<Identifier> &names) {
-	QueryResult::DeduplicateColumns(names, nullptr, "_");
+	QueryResult::DeduplicateColumns(names, NameCase::Any, nullptr, "_");
 }
 
 } // namespace duckdb

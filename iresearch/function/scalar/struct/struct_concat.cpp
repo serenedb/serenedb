@@ -30,7 +30,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 	}
 
 	child_list_t<LogicalType> combined_children;
-	identifier_set_t name_set;
+	AnyCaseNameSet name_set;
 
 	bool has_unnamed = false;
 
@@ -50,7 +50,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 			if (!child.first.empty()) {
 				auto it = name_set.find(child.first);
 				if (it != name_set.end()) {
-					if (it->GetIdentifierName() == child.first.GetIdentifierName()) {
+					if (*it == child.first) {
 						throw InvalidInputException("struct_concat: Arguments contain duplicate STRUCT entry %s",
 						                            child.first);
 					}

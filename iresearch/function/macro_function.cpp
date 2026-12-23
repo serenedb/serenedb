@@ -3,6 +3,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
@@ -185,35 +186,27 @@ MacroBindResult MacroFunction::BindMacroFunction(
 		}
 
 		// Also check if we can exclude the match based on the supplied named arguments
+		std::vector<optional_ptr<const LogicalType>> named_types(function->parameters.size());
 		bool bail = false;
-		for (auto &kv : named_arguments) {
-			bool found = false;
-			for (const auto &parameter : function->parameters) {
-				if (kv.first == parameter->Cast<ColumnRefExpression>().GetColumnName()) {
-					found = true;
-					break;
-				}
-			}
-			if (!found) {
+		for (auto &[argument_name, type] : named_arg_types) {
+			const auto parameter = function->FindParameter(argument_name);
+			if (!parameter.IsValid() || parameter.GetIndex() < positional_arguments.size() ||
+			    named_types[parameter.GetIndex()]) {
 				bail = true;
 				break;
 			}
+			named_types[parameter.GetIndex()] = type;
 		}
 		if (bail) {
-			continue; // One of the supplied named arguments is not present in the macro definition
+			continue; // One of the supplied named arguments has no parameter of its own in the macro definition
 		}
 
 		// Loop through arguments, positionals first, then named, summing up cost for best matching macro as we go
 		idx_t param_idx = 0;
 		idx_t macro_cost = 0;
 
-		// Figure out best function fit, bail if any positional arguments are duplicated in named arguments
+		// Figure out best function fit
 		for (; param_idx < positional_arguments.size(); param_idx++) {
-			const auto &param_name = function->parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-			if (named_arguments.find(param_name) != named_arguments.end()) {
-				bail = true;
-				break;
-			}
 			const auto cast_cost =
 			    ArgumentCastCost(binder.context, positional_arg_types[param_idx], parameter_types[param_idx]);
 			if (cast_cost < 0) {
@@ -223,24 +216,21 @@ MacroBindResult MacroFunction::BindMacroFunction(
 			macro_cost += NumericCast<idx_t>(cast_cost);
 		}
 		if (bail) {
-			continue; // Couldn't find one of the supplied named arguments, or one of the casts is not possible
+			continue; // One of the casts is not possible
 		}
 
 		// Match remaining arguments with named/defaults
 		for (; param_idx < function->parameters.size(); param_idx++) {
-			const auto &param_name = function->parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-			const auto arg_it = named_arguments.find(param_name);
-			const auto default_it = function->default_parameters.find(param_name);
-			if (arg_it == named_arguments.end() && default_it == function->default_parameters.end()) {
-				break; // The parameter has no argument (supplied/default)!
-			}
-			if (arg_it == named_arguments.end()) {
+			if (!named_types[param_idx]) {
+				if (!function->default_parameters.contains(function->ParameterName(param_idx))) {
+					break; // The parameter has no argument (supplied/default)!
+				}
 				continue; // Using default, no cost
 			}
 
 			// Supplied arg, add cost
 			const auto cast_cost =
-			    ArgumentCastCost(binder.context, named_arg_types[param_name], parameter_types[param_idx]);
+			    ArgumentCastCost(binder.context, *named_types[param_idx], parameter_types[param_idx]);
 			if (cast_cost < 0) {
 				break; // No cast possible
 			}
@@ -304,34 +294,43 @@ MacroBindResult MacroFunction::BindMacroFunction(
 		}
 	}
 
-	// Add the default values for parameters that have defaults, for which no argument was supplied
-	for (; param_idx < macro_def.parameters.size(); param_idx++) {
-		const auto &param_name = macro_def.parameters[param_idx]->Cast<ColumnRefExpression>().GetColumnName();
-		auto named_arg_it = named_arguments.find(param_name);
-		if (named_arg_it != named_arguments.end()) {
-			// The user has supplied an argument for this parameter
-			if (parameter_types[param_idx] != LogicalType::UNKNOWN) {
-				// This macro parameter is typed, add a cast
-				auto &named_arg = named_arg_it->second;
-				named_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(named_arg));
-				if (bound_arguments) {
-					auto bound = bound_arguments->named.find(param_name);
-					if (bound != bound_arguments->named.end()) {
-						bound->second = BoundCastExpression::AddCastToType(binder, std::move(bound->second),
-						                                                   parameter_types[param_idx]);
-					}
-				}
-			}
+	// Name the supplied arguments after their parameters
+	std::vector<std::unique_ptr<ParsedExpression>> supplied(macro_def.parameters.size());
+	identifier_map_t<std::unique_ptr<Expression>> bound_named;
+	for (auto &[argument_name, argument] : named_arguments) {
+		const auto parameter = macro_def.FindParameter(argument_name).GetIndex();
+		supplied[parameter] = std::move(argument);
+		if (!bound_arguments) {
 			continue;
 		}
+		const auto bound = bound_arguments->named.find(argument_name);
+		if (bound != bound_arguments->named.end()) {
+			bound_named[macro_def.ParameterName(parameter)] = std::move(bound->second);
+		}
+	}
+	named_arguments.clear();
+	if (bound_arguments) {
+		bound_arguments->named = std::move(bound_named);
+	}
 
-		const auto default_it = macro_def.default_parameters.find(param_name);
-		D_ASSERT(default_it != macro_def.default_parameters.end());
+	// Add the default values for parameters that have defaults, for which no argument was supplied
+	for (; param_idx < macro_def.parameters.size(); param_idx++) {
+		const auto &param_name = macro_def.ParameterName(param_idx);
 		auto &named_arg = named_arguments[param_name];
-		named_arg = default_it->second->Copy();
-		if (parameter_types[param_idx] != LogicalType::UNKNOWN) {
-			// This macro parameter is typed, add a cast
-			named_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(named_arg));
+		named_arg = supplied[param_idx] ? std::move(supplied[param_idx])
+		                                : macro_def.default_parameters.at(param_name)->Copy();
+		if (parameter_types[param_idx] == LogicalType::UNKNOWN) {
+			continue;
+		}
+		// This macro parameter is typed, add a cast
+		named_arg = std::make_unique<CastExpression>(parameter_types[param_idx], std::move(named_arg));
+		if (!bound_arguments) {
+			continue;
+		}
+		const auto bound = bound_arguments->named.find(param_name);
+		if (bound != bound_arguments->named.end()) {
+			bound->second =
+			    BoundCastExpression::AddCastToType(binder, std::move(bound->second), parameter_types[param_idx]);
 		}
 	}
 
@@ -356,6 +355,17 @@ std::unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
 	auto res = std::make_unique<DummyBinding>(types, names, name.GetIdentifierName());
 	res->arguments = &positional_arguments;
 	return res;
+}
+
+const Identifier &MacroFunction::ParameterName(idx_t index) const {
+	return parameters[index]->Cast<ColumnRefExpression>().GetColumnName();
+}
+
+optional_idx MacroFunction::FindParameter(const Identifier &name) const {
+	return FindName(parameters, name, NameCase::Any,
+	                [](const std::unique_ptr<ParsedExpression> &parameter) -> const Identifier & {
+		                return parameter->Cast<ColumnRefExpression>().GetColumnName();
+	                });
 }
 
 std::vector<LogicalType> MacroFunction::ParameterTypes() const {

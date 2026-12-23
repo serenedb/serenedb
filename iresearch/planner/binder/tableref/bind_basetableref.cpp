@@ -125,6 +125,28 @@ void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema,
 	}
 }
 
+BoundStatement Binder::BindCTERef(BaseTableRef &ref, CTEBinding &cte) {
+	cte.Reference();
+
+	// There is a CTE binding in the BindContext.
+	// This can only be the case if there is a recursive CTE,
+	// or a materialized CTE present.
+	auto index = GenerateTableIndex();
+
+	auto alias = ref.alias.empty() ? ref.Table() : ref.alias;
+	auto names = BindContext::AliasColumnNames(alias, cte.GetColumnDisplayNames(), ref.column_name_alias);
+
+	bind_context.AddGenericBinding(index, alias, names, cte.GetColumnTypes());
+
+	const bool is_recurring = SameInAnyCase(cte.GetBindingAlias().GetSchema(), "recurring");
+
+	BoundStatement result;
+	result.types = cte.GetColumnTypes();
+	result.names = names;
+	result.plan = std::make_unique<LogicalCTERef>(index, cte.GetIndex(), result.types, names, is_recurring);
+	return result;
+}
+
 BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) {
 	QueryErrorContext error_context(ref.query_location);
 	// CTEs and views are also referred to using BaseTableRefs, hence need to distinguish here
@@ -133,27 +155,9 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 	// CTE name should never be qualified (i.e. schema_name should be empty)
 	// unless we want to refer to the recurring table of "using key".
 	BindingAlias binding_alias(ref.GetQualifiedName().Schema(), ref.Table());
-	auto ctebinding = GetCTEBinding(binding_alias);
+	auto ctebinding = GetCTEBinding(binding_alias, NameCase::Exact);
 	if (ctebinding && ctebinding->CanBeReferenced()) {
-		ctebinding->Reference();
-
-		// There is a CTE binding in the BindContext.
-		// This can only be the case if there is a recursive CTE,
-		// or a materialized CTE present.
-		auto index = GenerateTableIndex();
-
-		auto alias = ref.alias.empty() ? ref.Table() : ref.alias;
-		auto names = BindContext::AliasColumnNames(alias, ctebinding->GetColumnDisplayNames(), ref.column_name_alias);
-
-		bind_context.AddGenericBinding(index, alias, names, ctebinding->GetColumnTypes());
-
-		bool is_recurring = ref.GetQualifiedName().Schema() == "recurring";
-
-		BoundStatement result;
-		result.types = ctebinding->GetColumnTypes();
-		result.names = names;
-		result.plan = std::make_unique<LogicalCTERef>(index, ctebinding->GetIndex(), result.types, names, is_recurring);
-		return result;
+		return BindCTERef(ref, *ctebinding);
 	}
 
 	// not a CTE
@@ -167,6 +171,12 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 	auto bound_name = BindTableName(entry_retriever, ref.GetQualifiedName());
 	auto table_or_view =
 	    entry_retriever.GetEntry(lookup_use, EntryLookupInfo(table_lookup, bound_name), OnEntryNotFound::RETURN_NULL);
+	if (!table_or_view && !ctebinding) {
+		ctebinding = GetCTEBinding(binding_alias, NameCase::Any);
+		if (ctebinding && ctebinding->CanBeReferenced()) {
+			return BindCTERef(ref, *ctebinding);
+		}
+	}
 	// we still didn't find the table
 	if (GetBindingMode() == BindingMode::EXTRACT_NAMES || GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
 		if (!table_or_view || table_or_view->type == CatalogType::TABLE_ENTRY) {

@@ -86,7 +86,7 @@ std::string SetSchemaOptionsInfo::ToString() const {
 ResetSchemaOptionsInfo::ResetSchemaOptionsInfo() : AlterSchemaInfo(AlterSchemaType::RESET_SCHEMA_OPTIONS) {
 }
 
-ResetSchemaOptionsInfo::ResetSchemaOptionsInfo(const AlterEntryData &data, identifier_set_t options)
+ResetSchemaOptionsInfo::ResetSchemaOptionsInfo(const AlterEntryData &data, AnyCaseNameSet options)
     : AlterSchemaInfo(AlterSchemaType::RESET_SCHEMA_OPTIONS, data), options(std::move(options)) {
 }
 

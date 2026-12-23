@@ -18,7 +18,7 @@ namespace duckdb {
 
 struct PostgresSecrets {
 	static const std::vector<std::string> &ConnectionOptionNames();
-	static const identifier_set_t &RedactedOptionNames();
+	static const AnyCaseNameSet &RedactedOptionNames();
 
 	static std::string_view ResolveAlias(std::string_view input_name ABSL_ATTRIBUTE_LIFETIME_BOUND);
 

@@ -91,8 +91,26 @@ struct ColumnMapper {
 	virtual MultiFileLocalIndex Find(const MultiFileColumnDefinition &column) const = 0;
 	virtual std::unique_ptr<Expression> GetDefaultExpression(ClientContext &context, const MultiFileColumnDefinition &column,
 	                                                    bool is_root) const = 0;
-	virtual idx_t MapCount() const = 0;
 };
+
+FileColumnNames::FileColumnNames(const std::vector<MultiFileColumnDefinition> &file_columns,
+                                 optional_ptr<const std::vector<MultiFileColumnDefinition>> read_columns)
+    : _read_columns(read_columns) {
+	for (idx_t i = 0; i < file_columns.size(); i++) {
+		_file_columns.Add(file_columns[i].name, MultiFileLocalIndex(i));
+	}
+}
+
+bool FileColumnNames::IsRead(const Identifier &name) {
+	if (_read_columns) {
+		_read_names.reserve(_read_columns->size());
+		for (auto &column : *_read_columns) {
+			_read_names.emplace(column.GetIdentifierName());
+		}
+		_read_columns = nullptr;
+	}
+	return _read_names.contains(name);
+}
 
 struct FieldIdMapper : public ColumnMapper {
 	explicit FieldIdMapper(const std::vector<MultiFileColumnDefinition> &columns) {
@@ -143,31 +161,20 @@ struct FieldIdMapper : public ColumnMapper {
 	                                            bool is_root) const override {
 		return GetDefault(context, column);
 	}
-	idx_t MapCount() const override {
-		return field_id_map.size();
-	}
 
 private:
 	irs::containers::NodeHashMap<int32_t, MultiFileLocalIndex> field_id_map;
 };
 
 struct NameMapper : public ColumnMapper {
-	NameMapper(MultiFileColumnMapper &mapper, const std::vector<MultiFileColumnDefinition> &columns) : mapper(mapper) {
-		for (idx_t col_idx = 0; col_idx < columns.size(); col_idx++) {
-			auto &column = columns[col_idx];
-			name_map.emplace(column.name, MultiFileLocalIndex(col_idx));
-		}
+	NameMapper(MultiFileColumnMapper &mapper, FileColumnNames names) : mapper(mapper), names(std::move(names)) {
 	}
 
 	std::unique_ptr<ColumnMapper> Create(const std::vector<MultiFileColumnDefinition> &columns) const override {
-		return std::make_unique<NameMapper>(mapper, columns);
+		return std::make_unique<NameMapper>(mapper, FileColumnNames(columns));
 	}
 	MultiFileLocalIndex Find(const MultiFileColumnDefinition &column) const override {
-		auto entry = name_map.find(column.GetIdentifierName());
-		if (entry == name_map.end()) {
-			return MultiFileLocalIndex();
-		}
-		return entry->second;
+		return names.Find(column.GetIdentifierName());
 	}
 	std::unique_ptr<Expression> GetDefaultExpression(ClientContext &context, const MultiFileColumnDefinition &column,
 	                                            bool is_root) const override {
@@ -184,13 +191,9 @@ struct NameMapper : public ColumnMapper {
 		return std::make_unique<BoundConstantExpression>(Value(column.type));
 	}
 
-	idx_t MapCount() const override {
-		return name_map.size();
-	}
-
 private:
 	MultiFileColumnMapper &mapper;
-	case_insensitive_map_t<MultiFileLocalIndex> name_map;
+	mutable FileColumnNames names;
 };
 
 void MultiFileColumnMapper::ThrowColumnNotFoundError(const std::string &global_column_name) const {
@@ -818,7 +821,7 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMapping(MultiFileColumnMa
 	switch (mapping_mode) {
 	case MultiFileColumnMappingMode::BY_NAME: {
 		// we have expected types: create a map of name -> (local) column id
-		NameMapper name_map(*this, local_columns);
+		NameMapper name_map(*this, FileColumnNames(local_columns, global_columns));
 		return CreateColumnMappingByMapper(name_map);
 	}
 	case MultiFileColumnMappingMode::BY_FIELD_ID: {

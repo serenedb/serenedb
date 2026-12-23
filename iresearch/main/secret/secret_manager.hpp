@@ -194,11 +194,11 @@ private:
 	//! Lock for types, functions, settings and storages
 	absl::Mutex manager_lock;
 	//! Secret functions;
-	identifier_map_t<CreateSecretFunctionSet> secret_functions;
+	AnyCaseNameMap<CreateSecretFunctionSet> secret_functions;
 	//! Secret types;
-	identifier_map_t<SecretType> secret_types;
+	AnyCaseNameMap<SecretType> secret_types;
 	//! Map of all registered SecretStorages
-	identifier_map_t<std::unique_ptr<SecretStorage>> secret_storages;
+	AnyCaseNameMap<std::unique_ptr<SecretStorage>> secret_storages;
 	//! While false, secret manager settings can still be changed
 	std::atomic<bool> initialized {false};
 	//! Configuration for secret manager

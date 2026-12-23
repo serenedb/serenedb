@@ -5,6 +5,7 @@
 #include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/filename_pattern.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
@@ -467,11 +468,11 @@ private:
 	BindResult BindColumnReference(ColumnRefExpression &col_ref) {
 		if (col_ref.ColumnNames().size() == 1) {
 			auto &column_name = col_ref.GetColumnName();
-			for (idx_t i = 0; i < partition_columns.size(); i++) {
-				auto column_idx = partition_columns[i];
-				if (names[column_idx] == column_name) {
-					return BindChunkColumn(column_name, types[column_idx], i);
-				}
+			const auto column = FindName(partition_columns, column_name, NameCase::Any,
+			                             [&](idx_t column_idx) -> const Identifier & { return names[column_idx]; });
+			if (column.IsValid()) {
+				const auto i = column.GetIndex();
+				return BindChunkColumn(column_name, types[partition_columns[i]], i);
 			}
 		}
 		throw BinderException(col_ref, "Column \"%s\" referenced in PARTITION_PATH is not a PARTITION_BY column",
@@ -584,7 +585,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			auto converted = ConvertVectorToValue(std::move(option_values));
 			parsed_options.partition_cols = ParseColumnsOrdered(converted, select_node.names, option_name);
 		} else if (option_name == "order_by") {
-			parsed_options.order_columns = ParseOrderByColumns(*this, option_values, select_node, option_name);
+			parsed_options.order_columns = ParseOrderByColumns(*this, option_values, select_node);
 		} else if (option_name == "return_files") {
 			if (GetBooleanArg(context, option_values)) {
 				parsed_options.SetReturnType(CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST);
@@ -822,8 +823,7 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 	if (expr->GetExpressionType() == ExpressionType::STAR) {
 		auto &star = expr->Cast<StarExpression>();
 		// for compatibility with previous copy implementation - turn a raw * into a * string literal
-		if (star.RelationName().empty() && star.ExcludeList().empty() && star.ReplaceList().empty() &&
-		    star.RenameList().empty() && !star.Expression() && !star.IsColumns()) {
+		if (star.RelationName().empty() && !star.ChangesColumns() && !star.Expression() && !star.IsColumns()) {
 			result.push_back("*");
 			return result;
 		}

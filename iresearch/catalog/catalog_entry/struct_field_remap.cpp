@@ -50,6 +50,10 @@ child_list_t<LogicalType> GetChildList(const LogicalType &type) {
 	return child_types;
 }
 
+bool IsField(const LogicalType &type, const Identifier &field, const Identifier &name) {
+	return (type.id() == LogicalTypeId::LIST && SameInAnyCase(name, "element")) || SameInAnyCase(field, name);
+}
+
 Value ConstructMapping(const Identifier &name, const LogicalType &type) {
 	if (!type.IsNested()) {
 		return Value(name);
@@ -89,7 +93,7 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 		// root path - we are adding at this level
 		// check if a field with this name already exists
 		for (auto &entry : child_list) {
-			if (entry.first == new_field.Name()) {
+			if (SameInAnyCase(entry.first, new_field.Name())) {
 				// already exists!
 				result.error = ErrorData(CatalogException("Duplicate field %s - field already exists in struct %s",
 				                                          new_field.Name(), current_component));
@@ -114,7 +118,7 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 	auto &next_component = column_path[depth + 1];
 	bool found = false;
 	for (auto &entry : child_list) {
-		if ((type.id() == LogicalTypeId::LIST && next_component == "element") || entry.first == next_component) {
+		if (IsField(type, entry.first, next_component)) {
 			// found the entry - recurse
 			auto child_res = AddFieldToStruct(entry.second, column_path, new_field, depth + 1);
 			if (child_res.error.HasError()) {
@@ -152,7 +156,7 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 	for (auto &entry : child_types) {
 		Value mapping_value;
 		LogicalType type_value;
-		if ((type.id() == LogicalTypeId::LIST && dropped_entry == "element") || entry.first == dropped_entry) {
+		if (IsField(type, entry.first, dropped_entry)) {
 			// this is the entry we are dropping
 			found = true;
 			if (last_entry) {
@@ -218,7 +222,7 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::ve
 		auto field_name = entry.first;
 		Value mapping_value;
 		LogicalType type_value;
-		if ((type.id() == LogicalTypeId::LIST && rename_entry == "element") || field_name == rename_entry) {
+		if (IsField(type, field_name, rename_entry)) {
 			// this is the entry we are renaming
 			found = true;
 			if (last_entry) {
@@ -229,7 +233,7 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::ve
 				}
 				// we are renaming this entry
 				for (auto &sub_entry : child_types) {
-					if (sub_entry.first == new_name) {
+					if (SameInAnyCase(sub_entry.first, new_name)) {
 						throw CatalogException(
 						    "Cannot rename field %s from column %s to %s - a field with this name already exists",
 						    column_path.back(), column_path.front(), new_name);

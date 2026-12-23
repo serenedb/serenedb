@@ -25,21 +25,6 @@
 
 namespace duckdb {
 
-template <typename KEY>
-struct InsertionOrderPreservingMapKey;
-
-template <>
-struct InsertionOrderPreservingMapKey<std::string> {
-	using hasher = CaseInsensitiveStringHashFunction;
-	using key_equal = CaseInsensitiveStringEquality;
-};
-
-template <>
-struct InsertionOrderPreservingMapKey<Identifier> {
-	using hasher = IdentifierHashFunction;
-	using key_equal = IdentifierEquality;
-};
-
 template <typename V, typename KEY = std::string, typename INDEX_MAP = case_insensitive_map_t<idx_t>>
 class InsertionOrderPreservingMap {
 public:
@@ -196,8 +181,8 @@ public:
 	}
 
 private:
-	using HASH = typename InsertionOrderPreservingMapKey<KEY>::hasher;
-	using EQUAL = typename InsertionOrderPreservingMapKey<KEY>::key_equal;
+	using HASH = typename INDEX_MAP::hasher;
+	using EQUAL = typename INDEX_MAP::key_equal;
 
 	struct Slot {
 		size_t hash;

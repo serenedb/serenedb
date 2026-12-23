@@ -202,7 +202,7 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	return result;
 }
 
-optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
+optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name, NameCase rule) {
 #ifdef D_ASSERT_IS_ENABLED
 	auto get_by_walk = [&] {
 		std::reference_wrapper<Binder> current_binder(*this);
@@ -210,7 +210,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 		bool generated_only = false;
 		while (true) {
 			auto &current = current_binder.get();
-			auto entry = current.bind_context.GetCTEBinding(name);
+			auto entry = current.bind_context.GetCTEBinding(name, rule);
 			if (entry && (!generated_only || entry->trigger_generated)) {
 				if (entry->CanBeReferenced()) {
 					return entry;
@@ -242,7 +242,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 						continue;
 					}
 					auto &binding = candidate.second.get();
-					if (!binding.GetBindingAlias().Matches(name) || (generated_only && !binding.trigger_generated)) {
+					if (!binding.GetBindingAlias().Matches(name, rule) || (generated_only && !binding.trigger_generated)) {
 						continue;
 					}
 					// we only directly return the CTE if it can be referenced
@@ -257,7 +257,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 			}
 			current_binder = chain.root;
 		} else {
-			auto entry = current.bind_context.GetCTEBinding(name);
+			auto entry = current.bind_context.GetCTEBinding(name, rule);
 			if (entry && (!generated_only || entry->trigger_generated)) {
 				if (entry->CanBeReferenced()) {
 					D_ASSERT_V(entry == get_by_walk());
@@ -398,32 +398,13 @@ void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo &info) {
 	}
 }
 
-optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error) {
-	Identifier empty_schema;
-	return GetMatchingBinding(empty_schema, table_name, column_name, error);
-}
-
-optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &schema_name, const Identifier &table_name,
-                                                 const Identifier &column_name, ErrorData &error) {
-	Identifier empty_catalog;
-	return GetMatchingBinding(empty_catalog, schema_name, table_name, column_name, error);
-}
-
-optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &catalog_name, const Identifier &schema_name,
-                                                 const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error) {
-	BindingAlias alias(catalog_name, schema_name, table_name);
-	return GetMatchingBinding(alias, column_name, error);
-}
-
 optional_ptr<Binding> Binder::GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name,
-                                                 ErrorData &error) {
+                                                 NameCase rule, ErrorData &error) {
 	if (macro_binding && alias.GetSchemaPath().empty() && alias.GetCatalog().empty() &&
 	    alias.GetAlias() == macro_binding->GetAlias()) {
 		return optional_ptr<Binding>(macro_binding.get());
 	}
-	return bind_context.GetBinding(alias, column_name, error);
+	return bind_context.GetBinding(alias, column_name, rule, error);
 }
 
 void Binder::SetBindingMode(BindingMode mode) {
@@ -480,7 +461,7 @@ void VerifyNotExcluded(const ParsedExpression &root_expr) {
 		    }
 		    // the table qualifier is the component directly before the column name
 		    auto &names = column_ref.ColumnNames();
-		    if (names[names.size() - 2] == "excluded") {
+		    if (SameInAnyCase(names[names.size() - 2], "excluded")) {
 			    throw NotImplementedException(
 			        "'excluded' qualified columns are not supported in the RETURNING clause yet");
 		    }

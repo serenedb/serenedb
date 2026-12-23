@@ -199,7 +199,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				auto &colref = order.orders[0].expression->Cast<ColumnRefExpression>();
 				if (colref.ColumnNames().size() == 1 &&
 				    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
-					auto matching = bind_context.GetMatchingBindings("all");
+					auto matching = bind_context.GetMatchingBindings("all", NameCase::Any);
 					if (matching.empty()) {
 						auto order_type = config.ResolveOrder(context, order.orders[0].type);
 						auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
@@ -570,7 +570,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		    expr->GetExpressionType() == ExpressionType::POSITIONAL_REFERENCE && expr->GetAlias().empty();
 		ExpressionBinder::QualifyColumnNames(*this, expr);
 		if (!expr->GetAlias().empty()) {
-			bind_state.alias_map[expr->GetAlias()] = i;
+			bind_state.alias_map.Set(expr->GetAlias(), i);
 			result.names[i] = expr->GetAlias();
 			has_alias[i] = true;
 		} else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
@@ -635,7 +635,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		auto &colref = group_expressions[0]->Cast<ColumnRefExpression>();
 		if (colref.ColumnNames().size() == 1 &&
 		    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
-			auto matching = bind_context.GetMatchingBindings("all");
+			auto matching = bind_context.GetMatchingBindings("all", NameCase::Any);
 			if (matching.empty()) {
 				statement.aggregate_handling = AggregateHandling::FORCE_AGGREGATES;
 				group_expressions.clear();

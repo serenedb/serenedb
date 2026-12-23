@@ -836,7 +836,7 @@ PEGTransformerFactory::TransformSetOptions(PEGTransformer &transformer,
 std::unique_ptr<AlterTableInfo>
 PEGTransformerFactory::TransformResetOptions(PEGTransformer &transformer,
                                              case_insensitive_map_t<std::unique_ptr<ParsedExpression>> rel_option_list) {
-	identifier_set_t option_names;
+	AnyCaseNameSet option_names;
 	for (auto &opt : rel_option_list) {
 		if (!opt.second) {
 			option_names.insert(Identifier(opt.first));

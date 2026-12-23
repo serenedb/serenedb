@@ -2,6 +2,7 @@
 #include "iresearch/arrow/write_arrow_stream.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
 #include "iresearch/formats/copy_options.hpp"
@@ -55,7 +56,7 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
-		const auto column_index = FindCopyColumn(names, column);
+		const auto column_index = FindName(names, column, NameCase::Any);
 		if (!column_index.IsValid()) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}

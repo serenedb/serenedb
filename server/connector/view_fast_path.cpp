@@ -537,7 +537,7 @@ std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
     named;
   named.reserve(fp.named_params.size() + 1);
   for (const auto& [name, value] : fp.named_params) {
-    if (pin_snapshot && name == snapshot_param) {
+    if (pin_snapshot && duckdb::SameInAnyCase(name, snapshot_param)) {
       continue;
     }
     named.emplace_back(

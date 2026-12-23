@@ -314,7 +314,7 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 		if (ref.with_ordinality == OrdinalityType::WITH_ORDINALITY) {
 			// check if column name 'ordinality' already exists and if so, replace it iteratively until free name is
 			// found
-			identifier_set_t ci_return_names;
+			AnyCaseNameSet ci_return_names;
 			idx_t ordinality_name_suffix = 0;
 			for (auto &n : return_names) {
 				ci_return_names.insert(n);

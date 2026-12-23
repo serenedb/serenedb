@@ -571,7 +571,7 @@ bool TableFunctionMultiFileWrapper::ParseOption(const Identifier &key, const Val
 	if (!ParseNamedParameter(key, val, options)) {
 		return false;
 	}
-	if (!settings.sample_files_parameter.empty() && key == settings.sample_files_parameter) {
+	if (!settings.sample_files_parameter.empty() && SameInAnyCase(key, settings.sample_files_parameter)) {
 		// this parameter of the wrapped function also sets how many files are sampled to determine the schema - a
 		// value we cannot use is left to the function to report, in its own words, when it binds
 		file_options.TrySetMaximumSampleFiles(val);
@@ -650,10 +650,20 @@ void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,
                                                    std::vector<Identifier> &names) {
 	schema_combined = true;
 	// combine the types of the files by name - the function can replace or adjust the result
-	identifier_map_t<idx_t> union_names_map;
+	D_ASSERT(names.empty() && return_types.empty());
+	NameUnion columns;
 	for (auto &data : union_data) {
-		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names_map);
+		const auto positions = columns.Add(StringsToIdentifiers(data->names));
+		for (idx_t i = 0; i < positions.size(); i++) {
+			if (positions[i] == return_types.size()) {
+				return_types.push_back(data->types[i]);
+				continue;
+			}
+			auto &type = return_types[positions[i]];
+			type = LogicalType::DefaultForceMaxLogicalType(type, data->types[i]);
+		}
 	}
+	names = columns.Names();
 	if (settings.combine_schema) {
 		std::vector<std::reference_wrapper<const FunctionData>> bind_data;
 		bool have_all_bind_data = true;

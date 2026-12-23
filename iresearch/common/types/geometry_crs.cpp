@@ -663,7 +663,8 @@ std::unique_ptr<CoordinateReferenceSystem> CoordinateReferenceSystem::TryConvert
 	}
 
 	auto entry = Catalog::GetBuiltinEntry(context, CatalogType::COORDINATE_SYSTEM_ENTRY,
-	                                      Identifier(source_crs.GetIdentifier()), OnEntryNotFound::RETURN_NULL);
+	                                      Identifier(absl::AsciiStrToUpper(source_crs.GetIdentifier())),
+	                                      OnEntryNotFound::RETURN_NULL);
 	if (!entry) {
 		return nullptr;
 	}

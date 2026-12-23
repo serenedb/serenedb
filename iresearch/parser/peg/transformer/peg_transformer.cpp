@@ -688,28 +688,25 @@ void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const W
 	if (window_clauses.empty()) {
 		throw InternalException("WINDOW clause registered outside of a SELECT");
 	}
-	auto &current_windows = window_clauses.back();
-	if (current_windows.find(window_name) != current_windows.end()) {
+	D_ASSERT(running_frame);
+	if (!window_clauses.back().Add(
+	        window_name, {irs::utils::downCast<WindowExpression>(window.Copy()), running_frame->height})) {
 		throw ParserException("window %s is already defined", window_name);
 	}
-	D_ASSERT(running_frame);
-	current_windows[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()),
-	                                running_frame->height};
 }
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
 	if (window_clauses.empty()) {
 		throw ParserException("window %s does not exist", window_name);
 	}
-	auto &current_windows = window_clauses.back();
-	auto it = current_windows.find(window_name);
-	if (it == current_windows.end()) {
+	const auto entry = window_clauses.back().Find(window_name, NameCase::Any);
+	if (!entry) {
 		throw ParserException("window %s does not exist", window_name);
 	}
 	if (running_frame) {
-		running_frame->height = std::max(running_frame->height, it->second.height);
+		running_frame->height = std::max(running_frame->height, entry->second.height);
 	}
-	return irs::utils::downCast<WindowExpression>(it->second.window->Copy());
+	return irs::utils::downCast<WindowExpression>(entry->second.window->Copy());
 }
 
 void PEGTransformer::SetQueryLocation(ParsedExpression &expr, QueryLocation query_location) {

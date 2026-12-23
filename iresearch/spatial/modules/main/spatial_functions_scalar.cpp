@@ -4007,7 +4007,7 @@ struct ST_GeomFromText {
 				throw InvalidInputException(
 				    "Non-constant arguments are not supported in ST_GeomFromText optional arguments");
 			}
-			if (arg->GetAlias() == "ignore_invalid") {
+			if (SameInAnyCase(arg->GetAlias(), "ignore_invalid")) {
 				if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
 					throw InvalidInputException("ST_GeomFromText optional argument 'ignore_invalid' must be a boolean");
 				}

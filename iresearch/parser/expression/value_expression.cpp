@@ -181,7 +181,7 @@ static std::unique_ptr<ParsedExpression> GeometryExpression(const Value &value) 
 static bool HasUnsupportedVariantKeys(const VariantNode &node) {
 	// Struct literals require nonempty, case-insensitively unique keys; inspect before the lossy STRUCT conversion.
 	if (node.GetTypeId() == VariantLogicalType::OBJECT) {
-		identifier_set_t names;
+		AnyCaseNameSet names;
 		for (auto &child : node.GetObjectChildren()) {
 			if (child.key.GetSize() == 0 || !names.insert(Identifier(child.key.AsView())).second ||
 			    HasUnsupportedVariantKeys(child.value)) {

@@ -253,7 +253,8 @@ std::unique_ptr<SecretEntry> SecretManager::CreateSecret(ClientContext &context,
 }
 
 BoundStatement SecretManager::BindCreateSecret(CatalogTransaction transaction, CreateSecretInput &info) {
-	if (info.persist_type == SecretPersistType::TRANSACTION || info.storage_type == TRANSACTION_STORAGE_NAME) {
+	if (info.persist_type == SecretPersistType::TRANSACTION ||
+	    SameInAnyCase(info.storage_type, TRANSACTION_STORAGE_NAME)) {
 		throw BinderException("Transaction-scoped secrets cannot be created through SQL");
 	}
 	InitializeSecrets(transaction);

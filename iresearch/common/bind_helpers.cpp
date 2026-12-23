@@ -48,34 +48,28 @@ void ParseColumnsParameter(ClientContext &context, const Value &value, const std
 
 std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std::vector<Identifier> &names,
                                   const Identifier &option_name) {
-	std::vector<idx_t> result;
-
 	if (set.empty()) {
 		throw BinderException("%s expects a column list or * as parameter", option_name);
 	}
 
-	// Maps option to bool indicating if its found and the index in the original set
-	identifier_map_t<std::pair<bool, idx_t>> option_map;
-	for (idx_t i = 0; i < set.size(); i++) {
-		const auto [it, inserted] = option_map.emplace(std::make_pair(set[i].ToString(), std::make_pair(false, i)));
-		if (!inserted) {
-			throw BinderException("%s does now allow duplicate columns (found: %s)", option_name, set[i].ToString());
-		}
-	}
-	result.resize(option_map.size());
-
+	QueryNames<idx_t> columns;
 	for (idx_t i = 0; i < names.size(); i++) {
-		auto entry = option_map.find(names[i]);
-		if (entry != option_map.end() && !entry->second.first) {
-			result[entry->second.second] = i;
-			entry->second.first = true;
-		}
+		columns.Add(names[i], i);
 	}
-	for (auto &entry : option_map) {
-		if (!entry.second.first) {
-			throw BinderException("%s expected to find %s, but it was not found in the table", option_name,
-			                      entry.first.c_str());
+	std::vector<idx_t> result;
+	result.reserve(set.size());
+	std::vector<bool> listed(names.size());
+	for (auto &value : set) {
+		const auto name = value.ToString();
+		const auto column = columns.Find(name, NameCase::Any);
+		if (!column) {
+			throw BinderException("%s expected to find %s, but it was not found in the table", option_name, name);
 		}
+		if (listed[column->second]) {
+			throw BinderException("%s does now allow duplicate columns (found: %s)", option_name, name);
+		}
+		listed[column->second] = true;
+		result.push_back(column->second);
 	}
 	return result;
 }
@@ -118,7 +112,7 @@ std::vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_
 }
 
 std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vector<Value> &set,
-                                             const BoundStatement &bound_statement, const Identifier &option_name) {
+                                             const BoundStatement &bound_statement) {
 	// Parse
 	const auto order_by_clause = absl::StrJoin(set, ", ", ToStringFormatter());
 	auto parsed_orders = Parser(binder.context).ParseOrderList(order_by_clause);
@@ -133,29 +127,12 @@ std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vec
 	                                     bound_statement.types, parsed_orders);
 
 	// Convert BoundColumnRefExpression to BoundReferenceExpression
-	std::vector<Value> name_set;
-	case_insensitive_map_t<std::pair<idx_t, std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>>> name_map;
 	for (auto &bound_order : bound_orders) {
-		ExpressionIterator::VisitExpressionClassMutable(
-		    bound_order.expression, ExpressionClass::BOUND_COLUMN_REF, [&](std::unique_ptr<Expression> &child) {
-			    auto [it, inserted] = name_map.emplace(std::make_pair(
-			        child->ToString(), std::make_pair(name_set.size(), std::vector<std::reference_wrapper<std::unique_ptr<Expression>>>())));
-			    it->second.second.push_back(child);
-			    if (inserted) {
-				    // Ensure we only add unique values
-				    name_set.emplace_back(child->ToString());
-			    }
+		ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
+		    bound_order.expression, [](BoundColumnRefExpression &column, std::unique_ptr<Expression> &expression) {
+			    expression = std::make_unique<BoundReferenceExpression>(column.GetAlias(), column.GetReturnType(),
+			                                                            column.Binding().column_index.GetIndex());
 		    });
-	}
-	const auto indices = ParseColumnsOrdered(name_set, bound_statement.names, option_name);
-	D_ASSERT(name_set.size() == indices.size());
-	for (const auto &name_value : name_set) {
-		auto name = name_value.ToString();
-		const auto &[idx, expressions] = name_map[name];
-		for (auto &expr : expressions) {
-			expr.get() =
-			    std::make_unique<BoundReferenceExpression>(Identifier(name), expr.get()->GetReturnType(), indices[idx]);
-		}
 	}
 
 	return bound_orders;

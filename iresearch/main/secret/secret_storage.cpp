@@ -82,7 +82,7 @@ SecretMatch TransactionSecretStorage::LookupSecret(const std::string &path, cons
 	absl::MutexLock guard(lock);
 	auto best_match = SecretMatch();
 	for (auto &entry : secrets) {
-		if (entry.second->secret->GetType() == type) {
+		if (SameInAnyCase(entry.second->secret->GetType(), type)) {
 			best_match = SelectBestMatch(*entry.second, path, tie_break_offset, best_match);
 		}
 	}
@@ -141,7 +141,7 @@ constexpr const char *CONNECTION_SECRET_STATE_KEY = "connection_secret_storage";
 struct ConnectionSecretState : public ClientContextState {
 	absl::Mutex lock;
 	//! The secrets of this connection: the last committed state, plus the changes of the active transaction
-	identifier_map_t<std::unique_ptr<SecretEntry>> secrets;
+	AnyCaseNameMap<std::unique_ptr<SecretEntry>> secrets;
 
 	//! Records the pre-image of `name` before the active transaction modifies it, so that a rollback can restore it.
 	//! Only the first change per name is recorded, making the undo replay order-independent.
@@ -179,7 +179,7 @@ struct ConnectionSecretState : public ClientContextState {
 
 private:
 	//! Pre-images of the secrets modified by the active transaction, a null entry meaning "did not exist"
-	identifier_map_t<std::unique_ptr<SecretEntry>> undo_log;
+	AnyCaseNameMap<std::unique_ptr<SecretEntry>> undo_log;
 	//! The transaction the pre-images belong to
 	transaction_t undo_transaction_id = 0;
 };
@@ -242,7 +242,7 @@ SecretMatch ConnectionSecretStorage::LookupSecret(const std::string &path, const
 	absl::MutexLock guard(state->lock);
 	auto best_match = SecretMatch();
 	for (auto &entry : state->secrets) {
-		if (entry.second->secret->GetType() == type) {
+		if (SameInAnyCase(entry.second->secret->GetType(), type)) {
 			best_match = SelectBestMatch(*entry.second, path, tie_break_offset, best_match);
 		}
 	}

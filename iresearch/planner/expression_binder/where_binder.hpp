@@ -34,7 +34,7 @@ private:
 	optional_ptr<ColumnAliasBinder> column_alias_binder;
 
 public:
-	bool ClaimsAlias(ColumnRefExpression &colref) override;
+	bool ClaimsAlias(ColumnRefExpression &colref, NameCase rule) override;
 };
 
 } // namespace duckdb

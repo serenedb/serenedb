@@ -108,7 +108,7 @@ public:
 
 private:
 	absl::Mutex lock;
-	identifier_map_t<std::unique_ptr<SecretEntry>> secrets;
+	AnyCaseNameMap<std::unique_ptr<SecretEntry>> secrets;
 };
 
 //! Wrapper struct around a SecretEntry to allow storing it

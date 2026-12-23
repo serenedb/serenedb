@@ -26,7 +26,7 @@ struct ChildFieldIDs {
 	ChildFieldIDs();
 	ChildFieldIDs Copy() const;
 	optional_ptr<const FieldID> Find(const Identifier &name) const;
-	std::unique_ptr<identifier_map_t<FieldID>> ids;
+	std::unique_ptr<AnyCaseNameMap<FieldID>> ids;
 
 	void Serialize(Serializer &serializer) const;
 	static ChildFieldIDs Deserialize(Deserializer &source);

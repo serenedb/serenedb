@@ -74,13 +74,13 @@ std::string LambdaExpression::InvalidParametersErrorMessage() {
 }
 
 bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
-                                         const Identifier &parameter_name) {
-	for (const auto &level : lambda_params) {
-		if (level.find(parameter_name) != level.end()) {
-			return true;
-		}
-	}
-	return false;
+                                         const Identifier &parameter_name, NameCase rule) {
+	return absl::c_any_of(lambda_params, [&](const identifier_set_t &level) {
+		return level.contains(parameter_name) ||
+		       (rule == NameCase::Any && absl::c_any_of(level, [&](const Identifier &parameter) {
+			        return SameInAnyCase(parameter, parameter_name);
+		        }));
+	});
 }
 
 std::string LambdaExpression::ToString() const {

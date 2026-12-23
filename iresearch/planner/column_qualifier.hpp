@@ -12,17 +12,16 @@
 #include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
-class ColumnAliasBinder;
 class HavingBinder;
 
 class ColumnQualifier {
 public:
 	explicit ColumnQualifier(Binder &binder, optional_ptr<std::vector<DummyBinding>> lambda_bindings = nullptr,
-	                         optional_ptr<ColumnAliasBinder> alias_binder = nullptr,
 	                         optional_ptr<HavingBinder> having_binder = nullptr);
 	virtual ~ColumnQualifier() = default;
 
 	bool report_errors = true;
+	NameCase rule = NameCase::Any;
 
 	//! Returns the STRUCT_EXTRACT operator expression
 	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
@@ -35,7 +34,7 @@ public:
 	//! Returns a qualified column reference from a column reference with column_names.size() > 2
 	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref, ErrorData &error);
 	//! Returns a qualified column reference from a column reference
-	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
+	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, NameCase pass, ErrorData &error);
 	//! Enables special-handling of lambda parameters by tracking them in the lambda_params vector
 	void QualifyColumnNamesInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params);
 	//! Recursively qualifies the column references in the (children) of the expression. Passes on the
@@ -48,8 +47,8 @@ public:
 private:
 	Binder &binder;
 	optional_ptr<std::vector<DummyBinding>> lambda_bindings;
-	optional_ptr<ColumnAliasBinder> alias_binder;
 	optional_ptr<HavingBinder> having_binder;
+	NameCase name_case = NameCase::Any;
 
 private:
 	std::unique_ptr<ParsedExpression> QualifyColumnNameWithManyDotsInternal(ColumnRefExpression &col_ref, ErrorData &error,
@@ -58,6 +57,8 @@ private:
 	bool TableBindingExists(const BindingAlias &alias);
 	//! Whether any binding in the current bind context has the given table name (ignoring catalog/schema)
 	bool TableNameExists(const Identifier &table_name);
+	//! Whether an enclosing scope has the table that a qualified reference spells exactly
+	bool NamesEnclosingTable(ColumnRefExpression &col_ref);
 
 	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);
 	std::unique_ptr<ParsedExpression> QualifyFunctionParameter(const ColumnRefExpression &col_ref);

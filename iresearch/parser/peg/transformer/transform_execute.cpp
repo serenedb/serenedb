@@ -2,6 +2,7 @@
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -29,8 +30,8 @@ PEGTransformerFactory::TransformExecuteStatement(PEGTransformer &transformer, co
 		if (!arguments[i].GetName().empty() && param_idx != 0) {
 			throw NotImplementedException("Mixing named parameters and positional parameters is not supported yet");
 		}
-		auto param_name = arg.GetName();
-		if (arguments[i].GetName().empty()) {
+		Identifier param_name(absl::AsciiStrToLower(arg.GetName().GetIdentifierName()));
+		if (param_name.empty()) {
 			param_name = Identifier(absl::StrCat(param_idx + 1));
 			if (param_idx != i) {
 				throw NotImplementedException("Mixing named parameters and positional parameters is not supported yet");

@@ -37,13 +37,12 @@ TypedKwargs TypedKwargs::Merge(const TypedKwargs &other) const {
 }
 
 optional_ptr<const TypedKwarg> TypedKwargs::Find(const Identifier &name) const {
-	// names are matched case-insensitively, like parameter names
 	for (auto &option : options) {
-		if (option.name == name) {
+		if (SameInAnyCase(option.name, name)) {
 			return option;
 		}
 		for (auto &alias : option.aliases) {
-			if (alias == name) {
+			if (SameInAnyCase(alias, name)) {
 				return option;
 			}
 		}
@@ -56,7 +55,7 @@ const std::vector<TypedKwarg> &TypedKwargs::GetOptions() const {
 }
 
 void TypedKwargs::Verify() const {
-	identifier_set_t names;
+	AnyCaseNameSet names;
 	for (auto &option : options) {
 		if (!names.insert(option.name).second) {
 			throw InvalidInputException("Duplicate option name: %s", option.name);
@@ -278,7 +277,7 @@ void FunctionSignature::FillNamedDefaults(ClientContext &context, named_argument
 
 void FunctionSignature::Verify() const {
 	// Check for duplicate parameter names
-	identifier_set_t seen_names;
+	AnyCaseNameSet seen_names;
 	for (const auto &param : parameters) {
 		if (seen_names.find(param.GetName()) != seen_names.end()) {
 			throw InvalidInputException("Duplicate parameter name: %s", param.GetName());
@@ -437,7 +436,7 @@ bool FunctionSignature::IsSameOverload(const FunctionSignature &other) const {
 	}
 	// the keyword-only parameters, by name
 	auto keywords = [](const FunctionSignature &signature) {
-		identifier_map_t<LogicalType> result;
+		AnyCaseNameMap<LogicalType> result;
 		for (auto &param : signature.GetParameters()) {
 			if (param.GetKind() == FunctionParameterKind::KEYWORD_ONLY) {
 				result.emplace(param.GetName(), param.GetType());

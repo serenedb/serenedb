@@ -214,7 +214,7 @@ public:
 
 public:
 	void ParseFieldIds(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("FIELD_IDS");
+		auto it = options.find("field_ids");
 		if (it == options.end()) {
 			return;
 		}
@@ -225,7 +225,7 @@ public:
 	}
 
 	void ParseRootName(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("ROOT_NAME");
+		auto it = options.find("root_name");
 		if (it == options.end()) {
 			return;
 		}
@@ -241,7 +241,7 @@ public:
 	}
 
 	void ParseSanitizeFieldNames(const identifier_map_t<std::vector<Value>> &options) {
-		auto it = options.find("SANITIZE_FIELD_NAMES");
+		auto it = options.find("sanitize_field_names");
 		if (it == options.end()) {
 			return;
 		}
@@ -452,7 +452,7 @@ void VerifyFieldNames(const AvroWriteSchema &schema) {
 }
 
 std::vector<std::pair<std::string, std::string>> ParseMetadata(const identifier_map_t<std::vector<Value>> &options) {
-	auto it = options.find("METADATA");
+	auto it = options.find("metadata");
 	if (it == options.end()) {
 		return {};
 	}

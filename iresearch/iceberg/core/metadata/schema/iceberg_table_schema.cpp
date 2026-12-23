@@ -3,6 +3,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/iceberg/catalog/rest/api/iceberg_type.hpp"
@@ -137,18 +138,11 @@ optional_ptr<const IcebergColumnDefinition>
 IcebergTableSchema::GetFromPath(const std::vector<Identifier> &path, optional_ptr<optional_idx> name_offset) const {
 	D_ASSERT(!path.empty());
 
-	optional_ptr<const IcebergColumnDefinition> result;
-	for (idx_t i = 0; i < columns.size(); i++) {
-		auto &column = *columns[i];
-		if (column.name != path[0]) {
-			continue;
-		}
-		result = column;
-	}
-	if (!result) {
+	const auto found = FindName(columns, path[0], NameCase::Any, &IcebergColumnDefinition::name);
+	if (!found.IsValid()) {
 		return nullptr;
 	}
-	std::reference_wrapper<const IcebergColumnDefinition> res(*result);
+	std::reference_wrapper<const IcebergColumnDefinition> res(*columns[found.GetIndex()]);
 	for (idx_t i = 1; i < path.size(); i++) {
 		auto &column = res.get();
 		if (column.type.id() == LogicalTypeId::VARIANT) {

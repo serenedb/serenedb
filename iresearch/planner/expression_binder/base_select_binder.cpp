@@ -54,37 +54,32 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 	}
 }
 
-bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	if (!ExpressionBinder::IsPotentialAlias(colref)) {
-		return false;
-	}
-	auto &alias_map = node.bind_state.alias_map;
-	return alias_map.find(colref.ColumnNames().back()) != alias_map.end();
+bool BaseSelectBinder::ClaimsAlias(ColumnRefExpression &colref, NameCase rule) {
+	return node.bind_state.FindAlias(colref, rule).IsValid();
 }
 
-bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr) {
+bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr, NameCase rule) {
 	if (inside_aggregate || node.bind_state.group_map.empty()) {
 		return false;
 	}
 	// the groups are keyed by the qualified form, so qualify against this scope before matching
 	auto qualified = expr.Copy();
-	ExpressionBinder::QualifyColumnNames(binder, qualified);
-	return TryBindGroup(*qualified).IsValid();
+	ExpressionBinder::QualifyColumnNames(binder, qualified, rule);
+	return TryBindGroup(*qualified, rule).IsValid();
 }
 
-ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
+ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr, NameCase rule) {
 	if (inside_aggregate) {
 		return ProjectionIndex();
 	}
 	// first check the group alias map, if expr is a ColumnRefExpression
-	auto &alias_map = node.bind_state.group_alias_map;
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr.Cast<ColumnRefExpression>();
 		if (!colref.IsQualified() && !colref.MacroParameter().IsValid()) {
-			auto alias_entry = alias_map.find(colref.ColumnNames()[0]);
-			if (alias_entry != alias_map.end()) {
-				// found entry!
-				return alias_entry->second;
+			auto &name = colref.GetColumnName();
+			const auto group = node.bind_state.group_alias_map.Find(name, rule);
+			if (group && (group->first == name || !node.bind_state.alias_map.Find(name, NameCase::Exact))) {
+				return group->second;
 			}
 		}
 	}

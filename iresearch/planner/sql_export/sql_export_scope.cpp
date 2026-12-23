@@ -196,7 +196,7 @@ bool LogicalPlanSQLExportHelpers::HasEffectfulExpressions(const LogicalOperator 
 	return false;
 }
 
-bool LogicalPlanSQLExportHelpers::CollectScopeAliases(const TableRef &table, identifier_set_t &aliases) {
+bool LogicalPlanSQLExportHelpers::CollectScopeAliases(const TableRef &table, AnyCaseNameSet &aliases) {
 	if (table.sample) {
 		return false;
 	}
@@ -224,7 +224,7 @@ optional_ptr<const SelectNode> LogicalPlanSQLExportHelpers::PlainScope(const Que
 	if (has_groups || select.having || select.qualify || has_aggregate_handling) {
 		return nullptr;
 	}
-	identifier_set_t aliases;
+	AnyCaseNameSet aliases;
 	if (!LogicalPlanSQLExportHelpers::CollectScopeAliases(*select.from_table, aliases)) {
 		return nullptr;
 	}

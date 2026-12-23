@@ -7,6 +7,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -74,27 +75,28 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 		if (arg->HasParameter()) {
 			throw ParameterNotResolvedException();
 		}
-		if (names[i] == "disable_logging") {
+		const auto name = absl::AsciiStrToLower(names[i].GetIdentifierName());
+		if (name == "disable_logging") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
 				throw BinderException("write_log: 'disable_logging' argument must be a boolean");
 			}
 			result->disable_logging = BooleanValue::Get(input.GetConstant(i));
-		} else if (names[i] == "scope") {
+		} else if (name == "scope") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'scope' argument must be a string");
 			}
 			result->scope = StringValue::Get(input.GetConstant(i));
-		} else if (names[i] == "level") {
+		} else if (name == "level") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'level' argument must be a string");
 			}
 			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
-		} else if (names[i] == "log_type") {
+		} else if (name == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 				throw BinderException("write_log: 'log_type' argument must be a string");
 			}
 			result->type = StringValue::Get(input.GetConstant(i));
-		} else if (names[i] == "return_value") {
+		} else if (name == "return_value") {
 			result->return_type = arg->GetReturnType();
 			result->output_col = i;
 			bound_function.SetReturnType(result->return_type);

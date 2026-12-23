@@ -20,15 +20,15 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopyStatement(PEGT
 void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOption> &options) {
 	identifier_set_t option_names;
 	for (auto &option : options) {
-		if (option.name == "PARTITIONED_BY") {
+		if (option.name == "partitioned_by") {
 			option.name = "partition_by";
 		}
 		if (option_names.find(option.name) != option_names.end()) {
 			throw ParserException("Unexpected duplicate option %s", option.name);
 		}
 		option_names.insert(option.name);
-		if (option.name == "PARTITION_BY" || option.name == "FORCE_QUOTE" || option.name == "FORCE_NOT_NULL" ||
-		    option.name == "FORCE_NULL") {
+		if (option.name == "partition_by" || option.name == "force_quote" || option.name == "force_not_null" ||
+		    option.name == "force_null") {
 			if (option.expression) {
 				info->parsed_options[option.name] = std::move(option.expression);
 			} else {
@@ -42,13 +42,13 @@ void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOpti
 				auto row_func = std::make_unique<FunctionExpression>("row", std::move(func_children));
 				info->parsed_options[option.name] = std::move(row_func);
 			}
-		} else if (option.name == "HEADER" || option.name == "ESCAPE") {
+		} else if (option.name == "header" || option.name == "escape") {
 			if (option.children.empty()) {
 				info->parsed_options[option.name] = nullptr;
 			} else {
 				info->parsed_options[option.name] = ConstantExpression::FromValue(option.children[0]);
 			}
-		} else if (option.name == "NULL" || option.name == "NULLSTR") {
+		} else if (option.name == "null" || option.name == "nullstr") {
 			if (option.children.empty()) {
 				info->parsed_options[option.name] = std::move(option.expression);
 			} else {
@@ -194,9 +194,9 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameSt
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCopyFileNameIdentifier(PEGTransformer &transformer,
                                                                                     const Identifier &identifier) {
 	std::string file_name;
-	if (identifier == "stdin") {
+	if (SameInAnyCase(identifier, "stdin")) {
 		file_name = "/dev/stdin";
-	} else if (identifier == "stdout") {
+	} else if (SameInAnyCase(identifier, "stdout")) {
 		file_name = "/dev/stdout";
 	} else {
 		file_name = identifier.GetIdentifierName();

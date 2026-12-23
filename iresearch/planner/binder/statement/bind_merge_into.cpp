@@ -56,10 +56,12 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			action.update_info = std::make_unique<UpdateSetInfo>();
 			if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 				for (idx_t i = 0; i < source_names.size(); i++) {
-					if (action.exclude_columns.count(source_names[i])) {
+					auto column = source_names[i];
+					table.GetColumnIndex(column, true);
+					if (action.exclude_columns.count(column)) {
 						continue;
 					}
-					action.update_info->columns.push_back(source_names[i]);
+					action.update_info->columns.push_back(std::move(column));
 					action.update_info->expressions.push_back(bind_context.CreateColumnReference(
 					    source_aliases[i], source_names[i], ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS));
 				}

@@ -1138,7 +1138,7 @@
       {
         "id": 400,
         "name": "options",
-        "type": "identifier_set_t"
+        "type": "AnyCaseNameSet"
       },
       {
         "id": 401,
@@ -1223,7 +1223,7 @@
       {
         "id": 400,
         "name": "options",
-        "type": "identifier_set_t"
+        "type": "AnyCaseNameSet"
       }
     ]
   },
@@ -1794,7 +1794,7 @@
       {
         "id": 400,
         "name": "table_options",
-        "type": "identifier_set_t"
+        "type": "AnyCaseNameSet"
       },
       {
         "id": 16785,

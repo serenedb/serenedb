@@ -24,7 +24,7 @@ void ViewCatalogEntry::Initialize(CreateViewInfo &info) {
 		view_columns = std::make_shared<ViewColumnInfo>();
 		view_columns->types = info.types;
 		view_columns->names = info.names;
-		QueryResult::DeduplicateColumns(view_columns->names);
+		QueryResult::DeduplicateColumns(view_columns->names, NameCase::Exact);
 		if (view_columns->types.size() != view_columns->names.size()) {
 			throw InvalidInputException(
 			    "Error creating view %s - view types / names size mismatch (%d types, %d names)", name,
@@ -239,7 +239,7 @@ void ViewCatalogEntry::UpdateBinding(const std::vector<LogicalType> &types_p, co
 	auto new_columns = std::make_shared<ViewColumnInfo>();
 	new_columns->types = types_p;
 	new_columns->names = names_p;
-	QueryResult::DeduplicateColumns(new_columns->names);
+	QueryResult::DeduplicateColumns(new_columns->names, NameCase::Exact);
 	std::atomic_store(&view_columns, new_columns);
 	bind_state = ViewBindState::BOUND;
 }

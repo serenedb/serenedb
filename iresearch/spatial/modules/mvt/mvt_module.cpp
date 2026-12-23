@@ -2,6 +2,7 @@
 
 #include "iresearch/spatial/modules/mvt/mvt_module.hpp"
 
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/vector_operations/generic_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -901,6 +902,11 @@ struct ST_AsMVT {
 			}
 		}
 
+		const auto &row_columns = StructType::GetChildTypes(row_type);
+		const auto find_column = [&](std::string_view name) {
+			return FindName(row_columns, name, NameCase::Any, &std::pair<Identifier, LogicalType>::first);
+		};
+
 		// Fetch the geometry column index, either based on name or on position
 		optional_idx geom_idx = optional_idx::Invalid();
 		if (geom_name.empty()) {
@@ -916,15 +922,9 @@ struct ST_AsMVT {
 			}
 		} else {
 			// Look for the geometry column by name
-			for (idx_t i = 0; i < StructType::GetChildCount(row_type); i++) {
-				auto &child = StructType::GetChildType(row_type, i);
-				auto &child_name = StructType::GetChildName(row_type, i);
-				if (child == LogicalType::GEOMETRY() && child_name == geom_name) {
-					if (geom_idx != optional_idx::Invalid()) {
-						throw InvalidInputException("ST_AsMVT: only one geometry column is allowed in the input row");
-					}
-					geom_idx = i;
-				}
+			const auto found = find_column(geom_name);
+			if (found.IsValid() && row_columns[found.GetIndex()].second == LogicalType::GEOMETRY()) {
+				geom_idx = found;
 			}
 		}
 		if (!geom_idx.IsValid()) {
@@ -936,22 +936,15 @@ struct ST_AsMVT {
 		// Fetch the feature id column index, based on name if provided
 		if (!feature_id_name.empty()) {
 			// Look for the feature id column by name
-			for (idx_t i = 0; i < StructType::GetChildCount(row_type); i++) {
-				auto &child_name = StructType::GetChildName(row_type, i);
-				if (child_name == feature_id_name) {
-					if (result->feature_id_column_idx.IsValid()) {
-						throw InvalidInputException("ST_AsMVT: only one feature id column is allowed in the input row");
-					}
-					auto &child_type = StructType::GetChildType(row_type, i);
-					if (child_type != LogicalTypeId::INTEGER && child_type != LogicalTypeId::BIGINT) {
-						throw InvalidInputException("ST_AsMVT: feature id column must be of type INTEGER or BIGINT");
-					}
-					result->feature_id_column_idx = i;
-				}
-			}
-			if (!result->feature_id_column_idx.IsValid()) {
+			const auto found = find_column(feature_id_name);
+			if (!found.IsValid()) {
 				throw InvalidInputException("ST_AsMVT: feature id column not found in input row");
 			}
+			auto &found_type = row_columns[found.GetIndex()].second;
+			if (found_type != LogicalTypeId::INTEGER && found_type != LogicalTypeId::BIGINT) {
+				throw InvalidInputException("ST_AsMVT: feature id column must be of type INTEGER or BIGINT");
+			}
+			result->feature_id_column_idx = found;
 		}
 
 		irs::containers::NodeHashSet<LogicalTypeId> valid_property_types = {LogicalTypeId::VARCHAR, LogicalTypeId::FLOAT,

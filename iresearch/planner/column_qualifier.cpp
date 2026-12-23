@@ -17,10 +17,8 @@
 namespace duckdb {
 
 ColumnQualifier::ColumnQualifier(Binder &binder_p, optional_ptr<std::vector<DummyBinding>> lambda_bindings_p,
-                                 optional_ptr<ColumnAliasBinder> alias_binder_p,
                                  optional_ptr<HavingBinder> having_binder_p)
-    : binder(binder_p), lambda_bindings(lambda_bindings_p), alias_binder(alias_binder_p),
-      having_binder(having_binder_p) {
+    : binder(binder_p), lambda_bindings(lambda_bindings_p), having_binder(having_binder_p) {
 }
 
 static const case_insensitive_map_view_t<std::string_view> value_functions {
@@ -98,7 +96,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExp
 	optional_ptr<Binding> binding;
 	auto &names = col_ref.ColumnNames();
 	for (auto &alias : GetTableQualifications(names, names.size() - 1)) {
-		binding = binder.bind_context.GetBinding(alias, error);
+		binding = binder.bind_context.GetBinding(alias, name_case, error);
 		if (binding) {
 			break;
 		}
@@ -121,20 +119,20 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::CreateStructPack(ColumnRefExp
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const ParsedExpression &expr,
                                                                 const Identifier &column_name, ErrorData &error) {
-	auto using_binding = binder.bind_context.GetUsingBinding(column_name);
+	auto using_binding = binder.bind_context.GetUsingBinding(column_name, name_case);
 	if (using_binding) {
 		// we are referencing a USING column
 		// check if we can refer to one of the base columns directly
-		std::unique_ptr<Expression> expression;
 		if (using_binding->primary_binding.IsSet()) {
 			// we can! just assign the table name and re-bind
 			return binder.bind_context.CreateColumnReference(using_binding->primary_binding, column_name);
 		} else {
 			// we cannot! we need to bind this as COALESCE between all the relevant columns
 			auto coalesce = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
-			coalesce->GetChildrenMutable().reserve(using_binding->bindings.size());
-			for (auto &entry : using_binding->bindings) {
-				coalesce->GetChildrenMutable().push_back(std::make_unique<ColumnRefExpression>(column_name, entry));
+			coalesce->GetChildrenMutable().reserve(using_binding->columns.size());
+			for (auto &column : using_binding->columns) {
+				coalesce->GetChildrenMutable().push_back(
+				    std::make_unique<ColumnRefExpression>(column.name, column.binding));
 			}
 			return std::move(coalesce);
 		}
@@ -143,22 +141,24 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 	const bool macro_parameter = expr.Cast<ColumnRefExpression>().MacroParameter().IsValid();
 	if (!macro_parameter) {
 		// try binding as a lambda parameter
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, column_name);
+		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, column_name, name_case);
 		if (lambda_ref) {
 			return lambda_ref;
 		}
 	}
 
-	auto table_binding = binder.bind_context.GetMatchingBinding(column_name, expr);
+	auto table_binding = binder.bind_context.GetMatchingBinding(column_name, name_case, expr);
 	if (table_binding) {
 		return binder.bind_context.CreateColumnReference(table_binding->GetBindingAlias(), column_name);
 	}
-	if (!macro_parameter && binder.macro_binding && binder.macro_binding->HasMatchingBinding(column_name)) {
+	if (!macro_parameter && binder.macro_binding && binder.macro_binding->HasMatchingBinding(column_name, name_case) &&
+	    (name_case == NameCase::Any ||
+	     binder.bind_context.GetMatchingBindings(column_name, NameCase::Any).empty())) {
 		return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), column_name);
 	}
 
 	// it's not, find candidates and error
-	if (report_errors) {
+	if (report_errors && name_case == NameCase::Any) {
 		auto similar_bindings = binder.bind_context.GetSimilarBindings(column_name);
 		error = ErrorData(BinderException::ColumnNotFound(column_name, similar_bindings));
 	}
@@ -172,13 +172,18 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 	case ExpressionType::COLUMN_REF: {
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
 
-		// don't qualify lambda parameters
-		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
-			return;
+		std::unique_ptr<ParsedExpression> new_expr;
+		for (const auto pass : NamePasses(rule)) {
+			// don't qualify lambda parameters
+			if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), pass)) {
+				return;
+			}
+			ErrorData error;
+			new_expr = QualifyColumnName(col_ref, pass, error);
+			if (new_expr || (pass == NameCase::Exact && NamesEnclosingTable(col_ref))) {
+				break;
+			}
 		}
-
-		ErrorData error;
-		auto new_expr = QualifyColumnName(col_ref, error);
 
 		if (new_expr) {
 			if (!expr->GetAlias().empty()) {
@@ -280,7 +285,13 @@ CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function
 		colref =
 		    std::make_unique<ColumnRefExpression>(function.GetQualifiedName().Schema(), function.GetQualifiedName().Catalog());
 	}
-	auto new_colref = QualifyColumnName(*colref, error);
+	std::unique_ptr<ParsedExpression> new_colref;
+	for (const auto pass : NamePasses(NameCase::Any)) {
+		new_colref = QualifyColumnName(*colref, pass, error);
+		if (new_colref) {
+			break;
+		}
+	}
 	if (!new_colref) {
 		new_colref = std::move(colref);
 	}
@@ -358,10 +369,14 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 		auto &column_name = names[table_index + 1];
 		for (auto &alias : GetTableQualifications(names, table_index)) {
 			ErrorData attempt_error;
-			auto binding = binder.GetMatchingBinding(alias, column_name, attempt_error);
+			auto binding = binder.GetMatchingBinding(alias, column_name, name_case, attempt_error);
 			if (binding) {
 				struct_extract_start = table_index + 2;
 				return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), column_name);
+			}
+			if (name_case == NameCase::Exact &&
+			    binder.GetMatchingBinding(alias, column_name, NameCase::Any, attempt_error)) {
+				return nullptr;
 			}
 			idx_t priority = 0;
 			if (TableBindingExists(alias)) {
@@ -405,18 +420,20 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 }
 
 bool ColumnQualifier::TableNameExists(const Identifier &table_name) {
-	for (const auto &binding_entry : binder.bind_context.GetBindingsList()) {
-		if (binding_entry->GetBindingAlias().GetAlias() == table_name) {
-			return true;
-		}
-	}
-	return false;
+	return absl::c_any_of(binder.bind_context.GetBindingsList(), [&](const std::unique_ptr<Binding> &binding) {
+		return SameInAnyCase(binding->GetBindingAlias().GetAlias(), table_name);
+	});
 }
 
 bool ColumnQualifier::TableBindingExists(const BindingAlias &alias) {
 	return absl::c_any_of(binder.bind_context.GetBindingsList(), [&](const std::unique_ptr<Binding> &binding) {
-		return binding->GetBindingAlias().Matches(alias);
+		return binding->GetBindingAlias().Matches(alias, NameCase::Any);
 	});
+}
+
+bool ColumnQualifier::NamesEnclosingTable(ColumnRefExpression &col_ref) {
+	return col_ref.IsQualified() && binder.HasEnclosingScope() &&
+	       binder.GetInnermostScope().ResolveColumn(col_ref, 0, NameCase::Exact, false).found;
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots(ColumnRefExpression &col_ref,
@@ -437,33 +454,26 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameWithManyDots
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyFunctionParameter(const ColumnRefExpression &col_ref) {
 	auto &names = col_ref.ColumnNames();
-	if (col_ref.MacroParameter().IsValid() || !binder.macro_binding || names[0] != binder.macro_binding->dummy_name ||
-	    !binder.macro_binding->HasMatchingBinding(names[1])) {
+	if (col_ref.MacroParameter().IsValid() || !binder.macro_binding ||
+	    !SameName(names[0], binder.macro_binding->dummy_name, name_case) ||
+	    !binder.macro_binding->HasMatchingBinding(names[1], name_case)) {
 		return nullptr;
 	}
 	return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), names[1]);
 }
 
-std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpression &colref, ErrorData &error) {
+std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(ColumnRefExpression &colref, NameCase pass,
+                                                                ErrorData &error) {
+	name_case = pass;
 	auto qualified_colref = QualifyColumnNameInternal(colref, error);
-	const bool macro_parameter = colref.MacroParameter().IsValid();
-	if (!qualified_colref) {
-		if (alias_binder && !macro_parameter) {
-			return alias_binder->ResolveAlias(colref);
-		}
-		return nullptr;
-	}
-	if (!having_binder || macro_parameter) {
+	if (!qualified_colref || !having_binder || colref.MacroParameter().IsValid()) {
 		return qualified_colref;
 	}
 	auto group_index = having_binder->TryBindGroup(*qualified_colref);
-	if (group_index.IsValid()) {
+	if (group_index.IsValid() || !having_binder->ClaimsAlias(colref, pass)) {
 		return qualified_colref;
 	}
-	if (having_binder->column_alias_binder.DoesColumnAliasExist(colref)) {
-		return nullptr;
-	}
-	return qualified_colref;
+	return nullptr;
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(ColumnRefExpression &col_ref,
@@ -473,7 +483,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 			return col_ref.Copy();
 		}
 		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
+		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName(), name_case);
 		if (lambda_ref) {
 			return lambda_ref;
 		}
@@ -488,7 +498,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 		// -> part1 refers to a column
 		// check if we can qualify the column name with the table name
 		auto qualified_col_ref = QualifyColumnName(col_ref, col_ref.GetColumnName(), error);
-		if (qualified_col_ref) {
+		if (qualified_col_ref || name_case == NameCase::Exact) {
 			// we could: return it
 			return qualified_col_ref;
 		}
@@ -503,13 +513,18 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 		// -> part1 is a column, part2 is a property of that column (i.e. struct_extract)
 
 		// first check if part1 is a table, and part2 is a standard column name
-		auto binding = binder.GetMatchingBinding(col_ref.ColumnNames()[0], col_ref.ColumnNames()[1], error);
+		const BindingAlias table(col_ref.ColumnNames()[0]);
+		auto binding = binder.GetMatchingBinding(table, col_ref.GetColumnName(), name_case, error);
 		if (binding) {
 			// it is! return the column reference directly
 			if (col_ref.IsMacroArgument()) {
 				return col_ref.Copy();
 			}
 			return binder.bind_context.CreateColumnReference(binding->GetBindingAlias(), col_ref.GetColumnName());
+		}
+		if (name_case == NameCase::Exact &&
+		    binder.GetMatchingBinding(table, col_ref.GetColumnName(), NameCase::Any, error)) {
+			return nullptr;
 		}
 		auto parameter = QualifyFunctionParameter(col_ref);
 		if (parameter) {

@@ -224,13 +224,13 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 }
 
 void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
-                        std::vector<identifier_set_t> &lambda_params);
+                        const ColumnList &columns, std::vector<identifier_set_t> &lambda_params);
 
-void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string &table_name,
+void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string &table_name, const ColumnList &columns,
                                 std::vector<identifier_set_t> &lambda_params) {
 	for (auto &child : function.GetArgumentsMutable()) {
 		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			DoUpdateSetQualify(child.GetExpressionMutable(), table_name, lambda_params);
+			DoUpdateSetQualify(child.GetExpressionMutable(), table_name, columns, lambda_params);
 			continue;
 		}
 
@@ -243,11 +243,13 @@ void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string 
 		if (!error_message.empty()) {
 			// Possibly a JSON function, qualify both LHS and RHS.
 			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.LeftMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
+			    *lambda_expr.LeftMutable(), [&](std::unique_ptr<ParsedExpression> &child) {
+				    DoUpdateSetQualify(child, table_name, columns, lambda_params);
+			    });
 			ParsedExpressionIterator::EnumerateChildren(
-			    *lambda_expr.RightMutable(),
-			    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
+			    *lambda_expr.RightMutable(), [&](std::unique_ptr<ParsedExpression> &child) {
+				    DoUpdateSetQualify(child, table_name, columns, lambda_params);
+			    });
 			continue;
 		}
 
@@ -260,15 +262,16 @@ void DoUpdateSetQualifyInLambda(FunctionExpression &function, const std::string 
 
 		// Only qualify in the RHS of the expression.
 		ParsedExpressionIterator::EnumerateChildren(
-		    *lambda_expr.RightMutable(),
-		    [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
+		    *lambda_expr.RightMutable(), [&](std::unique_ptr<ParsedExpression> &child) {
+			    DoUpdateSetQualify(child, table_name, columns, lambda_params);
+		    });
 
 		lambda_params.pop_back();
 	}
 }
 
 void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::string &table_name,
-                        std::vector<identifier_set_t> &lambda_params) {
+                        const ColumnList &columns, std::vector<identifier_set_t> &lambda_params) {
 	// We avoid ambiguity with EXCLUDED columns by qualifying all column references.
 	switch (expr->GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
@@ -278,7 +281,8 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		}
 
 		// Don't qualify lambda parameters.
-		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		const auto rule = columns.ColumnExists(col_ref.GetColumnName()) ? NameCase::Exact : NameCase::Any;
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetColumnName(), rule)) {
 			return;
 		}
 
@@ -290,7 +294,7 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		// Special-handling for lambdas, which are inside function expressions.
 		auto &function = expr->Cast<FunctionExpression>();
 		if (function.IsLambdaFunction()) {
-			return DoUpdateSetQualifyInLambda(function, table_name, lambda_params);
+			return DoUpdateSetQualifyInLambda(function, table_name, columns, lambda_params);
 		}
 		break;
 	}
@@ -301,8 +305,9 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		break;
 	}
 
-	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { DoUpdateSetQualify(child, table_name, lambda_params); });
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
+		DoUpdateSetQualify(child, table_name, columns, lambda_params);
+	});
 }
 
 std::unique_ptr<UpdateSetInfo> CreateSetInfoForReplace(TableCatalogEntry &table, InsertQueryNode &insert,
@@ -435,25 +440,17 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 		}
 		return arbiters;
 	}
-	auto &columns = table.GetColumns();
-	identifier_map_t<idx_t> specified_columns;
-	for (idx_t i = 0; i < on_conflict_info.indexed_columns.size(); i++) {
-		specified_columns[on_conflict_info.indexed_columns[i]] = i;
-		auto column_index = table.GetColumnIndex(on_conflict_info.indexed_columns[i]);
+	irs::containers::NodeHashSet<column_t> on_conflict_filter;
+	for (auto &name : on_conflict_info.indexed_columns) {
+		auto column_index = table.GetColumnIndex(name);
 		if (column_index.index == COLUMN_IDENTIFIER_ROW_ID) {
 			throw BinderException("Cannot specify ROWID as ON CONFLICT target");
 		}
-		auto &col = columns.GetColumn(column_index);
+		auto &col = table.GetColumn(column_index);
 		if (col.Generated()) {
 			throw BinderException("Cannot specify a generated column as ON CONFLICT target");
 		}
-	}
-	irs::containers::NodeHashSet<column_t> on_conflict_filter;
-	for (auto &col : columns.Physical()) {
-		auto entry = specified_columns.find(col.Name());
-		if (entry != specified_columns.end()) {
-			on_conflict_filter.insert(col.Physical().index);
-		}
+		on_conflict_filter.insert(col.Physical().index);
 	}
 	bool deferred_index_matches = false;
 	for (auto &index : storage_info.index_info) {
@@ -550,7 +547,7 @@ static std::unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &c
 static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns) {
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &names = expr->Cast<ColumnRefExpression>().ColumnNames();
-		if (names.size() == 2 && names[0] == "excluded" && columns.ColumnExists(names[1])) {
+		if (names.size() == 2 && SameInAnyCase(names[0], "excluded") && columns.ColumnExists(names[1])) {
 			expr = ProposedValue(columns.GetColumn(names[1]), false);
 		}
 		return;
@@ -720,14 +717,14 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			idx_t set_index = 0;
 			for (auto &col : on_conflict_info.set_info->expressions) {
 				std::vector<identifier_set_t> lambda_params;
-				DoUpdateSetQualify(col, table_name, lambda_params);
+				DoUpdateSetQualify(col, table_name, columns, lambda_params);
 				if (!col->Equals(ColumnRefExpression(on_conflict_info.set_info->columns[set_index++], "excluded"))) {
 					CastProposedValues(col, columns);
 				}
 			}
 			if (on_conflict_info.set_info->condition) {
 				std::vector<identifier_set_t> lambda_params;
-				DoUpdateSetQualify(on_conflict_info.set_info->condition, table_name, lambda_params);
+				DoUpdateSetQualify(on_conflict_info.set_info->condition, table_name, columns, lambda_params);
 				CastProposedValues(on_conflict_info.set_info->condition, columns);
 				update_action->condition = std::move(on_conflict_info.set_info->condition);
 			}

@@ -372,7 +372,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t colum
 	full_error_message = absl::StrCat(error_message, "\n", fixes, "\n", reader_options.ToString(current_path), "\n");
 }
 
-CSVError CSVError::ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names) {
+CSVError CSVError::ColumnTypesError(AnyCaseNameMap<idx_t> sql_types_per_column, const std::vector<Identifier> &names) {
 	for (auto &name : names) {
 		sql_types_per_column.erase(name);
 	}

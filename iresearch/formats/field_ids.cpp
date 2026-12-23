@@ -14,7 +14,7 @@ namespace duckdb {
 constexpr const char *FieldID::DUCKDB_FIELD_ID;
 constexpr const char *FieldID::DUCKDB_NULLABLE;
 
-ChildFieldIDs::ChildFieldIDs() : ids(std::make_unique<identifier_map_t<FieldID>>()) {
+ChildFieldIDs::ChildFieldIDs() : ids(std::make_unique<AnyCaseNameMap<FieldID>>()) {
 }
 
 ChildFieldIDs ChildFieldIDs::Copy() const {
@@ -116,7 +116,7 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 	D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 	for (idx_t i = 0; i < struct_children.size(); i++) {
 		const auto &col_name = StructType::GetChildName(struct_type, i);
-		if (col_name == FieldID::DUCKDB_FIELD_ID || col_name == FieldID::DUCKDB_NULLABLE) {
+		if (SameInAnyCase(col_name, FieldID::DUCKDB_FIELD_ID) || SameInAnyCase(col_name, FieldID::DUCKDB_NULLABLE)) {
 			continue;
 		}
 
@@ -143,9 +143,9 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 			D_ASSERT(StructType::GetChildTypes(child_type).size() == nested_children.size());
 			for (idx_t nested_i = 0; nested_i < nested_children.size(); nested_i++) {
 				const auto &nested_name = StructType::GetChildName(child_type, nested_i);
-				if (nested_name == FieldID::DUCKDB_FIELD_ID) {
+				if (SameInAnyCase(nested_name, FieldID::DUCKDB_FIELD_ID)) {
 					field_id_value = &nested_children[nested_i];
-				} else if (nested_name == FieldID::DUCKDB_NULLABLE) {
+				} else if (SameInAnyCase(nested_name, FieldID::DUCKDB_NULLABLE)) {
 					nullable_value = &nested_children[nested_i];
 				} else {
 					child_field_ids_value = &child_value;

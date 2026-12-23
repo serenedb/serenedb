@@ -75,7 +75,7 @@ static std::unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 	auto secret = std::make_unique<KeyValueSecret>(input.scope, input.type, input.provider, input.name);
 	secret->redact_keys = {"secret", "session_token", "bearer_token", "http_proxy_password"};
 
-	if (input.type == "r2") {
+	if (SameInAnyCase(input.type, "r2")) {
 		auto account_id_entry = input.options.find("account_id");
 		if (account_id_entry != input.options.end()) {
 			// Match httpfs' R2 defaults, but let explicitly vended options override them.

@@ -74,7 +74,7 @@ private:
 		}
 		view_names = view_columns->names;
 		std::copy_n(view.aliases.begin(), std::min(view.aliases.size(), view_names.size()), view_names.begin());
-		QueryResult::DeduplicateColumns(view_names);
+		QueryResult::DeduplicateColumns(view_names, NameCase::Exact);
 		column_count = view_columns->types.size();
 	}
 

@@ -29,7 +29,7 @@ std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std:
                                   const Identifier &option_name);
 std::vector<idx_t> ParseColumnsOrdered(const Value &value, const std::vector<Identifier> &names, const Identifier &option_name);
 std::vector<BoundOrderByNode> ParseOrderByColumns(Binder &binder, const std::vector<Value> &set,
-                                             const BoundStatement &bound_statement, const Identifier &option_name);
+                                             const BoundStatement &bound_statement);
 DUCKDB_API std::vector<BoundOrderByNode> BindOrderByNodes(Binder &binder, TableIndex table_index, const Identifier &alias,
                                                      const std::vector<Identifier> &names, const std::vector<LogicalType> &types,
                                                      std::vector<OrderByNode> &orders);

@@ -77,7 +77,7 @@ private:
 	};
 	ClientContext &context;
 	idx_t next_relation_ordinal = 0;
-	identifier_set_t relation_aliases;
+	AnyCaseNameSet relation_aliases;
 	std::vector<std::reference_wrapper<LogicalOperator>> ancestors;
 	std::vector<NamedRelation> named_relations;
 };

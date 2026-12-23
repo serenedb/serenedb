@@ -954,7 +954,7 @@ std::string SetIndexOptionsInfo::ToString() const {
 //===--------------------------------------------------------------------===//
 ResetIndexOptionsInfo::ResetIndexOptionsInfo() : AlterIndexInfo(AlterIndexType::RESET_INDEX_OPTIONS) {
 }
-ResetIndexOptionsInfo::ResetIndexOptionsInfo(const AlterEntryData &data, identifier_set_t options_p)
+ResetIndexOptionsInfo::ResetIndexOptionsInfo(const AlterEntryData &data, AnyCaseNameSet options_p)
     : AlterIndexInfo(AlterIndexType::RESET_INDEX_OPTIONS, data), options(std::move(options_p)) {
 }
 ResetIndexOptionsInfo::~ResetIndexOptionsInfo() {
@@ -1178,7 +1178,7 @@ std::string SetTableOptionsInfo::ToString() const {
 ResetTableOptionsInfo::ResetTableOptionsInfo() : AlterTableInfo(AlterTableType::RESET_TABLE_OPTIONS) {
 }
 
-ResetTableOptionsInfo::ResetTableOptionsInfo(const AlterEntryData &data, identifier_set_t table_options)
+ResetTableOptionsInfo::ResetTableOptionsInfo(const AlterEntryData &data, AnyCaseNameSet table_options)
     : AlterTableInfo(AlterTableType::RESET_TABLE_OPTIONS, data), table_options(std::move(table_options)) {
 }
 

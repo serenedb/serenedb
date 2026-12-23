@@ -110,7 +110,7 @@ class SecretStore final : public duckdb::SecretStorage {
           SDB_PARK_ONCE_ON_FAILURE("pause_secret_lookup_outside_sessions");
         }
         auto& secret = *entry.Cast<duckdb::SecretCatalogEntry>().secret;
-        if (secret.secret->GetType() == type) {
+        if (duckdb::SameInAnyCase(secret.secret->GetType(), type)) {
           best = SelectBestMatch(secret, path, tie_break_offset, best);
         }
       });

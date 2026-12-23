@@ -36,7 +36,7 @@ bool ExpressionBinder::IsArgumentReference(const ColumnRefExpression &col_ref) {
 	}
 	if (lambda_bindings) {
 		for (auto &binding : *lambda_bindings) {
-			if (binding.HasMatchingBinding(col_ref.GetColumnName())) {
+			if (binding.HasMatchingBinding(col_ref.GetColumnName(), NameCase::Any)) {
 				return true;
 			}
 		}
@@ -139,7 +139,7 @@ BindResult ExpressionBinder::DispatchToScope(idx_t scope, std::unique_ptr<Parsed
 	return result;
 }
 
-BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, idx_t depth,
+BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, NameCase rule, idx_t depth,
                                                   std::unique_ptr<ParsedExpression> &expr_ptr, ErrorData local_error) {
 	auto bind_error = std::move(local_error);
 	// the index of a scope is a depth, so a scope pushed or popped while the search is running would
@@ -148,7 +148,7 @@ BindResult ExpressionBinder::BindInEnclosingScope(ColumnRefExpression &col_ref, 
 	idx_t scope = 1;
 	while (scope < initial_scope_count) {
 		D_ASSERT(ScopeCount() == initial_scope_count);
-		auto resolution = ResolveColumn(col_ref, scope);
+		auto resolution = ResolveColumn(col_ref, scope, rule);
 		if (!resolution.found) {
 			// no scope reaches the name: report it against every scope that was searched
 			CombineErrors(bind_error, std::move(resolution.error));
@@ -236,7 +236,7 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 	auto alias = expr->GetAlias();
 	BindResult result;
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF &&
-	    expr->Cast<ColumnRefExpression>().MacroParameter().IsValid() && !MatchesGroup(*expr)) {
+	    expr->Cast<ColumnRefExpression>().MacroParameter().IsValid() && !MatchesGroup(*expr, NameCase::Any)) {
 		auto &column = expr->Cast<ColumnRefExpression>();
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
@@ -315,7 +315,7 @@ bool ExpressionBinder::IsPotentialAlias(const ColumnRefExpression &colref) {
 		return true;
 	}
 	if (colref.ColumnNames().size() == 2) {
-		return colref.ColumnNames()[0] == "alias";
+		return SameInAnyCase(colref.ColumnNames()[0], "alias");
 	}
 	return false;
 }

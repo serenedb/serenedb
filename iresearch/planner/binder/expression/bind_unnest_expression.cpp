@@ -404,7 +404,8 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 static bool IsSetReturningCall(const FunctionExpression &function) {
 	for (auto &argument : function.GetArguments()) {
 		auto &expression = argument.GetExpression();
-		if (argument.GetName() == "set_returning" && expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
+		if (SameInAnyCase(argument.GetName(), "set_returning") &&
+		    expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
 		    expression.Cast<ConstantExpression>().GetLiteral() == Literal::Boolean(true)) {
 			return true;
 		}

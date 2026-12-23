@@ -45,7 +45,7 @@ static std::string_view ScopePrefix(SetScope scope) {
 }
 
 static bool IsSearchPathList(const Identifier &name, const ParsedExpression &value) {
-	if (name != "search_path" || value.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+	if (!SameInAnyCase(name, "search_path") || value.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
 		return false;
 	}
 	auto &literal = value.Cast<ConstantExpression>().GetLiteral();

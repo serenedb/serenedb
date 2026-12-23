@@ -166,7 +166,7 @@ static LogicalPlanSQLExportResult ExportJoin(LogicalOperator &op, LogicalPlanSQL
 	if (right_plain && right_plain->where_clause) {
 		right_plain = nullptr;
 	}
-	identifier_set_t left_aliases, right_aliases;
+	AnyCaseNameSet left_aliases, right_aliases;
 	if (left_plain) {
 		LogicalPlanSQLExportHelpers::CollectScopeAliases(*left_plain->from_table, left_aliases);
 		if (left_aliases.count(right.GetValue().relation_alias)) {

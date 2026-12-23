@@ -258,7 +258,7 @@ std::pair<std::string, Value> PEGTransformerFactory::TransformDatabaseAllowConne
 
 static std::string SettingName(const Identifier &name) {
 	const auto option = DBConfig::GetOptionByName(name);
-	return option && name == Identifier(option->name) ? std::string(option->name) : name.GetIdentifierName();
+	return option && SameInAnyCase(name, option->name) ? std::string(option->name) : name.GetIdentifierName();
 }
 
 void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, ParseResult &config,
@@ -288,7 +288,7 @@ void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, Par
 		return;
 	}
 	std::string text;
-	if (setting.name == "search_path") {
+	if (SameInAnyCase(setting.name, "search_path")) {
 		auto statement = TransformStandardAssignment(transformer, setting, std::move(values));
 		auto &assigned = *statement->Cast<SetVariableStatement>().value;
 		if (assigned.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {

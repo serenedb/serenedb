@@ -59,7 +59,7 @@ static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &
 
 	for (size_t i = 0; i < struct_children.size(); i++) {
 		auto &child = struct_children[i];
-		if (child.first == key) {
+		if (SameInAnyCase(child.first, key)) {
 			found_key = true;
 			key_index = i;
 			return_type = child.second;

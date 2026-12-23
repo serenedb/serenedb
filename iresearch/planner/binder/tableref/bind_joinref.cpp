@@ -50,7 +50,7 @@ static std::unique_ptr<Expression> AddCondition(ClientContext &context, Binder &
 
 bool Binder::TryFindBinding(const Identifier &using_column, const std::string &join_side, BindingAlias &result) {
 	// for each using column, get the matching binding
-	auto bindings = bind_context.GetMatchingBindings(using_column);
+	auto bindings = bind_context.GetMatchingBindings(using_column, NameCase::Any);
 	if (bindings.empty()) {
 		return false;
 	}
@@ -63,7 +63,7 @@ bool Binder::TryFindBinding(const Identifier &using_column, const std::string &j
 			    absl::StrJoin(bindings, "", [&](std::string *out, const auto &binding_ref) {
 				    auto &other_binding = binding_ref.get();
 				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
-				                    bind_context.GetActualColumnName(other_binding, using_column));
+				                    other_binding.GetRegisteredColumnName(using_column).GetIdentifierName());
 			    })));
 		} else {
 			result = binding.get().GetBindingAlias();
@@ -80,14 +80,12 @@ BindingAlias Binder::FindBinding(const Identifier &using_column, const std::stri
 	return result;
 }
 
-static void AddUsingBindings(UsingColumnSet &set, optional_ptr<UsingColumnSet> input_set,
+static void AddUsingBindings(BindContext &context, UsingColumnSet &set, optional_ptr<UsingColumnSet> input_set,
                              const BindingAlias &input_binding) {
 	if (input_set) {
-		for (auto &entry : input_set->bindings) {
-			set.bindings.push_back(entry);
-		}
+		set.columns.insert(set.columns.end(), input_set->columns.begin(), input_set->columns.end());
 	} else {
-		set.bindings.push_back(input_binding);
+		set.columns.push_back({input_binding, context.GetActualColumnName(input_binding, set.name)});
 	}
 }
 
@@ -261,17 +259,17 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		}
 		// now bind the rhs -- iterate in left-table column order
 		for (auto &column_name : lhs_columns) {
-			auto right_using_binding = right_binder.bind_context.GetUsingBinding(column_name);
-
 			BindingAlias right_binding;
-			// loop over the set of lhs columns, and figure out if there is a table in the rhs with the same name
-			if (!right_using_binding) {
-				if (!right_binder.TryFindBinding(column_name, "right", right_binding)) {
-					// no match found for this column on the rhs: skip
-					continue;
-				}
+			if (!right_binder.bind_context.GetUsingBinding(column_name, NameCase::Any) &&
+			    !right_binder.TryFindBinding(column_name, "right", right_binding)) {
+				// no match found for this column on the rhs: skip
+				continue;
 			}
-			extra_using_columns.push_back(column_name);
+			const auto right_bindings = right_binder.bind_context.GetMatchingBindings(column_name, NameCase::Any);
+			const auto &right_name = right_bindings.front().get().GetRegisteredColumnName(column_name);
+			if (right_name == column_name || !lhs_columns_seen.contains(right_name)) {
+				extra_using_columns.push_back(column_name);
+			}
 		}
 		// no matching columns: PG treats NATURAL JOIN as cross join
 		break;
@@ -302,13 +300,13 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 			// we check if there is ALREADY a using column of the same name in the left and right set
 			// this can happen if we chain USING clauses
 			// e.g. x JOIN y USING (c) JOIN z USING (c)
-			auto left_using_binding = left_binder.bind_context.GetUsingBinding(using_column);
-			auto right_using_binding = right_binder.bind_context.GetUsingBinding(using_column);
+			auto left_using_binding = left_binder.bind_context.GetUsingBinding(using_column, NameCase::Any);
+			auto right_using_binding = right_binder.bind_context.GetUsingBinding(using_column, NameCase::Any);
 			if (!left_using_binding) {
-				left_binder.bind_context.GetMatchingBinding(using_column);
+				left_binder.bind_context.GetMatchingBinding(using_column, NameCase::Any);
 			}
 			if (!right_using_binding) {
-				right_binder.bind_context.GetMatchingBinding(using_column);
+				right_binder.bind_context.GetMatchingBinding(using_column, NameCase::Any);
 			}
 			left_using_bindings.push_back(left_using_binding);
 			right_using_bindings.push_back(right_using_binding);
@@ -320,6 +318,7 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 			BindingAlias right_binding;
 
 			auto set = std::make_unique<UsingColumnSet>();
+			set->name = using_column;
 			auto &left_using_binding = left_using_bindings[i];
 			auto &right_using_binding = right_using_bindings[i];
 			left_binding = RetrieveUsingBinding(left_binder, left_using_binding, using_column, "left");
@@ -333,11 +332,11 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 			extra_conditions.push_back(
 			    AddCondition(context, left_binder, right_binder, left_binding, right_binding, using_column, type));
 
-			AddUsingBindings(*set, left_using_binding, left_binding);
-			AddUsingBindings(*set, right_using_binding, right_binding);
+			AddUsingBindings(left_binder.bind_context, *set, left_using_binding, left_binding);
+			AddUsingBindings(right_binder.bind_context, *set, right_using_binding, right_binding);
 			SetPrimaryBinding(*set, result->type, left_binding, right_binding);
-			bind_context.TransferUsingBinding(left_binder.bind_context, left_using_binding, *set, using_column);
-			bind_context.TransferUsingBinding(right_binder.bind_context, right_using_binding, *set, using_column);
+			bind_context.TransferUsingBinding(left_binder.bind_context, left_using_binding, *set);
+			bind_context.TransferUsingBinding(right_binder.bind_context, right_using_binding, *set);
 			AddUsingBindingSet(std::move(set));
 		}
 	}

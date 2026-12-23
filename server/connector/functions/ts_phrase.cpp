@@ -360,7 +360,7 @@ void AppendPhraseArgs(irs::ByPhraseOptions& options, const FilterContext& ctx,
   irs::ValueAnalyzer value_analyzer;
   PositionedTokens tokens{analyzer.Traits()};
   for (const auto& name : func.Function().GetNamedArguments()) {
-    if (name != "slop") {
+    if (!duckdb::SameInAnyCase(name, "slop")) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_phrase has no argument named ", name.GetIdentifierName()),

@@ -1,7 +1,17 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
+
+optional_idx SelectBindState::FindAlias(const ColumnRefExpression &colref, NameCase rule) const {
+	if (!ExpressionBinder::IsPotentialAlias(colref)) {
+		return optional_idx();
+	}
+	const auto alias = alias_map.Find(colref.GetColumnName(), rule);
+	return alias ? optional_idx(alias->second) : optional_idx();
+}
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 	ReferenceAlias(index);

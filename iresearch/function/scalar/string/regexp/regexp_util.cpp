@@ -92,7 +92,7 @@ void ParseGroupNameList(const std::string &function_name, const Value &list_val,
 	if (children.empty()) {
 		throw BinderException("Group name list must be non-empty");
 	}
-	identifier_set_t name_set;
+	AnyCaseNameSet name_set;
 	for (auto &child : children) {
 		if (child.IsNull()) {
 			throw BinderException("NULL group name in %s", function_name);

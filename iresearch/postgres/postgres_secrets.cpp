@@ -128,8 +128,8 @@ std::unique_ptr<BaseSecret> PostgresSecrets::CreateFunction(ClientContext &conte
 	return std::move(result);
 }
 
-const identifier_set_t &PostgresSecrets::RedactedOptionNames() {
-	static const identifier_set_t names {"password", "sslpassword", "oauth_client_secret", "uri"};
+const AnyCaseNameSet &PostgresSecrets::RedactedOptionNames() {
+	static const AnyCaseNameSet names{"password", "sslpassword", "oauth_client_secret", "uri"};
 	return names;
 }
 

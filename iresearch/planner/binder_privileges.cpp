@@ -257,7 +257,7 @@ void Binder::Deny(const PrivilegeCheck &check, const RelationChecks &checks) {
 
 void Binder::CheckColumnRead(Binding &binding, const Identifier &column) {
 	column_t index;
-	if (!binding.checks.role || !binding.TryGetBindingIndex(column, index)) {
+	if (!binding.checks.role || !binding.TryGetBindingIndex(column, NameCase::Any, index)) {
 		return;
 	}
 	auto &relation = *binding.GetStandardEntry();

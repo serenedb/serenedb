@@ -56,7 +56,8 @@ public:
 	//! Returns the error message for an invalid lambda parameter list
 	static std::string InvalidParametersErrorMessage();
 	//! Returns true, if the column_name is a lambda parameter name
-	static bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const Identifier &column_name);
+	static bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const Identifier &column_name,
+	                              NameCase rule);
 
 	std::string ToString() const override;
 	bool Equals(const ParsedExpression &other) const override;

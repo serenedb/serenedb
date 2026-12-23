@@ -260,7 +260,7 @@ PEGTransformerFactory::TransformStandardAssignment(PEGTransformer &transformer,
 	// PG-compat for serenedb: SET search_path accepts comma-separated lists
 	// and unquoted/string-literal/DEFAULT shapes. Normalize into a single
 	// already-PG-quoted string before producing the SetVariableStatement.
-	if (set_variable_or_setting.name == "search_path") {
+	if (SameInAnyCase(set_variable_or_setting.name, "search_path")) {
 		return TransformSetSearchPath(set_variable_or_setting.name, set_variable_or_setting.scope,
 		                              std::move(set_assignment));
 	}

@@ -71,7 +71,7 @@ LevenshteinArgs ParseLevenshteinArgs(
   }
   const auto& names = func.Function().GetNamedArguments();
   for (size_t i = 0; i < names.size(); ++i) {
-    const auto& alias = names[i];
+    const auto alias = absl::AsciiStrToLower(names[i].GetIdentifierName());
     const auto& named = children[positional + i];
     if (alias == "transpositions") {
       if (positional >= 3) {
@@ -91,7 +91,7 @@ LevenshteinArgs ParseLevenshteinArgs(
     } else {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("ts_levenshtein has no argument named ",
-                              alias.GetIdentifierName()),
+                              names[i].GetIdentifierName()),
                       ERR_HINT(kSyntaxHint));
     }
   }

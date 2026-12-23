@@ -2101,20 +2101,20 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberedParame
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColLabelParameter(PEGTransformer &transformer,
                                                                                const std::string &col_label) {
 	// ColLabelParameter <- '$' ColLabel
-	const std::string &identifier = col_label;
+	Identifier identifier(absl::AsciiStrToLower(col_label));
 
 	auto expr = std::make_unique<ParameterExpression>();
 	idx_t known_param_index = DConstants::INVALID_INDEX;
 
-	transformer.GetParam(Identifier(identifier), known_param_index, PreparedParamType::NAMED);
+	transformer.GetParam(identifier, known_param_index, PreparedParamType::NAMED);
 
 	if (known_param_index == DConstants::INVALID_INDEX) {
 		// New named parameter gets the next available index
 		known_param_index = transformer.ParamCount() + 1;
-		transformer.SetParam(Identifier(identifier), known_param_index, PreparedParamType::NAMED);
+		transformer.SetParam(identifier, known_param_index, PreparedParamType::NAMED);
 	}
 
-	expr->IdentifierMutable() = Identifier(identifier);
+	expr->IdentifierMutable() = std::move(identifier);
 	transformer.SetParamCount(std::max<idx_t>(transformer.ParamCount(), known_param_index));
 	return std::move(expr);
 }

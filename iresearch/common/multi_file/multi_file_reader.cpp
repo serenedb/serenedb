@@ -2,6 +2,7 @@
 #include "iresearch/function/partition_stats.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/common/types.hpp"
@@ -138,7 +139,7 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 	for (idx_t child_idx = 0; child_idx < children.size(); child_idx++) {
 		auto &name = child_types[child_idx].first;
 		auto &child = children[child_idx];
-		if (name == MultiFileReader::FILE_PATH_FIELD) {
+		if (SameInAnyCase(name, MultiFileReader::FILE_PATH_FIELD)) {
 			if (child.IsNull() || child.type().id() != LogicalTypeId::VARCHAR) {
 				throw ParserException("%s reader requires the \"%s\" field of a file struct to be a non-NULL VARCHAR",
 				                      function_name, MultiFileReader::FILE_PATH_FIELD);
@@ -230,24 +231,24 @@ static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool 
 		    "'children', not %d",
 		    fields.size());
 	}
-	if (fields[0].first != "name") {
+	if (!SameInAnyCase(fields[0].first, "name")) {
 		throw InvalidInputException("'schema' expects the first field of the struct to be called 'name'");
 	}
 	if (fields[0].second.id() != LogicalTypeId::VARCHAR) {
 		throw InvalidInputException("'schema' expects the 'name' field to be of type VARCHAR, not %s",
 		                            magic_enum::enum_name(fields[0].second.id()));
 	}
-	if (fields[1].first != "type") {
+	if (!SameInAnyCase(fields[1].first, "type")) {
 		throw InvalidInputException("'schema' expects the second field of the struct to be called 'type'");
 	}
 	if (fields[1].second.id() != LogicalTypeId::VARCHAR) {
 		throw InvalidInputException("'schema' expects the 'type' field to be of type VARCHAR, not %s",
 		                            magic_enum::enum_name(fields[1].second.id()));
 	}
-	if (fields[2].first != "default_value") {
+	if (!SameInAnyCase(fields[2].first, "default_value")) {
 		throw InvalidInputException("'schema' expects the third field of the struct to be called 'default_value'");
 	}
-	if (fields.size() == 4 && fields[3].first != "children") {
+	if (fields.size() == 4 && !SameInAnyCase(fields[3].first, "children")) {
 		throw InvalidInputException("'schema' expects the fourth field of the struct to be called 'children'");
 	}
 }
@@ -564,9 +565,9 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 
 		for (auto &part : partitions) {
 			idx_t hive_partitioning_index;
-			auto lookup = absl::c_find_if(names, [&](const Identifier &col_name) { return col_name == part.first; });
-			if (lookup != names.end()) {
-				auto idx = NumericCast<idx_t>(lookup - names.begin());
+			const auto in_file = FindName(names, part.first, NameCase::Any);
+			if (in_file.IsValid()) {
+				const auto idx = in_file.GetIndex();
 				if (bind_data.filename_idx == idx) {
 					throw BinderException(
 					    "Option filename adds column \"%s\", but a hive partition column with this "
@@ -644,18 +645,12 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
                                    const std::vector<MultiFileColumnDefinition> &global_columns,
                                    const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                    optional_ptr<MultiFileReaderGlobalState> global_state) {
-	// create a map of name -> column index
-	auto &local_columns = reader_data.reader->GetColumns();
 	auto &file = reader_data.reader->file;
-	case_insensitive_map_t<idx_t> name_map;
+	std::optional<FileColumnNames> file_columns;
 	// a column a file lacks is read as NULL when the schema is a union of the files - a schema given up front instead
 	// says what such a column is read as, which the column mapper takes care of
-	const bool missing_columns_are_null = file_options.SchemaIsUnion() && file_options.schema.empty();
-	if (missing_columns_are_null) {
-		for (idx_t col_idx = 0; col_idx < local_columns.size(); col_idx++) {
-			auto &column = local_columns[col_idx];
-			name_map[column.name.GetIdentifierName()] = col_idx;
-		}
+	if (file_options.SchemaIsUnion() && file_options.schema.empty()) {
+		file_columns.emplace(reader_data.reader->GetColumns(), global_columns);
 	}
 	absl::btree_map<std::string, std::string> hive_partitions;
 	bool hive_partitions_parsed = false;
@@ -673,20 +668,11 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 		if (IsVirtualColumn(column_id)) {
 			continue;
 		}
-		if (missing_columns_are_null) {
-			auto &column = global_columns[column_id];
-			auto &name = column.name;
-			auto &type = column.type;
-
-			auto entry = name_map.find(name.GetIdentifierName());
-			bool not_present_in_file = entry == name_map.end();
-			if (not_present_in_file) {
-				// we need to project a column with name \"global_name\" - but it does not exist in the current file
-				// push a NULL value of the specified type
-				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : type;
-				reader_data.constant_map.Add(global_idx, Value(constant_type));
-				continue;
-			}
+		if (file_columns && !file_columns->Find(global_columns[column_id].name).IsValid()) {
+			// we need to project a column with name \"global_name\" - but it does not exist in the current file
+			// push a NULL value of the specified type
+			auto &constant_type = col_id.HasType() ? col_id.GetScanType() : global_columns[column_id].type;
+			reader_data.constant_map.Add(global_idx, Value(constant_type));
 		}
 	}
 }
@@ -1086,28 +1072,6 @@ FileGlobInput MultiFileReader::GetGlobInput(TableFunctionMultiFileWrapper &inter
 }
 
 HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index) : value(std::move(value_p)), index(index) {
-}
-
-void UnionByName::CombineUnionTypes(const std::vector<std::string> &col_names, const std::vector<LogicalType> &sql_types,
-                                    std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
-                                    identifier_map_t<idx_t> &union_names_map) {
-	D_ASSERT(col_names.size() == sql_types.size());
-
-	for (idx_t col = 0; col < col_names.size(); ++col) {
-		Identifier col_name(col_names[col]);
-		auto union_find = union_names_map.find(col_name);
-
-		if (union_find != union_names_map.end()) {
-			// given same name , union_col's type must compatible with col's type
-			auto &current_type = union_col_types[union_find->second];
-			auto compatible_type = LogicalType::DefaultForceMaxLogicalType(current_type, sql_types[col]);
-			union_col_types[union_find->second] = compatible_type;
-		} else {
-			union_names_map[col_name] = union_col_names.size();
-			union_col_names.emplace_back(col_name);
-			union_col_types.emplace_back(sql_types[col]);
-		}
-	}
 }
 
 bool MultiFileOptions::AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context) {

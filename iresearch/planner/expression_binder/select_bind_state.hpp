@@ -20,18 +20,19 @@ namespace duckdb {
 //! Bind state during a SelectNode
 struct SelectBindState {
 	// Mapping of (alias -> index) and a mapping of (Expression -> index) for the SELECT list
-	identifier_map_t<idx_t> alias_map;
+	QueryNames<idx_t> alias_map;
 	parsed_expression_map_t<idx_t> projection_map;
 	//! The original unparsed expressions. This is exported after binding, because the binding might change the
 	//! expressions (e.g. when a * clause is present)
 	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
 	std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
 	parsed_expression_map_t<ProjectionIndex> group_map;
-	identifier_map_t<ProjectionIndex> group_alias_map;
+	QueryNames<ProjectionIndex> group_alias_map;
 	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
 	irs::containers::NodeHashSet<idx_t> used_group_aliases;
 
 public:
+	optional_idx FindAlias(const ColumnRefExpression &colref, NameCase rule) const;
 	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {

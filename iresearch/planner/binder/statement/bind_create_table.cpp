@@ -403,14 +403,20 @@ void BoundCreateTableInfo::AddSubDependency(AlterTableType alter, const Identifi
 	subdependency = SubDependency {alter, name};
 }
 
-static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_set_t &names) {
+namespace {
+
+void CollectColumnNames(const ParsedExpression &expr, const ColumnList &columns, identifier_set_t &names) {
 	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		names.insert(expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+		auto name = expr.Cast<ColumnRefExpression>().GetColumnName();
+		columns.GetColumnIndex(name);
+		names.insert(std::move(name));
 		return;
 	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
+	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, columns, names); });
 }
+
+} // namespace
 
 static std::string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
 	auto &table = base.GetTableName().GetIdentifierName();
@@ -427,9 +433,9 @@ static std::string DefaultConstraintName(const CreateTableInfo &base, const Cons
 		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", IdentifierNameFormatter()), "_key");
 	}
 	case ConstraintType::CHECK: {
-		case_insensitive_set_t columns;
-		CollectColumnNames(*constraint.Cast<CheckConstraint>().expression, columns);
-		return columns.size() == 1 ? absl::StrCat(table, "_", *columns.begin(), "_check")
+		identifier_set_t columns;
+		CollectColumnNames(*constraint.Cast<CheckConstraint>().expression, base.columns, columns);
+		return columns.size() == 1 ? absl::StrCat(table, "_", columns.begin()->GetIdentifierName(), "_check")
 		                           : absl::StrCat(table, "_check");
 	}
 	case ConstraintType::FOREIGN_KEY:
@@ -664,7 +670,8 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 	                                       base.columns.IsCaseSensitive());
 	auto expr_binder = ExpressionBinder(*binder, context);
 	ErrorData ignore;
-	auto table_binding = binder->bind_context.GetBinding(base.GetTableName(), ignore);
+	auto table_binding =
+	    binder->bind_context.GetBinding(BindingAlias(base.GetTableName()), NameCase::Exact, ignore);
 	D_ASSERT(table_binding && !ignore.HasError());
 
 	auto bind_order = info.column_dependency_manager.GetBindOrder(base.columns);

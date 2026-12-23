@@ -14,9 +14,9 @@
 #include "iresearch/common/types.hpp"
 namespace duckdb {
 
-using named_parameter_type_map_t = identifier_map_t<LogicalType>;
-using named_parameter_map_t = identifier_map_t<Value>;
+using named_parameter_type_map_t = AnyCaseNameMap<LogicalType>;
+using named_parameter_map_t = AnyCaseNameMap<Value>;
 //! The named arguments of a call, in the order they were passed
-using named_argument_map_t = InsertionOrderPreservingMap<Value, Identifier, identifier_map_t<idx_t>>;
+using named_argument_map_t = InsertionOrderPreservingMap<Value, Identifier, AnyCaseNameMap<idx_t>>;
 
 } // namespace duckdb

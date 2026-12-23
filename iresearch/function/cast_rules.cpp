@@ -546,7 +546,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 			for (idx_t to_member_idx = 0; to_member_idx < UnionType::GetMemberCount(to); to_member_idx++) {
 				auto &to_member_name = UnionType::GetMemberName(to, to_member_idx);
 
-				if (from_member_name == to_member_name) {
+				if (SameInAnyCase(from_member_name, to_member_name)) {
 					auto &from_member_type = UnionType::GetMemberType(from, from_member_idx);
 					auto &to_member_type = UnionType::GetMemberType(to, to_member_idx);
 
@@ -591,7 +591,7 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 		int64_t cost = -1;
 		if (named_struct_cast) {
 			// Collect the target members in a map for easy lookup
-			identifier_map_t<idx_t> target_members;
+			AnyCaseNameMap<idx_t> target_members;
 			for (idx_t target_idx = 0; target_idx < target_children.size(); target_idx++) {
 				auto &target_name = target_children[target_idx].first;
 				if (target_members.find(target_name) != target_members.end()) {

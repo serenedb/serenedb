@@ -38,7 +38,7 @@ struct BindingAlias {
 	std::vector<Identifier> GetSchemaPath() const;
 
 	//! Whether the (possibly less specific) `other` reference matches this (fully-qualified) binding alias
-	bool Matches(const BindingAlias &other) const;
+	bool Matches(const BindingAlias &other, NameCase rule) const;
 	bool operator==(const BindingAlias &other) const;
 	std::string ToString() const;
 

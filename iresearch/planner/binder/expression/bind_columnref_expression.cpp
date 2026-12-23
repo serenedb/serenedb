@@ -28,10 +28,10 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::CreateStructExtract(std::uni
 	return qualifier.CreateStructExtract(std::move(base), field_name);
 }
 
-void ExpressionBinder::QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr,
-                                          optional_ptr<ColumnAliasBinder> alias_binder) {
-	ColumnQualifier qualifier(binder, nullptr, alias_binder);
+void ExpressionBinder::QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr, NameCase rule) {
+	ColumnQualifier qualifier(binder);
 	qualifier.report_errors = false;
+	qualifier.rule = rule;
 	std::vector<identifier_set_t> lambda_params;
 	qualifier.QualifyColumnNames(expr, lambda_params);
 }
@@ -40,11 +40,11 @@ std::unique_ptr<ColumnQualifier> ExpressionBinder::CreateColumnQualifier() {
 	return std::make_unique<ColumnQualifier>(binder, lambda_bindings);
 }
 
-bool ExpressionBinder::MatchesGroup(ParsedExpression &expr) {
+bool ExpressionBinder::MatchesGroup(ParsedExpression &expr, NameCase rule) {
 	return false;
 }
 
-bool ExpressionBinder::ClaimsAlias(ColumnRefExpression &colref) {
+bool ExpressionBinder::ClaimsAlias(ColumnRefExpression &colref, NameCase rule) {
 	return false;
 }
 
@@ -53,9 +53,10 @@ BindResult ExpressionBinder::BindExpression(LambdaRefExpression &lambda_ref, idx
 	return (*lambda_bindings)[lambda_ref.LambdaIndex()].Bind(lambda_ref, depth);
 }
 
-std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error) {
+std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefExpression &col_ref, NameCase pass,
+                                                                 ErrorData &error) {
 	ColumnQualifier qualifier(binder, lambda_bindings);
-	return qualifier.QualifyColumnName(col_ref, error);
+	return qualifier.QualifyColumnName(col_ref, pass, error);
 }
 
 BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_t depth, bool root_expression,
@@ -68,8 +69,20 @@ BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_
 		return Bind(expr_ptr, depth, root_expression);
 	}
 
+	std::unique_ptr<ParsedExpression> expr;
 	ErrorData error;
-	auto expr = QualifyColumnName(col_ref_p, error);
+	for (const auto pass : NamePasses(NameCase::Any)) {
+		expr = QualifyColumnName(col_ref_p, pass, error);
+		if (expr) {
+			break;
+		}
+		if (pass == NameCase::Exact && col_ref_p.IsQualified()) {
+			auto enclosing = BindInEnclosingScope(col_ref_p, pass, depth, expr_ptr, ErrorData());
+			if (enclosing.expression) {
+				return enclosing;
+			}
+		}
+	}
 	if (!expr) {
 		// column wasn't found
 		if (ExpressionBinder::IsPotentialAlias(col_ref_p)) {
@@ -85,7 +98,7 @@ BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_
 			}
 		}
 		// the name does not resolve in this scope: look for it in the enclosing ones
-		return BindInEnclosingScope(col_ref_p, depth, expr_ptr, std::move(error));
+		return BindInEnclosingScope(col_ref_p, NameCase::Any, depth, expr_ptr, std::move(error));
 	}
 
 	expr->SetQueryLocation(col_ref_p.GetQueryLocation());
@@ -104,7 +117,7 @@ BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_
 		// which does not bind.
 		// An enclosing scope may still read it as a column, as in `z.z` where this scope has a column `z` and `z` is
 		// also a table alias further out.
-		return BindInEnclosingScope(col_ref_p, depth, expr_ptr, std::move(result.error));
+		return BindInEnclosingScope(col_ref_p, NameCase::Any, depth, expr_ptr, std::move(result.error));
 	}
 
 	// the above QualifyColumnName returned an individual column reference

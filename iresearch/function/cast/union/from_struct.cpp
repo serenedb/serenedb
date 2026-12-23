@@ -30,7 +30,7 @@ bool StructToUnionCast::AllowImplicitCastFromStruct(const LogicalType &source, c
 			}
 			continue;
 		}
-		if (target_field_name != field_name) {
+		if (!SameInAnyCase(target_field_name, field_name)) {
 			return false;
 		}
 		if (target_field != field && field != LogicalType::VARCHAR) {

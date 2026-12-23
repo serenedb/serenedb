@@ -135,15 +135,15 @@ QueryResult::~QueryResult() {
 
 void QueryResult::DeduplicateColumns(std::vector<std::string> &names, const std::string &separator) {
 	DeduplicateNames(
-	    names.size(), [&](idx_t i) -> const std::string & { return names[i]; },
+	    names.size(), NameCase::Any, [&](idx_t i) -> const std::string & { return names[i]; },
 	    [&](idx_t i, std::string &&name) { names[i] = std::move(name); }, [](idx_t) { return true; }, separator);
 }
 
-void QueryResult::DeduplicateColumns(std::vector<Identifier> &names,
+void QueryResult::DeduplicateColumns(std::vector<Identifier> &names, NameCase rule,
                                      const std::function<bool(const Identifier &)> &can_rename,
                                      const std::string &separator) {
 	DeduplicateNames(
-	    names.size(), [&](idx_t i) -> const std::string & { return names[i].GetIdentifierName(); },
+	    names.size(), rule, [&](idx_t i) -> const std::string & { return names[i].GetIdentifierName(); },
 	    [&](idx_t i, std::string &&name) { names[i] = Identifier(std::move(name)); },
 	    [&](idx_t i) { return !can_rename || can_rename(names[i]); }, separator);
 }

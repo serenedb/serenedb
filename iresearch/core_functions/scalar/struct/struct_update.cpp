@@ -21,7 +21,7 @@ static void StructUpdateFunction(DataChunk &args, ExpressionState &state, Vector
 	auto &starting_types = StructType::GetChildTypes(starting_vec.GetType());
 
 	auto &func_args = state.expr.Cast<BoundFunctionExpression>().GetChildren();
-	auto new_entries = identifier_tree_t<idx_t>();
+	auto new_entries = AnyCaseNameTree<idx_t>();
 	auto is_new_field = std::vector<bool>(args.ColumnCount(), true);
 
 	for (idx_t arg_idx = 1; arg_idx < func_args.size(); arg_idx++) {
@@ -69,7 +69,7 @@ static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &i
 	child_list_t<LogicalType> new_children;
 	auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 
-	auto incoming_children = identifier_tree_t<idx_t>();
+	auto incoming_children = AnyCaseNameTree<idx_t>();
 	auto is_new_field = std::vector<bool>(arguments.size(), true);
 
 	// Record the names of the fields that are updated
@@ -107,7 +107,7 @@ static std::unique_ptr<BaseStatistics> StructUpdateStats(ClientContext &context,
 	auto &child_stats = input.child_stats;
 	auto &expr = input.expr;
 
-	auto incoming_children = identifier_tree_t<idx_t>();
+	auto incoming_children = AnyCaseNameTree<idx_t>();
 	auto is_new_field = std::vector<bool>(expr.GetChildren().size(), true);
 	auto new_stats = StructStats::CreateUnknown(expr.GetReturnType());
 	new_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);

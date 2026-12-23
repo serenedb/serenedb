@@ -1,6 +1,7 @@
 #include "iresearch/formats/copy_options.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -1135,7 +1136,7 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 	}
 	std::vector<bool> mask(names.size(), columns.all);
 	for (auto &name : columns.names) {
-		const auto found = FindCopyColumn(names, name);
+		const auto found = FindName(names, name, NameCase::Any);
 		if (!found.IsValid()) {
 			if (!require_all) {
 				continue;

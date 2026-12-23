@@ -305,7 +305,7 @@ supported_member_entries = [
 def has_default_by_default(type):
     if is_pointer(type):
         return True
-    if type == "identifier_set_t":
+    if type in ("identifier_set_t", "AnyCaseNameSet"):
         return True
     if is_container(type):
         if "IndexVector" in type:

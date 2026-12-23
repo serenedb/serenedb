@@ -98,11 +98,11 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	});
 
 	// Snapshot the parsed SET expressions before the bind loop consumes them.
-	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
+	logical_index_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
 	if (has_stored_generated) {
 		parsed_set_exprs.reserve(set_info.columns.size());
 		for (idx_t i = 0; i < set_info.columns.size(); i++) {
-			parsed_set_exprs[set_info.columns[i]] = set_info.expressions[i]->Copy();
+			parsed_set_exprs[table.GetColumnIndex(set_info.columns[i], true)] = set_info.expressions[i]->Copy();
 		}
 	}
 
@@ -150,8 +150,9 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 		}
 		auto recompute = Binder::QualifiedGeneratedExpression(context, table, column);
 		bool depends_on_update = false;
-		ExpandStoredGeneratedExpression(recompute, table, [&](const Identifier &name) -> std::unique_ptr<ParsedExpression> {
-			auto entry = parsed_set_exprs.find(name);
+		ExpandStoredGeneratedExpression(recompute, table, [&](Identifier name) -> std::unique_ptr<ParsedExpression> {
+			const auto index = table.GetColumnIndex(name, true);
+			auto entry = parsed_set_exprs.find(index);
 			if (entry == parsed_set_exprs.end()) {
 				return nullptr;
 			}
@@ -161,7 +162,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			if (entry->second->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 				return entry->second->Copy();
 			}
-			return Binder::QualifiedDefaultValue(context, table, table.GetColumn(name));
+			return Binder::QualifiedDefaultValue(context, table, table.GetColumn(index));
 		});
 		if (depends_on_update) {
 			append_assignment(column, recompute);

@@ -382,14 +382,15 @@ void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
   ParseCreateroleSelfGrant(value.ToString());
 }
 
-const duckdb::RoleEntry& RoleNamed(duckdb::ClientContext& ctx,
-                                   std::string_view name) {
-  return duckdb::CatalogEntryRetriever{ctx}
-    .GetEntry(
-      duckdb::AclMode::NoRights,
-      duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
-                              duckdb::QualifiedName{duckdb::Identifier{name}}})
-    ->Cast<duckdb::RoleEntry>();
+const duckdb::RoleEntry* FindRole(duckdb::ClientContext& ctx,
+                                  std::string_view name,
+                                  duckdb::OnEntryNotFound if_not_found) {
+  const auto entry = duckdb::CatalogEntryRetriever{ctx}.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
+                            duckdb::QualifiedName{duckdb::Identifier{name}}},
+    if_not_found);
+  return entry ? &entry->Cast<duckdb::RoleEntry>() : nullptr;
 }
 
 void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -427,28 +428,34 @@ void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
 void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
-  if (name.empty() || absl::EqualsIgnoreCase(name, "none")) {
+  const auto* role = name.empty() || name == "none"
+                       ? nullptr
+                       : FindRole(ctx, name,
+                                  absl::EqualsIgnoreCase(name, "none")
+                                    ? duckdb::OnEntryNotFound::RETURN_NULL
+                                    : duckdb::OnEntryNotFound::THROW_EXCEPTION);
+  if (!role) {
     ResetRoleCallback(ctx, scope);
     value = duckdb::Value{"none"};
     return;
   }
   auto& conn = ConnectionContext::Get(ctx);
-  const auto& role = RoleNamed(ctx, name);
   if (!duckdb::Check<duckdb::AclMode::SetRole>(
         ctx, duckdb::Role(ctx, conn.GetSessionRoleId()),
-        duckdb::PrivilegeTarget::Role(role.oid))) {
+        duckdb::PrivilegeTarget::Role(role->oid))) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
-  conn.SetEffectiveRole(role.oid);
+  conn.SetEffectiveRole(role->oid);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                             duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
-  const auto& role = RoleNamed(ctx, name);
+  const auto& role =
+    *FindRole(ctx, name, duckdb::OnEntryNotFound::THROW_EXCEPTION);
   const auto login = conn.GetLoginRoleId();
   if (role.oid != login) {
     const duckdb::Identifier identifier{name};

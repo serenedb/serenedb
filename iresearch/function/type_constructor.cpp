@@ -179,7 +179,7 @@ std::vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const 
 		positional_count++;
 	}
 
-	identifier_set_t seen_names;
+	AnyCaseNameSet seen_names;
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto &arg = arguments[i];
 		if (!arg.HasName()) {

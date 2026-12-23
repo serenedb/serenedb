@@ -6,6 +6,7 @@
 #include "iresearch/catalog/default/default_types.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/logical_type_info.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -1244,7 +1245,7 @@ void LogicalType::Verify() const {
 		break;
 	case LogicalTypeId::STRUCT: {
 		// verify child types
-		identifier_set_t child_names;
+		AnyCaseNameSet child_names;
 		bool all_empty = true;
 		for (auto &entry : StructType::GetChildTypes(*this)) {
 			if (entry.first.empty()) {
@@ -1478,13 +1479,12 @@ const Identifier &StructType::GetChildName(const LogicalType &type, idx_t index)
 }
 
 idx_t StructType::GetChildIndexUnsafe(const LogicalType &type, const std::string &name) {
-	auto &child_types = StructType::GetChildTypes(type);
-	for (idx_t i = 0; i < child_types.size(); i++) {
-		if (child_types[i].first == name) {
-			return i;
-		}
+	const auto found =
+	    FindName(StructType::GetChildTypes(type), name, NameCase::Any, &std::pair<Identifier, LogicalType>::first);
+	if (!found.IsValid()) {
+		throw InternalException("Could not find child with name \"%s\" in struct type \"%s\"", name, type.ToString());
 	}
-	throw InternalException("Could not find child with name \"%s\" in struct type \"%s\"", name, type.ToString());
+	return found.GetIndex();
 }
 
 idx_t StructType::GetChildCount(const LogicalType &type) {

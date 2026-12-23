@@ -71,7 +71,8 @@ std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
        ++i) {
     aliased->names[i] = view.aliases[i];
   }
-  duckdb::QueryResult::DeduplicateColumns(aliased->names);
+  duckdb::QueryResult::DeduplicateColumns(aliased->names,
+                                          duckdb::NameCase::Exact);
   return aliased;
 }
 
@@ -295,7 +296,7 @@ void PrintValueAsKeyword(
   if (expression->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
     const auto& names =
       expression->Cast<duckdb::ColumnRefExpression>().ColumnNames();
-    if (names.size() == 1 && names[0] == "value") {
+    if (names.size() == 1 && duckdb::SameInAnyCase(names[0], "value")) {
       expression = std::make_unique<DomainValue>(names[0]);
     }
     return;

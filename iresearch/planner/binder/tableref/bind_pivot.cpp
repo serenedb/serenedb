@@ -67,18 +67,39 @@ static void ConstructPivots(PivotRef &ref, std::vector<PivotValueElement> &pivot
 	}
 }
 
-static void ExtractPivotExpressions(ParsedExpression &root_expr, identifier_set_t &handled_columns,
-                                    optional_ptr<DummyBinding> macro_binding) {
+namespace {
+
+const Identifier &SourceColumnName(ParsedExpression &column) {
+	auto resolved = Binder::GetResolvedColumnExpression(column);
+	if (!resolved) {
+		throw InternalException("Unexpected child of pivot source - not a ColumnRef");
+	}
+	return resolved->Cast<ColumnRefExpression>().GetColumnName();
+}
+
+QueryNames<idx_t> SourceColumnNames(const std::vector<std::unique_ptr<ParsedExpression>> &all_columns) {
+	QueryNames<idx_t> result;
+	for (idx_t i = 0; i < all_columns.size(); i++) {
+		result.Add(SourceColumnName(*all_columns[i]), i);
+	}
+	return result;
+}
+
+} // namespace
+
+static void ExtractPivotExpressions(ParsedExpression &root_expr, const QueryNames<idx_t> &source_columns,
+                                    identifier_set_t &handled_columns, optional_ptr<DummyBinding> macro_binding) {
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
 	    root_expr, [&](const ColumnRefExpression &child_colref) {
 		    if (child_colref.IsQualified()) {
 			    if (child_colref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && macro_binding &&
-			        macro_binding->HasMatchingBinding(Identifier(child_colref.GetName()))) {
+			        macro_binding->HasMatchingBinding(child_colref.GetColumnName(), NameCase::Any)) {
 				    throw ParameterNotResolvedException();
 			    }
 			    throw BinderException(child_colref, "PIVOT expression cannot contain qualified columns");
 		    }
-		    handled_columns.insert(child_colref.GetColumnName());
+		    const auto source = source_columns.Find(child_colref.GetColumnName(), NameCase::Any);
+		    handled_columns.insert(source ? source->first : child_colref.GetColumnName());
 	    });
 }
 
@@ -145,16 +166,12 @@ static std::unique_ptr<SelectNode> ConstructInitialGrouping(PivotRef &ref, std::
 	if (ref.groups.empty()) {
 		// if rows are not specified any columns that are not pivoted/aggregated on are added to the GROUP BY clause
 		for (auto &entry : all_columns) {
-			auto column_entry = Binder::GetResolvedColumnExpression(*entry);
-			if (!column_entry) {
-				throw InternalException("Unexpected child of pivot source - not a ColumnRef");
-			}
-			auto &columnref = column_entry->Cast<ColumnRefExpression>();
-			if (handled_columns.find(columnref.GetColumnName()) == handled_columns.end()) {
+			auto &name = SourceColumnName(*entry);
+			if (!handled_columns.contains(name)) {
 				// not handled - add to grouping set
 				subquery->groups.group_expressions.push_back(
 				    ConstantExpression::Integer(NumericCast<int64_t>(subquery->select_list.size() + 1)));
-				subquery->select_list.push_back(std::make_unique<ColumnRefExpression>(columnref.GetColumnName()));
+				subquery->select_list.push_back(std::make_unique<ColumnRefExpression>(name));
 			}
 		}
 	} else {
@@ -592,6 +609,7 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression> &expr, std::vector
 std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::unique_ptr<ParsedExpression>> all_columns) {
 	// keep track of the columns by which we pivot/aggregate
 	// any columns which are not pivoted/aggregated on are added to the GROUP BY clause
+	const auto source_columns = SourceColumnNames(all_columns);
 	identifier_set_t handled_columns;
 
 	std::vector<std::reference_wrapper<FunctionExpression>> pivot_aggregates;
@@ -615,7 +633,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::un
 		}
 	}
 	for (auto &aggr : pivot_aggregates) {
-		ExtractPivotExpressions(aggr.get(), handled_columns, macro_binding);
+		ExtractPivotExpressions(aggr.get(), source_columns, handled_columns, macro_binding);
 	}
 
 	// process the in-lists
@@ -673,7 +691,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(PivotRef &ref, std::vector<std::un
 		total_pivots *= pivot.entries.size();
 		// add the pivoted column to the columns that have been handled
 		for (auto &pivot_name : pivot.pivot_expressions) {
-			ExtractPivotExpressions(*pivot_name, handled_columns, macro_binding);
+			ExtractPivotExpressions(*pivot_name, source_columns, handled_columns, macro_binding);
 		}
 		value_set_t pivots;
 		for (auto &entry : pivot.entries) {
@@ -851,8 +869,8 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 		throw BinderException(ref, "UNPIVOT clause must unpivot on at least one column - zero were provided");
 	}
 
+	const auto source_columns = SourceColumnNames(all_columns);
 	identifier_set_t handled_columns;
-	identifier_map_t<Identifier> name_map;
 	for (auto &entry : unpivot_entries) {
 		for (auto &unpivot_expr : entry.expressions) {
 			std::vector<Identifier> result;
@@ -869,8 +887,13 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 				    "UNPIVOT clause must contain exactly one column - expression \"%s\" contains multiple (%s)",
 				    unpivot_expr->ToString(), absl::StrJoin(result, ", ", IdentifierNameFormatter()));
 			}
-			handled_columns.insert(result[0]);
-			entry.column_names.push_back(std::move(result[0]));
+			const auto source = source_columns.Find(result[0], NameCase::Any);
+			if (!source) {
+				throw BinderException(
+				    ref, "Column %s referenced in UNPIVOT but no matching entry was found in the table", result[0]);
+			}
+			handled_columns.insert(source->first);
+			entry.column_names.push_back(source->first);
 		}
 	}
 
@@ -879,34 +902,18 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 		if (col_expr->GetExpressionType() != ExpressionType::COLUMN_REF) {
 			throw InternalException("Unexpected child of pivot source - not a ColumnRef");
 		}
-		auto &columnref = col_expr->Cast<ColumnRefExpression>();
-		auto &column_name = columnref.GetColumnName();
-		auto entry = handled_columns.find(column_name);
-		if (entry == handled_columns.end()) {
+		if (!handled_columns.contains(col_expr->Cast<ColumnRefExpression>().GetColumnName())) {
 			// not handled - add to the set of regularly selected columns
 			select_names.push_back(col_expr->GetName());
 			select_node->select_list.push_back(std::move(col_expr));
-		} else {
-			name_map[column_name] = column_name;
-			handled_columns.erase(entry);
-		}
-	}
-	if (!handled_columns.empty()) {
-		for (auto &entry : handled_columns) {
-			throw BinderException(ref, "Column %s referenced in UNPIVOT but no matching entry was found in the table",
-			                      entry);
 		}
 	}
 	std::vector<Value> unpivot_names;
 	for (auto &entry : unpivot_entries) {
 		std::string generated_name;
 		D_ASSERT(entry.expressions.size() == entry.column_names.size());
-		for (idx_t c = 0; c < entry.expressions.size(); c++) {
-			auto name_entry = name_map.find(entry.column_names[c]);
-			if (name_entry == name_map.end()) {
-				throw InternalException("Unpivot - could not find column name in name map");
-			}
-			absl::StrAppend(&generated_name, generated_name.empty() ? "" : "_", name_entry->second.GetIdentifierName());
+		for (auto &column_name : entry.column_names) {
+			absl::StrAppend(&generated_name, generated_name.empty() ? "" : "_", column_name.GetIdentifierName());
 		}
 		unpivot_names.emplace_back(!entry.alias.empty() ? entry.alias : Identifier(std::move(generated_name)));
 	}

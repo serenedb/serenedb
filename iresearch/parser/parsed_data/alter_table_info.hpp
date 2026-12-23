@@ -713,10 +713,10 @@ private:
 // ResetIndexOptionsInfo
 //===--------------------------------------------------------------------===//
 struct ResetIndexOptionsInfo : public AlterIndexInfo {
-	ResetIndexOptionsInfo(const AlterEntryData &data, identifier_set_t options);
+	ResetIndexOptionsInfo(const AlterEntryData &data, AnyCaseNameSet options);
 	~ResetIndexOptionsInfo() override;
 
-	identifier_set_t options;
+	AnyCaseNameSet options;
 	case_insensitive_map_t<Value> values;
 
 public:
@@ -893,10 +893,10 @@ private:
 // ResetOptionsInfo
 //===--------------------------------------------------------------------===//
 struct ResetTableOptionsInfo : public AlterTableInfo {
-	ResetTableOptionsInfo(const AlterEntryData &data, identifier_set_t table_options);
+	ResetTableOptionsInfo(const AlterEntryData &data, AnyCaseNameSet table_options);
 	~ResetTableOptionsInfo() override;
 
-	identifier_set_t table_options;
+	AnyCaseNameSet table_options;
 	case_insensitive_map_t<Value> values;
 
 public:

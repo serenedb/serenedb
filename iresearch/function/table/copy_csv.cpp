@@ -163,7 +163,7 @@ static std::vector<std::unique_ptr<Expression>> CreateCastExpressions(WriteCSVDa
 
 static std::unique_ptr<FunctionData> WriteCSVBind(ClientContext &context, CopyFunctionBindInput &input,
                                              const std::vector<Identifier> &names, const std::vector<LogicalType> &sql_types) {
-	auto bind_data = std::make_unique<WriteCSVData>(names);
+	auto bind_data = std::make_unique<WriteCSVData>(input.query_names);
 
 	// check all the options in the copy info
 	for (auto &[option_name, option_values] : input.info.options) {

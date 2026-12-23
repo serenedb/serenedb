@@ -49,7 +49,7 @@ The names of tables, columns, schemas and other objects follow these rules:
 - An unquoted name folds to lowercase: `CREATE TABLE Customers` creates `customers`, and `FROM CUSTOMERS` finds it.
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
-- Inside one query, the output columns of a subquery, a CTE or a view match regardless of case.
+- Inside one query, table aliases, CTEs, windows, lambda parameters and the columns of a subquery, a view or a file match regardless of case. Of two names that differ only in case, the exact spelling is taken.
 
 A table created with a quoted name needs the quotes in every query:
 
@@ -66,6 +66,10 @@ Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 The output column of a subquery matches in any case:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
+
+Two columns whose names differ only in case are both reachable:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/exact_case_first" />
 
 <a id="disabling-preserving-cases"></a>
 

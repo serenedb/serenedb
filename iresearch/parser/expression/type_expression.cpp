@@ -80,19 +80,22 @@ std::string TypeExpression::ToString() const {
 			auto &type_name = node.qualified_name.Name();
 			auto qual = node.qualified_name.QualificationToString();
 			auto &params = node.children;
+			const auto is = [&](std::string_view name) {
+				return qual.empty() && SameInAnyCase(type_name, name);
+			};
 
 			// LIST and ARRAY have special syntax
-			if (qual.empty() && type_name == "LIST" && params.size() == 1) {
+			if (is("list") && params.size() == 1) {
 				stack.push_back(StackItem {nullptr, "[]"});
 				PushChild(stack, *params[0]);
-			} else if (qual.empty() && type_name == "ARRAY" && params.size() == 2) {
+			} else if (is("array") && params.size() == 2) {
 				stack.push_back(StackItem {nullptr, "]"});
 				PushChild(stack, *params[1]);
 				stack.push_back(StackItem {nullptr, "["});
 				PushChild(stack, *params[0]);
-			} else if (qual.empty() && (type_name == "STRUCT" || type_name == "UNION")) {
+			} else if (is("struct") || is("union")) {
 				// STRUCT and UNION share the NAME(alias type, ...) syntax
-				std::string head = type_name == "STRUCT" ? "STRUCT" : "UNION";
+				std::string head = is("struct") ? "STRUCT" : "UNION";
 				if (params.empty()) {
 					stack.push_back(StackItem {nullptr, head});
 					continue;
@@ -107,20 +110,20 @@ std::string TypeExpression::ToString() const {
 					}
 				}
 				stack.push_back(StackItem {nullptr, absl::StrCat(head, "(")});
-			} else if (qual.empty() && type_name == "MAP" && params.size() == 2) {
+			} else if (is("map") && params.size() == 2) {
 				stack.push_back(StackItem {nullptr, ")"});
 				PushChild(stack, *params[1]);
 				stack.push_back(StackItem {nullptr, ", "});
 				PushChild(stack, *params[0]);
 				stack.push_back(StackItem {nullptr, "MAP("});
-			} else if (qual.empty() && type_name == "VARCHAR" && !params.empty() && params.back()->HasAlias() &&
+			} else if (is("varchar") && !params.empty() && params.back()->HasAlias() &&
 			           params.back()->GetAlias() == "collation") {
 				// Special case for VARCHAR with collation
 				auto &collate_expr = params.back()->Cast<ConstantExpression>();
 				stack.push_back(StackItem {
 				    nullptr, absl::StrCat("VARCHAR COLLATE ",
 				                          SQLIdentifier::ToString(collate_expr.GetLiteral().ToValue().ToString()))});
-			} else if (qual.empty() && type_name == "INTERVAL" && !params.empty()) {
+			} else if (is("interval") && !params.empty()) {
 				// We ignore interval types parameters.
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
 			} else {

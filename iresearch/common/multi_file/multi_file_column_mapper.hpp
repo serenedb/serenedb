@@ -17,6 +17,27 @@ struct ColumnMapper;
 //! Evaluates a TableFilter against a concrete constant Value. Returns true iff the filter matches.
 bool EvaluateTableFilterAgainstConstant(ClientContext &context, const TableFilter &filter, const Value &constant);
 
+class FileColumnNames {
+public:
+	explicit FileColumnNames(const std::vector<MultiFileColumnDefinition> &file_columns,
+	                         optional_ptr<const std::vector<MultiFileColumnDefinition>> read_columns = nullptr);
+
+	MultiFileLocalIndex Find(const auto &name) {
+		const auto column = _file_columns.Find(name, NameCase::Any);
+		if (!column) {
+			return MultiFileLocalIndex();
+		}
+		return column->first == name || !IsRead(column->first) ? column->second : MultiFileLocalIndex();
+	}
+
+private:
+	bool IsRead(const Identifier &name);
+
+	QueryNames<MultiFileLocalIndex> _file_columns;
+	optional_ptr<const std::vector<MultiFileColumnDefinition>> _read_columns;
+	identifier_set_t _read_names;
+};
+
 class MultiFileColumnMapper {
 public:
 	MultiFileColumnMapper(ClientContext &context, MultiFileReader &multi_file_reader, MultiFileReaderData &reader_data,

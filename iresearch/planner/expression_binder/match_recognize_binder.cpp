@@ -254,7 +254,7 @@ static bool BoundByLambda(optional_ptr<std::vector<DummyBinding>> lambda_binding
 		return false;
 	}
 	for (auto &binding : *lambda_bindings) {
-		if (binding.HasMatchingBinding(name)) {
+		if (binding.HasMatchingBinding(name, NameCase::Any)) {
 			return true;
 		}
 	}
@@ -311,7 +311,7 @@ static void ScopeToVariable(std::unique_ptr<ParsedExpression> &expr, const Match
 	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 		auto &colref = expr->Cast<ColumnRefExpression>();
 		auto &names = colref.ColumnNames();
-		if (names.size() >= 2 && !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0]) &&
+		if (names.size() >= 2 && !LambdaExpression::IsLambdaParameter(lambda_parameters, names[0], NameCase::Any) &&
 		    symbols(names[0].GetIdentifierName())) {
 			scope.insert(names[0].GetIdentifierName());
 			expr = MatchRecognizeWithoutQualifier(colref);
@@ -893,7 +893,7 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(std::unique_ptr<ParsedExp
 			    running);
 			return BindGenerated(expr_ptr, depth, root_expression);
 		}
-		if (ClaimsAlias(colref)) {
+		if (ClaimsAlias(colref, NameCase::Any)) {
 			// A measure may name an earlier measure, but a column of the input takes precedence, and
 			// which of the two this is only shows once it is bound. Binding a column ref twice is free.
 			auto probe = expr_ptr->Copy();

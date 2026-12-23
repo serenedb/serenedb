@@ -156,7 +156,7 @@ bool CSVSniffer::DetectHeaderWithSetColumn(ClientContext &context, std::vector<H
 		if (best_header_row[i].IsNull()) {
 			return false;
 		}
-		if (best_header_row[i].value != (*set_columns.names)[i]) {
+		if (!SameInAnyCase(best_header_row[i].value, (*set_columns.names)[i])) {
 			mismatch = i;
 			has_header = false;
 			break;
@@ -307,7 +307,8 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
 			}
 		}
 		QueryResult::DeduplicateNames(
-		    best_header_row.size(), [&](idx_t col) -> const std::string & { return best_header_row[col].value; },
+		    best_header_row.size(), NameCase::Any,
+		    [&](idx_t col) -> const std::string & { return best_header_row[col].value; },
 		    [&](idx_t col, std::string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
 		    "_");
 		detected_names.reserve(std::max<idx_t>(best_header_row.size(), dialect_options.num_cols));

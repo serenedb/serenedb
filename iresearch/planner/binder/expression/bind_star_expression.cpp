@@ -384,7 +384,8 @@ static std::unique_ptr<ParsedExpression> GetRowIdColumn(Binding &binding) {
 		return nullptr;
 	}
 	column_t column_index;
-	if (!binding.TryGetBindingIndex(entry->second.name, column_index) || column_index != row_id.GetIndex()) {
+	if (!binding.TryGetBindingIndex(entry->second.name, NameCase::Exact, column_index) ||
+	    column_index != row_id.GetIndex()) {
 		// the row id is shadowed by a regular column
 		return nullptr;
 	}
@@ -398,7 +399,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 		return nullptr;
 	}
 	ErrorData error;
-	auto binding = bind_context.GetBinding(star.RelationName(), error);
+	auto binding = bind_context.GetBinding(BindingAlias(star.RelationName()), NameCase::Any, error);
 	if (binding) {
 		if (!binding->IsNullExtended()) {
 			return nullptr;
@@ -414,7 +415,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 		return AnyColumnNotNull(std::move(columns));
 	}
 	// struct.*
-	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), star);
+	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), NameCase::Any, star);
 	if (!struct_binding) {
 		error.Throw();
 	}
@@ -534,28 +535,31 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 			}
 			auto &children = ListValue::GetChildren(val);
 			std::vector<std::unique_ptr<ParsedExpression>> new_list;
-			// scan the list for all selected columns and construct a lookup table
-			case_insensitive_map_t<bool> selected_set;
+			AnyCaseNameMap<std::vector<idx_t>> columns_by_name;
+			for (idx_t i = 0; i < star_list.size(); i++) {
+				columns_by_name[Identifier(GetColumnsStringValue(*star_list[i]))].push_back(i);
+			}
+			std::vector<bool> selected(star_list.size());
 			for (auto &child : children) {
 				if (child.IsNull()) {
 					throw BinderException(*star, "Columns expression does not support NULL input parameters");
 				}
-				selected_set.insert(std::make_pair(StringValue::Get(child), false));
-			}
-			// now check the list of all possible expressions and select which ones make it in
-			for (auto &expr : star_list) {
-				auto str = GetColumnsStringValue(*expr);
-				auto entry = selected_set.find(str);
-				if (entry != selected_set.end()) {
-					new_list.push_back(std::move(expr));
-					entry->second = true;
+				auto &name = StringValue::Get(child);
+				const auto columns = columns_by_name.find(name);
+				if (columns == columns_by_name.end()) {
+					throw BinderException("Column \"%s\" was selected but was not found in the FROM clause", name);
+				}
+				const auto exact = [&](idx_t column) {
+					return GetColumnsStringValue(*star_list[column]) == name;
+				};
+				const auto rule = absl::c_any_of(columns->second, exact) ? NameCase::Exact : NameCase::Any;
+				for (const auto column : columns->second) {
+					selected[column] = selected[column] || rule == NameCase::Any || exact(column);
 				}
 			}
-			// check if all expressions found a match
-			for (auto &entry : selected_set) {
-				if (!entry.second) {
-					throw BinderException("Column \"%s\" was selected but was not found in the FROM clause",
-					                      entry.first);
+			for (idx_t i = 0; i < star_list.size(); i++) {
+				if (selected[i]) {
+					new_list.push_back(std::move(star_list[i]));
 				}
 			}
 			star_list = std::move(new_list);

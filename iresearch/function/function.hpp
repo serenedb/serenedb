@@ -357,9 +357,8 @@ public:
 	//! Returns the index of the parameter a caller can pass by the given name. Skips the variadic parameters and the
 	//! positional-only ones, whose names a caller cannot use
 	auto GetParameterIndexByName(const Identifier &name) const -> optional_idx {
-		// Parameter names are matched case-insensitively, consistent with SQL identifier semantics.
 		for (idx_t i = 0; i < parameters.size(); i++) {
-			if (parameters[i].AcceptsName() && parameters[i].GetName() == name) {
+			if (parameters[i].AcceptsName() && SameInAnyCase(parameters[i].GetName(), name)) {
 				return i;
 			}
 		}

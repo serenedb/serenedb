@@ -41,7 +41,7 @@ static std::unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &i
 		throw InvalidInputException("Can't insert nothing into a STRUCT");
 	}
 
-	identifier_set_t name_collision_set;
+	AnyCaseNameSet name_collision_set;
 	child_list_t<LogicalType> new_children;
 	auto &existing_children = StructType::GetChildTypes(arguments[0]->GetReturnType());
 

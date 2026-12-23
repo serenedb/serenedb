@@ -980,7 +980,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 			c_idx++;
 		}
 		QueryResult::DeduplicateNames(
-		    child_schemas.size(), [&](idx_t i) -> const std::string & { return child_schemas[i].name; },
+		    child_schemas.size(), NameCase::Any, [&](idx_t i) -> const std::string & { return child_schemas[i].name; },
 		    [&](idx_t i, std::string &&name) { child_schemas[i].name = std::move(name); }, [](idx_t) { return true; }, "_");
 
 		bool is_repeated = repetition_type == FieldRepetitionType::REPEATED;

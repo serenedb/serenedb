@@ -27,16 +27,17 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	auto &col_ref = expr_ptr->Cast<ColumnRefExpression>();
 	if (!col_ref.IsQualified()) {
 		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
+		auto lambda_ref =
+		    LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName(), NameCase::Any);
 		if (lambda_ref) {
 			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
 		}
 
-		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
+		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(col_ref.GetColumnName(), NameCase::Any)) {
 			throw ParameterNotResolvedException();
 		}
 	} else if (col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && binder.macro_binding &&
-	           binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
+	           binder.macro_binding->HasMatchingBinding(col_ref.GetColumnName(), NameCase::Any)) {
 		throw ParameterNotResolvedException();
 	}
 
@@ -46,7 +47,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	ErrorData not_a_parameter(ExceptionType::BINDER,
 	                          absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!"));
 	if (!table_function_name.empty()) {
-		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
+		if (!BindInEnclosingScope(col_ref, NameCase::Any, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function
 			throw BinderException(query_location,
 			                      "Table function \"%s\" does not support lateral join column parameters - cannot use "
@@ -64,7 +65,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 
 	if (table_function_name.empty()) {
 		// a COLUMNS expression: an enclosing scope may still own the name
-		auto result = BindInEnclosingScope(col_ref, depth, expr_ptr, std::move(not_a_parameter));
+		auto result = BindInEnclosingScope(col_ref, NameCase::Any, depth, expr_ptr, std::move(not_a_parameter));
 		if (!result.HasError()) {
 			return result;
 		}

@@ -111,7 +111,7 @@ struct DBConfigOptions {
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
 	//! The set of user-provided options
-	identifier_map_t<Value> user_options;
+	AnyCaseNameMap<Value> user_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
 	//! Metadata from DuckDB callers
@@ -124,7 +124,7 @@ struct DBConfigOptions {
 	//! Directories that are explicitly allowed, even if enable_external_access is false
 	std::set<std::string> allowed_directories;
 	//! Additional configuration options that are allowed to be changed even when the configuration is locked
-	identifier_set_t allowed_configs;
+	AnyCaseNameSet allowed_configs;
 	//! The log configuration
 	LogConfig log_config = LogConfig();
 	//! Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced)
@@ -168,8 +168,8 @@ public:
 	create_postgres_decoder_t create_postgres_decoder = nullptr;
 	//! Database configuration variables as controlled by SET
 	GlobalUserSettings user_settings;
-	identifier_set_t hidden_settings;
-	identifier_set_t credential_settings;
+	AnyCaseNameSet hidden_settings;
+	AnyCaseNameSet credential_settings;
 
 public:
 	DUCKDB_API static DBConfig &GetConfig(ClientContext &context);

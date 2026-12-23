@@ -57,7 +57,7 @@ constexpr std::tuple SETTING_COLUMNS {
 
 ListedRows<ListedSetting> ListSettings(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->Cast<DuckDBSettingsBindData>();
-	identifier_map_t<std::vector<std::string_view>> aliases;
+	AnyCaseNameMap<std::vector<std::string_view>> aliases;
 	for (idx_t i = 0; i < DBConfig::GetAliasCount(); i++) {
 		auto alias = DBConfig::GetAliasByIndex(i);
 		aliases[alias->setting_name].emplace_back(alias->alias);
@@ -95,7 +95,7 @@ ListedRows<ListedSetting> ListSettings(ClientContext &context, TableFunctionInit
 		}
 		rows.push_back(std::move(row));
 	}
-	absl::c_sort(rows, [](const ListedSetting &x, const ListedSetting &y) { return x.name < y.name; });
+	absl::c_sort(rows, [](const ListedSetting &x, const ListedSetting &y) { return AnyCaseNameLess {}(x.name, y.name); });
 	return rows;
 }
 

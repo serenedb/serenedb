@@ -13,9 +13,12 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <string>
 #include "iresearch/common/string_util.hpp"
+#include <array>
 #include <map>
+#include <span>
 #include <vector>
 
+#include <absl/container/inlined_vector.h>
 #include <absl/hash/hash.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -24,17 +27,25 @@
 
 namespace duckdb {
 
+enum class NameCase : uint8_t {
+	Exact,
+	Any,
+};
+
+inline std::span<const NameCase> NamePasses(NameCase rule) {
+	static constexpr std::array kPasses {NameCase::Exact, NameCase::Any};
+	return std::span(kPasses).first(rule == NameCase::Any ? 2 : 1);
+}
+
 //! An Identifier represents a SQL identifier (e.g. a column name, table name, alias, ...).
-//! Internally the identifier is stored as-is (preserving the original casing), but all comparisons,
-//! hashing and ordering are case-insensitive.
 class Identifier {
 public:
 	Identifier() = default;
 	//! Construction from a string literal is implicit: literals in the source are identifiers by intent.
 	Identifier(const char *str) : value(str) { // NOLINT: implicit conversion from literals is intentional
 	}
-	//! Construction from a runtime string is explicit: an Identifier carries case-insensitive semantics, so
-	//! promoting a runtime string must be a deliberate choice at the call site.
+	//! Construction from a runtime string is explicit: promoting a runtime string to a name must be a deliberate
+	//! choice at the call site.
 	explicit Identifier(const std::string &str) : value(str) {
 	}
 	explicit Identifier(std::string &&str) : value(std::move(str)) {
@@ -60,8 +71,7 @@ public:
 		return Identifier(TEMP_CATALOG);
 	}
 
-	//! Conversion back to a string is explicit: it discards the case-insensitive semantics, so callers must opt in
-	//! (use GetIdentifierName() for the raw value). Keeping this explicit is what makes the Identifier type safe.
+	//! Conversion back to a string is explicit (use GetIdentifierName() for the raw value)
 	explicit operator const std::string &() const {
 		return value;
 	}
@@ -94,22 +104,19 @@ public:
 		return absl::EndsWithIgnoreCase(value, suffix);
 	}
 
-	//! Case-insensitive hash of the identifier
 	hash_t Hash() const {
-		return StringUtil::CIHash(value);
+		return absl::Hash<std::string_view>()(value);
 	}
 
-	//! Equality (case-insensitive)
 	friend bool operator==(const Identifier &a, const Identifier &b) {
-		return absl::EqualsIgnoreCase(a.value, b.value);
+		return a.value == b.value;
 	}
 	friend bool operator==(const Identifier &a, const std::convertible_to<std::string_view> auto &b) {
-		return absl::EqualsIgnoreCase(a.value, b);
+		return a.value == std::string_view(b);
 	}
 
-	//! Ordering (case-insensitive)
 	friend bool operator<(const Identifier &a, const Identifier &b) {
-		return StringUtil::CILessThan(a.value, b.value);
+		return a.value < b.value;
 	}
 
 private:
@@ -199,7 +206,7 @@ struct IdentifierHashFunction {
 		return case_sensitive ? absl::Hash<std::string_view>()(name) : StringUtil::CIHash(name);
 	}
 
-	bool case_sensitive = false;
+	bool case_sensitive = true;
 };
 
 struct IdentifierEquality {
@@ -214,7 +221,7 @@ struct IdentifierEquality {
 		                      : absl::EqualsIgnoreCase(IdentifierView(a), IdentifierView(b));
 	}
 
-	bool case_sensitive = false;
+	bool case_sensitive = true;
 };
 
 struct IdentifierCompare {
@@ -229,7 +236,7 @@ struct IdentifierCompare {
 		                      : StringUtil::CILessThan(IdentifierView(a), IdentifierView(b));
 	}
 
-	bool case_sensitive = false;
+	bool case_sensitive = true;
 };
 
 template <typename T>
@@ -239,6 +246,99 @@ using identifier_set_t = irs::containers::NodeHashSet<Identifier, IdentifierHash
 
 template <typename T>
 using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
+
+inline bool SameInAnyCase(const auto &a, const auto &b) {
+	return absl::EqualsIgnoreCase(IdentifierView(a), IdentifierView(b));
+}
+
+inline bool SameName(const auto &a, const auto &b, NameCase rule) {
+	return rule == NameCase::Exact ? IdentifierView(a) == IdentifierView(b) : SameInAnyCase(a, b);
+}
+
+struct AnyCaseNameHash {
+	using is_transparent = void;
+
+	uint64_t operator()(const auto &name) const {
+		return StringUtil::CIHash(IdentifierView(name));
+	}
+};
+
+struct AnyCaseNameEqual {
+	using is_transparent = void;
+
+	bool operator()(const auto &a, const auto &b) const {
+		return SameInAnyCase(a, b);
+	}
+};
+
+struct AnyCaseNameLess {
+	using is_transparent = void;
+
+	bool operator()(const auto &a, const auto &b) const {
+		return StringUtil::CILessThan(IdentifierView(a), IdentifierView(b));
+	}
+};
+
+template <typename T>
+using AnyCaseNameMap = irs::containers::NodeHashMap<Identifier, T, AnyCaseNameHash, AnyCaseNameEqual>;
+
+using AnyCaseNameSet = irs::containers::NodeHashSet<Identifier, AnyCaseNameHash, AnyCaseNameEqual>;
+
+template <typename T>
+using AnyCaseNameTree = std::map<Identifier, T, AnyCaseNameLess>;
+
+template <typename T>
+class QueryNames {
+public:
+	using Entry = std::pair<const Identifier, T>;
+
+	explicit QueryNames(bool case_sensitive = false)
+	    : _names(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive)) {
+	}
+
+	bool Add(const Identifier &name, T value) {
+		const auto [entry, added] = _names.try_emplace(name, std::move(value));
+		return added || (entry->first != name && _other_spellings.try_emplace(name, std::move(value)).second);
+	}
+
+	void Set(const Identifier &name, T value) {
+		const auto [entry, added] = _names.try_emplace(name, std::move(value));
+		if (!added) {
+			(entry->first == name ? entry->second : _other_spellings[name]) = std::move(value);
+		}
+	}
+
+	const Entry *Find(const auto &name, NameCase rule) const {
+		const auto entry = _names.find(name);
+		if (entry == _names.end()) {
+			return nullptr;
+		}
+		if (entry->first == name) {
+			return &*entry;
+		}
+		if (const auto other = _other_spellings.find(name); other != _other_spellings.end()) {
+			return &*other;
+		}
+		return rule == NameCase::Any ? &*entry : nullptr;
+	}
+
+private:
+	identifier_map_t<T> _names;
+	identifier_map_t<T> _other_spellings;
+};
+
+class NameUnion {
+public:
+	std::vector<idx_t> Add(std::span<const Identifier> names);
+
+	const std::vector<Identifier> &Names() const {
+		return _names;
+	}
+
+private:
+	std::vector<Identifier> _names;
+	AnyCaseNameMap<absl::InlinedVector<idx_t, 1>> _positions;
+};
 
 //! Helper to convert a vector of identifiers to a vector of (raw) strings (for interop with string-based APIs)
 inline std::vector<std::string> IdentifiersToStrings(const std::vector<Identifier> &identifiers) {

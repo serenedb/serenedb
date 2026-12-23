@@ -59,15 +59,15 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
 SystemRows<duckdb::Identifier> LoadSettings(SystemScan&) {
   static const auto names = [] {
     auto result = duckdb::DBConfig::GetOptionNames();
-    absl::c_sort(result);
+    absl::c_sort(result, duckdb::AnyCaseNameLess{});
     return result;
   }();
   return std::span<const duckdb::Identifier>{names};
 }
 
 constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
-  {kPgShowAllSettingsSql["name"],
-   SortedBy<duckdb::Identifier, std::identity{}>},
+  {kPgShowAllSettingsSql["name"], SortedBy<duckdb::Identifier, std::identity{},
+                                           void, duckdb::AnyCaseNameLess>},
 };
 
 struct Setting {

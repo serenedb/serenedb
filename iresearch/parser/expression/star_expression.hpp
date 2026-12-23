@@ -62,6 +62,9 @@ public:
 	bool &IsColumnsMutable() {
 		return columns;
 	}
+	bool ChangesColumns() const {
+		return !exclude_list.empty() || !replace_list.empty() || !rename_list.empty();
+	}
 
 	std::string ToString() const override;
 

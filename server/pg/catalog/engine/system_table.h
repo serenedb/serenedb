@@ -553,7 +553,8 @@ struct SystemArray {
   std::optional<std::vector<const Row*>> picked;
 };
 
-template<typename Row, auto Project, typename Holder = void>
+template<typename Row, auto Project, typename Holder = void,
+         typename Less = std::less<>>
 void SortedBy(const SystemRows<Row, Holder>& rows, const SystemFilter& filter,
               std::vector<const Row*>& picked) {
   using V =
@@ -567,9 +568,10 @@ void SortedBy(const SystemRows<Row, Holder>& rows, const SystemFilter& filter,
   };
   const auto all = rows.Rows();
   const auto pick = [&](const V& probe) {
-    const auto [first, last] = absl::c_equal_range(
-      all, probe,
-      [&](const auto& lhs, const auto& rhs) { return key(lhs) < key(rhs); });
+    const auto [first, last] =
+      absl::c_equal_range(all, probe, [&](const auto& lhs, const auto& rhs) {
+        return Less{}(key(lhs), key(rhs));
+      });
     for (const auto& row : std::span{first, last}) {
       picked.emplace_back(&row);
     }

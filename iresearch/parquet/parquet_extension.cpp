@@ -51,6 +51,7 @@
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include <absl/synchronization/mutex.h>
@@ -207,12 +208,12 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			    absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
-				identifier_set_t variant_names;
+				std::vector<Identifier> variant_names;
 				for (idx_t col_idx = 0; col_idx < names.size(); col_idx++) {
 					if (sql_types[col_idx].id() != LogicalTypeId::VARIANT) {
 						continue;
 					}
-					variant_names.emplace(names[col_idx]);
+					variant_names.push_back(names[col_idx]);
 				}
 				auto &shredding_types_value = option_values[0];
 				if (shredding_types_value.type().id() != LogicalTypeId::STRUCT) {
@@ -223,10 +224,9 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 				const auto &struct_children = StructValue::GetChildren(shredding_types_value);
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
-					const auto &col_name =
-					    absl::AsciiStrToLower(StructType::GetChildName(struct_type, i).GetIdentifierName());
-					auto it = variant_names.find(col_name);
-					if (it == variant_names.end()) {
+					const auto &col_name = StructType::GetChildName(struct_type, i).GetIdentifierName();
+					const auto found = FindName(variant_names, col_name, NameCase::Any);
+					if (!found.IsValid()) {
 						const auto first_named = absl::c_find_if(
 						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
 						if (first_named == variant_names.end()) {
@@ -241,7 +241,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
 					const auto &child_value = struct_children[i];
-					bind_data->shredding_types.AddChild(Identifier(col_name),
+					bind_data->shredding_types.AddChild(variant_names[found.GetIndex()],
 					                                    ShreddingType::GetShreddingTypes(child_value, context));
 				}
 			}

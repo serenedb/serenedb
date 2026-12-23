@@ -72,7 +72,7 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 
 	for (size_t i = 0; i < union_member_count; i++) {
 		auto &member_name = UnionType::GetMemberName(arguments[0]->GetReturnType(), i);
-		if (member_name == key) {
+		if (SameInAnyCase(member_name, key)) {
 			found_key = true;
 			key_index = i;
 			return_type = UnionType::GetMemberType(arguments[0]->GetReturnType(), i);

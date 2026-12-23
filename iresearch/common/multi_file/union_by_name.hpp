@@ -22,10 +22,6 @@ class TableFunctionMultiFileWrapper;
 
 class UnionByName {
 public:
-	static void CombineUnionTypes(const std::vector<std::string> &new_names, const std::vector<LogicalType> &new_types,
-	                              std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
-	                              identifier_map_t<idx_t> &union_names_map);
-
 	//! Union all files(readers) by their col names
 	static std::vector<std::shared_ptr<BaseUnionData>>
 	UnionCols(ClientContext &context, const std::vector<OpenFileInfo> &files, std::vector<LogicalType> &union_col_types,

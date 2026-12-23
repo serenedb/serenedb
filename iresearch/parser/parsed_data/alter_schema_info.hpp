@@ -70,10 +70,10 @@ private:
 // ResetSchemaOptionsInfo
 //===--------------------------------------------------------------------===//
 struct ResetSchemaOptionsInfo : public AlterSchemaInfo {
-	ResetSchemaOptionsInfo(const AlterEntryData &data, identifier_set_t options);
+	ResetSchemaOptionsInfo(const AlterEntryData &data, AnyCaseNameSet options);
 	~ResetSchemaOptionsInfo() override;
 
-	identifier_set_t options;
+	AnyCaseNameSet options;
 
 public:
 	std::unique_ptr<AlterInfo> Copy() const override;

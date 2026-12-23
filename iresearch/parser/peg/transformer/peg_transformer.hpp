@@ -426,7 +426,7 @@ public:
 	identifier_map_t<idx_t> named_parameter_map;
 	idx_t prepared_statement_parameter_index = 0;
 
-	std::deque<identifier_map_t<NamedWindow>> window_clauses;
+	std::deque<QueryNames<NamedWindow>> window_clauses;
 
 	std::vector<std::unique_ptr<CreatePivotEntry>> pivot_entries;
 	std::vector<std::reference_wrapper<CommonTableExpressionMap>> stored_cte_map;

@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/container/inlined_vector.h>
+
 namespace duckdb {
 class Binder;
 class LogicalGet;
@@ -32,9 +34,15 @@ class StarExpression;
 class TableCatalogEntry;
 class TableFunctionCatalogEntry;
 
+struct UsingColumn {
+	BindingAlias binding;
+	Identifier name;
+};
+
 struct UsingColumnSet {
+	Identifier name;
 	BindingAlias primary_binding;
-	std::vector<BindingAlias> bindings;
+	std::vector<UsingColumn> columns;
 };
 
 enum class ColumnBindType { EXPAND_GENERATED_COLUMNS, DO_NOT_EXPAND_GENERATED_COLUMNS };
@@ -48,16 +56,17 @@ public:
 public:
 	//! Given a column name, find the matching table it belongs to. Throws an
 	//! exception if no table has a column of the given name.
-	optional_ptr<Binding> GetMatchingBinding(const Identifier &column_name,
+	optional_ptr<Binding> GetMatchingBinding(const Identifier &column_name, NameCase rule,
 	                                         QueryErrorContext context = QueryErrorContext());
 	//! Like GetMatchingBinding, but instead of throwing an error if multiple tables have the same binding it will
 	//! return a list of all the matching ones
-	std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(const Identifier &column_name);
+	absl::InlinedVector<std::reference_wrapper<Binding>, 1> GetMatchingBindings(const Identifier &column_name,
+	                                                                           NameCase rule);
 	//! Like GetMatchingBindings, but returns the top 3 most similar bindings (in levenshtein distance) instead of the
 	//! matching ones
 	std::vector<Identifier> GetSimilarBindings(const Identifier &column_name);
 
-	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &ctename);
+	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &ctename, NameCase rule);
 	//! Binds a column expression to the base table. Returns the bound expression
 	//! or throws an exception if the column could not be bound.
 	BindResult BindColumn(ColumnRefExpression &colref, idx_t depth);
@@ -120,26 +129,25 @@ public:
 	void AddCTEBinding(std::unique_ptr<CTEBinding> binding);
 
 	//! Add an implicit join condition (e.g. USING (x))
-	void AddUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void AddUsingBinding(UsingColumnSet &set);
 
 	void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 
 	//! Returns any using column set for the given column name, or nullptr if there is none. On conflict (multiple using
 	//! column sets with the same name) throw an exception.
-	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name);
+	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, NameCase rule);
 	//! Returns any using column set for the given column name, or nullptr if there is none
 	optional_ptr<UsingColumnSet> GetUsingBinding(const Identifier &column_name, const BindingAlias &binding);
 	//! Erase a using binding from the set of using bindings
-	void RemoveUsingBinding(const Identifier &column_name, UsingColumnSet &set);
+	void RemoveUsingBinding(UsingColumnSet &set);
 	//! Transfer a using binding from one bind context to this bind context
 	void TransferUsingBinding(BindContext &current_context, optional_ptr<UsingColumnSet> current_set,
-	                          UsingColumnSet &new_set, const Identifier &using_column);
+	                          UsingColumnSet &new_set);
 
 	//! Fetch the actual column name from the given binding, or throws if none exists
 	//! This can be different from "column_name" because of case insensitivity
 	//! (e.g. "column_name" might return "COLUMN_NAME")
-	std::string GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
-	std::string GetActualColumnName(Binding &binding, const Identifier &column_name);
+	const Identifier &GetActualColumnName(const BindingAlias &binding_alias, const Identifier &column_name);
 
 	//! Alias a set of column names for the specified table, using the original names if there are not enough aliases
 	//! specified.
@@ -153,16 +161,16 @@ public:
 
 	//! Gets a binding of the specified name. Returns a nullptr and sets the out_error if the binding could not be
 	//! found.
-	optional_ptr<Binding> GetBinding(const Identifier &name, ErrorData &out_error);
+	optional_ptr<Binding> GetBinding(const BindingAlias &alias, NameCase rule, ErrorData &out_error);
 
-	optional_ptr<Binding> GetBinding(const BindingAlias &alias, ErrorData &out_error);
-
-	optional_ptr<Binding> GetBinding(const BindingAlias &alias, const Identifier &column_name, ErrorData &out_error);
+	optional_ptr<Binding> GetBinding(const BindingAlias &alias, const Identifier &column_name, NameCase rule,
+	                                 ErrorData &out_error);
 
 	optional_ptr<Binding> GetBinding(TableIndex index);
 
 	//! Get all bindings that match a specific binding alias - returns an error if none match
-	std::vector<std::reference_wrapper<Binding>> GetBindings(const BindingAlias &alias, ErrorData &out_error);
+	std::vector<std::reference_wrapper<Binding>> GetBindings(const BindingAlias &alias, NameCase rule,
+	                                                         ErrorData &out_error);
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
@@ -183,7 +191,7 @@ private:
 	std::vector<idx_t> binding_from_item;
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
-	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns;
+	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier, identifier_map_t<idx_t>> using_columns;
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

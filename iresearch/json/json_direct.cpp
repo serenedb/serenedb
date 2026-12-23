@@ -943,10 +943,8 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 		if (field.unescaped_key().get(key)) {
 			return false;
 		}
-		idx_t tag = 0;
-		while (tag < node.names.size() && node.names[tag] != key) {
-			tag++;
-		}
+		const auto tag = NumericCast<idx_t>(
+		    absl::c_find_if(node.names, [&](const auto &name) { return SameInAnyCase(name, key); }) - node.names.begin());
 		if (tag == node.names.size()) {
 			state.validity->SetInvalid(row);
 			state.tags->SetInvalid(row);

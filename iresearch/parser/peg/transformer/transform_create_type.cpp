@@ -29,7 +29,7 @@ std::unique_ptr<CreateTypeInfo>
 PEGTransformerFactory::TransformCreateTypeComposite(PEGTransformer &transformer,
                                                     const child_list_t<LogicalType> &col_id_type_list) {
 	auto result = std::make_unique<CreateTypeInfo>();
-	identifier_set_t seen;
+	AnyCaseNameSet seen;
 	std::vector<std::unique_ptr<ParsedExpression>> struct_children;
 	for (auto &col : col_id_type_list) {
 		if (!seen.insert(col.first).second) {

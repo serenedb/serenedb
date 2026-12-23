@@ -179,7 +179,7 @@ optional_ptr<const ConfigurationOption> DBConfig::GetOptionByName(const Identifi
 		return option;
 	}
 	for (idx_t index = 0; setting_aliases[index].alias; index++) {
-		if (setting_aliases[index].alias == name) {
+		if (SameInAnyCase(setting_aliases[index].alias, name)) {
 			return FindOptionByName(setting_aliases[index].setting_name);
 		}
 	}

@@ -155,7 +155,7 @@ static bool NestedCastIsInvertible(const LogicalType &source_type, const Logical
 			return false;
 		}
 		for (idx_t child_idx = 0; child_idx < source_children.size(); child_idx++) {
-			if (source_children[child_idx].first != target_children[child_idx].first ||
+			if (!SameInAnyCase(source_children[child_idx].first, target_children[child_idx].first) ||
 			    !BoundCastExpression::CastIsInvertible(source_children[child_idx].second,
 			                                           target_children[child_idx].second)) {
 				return false;

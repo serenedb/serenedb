@@ -325,7 +325,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::shared_ptr<pg::ProgressSource> _progress;
   uint64_t _catalog_epoch = 0;
   uint64_t _settings_version = 0;
-  duckdb::identifier_map_t<TxnVariable> _variables;
+  duckdb::AnyCaseNameMap<TxnVariable> _variables;
   catalog::SessionSlot& _slot;
   absl::Mutex _transaction_mutex;
   std::shared_ptr<catalog::SessionTransaction> _transaction;

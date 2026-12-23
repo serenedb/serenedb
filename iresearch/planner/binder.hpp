@@ -212,7 +212,7 @@ struct MacroParameterUse {
 	bool aggregated = false;
 	bool caller_aggregated = false;
 	bool caller_plain = false;
-	identifier_set_t lambda_names;
+	AnyCaseNameSet lambda_names;
 };
 
 struct MacroArgumentScan {
@@ -447,7 +447,7 @@ public:
 	optional_ptr<CatalogEntry> GetBuiltinEntry(const EntryLookupInfo &lookup_info, OnEntryNotFound on_entry_not_found);
 
 	//! Find all candidate common table expression by name; returns empty vector if none exists
-	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &name);
+	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &name, NameCase rule);
 
 	//! Add the view to the set of currently bound views - used for detecting recursive view definitions
 	void AddBoundView(ViewCatalogEntry &view);
@@ -559,15 +559,8 @@ public:
 	//! Resolve a type expression into a concrete type
 	LogicalType BindLogicalType(const ParsedExpression &type_expr);
 
-	optional_ptr<Binding> GetMatchingBinding(const Identifier &table_name, const Identifier &column_name,
-	                                         ErrorData &error);
-	optional_ptr<Binding> GetMatchingBinding(const Identifier &schema_name, const Identifier &table_name,
-	                                         const Identifier &column_name, ErrorData &error);
-	optional_ptr<Binding> GetMatchingBinding(const Identifier &catalog_name, const Identifier &schema_name,
-	                                         const Identifier &table_name, const Identifier &column_name,
-	                                         ErrorData &error);
 	//! Look up a binding for a (possibly nested) table qualification
-	optional_ptr<Binding> GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name,
+	optional_ptr<Binding> GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name, NameCase rule,
 	                                         ErrorData &error);
 
 	void SetBindingMode(BindingMode mode);
@@ -630,7 +623,7 @@ private:
 		}
 		std::reference_wrapper<Binder> root;
 		absl::flat_hash_map<Identifier, absl::InlinedVector<std::pair<idx_t, std::reference_wrapper<CTEBinding>>, 1>,
-		                    IdentifierHashFunction, IdentifierEquality>
+		                    AnyCaseNameHash, AnyCaseNameEqual>
 		    bindings;
 	};
 	std::shared_ptr<CTEChain> cte_chain;
@@ -768,6 +761,7 @@ private:
 
 	BoundStatement BindJoin(Binder &parent, TableRef &ref);
 	BoundStatement Bind(BaseTableRef &ref, TableRefUse use = TableRefUse::READ, AclMode target = AclMode::NoRights);
+	BoundStatement BindCTERef(BaseTableRef &ref, CTEBinding &cte);
 	BoundStatement Bind(BoundRefWrapper &ref);
 	BoundStatement Bind(JoinRef &ref);
 	BoundStatement Bind(MatchRecognizeRef &ref);

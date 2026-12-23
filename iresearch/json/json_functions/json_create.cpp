@@ -1,5 +1,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/string_copy.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -1374,8 +1375,7 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext &context, const FunctionD
 //! Look up a column that the user named in a COPY option
 static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_types, const std::string &name,
                                       const char *option_name) {
-	const auto found = FindCopyColumn(
-	    child_types, name, [](const auto &child) -> const std::string & { return child.first.GetIdentifierName(); });
+	const auto found = FindName(child_types, name, NameCase::Any, &std::pair<Identifier, LogicalType>::first);
 	if (found.IsValid()) {
 		return found;
 	}
@@ -1425,12 +1425,7 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &cont
 			id_index = FindGeoJSONColumn(child_types, *id_column, "ID_COLUMN");
 		}
 	} else {
-		for (idx_t i = 0; i < child_types.size(); i++) {
-			if (child_types[i].first == "id") {
-				id_index = i;
-				break;
-			}
-		}
+		id_index = FindName(child_types, "id", NameCase::Any, &std::pair<Identifier, LogicalType>::first);
 	}
 	if (geometry_index.IsValid() && id_index.IsValid() && geometry_index.GetIndex() == id_index.GetIndex()) {
 		throw BinderException("COPY ... TO ... (FORMAT GEOJSON) cannot write the same column as both the geometry "

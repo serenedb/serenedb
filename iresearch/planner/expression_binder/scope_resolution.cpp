@@ -144,8 +144,15 @@ void ExpressionBinder::CombineErrors(ErrorData &current, ErrorData new_error) {
 	current = std::move(new_error);
 }
 
-ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, idx_t start, bool report_errors) {
+ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, idx_t start, NameCase rule,
+                                                 bool report_errors) {
 	ColumnResolution result;
+	if (rule == NameCase::Any && colref.IsQualified()) {
+		result = ResolveColumn(colref, start, NameCase::Exact, false);
+		if (result.found) {
+			return result;
+		}
+	}
 	const auto macro_parameter = colref.MacroParameter();
 	optional_ptr<const ExpressionBinder> caller;
 	if (macro_parameter.IsValid()) {
@@ -156,28 +163,30 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 		if (macro_parameter.IsValid() && &scope == caller.get()) {
 			break;
 		}
-		if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref)) {
-			// the scope has a select-list alias of this name: it owns the reference even though
-			// qualification cannot produce a replacement for it
-			result.found = true;
-			result.depth = depth;
-			return result;
-		}
 		auto qualifier = scope.CreateColumnQualifier();
 		qualifier->report_errors = report_errors;
 		ErrorData error;
-		auto qualified = qualifier->QualifyColumnName(colref, error);
-		if (qualified) {
-			result.found = true;
-			result.depth = depth;
-			result.qualified = std::move(qualified);
-			return result;
-		}
-		if (!macro_parameter.IsValid() && scope.MatchesGroup(colref)) {
-			// the name is one of this scope's groups by alias, which qualification cannot see
-			result.found = true;
-			result.depth = depth;
-			return result;
+		for (const auto pass : NamePasses(rule)) {
+			if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref, pass)) {
+				// the scope has a select-list alias of this name: it owns the reference even though
+				// qualification cannot produce a replacement for it
+				result.found = true;
+				result.depth = depth;
+				return result;
+			}
+			auto qualified = qualifier->QualifyColumnName(colref, pass, error);
+			if (qualified) {
+				result.found = true;
+				result.depth = depth;
+				result.qualified = std::move(qualified);
+				return result;
+			}
+			if (!macro_parameter.IsValid() && scope.MatchesGroup(colref, pass)) {
+				// the name is one of this scope's groups by alias, which qualification cannot see
+				result.found = true;
+				result.depth = depth;
+				return result;
+			}
 		}
 		if (depth == start) {
 			result.error = std::move(error);
@@ -189,7 +198,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 }
 
 ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &colref) {
-	return ResolveColumn(colref, 0, false);
+	return ResolveColumn(colref, 0, NameCase::Any, false);
 }
 
 std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
@@ -204,6 +213,15 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 	return result;
 }
 
+namespace {
+
+struct ResolvableColumn {
+	std::reference_wrapper<ColumnRefExpression> colref;
+	NameCase rule;
+};
+
+} // namespace
+
 //! Collect the column references that decide which scope owns an expression. Subqueries are skipped:
 //! they bind in a chain of their own, so a column inside one says nothing about this expression.
 //! Lambda parameters are skipped for the same reason: they are bound by the lambda rather than by any
@@ -211,7 +229,7 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 //! expression out to that scope. The parameter names are read exactly as `ColumnQualifier` reads them,
 //! so the resolver sees the same names a real bind would.
 static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identifier_set_t> &lambda_params,
-                                     std::vector<std::reference_wrapper<ColumnRefExpression>> &result) {
+                                     std::vector<ResolvableColumn> &result) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::SUBQUERY:
 		return;
@@ -219,13 +237,17 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		auto &col_ref = expr.Cast<ColumnRefExpression>();
 		// a lambda parameter is always a bare name, so a qualified reference is a column even when its
 		// last component happens to match one - `t.x` inside `lambda x: ...` names the table's column
-		if (!col_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		if (col_ref.IsQualified()) {
+			if (!col_ref.IsMacroArgument()) {
+				result.emplace_back(col_ref, NameCase::Any);
+			}
 			return;
 		}
-		if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {
-			return;
+		if (!LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), NameCase::Exact)) {
+			const bool parameter =
+			    LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName(), NameCase::Any);
+			result.emplace_back(col_ref, parameter ? NameCase::Exact : NameCase::Any);
 		}
-		result.push_back(col_ref);
 		return;
 	}
 	case ExpressionClass::LAMBDA: {
@@ -256,7 +278,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 }
 
 optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggregate, idx_t start) {
-	std::vector<std::reference_wrapper<ColumnRefExpression>> columns;
+	std::vector<ResolvableColumn> columns;
 	std::vector<identifier_set_t> lambda_params;
 	for (auto &child : aggregate.GetArgumentsMutable()) {
 		CollectResolvableColumns(*child.GetExpressionMutable(), lambda_params, columns);
@@ -271,8 +293,8 @@ optional_idx ExpressionBinder::ResolveAggregateOwner(FunctionExpression &aggrega
 	}
 	auto owner = start;
 	bool found = false;
-	for (auto &colref : columns) {
-		auto resolution = ResolveColumn(colref.get(), start, false);
+	for (auto &[colref, rule] : columns) {
+		auto resolution = ResolveColumn(colref, start, rule, false);
 		if (!resolution.found) {
 			// an alias or a column that does not resolve at all - it says nothing about ownership,
 			// and the scope we settle on reports the error
@@ -290,7 +312,7 @@ optional_idx ExpressionBinder::ResolveOuterGroup(std::vector<std::reference_wrap
 	for (idx_t depth = start; depth < ScopeCount(); depth++) {
 		bool all_match = true;
 		for (auto &expr : expressions) {
-			if (!ScopeAt(depth).MatchesGroup(expr.get())) {
+			if (!ScopeAt(depth).MatchesGroup(expr.get(), NameCase::Any)) {
 				all_match = false;
 				break;
 			}

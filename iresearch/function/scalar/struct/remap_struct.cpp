@@ -237,10 +237,10 @@ void RemapStructFunction(DataChunk &args, ExpressionState &state, Vector &result
 struct RemapIndex {
 	idx_t index;
 	LogicalType type;
-	std::unique_ptr<identifier_map_t<RemapIndex>> child_map;
+	std::unique_ptr<AnyCaseNameMap<RemapIndex>> child_map;
 
-	static identifier_map_t<RemapIndex> GetMap(const LogicalType &type) {
-		identifier_map_t<RemapIndex> result;
+	static AnyCaseNameMap<RemapIndex> GetMap(const LogicalType &type) {
+		AnyCaseNameMap<RemapIndex> result;
 		switch (type.id()) {
 		case LogicalTypeId::STRUCT: {
 			auto &children = StructType::GetChildTypes(type);
@@ -273,7 +273,7 @@ struct RemapIndex {
 		index.index = idx;
 		index.type = type;
 		if (IsRemappable(type)) {
-			index.child_map = std::make_unique<identifier_map_t<RemapIndex>>(GetMap(type));
+			index.child_map = std::make_unique<AnyCaseNameMap<RemapIndex>>(GetMap(type));
 		}
 		return index;
 	}
@@ -283,11 +283,11 @@ struct RemapEntry {
 	optional_idx index;
 	optional_idx default_index;
 	LogicalType target_type;
-	std::unique_ptr<identifier_map_t<RemapEntry>> child_remaps;
+	std::unique_ptr<AnyCaseNameMap<RemapEntry>> child_remaps;
 
 	static void PerformRemap(const Identifier &remap_target, const Value &remap_val,
-	                         identifier_map_t<RemapIndex> &source_map, identifier_map_t<RemapIndex> &target_map,
-	                         identifier_map_t<RemapEntry> &result, const LogicalType &parent_type) {
+	                         AnyCaseNameMap<RemapIndex> &source_map, AnyCaseNameMap<RemapIndex> &target_map,
+	                         AnyCaseNameMap<RemapEntry> &result, const LogicalType &parent_type) {
 		std::string remap_source;
 		Value struct_val;
 		if (remap_val.type().id() == LogicalTypeId::VARCHAR) {
@@ -353,7 +353,7 @@ struct RemapEntry {
 					                      struct_val.ToString(), entry->second.type.ToString(),
 					                      target_entry->second.type.ToString());
 				}
-				remap.child_remaps = std::make_unique<identifier_map_t<RemapEntry>>();
+				remap.child_remaps = std::make_unique<AnyCaseNameMap<RemapEntry>>();
 				auto &remap_types = StructType::GetChildTypes(struct_val.type());
 				auto &remap_values = StructValue::GetChildren(struct_val);
 				for (idx_t child_idx = 0; child_idx < remap_types.size(); child_idx++) {
@@ -366,7 +366,7 @@ struct RemapEntry {
 	}
 
 	static void HandleDefault(idx_t default_idx, const std::string &default_target, const LogicalType &default_type,
-	                          identifier_map_t<RemapIndex> &target_map, identifier_map_t<RemapEntry> &result) {
+	                          AnyCaseNameMap<RemapIndex> &target_map, AnyCaseNameMap<RemapEntry> &result) {
 		auto entry = target_map.find(default_target);
 		if (entry == target_map.end()) {
 			throw BinderException("Default value %s not found for remap", default_target);
@@ -386,7 +386,7 @@ struct RemapEntry {
 			if (result_entry == result.end()) {
 				result.emplace(default_target, std::move(remap));
 				result_entry = result.find(default_target);
-				result_entry->second.child_remaps = std::make_unique<identifier_map_t<RemapEntry>>();
+				result_entry->second.child_remaps = std::make_unique<AnyCaseNameMap<RemapEntry>>();
 			} else {
 				// the entry exists - add the default index
 				result_entry->second.default_index = default_idx;
@@ -414,7 +414,7 @@ struct RemapEntry {
 	}
 
 	static std::vector<RemapColumnInfo> ConstructMapFromChildren(const child_list_t<LogicalType> &target_children,
-	                                                        const identifier_map_t<RemapEntry> &remap_map) {
+	                                                        const AnyCaseNameMap<RemapEntry> &remap_map) {
 		std::vector<RemapColumnInfo> result;
 		for (idx_t target_idx = 0; target_idx < target_children.size(); target_idx++) {
 			auto &target_name = target_children[target_idx].first;
@@ -436,7 +436,7 @@ struct RemapEntry {
 	}
 
 	static std::vector<RemapColumnInfo> ConstructMap(const LogicalType &type,
-	                                            const identifier_map_t<RemapEntry> &remap_map) {
+	                                            const AnyCaseNameMap<RemapEntry> &remap_map) {
 		D_ASSERT(IsRemappable(type));
 		switch (type.id()) {
 		case LogicalTypeId::STRUCT: {
@@ -463,7 +463,7 @@ struct RemapEntry {
 	}
 
 	static child_list_t<LogicalType> RemapCastChildren(const child_list_t<LogicalType> &source_children,
-	                                                   const identifier_map_t<RemapEntry> &remap_map,
+	                                                   const AnyCaseNameMap<RemapEntry> &remap_map,
 	                                                   const irs::containers::NodeHashMap<idx_t, std::string> &source_name_map) {
 		child_list_t<LogicalType> new_source_children;
 		for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
@@ -489,7 +489,7 @@ struct RemapEntry {
 		return new_source_children;
 	}
 
-	static LogicalType RemapCast(const LogicalType &type, const identifier_map_t<RemapEntry> &remap_map) {
+	static LogicalType RemapCast(const LogicalType &type, const AnyCaseNameMap<RemapEntry> &remap_map) {
 		irs::containers::NodeHashMap<idx_t, std::string> source_name_map;
 		for (auto &entry : remap_map) {
 			if (entry.second.index.IsValid()) {
@@ -557,7 +557,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput &input) {
 	auto target_map = RemapIndex::GetMap(to_type);
 
 	// (recursively) generate the remap entries
-	identifier_map_t<RemapEntry> remap_map;
+	AnyCaseNameMap<RemapEntry> remap_map;
 	if (!remap_val.IsNull()) {
 		auto &remap_types = StructType::GetChildTypes(arguments[2]->GetReturnType());
 		auto &remap_values = StructValue::GetChildren(remap_val);

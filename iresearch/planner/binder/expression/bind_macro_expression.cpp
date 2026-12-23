@@ -135,22 +135,40 @@ bool ReferencesColumn(std::unique_ptr<ParsedExpression> &expr,
 	return found;
 }
 
-optional_idx ParameterPosition(const ColumnRefExpression &column_ref, DummyBinding &parameters) {
+optional_idx ParameterPosition(const ColumnRefExpression &column_ref, DummyBinding &parameters, NameCase rule) {
 	auto &names = column_ref.ColumnNames();
-	if (names.size() == 2 && names[0].StartsWith(DummyBinding::DUMMY_NAME) && parameters.HasMatchingBinding(names[1])) {
+	if (names.size() == 2 && names[0].StartsWith(DummyBinding::DUMMY_NAME) &&
+	    parameters.HasMatchingBinding(names[1], rule)) {
 		return 1;
 	}
-	if (names.size() > 1 && names[0] == parameters.dummy_name && parameters.HasMatchingBinding(names[1])) {
+	if (names.size() > 1 && SameName(names[0], parameters.dummy_name, rule) &&
+	    parameters.HasMatchingBinding(names[1], rule)) {
 		return 1;
 	}
-	if (parameters.HasMatchingBinding(names[0])) {
+	if (parameters.HasMatchingBinding(names[0], rule)) {
 		return 0;
 	}
 	return optional_idx();
 }
 
-bool IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params, const ColumnRefExpression &column_ref) {
-	return !column_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, column_ref.GetName());
+struct BodyReference {
+	bool lambda_parameter = false;
+	optional_idx parameter;
+};
+
+BodyReference ResolveBodyReference(const ColumnRefExpression &column_ref,
+                                   const std::vector<identifier_set_t> &lambda_params, DummyBinding &parameters) {
+	for (const auto pass : NamePasses(NameCase::Any)) {
+		if (!column_ref.IsQualified() &&
+		    LambdaExpression::IsLambdaParameter(lambda_params, column_ref.GetColumnName(), pass)) {
+			return {.lambda_parameter = true};
+		}
+		const auto parameter = ParameterPosition(column_ref, parameters, pass);
+		if (parameter.IsValid()) {
+			return {.parameter = parameter};
+		}
+	}
+	return {};
 }
 
 bool ContainsSubquery(const ParsedExpression &expr) {
@@ -243,7 +261,7 @@ bool IsLambdaParameterList(const LambdaExpression &lambda, DummyBinding &paramet
 	}
 	for (auto &column_ref_expr : column_refs) {
 		auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-		if (!column_ref.IsQualified() && parameters.HasMatchingBinding(column_ref.GetColumnName())) {
+		if (!column_ref.IsQualified() && parameters.HasMatchingBinding(column_ref.GetColumnName(), NameCase::Any)) {
 			return false;
 		}
 	}
@@ -256,13 +274,9 @@ bool NamesOnlyParameters(ParsedExpression &expr, DummyBinding &parameters, std::
 	case ExpressionClass::SUBQUERY:
 		return true;
 	case ExpressionClass::COLUMN_REF: {
-		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		if (IsLambdaParameter(lambda_params, column_ref)) {
-			return true;
-		}
-		const bool parameter = ParameterPosition(column_ref, parameters).IsValid();
-		names_parameter |= parameter;
-		return parameter;
+		const auto reference = ResolveBodyReference(expr.Cast<ColumnRefExpression>(), lambda_params, parameters);
+		names_parameter |= reference.parameter.IsValid();
+		return reference.lambda_parameter || reference.parameter.IsValid();
 	}
 	case ExpressionClass::LAMBDA: {
 		auto &lambda = expr.Cast<LambdaExpression>();
@@ -344,11 +358,12 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		auto position = ParameterPosition(column_ref, parameters);
-		if (IsLambdaParameter(lambda_params, column_ref) || !position.IsValid()) {
+		const auto position = ResolveBodyReference(column_ref, lambda_params, parameters).parameter;
+		if (!position.IsValid()) {
 			return;
 		}
-		auto parameter = use.parameters.find(column_ref.ColumnNames()[position.GetIndex()]);
+		auto parameter =
+		    use.parameters.find(parameters.GetRegisteredColumnName(column_ref.ColumnNames()[position.GetIndex()]));
 		if (parameter == use.parameters.end()) {
 			return;
 		}
@@ -383,10 +398,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 				use.subquery |= overload_use.subquery;
 				const bool takes_named = absl::c_all_of(function.GetArguments(), [&](const FunctionArgument &argument) {
 					auto &expression = argument.GetExpression();
-					return !expression.IsNamedParameter() ||
-					       absl::c_any_of(overload_def.parameters, [&](const std::unique_ptr<ParsedExpression> &parameter) {
-						       return parameter->Cast<ColumnRefExpression>().GetColumnName() == expression.GetAlias();
-					       });
+					return !expression.IsNamedParameter() || overload_def.FindParameter(expression.GetAlias()).IsValid();
 				});
 				if (function.GetArguments().size() <= overload_def.parameters.size() && takes_named) {
 					overloads.push_back(overload_def);
@@ -417,10 +429,8 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 			const bool named = child.IsNamedParameter();
 			for (auto &overload : overloads) {
 				auto &inner_use = GetMacroBodyUse(overload.get(), lookup.macro->name);
-				auto &parameter_name =
-				    named ? child.GetAlias()
-				          : overload.get().parameters[position]->Cast<ColumnRefExpression>().GetColumnName();
-				auto parameter = inner_use.parameters.find(parameter_name);
+				const auto index = named ? overload.get().FindParameter(child.GetAlias()).GetIndex() : position;
+				auto parameter = inner_use.parameters.find(overload.get().ParameterName(index));
 				child_shareable &= parameter != inner_use.parameters.end() && parameter->second.shareable;
 				inner_aggregated |= parameter != inner_use.parameters.end() && parameter->second.aggregated;
 			}
@@ -545,9 +555,12 @@ void ExpressionBinder::ShareAliasReferences(std::unique_ptr<ParsedExpression> &e
 	ParsedExpressionIterator::VisitExpressionClass(
 	    *expr, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
 		    auto &column_ref = child.Cast<ColumnRefExpression>();
-		    auto &name = column_ref.GetColumnName();
-		    if (!column_ref.IsQualified() && bind_state.alias_map.count(name) && !absl::c_linear_search(names, name)) {
-			    names.push_back(name);
+		    if (column_ref.IsQualified()) {
+			    return;
+		    }
+		    const auto alias = bind_state.alias_map.Find(column_ref.GetColumnName(), NameCase::Any);
+		    if (alias && !absl::c_linear_search(names, alias->first)) {
+			    names.push_back(alias->first);
 		    }
 	    });
 	if (names.empty()) {
@@ -570,7 +583,7 @@ void ExpressionBinder::ShareAliasReferences(std::unique_ptr<ParsedExpression> &e
 			continue;
 		}
 		bool captured = false;
-		auto &aliased = *bind_state.original_expressions[bind_state.alias_map.find(name)->second];
+		auto &aliased = *bind_state.original_expressions[bind_state.alias_map.Find(name, NameCase::Exact)->second];
 		ParsedExpressionIterator::VisitExpressionClass(
 		    aliased, ExpressionClass::COLUMN_REF, [&](const ParsedExpression &child) {
 			    auto &column_name = child.Cast<ColumnRefExpression>().GetColumnName();
@@ -637,16 +650,13 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 		bool in_place = true;
 		for (auto &macro : macro_func.macros) {
 			auto &macro_def = macro->Cast<ScalarMacroFunction>();
-			Identifier parameter;
-			if (named) {
-				parameter = expression.GetAlias();
-			} else if (position < macro_def.parameters.size()) {
-				parameter = macro_def.parameters[position]->Cast<ColumnRefExpression>().GetColumnName();
-			} else {
+			if (!named && position >= macro_def.parameters.size()) {
 				continue;
 			}
+			const auto parameter = named ? macro_def.FindParameter(expression.GetAlias()) : optional_idx(position);
 			auto &use = GetMacroBodyUse(macro_def, macro_func.name);
-			auto entry = use.parameters.find(parameter);
+			auto entry = parameter.IsValid() ? use.parameters.find(macro_def.ParameterName(parameter.GetIndex()))
+			                                 : use.parameters.end();
 			if (entry == use.parameters.end()
 			        ? named
 			        : entry->second.caller_aggregated ||
@@ -688,7 +698,8 @@ void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &functi
 		if (!treat_as_json_extract && lambda_expr.GetLambdaSyntaxType() != LambdaSyntaxType::LAMBDA_KEYWORD) {
 			for (const auto &column_ref_expr : column_ref_expressions) {
 				const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-				if (!column_ref.IsQualified() && macro_binding->HasMatchingBinding(column_ref.GetColumnName())) {
+				if (!column_ref.IsQualified() &&
+				    macro_binding->HasMatchingBinding(column_ref.GetColumnName(), NameCase::Any)) {
 					treat_as_json_extract = true;
 					break;
 				}
@@ -717,12 +728,12 @@ void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &functi
 
 void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters) {
 	auto &name = function.GetQualifiedName();
-	if (name.Schema().empty() || !parameters.HasMatchingBinding(name.Schema())) {
+	if (name.Schema().empty() || !parameters.HasMatchingBinding(name.Schema(), NameCase::Any)) {
 		return;
 	}
 	std::vector<Identifier> column;
 	if (!name.Catalog().empty()) {
-		if (name.Catalog() != parameters.dummy_name) {
+		if (!SameInAnyCase(name.Catalog(), parameters.dummy_name)) {
 			return;
 		}
 		column.push_back(name.Catalog());
@@ -787,30 +798,28 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 	case ExpressionClass::COLUMN_REF: {
 		// If the expression is a column reference, we replace it with its argument.
 		auto &col_ref = expr->Cast<ColumnRefExpression>();
-		if (col_ref.MacroParameter().IsValid() || IsLambdaParameter(lambda_params, col_ref)) {
+		if (col_ref.MacroParameter().IsValid()) {
+			return;
+		}
+		const auto reference = ResolveBodyReference(col_ref, lambda_params, *macro_binding);
+		if (reference.lambda_parameter) {
 			return;
 		}
 		if (call && in_query) {
-			auto position = ParameterPosition(col_ref, *macro_binding);
-			if (position.IsValid()) {
-				col_ref.SetMacroParameter(MacroParameterReferenceFor(*call, col_ref, position.GetIndex() + 1));
+			if (reference.parameter.IsValid()) {
+				col_ref.SetMacroParameter(
+				    MacroParameterReferenceFor(*call, col_ref, reference.parameter.GetIndex() + 1));
 			}
 			return;
 		}
 
-		bool bind_macro_parameter = false;
-		if (col_ref.IsQualified()) {
-			// the table qualifier is the component directly before the column name
-			auto &names = col_ref.ColumnNames();
-			if (names[names.size() - 2].StartsWith(DummyBinding::DUMMY_NAME)) {
-				bind_macro_parameter = true;
-			}
-		} else {
-			bind_macro_parameter = macro_binding->HasMatchingBinding(col_ref.GetColumnName());
-		}
-
+		// the table qualifier is the component directly before the column name
+		auto &names = col_ref.ColumnNames();
+		const bool bind_macro_parameter = col_ref.IsQualified()
+		                                      ? names[names.size() - 2].StartsWith(DummyBinding::DUMMY_NAME)
+		                                      : reference.parameter.IsValid();
 		if (bind_macro_parameter) {
-			D_ASSERT(macro_binding->HasMatchingBinding(col_ref.GetColumnName()));
+			D_ASSERT(macro_binding->HasMatchingBinding(col_ref.GetColumnName(), NameCase::Any));
 			expr = macro_binding->ParamToArg(col_ref);
 		}
 		return;
@@ -1132,7 +1141,7 @@ bool ExpressionBinder::ResolvesInScope(ParsedExpression &argument) {
 	case ExpressionClass::COLUMN_REF: {
 		auto &column = argument.Cast<ColumnRefExpression>();
 		return IsArgumentReference(column) || column.MacroParameter().IsValid() ||
-		       ResolveColumn(column, 0, false).found;
+		       ResolveColumn(column, 0, NameCase::Any, false).found;
 	}
 	default:
 		break;
@@ -1155,7 +1164,7 @@ void ExpressionBinder::LiftCallerExpressions(std::unique_ptr<ParsedExpression> &
 		}
 		[[fallthrough]];
 	default:
-		if (!MatchesGroup(*expr)) {
+		if (!MatchesGroup(*expr, NameCase::Any)) {
 			ParsedExpressionIterator::EnumerateChildren(
 			    *expr, [&](std::unique_ptr<ParsedExpression> &child) { LiftCallerExpressions(child, depth); });
 			return;

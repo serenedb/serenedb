@@ -35,7 +35,8 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 	}
 	if (!col_ref.IsQualified()) {
 		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
+		auto lambda_ref =
+		    LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName(), NameCase::Any);
 		if (lambda_ref) {
 			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
 		}
@@ -62,7 +63,8 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 		    ExceptionType::BINDER,
 		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
 		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
-		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
+		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), NameCase::Any, depth, expr_ptr,
+		                            std::move(local_error));
 	}
 
 	if (depth > 0) {
@@ -88,18 +90,14 @@ BindResult HavingBinder::BindWindowExpression(WindowExpression &expr, idx_t dept
 }
 
 std::unique_ptr<ColumnQualifier> HavingBinder::CreateColumnQualifier() {
-	return std::make_unique<ColumnQualifier>(binder, lambda_bindings, nullptr, *this);
+	return std::make_unique<ColumnQualifier>(binder, lambda_bindings, *this);
 }
 
 void ExpressionBinder::QualifyColumnNames(HavingBinder &having_binder, std::unique_ptr<ParsedExpression> &expr) {
-	ColumnQualifier qualifier(having_binder.binder, having_binder.lambda_bindings, nullptr, having_binder);
+	ColumnQualifier qualifier(having_binder.binder, having_binder.lambda_bindings, having_binder);
 	qualifier.report_errors = false;
 	std::vector<identifier_set_t> lambda_params;
 	qualifier.QualifyColumnNames(expr, lambda_params);
-}
-
-bool HavingBinder::ClaimsAlias(ColumnRefExpression &colref) {
-	return column_alias_binder.DoesColumnAliasExist(colref);
 }
 
 } // namespace duckdb

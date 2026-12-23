@@ -567,7 +567,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 
 		if (add_column_info.if_column_not_exists) {
 			for (auto &col : current_schema.columns) {
-				if (col->name == column_definition.GetName()) {
+				if (SameInAnyCase(col->name, column_definition.GetName())) {
 					return;
 				}
 			}

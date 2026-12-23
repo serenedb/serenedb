@@ -29,7 +29,7 @@ static bool EntryIsCaseSensitive(optional_ptr<StandardEntry> entry) {
 Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<LogicalType> coltypes,
                  std::vector<Identifier> colnames, TableIndex index, bool case_sensitive)
     : binding_type(binding_type), alias(std::move(alias_p)), index(index), types(std::move(coltypes)),
-      name_map(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive)) {
+      name_map(case_sensitive) {
 	names.reserve(colnames.size());
 	for (auto &colname : colnames) {
 		names.emplace_back(std::move(colname));
@@ -42,7 +42,7 @@ void Binding::Initialize() {
 	std::vector<idx_t> repeated;
 	for (idx_t i = 0; i < names.size(); i++) {
 		D_ASSERT(!names[i].empty());
-		if (!name_map.emplace(names[i], i).second) {
+		if (!name_map.Add(names[i], i)) {
 			repeated.push_back(i);
 		}
 	}
@@ -53,7 +53,7 @@ void Binding::Initialize() {
 	for (auto i : repeated) {
 		for (idx_t n = 1;; n++) {
 			Identifier key(absl::StrCat(display_names[i].GetIdentifierName(), ":", n));
-			if (name_map.emplace(key, i).second) {
+			if (name_map.Add(key, i)) {
 				names[i] = std::move(key);
 				break;
 			}
@@ -105,41 +105,37 @@ const Identifier &Binding::GetAlias() const {
 	return alias.GetAlias();
 }
 
-bool Binding::TryGetBindingIndex(const Identifier &column_name, column_t &result) {
-	auto entry = name_map.find(column_name);
-	if (entry == name_map.end()) {
+bool Binding::TryGetBindingIndex(const Identifier &column_name, NameCase rule, column_t &result) {
+	const auto *entry = name_map.Find(column_name, rule);
+	if (!entry) {
 		return false;
 	}
-	auto column_info = entry->second;
-	result = column_info;
+	result = entry->second;
 	return true;
 }
 
 column_t Binding::GetBindingIndex(const Identifier &column_name) {
 	column_t result;
-	if (!TryGetBindingIndex(column_name, result)) {
+	if (!TryGetBindingIndex(column_name, NameCase::Any, result)) {
 		throw InternalException("Binding index for column %s not found", column_name);
 	}
 	return result;
 }
 
-bool Binding::HasMatchingBinding(const Identifier &column_name) {
-	column_t result;
-	return TryGetBindingIndex(column_name, result);
+bool Binding::HasMatchingBinding(const Identifier &column_name, NameCase rule) {
+	return name_map.Find(column_name, rule);
 }
 
 void Binding::AddColumnAlias(const Identifier &column_alias, column_t column_index) {
 	D_ASSERT(column_index < names.size());
-	if (name_map.find(column_alias) != name_map.end()) {
-		// a column with this name already exists - the alias is not required
-		return;
+	if (!name_map.Find(column_alias, NameCase::Any)) {
+		name_map.Add(column_alias, column_index);
 	}
-	name_map[column_alias] = column_index;
 }
 
 const Identifier &Binding::GetRegisteredColumnName(const Identifier &column_name) {
-	auto entry = name_map.find(column_name);
-	return entry == name_map.end() ? column_name : entry->first;
+	const auto *entry = name_map.Find(column_name, NameCase::Any);
+	return entry ? entry->first : column_name;
 }
 
 void Binding::SetBoundColumnAlias(ColumnRefExpression &colref) {
@@ -157,9 +153,7 @@ ErrorData Binding::ColumnNotFoundError(const Identifier &column_name) const {
 
 BindResult Binding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	column_t column_index;
-	bool success = false;
-	success = TryGetBindingIndex(colref.GetColumnName(), column_index);
-	if (!success) {
+	if (!TryGetBindingIndex(colref.GetColumnName(), NameCase::Any, column_index)) {
 		return BindResult(ColumnNotFoundError(colref.GetColumnName()));
 	}
 	ColumnBinding binding;
@@ -217,14 +211,13 @@ TableBinding::TableBinding(BindingAlias alias, std::vector<LogicalType> types_p,
 			// the row_number column cannot be queried by the user
 			continue;
 		}
-		if (name_map.find(name) == name_map.end()) {
-			name_map[name] = idx;
+		if (!name_map.Find(name, NameCase::Any)) {
+			name_map.Add(name, idx);
 		}
 	}
 }
 
-static void ReplaceAliases(ParsedExpression &root_expr, const ColumnList &list,
-                           const irs::containers::NodeHashMap<idx_t, Identifier> &alias_map) {
+static void ReplaceAliases(ParsedExpression &root_expr, const ColumnList &list, const std::vector<Identifier> &names) {
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(root_expr, [&](ColumnRefExpression &colref) {
 		D_ASSERT(!colref.IsQualified());
 		auto &col_names = colref.ColumnNamesMutable();
@@ -232,9 +225,7 @@ static void ReplaceAliases(ParsedExpression &root_expr, const ColumnList &list,
 		if (col_names[0].StartsWith(ColumnList::SHARED_GENERATED_PREFIX)) {
 			return;
 		}
-		auto idx_entry = list.GetColumnIndex(col_names[0]);
-		auto &alias = alias_map.at(idx_entry.index);
-		col_names = std::vector<Identifier> {alias};
+		col_names[0] = names[list.GetColumnIndex(col_names[0]).index];
 	});
 }
 
@@ -269,11 +260,7 @@ std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientCont
 	// Get a copy of the generated column
 	auto expression =
 	    Binder::QualifiedGeneratedExpression(context, table_entry, table_entry.GetColumn(LogicalIndex(column_index)));
-	irs::containers::NodeHashMap<idx_t, Identifier> alias_map;
-	for (auto &entry : name_map) {
-		alias_map[entry.second] = entry.first;
-	}
-	ReplaceAliases(*expression, table_entry.GetColumns(), alias_map);
+	ReplaceAliases(*expression, table_entry.GetColumns(), names);
 	BakeTableName(*expression, alias);
 	return (expression);
 }
@@ -319,9 +306,7 @@ ColumnBinding TableBinding::GetColumnBinding(column_t column_index) {
 BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	auto &column_name = colref.GetColumnName();
 	column_t column_index;
-	bool success = false;
-	success = TryGetBindingIndex(column_name, column_index);
-	if (!success) {
+	if (!TryGetBindingIndex(column_name, NameCase::Any, column_index)) {
 		return BindResult(ColumnNotFoundError(column_name));
 	}
 	auto entry = GetStandardEntry();
@@ -404,7 +389,7 @@ DummyBinding::DummyBinding(std::vector<LogicalType> types, std::vector<Identifie
 
 BindResult DummyBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 	column_t column_index;
-	if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
+	if (!TryGetBindingIndex(colref.GetColumnName(), NameCase::Any, column_index)) {
 		throw InternalException("Column %s not found in bindings", colref.GetColumnName());
 	}
 	ColumnBinding binding(index, ProjectionIndex(column_index));
@@ -416,7 +401,7 @@ BindResult DummyBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 
 BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
 	column_t column_index;
-	if (!TryGetBindingIndex(Identifier(lambdaref.GetName()), column_index)) {
+	if (!TryGetBindingIndex(Identifier(lambdaref.GetName()), NameCase::Any, column_index)) {
 		throw InternalException("Column %s not found in bindings", lambdaref.GetName());
 	}
 	ColumnBinding binding(index, ProjectionIndex(column_index));
@@ -426,7 +411,7 @@ BindResult DummyBinding::Bind(LambdaRefExpression &lambdaref, idx_t depth) {
 
 std::unique_ptr<ParsedExpression> DummyBinding::ParamToArg(ColumnRefExpression &colref) {
 	column_t column_index;
-	if (!TryGetBindingIndex(colref.GetColumnName(), column_index)) {
+	if (!TryGetBindingIndex(colref.GetColumnName(), NameCase::Any, column_index)) {
 		throw InternalException("Column %s not found in macro", colref.GetColumnName());
 	}
 	auto arg = (*arguments)[column_index]->Copy();

@@ -43,6 +43,8 @@ public:
 private:
 	std::unique_ptr<Expression> CreateProjectionReference(ParsedExpression &expr, const idx_t index);
 	std::unique_ptr<Expression> BindConstant(ParsedExpression &expr);
+	optional_idx FindSelectedColumn(const ColumnRefExpression &colref, NameCase rule) const;
+	bool NamesInputColumn(const ColumnRefExpression &colref) const;
 	optional_idx TryGetProjectionReference(ParsedExpression &expr) const;
 
 private:

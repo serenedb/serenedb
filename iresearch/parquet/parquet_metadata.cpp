@@ -23,6 +23,7 @@
 #include "iresearch/common/enums/file_glob_options.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include <absl/synchronization/mutex.h>
@@ -866,15 +867,7 @@ ParquetBloomProbeProcessor::ParquetBloomProbeProcessor(const std::string &probe_
 }
 
 void ParquetBloomProbeProcessor::InitializeInternal(ClientContext &context, ParquetReader &reader) {
-	probe_column_idx = optional_idx::Invalid();
-
-	for (idx_t column_idx = 0; column_idx < reader.columns.size(); column_idx++) {
-		if (reader.columns[column_idx].name == probe_column_name) {
-			probe_column_idx = column_idx;
-			break;
-		}
-	}
-
+	probe_column_idx = FindName(reader.columns, probe_column_name, NameCase::Any, &MultiFileColumnDefinition::name);
 	if (!probe_column_idx.IsValid()) {
 		throw InvalidInputException("Column %s not found in %s", probe_column_name, reader.file.path);
 	}

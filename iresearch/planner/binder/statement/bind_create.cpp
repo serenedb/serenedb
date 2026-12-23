@@ -498,7 +498,7 @@ private:
 		auto *argument = &arguments[0].GetExpressionMutable();
 		if (*argument && (*argument)->GetExpressionClass() == ExpressionClass::CAST) {
 			auto &cast = (*argument)->Cast<CastExpression>();
-			if (cast.TargetType().GetQualifiedName().Name() == "regclass") {
+			if (SameInAnyCase(cast.TargetType().GetQualifiedName().Name(), "regclass")) {
 				argument = &cast.ChildMutable();
 			}
 		}
@@ -559,7 +559,7 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 	}
 	result_types = query_node.types;
 	result_names = query_node.names;
-	QueryResult::DeduplicateColumns(result_names);
+	QueryResult::DeduplicateColumns(result_names, NameCase::Exact);
 }
 
 void Binder::BindCreateViewInfo(CreateViewInfo &base) {

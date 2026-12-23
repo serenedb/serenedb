@@ -119,13 +119,13 @@ class PgTextCopyBindData final : public sdb::connector::PgCopyRowsBindData {
 template<duckdb::CopyFormat Format>
 std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   duckdb::ClientContext&, duckdb::CopyFunctionBindInput& input,
-  const std::vector<duckdb::Identifier>& names,
+  const std::vector<duckdb::Identifier>&,
   const std::vector<duckdb::LogicalType>& sql_types) {
   auto options =
     duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
-  auto formats = CopyFieldFormats(options, names);
+  auto formats = CopyFieldFormats(options, input.query_names);
   return std::make_unique<PgTextCopyBindData>(
     sql_types, std::move(options), input.query_names, std::move(formats));
 }

@@ -130,7 +130,7 @@ optional_idx FunctionOverloads::Cost(optional_ptr<ClientContext> context, const 
 		bool filled = false;
 		if (param.AcceptsName()) {
 			for (auto &named_arg : named_arguments) {
-				if (named_arg.first == param.GetName()) {
+				if (SameInAnyCase(named_arg.first, param.GetName())) {
 					filled = true;
 					break;
 				}
@@ -775,7 +775,7 @@ static void PlaceArguments(ClientContext &context, const T &function,
 
 	// the positional parameters the caller filled by name, by parameter index
 	std::vector<optional_ptr<Expression>> named_slots(positional_count);
-	identifier_set_t seen_names;
+	AnyCaseNameSet seen_names;
 	for (auto &named_argument : named_arguments) {
 		auto &argument_name = named_argument.first;
 		if (!seen_names.insert(argument_name).second) {
@@ -822,7 +822,7 @@ static void PlaceArguments(ClientContext &context, const T &function,
 		auto &param = signature.GetParameter(param_idx.GetIndex());
 		if (!param.AcceptsPosition()) {
 			named_parameters.insert(
-			    std::make_pair(argument_name, PlaceArgument(context, *named_argument.second, param.GetType())));
+			    std::make_pair(param.GetName(), PlaceArgument(context, *named_argument.second, param.GetType())));
 			continue;
 		}
 		if (param_idx.GetIndex() < passed_count) {
@@ -1123,7 +1123,7 @@ static bool RequiresCollationPropagation(const LogicalType &type) {
 
 struct FunctionCollations {
 	std::string collation;
-	identifier_map_t<std::unique_ptr<FunctionCollations>> fields;
+	AnyCaseNameMap<std::unique_ptr<FunctionCollations>> fields;
 
 	FunctionCollations &GetField(const Identifier &name) {
 		auto &field = fields[name];
@@ -1175,7 +1175,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 		// If BOTH source and target_type are named, we can use named indexing, else we use positional.
 		if (!StructType::IsUnnamed(source_type) && !StructType::IsUnnamed(target_type)) {
 			// Named indexing, so build a map to map source fields to their position
-			identifier_map_t<idx_t> src_child_indices;
+			AnyCaseNameMap<idx_t> src_child_indices;
 			for (idx_t i = 0; i < source_children.size(); i++) {
 				src_child_indices.emplace(source_children[i].first, i);
 			}
@@ -1543,7 +1543,7 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 	std::vector<std::unique_ptr<Expression>> keyword_arguments(sig.GetParameterCount());
 	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> kwargs;
 
-	identifier_set_t seen_names;
+	AnyCaseNameSet seen_names;
 	for (auto &[name, arg] : named_arguments) {
 		const auto location = arg->GetQueryLocation();
 

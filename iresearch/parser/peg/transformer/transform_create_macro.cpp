@@ -304,7 +304,7 @@ static const Identifier &TypeName(const LogicalType &type) {
 
 static bool IsSameResultType(const LogicalType &declared, const LogicalType &output) {
 	if (declared.IsUnbound() || output.IsUnbound()) {
-		return declared.IsUnbound() && output.IsUnbound() && TypeName(declared) == TypeName(output);
+		return declared.IsUnbound() && output.IsUnbound() && SameInAnyCase(TypeName(declared), TypeName(output));
 	}
 	if (MacroFunction::WithoutTypmod(declared).id() != MacroFunction::WithoutTypmod(output).id() ||
 	    declared.GetAlias() != output.GetAlias()) {
@@ -319,7 +319,7 @@ static bool IsSameResultType(const LogicalType &declared, const LogicalType &out
 
 static void CheckOutputResultType(const LogicalType &declared, const std::vector<LogicalType> &output_types) {
 	if (output_types.size() > 1) {
-		if (!declared.IsUnbound() || TypeName(declared) != "record") {
+		if (!declared.IsUnbound() || !SameInAnyCase(TypeName(declared), "record")) {
 			throw ParserException("function result type must be record because of OUT parameters");
 		}
 		return;

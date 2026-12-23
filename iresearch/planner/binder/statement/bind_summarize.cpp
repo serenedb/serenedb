@@ -100,7 +100,8 @@ BoundStatement Binder::BindSummarize(ShowRef &ref) {
 	auto plan = child_binder->Bind(*source_ref);
 	D_ASSERT(plan.types.size() == plan.names.size());
 	ErrorData error;
-	auto source_binding = child_binder->bind_context.GetBinding(BindingAlias(source_ref->alias), error);
+	auto source_binding =
+	    child_binder->bind_context.GetBinding(BindingAlias(source_ref->alias), NameCase::Exact, error);
 	if (!source_binding) {
 		error.Throw();
 	}

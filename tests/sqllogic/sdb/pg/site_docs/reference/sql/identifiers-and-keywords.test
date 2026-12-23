@@ -123,6 +123,17 @@ FROM (SELECT 42 AS "Total");
 Total
 42
 
+# DOCS_TEST: exact_case_first
+
+# DOCS_TEST_BODY
+
+query
+SELECT total, "Total"
+FROM (SELECT 1 AS "Total", 2 AS total);
+----
+total	Total
+2	1
+
 # DOCS_TEST: keywords_case
 
 # DOCS_TEST_BODY

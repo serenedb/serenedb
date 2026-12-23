@@ -84,7 +84,7 @@ struct LogicalPlanSQLExportHelpers {
 
 	static bool HasEffectfulExpressions(const LogicalOperator &op);
 
-	static bool CollectScopeAliases(const TableRef &table, identifier_set_t &aliases);
+	static bool CollectScopeAliases(const TableRef &table, AnyCaseNameSet &aliases);
 
 	static optional_ptr<const SelectNode> PlainScope(const QueryNode &query);
 

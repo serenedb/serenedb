@@ -114,31 +114,31 @@ public:
 	//! Deduplicate column names for interop with external libraries: a repeated name becomes the name, `separator`
 	//! and the lowest repetition number no column has. `can_rename` restricts which repeated names may be renamed -
 	//! a repeated name it rejects is left alone
-	static void DeduplicateColumns(std::vector<Identifier> &names,
+	static void DeduplicateColumns(std::vector<Identifier> &names, NameCase rule = NameCase::Any,
 	                               const std::function<bool(const Identifier &)> &can_rename = nullptr,
 	                               const std::string &separator = ":");
 	static void DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
 	template <class NAME_OF, class RENAME, class CAN_RENAME>
-	static void DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
-	                             const std::string &separator) {
-		case_insensitive_set_t taken;
-		taken.reserve(count);
+	static void DeduplicateNames(idx_t count, NameCase rule, NAME_OF &&name_of, RENAME &&rename,
+	                             CAN_RENAME &&can_rename, const std::string &separator) {
+		const IdentifierHashFunction hash(rule == NameCase::Exact);
+		const IdentifierEquality same(rule == NameCase::Exact);
+		identifier_set_t taken(count, hash, same);
 		for (idx_t i = 0; i < count; i++) {
-			taken.insert(name_of(i));
+			taken.emplace(name_of(i));
 		}
-		case_insensitive_set_t seen;
-		seen.reserve(count);
+		identifier_set_t seen(count, hash, same);
 		for (idx_t i = 0; i < count; i++) {
 			const std::string &name = name_of(i);
-			if (seen.insert(name).second || !can_rename(i)) {
+			if (seen.emplace(name).second || !can_rename(i)) {
 				continue;
 			}
 			idx_t index = 1;
 			auto renamed = absl::StrCat(name, separator, index);
-			while (!taken.insert(renamed).second) {
+			while (!taken.emplace(renamed).second) {
 				renamed = absl::StrCat(name, separator, ++index);
 			}
-			seen.insert(renamed);
+			seen.emplace(renamed);
 			rename(i, std::move(renamed));
 		}
 	}

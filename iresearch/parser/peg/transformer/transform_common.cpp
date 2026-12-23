@@ -383,10 +383,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformVariantType(PE
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformUnionType(PEGTransformer &transformer,
                                           const child_list_t<LogicalType> &col_id_type_list) {
-	identifier_set_t union_names;
 	std::vector<std::unique_ptr<ParsedExpression>> union_children;
 	for (auto &colid : col_id_type_list) {
-		union_names.insert(colid.first);
 		auto &type_expr = UnboundType::GetTypeExpression(colid.second);
 		auto new_type_expr = type_expr->Copy();
 		new_type_expr->SetAlias(colid.first);

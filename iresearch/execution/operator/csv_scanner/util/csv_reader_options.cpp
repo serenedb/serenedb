@@ -422,7 +422,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 		std::vector<Identifier> parsed_names;
 		std::vector<LogicalType> parsed_types;
 		ParseColumnsParameter(context, val, "read_csv", parsed_names, parsed_types);
-		identifier_map_t<idx_t> parsed_types_per_column;
+		AnyCaseNameMap<idx_t> parsed_types_per_column;
 		for (idx_t i = 0; i < parsed_names.size(); i++) {
 			parsed_types_per_column[parsed_names[i]] = i;
 		}
@@ -460,7 +460,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 			auto_type_candidates.emplace_back(candidate_type.second);
 		}
 	} else if (key == "column_names" || key == "names") {
-		identifier_set_t column_names;
+		AnyCaseNameSet column_names;
 		if (!name_list.empty()) {
 			throw BinderException("read_csv column_names/names can only be supplied once");
 		}
@@ -501,7 +501,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 
 		// Parse into temporary lists first
 		std::vector<std::string> sql_type_names;
-		identifier_map_t<idx_t> parsed_types_per_column;
+		AnyCaseNameMap<idx_t> parsed_types_per_column;
 		if (child_type.id() == LogicalTypeId::STRUCT) {
 			auto &struct_children = StructValue::GetChildren(val);
 			D_ASSERT(StructType::GetChildCount(child_type) == struct_children.size());

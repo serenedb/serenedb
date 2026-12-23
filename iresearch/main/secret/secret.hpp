@@ -64,7 +64,7 @@ public:
 class CreateSecretFunctionSet {
 public:
 	explicit CreateSecretFunctionSet(std::string &name) : name(name) {};
-	identifier_map_t<CreateSecretFunction> &GetFunctions() {
+	AnyCaseNameMap<CreateSecretFunction> &GetFunctions() {
 		return functions;
 	}
 
@@ -77,7 +77,7 @@ protected:
 	//! Create Secret Function type name
 	Identifier name;
 	//! Maps of provider -> function
-	identifier_map_t<CreateSecretFunction> functions;
+	AnyCaseNameMap<CreateSecretFunction> functions;
 };
 
 //! Determines whether the secrets are allowed to be shown
@@ -260,9 +260,9 @@ public:
 	}
 
 	//! the map of key -> values that make up the secret
-	identifier_tree_t<Value> secret_map;
+	AnyCaseNameTree<Value> secret_map;
 	//! keys that are sensitive and should be redacted
-	identifier_set_t redact_keys;
+	AnyCaseNameSet redact_keys;
 };
 
 // Helper class to fetch secret parameters in a cascading way. The idea being that in many cases there is a direct

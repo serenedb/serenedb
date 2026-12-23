@@ -166,7 +166,7 @@ public:
 
 	//! Entry point for qualifying the column references of the expression
 	static void QualifyColumnNames(Binder &binder, std::unique_ptr<ParsedExpression> &expr,
-	                               optional_ptr<ColumnAliasBinder> alias_binder = nullptr);
+	                               NameCase rule = NameCase::Any);
 	static void QualifyColumnNames(HavingBinder &having_binder, std::unique_ptr<ParsedExpression> &expr);
 
 	static void VerifyLambdaSyntax(LambdaSyntaxType syntax_type);
@@ -177,11 +177,11 @@ public:
 	virtual std::unique_ptr<ColumnQualifier> CreateColumnQualifier();
 
 	//! Whether this scope groups by the given expression, i.e. whether a reference to it resolves to a group
-	virtual bool MatchesGroup(ParsedExpression &expr);
+	virtual bool MatchesGroup(ParsedExpression &expr, NameCase rule);
 
 	//! Whether the name matches a select-list alias of this scope. Such a scope owns the name even
 	//! though qualification cannot resolve it, and it is the one that reports any error.
-	virtual bool ClaimsAlias(ColumnRefExpression &colref);
+	virtual bool ClaimsAlias(ColumnRefExpression &colref, NameCase rule);
 
 	//! Unify the types of two bound operands and build the bound comparison over them
 	std::unique_ptr<Expression> CreateBoundComparison(ExpressionType comparison_type, std::unique_ptr<Expression> left,
@@ -202,7 +202,7 @@ public:
 	//! Resolve a column reference against the scopes at or beyond the given depth, without binding it.
 	//! Resolution consults exactly what a real bind against a scope would, by reusing the qualifier
 	//! that scope builds for itself.
-	ColumnResolution ResolveColumn(ColumnRefExpression &colref, idx_t start, bool report_errors = true);
+	ColumnResolution ResolveColumn(ColumnRefExpression &colref, idx_t start, NameCase rule, bool report_errors = true);
 	//! The scope that owns an aggregate: the innermost one at or beyond `start` in which any of its
 	//! arguments resolves a column. Invalid when no argument resolves a column at or beyond `start` -
 	//! at `start == 0` that pins a constant-only aggregate to the scope it appears in.
@@ -219,8 +219,8 @@ public:
 
 	//! Bind a column that does not resolve in this scope against the innermost enclosing scope that does.
 	//! A scope that resolves the name but cannot bind it is passed over, and the search continues outward.
-	BindResult BindInEnclosingScope(ColumnRefExpression &col_ref, idx_t depth, std::unique_ptr<ParsedExpression> &expr_ptr,
-	                                ErrorData local_error);
+	BindResult BindInEnclosingScope(ColumnRefExpression &col_ref, NameCase rule, idx_t depth,
+	                                std::unique_ptr<ParsedExpression> &expr_ptr, ErrorData local_error);
 
 	//! Bind an aggregate owned by an enclosing scope, starting at the given scope. Ownership follows from
 	//! column resolutions, which are only a lower bound, so a scope that owns the aggregate but cannot
@@ -257,7 +257,7 @@ public:
 
 	static LogicalType GetExpressionReturnType(const Expression &expr);
 
-	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, ErrorData &error);
+	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, NameCase pass, ErrorData &error);
 
 	//! Returns true if the function name is an alias for the UNNEST function
 	static bool IsUnnestFunction(const Identifier &function_name);

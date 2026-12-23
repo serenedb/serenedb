@@ -78,7 +78,7 @@ static bool AppendTableFunctionColumnPath(std::vector<Identifier> &path, const L
 		} else {
 			name = Identifier(index.GetFieldName());
 			for (auto &child : children) {
-				if (child.first == name) {
+				if (SameInAnyCase(child.first, name)) {
 					child_type = child.second;
 					break;
 				}

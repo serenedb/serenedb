@@ -74,6 +74,8 @@ public:
 
 	virtual std::unique_ptr<MacroFunction> Copy() const = 0;
 
+	const Identifier &ParameterName(idx_t index) const;
+	optional_idx FindParameter(const Identifier &name) const;
 	std::vector<LogicalType> ParameterTypes() const;
 	bool HasParameterTypes(const std::vector<LogicalType> &parameter_types) const;
 	static std::string ParameterTypesToString(const std::vector<LogicalType> &parameter_types);

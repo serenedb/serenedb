@@ -99,14 +99,14 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 	GenericCopyOption copy_option;
 	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
-	if (!has_value && copy_option.name == "PARTITION_PATH") {
+	if (!has_value && copy_option.name == "partition_path") {
 		throw ParserException("PARTITION_PATH expects an expression");
 	}
 	if (!has_value) {
 		return copy_option;
 	}
 
-	if (copy_option.name == "PARTITION_PATH") {
+	if (copy_option.name == "partition_path") {
 		// kept as-is, as it is bound against the partition columns
 		if (!generic_copy_option_value->is_order_list) {
 			copy_option.expression = std::move(generic_copy_option_value->expression);
@@ -132,7 +132,7 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 			}
 		}
 
-		if (copy_option.name == "ORDER_BY") {
+		if (copy_option.name == "order_by") {
 			copy_option.expression = CreateOrderByRowFunction(orders);
 		} else if (has_order_modifier) {
 			throw ParserException("ORDER BY modifiers are only supported in the ORDER BY option");

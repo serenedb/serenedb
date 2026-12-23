@@ -51,6 +51,34 @@ std::unique_ptr<Expression> OrderBinder::CreateExtraReference(std::unique_ptr<Pa
 	return result;
 }
 
+optional_idx OrderBinder::FindSelectedColumn(const ColumnRefExpression &colref, NameCase rule) const {
+	const auto alias = bind_state.FindAlias(colref, rule);
+	if (alias.IsValid()) {
+		return alias;
+	}
+	optional_idx result;
+	for (idx_t i = 0; i < bind_state.original_expressions.size(); i++) {
+		if (bind_state.original_expressions[i]->GetExpressionType() != ExpressionType::COLUMN_REF) {
+			continue;
+		}
+		auto &selected = bind_state.original_expressions[i]->Cast<ColumnRefExpression>();
+		if (selected.HasAlias() || !SameName(selected.GetColumnName(), colref.GetColumnName(), rule)) {
+			continue;
+		}
+		if (result.IsValid()) {
+			return optional_idx();
+		}
+		result = i;
+	}
+	return result;
+}
+
+bool OrderBinder::NamesInputColumn(const ColumnRefExpression &colref) const {
+	return extra_list && !colref.IsQualified() && absl::c_any_of(binders, [&](Binder &binder) {
+		       return !binder.bind_context.GetMatchingBindings(colref.GetColumnName(), NameCase::Exact).empty();
+	       });
+}
+
 optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) const {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::CONSTANT: {
@@ -79,32 +107,11 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 		if (!ExpressionBinder::IsPotentialAlias(colref)) {
 			break;
 		}
-
-		auto &alias_name = colref.ColumnNames().back();
-		// check the alias list
-		auto entry = bind_state.alias_map.find(alias_name);
-		if (entry != bind_state.alias_map.end()) {
-			// this is an alias - return the index
-			return entry->second;
+		const auto selected = FindSelectedColumn(colref, NameCase::Exact);
+		if (selected.IsValid() || NamesInputColumn(colref)) {
+			return selected;
 		}
-		// check the expression list
-		std::vector<idx_t> matching_columns;
-		for (idx_t i = 0; i < bind_state.original_expressions.size(); i++) {
-			if (bind_state.original_expressions[i]->GetExpressionType() != ExpressionType::COLUMN_REF) {
-				continue;
-			}
-			auto &colref = bind_state.original_expressions[i]->Cast<ColumnRefExpression>();
-			if (colref.HasAlias()) {
-				continue;
-			}
-			if (colref.GetColumnName() == alias_name) {
-				matching_columns.push_back(i);
-			}
-		}
-		if (matching_columns.size() == 1) {
-			return matching_columns[0];
-		}
-		break;
+		return FindSelectedColumn(colref, NameCase::Any);
 	}
 	case ExpressionClass::POSITIONAL_REFERENCE: {
 		auto &posref = expr.Cast<PositionalReferenceExpression>();

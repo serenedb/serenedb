@@ -10,6 +10,7 @@
 #include "iresearch/markdown/md_block_functions.hpp"
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/find_name.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
@@ -152,7 +153,7 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context,
 	}
 
 	const auto find_column = [&](const std::string &column) {
-		const auto found = FindCopyColumn(names, column);
+		const auto found = FindName(names, column, NameCase::Any);
 		return found.IsValid() ? found.GetIndex() : DConstants::INVALID_INDEX;
 	};
 

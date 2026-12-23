@@ -55,7 +55,7 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &
 
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		auto &arg = arguments[i];
-		auto &alias = arg->GetAlias();
+		const auto alias = absl::AsciiStrToLower(arg->GetAlias().GetIdentifierName());
 		if (alias == "skip_null") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
 				throw BinderException("json_serialize_sql: 'skip_null' argument must be a boolean");
@@ -77,8 +77,8 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(BindScalarFunctionInput &
 			}
 			skip_if_default = BooleanValue::Get(input.GetConstant(i));
 		} else {
-			throw BinderException(
-			    absl::StrCat("json_serialize_sql: Unknown argument ", SQLQuotedIdentifier::ToString(alias)));
+			throw BinderException(absl::StrCat("json_serialize_sql: Unknown argument ",
+			                                   SQLQuotedIdentifier::ToString(arg->GetAlias())));
 		}
 	}
 	return std::make_unique<JsonSerializeBindData>(skip_if_null, skip_if_empty, skip_if_default, format);

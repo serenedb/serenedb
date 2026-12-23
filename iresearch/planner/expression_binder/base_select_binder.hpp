@@ -61,9 +61,9 @@ protected:
 	virtual BindResult BindWindowExpression(WindowExpression &expr, idx_t depth);
 	virtual BindResult BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression);
 
-	ProjectionIndex TryBindGroup(ParsedExpression &expr);
-	bool MatchesGroup(ParsedExpression &expr) override;
-	bool ClaimsAlias(ColumnRefExpression &colref) override;
+	ProjectionIndex TryBindGroup(ParsedExpression &expr, NameCase rule = NameCase::Any);
+	bool MatchesGroup(ParsedExpression &expr, NameCase rule) override;
+	bool ClaimsAlias(ColumnRefExpression &colref, NameCase rule) override;
 	BindResult BindGroup(ParsedExpression &expr, idx_t depth, ProjectionIndex group_index);
 
 protected:

@@ -1400,7 +1400,7 @@
       {
         "id": 135,
         "name": "sql_types_per_column",
-        "type": "identifier_map_t<idx_t>",
+        "type": "AnyCaseNameMap<idx_t>",
         "property": "options.sql_types_per_column"
       },
       {
@@ -2008,7 +2008,7 @@
       {
         "id": 100,
         "name": "ids",
-        "type": "identifier_map_t<FieldID>",
+        "type": "AnyCaseNameMap<FieldID>",
         "serialize_property": "ids.operator*()",
         "deserialize_property": "ids.operator*()"
       }

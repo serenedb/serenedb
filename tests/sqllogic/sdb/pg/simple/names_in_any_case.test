@@ -1,0 +1,182 @@
+control substitution on
+
+statement ok
+CREATE TABLE cities (id INT, city TEXT);
+
+
+statement ok
+INSERT INTO cities VALUES (1, 'Berlin'), (2, 'Bonn'), (3, 'Mainz');
+
+
+statement ok
+COPY (SELECT 2 AS "ID", 'bonn' AS "City" UNION ALL SELECT 3, 'mainz') TO '${__TEST_DIR__}/any_case.parquet' (FORMAT parquet);
+
+
+query
+SELECT id, city FROM '${__TEST_DIR__}/any_case.parquet' ORDER BY id;
+----
+ID	City
+2	bonn
+3	mainz
+
+
+query
+SELECT id FROM cities WHERE id IN (SELECT id FROM '${__TEST_DIR__}/any_case.parquet') ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT upper(city) AS city FROM '${__TEST_DIR__}/any_case.parquet' WHERE city = 'bonn';
+----
+city
+BONN
+
+
+query
+SELECT c.city FROM cities c JOIN '${__TEST_DIR__}/any_case.parquet' f USING (id) ORDER BY id;
+----
+city
+Bonn
+Mainz
+
+
+statement ok
+COPY (SELECT 7 AS "ID", 'x' AS note) TO '${__TEST_DIR__}/any_case.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, pg_typeof(id) AS type FROM read_csv('${__TEST_DIR__}/any_case.csv', types = {'id': 'VARCHAR'});
+----
+ID	type
+7	text
+
+
+statement ok
+COPY (SELECT 8 AS id, 'y' AS "Note") TO '${__TEST_DIR__}/any_case_2.csv' (FORMAT csv, HEADER);
+
+
+query
+SELECT id, note FROM read_csv(['${__TEST_DIR__}/any_case.csv', '${__TEST_DIR__}/any_case_2.csv'], union_by_name = true) ORDER BY id;
+----
+ID	note
+7	x
+8	y
+
+
+query
+WITH "Recent" AS (SELECT 1 AS n) SELECT n FROM recent;
+----
+n
+1
+
+
+query
+SELECT "Big" FROM (SELECT 1 AS big);
+----
+big
+1
+
+
+query
+SELECT "C".id FROM cities c WHERE "C".id = 1;
+----
+id
+1
+
+
+query
+SELECT sum(id) OVER win AS s FROM cities WINDOW "Win" AS () LIMIT 1;
+----
+s
+6
+
+
+query
+SELECT list_transform([1, 2], lambda "N": n + 1) AS r;
+----
+r
+{2,3}
+
+
+query
+SELECT id AS n, 42 AS k, count(*) FROM cities GROUP BY 1, k HAVING k > 10 AND n > 1 ORDER BY n;
+----
+n	k	count
+2	42	1
+3	42	1
+
+
+query
+SELECT id AS k, count(*) FROM cities GROUP BY 1, k HAVING k > 1 ORDER BY k;
+----
+k	count
+2	1
+3	1
+
+
+query
+SELECT struct_extract({'Name': 5}, 'name') AS f, ({'Name': 5}).name AS g;
+----
+f	g
+5	5
+
+
+query
+SELECT '{"Num": 5}'::JSON::UNION(num INT, str TEXT) AS u;
+----
+u
+5
+
+
+query
+SELECT union_extract(union_value("Num" := 5), 'num') AS e;
+----
+e
+5
+
+
+query
+SELECT ST_CRS(ST_SetCRS('POINT(1 2)'::GEOMETRY, 'ogc:crs84')) = ST_CRS(ST_SetCRS('POINT(1 2)'::GEOMETRY, 'OGC:CRS84')) AS same;
+----
+same
+t
+
+
+query
+SELECT to_json(struct_pack(*COLUMNS(*))) AS r FROM (SELECT 1 AS "A", 2 AS a);
+----
+r
+{"A":1,"a:1":2}
+
+
+statement ok
+COPY (SELECT 2026 AS "Year", 1 AS v) TO '${__TEST_DIR__}/any_case_path' (FORMAT parquet, PARTITION_BY (year), PARTITION_PATH 'y' || year);
+
+
+query
+SELECT replace(file, '${__TEST_DIR__}/any_case_path/', '') AS file FROM glob('${__TEST_DIR__}/any_case_path/**');
+----
+file
+y2026/data_0.parquet
+
+
+statement ok
+CREATE TABLE variants ("V" VARIANT);
+
+
+statement ok
+INSERT INTO variants VALUES (1::VARIANT);
+
+
+statement ok
+COPY variants TO '${__TEST_DIR__}/variants.parquet' (FORMAT parquet, SHREDDING {v: 'BIGINT'});
+
+
+query
+SELECT type FROM parquet_schema('${__TEST_DIR__}/variants.parquet') WHERE name = 'typed_value';
+----
+type
+INT64

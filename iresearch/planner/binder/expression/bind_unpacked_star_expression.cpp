@@ -1,3 +1,4 @@
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
@@ -21,6 +22,7 @@ static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t
 	auto &unpack_child = unpack.GetChildrenMutable()[0];
 
 	// Replace the child with the replacement expression(s)
+	const auto first = new_children.size();
 	for (auto &replacement : replacements) {
 		auto new_expr = unpack_child->Copy();
 		Binder::ReplaceStarExpression(new_expr, replacement);
@@ -38,6 +40,11 @@ static void AddChild(std::unique_ptr<ParsedExpression> &child, expression_list_t
 		}
 		new_children.push_back(std::move(new_expr));
 	}
+	QueryResult::DeduplicateNames(
+	    replacements.size(), NameCase::Any,
+	    [&](idx_t i) -> const std::string & { return new_children[first + i]->GetAlias().GetIdentifierName(); },
+	    [&](idx_t i, std::string &&name) { new_children[first + i]->SetAlias(Identifier(std::move(name))); },
+	    [&](idx_t i) { return !new_children[first + i]->GetAlias().empty(); }, ":");
 }
 
 static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, expression_list_t &star_list, StarExpression &star,

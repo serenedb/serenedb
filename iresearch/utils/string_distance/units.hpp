@@ -253,6 +253,66 @@ Decoded DecodeOneByOne(std::string_view text, Unit* out,
   return decoded;
 }
 
+inline constexpr size_t kConvertStep = 64;
+inline constexpr size_t kConvertAhead = 4;
+inline constexpr size_t kPaddedWindow =
+  kWindowBytes + kConvertStep + kConvertAhead;
+
+inline size_t ConvertWindow(std::string_view window, char32_t* out) noexcept {
+  if (window.size() > kWindowBytes) {
+    return 0;
+  }
+  const size_t size =
+    (window.size() + kConvertStep - 1) / kConvertStep * kConvertStep +
+    kConvertAhead;
+  const size_t padding = size - window.size();
+  std::array<char, kPaddedWindow> bytes;
+  std::memcpy(bytes.data(), window.data(), window.size());
+  std::memset(bytes.data() + window.size(), 0, padding);
+  const size_t converted =
+    simdutf::convert_utf8_to_utf32(bytes.data(), size, out);
+  return converted == 0 ? 0 : converted - padding;
+}
+
+template<typename Unit>
+Decoded DecodeSupplementary(std::string_view text, Unit* out,
+                            const UnitCodes<Unit>& codes) noexcept {
+  using Characters = simd::Vec<uint32_t, kBlock>;
+  using Stored = simd::Vec<Unit, kBlock>;
+  std::array<char32_t, kPaddedWindow> characters;
+  Decoded decoded{.size = 0, .exact = true};
+  for (auto rest = text; !rest.empty();) {
+    const size_t size = ConvertWindow(
+      TakeWindow(TextUnit::Character, rest, kWindowBytes), characters.data());
+    if (size == 0) {
+      return DecodeOneByOne(text, out, codes);
+    }
+    Unit* const units = out + decoded.size;
+    for (size_t at = 0; at < size; at += kBlock) {
+      const auto block = simd::Load<Characters>(characters.data() + at);
+      if constexpr (sizeof(Unit) == 1) {
+        const auto folded =
+          __builtin_elementwise_min(block, Characters{} + kNonAscii);
+        simd::Store(units + at, __builtin_convertvector(folded, Stored));
+      } else {
+        simd::Store(units + at, __builtin_convertvector(block, Stored));
+      }
+      if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+        const uint32_t inside =
+          0xFFFFU >> (kBlock - std::min(kBlock, size - at));
+        for (uint32_t above = simd::MoveMask(block > uint32_t{0xFFFF}) & inside;
+             above != 0; above &= above - 1) {
+          const size_t i = at + static_cast<size_t>(std::countr_zero(above));
+          units[i] = codes.Of(characters[i]);
+          decoded.exact &= units[i] != SupplementaryCodes::kUnknown;
+        }
+      }
+    }
+    decoded.size += size;
+  }
+  return decoded;
+}
+
 template<typename Unit>
 struct BlockDecoder {
   using Lanes = simd::Vec<uint16_t, kBlock>;
@@ -323,7 +383,8 @@ struct BlockDecoder {
   IRS_FORCE_INLINE Decoded Finish(std::string_view text,
                                   const UnitCodes<Unit>& codes) const noexcept {
     if (misplaced != 0 || simd::AnyLane(malformed)) [[unlikely]] {
-      return DecodeOneByOne(text, out, codes);
+      return text.size() <= 2 * kBlock ? DecodeOneByOne(text, out, codes)
+                                       : DecodeSupplementary(text, out, codes);
     }
     return {.size = size, .exact = true};
   }
@@ -350,56 +411,6 @@ inline bool HasSupplementary(std::string_view text) noexcept {
 
 inline void TouchPageBehind(char16_t* end) noexcept {
   end[kDecodeMargin - 1] = 0;
-}
-
-inline constexpr size_t kConvertStep = 64;
-inline constexpr size_t kConvertAhead = 4;
-inline constexpr size_t kPaddedWindow =
-  kWindowBytes + kConvertStep + kConvertAhead;
-
-inline size_t ConvertWindow(std::string_view window, char32_t* out) noexcept {
-  if (window.size() > kWindowBytes) {
-    return 0;
-  }
-  const size_t size =
-    (window.size() + kConvertStep - 1) / kConvertStep * kConvertStep +
-    kConvertAhead;
-  const size_t padding = size - window.size();
-  std::array<char, kPaddedWindow> bytes;
-  std::memcpy(bytes.data(), window.data(), window.size());
-  std::memset(bytes.data() + window.size(), 0, padding);
-  const size_t converted =
-    simdutf::convert_utf8_to_utf32(bytes.data(), size, out);
-  return converted == 0 ? 0 : converted - padding;
-}
-
-inline Decoded DecodeSupplementary(std::string_view text, char16_t* out,
-                                   const UnitCodes<char16_t>& codes) noexcept {
-  using Characters = simd::Vec<uint32_t, kBlock>;
-  std::array<char32_t, kPaddedWindow> characters;
-  Decoded decoded{.size = 0, .exact = true};
-  for (auto rest = text; !rest.empty();) {
-    const size_t size = ConvertWindow(
-      TakeWindow(TextUnit::Character, rest, kWindowBytes), characters.data());
-    if (size == 0) {
-      return DecodeOneByOne(text, out, codes);
-    }
-    char16_t* const units = out + decoded.size;
-    for (size_t at = 0; at < size; at += kBlock) {
-      const auto block = simd::Load<Characters>(characters.data() + at);
-      simd::Store(units + at,
-                  __builtin_convertvector(block, simd::Vec<uint16_t, kBlock>));
-      const uint32_t inside = 0xFFFFU >> (kBlock - std::min(kBlock, size - at));
-      for (uint32_t above = simd::MoveMask(block > uint32_t{0xFFFF}) & inside;
-           above != 0; above &= above - 1) {
-        const size_t i = at + static_cast<size_t>(std::countr_zero(above));
-        units[i] = codes.Of(characters[i]);
-        decoded.exact &= units[i] != SupplementaryCodes::kUnknown;
-      }
-    }
-    decoded.size += size;
-  }
-  return decoded;
 }
 
 template<typename Unit>

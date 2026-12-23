@@ -120,6 +120,13 @@ private:
 	//! The blocks of [tag] evicted since start
 	idx_t GetEvictions(MemoryTag tag) const;
 	void CountEviction(const BlockMemory &memory);
+	void SubtractEvictedData(MemoryTag tag, idx_t size) {
+		const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size, std::memory_order_relaxed);
+		if (evicted < size) [[unlikely]] {
+			ThrowEvictedDataUnderflow(size, evicted);
+		}
+	}
+	[[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(idx_t size, idx_t evicted);
 	//! Gets the eviction queue for the specified type
 	EvictionQueue &GetEvictionQueueForBlockMemory(const BlockMemory &memory);
 

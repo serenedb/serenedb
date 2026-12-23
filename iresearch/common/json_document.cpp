@@ -19,6 +19,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -386,7 +387,7 @@ private:
 	}
 	DUCKDB_NOINLINE void GrowFull() {
 		const auto used = Size();
-		Grow(used, MaxValue<idx_t>(used, 16));
+		Grow(used, std::max<idx_t>(used, 16));
 	}
 	void Grow(idx_t used, idx_t extra) {
 		context.nodes.resize(used + extra);
@@ -975,7 +976,7 @@ static void FindJSONLenientTokens(const char *data, idx_t len, std::vector<idx_t
 	ScanJsonBlocks(data, len, escape_carry, in_string, [&](const JsonBlock &block) {
 		const idx_t offset = block.offset;
 		if (copy) {
-			memcpy(copy + offset, data + offset, MinValue<idx_t>(CSV_BLOCK_BYTES, len - offset));
+			memcpy(copy + offset, data + offset, std::min<idx_t>(CSV_BLOCK_BYTES, len - offset));
 		}
 		const uint64_t significant = ~block.vector.EqualAny(' ', '\n', '\r', '\t') & block.valid;
 		const uint64_t outside = ~(block.strings | block.quotes);
@@ -1145,7 +1146,7 @@ static optional_idx ParseInto(JSONTreeParserState &st, JSONReadFlags flags, cons
 static const char *PadJSONInput(JSONTreeParserState &st, const char *data, idx_t len) {
 	const idx_t readable = len + JSONTreeParser::PADDING;
 	if (readable > st.input.GetSize()) {
-		st.input = st.buffers.allocator.Allocate(MaxValue<idx_t>(readable, st.input.GetSize() * 2));
+		st.input = st.buffers.allocator.Allocate(std::max<idx_t>(readable, st.input.GetSize() * 2));
 	}
 	auto input = char_ptr_cast(st.input.get());
 	CopyPaddedJSON(input, data, len);
@@ -1502,23 +1503,15 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 		id = next;
 	}
 	nodes[id].paths.push_back(NumericCast<uint32_t>(path));
-	depth = MaxValue<idx_t>(depth, steps.size());
+	depth = std::max<idx_t>(depth, steps.size());
 	paths++;
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+static IRS_FORCE_INLINE string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
-	auto copy = char_ptr_cast(arena.Allocate(size));
-	memcpy(copy, text.data(), size);
-	return string_t(copy, size);
-}
-
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
-	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
-		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
-	}
-	return CopyJSONText(arena, text);
+	const string_t value{text.data(), size};
+	return size <= string_t::INLINE_LENGTH || borrow ? value : arena.CopyLongString(value);
 }
 
 static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,
@@ -1848,7 +1841,7 @@ struct JSONPathCapture {
 			}
 			if (size == capacity) {
 				ListVector::SetListSize(list, size);
-				ListVector::Reserve(list, MaxValue(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
+				ListVector::Reserve(list, std::max(size + 1, (size + 1) * matches.key_expected / matches.key_rows));
 				capacity = ListVector::GetListCapacity(list);
 				keys = FlatVector::GetDataMutable<string_t>(ListVector::GetChildMutable(list));
 			}
@@ -2091,7 +2084,7 @@ private:
 	}
 
 	DUCKDB_NOINLINE void GrowItems() {
-		const auto capacity = MaxValue<idx_t>(16, matches.items.size() * 2);
+		const auto capacity = std::max<idx_t>(16, matches.items.size() * 2);
 		matches.items.resize(capacity);
 		matches.valid.resize(capacity);
 		if (matches.named) {
@@ -3016,7 +3009,7 @@ void JSONStringWriter::Rewind(idx_t size) {
 }
 
 void JSONStringWriter::Grow(idx_t n) {
-	const idx_t size = MaxValue<idx_t>(MaxValue<idx_t>(Capacity() * 2, used + n), 1024);
+	const idx_t size = std::max<idx_t>(std::max<idx_t>(Capacity() * 2, used + n), 1024);
 	if (!target) {
 		buffer.resize_and_overwrite(size, [](char *, size_t new_size) { return new_size; });
 		return;
@@ -3026,7 +3019,7 @@ void JSONStringWriter::Grow(idx_t n) {
 		target_capacity = size;
 		return;
 	}
-	buffer.resize_and_overwrite(MaxValue<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
+	buffer.resize_and_overwrite(std::max<idx_t>(buffer.size(), size), [&](char *out, size_t new_size) {
 		memcpy(out, target, used);
 		return new_size;
 	});

@@ -599,7 +599,7 @@ std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
 		info.size = buffer_pool.GetTagMemory(info.tag);
-		info.evicted_data = buffer_pool.evicted_data_per_tag[k].load();
+		info.evicted_data = buffer_pool.evicted_data_per_tag[k].load(std::memory_order_relaxed);
 		info.evictions = buffer_pool.GetEvictions(MemoryTag(k));
 		info.temporary_writes = buffer_pool.temporary_writes_per_tag[k].load(std::memory_order_relaxed);
 		info.temporary_reads = buffer_pool.temporary_reads_per_tag[k].load(std::memory_order_relaxed);
@@ -638,7 +638,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
 		idx_t eviction_size =
 		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
-		buffer_pool.evicted_data_per_tag[uint8_t(tag)] += eviction_size;
+		buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(eviction_size, std::memory_order_relaxed);
 		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {
 			QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(eviction_size);
@@ -675,7 +675,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		fs.RemoveFile(path);
 		throw;
 	}
-	buffer_pool.evicted_data_per_tag[uint8_t(tag)] += buffer.AllocSize();
+	buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(buffer.AllocSize(), std::memory_order_relaxed);
 	buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 	if (context.GetClientContext()) {
 		QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(buffer.AllocSize() + header_size);
@@ -694,7 +694,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	const auto copy_limit = CopyLimit();
 	const auto unnamed = copy_bytes.load(std::memory_order_relaxed);
 	if (copy_name.IsSet()) {
-		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - MinValue(copy_limit, unnamed))) {
+		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - std::min(copy_limit, unnamed))) {
 			return false;
 		}
 		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
@@ -740,7 +740,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 		    context, id, std::move(reusable_buffer), &eviction_size, keep);
 		buffer_pool.temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (!keep) {
-			buffer_pool.evicted_data_per_tag[uint8_t(tag)] -= eviction_size;
+			buffer_pool.SubtractEvictedData(tag, eviction_size);
 		}
 		return buffer;
 	}
@@ -807,7 +807,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	// check if we should delete the file from the shared pool of files, or from the general file system
 	if (temporary_directory.handle->GetTempFile().HasTemporaryBuffer(id)) {
 		idx_t eviction_size = temporary_directory.handle->GetTempFile().DeleteTemporaryBuffer(id);
-		buffer_pool.evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= eviction_size;
+		buffer_pool.SubtractEvictedData(memory.GetMemoryTag(), eviction_size);
 		if (memory.KeepsCopy()) {
 			copy_bytes.fetch_sub(memory.GetMemoryUsage(), std::memory_order_relaxed);
 		}
@@ -819,7 +819,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	auto path = GetTemporaryPath(id);
 	auto metadata = fs.GetStatsIfExists(path);
 	if (metadata) {
-		buffer_pool.evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= memory.GetMemoryUsage();
+		buffer_pool.SubtractEvictedData(memory.GetMemoryTag(), memory.GetMemoryUsage());
 		fs.RemoveFile(path);
 		temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(NumericCast<idx_t>(metadata->file_size));
 	}

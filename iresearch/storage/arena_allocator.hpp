@@ -10,8 +10,12 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#include <cstring>
+#include <string_view>
 
 #include <sanitizer/asan_interface.h>
 
@@ -34,6 +38,7 @@ public:
 
 public:
 	DUCKDB_API explicit ArenaAllocator(Allocator &allocator, idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
+	DUCKDB_API ArenaAllocator(ArenaAllocator &&other);
 	DUCKDB_API ~ArenaAllocator();
 	ArenaAllocator(const ArenaAllocator &) = delete;
 	ArenaAllocator &operator=(const ArenaAllocator &) = delete;
@@ -65,10 +70,7 @@ public:
 	//! Increment the internal cursor (if required) so the next allocation is guaranteed to be aligned to 8 bytes
 	void AlignNext() {
 		const auto cursor = reinterpret_cast<uintptr_t>(position);
-		if (!ValueIsAligned(cursor)) [[unlikely]] {
-			// move the current position forward so that the next allocation is aligned
-			position += AlignValue(cursor) - cursor;
-		}
+		position += AlignValue(cursor) - cursor;
 	}
 
 	//! This shrinks the LAST allocation that was made using the allocator
@@ -121,23 +123,35 @@ public:
 		return arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
 	}
 
-	String MakeString(const char *data, const size_t len) {
-		data_ptr_t mem = nullptr;
-
-		D_ASSERT(len < NumericLimits<uint32_t>::Maximum());
-		const auto size = static_cast<uint32_t>(len);
-		if (!String::CanBeInlined(size)) {
-			// If the string can't be inlined, we allocate it on the arena allocator
-			mem = AllocateAligned(sizeof(char) * size + 1); // +1 for null terminator
-			memcpy(mem, data, size);
-			mem[size] = '\0';
+	string_t MakeString(std::string_view data) {
+		if (data.size() <= string_t::INLINE_LENGTH) {
+			return string_t{data};
 		}
-
-		return String::Reference(mem ? reinterpret_cast<char *>(mem) : data, size);
+		return CopyLongString(string_t::Safe(data));
 	}
 
-	String MakeString(const std::string &data) {
-		return MakeString(data.c_str(), data.size());
+	string_t EmptyString(idx_t len) {
+		if (len <= string_t::INLINE_LENGTH) {
+			return string_t{UnsafeNumericCast<uint32_t>(len)};
+		}
+		if (len > string_t::MAX_STRING_SIZE) {
+			string_t::ThrowTooLarge(len);
+		}
+		string_t result{UnsafeNumericCast<uint32_t>(len)};
+		result.SetPointer(char_ptr_cast(Allocate(len)));
+		return result;
+	}
+
+	string_t CopyString(string_t value) {
+		return value.IsInlined() ? value : CopyLongString(value);
+	}
+
+	IRS_NO_INLINE string_t CopyLongString(string_t value) {
+		const auto size = value.GetSize();
+		auto *copy = char_ptr_cast(Allocate(size));
+		std::memcpy(copy, value.GetPointer(), size);
+		value.SetPointer(copy);
+		return value;
 	}
 
 private:

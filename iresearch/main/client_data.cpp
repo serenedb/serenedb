@@ -131,7 +131,7 @@ public:
 		if (!config.operator_memory_limit.IsValid()) {
 			return global_budget;
 		}
-		return MinValue(global_budget, config.operator_memory_limit.GetIndex());
+		return std::min(global_budget, config.operator_memory_limit.GetIndex());
 	}
 
 	std::shared_ptr<BlockHandle> RegisterTransientMemory(const idx_t size, BlockManager &block_manager) override {

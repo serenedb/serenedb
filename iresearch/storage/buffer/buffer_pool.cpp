@@ -251,6 +251,10 @@ void BufferPool::CountEviction(const BlockMemory &memory) {
 	evictions_per_tag[uint8_t(memory.GetMemoryTag())].fetch_add(1, std::memory_order_relaxed);
 }
 
+void BufferPool::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
+	throw InternalException("Released %llu evicted bytes, but only %llu were evicted", size, evicted);
+}
+
 idx_t BufferPool::GetEvictions(MemoryTag tag) const {
 	return evictions_per_tag[uint8_t(tag)].load(std::memory_order_relaxed);
 }

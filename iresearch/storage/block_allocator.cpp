@@ -251,7 +251,7 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size, bool grow_only
 	const auto start = NumericCast<uint32_t>(DivBlockSize(physical_memory_size));
 	const auto end = NumericCast<uint32_t>(DivBlockSize(new_physical_memory_size));
 	for (idx_t block_id = start; block_id < end; block_id += STANDARD_VECTOR_SIZE) {
-		const auto next = MinValue<idx_t>(end - block_id, STANDARD_VECTOR_SIZE);
+		const auto next = std::min<idx_t>(end - block_id, STANDARD_VECTOR_SIZE);
 		for (uint32_t i = 0; i < next; i++) {
 			block_ids[i] = static_cast<uint32_t>(block_id + i);
 		}
@@ -333,7 +333,7 @@ data_ptr_t BlockAllocator::ReallocateData(const data_ptr_t pointer, const idx_t 
 
 	// Either old or new can be in the pool: allocate, copy, and free
 	const auto new_pointer = AllocateData(new_size);
-	memcpy(new_pointer, pointer, MinValue(old_size, new_size));
+	memcpy(new_pointer, pointer, std::min(old_size, new_size));
 	FreeData(pointer, old_size);
 	return new_pointer;
 }
@@ -382,7 +382,7 @@ void BlockAllocator::AddDeallocated(const idx_t size) const {
 }
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
-	auto count = DivBlockSize(MinValue(extra_memory, GetPhysicalMemorySize()));
+	auto count = DivBlockSize(std::min(extra_memory, GetPhysicalMemorySize()));
 	std::vector<uint32_t> to_free_buffer;
 	to_free_buffer.resize(count);
 	count = touched->q.try_dequeue_bulk(to_free_buffer.begin(), count);

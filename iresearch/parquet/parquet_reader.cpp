@@ -111,10 +111,10 @@ ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const std:
 static idx_t ParquetColumnChunkFileOffset(const duckdb_parquet::ColumnChunk &chunk) {
 	idx_t offset = NumericCast<idx_t>(chunk.meta_data.data_page_offset);
 	if (chunk.meta_data.__isset.dictionary_page_offset) {
-		offset = MinValue<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.dictionary_page_offset));
+		offset = std::min<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.dictionary_page_offset));
 	}
 	if (chunk.meta_data.__isset.index_page_offset) {
-		offset = MinValue<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.index_page_offset));
+		offset = std::min<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.index_page_offset));
 	}
 	return offset;
 }
@@ -232,7 +232,7 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext &context, ParquetReader
 	Value pinned_gap;
 	context.TryGetCurrentSetting("parquet_prefetch_column_gap", pinned_gap);
 	if (!pinned_gap.IsNull()) {
-		return MinValue<uint64_t>(pinned_gap.GetValue<uint64_t>(), PrefetchCostModel::GAP_MAX);
+		return std::min<uint64_t>(pinned_gap.GetValue<uint64_t>(), PrefetchCostModel::GAP_MAX);
 	}
 	// remote files measure their requests in the file system, local files in the caching file handle
 	NetworkThroughputEstimate estimate;
@@ -292,8 +292,8 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		static constexpr idx_t MAX_PREFETCH_SIZE = 262144;    // Prefetch at most this many bytes
 		idx_t prefetch_size = 8;
 		if (file_handle.IsRemoteFile() && ShouldAndCanPrefetch(context, file_handle)) {
-			prefetch_size = ClampValue(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
-			prefetch_size = MinValue(NextPowerOfTwo(prefetch_size), file_size);
+			prefetch_size = std::clamp(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
+			prefetch_size = std::min(NextPowerOfTwo(prefetch_size), file_size);
 		}
 
 		ResizeableBuffer buf;
@@ -1369,14 +1369,14 @@ uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 		// Set the min offset
 		idx_t current_min_offset = NumericLimits<idx_t>::Maximum();
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-			current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
+			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
 		if (column_chunk.meta_data.__isset.index_page_offset) {
-			current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.index_page_offset);
+			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.index_page_offset);
 		}
-		current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.data_page_offset);
-		min_offset = MinValue<idx_t>(current_min_offset, min_offset);
-		max_offset = MaxValue<idx_t>(max_offset, column_chunk.meta_data.total_compressed_size + current_min_offset);
+		current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.data_page_offset);
+		min_offset = std::min<idx_t>(current_min_offset, min_offset);
+		max_offset = std::max<idx_t>(max_offset, column_chunk.meta_data.total_compressed_size + current_min_offset);
 	}
 
 	return max_offset - min_offset;
@@ -1388,12 +1388,12 @@ idx_t ParquetReader::GetGroupOffset(ParquetReaderScanState &state) {
 
 	for (auto &column_chunk : group.columns) {
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-			min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.dictionary_page_offset);
+			min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
 		if (column_chunk.meta_data.__isset.index_page_offset) {
-			min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.index_page_offset);
+			min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.index_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.data_page_offset);
+		min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.data_page_offset);
 	}
 
 	return min_offset;
@@ -2342,7 +2342,7 @@ AsyncResult ParquetReader::Process(ClientContext &context, ParquetReaderScanStat
 	if (sampling.do_system_sample && !state.resuming_payload) {
 		// the sample skips the vectors it does not keep without decoding them
 		while (state.offset_in_group < group_num_rows) {
-			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
+			const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
 			if (sampling.is_percentage || !plain_scan) {
 				if (sampling.KeepsVector(state.sample_random)) {
 					break;
@@ -2363,7 +2363,7 @@ AsyncResult ParquetReader::Process(ClientContext &context, ParquetReaderScanStat
 	// Absolute file row of this chunk's first row, captured before offset_in_group advances below, so lookup
 	// consumers can derive each row's file position positionally instead of decoding a file_row_number column.
 	state.chunk_row_base = state.group_offset + state.offset_in_group;
-	auto scan_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
+	auto scan_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
 	if (!state.resuming_payload) {
 		result.SetChildCardinality(scan_count);
 	}

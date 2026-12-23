@@ -3,6 +3,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <utility>
 
@@ -10,6 +11,10 @@ namespace duckdb {
 
 ArenaAllocator::ArenaAllocator(Allocator &allocator, idx_t initial_capacity)
     : allocator(allocator), initial_capacity(initial_capacity) {
+}
+
+ArenaAllocator::ArenaAllocator(ArenaAllocator &&other) : ArenaAllocator(other.allocator, other.initial_capacity) {
+	other.Move(*this);
 }
 
 ArenaAllocator::~ArenaAllocator() {
@@ -29,7 +34,7 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
 		capacity *= 2;
 	}
-	capacity = MaxValue(capacity, std::bit_ceil(min_size));
+	capacity = std::max(capacity, std::bit_ceil(min_size));
 	if (capacity < min_size + sizeof(ArenaChunk)) {
 		capacity += sizeof(ArenaChunk);
 	}
@@ -73,7 +78,7 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t 
 	}
 	// The allocation may belong to an earlier chunk or another arena.
 	auto result = Allocate(size);
-	memcpy(result, pointer, MinValue(old_size, size));
+	memcpy(result, pointer, std::min(old_size, size));
 	return result;
 }
 

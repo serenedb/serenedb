@@ -10,7 +10,6 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/storage/buffer/block_handle.hpp"

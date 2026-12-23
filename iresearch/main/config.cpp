@@ -424,17 +424,17 @@ idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
 	if (const char *slurm_cpus = getenv("SLURM_CPUS_ON_NODE")) {
 		idx_t slurm_threads;
 		if (TryCast::Operation<string_t, idx_t>(string_t(slurm_cpus), slurm_threads)) {
-			return MaxValue<idx_t>(slurm_threads, 1);
+			return std::max<idx_t>(slurm_threads, 1);
 		}
 	}
-	return MaxValue<idx_t>(CGroups::GetCPULimit(fs, physical_cores), 1);
+	return std::max<idx_t>(CGroups::GetCPULimit(fs, physical_cores), 1);
 #else
-	return MaxValue<idx_t>(physical_cores, 1);
+	return std::max<idx_t>(physical_cores, 1);
 #endif
 }
 
 idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem &fs) {
-	return MinValue<idx_t>(4 * GetSystemMaxThreads(fs), 256);
+	return std::min<idx_t>(4 * GetSystemMaxThreads(fs), 256);
 }
 
 idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
@@ -442,12 +442,12 @@ idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
 		return options.http_client_pool_capacity;
 	}
 	auto &fs = *file_system;
-	auto capacity = MinValue<idx_t>(MaxValue<idx_t>(2 * GetSystemMaxThreads(fs), 16), 256);
-	capacity = MaxValue<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads(fs)
+	auto capacity = std::min<idx_t>(std::max<idx_t>(2 * GetSystemMaxThreads(fs), 16), 256);
+	capacity = std::max<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads(fs)
 	                                                       : NumericCast<idx_t>(async_threads));
 	struct rlimit limit;
 	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
-		capacity = MinValue<idx_t>(capacity, MaxValue<idx_t>(limit.rlim_cur / 8, 1));
+		capacity = std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
 	}
 	return capacity;
 }

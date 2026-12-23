@@ -63,17 +63,11 @@ DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::D
 }
 
 DatabaseInstance::~DatabaseInstance() {
-	// destroy all attached databases
-	if (db_manager) {
-		db_manager->ResetDatabases();
-	}
+	Stop();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.Close();
 	shared_object_cache.reset();
-	if (external_file_cache) {
-		external_file_cache->StopFetching();
-	}
 	scheduler.reset();
 	db_manager.reset();
 
@@ -90,6 +84,19 @@ DatabaseInstance::~DatabaseInstance() {
 
 	if (registered_with_buffer_pool) {
 		BufferPool::Get().CloseDatabase();
+	}
+}
+
+void DatabaseInstance::Stop() {
+	// destroy all attached databases
+	if (db_manager) {
+		db_manager->ResetDatabases();
+	}
+	if (external_file_cache) {
+		external_file_cache->StopFetching();
+	}
+	if (scheduler) {
+		scheduler->Join();
 	}
 }
 
@@ -650,7 +657,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
-		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+		    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);

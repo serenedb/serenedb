@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include <string>
+#include <string_view>
 
 namespace duckdb {
 
@@ -32,10 +34,9 @@ public:
 
 public:
 	StringHeap &GetHeap() {
-		if (heap) {
-			return *heap;
+		if (!heap) {
+			heap = AllocateHeap();
 		}
-		heap = AllocateHeap();
 		return *heap;
 	}
 
@@ -63,27 +64,29 @@ protected:
 
 private:
 	StringHeap &AllocateHeap();
-
-private:
 	optional_ptr<StringHeap> heap;
 };
 
 struct StringVector {
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data, idx_t len);
-	DUCKDB_API static string_t AddString(Vector &vector, std::string_view data);
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, string_t data);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const std::string &data);
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, string_t data);
+	static string_t AddString(Vector &vector, const char *data, idx_t len) {
+		return AddString(vector, {data, len});
+	}
+
+	static string_t AddString(Vector &vector, std::string_view data) {
+		return CheckString(vector, AddStringOrBlob(vector, data));
+	}
+
+	static string_t CopyString(Vector &vector, string_t data) {
+		return CheckString(vector, CopyBlob(vector, data));
+	}
+
+	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
+		return AddStringOrBlob(vector, {data, len});
+	}
+
+	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, std::string_view data);
+	DUCKDB_API static string_t CopyBlob(Vector &vector, string_t data);
+
 	//! Allocates an empty string of the specified size, and returns a writable pointer that can be used to store the
 	//! result of an operation
 	DUCKDB_API static string_t EmptyString(Vector &vector, idx_t len);
@@ -120,6 +123,13 @@ struct StringVector {
 		const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
 		const idx_t len = write(char_ptr_cast(buffer));
 		return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);
+	}
+
+private:
+	static string_t CheckString(const Vector &vector, string_t data) {
+		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
+		D_ASSERT(Value::StringIsValid(data.AsView()));
+		return data;
 	}
 };
 

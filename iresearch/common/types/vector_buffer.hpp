@@ -88,7 +88,7 @@ private:
 template <class T>
 class OwnedDataHolder : public AuxiliaryDataHolder {
 public:
-	explicit OwnedDataHolder(T data_p) : data(std::move(data_p)) {
+	explicit OwnedDataHolder(T &&data_p) : data(std::move(data_p)) {
 	}
 
 private:

@@ -1768,11 +1768,11 @@ TEST_F(ArenaAllocatorTest, CountsWhatEachChunkHolds) {
 TEST_F(ArenaAllocatorTest, MoveHandsOverItsChunks) {
   duckdb::ArenaAllocator to{_allocator};
   std::string_view kept{"a string longer than what is inlined"};
-  duckdb::String string;
+  duckdb::string_t string;
   {
     duckdb::ArenaAllocator from{_allocator};
     from.Allocate(8 * kKiB);
-    string = from.MakeString(kept.data(), kept.size());
+    string = from.MakeString(kept);
     const auto size = from.AllocationSize();
     from.Move(to);
     EXPECT_TRUE(from.IsEmpty());

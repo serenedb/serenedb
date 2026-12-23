@@ -49,6 +49,8 @@ public:
 	DUCKDB_API DatabaseInstance();
 	DUCKDB_API ~DatabaseInstance();
 
+	DUCKDB_API void Stop();
+
 	DBConfig config;
 
 public:

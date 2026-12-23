@@ -37,7 +37,6 @@
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/string.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/main/builtins.hpp>
@@ -91,11 +90,33 @@ constexpr std::pair<std::string_view, double> kTimeUnits[] = {
 
 int64_t ParseDurationMillis(std::string_view name, std::string_view text,
                             double unitless_ms) {
-  const auto trimmed = absl::StripAsciiWhitespace(text);
+  auto trimmed = absl::StripAsciiWhitespace(text);
+  const bool negative = trimmed.starts_with('-');
+  if (negative || trimmed.starts_with('+')) {
+    trimmed.remove_prefix(1);
+  }
+  const char* const begin = trimmed.data();
+  const char* const end = begin + trimmed.size();
+  const bool hex = trimmed.size() > 2 &&
+                   absl::StartsWithIgnoreCase(trimmed, "0x") &&
+                   absl::ascii_isxdigit(trimmed[2]);
+  const auto octal_digits =
+    std::min(trimmed.find_first_not_of("01234567"), trimmed.size());
+  const bool octal =
+    octal_digits > 1 && trimmed[0] == '0' &&
+    trimmed.find_first_of("89.eE", octal_digits) != octal_digits;
   double number = 0;
-  const auto [ptr, ec] = fast_float::from_chars(
-    trimmed.data(), trimmed.data() + trimmed.size(), number);
-  if (ec != std::errc{} || !std::isfinite(number)) {
+  const auto [ptr, ec] = [&] -> fast_float::from_chars_result {
+    if (!hex && !octal) {
+      return fast_float::from_chars(begin, end, number);
+    }
+    uint64_t integer = 0;
+    const auto result =
+      fast_float::from_chars(begin + (hex ? 2 : 1), end, integer, hex ? 16 : 8);
+    number = static_cast<double>(integer);
+    return result;
+  }();
+  if (ec != std::errc{} || !std::isfinite(number) || trimmed.starts_with('-')) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""));
@@ -117,7 +138,7 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
     }
     scale = it->second;
   }
-  const auto ms = std::round(number * scale);
+  const auto ms = std::rint((negative ? -number : number) * scale);
   if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::StrFormat("%g", ms),

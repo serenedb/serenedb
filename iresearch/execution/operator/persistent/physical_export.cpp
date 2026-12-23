@@ -140,6 +140,18 @@ bool PhysicalExport::QualifyUserTypes(LogicalType &type, const irs::containers::
 		type = LogicalType::STRUCT(std::move(children));
 		return true;
 	}
+	case LogicalTypeId::UNION: {
+		auto members = UnionType::CopyMemberTypes(type);
+		bool changed = false;
+		for (auto &member : members) {
+			changed = QualifyUserTypes(member.second, user_types) || changed;
+		}
+		if (!changed) {
+			return false;
+		}
+		type = LogicalType::UNION(std::move(members));
+		return true;
+	}
 	default:
 		return false;
 	}

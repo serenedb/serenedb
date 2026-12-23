@@ -254,7 +254,6 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 	}
 	const char *p = str.data();
 	const char *ep = p + str.size();
-	const char *lastend = nullptr;
 	out.clear();
 	idx_t count = 0;
 	idx_t unchecked = 0;
@@ -274,9 +273,12 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 		if (p < vec[0].data()) {
 			out.append(p, vec[0].data() - p);
 		}
-		if (vec[0].data() == lastend && vec[0].empty()) {
+		re.Rewrite(&out, rewrite, vec, nvec);
+		p = vec[0].data() + vec[0].size();
+		count++;
+		if (vec[0].empty()) {
 			if (re.options().encoding() == RE2::Options::EncodingUTF8 &&
-			    duckdb_re2::fullrune(p, static_cast<int>(MinValue<ptrdiff_t>(4, ep - p)))) {
+			    duckdb_re2::fullrune(p, static_cast<int>(std::min<ptrdiff_t>(4, ep - p)))) {
 				duckdb_re2::Rune r;
 				int n = duckdb_re2::chartorune(&r, p);
 				if (r > duckdb_re2::Runemax) {
@@ -293,12 +295,7 @@ static bool RegexpGlobalReplace(ExpressionState &state, duckdb_re2::StringPiece 
 				out.append(p, 1);
 			}
 			p++;
-			continue;
 		}
-		re.Rewrite(&out, rewrite, vec, nvec);
-		p = vec[0].data() + vec[0].size();
-		lastend = p;
-		count++;
 	}
 	if (count == 0) {
 		return false;

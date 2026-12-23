@@ -296,7 +296,7 @@ uint32_t ParquetCrypto::WriteData(WriteStream &out, const const_data_ptr_t buffe
 
 	data_t aes_buffer[CRYPTO_BLOCK_SIZE];
 	for (idx_t pos = 0; pos < buffer_size; pos += CRYPTO_BLOCK_SIZE) {
-		const auto next = MinValue<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
+		const auto next = std::min<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
 		aes.Process(buffer + pos, next, aes_buffer);
 		out.WriteData(aes_buffer, next);
 	}

@@ -112,7 +112,7 @@ public:
 
 private:
 	static std::optional<std::string> HasDuplicateKeys(const Vector &keys) {
-		PrimitiveDictionary<string_t> seen_keys(BufferAllocator::Get(), MaxValue(keys.size(), idx_t(1)), 1);
+		PrimitiveDictionary<string_t> seen_keys(BufferAllocator::Get(), std::max(keys.size(), idx_t(1)), 1);
 		auto key_iterator = keys.Values<string_t>();
 
 		for (const auto &entry : key_iterator) {

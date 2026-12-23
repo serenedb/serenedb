@@ -356,11 +356,10 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
 
 void ThrowWithContext(std::string_view context, const std::exception& exception,
                       std::source_location location) {
-  if (const duckdb::ErrorData cause{exception};
-      cause.Type() == duckdb::ExceptionType::INTERRUPT) {
-    cause.Throw();
-  }
   auto error = ToSqlError(exception);
+  if (error.errcode == ERRCODE_QUERY_CANCELED) {
+    throw;
+  }
   error.errmsg = absl::StrCat(context, ": ", error.errmsg);
   error.cursorpos = -1;
   throw irs::SqlException{std::move(error), location};

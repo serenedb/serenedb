@@ -11,7 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
 #include <absl/algorithm/container.h>
@@ -44,17 +44,7 @@ typedef std::unique_ptr<TableRef> (*replacement_scan_t)(ClientContext &context, 
 //! This allows you to do e.g. SELECT * FROM 'filename.csv', and automatically convert this into a CSV scan
 struct ReplacementScan {
 	static bool CanReplace(std::string_view table_name, std::span<const std::string_view> extensions) {
-		const auto lower_table_name = absl::AsciiStrToLower(table_name);
-		std::string_view lower_name = lower_table_name;
-		if (!absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-			absl::ConsumeSuffix(&lower_name, CompressionExtensionFromType(FileCompressionType::ZSTD));
-		}
-
-		return absl::c_any_of(extensions, [&](std::string_view extension) {
-			const auto query_suffix = absl::StrCat(".", extension, "?");
-			const auto suffix = std::string_view(query_suffix).substr(0, query_suffix.size() - 1);
-			return lower_name.ends_with(suffix) || absl::StrContains(lower_name, query_suffix);
-		});
+		return absl::c_linear_search(extensions, ParseFileNameExtensions(table_name).format);
 	}
 
 	//! Joins every component of the name, which can be qualified deeper than [catalog, schema]

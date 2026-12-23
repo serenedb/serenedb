@@ -34,7 +34,7 @@ n	total	bytes
 
 
 statement count 1
-COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__TEST_DIR__}/ccf.csv.zst'))
+COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__TEST_DIR__}/ccf.csv.zst', file_compression='none'))
 TO '${__TEST_DIR__}/ccf_short_frame.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
@@ -45,7 +45,7 @@ db error: ERROR: Failed to decode ZSTD stream <slt:ignore>: Data corruption dete
 
 
 statement count 1
-COPY (SELECT substr(content, 1, octet_length(content) - 100) FROM read_blob('${__TEST_DIR__}/ccf.csv.zst'))
+COPY (SELECT substr(content, 1, octet_length(content) - 100) FROM read_blob('${__TEST_DIR__}/ccf.csv.zst', file_compression='none'))
 TO '${__TEST_DIR__}/ccf_cut.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
@@ -58,7 +58,7 @@ COPY ccf_csv FROM '${__TEST_DIR__}/ccf_cut.csv.zst' (FORMAT csv);
 
 
 statement count 1
-COPY (SELECT content || '\x28b52ffd'::BYTEA FROM read_blob('${__TEST_DIR__}/ccf.csv.zst'))
+COPY (SELECT content || '\x28b52ffd'::BYTEA FROM read_blob('${__TEST_DIR__}/ccf.csv.zst', file_compression='none'))
 TO '${__TEST_DIR__}/ccf_frame_magic.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
@@ -73,7 +73,7 @@ COPY (SELECT * FROM ccf WHERE id < 100) TO '${__TEST_DIR__}/ccf_small.csv.zst' (
 statement count 1
 COPY (
   SELECT '\x502a4d1800002000'::BYTEA || repeat('x', 2097152)::BYTEA || content
-  FROM read_blob('${__TEST_DIR__}/ccf_small.csv.zst')
+  FROM read_blob('${__TEST_DIR__}/ccf_small.csv.zst', file_compression='none')
 ) TO '${__TEST_DIR__}/ccf_skippable.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 

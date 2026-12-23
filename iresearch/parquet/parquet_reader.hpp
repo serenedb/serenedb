@@ -273,6 +273,7 @@ struct ParquetOptions {
 	explicit ParquetOptions(ClientContext &context);
 
 	bool binary_as_string = false;
+	std::string file_compression = FileCompressionType::AUTO_DETECT.ToString();
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
 	idx_t explicit_cardinality = 0;

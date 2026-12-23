@@ -744,8 +744,10 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 	return node;
 }
 
-static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file) {
+static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file,
+                                                 FileCompressionType compression) {
 	CSVReaderOptions options;
+	options.compression = std::move(compression);
 	const bool cached = CachingFileSystem::ShouldCacheFile(DatabaseInstance::GetDatabase(context), file.path) &&
 	                    (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
 	const auto caching = cached ? CachingMode::ALWAYS_CACHE : CachingMode::CACHE_REMOTE_ONLY;
@@ -753,8 +755,8 @@ static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, co
 	                              CSVFileHandle::OpenFile(context, file, options, caching));
 }
 
-AvroSource::AvroSource(ClientContext &context, OpenFileInfo file_p)
-    : ScanFile(context, file_p, OpenAvroFile(context, file_p)) {
+AvroSource::AvroSource(ClientContext &context, OpenFileInfo file_p, FileCompressionType compression)
+    : ScanFile(context, file_p, OpenAvroFile(context, file_p, std::move(compression))) {
 	auto &allocator = BufferAllocator::Get(context);
 	idx_t want = HEADER_READ_BYTES;
 	while (true) {

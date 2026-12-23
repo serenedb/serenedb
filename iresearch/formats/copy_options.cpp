@@ -36,10 +36,11 @@ constexpr std::string_view UNSUPPORTED_POSTGRES_ENCODINGS[] = {
 };
 
 constexpr std::string_view COPY_FORMAT_OPTIONS[] = {
-    "format",      "delimiter",     "delim",   "sep",           "separator",      "null",
-    "nullstr",     "header",        "default", "ignore_errors", "rejects_limit",  "reject_limit",
-    "compression", "quote",         "escape",  "force_quote",   "force_not_null", "force_null",
-    "on_error",    "log_verbosity", "freeze",  "encoding",      "rendering",      "compression_level",
+    "format",           "delimiter",     "delim",   "sep",           "separator",      "null",
+    "nullstr",          "header",        "default", "ignore_errors", "rejects_limit",  "reject_limit",
+    "compression",      "quote",         "escape",  "force_quote",   "force_not_null", "force_null",
+    "on_error",         "log_verbosity", "freeze",  "encoding",      "rendering",      "compression_level",
+    "file_compression",
 };
 
 constexpr const char *ISO_DATE_FORMAT = "%Y-%m-%d";
@@ -258,6 +259,14 @@ CsvOptionValue ParsePostgresWriteOption(const Identifier &key, const std::vector
 }
 
 CsvOptionValue ParsePostgresOption(const CopyDialect &dialect, const Identifier &key, const std::vector<Value> &values) {
+	if (dialect.from && key == "file_compression") {
+		if (values.size() != 1) {
+			throw BinderException("file_compression requires one codec");
+		}
+		auto option = Option(CopyOptionId::COMPRESSION);
+		option.compression = ParseFileCompressionOption(values[0]);
+		return option;
+	}
 	const bool csv = dialect.format == CopyFormat::CSV;
 	if (key == "format") {
 		return Option(CopyOptionId::IGNORED);
@@ -467,8 +476,11 @@ bool ParseDuckDBBaseOption(const CopyDialect &dialect, const Identifier &key, co
 	} else if (key == "nullstr" || key == "null") {
 		option.id = CopyOptionId::NULL_STR;
 		option.texts = DuckDBNulls(dialect, value, key);
-	} else if (key == "compression") {
+	} else if (key == "compression" || (dialect.from && key == "file_compression")) {
 		option.id = CopyOptionId::COMPRESSION;
+		if (dialect.from && value.IsNull()) {
+			throw BinderException("file_compression requires a non-NULL codec");
+		}
 		option.compression = FileCompressionType(CopyOptionString(value, key));
 	} else if (key == "strict_mode") {
 		option.id = CopyOptionId::STRICT_MODE;
@@ -813,6 +825,13 @@ bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key) {
 	return CopyOptionBool(values[0], key);
 }
 
+FileCompressionType ParseFileCompressionOption(const Value &value) {
+	if (value.IsNull()) {
+		throw BinderException("file_compression requires a non-NULL codec");
+	}
+	return FileCompressionType::ParseReadOption(CopyOptionString(value, "file_compression"));
+}
+
 std::string CopyOptionString(const Value &value, const Identifier &key) {
 	if (value.IsNull()) {
 		return {};
@@ -1067,8 +1086,14 @@ CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const ide
 	result.delimiter = dialect.default_delimiter;
 	result.null_str = dialect.default_null;
 	bool escape_set = false;
+	bool compression_specified = false;
 	for (auto &entry : options) {
-		ApplyCopyOption(result, ParseCopyOption(dialect, entry.first, entry.second));
+		auto option = ParseCopyOption(dialect, entry.first, entry.second);
+		if (from && option.id == CopyOptionId::COMPRESSION) {
+			result.compression.SetReadOption(option.compression, compression_specified);
+		} else {
+			ApplyCopyOption(result, option);
+		}
 		escape_set |= entry.first == "escape";
 	}
 	if (format == CopyFormat::CSV && !escape_set) {

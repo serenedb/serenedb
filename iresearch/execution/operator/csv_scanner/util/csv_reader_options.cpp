@@ -142,7 +142,11 @@ void CSVReaderOptions::ApplyOption(const CsvOptionValue &option, const Identifie
 		null_str = option.texts;
 		break;
 	case CopyOptionId::COMPRESSION:
-		compression = option.compression;
+		if (write) {
+			compression = option.compression;
+		} else {
+			compression.SetReadOption(option.compression, compression_specified);
+		}
 		break;
 	case CopyOptionId::STRICT_MODE:
 		SetRFC4180(option.flag);

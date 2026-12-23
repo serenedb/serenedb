@@ -500,7 +500,7 @@ idx_t MemoryFileSystem::SeekPosition(FileHandle &handle) {
 	return handle.Cast<MemoryFileHandle>().position;
 }
 
-bool MemoryFileSystem::CanSeek() {
+bool MemoryFileSystem::CanSeek(FileHandle &) {
 	return true;
 }
 

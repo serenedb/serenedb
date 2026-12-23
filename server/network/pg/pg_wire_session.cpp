@@ -38,7 +38,9 @@
 #include <iresearch/catalog/default/default_types.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_name_extensions.hpp>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/formats/block_codecs.hpp>
 #include <iresearch/formats/copy_fields.hpp>
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/row_stream.hpp>
@@ -1337,7 +1339,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   _connection_ctx->copy_stdin_open_count = 0;
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
-  const auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
+  auto& copy_info = *statement->Cast<duckdb::CopyStatement>().info;
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, copy_info);
   if (IsNativeCopyFormat(format)) {
@@ -1346,6 +1348,25 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
                                      bound_info->options),
       true);
   }
+  auto compression = duckdb::FileCompressionType::AUTO_DETECT;
+  bool specified = false;
+  for (const auto& [key, values] : bound_info->options) {
+    if (key == "file_compression" ||
+        (key == "compression" &&
+         (copy_info.format == "csv" || copy_info.format == "json" ||
+          copy_info.format == "text"))) {
+      if (values.size() != 1) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG(key.GetIdentifierName(), " requires one codec"));
+      }
+      compression.SetReadOption(duckdb::ParseFileCompressionOption(values[0]),
+                                specified);
+      copy_info.options.erase(key);
+      copy_info.parsed_options.erase(key);
+    }
+  }
+  copy_info.options["file_compression"] = {duckdb::Value("none")};
   auto copy_columns = copy_info.select_list.size();
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
@@ -1371,7 +1392,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   co_await this->Flush();
   _feeder_done.store(false, std::memory_order_relaxed);
   this->SetReader(_feeder_task.get());
-  auto feeder = RunCopyInFeeder(batches, format);
+  auto feeder = RunCopyInFeeder(batches, format, std::move(compression));
   _feeder_task->Start();
 
   // The feeder join below is an async park (co_await), so the cleanup that must
@@ -1495,8 +1516,9 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   co_return {};
 }
 
-yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
-                                                CopyFormat format) {
+yaclib::Future<> PgWireSession::RunCopyInFeeder(
+  irs::pg::CopyInBatches& batches, CopyFormat format,
+  duckdb::FileCompressionType compression) {
   const auto pin = this->Pin();
   co_await _feeder_task->Park();
   absl::Cleanup done_guard = [this] {
@@ -1526,12 +1548,19 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
   bool eod = false;
   bool failed = false;
   message::Chain retained;
-  this->_recv.RetainConsumed(&retained);
+  if (compression.IsUncompressed()) {
+    this->_recv.RetainConsumed(&retained);
+  }
   absl::Cleanup release_guard = [&] {
     this->_recv.RetainConsumed(nullptr);
     batches.Release(std::move(retained));
   };
-  const auto feeding = [&] { return !eod && !failed && !batches.Aborted(); };
+  std::optional<duckdb::BlockStreamDecoder> decoder;
+  std::string prefix;
+  std::array<char, 65536> output;
+  const auto feeding = [&] {
+    return (!eod || decoder.has_value()) && !failed && !batches.Aborted();
+  };
   const auto guarded = [&](auto&& step) {
     try {
       step();
@@ -1553,6 +1582,53 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
       co_await _feeder_task->Park();
     }
     batches.Push(builder.Take(), std::exchange(retained, {}));
+    co_return {};
+  };
+  const auto emit = [&](std::string_view bytes, bool stable) {
+    if (eod) {
+      return;
+    }
+    if (is_text) {
+      const auto scanned = scanner.Scan(bytes);
+      builder.Feed(scanned.carry, false);
+      builder.Feed(scanned.data, stable);
+    } else {
+      builder.Feed(bytes, stable);
+    }
+  };
+  const auto decode = [&](std::string_view bytes,
+                          bool stable) -> yaclib::Task<> {
+    if (compression.IsUncompressed()) {
+      guarded([&] { emit(bytes, stable); });
+      co_return {};
+    }
+    auto* in = reinterpret_cast<const uint8_t*>(bytes.data());
+    duckdb::idx_t left = bytes.size();
+    bool drain = false;
+    while ((left || drain) && feeding()) {
+      guarded([&] {
+        if (!decoder) {
+          decoder.emplace(compression == duckdb::FileCompressionType::GZIP
+                            ? duckdb::BlockCodec::GZIP
+                            : duckdb::BlockCodec::ZSTD);
+        }
+        auto* out = reinterpret_cast<uint8_t*>(output.data());
+        duckdb::idx_t room = output.size();
+        std::string error;
+        if (!decoder->Decode(in, left, out, room, error)) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+                          ERR_MSG("Failed to decode ", compression.ToString(),
+                                  " stream: ", error));
+        }
+        if (room != output.size()) {
+          emit({output.data(), output.size() - room}, false);
+        }
+        drain = !room;
+      });
+      if (builder.Ready()) {
+        co_await publish();
+      }
+    }
     co_return {};
   };
   for (;;) {
@@ -1603,17 +1679,24 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
         const std::string_view chunk = this->_recv.Front();
         const auto take = std::min<uint64_t>(body, chunk.size());
         if (feeding()) {
-          guarded([&] {
-            const auto piece = chunk.substr(0, take);
-            if (is_text) {
-              const auto scanned = scanner.Scan(piece);
-              builder.Feed(scanned.carry, false);
-              builder.Feed(scanned.data, true);
-            } else {
-              builder.Feed(piece, true);
+          auto piece = chunk.substr(0, take);
+          if (compression.IsAutoDetect()) {
+            const auto n = std::min(piece.size(), 4 - prefix.size());
+            prefix.append(piece.substr(0, n));
+            piece.remove_prefix(n);
+            compression = duckdb::DetectFileCompression(prefix, false);
+            if (compression.IsUncompressed()) {
+              this->_recv.RetainConsumed(&retained);
             }
-          });
-          if (is_text && scanner.Ended() && feeding()) {
+            if (!compression.IsAutoDetect()) {
+              co_await decode(prefix, false);
+              prefix.clear();
+            }
+          }
+          if (!piece.empty() && feeding()) {
+            co_await decode(piece, true);
+          }
+          if (is_text && scanner.Ended() && !eod && feeding()) {
             guarded([&] { builder.Finish(); });
             co_await publish();
             eod = true;
@@ -1628,10 +1711,24 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
     } else if (type == PQ_MSG_COPY_DONE) {
       if (feeding()) {
         guarded([&] {
-          if (is_text) {
+          if (compression.IsAutoDetect()) {
+            compression = duckdb::DetectFileCompression(prefix);
+            if (compression.IsUncompressed()) {
+              emit(prefix, false);
+            }
+          }
+          if (compression.IsCompressed() &&
+              (!decoder || !decoder->Started() || decoder->InStream())) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+              ERR_MSG("Unexpected end of ", compression.ToString(), " stream"));
+          }
+          if (is_text && !eod) {
             builder.Feed(scanner.Finish(), false);
           }
-          builder.Finish();
+          if (!eod) {
+            builder.Finish();
+          }
         });
         co_await publish();
       }

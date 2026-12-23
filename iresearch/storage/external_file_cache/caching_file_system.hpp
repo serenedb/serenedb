@@ -58,6 +58,7 @@ public:
 	//! Read [nr_bytes] bytes at the requested [location].
 	//! Returns a buffer handle group that keeps the data pinned in memory.
 	DUCKDB_API FileBufferHandleGroup Read(idx_t nr_bytes, idx_t location);
+	DUCKDB_API int64_t ReadSequential(void *buffer, idx_t nr_bytes);
 	DUCKDB_API std::optional<FileBufferHandleGroup> TryReadResident(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool ReadAhead(idx_t nr_bytes, idx_t location);
 	DUCKDB_API bool CacheAllowed() const;
@@ -100,6 +101,7 @@ private:
 	OpenFileInfo path;
 	//! Flags used to open the file
 	FileOpenFlags flags;
+	bool cache_raw_bytes;
 	//! File opener, which contains file open context.
 	optional_ptr<FileOpener> opener;
 	//! Cache validation mode for this file

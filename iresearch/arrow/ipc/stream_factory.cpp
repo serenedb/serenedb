@@ -70,9 +70,10 @@ void BufferIPCStreamFactory::InitReader() {
 	reader = std::make_unique<IPCBufferStreamReader>(buffers, allocator);
 }
 
-FileIPCStreamFactory::FileIPCStreamFactory(ClientContext &context, OpenFileInfo file)
+FileIPCStreamFactory::FileIPCStreamFactory(ClientContext &context, OpenFileInfo file, FileCompressionType compression_p)
     : ArrowIPCStreamFactory(BufferAllocator::Get(context)), fs(FileSystem::GetFileSystem(context)),
-      scheduler(TaskScheduler::GetScheduler(context)), context(context), file(std::move(file)) {
+      scheduler(TaskScheduler::GetScheduler(context)), context(context), file(std::move(file)),
+      compression(std::move(compression_p)) {
 	auto stream = FindRowStream(context, this->file.path);
 	if (stream && stream->Viewable()) {
 		host = std::move(stream);
@@ -89,6 +90,7 @@ void FileIPCStreamFactory::InitReader() {
 std::unique_ptr<IPCFileStreamReader> FileIPCStreamFactory::OpenReader() const {
 	FileOpenFlags flags = FileOpenFlags::FILE_FLAGS_READ;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+	flags.SetCompression(compression);
 	std::unique_ptr<FileHandle> handle = fs.OpenFile(file, flags);
 	return std::make_unique<IPCFileStreamReader>(fs, std::move(handle), allocator, &scheduler, rows, host, context);
 }

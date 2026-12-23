@@ -76,6 +76,7 @@ struct CSVReaderOptions {
 	//! Whether file is compressed or not, and if so which compression type
 	//! AUTO_DETECT (default; infer from file extension)
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
+	bool compression_specified = false;
 	std::optional<int64_t> compression_level;
 
 	//===--------------------------------------------------------------------===//

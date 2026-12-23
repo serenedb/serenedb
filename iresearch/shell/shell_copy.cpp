@@ -114,7 +114,7 @@ public:
 		return duckdb::FileType::FILE_TYPE_FIFO;
 	}
 
-	bool CanSeek() override {
+	bool CanSeek(duckdb::FileHandle &) override {
 		return false;
 	}
 

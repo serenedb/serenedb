@@ -945,8 +945,8 @@ idx_t FileSystem::SeekPosition(FileHandle &handle) {
 	throw NotImplementedException("%s: SeekPosition is not implemented!", GetName());
 }
 
-bool FileSystem::CanSeek() {
-	throw NotImplementedException("%s: CanSeek is not implemented!", GetName());
+bool FileSystem::CanSeek(FileHandle &) {
+	return false;
 }
 
 bool FileSystem::IsManuallySet() {
@@ -1083,7 +1083,7 @@ idx_t FileHandle::SeekPosition() {
 }
 
 bool FileHandle::CanSeek() {
-	return file_system.CanSeek();
+	return file_system.CanSeek(*this);
 }
 
 FileWriteMode FileHandle::GetWriteMode() {

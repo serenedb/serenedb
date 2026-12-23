@@ -141,6 +141,13 @@
         "type": "Utf8Validation",
         "default": "Utf8Validation::STRICT_UTF8",
         "property": "parquet_options.utf8_validation_option"
+      },
+      {
+        "id": 110,
+        "name": "file_compression",
+        "type": "std::string",
+        "default": "FileCompressionType::AUTO_DETECT.ToString()",
+        "property": "parquet_options.file_compression"
       }
     ],
     "pointer_type": "none"

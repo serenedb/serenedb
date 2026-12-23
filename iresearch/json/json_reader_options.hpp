@@ -101,6 +101,7 @@ struct JSONReaderOptions {
 	JSONRecordType record_type = JSONRecordType::AUTO_DETECT;
 	//! Whether file is compressed or not, and if so which compression type
 	FileCompressionType compression = FileCompressionType::AUTO_DETECT;
+	bool compression_specified = false;
 	//! Whether or not we should ignore malformed JSON (default to NULL)
 	bool ignore_errors = false;
 	bool strict = false;

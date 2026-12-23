@@ -253,13 +253,15 @@ static FileSyncMode SyncMode(optional_ptr<DatabaseInstance> db) {
 struct UnixFileHandle : public FileHandle {
 public:
 	UnixFileHandle(FileSystem &file_system, std::string path, int fd, FileOpenFlags flags, optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), db(db) {
+	    : FileHandle(file_system, std::move(path), std::move(flags)), fd(fd), seekable(lseek(fd, 0, SEEK_CUR) != -1),
+	      db(db) {
 	}
 	~UnixFileHandle() override {
 		UnixFileHandle::Close();
 	}
 
 	int fd;
+	const bool seekable;
 	optional_ptr<DatabaseInstance> db;
 
 	// Kept for logging purposes
@@ -1527,7 +1529,8 @@ struct WindowsFileHandle : public FileHandle {
 public:
 	WindowsFileHandle(FileSystem &file_system, std::string path, HANDLE fd, FileOpenFlags flags,
 	                  optional_ptr<DatabaseInstance> db)
-	    : FileHandle(file_system, path, flags), position(0), fd(fd), db(db) {
+	    : FileHandle(file_system, path, flags), position(0), fd(fd), seekable(::GetFileType(fd) == FILE_TYPE_DISK),
+	      db(db) {
 	}
 	~WindowsFileHandle() override {
 		Close();
@@ -1535,6 +1538,7 @@ public:
 
 	idx_t position;
 	HANDLE fd;
+	const bool seekable;
 	optional_ptr<DatabaseInstance> db;
 
 public:
@@ -2405,8 +2409,12 @@ void LocalFileSystem::AbortFileWrite(FileHandle &handle) {
 	}
 }
 
-bool LocalFileSystem::CanSeek() {
-	return true;
+bool LocalFileSystem::CanSeek(FileHandle &handle) {
+#ifdef _WIN32
+	return handle.Cast<WindowsFileHandle>().seekable;
+#else
+	return handle.Cast<UnixFileHandle>().seekable;
+#endif
 }
 
 FileWriteMode LocalFileSystem::GetWriteMode(FileHandle &handle) {
@@ -2536,14 +2544,14 @@ std::string LocalFileSystem::GetVersionTag(FileHandle &handle) {
 }
 
 void LocalFileSystem::Seek(FileHandle &handle, idx_t location) {
-	if (!CanSeek()) {
+	if (!handle.CanSeek()) {
 		throw IOException("Cannot seek in files of this type");
 	}
 	SetFilePointer(handle, location);
 }
 
 idx_t LocalFileSystem::SeekPosition(FileHandle &handle) {
-	if (!CanSeek()) {
+	if (!handle.CanSeek()) {
 		throw IOException("Cannot seek in files of this type");
 	}
 	return GetFilePointer(handle);

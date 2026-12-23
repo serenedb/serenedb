@@ -128,7 +128,7 @@ public:
 	DUCKDB_API idx_t SeekPosition(FileHandle &handle) override;
 
 	DUCKDB_API bool IsManuallySet() override;
-	DUCKDB_API bool CanSeek() override;
+	DUCKDB_API bool CanSeek(FileHandle &) override;
 	DUCKDB_API bool OnDiskFile(FileHandle &handle) override;
 
 	DUCKDB_API std::unique_ptr<FileHandle> OpenCompressedFile(QueryContext context, std::unique_ptr<FileHandle> handle,

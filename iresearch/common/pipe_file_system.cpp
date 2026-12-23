@@ -15,9 +15,9 @@ struct PipeFileSystemHolder {
 
 class PipeFile : private PipeFileSystemHolder, public FileHandle {
 public:
-	explicit PipeFile(QueryContext context_p, std::unique_ptr<FileHandle> child_handle_p)
+	explicit PipeFile(QueryContext context_p, std::unique_ptr<FileHandle> child_handle_p, std::string prefix_p)
 	    : FileHandle(pipe_fs, child_handle_p->path, child_handle_p->GetFlags()),
-	      child_handle(std::move(child_handle_p)), context(context_p) {
+	      child_handle(std::move(child_handle_p)), context(context_p), prefix(std::move(prefix_p)) {
 	}
 
 	std::unique_ptr<FileHandle> child_handle;
@@ -31,9 +31,16 @@ public:
 
 private:
 	QueryContext context;
+	std::string prefix;
 };
 
 int64_t PipeFile::ReadChunk(void *buffer, int64_t nr_bytes) {
+	if (!prefix.empty()) {
+		auto count = std::min<idx_t>(prefix.size(), NumericCast<idx_t>(nr_bytes));
+		memcpy(buffer, prefix.data(), count);
+		prefix.erase(0, count);
+		return NumericCast<int64_t>(count);
+	}
 	return child_handle->Read(context, buffer, UnsafeNumericCast<idx_t>(nr_bytes));
 }
 int64_t PipeFile::WriteChunk(void *buffer, int64_t nr_bytes) {
@@ -71,8 +78,8 @@ bool PipeFileSystem::WritesMayBlock(FileHandle &handle) {
 void PipeFileSystem::FileSync(FileHandle &handle) {
 }
 
-std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle) {
-	return std::make_unique<PipeFile>(context, std::move(handle));
+std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(QueryContext context, std::unique_ptr<FileHandle> handle, std::string prefix) {
+	return std::make_unique<PipeFile>(context, std::move(handle), std::move(prefix));
 }
 
 } // namespace duckdb

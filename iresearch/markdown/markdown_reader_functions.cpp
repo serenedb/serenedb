@@ -16,6 +16,7 @@
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include <optional>
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/pushed_filters.hpp"
 #include "iresearch/formats/row_input.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -116,6 +117,8 @@ static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,
 			options.normalize_content = BooleanValue::Get(kv.second);
 		} else if (key == "ignore_errors") {
 			options.ignore_errors = BooleanValue::Get(kv.second);
+		} else if (key == "file_compression") {
+			options.compression = ParseFileCompressionOption(kv.second);
 		} else if (key == "include_content") {
 			options.include_content = BooleanValue::Get(kv.second);
 		} else if (key == "min_level") {
@@ -669,6 +672,7 @@ static TableFunction MarkdownKindFunction(const char *name, const std::vector<Ma
 	    {"extract_metadata", LogicalType(LogicalTypeId::BOOLEAN)},
 	    {"normalize_content", LogicalType(LogicalTypeId::BOOLEAN)},
 	    {"ignore_errors", LogicalType(LogicalTypeId::BOOLEAN)},
+	    {"file_compression", LogicalType(LogicalTypeId::VARCHAR)},
 	    {"extract_extensions", LogicalType(LogicalTypeId::VARCHAR)},
 	    {"include_filepath", LogicalType(LogicalTypeId::BOOLEAN)},
 	};

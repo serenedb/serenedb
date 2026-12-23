@@ -558,7 +558,7 @@ public:
 	DUCKDB_API virtual FileWriteMode GetWriteMode(FileHandle &handle);
 	DUCKDB_API virtual bool WritesMayBlock(FileHandle &handle);
 	//! Whether or not we can seek into the file
-	DUCKDB_API virtual bool CanSeek();
+	DUCKDB_API virtual bool CanSeek(FileHandle &);
 	//! Whether or not the FS handles plain files on disk. This is relevant for certain optimizations, as random reads
 	//! in a file on-disk are much cheaper than e.g. random reads in a file over the network
 	DUCKDB_API virtual bool OnDiskFile(FileHandle &handle);

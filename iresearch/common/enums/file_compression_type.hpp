@@ -39,6 +39,8 @@ public:
 	DUCKDB_API bool IsAutoDetect() const;
 	//! The canonical (lower-case) name of the compression scheme, e.g. "gzip"
 	DUCKDB_API const std::string &ToString() const;
+	DUCKDB_API static FileCompressionType ParseReadOption(std::string value);
+	DUCKDB_API void SetReadOption(const FileCompressionType &value, bool &specified);
 
 private:
 	std::string compression;

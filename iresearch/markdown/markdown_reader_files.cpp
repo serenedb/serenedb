@@ -1,6 +1,7 @@
 #include "iresearch/markdown/markdown_reader.hpp"
 #include "iresearch/markdown/markdown_copy.hpp"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
@@ -31,24 +32,6 @@ static std::string PathFileName(const std::string &path) {
 	return sep_pos == std::string::npos ? path : path.substr(sep_pos + 1);
 }
 
-//! Lowercased extension of a file name ("" when it has none), before a gzip or zstd suffix.
-static std::string LowerExtension(const std::string &file_name) {
-	// ASCII-only: a path byte >= 0x80 is negative as a signed char, which ::tolower
-	// is not defined for.
-	auto name = absl::AsciiStrToLower(file_name);
-	for (auto &compression : {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
-		if (IsFileCompressed(name, compression)) {
-			name.resize(name.size() - CompressionExtensionFromType(compression).size());
-			break;
-		}
-	}
-	auto dot_pos = name.find_last_of('.');
-	if (dot_pos == std::string::npos) {
-		return {};
-	}
-	return name.substr(dot_pos + 1);
-}
-
 static bool IsMarkdownExtension(const std::string &extension) {
 	return extension == "md" || extension == "markdown";
 }
@@ -66,7 +49,7 @@ static bool IsMarkdownExtension(const std::string &extension) {
 //! rejected.
 static bool IsMarkdownFileName(const std::string &path) {
 	// 1. The literal file name.
-	if (IsMarkdownExtension(LowerExtension(PathFileName(path)))) {
+	if (IsMarkdownExtension(ParseFileNameExtensions(PathFileName(path)).format)) {
 		return true;
 	}
 
@@ -82,7 +65,7 @@ static bool IsMarkdownFileName(const std::string &path) {
 	if (revision_pos != std::string::npos) {
 		undecorated = undecorated.substr(0, revision_pos);
 	}
-	return IsMarkdownExtension(LowerExtension(undecorated));
+	return IsMarkdownExtension(ParseFileNameExtensions(undecorated).format);
 }
 
 //===--------------------------------------------------------------------===//
@@ -236,7 +219,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
                                                               const MarkdownReadOptions &options) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
+	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | options.compression;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
 	auto file_handle = fs.OpenFile(file, flags);
 	auto source = ReadWholeFile(context, *file_handle, file.path);

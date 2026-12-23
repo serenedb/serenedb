@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <iresearch/common/file_name_extensions.hpp>
 #include <iresearch/common/file_open_flags.hpp>
 
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -158,6 +159,7 @@ void ThrowUnreadable(std::string_view path, ShapeType type) {
 }
 
 std::string_view BasePath(std::string_view path) noexcept {
+  path = duckdb::FilePathWithoutCompression(path);
   for (auto i = path.size(); i-- > 1;) {
     if (path[i] == '/' || path[i] == '\\') {
       break;
@@ -169,9 +171,20 @@ std::string_view BasePath(std::string_view path) noexcept {
   return path;
 }
 
-ShpReader::ShpReader(duckdb::FileSystem& fs, std::string_view path) {
+ShpReader::ShpReader(duckdb::FileSystem& fs, std::string_view path,
+                     const duckdb::FileCompressionType& compression) {
   std::string shx_path;
-  _shp = OpenSibling(fs, path, ".shp", ".SHP", _path);
+  if (duckdb::FilePathWithoutCompression(path) != path ||
+      compression.IsCompressed()) {
+    _path = path;
+    _shp = fs.OpenFile(_path, duckdb::FileFlags::FILE_FLAGS_READ | compression);
+  } else {
+    _shp = OpenSibling(fs, path, ".shp", ".SHP", _path);
+  }
+  if (!_shp->CanSeek()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Reading a Shapefile requires a seekable file"));
+  }
   _shx = OpenSibling(fs, path, ".shx", ".SHX", shx_path);
   _shp_size = _shp->GetFileSize();
   const auto shx_size = _shx->GetFileSize();

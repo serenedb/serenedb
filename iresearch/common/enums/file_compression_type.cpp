@@ -1,6 +1,9 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
+#include "iresearch/common/path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -25,6 +28,22 @@ FileCompressionType::FileCompressionType(std::string compression_p) : compressio
 	} else if (compression == "none" || compression == "null" || compression.empty()) {
 		compression = "uncompressed";
 	}
+}
+
+FileCompressionType FileCompressionType::ParseReadOption(std::string value) {
+	FileCompressionType type(std::move(value));
+	if (type.IsCompressed() && type != GZIP && type != ZSTD) {
+		throw BinderException("Unknown file_compression '%s'. Expected auto, none, gzip or zstd", type.ToString());
+	}
+	return type;
+}
+
+void FileCompressionType::SetReadOption(const FileCompressionType &value, bool &specified) {
+	if (specified && *this != value) {
+		throw BinderException("compression and file_compression must specify the same codec");
+	}
+	*this = value;
+	specified = true;
 }
 
 bool FileCompressionType::operator==(const FileCompressionType &other) const {
@@ -61,17 +80,60 @@ std::string CompressionExtensionFromType(const FileCompressionType &type) {
 	throw NotImplementedException("Compression Extension of file compression type is not implemented");
 }
 
+std::string_view FilePathWithoutQuery(std::string_view path) {
+	if (Path::IsRemote(path) || path.starts_with("file:/")) {
+		return path.substr(0, path.find_first_of("?#"));
+	}
+	return path;
+}
+
+FileNameExtensions ParseFileNameExtensions(std::string_view path) {
+	path = FilePathWithoutQuery(path);
+	auto authority = path.find("://");
+	if (authority != std::string::npos && (Path::IsRemote(path) || path.starts_with("file://")) &&
+	    path.find('/', authority + 3) == std::string::npos) {
+		return {};
+	}
+	auto name = path.substr(path.find_last_of("/\\") + 1);
+	auto dot = name.rfind('.');
+	if (dot == std::string::npos) {
+		return {};
+	}
+	auto extension = absl::AsciiStrToLower(name.substr(dot + 1));
+	if (extension != "gz" && extension != "zst") {
+		return {std::move(extension), FileCompressionType::UNCOMPRESSED};
+	}
+	auto compression = extension == "gz" ? FileCompressionType::GZIP : FileCompressionType::ZSTD;
+	name = name.substr(0, dot);
+	dot = name.rfind('.');
+	return {dot == std::string::npos ? std::string() : absl::AsciiStrToLower(name.substr(dot + 1)), std::move(compression)};
+}
+
+std::string_view FilePathWithoutCompression(std::string_view path) {
+	path = FilePathWithoutQuery(path);
+	return ParseFileNameExtensions(path).compression.IsCompressed() ? path.substr(0, path.rfind('.')) : path;
+}
+
+FileCompressionType DetectFileCompression(std::string_view prefix, bool at_eof) {
+	constexpr std::string_view gzip = "\x1f\x8b";
+	constexpr std::string_view zstd = "\x28\xb5\x2f\xfd";
+	constexpr std::string_view skippable_tail = "\x2a\x4d\x18";
+	const bool skippable = !prefix.empty() && (static_cast<uint8_t>(prefix[0]) & 0xf0) == 0x50;
+	if (prefix.starts_with(gzip)) {
+		return FileCompressionType::GZIP;
+	}
+	if (prefix.starts_with(zstd) || (skippable && prefix.substr(1).starts_with(skippable_tail))) {
+		return FileCompressionType::ZSTD;
+	}
+	if (!at_eof && (gzip.starts_with(prefix) || zstd.starts_with(prefix) ||
+	                (skippable && skippable_tail.starts_with(prefix.substr(1))))) {
+		return FileCompressionType::AUTO_DETECT;
+	}
+	return FileCompressionType::UNCOMPRESSED;
+}
+
 bool IsFileCompressed(std::string path, const FileCompressionType &type) {
-	auto extension = CompressionExtensionFromType(type);
-	std::size_t question_mark_pos = std::string::npos;
-	if (!absl::StartsWith(path, "\\\\?\\")) {
-		question_mark_pos = path.find('?');
-	}
-	path = path.substr(0, question_mark_pos);
-	if (absl::EndsWith(path, extension)) {
-		return true;
-	}
-	return false;
+	return type.IsCompressed() && ParseFileNameExtensions(path).compression == type;
 }
 
 void AppendCompressionExtension(std::string &extension, const FileCompressionType &type) {

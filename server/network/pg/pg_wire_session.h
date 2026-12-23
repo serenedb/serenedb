@@ -271,7 +271,8 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> RunCopyToStdoutViaFormat(
     std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
-                                   CopyFormat format);
+                                   CopyFormat format,
+                                   duckdb::FileCompressionType compression);
   void HandleParse(std::string_view payload);
   void HandleBind(std::string_view payload);
   void HandleDescribe(std::string_view payload);

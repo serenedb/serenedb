@@ -64,7 +64,7 @@ public:
 
 	void Seek(FileHandle &handle, idx_t location) override;
 	idx_t SeekPosition(FileHandle &handle) override;
-	bool CanSeek() override;
+	bool CanSeek(FileHandle &) override;
 	bool OnDiskFile(FileHandle &handle) override;
 	bool CanHandleFile(const std::string &fpath) override;
 	std::string GetName() const override;

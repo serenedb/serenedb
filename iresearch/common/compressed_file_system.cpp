@@ -491,6 +491,15 @@ void CompressedFileSystem::Reset(FileHandle &handle) {
 	compressed_file.Initialize(compressed_file.context, compressed_file.write);
 }
 
+FileMetadata CompressedFileSystem::Stats(FileHandle &handle) {
+	return handle.Cast<CompressedFile>().child_handle->Stats();
+}
+
+timestamp_t CompressedFileSystem::GetLastModifiedTime(FileHandle &handle) {
+	auto &child = *handle.Cast<CompressedFile>().child_handle;
+	return child.file_system.GetLastModifiedTime(child);
+}
+
 int64_t CompressedFileSystem::GetFileSize(FileHandle &handle) {
 	auto &compressed_file = handle.Cast<CompressedFile>();
 	return NumericCast<int64_t>(compressed_file.child_handle->GetFileSize());
@@ -501,7 +510,7 @@ bool CompressedFileSystem::OnDiskFile(FileHandle &handle) {
 	return compressed_file.child_handle->OnDiskFile();
 }
 
-bool CompressedFileSystem::CanSeek() {
+bool CompressedFileSystem::CanSeek(FileHandle &) {
 	return false;
 }
 

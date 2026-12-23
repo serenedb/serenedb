@@ -154,12 +154,17 @@ void Buffer::Consume(size_t size) {
 }
 
 void Buffer::Release(Chunk *chunk) {
-	if (!_retained) {
+	if (!_retained && (!_pool || !_pool->Enabled())) {
 		Chunk::Destroy(chunk);
 		return;
 	}
 	chunk->DetachNext();
-	_retained->Append(Chain {chunk, chunk, 0});
+	Chain released {chunk, chunk, 0};
+	if (_retained) {
+		_retained->Append(std::move(released));
+	} else {
+		_pool->Give(std::move(released));
+	}
 }
 
 void Buffer::Clear() noexcept {
@@ -237,7 +242,7 @@ Chunk *Buffer::CreateChunk(size_t size) const {
 		}
 	size = std::max(size, _growth);
 	_growth = std::min(_max_growth, _growth * 2);
-	if (_pool) {
+	if (_pool && _pool->Enabled()) {
 		if (auto *chunk = _pool->Take(size)) {
 			return chunk;
 		}
@@ -264,8 +269,9 @@ Chunk *ChunkPool::Take(size_t capacity) {
 
 void ChunkPool::Resize(size_t limit) {
 	absl::MutexLock lock {_lock};
-	_limit = limit;
-	while (_chunks.size() > _limit) {
+	_chunks.reserve(limit);
+	_limit.store(limit, std::memory_order_relaxed);
+	while (_chunks.size() > limit) {
 		Chunk::Destroy(_chunks.back());
 		_chunks.pop_back();
 	}
@@ -273,9 +279,10 @@ void ChunkPool::Resize(size_t limit) {
 
 void ChunkPool::Give(Chain chain) {
 	absl::MutexLock lock {_lock};
+	const auto limit = _limit.load(std::memory_order_relaxed);
 	while (chain.head) {
 		auto *chunk = std::exchange(chain.head, chain.head->DetachNext());
-		if (_chunks.size() < _limit) {
+		if (_chunks.size() < limit) {
 			_chunks.push_back(chunk);
 		} else {
 			Chunk::Destroy(chunk);

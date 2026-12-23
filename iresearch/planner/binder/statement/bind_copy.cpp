@@ -3,7 +3,7 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/bind_helpers.hpp"
-#include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/filename_pattern.hpp"
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/local_file_system.hpp"
@@ -60,6 +60,9 @@ identifier_map_t<CopyOption> Binder::GetFullCopyOptionsList(const CopyFunction &
 	identifier_map_t<CopyOption> copy_options;
 	CopyOptionsInput input(copy_options);
 	function.copy_options(context, input);
+	if (function.copy_from_bind) {
+		copy_options["file_compression"] = CopyOption(LogicalType::VARCHAR, CopyOptionMode::READ_ONLY);
+	}
 
 	// first erase all options that don't match this type
 	if (mode != CopyOptionMode::READ_WRITE) {
@@ -857,21 +860,6 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 }
 
 namespace {
-// Derive the COPY format from a file extension (after stripping a .gz/.zst suffix).
-std::string ExtractFormat(const std::string &file_path) {
-	auto format = absl::AsciiStrToLower(file_path);
-	if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::GZIP))) {
-		format = format.substr(0, format.size() - 3);
-	} else if (absl::EndsWith(format, CompressionExtensionFromType(FileCompressionType::ZSTD))) {
-		format = format.substr(0, format.size() - 4);
-	}
-	size_t dot_pos = format.rfind('.');
-	if (dot_pos == std::string::npos || dot_pos == format.length() - 1) {
-		return "";
-	}
-	return format.substr(dot_pos + 1);
-}
-
 constexpr const char *DATA_FILE_FORMATS[] = {"arrow",    "arrows", "avro",    "fgb",   "geojson",
                                              "geojsonl", "gpkg",   "json",    "jsonl", "markdown",
                                              "md",       "ndjson", "parquet", "shp",   "xlsx"};
@@ -931,7 +919,7 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 	// parse, and a format plan re-binding its rewritten statement (e.g. JSON COPY routed
 	// through the CSV writer) relies on the format it set surviving this pass.
 	if (resolved_path_expression && info.is_format_auto_detected) {
-		auto derived = ExtractFormat(info.file_path);
+		auto derived = ParseFileNameExtensions(info.file_path).format;
 		if (!derived.empty()) {
 			info.format = derived;
 		}

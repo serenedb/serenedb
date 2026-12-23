@@ -8,6 +8,7 @@
 
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/types/date.hpp"
+#include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/shapefile.hpp"
 #include "iresearch/function/replacement_scan.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -124,6 +125,7 @@ struct ST_ReadSHP {
 	//------------------------------------------------------------------------------------------------------------------
 	struct ShapefileBindData final : TableFunctionData {
 		std::string file_name;
+		FileCompressionType compression = FileCompressionType::AUTO_DETECT;
 		std::vector<LogicalType> attribute_types;
 		uint32_t shape_count = 0;
 		shp::ShapeType shape_type = shp::ShapeType::Null;
@@ -134,9 +136,13 @@ struct ST_ReadSHP {
 	                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 		auto result = std::make_unique<ShapefileBindData>();
 		result->file_name = StringValue::Get(input.inputs[0]);
+		auto compression = input.named_parameters.find("file_compression");
+		if (compression != input.named_parameters.end()) {
+			result->compression = ParseFileCompressionOption(compression->second);
+		}
 
 		auto &fs = FileSystem::GetFileSystem(context);
-		const shp::ShpReader shapes(fs, result->file_name);
+		const shp::ShpReader shapes(fs, result->file_name, result->compression);
 		result->shape_count = shapes.Count();
 		result->shape_type = shapes.Type();
 		if (!shp::Readable(result->shape_type)) {
@@ -211,7 +217,7 @@ struct ST_ReadSHP {
 	struct ShapefileGlobalState final : GlobalTableFunctionState {
 		ShapefileGlobalState(ClientContext &context, const ShapefileBindData &bind_data,
 		                     std::vector<idx_t> column_ids_p)
-		    : shapes(FileSystem::GetFileSystem(context), bind_data.file_name),
+		    : shapes(FileSystem::GetFileSystem(context), bind_data.file_name, bind_data.compression),
 		      attributes(FileSystem::GetFileSystem(context), bind_data.file_name),
 		      arena(BufferAllocator::Get(context)), column_ids(std::move(column_ids_p)),
 		      geometry_column(bind_data.attribute_types.size()) {
@@ -575,14 +581,14 @@ struct ST_ReadSHP {
 	}
 
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		const auto &table_name = input.name.Name();
-		if (!table_name.EndsWith(".shp")) {
+		const auto &table_name = input.name.Name().GetIdentifierName();
+		if (ParseFileNameExtensions(table_name).format != "shp") {
 			return nullptr;
 		}
 
 		auto table_function = std::make_unique<TableFunctionRef>();
 		std::vector<std::unique_ptr<ParsedExpression>> children;
-		children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
+		children.push_back(ConstantExpression::FromValue(Value(table_name)));
 		table_function->function = std::make_unique<FunctionExpression>("ST_ReadSHP", std::move(children));
 		return std::move(table_function);
 	}
@@ -593,7 +599,7 @@ struct ST_ReadSHP {
 	static void Register(BuiltinFunctions &loader) {
 		FunctionSignature signature;
 		signature.AddParameter("file_name", LogicalType::VARCHAR).WithTypedKwargs("options", [&](TypedKwargs &options) {
-			options.Add("encoding", LogicalType::VARCHAR);
+			options.Add("encoding", LogicalType::VARCHAR).Add("file_compression", LogicalType::VARCHAR);
 		});
 		TableFunction read_func("ST_ReadSHP", std::move(signature), Execute, Bind, InitGlobal);
 

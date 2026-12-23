@@ -99,6 +99,8 @@ struct StreamWrapper {
 
 class CompressedFileSystem : public FileSystem {
 public:
+	DUCKDB_API FileMetadata Stats(FileHandle &handle) override;
+	DUCKDB_API timestamp_t GetLastModifiedTime(FileHandle &handle) override;
 	DUCKDB_API int64_t Read(FileHandle &handle, void *buffer, int64_t nr_bytes) override;
 	DUCKDB_API int64_t Write(FileHandle &handle, void *buffer, int64_t nr_bytes) override;
 
@@ -107,7 +109,7 @@ public:
 	DUCKDB_API int64_t GetFileSize(FileHandle &handle) override;
 
 	DUCKDB_API bool OnDiskFile(FileHandle &handle) override;
-	DUCKDB_API bool CanSeek() override;
+	DUCKDB_API bool CanSeek(FileHandle &) override;
 	DUCKDB_API void AbortFileWrite(FileHandle &handle) override;
 
 	//! The compression scheme provided by this filesystem, e.g. "gzip"

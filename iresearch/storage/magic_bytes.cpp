@@ -28,18 +28,37 @@ DataFileType MagicBytes::CheckMagicBytes(QueryContext context, FileSystem &fs, c
 		return DataFileType::DUCKDB_FILE;
 	}
 
-	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS);
+	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS |
+	                                    FileCompressionType::AUTO_DETECT);
 	if (!handle) {
 		return DataFileType::FILE_DOES_NOT_EXIST;
 	}
 
 	// Zero-initialized so a short read at EOF still yields a well-defined (non-matching) classification.
+	const bool seekable = handle->CanSeek();
 	char buffer[MAGIC_BYTES_READ_SIZE] = {};
-	const idx_t to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
-	if (to_read > 0) {
-		handle->Read(context, buffer, to_read, 0);
+	idx_t to_read = 0;
+	if (seekable) {
+		to_read = std::min<idx_t>(MAGIC_BYTES_READ_SIZE, handle->GetFileSize());
+		if (to_read) {
+			handle->Read(context, buffer, to_read, 0);
+		}
+	} else {
+		while (to_read < MAGIC_BYTES_READ_SIZE) {
+			auto count = handle->Read(context, buffer + to_read, MAGIC_BYTES_READ_SIZE - to_read);
+			if (!count) {
+				break;
+			}
+			to_read += NumericCast<idx_t>(count);
+		}
 	}
-	return ClassifyMagicBytes(buffer);
+
+	auto file_type = ClassifyMagicBytes(buffer);
+	if (!seekable && (file_type == DataFileType::DUCKDB_FILE || file_type == DataFileType::SQLITE_FILE)) {
+		throw IOException("Attaching a database requires a seekable file: %s", path);
+	}
+
+	return file_type;
 }
 
 } // namespace duckdb

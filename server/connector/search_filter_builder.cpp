@@ -32,6 +32,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/extension_type_info.hpp>
 #include <iresearch/common/value_operations/value_operations.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -1685,10 +1686,14 @@ absl::Status FromFunctionExpression(
   std::string_view name = func.Function().GetName().GetIdentifierName();
   std::span args = func.GetChildren();
 
-  if (!ctx.negated && IsListContains(func)) {
-    const auto* list = TryGetConstant(*args[0]);
-    if (list && !list->IsNull() && !FindInetColumn(ctx, *args[1])) {
-      const auto& elements = duckdb::ListValue::GetChildren(*list);
+  if (!ctx.negated && IsListContains(func) && args[0]->IsFoldable() &&
+      !FindInetColumn(ctx, *args[1])) {
+    duckdb::Value list;
+    if (duckdb::ExpressionExecutor::TryEvaluateFoldable(
+          ctx.client_context, *args[0], list,
+          duckdb::NumericLimits<duckdb::idx_t>::Maximum()) &&
+        !list.IsNull()) {
+      const auto& elements = duckdb::ListValue::GetChildren(list);
       return FromInValues(filter, ctx, *args[1], elements.size(),
                           [&](size_t i) { return &elements[i]; });
     }

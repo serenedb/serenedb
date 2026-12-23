@@ -27,12 +27,14 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -456,6 +458,17 @@ std::unique_ptr<ScanBindData> BindSearchTable(
   return data;
 }
 
+void RequireConstants(duckdb::ClientContext& context,
+                      const duckdb::Expression& expr) {
+  if (expr.IsFoldable()) {
+    duckdb::ExpressionExecutor::EvaluateScalar(context, expr);
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    expr,
+    [&](const duckdb::Expression& child) { RequireConstants(context, child); });
+}
+
 }  // namespace
 
 double SegmentBeamShare(double k, size_t segments) noexcept {
@@ -854,6 +867,9 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   const auto status =
     MakeSearchFilter(*root, conjuncts, getter, context, expr_getter, &scorers);
   if (!status.ok()) {
+    for (const auto& conjunct : conjuncts) {
+      RequireConstants(context, *conjunct);
+    }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(status.message()));
   }

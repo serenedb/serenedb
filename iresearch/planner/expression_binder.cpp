@@ -64,6 +64,7 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 	}
 
 	auto &expr_ref = *expr;
+	const DefinitionScope definition(binder, expr_ref);
 	switch (expr_ref.GetExpressionClass()) {
 	case ExpressionClass::BETWEEN:
 		return BindExpression(expr_ref.Cast<BetweenExpression>(), depth);
@@ -232,7 +233,6 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpress
 }
 
 BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
-	const DefinitionScope definition(binder, *expr);
 	auto query_location = expr->GetQueryLocation();
 	auto alias = expr->GetAlias();
 	BindResult result;

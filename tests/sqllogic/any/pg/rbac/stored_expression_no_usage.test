@@ -204,11 +204,11 @@ ALTER TABLE senu.items ALTER COLUMN x SET NOT NULL;
 
 
 statement ok
-ALTER TABLE senu.items ADD CONSTRAINT senu_small CHECK (x < 100);
+ALTER TABLE senu.items ALTER COLUMN x TYPE BIGINT;
 
 
 statement ok
-ALTER TABLE senu.items ALTER COLUMN x TYPE BIGINT;
+ALTER TABLE senu.items ADD CONSTRAINT senu_small CHECK (x < 100);
 
 
 statement ok

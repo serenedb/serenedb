@@ -51,17 +51,17 @@ INSERT INTO sesd_items VALUES (1, 'low'), (2, 'high');
 
 
 query
-SELECT * FROM sesd_items ORDER BY id;
+SELECT id, name, m::text AS m, m = 'high' AS high FROM sesd_items ORDER BY id;
 ----
-id	name	m
-1	low	low
-2	high	high
+id	name	m	high
+1	low	low	f
+2	high	high	t
 
 
 query
-SELECT m, count(*) AS n FROM sesd_items GROUP BY m ORDER BY m;
+SELECT m::text AS mood, count(*) AS n FROM sesd_items GROUP BY m HAVING m::text <> '' ORDER BY m;
 ----
-m	n
+mood	n
 low	1
 high	1
 
@@ -74,7 +74,22 @@ id
 
 
 query
-UPDATE sesd_items SET name = 'high' WHERE id = 1 RETURNING id, m;
+SELECT id FROM sesd_items WHERE m IN ('low', 'high') AND m = (SELECT max(m) FROM sesd_items);
+----
+id
+2
+
+
+query
+SELECT a.id, b.id AS other FROM sesd_items a JOIN sesd_items b ON a.m = b.m ORDER BY a.id;
+----
+id	other
+1	1
+2	2
+
+
+query
+UPDATE sesd_items SET name = 'high' WHERE id = 1 RETURNING id, m::text AS m;
 ----
 id	m
 1	high
@@ -85,6 +100,20 @@ SELECT * FROM sesd_log;
 ----
 was
 low
+
+
+query
+UPDATE sesd_items SET name = 'low' WHERE m = 'high' AND id = 2 RETURNING id, m::text AS m;
+----
+id	m
+2	low
+
+
+query
+DELETE FROM sesd_items WHERE m = 'low' RETURNING id, m::text AS m;
+----
+id	m
+2	low
 
 
 statement ok

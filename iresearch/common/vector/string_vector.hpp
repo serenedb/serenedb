@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include <concepts>
@@ -33,13 +35,7 @@ public:
 
 public:
 	StringHeap &GetHeap() {
-		if (heap) {
-			return *heap;
-		}
-		auto allocator = GetAllocator();
-		if (allocator) {
-			heap = AllocateHeap(*allocator);
-		} else {
+		if (!heap) {
 			heap = AllocateHeap();
 		}
 		return *heap;
@@ -68,28 +64,39 @@ protected:
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
 private:
-	StringHeap &AllocateHeap(Allocator &allocator);
 	StringHeap &AllocateHeap();
-
-private:
 	optional_ptr<StringHeap> heap;
 };
 
 struct StringVector {
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data, idx_t len);
-	static string_t AddString(Vector &vector, const std::convertible_to<std::string_view> auto &data) {
-		const std::string_view text = data;
-		return AddString(vector, text.data(), text.size());
+	static string_t AddString(Vector &vector, std::string_view data) {
+		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
+		auto result = AddStringOrBlob(vector, data);
+		D_ASSERT(Value::StringIsValid(result.GetData(), result.GetSize()));
+		return result;
 	}
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, string_t data);
-	//! Add a string or a blob to the string heap of the vector (auxiliary data)
-	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
-	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, string_t data);
+
+	static string_t AddString(Vector &vector, const char *data, idx_t len) {
+		return AddString(vector, std::string_view{data, len});
+	}
+
+	static string_t AddString(Vector &vector, std::same_as<string_t> auto data) {
+		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
+		D_ASSERT(Value::StringIsValid(data.GetData(), data.GetSize()));
+		return AddStringOrBlob(vector, data);
+	}
+
+	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, std::string_view data);
+
+	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
+		return AddStringOrBlob(vector, std::string_view{data, len});
+	}
+
+	static string_t AddStringOrBlob(Vector &vector, std::same_as<string_t> auto data) {
+		auto &buffer = GetStringBuffer(vector);
+		return data.IsInlined() ? data : buffer.GetHeap().AddBlob(data);
+	}
+
 	//! Allocates an empty string of the specified size, and returns a writable pointer that can be used to store the
 	//! result of an operation
 	DUCKDB_API static string_t EmptyString(Vector &vector, idx_t len);

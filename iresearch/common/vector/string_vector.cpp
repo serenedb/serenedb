@@ -42,15 +42,12 @@ VectorStringBuffer::VectorStringBuffer(AllocatedData &&data_p, count_t count, co
 	buffer_type = VectorBufferType::STRING_BUFFER;
 }
 
-StringHeap &VectorStringBuffer::AllocateHeap(Allocator &allocator) {
-	auto data = std::make_unique<StringHeapHolder>(allocator);
+StringHeap &VectorStringBuffer::AllocateHeap() {
+	auto allocator = GetAllocator();
+	auto data = std::make_unique<StringHeapHolder>(allocator ? *allocator : Allocator::DefaultAllocator());
 	auto &result = data->heap;
 	AddAuxiliaryData(std::move(data));
 	return result;
-}
-
-StringHeap &VectorStringBuffer::AllocateHeap() {
-	return AllocateHeap(Allocator::DefaultAllocator());
 }
 
 idx_t StringHeapHolder::GetAllocationSize() const {
@@ -156,16 +153,6 @@ buffer_ptr<VectorBuffer> VectorStringBuffer::FlattenSliceInternal(const LogicalT
 	return result;
 }
 
-string_t StringVector::AddString(Vector &vector, const char *data, idx_t len) {
-	D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
-	return GetStringHeap(vector).AddString(data, len);
-}
-
-string_t StringVector::AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
-	D_ASSERT(vector.GetType().InternalType() == PhysicalType::VARCHAR);
-	return GetStringHeap(vector).AddBlob(data, len);
-}
-
 VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {
 	if (vector.GetType().InternalType() != PhysicalType::VARCHAR) {
 		throw InternalException("StringVector::GetStringBuffer - vector is not of internal type VARCHAR but of type %s",
@@ -191,15 +178,9 @@ StringHeap &StringVector::GetStringHeap(Vector &vector) {
 	return string_buffer.GetHeap();
 }
 
-string_t StringVector::AddString(Vector &vector, string_t data) {
-	D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
-	auto &string_heap = GetStringHeap(vector);
-	return string_heap.AddString(data);
-}
-
-string_t StringVector::AddStringOrBlob(Vector &vector, string_t data) {
-	D_ASSERT(vector.GetType().InternalType() == PhysicalType::VARCHAR);
-	return GetStringHeap(vector).AddBlob(data);
+string_t StringVector::AddStringOrBlob(Vector &vector, std::string_view data) {
+	auto &buffer = GetStringBuffer(vector);
+	return data.size() <= string_t::INLINE_LENGTH ? string_t{data} : buffer.GetHeap().AddBlob(data);
 }
 
 string_t StringVector::EmptyString(Vector &vector, idx_t len) {

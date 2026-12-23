@@ -12,6 +12,9 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
+#include <concepts>
+#include <string_view>
+
 namespace duckdb {
 //! A string heap is the owner of a set of strings, strings can be inserted into
 //! it On every insert, a pointer to the inserted string is returned The
@@ -23,30 +26,30 @@ public:
 	DUCKDB_API void Destroy();
 	DUCKDB_API void Move(StringHeap &other);
 
-	inline string_t AddString(const char *data, idx_t len) {
-		auto result = AddBlob(data, len);
+	string_t AddString(const char *data, idx_t len) {
+		return AddString(std::string_view{data, len});
+	}
+
+	string_t AddString(std::string_view data) {
+		auto result = AddBlob(data);
 		D_ASSERT(Value::StringIsValid(result.GetData(), result.GetSize()));
 		return result;
 	}
 
-	inline string_t AddString(const char *data) {
-		return AddString(data, strlen(data));
-	}
-
-	inline string_t AddString(const std::string &data) {
-		return AddString(data.c_str(), data.size());
-	}
-
-	inline string_t AddString(const string_t &data) {
+	string_t AddString(std::same_as<string_t> auto data) {
 		D_ASSERT(Value::StringIsValid(data.GetData(), data.GetSize()));
 		return AddBlob(data);
 	}
 
 	string_t AddBlob(const char *data, idx_t len) {
-		return allocator.MakeString({data, len});
+		return AddBlob(std::string_view{data, len});
 	}
 
-	string_t AddBlob(string_t data) {
+	string_t AddBlob(std::string_view data) {
+		return allocator.MakeString(data);
+	}
+
+	string_t AddBlob(std::same_as<string_t> auto data) {
 		return data.IsInlined() ? data : allocator.CopyLongString(data);
 	}
 

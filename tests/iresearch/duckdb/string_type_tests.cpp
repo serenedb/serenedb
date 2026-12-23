@@ -81,10 +81,31 @@ TEST(string_type_test, arena_strings_survive_source_changes) {
     const auto text = kText.substr(0, size);
     std::string source{text};
     const auto value = heap.AddBlob(source.data(), source.size());
+    const auto from_string = heap.AddString(source);
+    const auto from_c_string = heap.AddString(source.c_str());
+    const auto from_value = heap.AddString(duckdb::string_t{source});
     absl::c_fill(source, 'x');
     ExpectHolds(value, text);
+    ExpectHolds(from_string, text);
+    ExpectHolds(from_c_string, text);
+    ExpectHolds(from_value, text);
     ASSERT_FALSE(HasFatalFailure()) << size;
   }
+}
+
+TEST(string_type_test, inline_values_need_no_vector_heap) {
+  duckdb::Vector output{duckdb::LogicalType::VARCHAR, 1};
+  const auto text = kText.substr(0, kInlined);
+  const duckdb::string_t value{text};
+  ExpectHolds(duckdb::StringVector::AddString(output, text), text);
+  ExpectHolds(duckdb::StringVector::AddString(output, value), text);
+  ExpectHolds(
+    duckdb::StringVector::AddStringOrBlob(output, text.data(), text.size()),
+    text);
+  EXPECT_FALSE(output.Buffer().GetAuxiliaryData());
+  ExpectHolds(duckdb::StringVector::AddString(output, duckdb::string_t{kText}),
+              kText);
+  EXPECT_TRUE(output.Buffer().GetAuxiliaryData());
 }
 
 TEST(string_type_test, vector_writers_copy_blobs) {

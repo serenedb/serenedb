@@ -243,7 +243,7 @@ It is possible to refer to multiple attributes from the `LATERAL` subquery. Usin
 SereneDB detects when `LATERAL` joins should be used, making the use of the `LATERAL` keyword optional.
 </DocCallout>
 
-To join a table with the elements of its array column, see [LATERAL unnest](./unnest.md#lateral-unnest-join-a-table-with-its-arrays).
+To join a table with the elements of its array column, see [LATERAL unnest](./unnest.md#unnest-a-column-in-from).
 
 ### Positional Joins
 

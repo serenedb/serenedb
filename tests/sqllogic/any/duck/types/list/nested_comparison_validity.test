@@ -91,7 +91,7 @@ SELECT [2,NULL]=[2,NULL],[2,NULL]<>[2,NULL],NULL::INTEGER[]=[2,NULL],NULL::INTEG
 t	f	NULL	NULL
 
 statement ok
-SET debug_disable_optimizer=true;
+PRAGMA disable_optimizer;
 
 query
 SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL],[0,NULL]),(2,[2,NULL],[2,NULL])) t(id,x,y) ORDER BY id;
@@ -100,7 +100,7 @@ SELECT id,x=y,x<>y FROM (VALUES (1,[1,NULL],[0,NULL]),(2,[2,NULL],[2,NULL])) t(i
 2	t	f
 
 statement ok
-RESET debug_disable_optimizer;
+PRAGMA enable_optimizer;
 
 query
 SELECT count(DISTINCT x),bool_and(x=x),bool_and(x IS NOT DISTINCT FROM x) FROM (VALUES ([[1],[2,3]]),([[1],[2,3]]),([[1],[2,4]])) t(x);

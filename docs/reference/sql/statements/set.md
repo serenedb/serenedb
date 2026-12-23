@@ -12,7 +12,7 @@ import RailroadSource from './set.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `SET` statement modifies the provided SereneDB [configuration option](../../settings.md) at the specified scope.
+The `SET` statement modifies the provided SereneDB [configuration option](../../settings.md) at the specified scope. To store a value of your own for the session and read it in queries, use [`SET VARIABLE`](./set-variable.md) instead.
 
 ## Examples
 

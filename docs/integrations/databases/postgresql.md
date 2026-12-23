@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/statements/attach/postgres
     - /docs/cookbook/database_integration/postgres
-title: PostgreSQL
+title: "Query and sync PostgreSQL tables from SereneDB"
+sidebar_label: PostgreSQL
 description: "Attach a PostgreSQL database to query, join and write its tables from SereneDB. Keep tables in sync with a subscription, or copy a database once."
 sidebar_position: 1
 split: headings

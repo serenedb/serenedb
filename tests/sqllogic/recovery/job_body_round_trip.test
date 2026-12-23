@@ -129,6 +129,38 @@ statement ok
 CREATE JOB jbrt_26 AFTER 1 HOUR AS GRANT USAGE ON FOREIGN SERVER jbrt_srv TO "Jbrt Quoted";
 
 
+statement ok
+SET integer_division = false;
+
+
+statement ok
+CREATE JOB jbrt_27 AFTER 1 HOUR AS INSERT INTO jbrt_div SELECT 'one, divided', (7 / 2)::TEXT;
+
+
+statement ok
+CREATE JOB jbrt_28 AFTER 1 HOUR AS 'INSERT INTO jbrt_div SELECT ''script, divided'', (7 / 2)::TEXT; INSERT INTO JBRT_Mixed VALUES (2);';
+
+
+statement ok
+RESET integer_division;
+
+
+statement ok
+SET preserve_identifier_case = 'preserve_case';
+
+
+statement ok
+CREATE JOB jbrt_29 AFTER 1 HOUR AS CREATE TABLE jbrt_case AS SELECT 7 / 2 AS Mixed;
+
+
+statement ok
+RESET preserve_identifier_case;
+
+
+statement ok
+ALTER JOB jbrt_27 SUSPEND;
+
+
 query
 SELECT job_name, body FROM sdb_jobs() WHERE starts_with(job_name, 'jbrt_') ORDER BY job_name;
 ----
@@ -159,6 +191,9 @@ jbrt_23	ALTER TABLE jbrt_t OWNER TO CURRENT_USER
 jbrt_24	INSERT INTO jbrt_div SELECT 'one', (7 / 2)::TEXT
 jbrt_25	INSERT INTO jbrt_div SELECT 'script', (7 / 2)::TEXT; INSERT INTO JBRT_Mixed VALUES (1);
 jbrt_26	GRANT USAGE ON FOREIGN SERVER jbrt_srv TO "Jbrt Quoted"
+jbrt_27	INSERT INTO jbrt_div SELECT 'one, divided', (7 / 2)::TEXT
+jbrt_28	INSERT INTO jbrt_div SELECT 'script, divided', (7 / 2)::TEXT; INSERT INTO JBRT_Mixed VALUES (2);
+jbrt_29	CREATE TABLE jbrt_case AS SELECT 7 / 2 AS Mixed
 
 
 statement ok
@@ -200,6 +235,9 @@ jbrt_23	ALTER TABLE jbrt_t OWNER TO CURRENT_USER
 jbrt_24	INSERT INTO jbrt_div SELECT 'one', (7 / 2)::TEXT
 jbrt_25	INSERT INTO jbrt_div SELECT 'script', (7 / 2)::TEXT; INSERT INTO JBRT_Mixed VALUES (1);
 jbrt_26	GRANT USAGE ON FOREIGN SERVER jbrt_srv TO "Jbrt Quoted"
+jbrt_27	INSERT INTO jbrt_div SELECT 'one, divided', (7 / 2)::TEXT
+jbrt_28	INSERT INTO jbrt_div SELECT 'script, divided', (7 / 2)::TEXT; INSERT INTO JBRT_Mixed VALUES (2);
+jbrt_29	CREATE TABLE jbrt_case AS SELECT 7 / 2 AS Mixed
 
 
 connection r1
@@ -249,17 +287,50 @@ EXECUTE JOB jbrt_25;
 
 
 connection r1
+statement ok
+EXECUTE JOB jbrt_27;
+
+
+connection r1
+statement ok
+EXECUTE JOB jbrt_28;
+
+
+connection r1
+statement ok
+EXECUTE JOB jbrt_28;
+
+
+connection r1
+statement ok
+EXECUTE JOB jbrt_29;
+
+
+connection r1
 query
 SELECT via, v FROM jbrt_div ORDER BY via;
 ----
 via	v
 one	3
+one, divided	3.5
 script	3
+script, divided	3.5
+script, divided	3.5
 
 
 connection r1
 query
-SELECT v FROM jbrt_mixed;
+SELECT v FROM jbrt_mixed ORDER BY v;
 ----
 v
 1
+2
+2
+
+
+connection r1
+query
+SELECT * FROM jbrt_case;
+----
+Mixed
+3

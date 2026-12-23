@@ -61,6 +61,11 @@ SET integer_division = false;
 
 connection c database=jso_sessions
 statement ok
+SET statement_timeout = '2h';
+
+
+connection c database=jso_sessions
+statement ok
 CREATE JOB jso_settings AFTER 1 HOUR SUSPENDED AS
 INSERT INTO jso_seen
 SELECT name, current_setting(name)
@@ -79,7 +84,7 @@ query
 SELECT name, replace(value, '${__DATABASE__}', 'DB') AS value FROM jso_seen ORDER BY name;
 ----
 name	value
-7 / 2	3
+7 / 2	3.5
 TimeZone	Asia/Tokyo
 extra_float_digits	0
 jso.note	both

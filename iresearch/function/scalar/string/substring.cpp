@@ -88,8 +88,8 @@ static bool SubstringASCIIBounds(int64_t input_size, int64_t offset, int64_t len
 		start += cast_input_size;
 		end += cast_input_size;
 	}
-	start = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, start));
-	end = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, end));
+	start = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, start));
+	end = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, end));
 	return start < end;
 }
 
@@ -157,7 +157,7 @@ string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset,
 		}
 	} else {
 		// we express start and end as unicode codepoints from the front
-		start = MaxValue<int64_t>(0, start);
+		start = std::max<int64_t>(0, start);
 		if (end <= start) {
 			return SubstringEmptyString(result);
 		}
@@ -185,7 +185,7 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 
 	// now check if all the characters between 0 and end are ascii characters
 	// note that we scan one further to check for a potential combining diacritics (e.g. i + diacritic is ï)
-	idx_t ascii_end = MinValue<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
+	idx_t ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
 	if (irs::utf8_utils::IsAscii(input_data, ascii_end)) {
 		// all characters are ascii, we can just slice the substring
 		return SubstringSlice(input_data, start, end - start);
@@ -382,7 +382,7 @@ std::unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatistic
 	}
 	if (StringStats::HasMaxStringLength(input.child_stats[0])) {
 		auto input_max = StringStats::MaxStringLength(input.child_stats[0]);
-		max_output_length = max_output_length.IsValid() ? MinValue<idx_t>(max_output_length.GetIndex(), input_max)
+		max_output_length = max_output_length.IsValid() ? std::min<idx_t>(max_output_length.GetIndex(), input_max)
 		                                                : optional_idx(input_max);
 	}
 	if (!result && max_output_length.IsValid()) {

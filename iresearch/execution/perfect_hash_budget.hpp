@@ -50,7 +50,7 @@ struct PerfectHashBudget {
 			AggregateStateInput state_input(function, aggregate.BindInfo().get());
 			total += AlignValue(function.GetStateSizeCallback()(state_input));
 		}
-		return MaxValue<idx_t>(total, 1);
+		return std::max<idx_t>(total, 1);
 	}
 
 	static idx_t MaxBits(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &aggregates) {

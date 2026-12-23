@@ -1318,6 +1318,9 @@ class ListColumnReader final : public ColumnReader {
     auto stats = duckdb::ListStats::CreateEmpty(_type);
     duckdb::ListStats::SetChildStats(
       stats, _children.front()->MergedStatistics().ToUnique());
+    if (_children.back()->RowCount() < _row_count) {
+      stats.ResetAdditiveStatistics();
+    }
     FinishStats(std::move(stats));
   }
 

@@ -212,7 +212,7 @@ struct EntryFrames {
                      [&](uint32_t e, std::string_view value, bool same)
                        IRS_FORCE_INLINE {
                          if (!same) {
-                           slice = strings.AddBlob(value.data(), value.size());
+                           slice = strings.AddBlob(value);
                          }
                          out[e - first] = slice;
                        }};

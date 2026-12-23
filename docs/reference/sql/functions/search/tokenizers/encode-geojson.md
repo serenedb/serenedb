@@ -37,6 +37,8 @@ Geo dictionaries support no [feature flags](../../../statements/create-text-sear
 
 A geometry that does not parse simply produces no terms: invalid JSON, a missing or non-array `coordinates`, an unrecognized `type` or `GeometryCollection`, an invalid `LineString` or `Polygon`, a non-point geometry under `TYPE = point`, and a degenerate geometry whose centroid is not a unit vector, such as a zero-area polygon. At index time such a row is indexed without geo terms and no error is raised; called as a function, `encode_geojson` returns `NULL` for it.
 
+Polygon rings must not cross or share an edge. This applies to holes in a `POLYGON` and to separate parts of a `MULTIPOLYGON`, for both GeoJSON and `GEOMETRY`. A spatial query such as `ST_Intersects` rejects a `GEOMETRY` constant that breaks this rule with `GEOMETRY constant is not valid WKB`.
+
 ### When to use `encode_geojson` vs `encode_geopoint`
 
 Use `encode_geojson` when rows hold arbitrary geometries — polygons, lines, multi-geometries — points already expressed as GeoJSON, or a `GEOMETRY` column. Reach for [`encode_geopoint`](./encode-geopoint.md) instead when every row is a single point whose latitude and longitude live in two separate fields of a JSON object; it builds the point directly without GeoJSON assembly. Given the same level options both templates emit the same terms for a point, so a point indexed either way is queried identically.

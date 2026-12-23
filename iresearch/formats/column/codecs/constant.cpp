@@ -136,7 +136,7 @@ template<typename V>
 V Owned(V value, duckdb::Vector& result) {
   if constexpr (kStored<V>) {
     if (!value.IsInlined()) {
-      return duckdb::StringVector::AddStringOrBlob(result, value);
+      return duckdb::StringVector::CopyBlob(result, value);
     }
   }
   return value;

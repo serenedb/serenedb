@@ -143,12 +143,12 @@ std::optional<StringStats::LengthRange> StringStats::TryGetLengthRange(const Bas
 		known = true;
 	}
 	if (const auto total = TotalStringLength(stats); total.IsValid()) {
-		range.max = MinValue<idx_t>(range.max, total.GetIndex());
+		range.max = std::min<idx_t>(range.max, total.GetIndex());
 		known = true;
 	}
 	if (HasMinMax(stats)) {
 		if (!GetMinUnsafe(stats).empty()) {
-			range.min = MaxValue<idx_t>(range.min, 1);
+			range.min = std::max<idx_t>(range.min, 1);
 		}
 		if (GetMaxType(stats) == StringStatsType::EXACT_STATS && GetMaxUnsafe(stats).empty()) {
 			range.max = 0;
@@ -578,9 +578,9 @@ void StringStats::Merge(BaseStatistics &stats, const StringStatsData &other_data
 	MergeStats(stats, string_data.max, string_data.max_type, other_data.max, other_data.max_type, false);
 	string_data.has_unicode = string_data.has_unicode || other_data.has_unicode;
 	string_data.has_max_string_length = string_data.has_max_string_length && other_data.has_max_string_length;
-	string_data.max_string_length = MaxValue<uint32_t>(string_data.max_string_length, other_data.max_string_length);
+	string_data.max_string_length = std::max<uint32_t>(string_data.max_string_length, other_data.max_string_length);
 	string_data.has_min_string_length = string_data.has_min_string_length && other_data.has_min_string_length;
-	string_data.min_string_length = MinValue<uint32_t>(string_data.min_string_length, other_data.min_string_length);
+	string_data.min_string_length = std::min<uint32_t>(string_data.min_string_length, other_data.min_string_length);
 	if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
 		// when expanding bounds we cannot sum total_string_length — the other side may overlap with our data
 		string_data.has_total_string_length = false;

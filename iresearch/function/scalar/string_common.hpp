@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <bit>
 
 #include "iresearch/common/typedefs.hpp"
@@ -100,8 +101,8 @@ idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const uns
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
                    const duckdb_re2::LiteralFinder &finder);
 inline std::string_view SubstringCodePoints(std::string_view input, idx_t skip, idx_t take) {
-	if (irs::utf8_utils::IsAscii(input.data(), MinValue<idx_t>(input.size(), skip + take))) {
-		return input.substr(MinValue<idx_t>(skip, input.size()), take);
+	if (irs::utf8_utils::IsAscii(input.data(), std::min<idx_t>(input.size(), skip + take))) {
+		return input.substr(std::min<idx_t>(skip, input.size()), take);
 	}
 	if (skip != 0) {
 		input.remove_prefix(Utf8CharacterStart(input.data(), input.size(), skip));

@@ -370,7 +370,10 @@ TEST(fsst_test, a_batch_ends_before_a_string_that_does_not_fit) {
   EXPECT_EQ(decode(128, gaps).strings, 0);
   gaps[15] = 0;
   sizes[60] = 5000;
-  EXPECT_EQ(decode(128, gaps).strings, 60);
+  sizes.resize(512);
+  gaps.resize(512);
+  ends.resize(512);
+  EXPECT_EQ(decode(512, gaps).strings, 60);
 }
 
 TEST(fsst_test, a_corrupt_batch_is_reported) {

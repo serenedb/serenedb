@@ -706,7 +706,7 @@ struct DictionaryScan final : SegmentScanState {
         auto& strings = duckdb::StringVector::GetStringHeap(data);
         for (uint32_t e = kFirstEntry; e < n; ++e) {
           const auto slice = OutputOf<O>(entries.values[e], args, ascii);
-          out[e] = slice == out[e - 1] ? out[e - 1] : strings.AddBlob(slice);
+          out[e] = slice == out[e - 1] ? out[e - 1] : strings.CopyBlob(slice);
         }
       } else {
         for (uint32_t e = kFirstEntry; e < n; ++e) {

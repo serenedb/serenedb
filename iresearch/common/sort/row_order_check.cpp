@@ -31,15 +31,15 @@ RowOrderCheck::RowOrderCheck(std::span<const LogicalType> types, std::span<const
 	key_values.InitializeEmpty(types);
 }
 
-void RowOrderCheck::Add(const DataChunk &rows) {
+void RowOrderCheck::Compare(const DataChunk &rows) {
 	for (idx_t i = 0; i < columns.size(); ++i) {
 		key_values.data[i].Reference(rows.data[columns[i]]);
 	}
 	key_values.SetChildCardinality(rows.size());
+	keys.Clear();
 	keys.Append(key_values);
 
-	const auto compared = keys.Rows();
-	pairs = compared ? compared - 1 : 0;
+	pairs = rows.size() ? rows.size() - 1 : 0;
 	std::fill_n(steps.begin(), pairs, int8_t(0));
 	keys.VisitParts([&](const auto &part, const idx_t column) {
 		if (!HasPeers()) {

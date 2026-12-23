@@ -40,14 +40,7 @@ public:
 	RowOrderCheck(std::span<const LogicalType> types, std::span<const OrderModifiers> modifiers,
 	              std::span<const column_t> columns, idx_t partition_keys);
 
-	void Compare(const DataChunk &rows) {
-		keys.Clear();
-		Add(rows);
-	}
-	void CompareNext(const DataChunk &rows) {
-		keys.KeepLast();
-		Add(rows);
-	}
+	void Compare(const DataChunk &rows);
 
 	const Steps &Partitions() const {
 		return partitions;
@@ -69,7 +62,6 @@ private:
 	static constexpr int8_t ORDER_STEP = 1;
 	static constexpr int8_t PARTITION_STEP = 2;
 
-	void Add(const DataChunk &rows);
 	bool HasPeers() const;
 	void AddSteps(const uint64_t *words, int8_t step);
 	void AddSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, int8_t step);

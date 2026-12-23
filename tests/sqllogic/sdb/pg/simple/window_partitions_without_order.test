@@ -1,0 +1,55 @@
+control substitution on
+
+
+statement ok
+SET disabled_optimizers = 'window_self_join';
+
+
+statement ok
+CREATE TABLE mixed AS
+SELECT
+  i,
+  7 AS same,
+  i * 7919 % 701 AS number,
+  CASE WHEN i % 11 <> 3 THEN i * 7919 % 97 END AS number_or_null,
+  CASE WHEN i % 13 <> 5 THEN 'a key that is not stored inline ' || i * 7919 % 89 END AS text_or_null,
+  {'a': i % 3, 'b': CASE WHEN i % 7 <> 1 THEN i * 7919 % 31 END} AS nested,
+  (i % 5)::HUGEINT * 18446744073709551616 + i // 5 % 5 AS colliding,
+  CASE WHEN i % 9 = 0 THEN 'nan'::DOUBLE WHEN i % 9 = 1 THEN -0.0 WHEN i % 9 = 2 THEN 0.0 ELSE i % 1000 / 8 END AS floating
+FROM range(122881) t(i);
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+foreach key same number number_or_null text_or_null nested colliding floating
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE w.total <> g.total OR w.rows <> g.rows) AS wrong
+FROM (SELECT ${key} AS key, sum(i) OVER p AS total, count(*) OVER p AS rows FROM mixed WINDOW p AS (PARTITION BY ${key})) w
+JOIN (SELECT ${key} AS key, sum(i) AS total, count(*) AS rows FROM mixed GROUP BY ${key}) g ON w.key IS NOT DISTINCT FROM g.key;
+----
+rows	wrong
+122881	0
+
+
+endloop
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE w.total <> g.total OR w.rows <> g.rows) AS wrong
+FROM (SELECT number_or_null AS a, text_or_null AS b, sum(i) OVER p AS total, count(*) OVER p AS rows
+      FROM mixed WINDOW p AS (PARTITION BY number_or_null, text_or_null)) w
+JOIN (SELECT number_or_null AS a, text_or_null AS b, sum(i) AS total, count(*) AS rows FROM mixed GROUP BY ALL) g
+  ON w.a IS NOT DISTINCT FROM g.a AND w.b IS NOT DISTINCT FROM g.b;
+----
+rows	wrong
+122881	0
+
+
+endloop

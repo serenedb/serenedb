@@ -289,44 +289,16 @@ const SharedText& KeyColumns::Share(Column& column) const {
   return column.shared;
 }
 
-void KeyColumns::Column::ForgetShared() {
-  shared.Clear();
-  shared_rows = 0;
-}
-
 void KeyColumns::Column::Clear() {
   const bool keeps_ranks = !is_text && expected.has_null;
   has_value = keeps_ranks;
   has_null = keeps_ranks;
-  ForgetShared();
+  shared.Clear();
+  shared_rows = 0;
   ranges = expected.words;
   for (size_t part = 0; part < ranges.size(); ++part) {
     null_words[part] = keeps_ranks ? ranges[part].least : 0;
   }
-}
-
-void KeyColumns::KeepLast() {
-  SDB_ASSERT(_rows != 0);
-  const size_t last = _rows - 1;
-  for (Column& column : _columns) {
-    if (column.is_text) {
-      column.kept_text = column.texts[last].AsView();
-      column.texts[0] = duckdb::string_t{column.kept_text};
-      if (column.has_null) {
-        column.nulls[0] = column.nulls[last];
-      }
-      column.ForgetShared();
-      continue;
-    }
-    for (size_t part = 0; part < column.words_per_row; ++part) {
-      column.words[part][0] = column.words[part][last];
-    }
-    if (column.has_null) {
-      column.null_ranks[0] = column.null_ranks[last];
-    }
-  }
-  _heap.Reset();
-  _rows = 1;
 }
 
 void KeyColumns::Clear() {

@@ -23,6 +23,8 @@
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
@@ -30,6 +32,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
 #include <span>
 
 namespace duckdb {
@@ -405,9 +408,46 @@ HashGrouping::SortKeys HashGrouping::CreateSortKeys(data_ptr_t *row_locations, c
 	return result;
 }
 
-RowOrderCheck HashGrouping::CreateOrderCheck(const idx_t key_count) const {
-	return {KeyTypes(0, key_count), KeyModifiers(0, key_count), std::span(hashed_sort.sort_ids).first(key_count),
-	        hashed_sort.partition_key_count};
+idx_t HashGrouping::CountKeyChanges(const DataChunk &chunk) const {
+	const auto pairs = chunk.size() - 1;
+	std::array<int8_t, STANDARD_VECTOR_SIZE> changes;
+	std::fill_n(changes.begin(), pairs, int8_t(0));
+	Vector orders(LogicalType::TINYINT, pairs);
+	for (const auto column : std::span(hashed_sort.sort_ids).first(hashed_sort.partition_key_count)) {
+		const auto &keys = chunk.data[column];
+		VectorOperations::DistinctComparatorFill(Vector(keys, 0, pairs), Vector(keys, 1, pairs + 1), orders, pairs);
+		const auto found = FlatVector::GetData<int8_t>(orders);
+		for (idx_t i = 0; i < pairs; ++i) {
+			changes[i] |= found[i];
+		}
+	}
+	uint32_t count = 0;
+	for (idx_t i = 0; i < pairs; ++i) {
+		count += changes[i] != 0;
+	}
+	return count;
+}
+
+bool HashGrouping::Check(RowOrderCheck &order_check, const DataChunk &chunk, const idx_t partition_steps,
+                         const bool is_sorted) {
+	if (is_sorted || !HasOrder()) {
+		if (CountKeyChanges(chunk) == partition_steps) {
+			return true;
+		}
+		(is_sorted ? sorted_collided : collided) = true;
+		return false;
+	}
+	order_check.Compare(chunk);
+	const auto &found = order_check.Partitions();
+	if (found.up + found.down != partition_steps) {
+		collided = true;
+		return false;
+	}
+	if (order_check.Orders().down) {
+		unordered = true;
+		return false;
+	}
+	return true;
 }
 
 void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
@@ -425,32 +465,25 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 	ColumnDataAppendState append_state;
 	collection->InitializeAppend(append_state);
 
-	auto order_check = CreateOrderCheck(is_sorted ? hashed_sort.partition_key_count : hashed_sort.orders.size());
+	const auto key_count = hashed_sort.orders.size();
+	RowOrderCheck order_check(KeyTypes(0, key_count), KeyModifiers(0, key_count), hashed_sort.sort_ids,
+	                          hashed_sort.partition_key_count);
 	const auto begins_before = [](const HashPartition &partition, const idx_t row) { return partition.begin < row; };
 	auto next = absl::c_lower_bound(partitions, begin, begins_before);
-	const auto continues = next == partitions.end() || next->begin != begin;
-	if (continues) {
-		Gather(state, ordered + begin - 1, 1, chunk);
-		order_check.Compare(chunk);
-	}
 	for (auto row = begin; row < end; row += chunk.size()) {
+		if (next != partitions.end() && next->begin == row) {
+			++next;
+		} else {
+			Gather(state, ordered + row - 1, 2, chunk);
+			if (!Check(order_check, chunk, 0, is_sorted)) {
+				return;
+			}
+		}
 		const auto chunk_rows = std::min<idx_t>(end - row, STANDARD_VECTOR_SIZE);
 		const auto first = next;
 		next = std::lower_bound(first, partitions.end(), row + chunk_rows, begins_before);
-		auto partition_steps = static_cast<idx_t>(next - first);
 		Gather(state, ordered + row, chunk_rows, chunk);
-		if (continues || row != begin) {
-			order_check.CompareNext(chunk);
-		} else {
-			order_check.Compare(chunk);
-			--partition_steps;
-		}
-		if (order_check.Partitions().up + order_check.Partitions().down != partition_steps) {
-			(is_sorted ? sorted_collided : collided) = true;
-			return;
-		}
-		if (order_check.Orders().down) {
-			unordered = true;
+		if (!Check(order_check, chunk, static_cast<idx_t>(next - first), is_sorted)) {
 			return;
 		}
 		collection->Append(append_state, chunk);

@@ -142,7 +142,6 @@ class KeyColumns {
   void Expect(size_t column, const KeyRange& range);
 
   void Append(const duckdb::DataChunk& keys);
-  void KeepLast();
   void Clear();
 
   size_t Rows() const { return _rows; }
@@ -228,7 +227,6 @@ class KeyColumns {
     }
 
     void Clear();
-    void ForgetShared();
 
     duckdb::PhysicalType type;
     duckdb::OrderModifiers modifiers;
@@ -246,7 +244,6 @@ class KeyColumns {
     ScratchVector<uint8_t> nulls;
     SharedText shared;
     size_t shared_rows = 0;
-    std::string kept_text;
   };
 
   void MakeRoom(size_t rows);

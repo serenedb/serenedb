@@ -133,7 +133,8 @@ private:
 	template <typename Visit>
 	void GatherSortColumns(data_ptr_t *row_locations, idx_t count, Visit &&visit) const;
 	SortKeys CreateSortKeys(data_ptr_t *row_locations, idx_t count) const;
-	RowOrderCheck CreateOrderCheck(idx_t key_count) const;
+	idx_t CountKeyChanges(const DataChunk &chunk) const;
+	bool Check(RowOrderCheck &order_check, const DataChunk &chunk, idx_t partition_steps, bool is_sorted);
 
 	ClientContext &client;
 	const HashedSort &hashed_sort;

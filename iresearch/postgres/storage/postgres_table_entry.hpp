@@ -61,6 +61,10 @@ public:
 
 	TableStorageInfo GetStorageInfo(ClientContext &context) override;
 
+	bool RemoteDefaults() const override {
+		return true;
+	}
+
 	void BindUpdateConstraints(Binder &binder, LogicalGet &get, LogicalProjection &proj, LogicalUpdate &update,
 	                           ClientContext &context) override;
 

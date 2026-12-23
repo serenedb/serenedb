@@ -97,7 +97,7 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
 
-When an `INSERT` omits a column with a default reported by PostgreSQL, PostgreSQL evaluates the default for each row. An explicit `NULL` stays `NULL` in a nullable column.
+PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads `excluded.c` then fails.
 
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 

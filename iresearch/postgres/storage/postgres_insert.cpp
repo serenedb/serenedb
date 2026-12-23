@@ -150,10 +150,11 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
 	if (default_values) {
-		D_ASSERT(chunk.size() == 1);
-		auto &transaction = PostgresTransaction::Get(context.client, gstate.table.catalog);
-		transaction.GetConnection().Execute(context.client, gstate.base_insert_query);
-		++gstate.insert_count;
+		auto &connection = PostgresTransaction::Get(context.client, gstate.table.catalog).GetConnection();
+		for (idx_t i = 0; i < chunk.size(); ++i) {
+			connection.Execute(context.client, gstate.base_insert_query);
+		}
+		gstate.insert_count += chunk.size();
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 	if (!gstate.serializer) {
@@ -231,6 +232,21 @@ InsertionOrderPreservingMap<std::string> PostgresInsert::ParamsToString() const 
 	InsertionOrderPreservingMap<std::string> result;
 	result["Table Name"] = table ? table->name.GetIdentifierName() : info->Base().GetTableName().GetIdentifierName();
 	return result;
+}
+
+void PostgresInsert::OmitDefaults(std::span<const std::unique_ptr<Expression>> values) {
+	target_columns.reserve(values.size());
+	for (idx_t i = 0; i < values.size(); ++i) {
+		if (values[i]->GetExpressionClass() != ExpressionClass::BOUND_DEFAULT) {
+			target_columns.emplace_back(i);
+		}
+	}
+	if (target_columns.size() == values.size()) {
+		target_columns.clear();
+	} else if (target_columns.empty()) {
+		default_values = true;
+		use_plain_inserts = true;
+	}
 }
 
 bool PostgresInsert::UsePlainInserts(PostgresCatalog &pg_catalog, ClientContext &context) {
@@ -316,35 +332,23 @@ PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPl
 	MaterializePostgresScans(*plan);
 
 	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table).Cast<PostgresInsert>();
-	const auto deferred = [](const auto &expr) {
-		return expr && expr->GetExpressionClass() == ExpressionClass::BOUND_DEFAULT;
-	};
-	const auto count = op.bound_defaults.size() - absl::c_count_if(op.bound_defaults, deferred);
-	if (count == op.bound_defaults.size()) {
+	insert.OmitDefaults(op.bound_defaults);
+	if (insert.target_columns.empty()) {
 		insert.children.push_back(*plan);
-	} else if (count == 0) {
-		insert.default_values = true;
-		insert.use_plain_inserts = true;
-		insert.children.push_back(*plan);
-	} else {
-		std::vector<LogicalType> types;
-		std::vector<std::unique_ptr<Expression>> expressions;
-		types.reserve(count);
-		expressions.reserve(count);
-		insert.target_columns.reserve(count);
-		for (idx_t i = 0; i < op.bound_defaults.size(); ++i) {
-			if (deferred(op.bound_defaults[i])) {
-				continue;
-			}
-			insert.target_columns.emplace_back(i);
-			types.push_back(plan->GetTypes()[i]);
-			expressions.push_back(std::make_unique<BoundReferenceExpression>(types.back(), i));
-		}
-		auto &projection =
-		    planner.Make<PhysicalProjection>(std::move(types), std::move(expressions), plan->estimated_cardinality);
-		projection.children.push_back(*plan);
-		insert.children.push_back(projection);
+		return insert;
 	}
+	std::vector<LogicalType> types;
+	std::vector<std::unique_ptr<Expression>> expressions;
+	types.reserve(insert.target_columns.size());
+	expressions.reserve(insert.target_columns.size());
+	for (auto column : insert.target_columns) {
+		types.push_back(plan->GetTypes()[column.index]);
+		expressions.push_back(std::make_unique<BoundReferenceExpression>(types.back(), column.index));
+	}
+	auto &projection =
+	    planner.Make<PhysicalProjection>(std::move(types), std::move(expressions), plan->estimated_cardinality);
+	projection.children.push_back(*plan);
+	insert.children.push_back(projection);
 	return insert;
 }
 

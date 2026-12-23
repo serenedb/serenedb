@@ -71,11 +71,15 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 		for (auto &def : op.bound_defaults) {
 			insert_op.bound_defaults.push_back(def->Copy());
 		}
-		result->expressions = std::move(action.expressions);
 		result->op = catalog.PlanInsert(context, planner, insert_op, child_plan);
 		// MERGE cannot keep the copy alive because we can interleave with other operations
 		auto &pg_insert = result->op->Cast<PostgresInsert>();
 		pg_insert.keep_copy_alive = false;
+		pg_insert.OmitDefaults(action.expressions);
+		std::erase_if(action.expressions, [](const auto &expr) {
+			return expr->GetExpressionClass() == ExpressionClass::BOUND_DEFAULT;
+		});
+		result->expressions = std::move(action.expressions);
 		break;
 	}
 	case MergeActionType::MERGE_ERROR:

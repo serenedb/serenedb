@@ -875,10 +875,12 @@ private:
 	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
-	                                 const ColumnDefinition &column);
+	                                 const ColumnDefinition &column,
+	                                 IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
 	                               optional_ptr<ExpressionListRef> values_list,
-	                               const std::vector<LogicalIndex> &named_column_map);
+	                               const std::vector<LogicalIndex> &named_column_map,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	std::unique_ptr<LogicalOperator> ResolveInputProjection(LogicalInsert &insert,
 	                                                   const IndexVector<idx_t, PhysicalIndex> &column_index_map,
@@ -903,7 +905,8 @@ private:
 	                const RelationChecks &target, bool inserts_checked);
 
 	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
-	                                                 std::unique_ptr<TableRef> source);
+	                                                 std::unique_ptr<TableRef> source,
+	                                                 const IndexVector<idx_t, PhysicalIndex> &column_index_map);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
 	                                           const Identifier &tname);

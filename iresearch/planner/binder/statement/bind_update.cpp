@@ -72,6 +72,10 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	auto append_assignment = [&](const ColumnDefinition &column, std::unique_ptr<ParsedExpression> &expr) {
 		columns.push_back(column.Physical());
 		if (expr->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+			if (table.RemoteDefaults()) {
+				update_expressions.push_back(std::make_unique<BoundDefaultExpression>(column.Type()));
+				return;
+			}
 			auto bound_default = bound_defaults[column.StorageOid()]->Copy();
 			auto expr_index = ColumnBinding::PushExpression(projection_expressions, std::move(bound_default));
 			update_expressions.push_back(
@@ -93,9 +97,10 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 
 	// Stored generated columns are recomputed below when an UPDATE assigns a
 	// column they derive from; with none present, skip all of that work.
-	const bool has_stored_generated = absl::c_any_of(all_columns.Logical(), [](const ColumnDefinition &col) {
-		return col.Category() == TableColumnType::GENERATED_STORED;
-	});
+	const bool has_stored_generated =
+	    !table.RemoteDefaults() && absl::c_any_of(all_columns.Logical(), [](const ColumnDefinition &col) {
+		    return col.Category() == TableColumnType::GENERATED_STORED;
+	    });
 
 	// Snapshot the parsed SET expressions before the bind loop consumes them.
 	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;

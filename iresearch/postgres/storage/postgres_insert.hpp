@@ -41,6 +41,8 @@ public:
 	bool default_values = false;
 	std::vector<PhysicalIndex> target_columns;
 
+	void OmitDefaults(std::span<const std::unique_ptr<Expression>> values);
+
 public:
 	// Source interface
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,

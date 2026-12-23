@@ -1,0 +1,143 @@
+control substitution on
+
+statement ok
+CREATE DATABASE fkp_src;
+
+
+statement ok
+USE fkp_src;
+
+
+statement ok
+CREATE SCHEMA o1;
+
+
+statement ok
+CREATE SCHEMA o1.s;
+
+
+statement ok
+CREATE SCHEMA o2;
+
+
+statement ok
+CREATE SCHEMA o2.s;
+
+
+statement ok
+CREATE TABLE o1.s.p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE o2.s.p (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO o1.s.p VALUES (1);
+
+
+statement ok
+INSERT INTO o2.s.p VALUES (2);
+
+
+statement error
+CREATE TABLE o1.s.wrong (x INT REFERENCES o2.s.p (id));
+----
+db error: ERROR: Creating foreign keys across different schemas or catalogs is not supported
+
+
+statement ok
+CREATE TABLE o1.s.by_path (x INT REFERENCES o1.s.p (id));
+
+
+statement ok
+CREATE TABLE o1.s.by_database (x INT REFERENCES fkp_src.o1.s.p (id));
+
+
+statement ok
+CREATE TABLE o1.s.by_name (x INT REFERENCES p (id));
+
+
+statement ok
+CREATE TABLE o1.s.by_last_schema (x INT REFERENCES s.p (id));
+
+
+statement ok
+CREATE TABLE o1.s.itself (id INT PRIMARY KEY, x INT REFERENCES o1.s.itself (id));
+
+
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TABLE s.p (id INT PRIMARY KEY);
+
+
+statement error
+CREATE TABLE o1.s.wrong (x INT REFERENCES s.p (id));
+----
+db error: ERROR: Creating foreign keys across different schemas or catalogs is not supported
+
+
+statement error does not exist
+CREATE TABLE o1.s.wrong (x INT REFERENCES missing.o1.s.p (id));
+
+
+statement ok
+INSERT INTO o1.s.by_path VALUES (1);
+
+
+statement error violates foreign key constraint
+INSERT INTO o1.s.by_path VALUES (2);
+
+
+statement error violates foreign key constraint
+INSERT INTO o1.s.by_database VALUES (2);
+
+
+statement error violates foreign key constraint
+INSERT INTO o1.s.by_last_schema VALUES (2);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/fkp_export';
+
+
+statement ok
+CREATE DATABASE fkp_dst;
+
+
+statement ok
+USE fkp_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/fkp_export';
+
+
+query
+SELECT table_name, constraint_text FROM sdb_constraints() WHERE constraint_type = 'FOREIGN KEY' AND database_name = current_database() ORDER BY table_name;
+----
+table_name	constraint_text
+by_database	FOREIGN KEY (x) REFERENCES o1.s.p(id)
+by_last_schema	FOREIGN KEY (x) REFERENCES o1.s.p(id)
+by_name	FOREIGN KEY (x) REFERENCES o1.s.p(id)
+by_path	FOREIGN KEY (x) REFERENCES o1.s.p(id)
+itself	FOREIGN KEY (x) REFERENCES o1.s.itself(id)
+
+
+statement error violates foreign key constraint
+INSERT INTO o1.s.by_path VALUES (2);
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE fkp_dst;
+
+
+statement ok
+DROP DATABASE fkp_src;

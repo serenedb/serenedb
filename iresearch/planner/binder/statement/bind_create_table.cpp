@@ -979,23 +979,39 @@ static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList 
 	}
 }
 
-static bool InSameSchema(const SchemaCatalogEntry &schema, const ForeignKeyConstraint &fk) {
-	return fk.info.schema.empty() || fk.info.schema == schema.name;
+namespace {
+
+std::vector<Identifier> ReferencedSchemaPath(const ForeignKeyInfo &fk) {
+	auto path = fk.outer_schemas;
+	path.push_back(fk.schema);
+	return path;
 }
 
-static EntryLookupInfo ReferencedTableLookup(SchemaCatalogEntry &schema, const ForeignKeyConstraint &fk) {
-	// Resolve the table reference in the same catalog/schema as the table being
-	// created, so FK references work for external catalogs (not just the default).
-	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, QualifiedName(fk.info.table));
-	QualifiedName fk_name;
-	if (InSameSchema(schema, fk)) {
-		// a foreign key can only reference a table in the same (possibly nested) schema
-		fk_name = schema.GetQualifiedName(fk.info.table);
-	} else {
-		fk_name = QualifiedName(Identifier::InvalidCatalog(), fk.info.schema, fk.info.table);
+bool InSameSchema(CatalogEntryRetriever &retriever, const SchemaCatalogEntry &schema, const ForeignKeyInfo &fk) {
+	if (fk.schema.empty()) {
+		return true;
 	}
-	return EntryLookupInfo(table_lookup, fk_name);
+	auto &catalog = schema.ParentCatalog();
+	const IdentifierEquality equals {catalog.IsCaseSensitive()};
+	const auto path = ReferencedSchemaPath(fk);
+	auto own_path = schema.GetSchemaPath();
+	if (absl::c_equal(path, own_path, equals)) {
+		return true;
+	}
+	if (path.size() == 1) {
+		return equals(fk.schema, schema.name) &&
+		       !retriever.GetSchema(AclMode::NoRights, catalog.GetName(), path, OnEntryNotFound::RETURN_NULL);
+	}
+	own_path.insert(own_path.begin(), catalog.GetName());
+	return absl::c_equal(path, own_path, equals);
 }
+
+EntryLookupInfo ReferencedTableLookup(CatalogEntryRetriever &retriever, const ForeignKeyInfo &fk) {
+	return EntryLookupInfo(CatalogType::TABLE_ENTRY,
+	                       Binder::BindTableName(retriever, QualifiedName(ReferencedSchemaPath(fk), fk.table)));
+}
+
+} // namespace
 
 static void RequireReferences(CatalogEntryRetriever &entry_retriever, CatalogEntry &entry,
                               const ForeignKeyConstraint &fk) {
@@ -1018,7 +1034,6 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 	auto &create_info = info.Base();
 	// If there is a foreign key constraint, resolve primary key column's index from primary key column's name
 	const IdentifierEquality same_name {schema.ParentCatalog().IsCaseSensitive()};
-	reference_set_t<SchemaCatalogEntry> fk_schemas;
 	for (idx_t i = 0; i < create_info.constraints.size(); i++) {
 		auto &cond = create_info.constraints[i];
 		if (cond->type != ConstraintType::FOREIGN_KEY) {
@@ -1029,8 +1044,9 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 			continue;
 		}
 		info.AddSubDependency(AlterTableType::DROP_CONSTRAINT, Identifier(cond->constraint_name));
+		const EntryLookupInfo own_table(CatalogType::TABLE_ENTRY, schema.GetQualifiedName(fk.info.table));
 		if (!fk.info.pk_keys.empty() && !fk.info.fk_keys.empty()) {
-			if (auto parent = entry_retriever.GetEntry(AclMode::NoRights, ReferencedTableLookup(schema, fk))) {
+			if (auto parent = entry_retriever.GetEntry(AclMode::NoRights, own_table)) {
 				RequireReferences(entry_retriever, *parent, fk);
 			}
 			continue;
@@ -1040,7 +1056,8 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 		FindForeignKeyIndexes(create_info.columns, fk.fk_columns, fk.info.fk_keys);
 
 		// Resolve the self-reference.
-		if (InSameSchema(schema, fk) && same_name(create_info.GetTableName(), fk.info.table)) {
+		const bool same_schema = InSameSchema(entry_retriever, schema, fk.info);
+		if (same_schema && same_name(create_info.GetTableName(), fk.info.table)) {
 			fk.info.type = ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE;
 			FindMatchingPrimaryKeyColumns(create_info.columns, create_info.constraints, fk);
 			FindForeignKeyIndexes(create_info.columns, fk.pk_columns, fk.info.pk_keys);
@@ -1048,7 +1065,8 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 			continue;
 		}
 
-		auto table_entry = entry_retriever.GetEntry(AclMode::NoRights, ReferencedTableLookup(schema, fk));
+		auto table_entry = entry_retriever.GetEntry(
+		    AclMode::NoRights, same_schema ? own_table : ReferencedTableLookup(entry_retriever, fk.info));
 		if (table_entry->type == CatalogType::VIEW_ENTRY) {
 			throw BinderException("cannot reference a VIEW with a FOREIGN KEY");
 		}

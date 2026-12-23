@@ -22,8 +22,10 @@ std::string ForeignKeyConstraint::ToString() const {
 		const bool has_schema = !info.schema.empty();
 		const bool has_pk = !pk_columns.empty();
 		return absl::StrCat("FOREIGN KEY (", absl::StrJoin(fk_columns, ", ", SQLIdentifierFormatter()),
-		                    ") REFERENCES ", has_schema ? SQLIdentifier::ToString(info.schema) : "",
-		                    has_schema ? "." : "", SQLIdentifier::ToString(info.table), has_pk ? "(" : "",
+		                    ") REFERENCES ", absl::StrJoin(info.outer_schemas, ".", SQLIdentifierFormatter()),
+		                    info.outer_schemas.empty() ? "" : ".",
+		                    has_schema ? SQLIdentifier::ToString(info.schema) : "", has_schema ? "." : "",
+		                    SQLIdentifier::ToString(info.table), has_pk ? "(" : "",
 		                    absl::StrJoin(pk_columns, ", ", SQLIdentifierFormatter()), has_pk ? ")" : "");
 	}
 
@@ -45,7 +47,8 @@ bool ForeignKeyConstraint::Equals(const Constraint &other) const {
 	if (!info.IsAppendConstraint()) {
 		return true;
 	}
-	return info.schema == foreign_key.info.schema && info.table == foreign_key.info.table && fk_columns == foreign_key.fk_columns &&
+	return info.outer_schemas == foreign_key.info.outer_schemas && info.schema == foreign_key.info.schema &&
+	       info.table == foreign_key.info.table && fk_columns == foreign_key.fk_columns &&
 	       pk_columns == foreign_key.pk_columns;
 }
 

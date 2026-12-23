@@ -575,8 +575,12 @@ ColumnConstraintEntry PEGTransformerFactory::TransformForeignKeyConstraint(PEGTr
                                                                            std::unique_ptr<BaseTableRef> base_table_name,
                                                                            const std::optional<std::vector<std::string>> &column_list,
                                                                            const std::optional<KeyActions> &key_actions) {
+	auto &path = base_table_name->GetQualifiedName().Path();
 	ForeignKeyInfo fk_info;
-	fk_info.schema = base_table_name->GetQualifiedName().Schema();
+	if (path.size() > 1) {
+		fk_info.outer_schemas.assign(path.begin(), path.end() - 2);
+		fk_info.schema = path[path.size() - 2];
+	}
 	fk_info.table = base_table_name->Table();
 	fk_info.type = ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE;
 

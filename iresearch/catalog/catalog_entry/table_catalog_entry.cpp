@@ -49,6 +49,15 @@ TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	this->comment = info.comment;
 	this->tags = info.tags;
 	this->permissions = info.permissions;
+	for (auto &constraint : constraints) {
+		if (constraint->type != ConstraintType::FOREIGN_KEY) {
+			continue;
+		}
+		auto &foreign_key = constraint->Cast<ForeignKeyConstraint>().info;
+		if (!foreign_key.schema.empty()) {
+			foreign_key.outer_schemas = schema.GetParentSchemaPath();
+		}
+	}
 	for (auto &column : info.columns.Logical()) {
 		has_column_acls |= !column.Acl().empty();
 	}
@@ -594,8 +603,11 @@ std::vector<std::reference_wrapper<TableCatalogEntry>> TableCatalogEntry::Refere
 		if (foreign_key.info.type != ForeignKeyType::FK_TYPE_PRIMARY_KEY_TABLE) {
 			continue;
 		}
+		auto schema_path = foreign_key.info.outer_schemas;
+		schema_path.push_back(foreign_key.info.schema);
 		result.push_back(Catalog::GetEntry<TableCatalogEntry>(
-		    context, QualifiedName(ParentCatalog().GetName(), foreign_key.info.schema, foreign_key.info.table)));
+		    context, QualifiedName::FromCatalogSchema(ParentCatalog().GetName(), std::move(schema_path),
+		                                              foreign_key.info.table)));
 	}
 	return result;
 }

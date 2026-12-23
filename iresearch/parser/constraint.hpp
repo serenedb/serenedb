@@ -38,6 +38,7 @@ enum class ForeignKeyType : uint8_t {
 
 struct ForeignKeyInfo {
 	ForeignKeyType type;
+	std::vector<Identifier> outer_schemas;
 	Identifier schema;
 	//! if type is FK_TYPE_FOREIGN_KEY_TABLE, means main key table, if type is FK_TYPE_PRIMARY_KEY_TABLE, means foreign
 	//! key table

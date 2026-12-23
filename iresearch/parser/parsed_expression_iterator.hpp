@@ -11,12 +11,25 @@
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/tokens.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 
 namespace duckdb {
+class ResultModifier;
+
+struct ParsedChildren {
+	absl::FunctionRef<void(std::unique_ptr<ParsedExpression> &)> expression;
+	absl::FunctionRef<void(TableRef &)> ref;
+	absl::FunctionRef<void(QueryNode &)> node;
+};
 
 class ParsedExpressionIterator {
 public:
+	static void EnumerateChildren(TableRef &tree, const ParsedChildren &children);
+	static void EnumerateChildren(QueryNode &tree, const ParsedChildren &children);
+	static void EnumerateChildren(ResultModifier &tree, const ParsedChildren &children);
+
 	static void EnumerateChildren(const ParsedExpression &expression,
 	                              const std::function<void(const ParsedExpression &child)> &callback);
 	static void EnumerateChildren(ParsedExpression &expr, const std::function<void(ParsedExpression &child)> &callback);

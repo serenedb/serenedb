@@ -1412,6 +1412,11 @@
         "type": "identifier_map_t<ParsedExpression*>"
       },
       {
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "serialize_skip": true
+      },
+      {
         "id": 212,
         "name": "qualified_name",
         "serialize_property": "qualified_name",

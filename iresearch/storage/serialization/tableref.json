@@ -395,7 +395,8 @@
       {
         "id": 2,
         "name": "expr",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "accessor_mut": "ExpressionMutable()"
       }
     ],
     "constructor": [

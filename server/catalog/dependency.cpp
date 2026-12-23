@@ -42,6 +42,7 @@
 #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/star_expression.hpp>
@@ -64,9 +65,11 @@
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/parser/statement/update_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
-#include <iresearch/parser/tableref/expressionlistref.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
-#include <iresearch/parser/tableref/subqueryref.hpp>
+#include <iresearch/parser/tableref/match_recognize_ref.hpp>
+#include <iresearch/parser/tableref/pivotref.hpp>
+#include <iresearch/parser/tableref/showref.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -642,11 +645,16 @@ class ColumnRewriter {
       case duckdb::QueryNodeType::DELETE_QUERY_NODE:
         VisitDelete(node.Cast<duckdb::DeleteQueryNode>());
         break;
-      case duckdb::QueryNodeType::SET_OPERATION_NODE:
+      case duckdb::QueryNodeType::SET_OPERATION_NODE: {
         for (auto& child : node.Cast<duckdb::SetOperationNode>().children) {
           Visit(*child);
         }
+        const Scope output{.known = false};
+        _scopes.push_back(&output);
+        absl::Cleanup pop = [&] { _scopes.pop_back(); };
+        RewriteModifiers(node);
         break;
+      }
       case duckdb::QueryNodeType::RECURSIVE_CTE_NODE: {
         auto& cte = node.Cast<duckdb::RecursiveCTENode>();
         Visit(*cte.left);
@@ -661,12 +669,21 @@ class ColumnRewriter {
  private:
   struct Scope {
     std::vector<duckdb::Identifier> qualifiers;
+    std::vector<duckdb::Identifier> passing;
     std::vector<duckdb::Identifier> others;
     std::vector<duckdb::ParsedExpression*> conditions;
     bool known = true;
     bool other_has_column = false;
     bool merged = false;
+
+    size_t Showing() const { return qualifiers.size() + passing.size(); }
   };
+
+  auto OldColumn() const {
+    return [this](const duckdb::Identifier& name) {
+      return _equals(name, _old_column);
+    };
+  }
 
   void VisitSelect(duckdb::SelectNode& select) {
     Scope scope;
@@ -705,8 +722,12 @@ class ColumnRewriter {
     for (auto& group : select.groups.group_expressions) {
       Rewrite(*group);
     }
+    RewriteModifiers(select);
+  }
+
+  void RewriteModifiers(duckdb::QueryNode& node) {
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeModifiers(
-      select, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
+      node, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
         Rewrite(*child);
       });
   }
@@ -848,18 +869,9 @@ class ColumnRewriter {
         AddBase(ref.Cast<duckdb::BaseTableRef>().GetQualifiedName(), ref.alias,
                 scope);
         break;
-      case duckdb::TableReferenceType::EXPRESSION_LIST:
-        for (auto& row : ref.Cast<duckdb::ExpressionListRef>().values) {
-          for (auto& value : row) {
-            Rewrite(*value);
-          }
-        }
-        scope.others.push_back(ref.alias);
-        scope.known = false;
-        break;
       case duckdb::TableReferenceType::JOIN: {
         auto& join = ref.Cast<duckdb::JoinRef>();
-        const auto ours = scope.qualifiers.size();
+        const auto ours = scope.Showing();
         VisitFrom(*join.left, scope);
         VisitFrom(*join.right, scope);
         if (join.condition) {
@@ -868,7 +880,7 @@ class ColumnRewriter {
         if (join.ranking_expression) {
           scope.conditions.push_back(join.ranking_expression.get());
         }
-        if (scope.qualifiers.size() != ours &&
+        if (scope.Showing() != ours &&
             (join.ref_type == duckdb::JoinRefType::NATURAL ||
              absl::c_any_of(join.using_columns, [&](const auto& column) {
                return _equals(column, _old_column);
@@ -877,18 +889,117 @@ class ColumnRewriter {
         }
         break;
       }
-      case duckdb::TableReferenceType::SUBQUERY:
-        Visit(*ref.Cast<duckdb::SubqueryRef>().subquery->node);
-        scope.others.push_back(ref.alias);
-        scope.known = false;
-        break;
       case duckdb::TableReferenceType::EMPTY_FROM:
         break;
-      default:
+      case duckdb::TableReferenceType::TABLE_FUNCTION:
+        for (auto& argument : ref.Cast<duckdb::TableFunctionRef>()
+                                .function->Cast<duckdb::FunctionExpression>()
+                                .GetArgumentsMutable()) {
+          scope.conditions.push_back(
+            &ArgumentValue(*argument.GetExpressionMutable()));
+        }
         scope.others.push_back(ref.alias);
         scope.known = false;
         break;
+      case duckdb::TableReferenceType::SHOW_REF:
+        if (auto& query = ref.Cast<duckdb::ShowRef>().query) {
+          const bool expands = expands_all;
+          Visit(*query);
+          expands_all = expands;
+        }
+        scope.others.push_back(ref.alias);
+        scope.known = false;
+        break;
+      default:
+        VisitDerived(ref, scope);
+        break;
     }
+  }
+
+  static duckdb::ParsedExpression& ArgumentValue(
+    duckdb::ParsedExpression& argument) {
+    if (argument.GetExpressionType() ==
+        duckdb::ExpressionType::COMPARE_EQUAL) {
+      auto& comparison = argument.Cast<duckdb::ComparisonExpression>();
+      if (comparison.Left().GetExpressionClass() ==
+            duckdb::ExpressionClass::COLUMN_REF &&
+          !comparison.Left()
+             .Cast<duckdb::ColumnRefExpression>()
+             .IsQualified()) {
+        return *comparison.RightMutable();
+      }
+    }
+    return argument;
+  }
+
+  void VisitDerived(duckdb::TableRef& ref, Scope& scope) {
+    Scope source;
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      ref, {[&](std::unique_ptr<duckdb::ParsedExpression>& child) {
+              source.conditions.push_back(child.get());
+            },
+            [&](duckdb::TableRef& child) { VisitFrom(child, source); },
+            [&](duckdb::QueryNode& child) { Visit(child); }});
+    bool passes = false;
+    if (source.Showing() != 0) {
+      if (ref.type == duckdb::TableReferenceType::PIVOT) {
+        passes = PassesPivot(ref.Cast<duckdb::PivotRef>(), source);
+      } else if (ref.type == duckdb::TableReferenceType::MATCH_RECOGNIZE) {
+        passes = PassesMatch(*ref.Cast<duckdb::MatchRecognizeRef>().config,
+                             source);
+      }
+    }
+    _scopes.push_back(&source);
+    absl::Cleanup pop = [&] { _scopes.pop_back(); };
+    for (auto* condition : source.conditions) {
+      Rewrite(*condition);
+    }
+    (passes ? scope.passing : scope.others).push_back(ref.alias);
+    scope.known = false;
+  }
+
+  bool PassesPivot(duckdb::PivotRef& pivot, const Scope& source) {
+    if (pivot.groups.empty()) {
+      return absl::c_none_of(
+        source.conditions, [&](const duckdb::ParsedExpression* condition) {
+          bool reads = false;
+          duckdb::ParsedExpressionIterator::VisitExpression<
+            duckdb::ColumnRefExpression>(
+            *condition, [&](const duckdb::ColumnRefExpression& column) {
+              reads |= absl::c_any_of(column.ColumnNames(), OldColumn());
+            });
+          return reads;
+        });
+    }
+    const bool passes = absl::c_any_of(pivot.groups, OldColumn());
+    RenameColumns(pivot.groups);
+    return passes;
+  }
+
+  bool PassesMatch(const duckdb::MatchRecognizeConfig& config, Scope& source) {
+    std::erase(source.conditions, config.pattern.get());
+    std::vector<duckdb::Identifier> variables;
+    duckdb::ParsedExpressionIterator::VisitExpression<
+      duckdb::ColumnRefExpression>(
+      *config.pattern, [&](const duckdb::ColumnRefExpression& variable) {
+        variables.push_back(variable.GetColumnName());
+      });
+    for (const auto& subset : config.subsets) {
+      variables.emplace_back(subset.name);
+    }
+    uncertain = uncertain ||
+                (config.define_auto && absl::c_any_of(variables, OldColumn()));
+    absl::c_move(variables, std::back_inserter(source.qualifiers));
+    return duckdb::MatchRecognizeReportsRows(config.rows_per_match) ||
+           absl::c_any_of(
+             config.partition_expressions,
+             [&](const std::unique_ptr<duckdb::ParsedExpression>& partition) {
+               return partition->GetExpressionClass() ==
+                        duckdb::ExpressionClass::COLUMN_REF &&
+                      _equals(partition->Cast<duckdb::ColumnRefExpression>()
+                                .GetColumnName(),
+                              _old_column);
+             });
   }
 
   bool Qualifies(const duckdb::Identifier& name) const {
@@ -897,6 +1008,7 @@ class ColumnRewriter {
     };
     return absl::c_any_of(_scopes, [&](const Scope* scope) {
       return absl::c_any_of(scope->qualifiers, named) ||
+             absl::c_any_of(scope->passing, named) ||
              absl::c_any_of(scope->others, named);
     });
   }
@@ -919,7 +1031,8 @@ class ColumnRewriter {
         const auto named = [&](const duckdb::Identifier& q) {
           return _equals(q, qualifier);
         };
-        if (absl::c_any_of(scope.qualifiers, named)) {
+        if (absl::c_any_of(scope.qualifiers, named) ||
+            absl::c_any_of(scope.passing, named)) {
           return true;
         }
         if (absl::c_any_of(scope.others, named)) {
@@ -927,7 +1040,7 @@ class ColumnRewriter {
         }
         continue;
       }
-      if (!scope.qualifiers.empty()) {
+      if (scope.Showing() != 0) {
         return !scope.merged;
       }
       if (scope.other_has_column) {
@@ -937,7 +1050,7 @@ class ColumnRewriter {
         uncertain =
           uncertain ||
           absl::c_any_of(std::span{_scopes}.first(i), [](const Scope* outer) {
-            return !outer->qualifiers.empty();
+            return outer->Showing() != 0;
           });
         return false;
       }

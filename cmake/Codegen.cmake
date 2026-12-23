@@ -133,6 +133,26 @@ function(sdb_add_codegen)
         DEPENDS ${irs}/storage/serialization/parsed_expression.json
     )
 
+    set(tree_jsons)
+    foreach(
+        name
+        IN
+        ITEMS
+            tableref
+            query_node
+            result_modifier
+            nodes
+            statement
+            parse_info
+    )
+        list(APPEND tree_jsons ${irs}/storage/serialization/${name}.json)
+    endforeach()
+    sdb_codegen(
+        generate_tree_children.py
+        OUTPUT ${SDB_GENERATED}/common/util/tree_children.cpp
+        DEPENDS ${tree_jsons}
+    )
+
     set(peg ${irs}/parser/peg)
     file(
         GLOB grammar

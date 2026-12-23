@@ -427,8 +427,15 @@ public:
 		ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		    node, [&](std::unique_ptr<ParsedExpression> &child) { Visit(*child); },
 		    [&](TableRef &ref) {
-			    if (ref.type == TableReferenceType::BASE_TABLE && ref.query_location.IsValid()) {
+			    if (!ref.query_location.IsValid()) {
+				    return;
+			    }
+			    if (ref.type == TableReferenceType::BASE_TABLE) {
 				    Qualify(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), NameKind::RELATION, ref.query_location);
+			    } else if (ref.type == TableReferenceType::TABLE_FUNCTION) {
+				    auto &function = *ref.Cast<TableFunctionRef>().function;
+				    Qualify(function.Cast<FunctionExpression>().GetQualifiedNameMutable(), NameKind::FUNCTION,
+				            ref.query_location);
 			    }
 		    });
 	}

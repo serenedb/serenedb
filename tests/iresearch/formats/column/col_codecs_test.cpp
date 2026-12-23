@@ -27,6 +27,7 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <bitset>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -4139,8 +4140,10 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
     static_cast<size_t>(duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT) -
       static_cast<size_t>(duckdb::CompressionType::COMPRESSION_DICT_LZ4),
     std::size(names));
+  std::bitset<256> columnstore;
   for (const auto& [type, name] : names) {
     SCOPED_TRACE(name);
+    columnstore.set(static_cast<uint8_t>(type));
     EXPECT_TRUE(duckdb::IsSereneDBCompressionType(type));
     EXPECT_EQ(magic_enum::enum_name(type), name);
     EXPECT_EQ(duckdb::CompressionTypeToString(type), name);
@@ -4172,6 +4175,8 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   for (uint32_t value = 0; value <= std::numeric_limits<uint8_t>::max();
        ++value) {
     const auto type = static_cast<duckdb::CompressionType>(value);
+    EXPECT_EQ(duckdb::IsSereneDBCompressionType(type), columnstore.test(value))
+      << value;
     if (irs::codecs::IsCodec(type)) {
       ++codecs;
       EXPECT_EQ(irs::codecs::kCodecTypes[irs::codecs::CodecIndex(type)], type)

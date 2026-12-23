@@ -31,6 +31,7 @@
 #include <cstring>
 
 #include "iresearch/clickhouse/clickhouse_logging.hpp"
+#include "iresearch/clickhouse/clickhouse_scanner.hpp"
 #include "iresearch/common/arrow/arrow_schema_util.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -39,6 +40,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -47,6 +49,16 @@ constexpr size_t kErrorLimit = 64 * 1024;
 constexpr idx_t kBatchRows = 32 * STANDARD_VECTOR_SIZE;
 constexpr idx_t kBlockRows = 1 << 20;
 constexpr idx_t kBlockBytes = 16 << 20;
+
+enum class ClickHouseError : int {
+  IllegalTypeOfArgument = 43,
+  UnknownIdentifier = 47,
+  UnknownType = 50,
+  TypeMismatch = 53,
+  UnknownTable = 60,
+  UnknownDatabase = 81,
+  NoCommonType = 386,
+};
 
 uint16_t ParsePort(std::string_view value) {
   uint32_t port = 0;
@@ -299,6 +311,44 @@ std::span<const char> Bytes(const ext_arrow::ArrowIpcBytes& bytes) {
   return {reinterpret_cast<const char*>(bytes.data.get()), bytes.size};
 }
 
+[[noreturn]] void ThrowTypeChanged(ClientContext& context,
+                                   const ClickHouseBindData& bind,
+                                   column_t column) {
+  ClearClickHouseCaches(context);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+    ERR_MSG("the type of column \"", bind.columns.names[column],
+            bind.table.empty() ? "" : "\" of \"", bind.table, "\" changed"),
+    ERR_HINT("Repeat the query."));
+}
+
+void CheckRefusal(ClientContext& context, const ClickHouseRead& read,
+                  std::string_view error) {
+  const auto& checks = read.bind.columns.type_checks;
+  const auto changed = absl::c_find_if(read.ids, [&](column_t id) {
+    return id < checks.size() && !checks[id].empty() &&
+           ClickHouseTypeChanged(error, id);
+  });
+  if (changed != read.ids.end()) {
+    ThrowTypeChanged(context, read.bind, *changed);
+  }
+  int code = 0;
+  if (!absl::ConsumePrefix(&error, "Code: ") ||
+      !absl::SimpleAtoi(error.substr(0, error.find('.')), &code)) {
+    return;
+  }
+  switch (ClickHouseError{code}) {
+    case ClickHouseError::IllegalTypeOfArgument:
+    case ClickHouseError::UnknownIdentifier:
+    case ClickHouseError::UnknownType:
+    case ClickHouseError::TypeMismatch:
+    case ClickHouseError::UnknownTable:
+    case ClickHouseError::UnknownDatabase:
+    case ClickHouseError::NoCommonType:
+      ClearClickHouseCaches(context);
+  }
+}
+
 }  // namespace
 
 ClickHouseConnectionParams ClickHouseConnectionParams::Parse(
@@ -386,6 +436,9 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
   if (const auto status = _reader.GetHead().status; status != 200) {
     std::string text(kErrorLimit, '\0');
     text.resize(ReadUpTo(text));
+    if (request.read) {
+      CheckRefusal(*context, *request.read, text);
+    }
     Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }
 }
@@ -450,13 +503,11 @@ void ClickHouseCast(ClientContext& context, DataChunk& source,
   target.SetChildCardinality(count);
 }
 
-ClickHouseResult::ClickHouseResult(
-  ClientContext& context, const ClickHouseConnectionParams& params,
-  const ClickHouseRequest& request, const std::vector<LogicalType>* types,
-  std::span<const ClickHouseType* const> sources)
+ClickHouseResult::ClickHouseResult(ClientContext& context,
+                                   const ClickHouseConnectionParams& params,
+                                   const ClickHouseRequest& request)
   : _context{context},
     _exchange{&context, params, request},
-    _sources{sources},
     _state{std::make_unique<ArrowArrayWrapper>(), context} {
   if (Message() != ArrowIpcMessageType::SCHEMA) {
     _exchange.Fail("the response has no Arrow schema");
@@ -466,25 +517,33 @@ ClickHouseResult::ClickHouseResult(
     std::make_unique<ArrowIpcDecoder>(schema, BufferAllocator::Get(_context));
   _schema = std::move(schema.schema);
   const auto columns = static_cast<idx_t>(_schema->n_children);
-  if (types) {
-    if (types->size() > columns) {
+  const auto read = request.read;
+  if (read) {
+    if (read->types.size() > columns) {
       _exchange.Fail(absl::StrCat("the response has ", columns,
-                                  " columns, expected ", types->size()));
+                                  " columns, expected ", read->types.size()));
     }
-    for (idx_t i = 0; i < types->size(); ++i) {
-      Align(*_schema->children[i], (*types)[i]);
+    for (idx_t i = 0; i < read->types.size(); ++i) {
+      Align(*_schema->children[i], read->types[i]);
     }
   }
   ArrowTableFunction::PopulateArrowTableSchema(_context, _arrow,
                                                *_schema.get());
   const auto& wire = _arrow.GetTypes();
-  if (!types) {
+  if (!read) {
     _types = wire;
     return;
   }
-  _types = *types;
+  _types = read->types;
+  _sources = read->sources;
   for (idx_t i = 0; i < _types.size(); ++i) {
-    _cast |= wire[i] != _types[i];
+    if (wire[i] == _types[i]) {
+      continue;
+    }
+    if (_sources[i] && read->bind.columns.type_checks[read->ids[i]].empty()) {
+      ThrowTypeChanged(_context, read->bind, read->ids[i]);
+    }
+    _cast = true;
   }
   if (_cast) {
     _wire.Initialize(

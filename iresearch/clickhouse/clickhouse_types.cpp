@@ -25,6 +25,7 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
+#include "common/xxhash.h"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/decimal.hpp"
@@ -42,6 +43,7 @@ namespace {
 
 constexpr int64_t kDate32Min = -25567;
 constexpr int64_t kDate32Max = 120529;
+constexpr std::string_view kChangedColumn = "changed column ";
 
 struct SimpleType {
   std::string_view name;
@@ -399,6 +401,21 @@ bool HasLabels(const ClickHouseType& type) {
   return type.labels || absl::c_any_of(type.children, HasLabels);
 }
 
+std::string TypeCheck(std::string_view column, std::string_view name,
+                      const ClickHouseType& type, size_t index) {
+  auto actual = absl::StrCat("toTypeName(", column, ")");
+  auto expected = ClickHouseStringLiteral(name);
+  if (Contains(name, "Tuple(")) {
+    expected =
+      absl::StrCat("toTypeName(defaultValueOfTypeName(", expected, "))");
+  } else if (HasLabels(type)) {
+    actual = absl::StrCat("xxHash64(", actual, ")");
+    expected = absl::StrCat(duckdb_zstd::XXH64(name.data(), name.size(), 0));
+  }
+  return absl::StrCat(actual, " != ", expected, ", '", kChangedColumn, index,
+                      "', ");
+}
+
 template<typename T>
 void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
                idx_t count) {
@@ -449,16 +466,22 @@ void ClickHouseColumns::Add(std::string name, std::string type,
                             bool binary_as_blob) {
   auto quoted = ClickHouseQuoteIdentifier(name);
   auto source = ParseClickHouseType(type);
+  std::string check;
   if (source) {
     types.push_back(binary_as_blob &&
                         (type == "String" || type.starts_with("FixedString("))
                       ? LogicalType::BLOB
                       : source->type);
-    selects.push_back(Select(std::move(quoted), *source));
+    auto select = Select(quoted, *source);
+    if (select != quoted || HasLabels(*source)) {
+      check = TypeCheck(quoted, type, *source, names.size());
+    }
+    selects.push_back(std::move(select));
   } else {
     types.push_back(LogicalType::VARCHAR);
     selects.push_back(absl::StrCat("toString(", quoted, ")"));
   }
+  type_checks.push_back(std::move(check));
   parsed.push_back(std::move(source));
   names.push_back(std::move(name));
   clickhouse_types.push_back(std::move(type));
@@ -467,6 +490,11 @@ void ClickHouseColumns::Add(std::string name, std::string type,
 bool ClickHouseColumns::PushdownUnsafe(idx_t column) const {
   return !parsed[column] ||
          ClickHouseComparisonUnsafe(types[column], clickhouse_types[column]);
+}
+
+bool ClickHouseTypeChanged(std::string_view error, idx_t column) {
+  return Contains(
+    error, absl::StrCat("Cannot parse string '", kChangedColumn, column, "'"));
 }
 
 void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,

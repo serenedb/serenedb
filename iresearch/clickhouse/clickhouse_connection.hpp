@@ -62,6 +62,8 @@ struct ClickHouseConnectionParams {
   }
 };
 
+struct ClickHouseRead;
+
 struct ClickHouseRequest {
   std::string_view op;
   std::string_view sql;
@@ -70,6 +72,7 @@ struct ClickHouseRequest {
   std::string_view content_type;
   bool timed = false;
   bool bulk = false;
+  optional_ptr<const ClickHouseRead> read;
 };
 
 class ClickHouseExchange {
@@ -114,9 +117,7 @@ class ClickHouseResult {
  public:
   ClickHouseResult(ClientContext& context,
                    const ClickHouseConnectionParams& params,
-                   const ClickHouseRequest& request,
-                   const std::vector<LogicalType>* types = nullptr,
-                   std::span<const ClickHouseType* const> sources = {});
+                   const ClickHouseRequest& request);
 
   const std::vector<LogicalType>& Types() const noexcept { return _types; }
   bool Next(DataChunk& out);

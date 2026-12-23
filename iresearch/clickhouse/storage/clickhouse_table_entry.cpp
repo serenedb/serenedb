@@ -112,6 +112,7 @@ TableFunction ClickHouseTableEntry::GetScanFunction(
     }
     bind->cardinality = _stats.rows;
     bind->primary_key = _stats.primary_key;
+    bind->merge_tree = _stats.merge_tree;
   }
   bind_data = std::move(bind);
   auto function = ClickHouseScanFunction(true);

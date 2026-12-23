@@ -80,7 +80,15 @@ A query can join ClickHouse tables with SereneDB tables:
 
 <SqlLogicTest id="integrations/databases/clickhouse_chscan/clickhouse_query" />
 
-SereneDB keeps the columns of a ClickHouse table from the first query that uses it. A query that names a column added in ClickHouse later still finds it. `CALL clickhouse_clear_cache()` makes SereneDB read the columns of all ClickHouse tables again. Only superusers can call it.
+### Changes of a table in ClickHouse {#remote-changes}
+
+SereneDB keeps the columns of a ClickHouse table from the first query that uses it. After an `ALTER TABLE` on the ClickHouse server:
+
+- **A column with another type:** the first query that reads the column fails with SQLSTATE `40001` and the message `the type of column "price" of "orders" changed`. Repeat the query to get the values in the new type. This includes another scale of a `Decimal`, a new label of an `Enum` and a changed type inside an `Array`, `Tuple` or `Map`. The same goes for the result columns of `clickhouse_query`.
+- **A dropped or renamed column:** the first query that names the column fails with the error of ClickHouse. The next query knows the columns the table has.
+- **An added column:** a query that names it finds it. `SELECT *` leaves it out until `CALL clickhouse_clear_cache()`, which makes SereneDB read the columns of all ClickHouse tables again. Only superusers can call it.
+
+A query cannot tell a number column from one that was turned into a `Date`, `DateTime`, `IPv4` or `Enum` of the same size: it goes on showing the number until `CALL clickhouse_clear_cache()`. An `INSERT` converts its values to the types SereneDB knows. Call `clickhouse_clear_cache()` as well before you insert into a table whose columns have changed their types.
 
 ## What runs in ClickHouse
 

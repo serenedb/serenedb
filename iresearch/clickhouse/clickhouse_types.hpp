@@ -64,12 +64,15 @@ struct ClickHouseColumns {
   std::vector<std::string> names;
   std::vector<LogicalType> types;
   std::vector<std::string> selects;
+  std::vector<std::string> type_checks;
   std::vector<std::optional<ClickHouseType>> parsed;
   std::vector<std::string> clickhouse_types;
 
   void Add(std::string name, std::string type, bool binary_as_blob);
   bool PushdownUnsafe(idx_t column) const;
 };
+
+bool ClickHouseTypeChanged(std::string_view error, idx_t column);
 
 void ClickHouseConvert(ClientContext& context, const ClickHouseType* type,
                        Vector& source, Vector& target, idx_t count);

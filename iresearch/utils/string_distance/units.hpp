@@ -781,6 +781,20 @@ inline size_t CommonSuffix(std::string_view a, std::string_view b) noexcept {
                   std::countl_zero((different << 1 | 1) << (31 - left)));
 }
 
+IRS_FORCE_INLINE inline bool HaveSameBytes(const char* a, const char* b,
+                                           size_t size) noexcept {
+  if (size < kBlock || size > kWordBits) {
+    return std::memcmp(a, b, size) == 0;
+  }
+  const size_t last = size - kBlock;
+  const size_t second = std::min(kBlock, last);
+  const auto differences = [&](size_t at) IRS_FORCE_INLINE {
+    return simd::Load<simd::U8x16>(a + at) ^ simd::Load<simd::U8x16>(b + at);
+  };
+  return !simd::AnyLane(differences(0) | differences(second) |
+                        differences(last - second) | differences(last));
+}
+
 inline std::string_view StripPrefix(TextUnit unit, std::string_view& a,
                                     std::string_view& b) noexcept {
   size_t size = CommonPrefix(AsBytes(a), AsBytes(b));

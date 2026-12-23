@@ -585,7 +585,8 @@ class LaneRun {
   }
 
   bool AreEqual(std::string_view a, std::string_view b) const noexcept {
-    return a == b && !a.empty() && !Splits(_batch.unit, a, 0);
+    return a.size() == b.size() && !a.empty() && !Splits(_batch.unit, a, 0) &&
+           HaveSameBytes(a.data(), b.data(), a.size());
   }
 
   bool SettlesEqual(const simd::U8x16& a, size_t a_size, const simd::U8x16& b,

@@ -556,6 +556,7 @@ void InitCatalog(const CatalogStart& start) {
       [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
         context.RunFunctionInTransaction(
           [&] { clean = ReplayRecord(context, target, payload, version); });
+        return clean;
       },
       &CatalogPart);
     if (const auto oids = log->SnapshotOids(); oids != 0) {

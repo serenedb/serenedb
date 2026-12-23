@@ -134,6 +134,8 @@ class Log {
 
   using Apply =
     absl::FunctionRef<void(std::span<uint8_t>, duckdb::StorageVersion)>;
+  using Closes =
+    absl::FunctionRef<bool(std::span<uint8_t>, duckdb::StorageVersion)>;
   using CatalogPart = absl::FunctionRef<std::span<uint8_t>(std::span<uint8_t>)>;
   using Inert = absl::FunctionRef<bool(std::span<uint8_t>)>;
   using Compact = absl::FunctionRef<std::vector<std::vector<uint8_t>>(
@@ -182,7 +184,7 @@ class Log {
 
   Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot);
 
-  Replayed Replay(Apply apply, CatalogPart part);
+  Replayed Replay(Closes apply, CatalogPart part);
   void SetIdentity(const Identity& identity) noexcept { _identity = identity; }
 
   Range Reserve(size_t payload_size);

@@ -18,7 +18,7 @@ SourceResultType PhysicalDisconnect::GetDataInternal(ExecutionContext &context, 
 	client.DisconnectFromCatalog();
 	if (target && target->IsEphemeral()) {
 		// `CONNECT '<uri>'` attached this hidden catalog implicitly; detach it now.
-		const auto name = target->GetName();
+		const Identifier name = target->GetName();
 		target = {};
 		DatabaseManager::Get(client).DetachDatabase(client, name, OnEntryNotFound::RETURN_NULL);
 	}

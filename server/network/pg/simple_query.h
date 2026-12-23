@@ -65,6 +65,8 @@ class SimpleQuery {
 
   void Parse(std::string_view query);
 
+  void Take(std::vector<std::unique_ptr<duckdb::SQLStatement>> statements);
+
   bool Empty() const noexcept { return _parsed.empty(); }
 
   size_t Statement() const noexcept { return _statement; }

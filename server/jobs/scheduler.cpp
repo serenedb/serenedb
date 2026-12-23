@@ -267,7 +267,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     *context, session, txn,
     network::pg::SimpleQuery::ImplicitTransaction::PerStatement};
   try {
-    query.Parse(job.body);
+    query.Take(job.body->CopyStatements());
     for (network::pg::SimpleQuery::Step step; query.Next(step);) {
       if (!step.statement) {
         continue;

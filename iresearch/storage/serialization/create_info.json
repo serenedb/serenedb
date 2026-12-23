@@ -1016,12 +1016,32 @@
       {
         "id": 203,
         "name": "body",
-        "type": "std::string"
+        "type": "std::string",
+        "serialize_property": "body->Sql()"
+      },
+      {
+        "id": 204,
+        "name": "identifier_case_mode",
+        "type": "IdentifierCaseMode",
+        "serialize_property": "body->Options().identifier_case_mode",
+        "default": "IdentifierCaseMode::LOWERCASE"
+      },
+      {
+        "id": 205,
+        "name": "integer_division",
+        "type": "bool",
+        "serialize_property": "body->Options().integer_division",
+        "default": "true"
       }
     ],
     "methods": {
       "SetName": [
         "name"
+      ],
+      "SetBody": [
+        "body",
+        "identifier_case_mode",
+        "integer_division"
       ]
     }
   }

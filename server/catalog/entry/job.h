@@ -46,7 +46,9 @@ class JobCatalogEntry final : public duckdb::StandardEntry {
 
   const duckdb::JobSchedule& Schedule() const noexcept { return _schedule; }
   bool Suspended() const noexcept { return _suspended; }
-  const std::string& Body() const noexcept { return _body; }
+  const std::shared_ptr<const duckdb::JobBody>& Body() const noexcept {
+    return _body;
+  }
   const std::shared_ptr<JobState>& State() const noexcept { return _state; }
 
   void ScheduleAtCommit(duckdb::ClientContext& context) const;
@@ -62,7 +64,7 @@ class JobCatalogEntry final : public duckdb::StandardEntry {
  private:
   duckdb::JobSchedule _schedule;
   bool _suspended;
-  std::string _body;
+  std::shared_ptr<const duckdb::JobBody> _body;
   std::shared_ptr<JobState> _state;
 };
 

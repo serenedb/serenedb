@@ -31,6 +31,7 @@
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -87,7 +88,7 @@ struct JobDefinition {
   duckdb::Identifier name;
   duckdb::idx_t oid = 0;
   duckdb::idx_t owner = 0;
-  std::string body;
+  std::shared_ptr<const duckdb::JobBody> body;
 };
 
 struct JobState {

@@ -186,17 +186,20 @@ duckdb::JobSchedule ReindexSchedule(uint32_t interval_ms) {
             duckdb::Interval::FromMicro(int64_t{interval_ms} * 1000))};
 }
 
-std::string ReindexBody(std::vector<duckdb::Identifier> path,
-                        const duckdb::Identifier& index) {
+void SetReindexBody(duckdb::CreateJobInfo& job,
+                    std::vector<duckdb::Identifier> path,
+                    const duckdb::Identifier& index) {
   path.push_back(index);
-  return absl::StrCat(
-    "REINDEX INDEX ",
-    absl::StrJoin(path, ".",
-                  [](std::string* out, const duckdb::Identifier& name) {
-                    absl::StrAppend(
-                      out, pg::QuoteIdentifier(name.GetIdentifierName()));
-                  }),
-    ";");
+  job.SetBody(
+    absl::StrCat(
+      "REINDEX INDEX ",
+      absl::StrJoin(path, ".",
+                    [](std::string* out, const duckdb::Identifier& name) {
+                      absl::StrAppend(
+                        out, pg::QuoteIdentifier(name.GetIdentifierName()));
+                    }),
+      ";"),
+    duckdb::IdentifierCaseMode::LOWERCASE, true);
 }
 
 void SetJobOwnedBy(duckdb::CatalogTransaction transaction,
@@ -783,7 +786,7 @@ void InvertedIndexEntry::CreateReindexJob(
   duckdb::CreateJobInfo create;
   create.SetQualifiedName(GetQualifiedName(name));
   create.schedule = ReindexSchedule(interval_ms);
-  create.body = ReindexBody(ParentSchemaPath(transaction), name);
+  SetReindexBody(create, ParentSchemaPath(transaction), name);
   const auto relation = GetRelation(transaction);
   SDB_ASSERT(relation);
   create.permissions.owner = relation->permissions.owner;
@@ -800,8 +803,8 @@ void InvertedIndexEntry::RetargetReindexJob(
   auto info = job->GetInfo();
   info->SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
     catalog.GetName(), job->ParentSchemaPath(transaction), job->name));
-  info->Cast<duckdb::CreateJobInfo>().body =
-    ReindexBody(ParentSchemaPath(transaction), index);
+  SetReindexBody(info->Cast<duckdb::CreateJobInfo>(),
+                 ParentSchemaPath(transaction), index);
   duckdb::ReplaceDefinitionInfo replace{std::move(info)};
   job->ParentSchema(transaction).Alter(transaction, replace);
 }

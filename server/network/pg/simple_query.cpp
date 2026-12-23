@@ -30,13 +30,20 @@
 namespace sdb::network::pg {
 
 void SimpleQuery::Parse(std::string_view query) {
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
   if (!query.empty()) {
     duckdb::ParseIterator parser{_context, query};
     for (_statement = 1; parser.Peek(); ++_statement) {
-      _parsed.push_back(parser.GetStatement());
+      statements.push_back(parser.GetStatement());
     }
   }
   _statement = 0;
+  Take(std::move(statements));
+}
+
+void SimpleQuery::Take(
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> statements) {
+  _parsed = std::move(statements);
   _implicit = _scope == ImplicitTransaction::PerQuery && _parsed.size() > 1;
 }
 

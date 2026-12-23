@@ -21,7 +21,7 @@ class Catalog;
 class CatalogEntryRetriever;
 class ClientContext;
 class DatabaseInstance;
-class ResourceDeleter;
+class MetaTransaction;
 class TaskScheduler;
 struct AttachOptions;
 struct AlterInfo;
@@ -72,8 +72,8 @@ public:
 	void Alter(ClientContext &context, AlterInfo &info);
 	//! Rollback the attach of a database
 	std::shared_ptr<AttachedDatabase> DetachInternal(const Identifier &name);
-	[[nodiscard]] std::unique_ptr<ResourceDeleter> CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
-	[[nodiscard]] std::unique_ptr<ResourceDeleter> RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db);
+	void CommitAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction, AttachedDatabase &db);
+	void RollbackAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction, AttachedDatabase &db);
 	//! Returns a reference to the system catalog
 	Catalog &GetSystemCatalog();
 
@@ -172,6 +172,7 @@ private:
 		}
 	}
 	[[noreturn, gnu::noinline]] static void ThrowRemoteCatalogUnderflow();
+	void ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached);
 	//! Rename an existing database
 	void RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
 	                    OnEntryNotFound if_not_found);

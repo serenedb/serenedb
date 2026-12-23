@@ -29,7 +29,6 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/external_resources_manager.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
@@ -184,9 +183,11 @@ uint64_t NextOid() {
 }  // namespace
 
 SessionTransaction::SessionTransaction(duckdb::transaction_t id,
-                                       SessionSlot& slot)
+                                       SessionSlot& slot,
+                                       duckdb::MetaTransaction& meta)
   : _id{id},
     _slot{&slot},
+    _meta{meta},
     _snapshot{Transactions::Get().Acquire(slot.snapshot)},
     _catalog_epoch{Transactions::Get().CatalogEpoch(Snapshot())},
     _search{id, _snapshot, slot.walks} {}
@@ -1021,12 +1022,6 @@ void SessionTransaction::Release() noexcept {
   _on_commit.clear();
 }
 
-SessionTransaction::~SessionTransaction() noexcept {
-  for (auto& teardown : _teardowns) {
-    teardown->TryDelete();
-  }
-}
-
 void SessionTransaction::FinishAttachments(
   duckdb::optional_ptr<duckdb::ClientContext> context) {
   std::vector<std::reference_wrapper<duckdb::AttachedDatabase>> attached;
@@ -1037,9 +1032,7 @@ void SessionTransaction::FinishAttachments(
   const auto finish = [&](auto&& databases, auto finalize) {
     for (duckdb::AttachedDatabase& db : databases) {
       auto& manager = duckdb::DatabaseManager::Get(db.GetDatabase());
-      if (auto teardown = (manager.*finalize)(context, db)) {
-        _teardowns.push_back(std::move(teardown));
-      }
+      (manager.*finalize)(context, _meta, db);
     }
   };
   if (_state == SessionState::Committed) {

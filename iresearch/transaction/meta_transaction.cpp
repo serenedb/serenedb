@@ -6,6 +6,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
+#include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"
@@ -22,7 +23,12 @@ MetaTransaction::MetaTransaction(ClientContext &context_p, timestamp_t start_tim
                      IdentifierEquality(DatabaseManager::Get(context_p).CaseSensitiveNames())) {
 }
 
-MetaTransaction::~MetaTransaction() = default;
+MetaTransaction::~MetaTransaction() {
+	Finalize();
+	for (auto &deleter : deleters) {
+		deleter->TryDelete();
+	}
+}
 
 MetaTransaction &MetaTransaction::Get(ClientContext &context) {
 	return context.transaction.ActiveTransaction();
@@ -205,6 +211,7 @@ void MetaTransaction::Rollback() {
 
 void MetaTransaction::Finalize() {
 	referenced_databases.clear();
+	statement_databases.clear();
 }
 
 idx_t MetaTransaction::GetActiveQuery() {
@@ -232,6 +239,15 @@ optional_ptr<AttachedDatabase> MetaTransaction::GetReferencedDatabase(const Iden
 void MetaTransaction::DetachDatabase(AttachedDatabase &database) {
 	absl::MutexLock guard(referenced_database_lock);
 	used_databases.erase(database.GetName());
+}
+
+bool MetaTransaction::HoldsDatabase(AttachedDatabase &database) {
+	absl::MutexLock guard(referenced_database_lock);
+	return referenced_databases.contains(database);
+}
+
+void MetaTransaction::DestroyAtEnd(std::unique_ptr<ResourceDeleter> deleter) {
+	deleters.push_back(std::move(deleter));
 }
 
 AttachedDatabase &MetaTransaction::UseDatabase(std::shared_ptr<AttachedDatabase> &database) {

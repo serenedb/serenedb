@@ -137,24 +137,14 @@ class CachedWord {
   uint64_t Word(const WordRow& item, size_t) const { return item.word; }
 
   void Load(WordRow* items, size_t n, size_t depth) const {
-    if constexpr (requires { _rows.Load(items, n, depth); }) {
-      _rows.Load(items, n, depth);
-    } else {
-      for (size_t i = 0; i < n; ++i) {
-        items[i].word = _rows.Word(items[i].row, depth);
-      }
-    }
+    _rows.Load(items, n, depth);
   }
 
-  bool ReadsTextAfter(size_t depth) const
-    requires requires(const Rows& rows) { rows.ReadsTextAfter(depth); }
-  {
+  bool ReadsTextAfter(size_t depth) const {
     return _rows.ReadsTextAfter(depth);
   }
 
-  void Prefetch(const WordRow* items, size_t n, size_t depth) const
-    requires requires(const Rows& rows) { rows.Prefetch(items, n, depth); }
-  {
+  void Prefetch(const WordRow* items, size_t n, size_t depth) const {
     _rows.Prefetch(items, n, depth);
   }
 

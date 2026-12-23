@@ -103,7 +103,6 @@ class KeyBits {
         high += ((range.most >> right) - (least >> right)) >> left != 0;
         least &= ~uint64_t{0} << (high - left);
       }
-      _bits += high - low;
       while (true) {
         const uint32_t taken = std::min(high - low, left);
         high -= taken;
@@ -119,7 +118,6 @@ class KeyBits {
     _levels.push_back(_fields.size());
   }
 
-  uint32_t Bits() const { return _bits; }
   size_t Levels() const { return _levels.size() - 1; }
 
   std::span<const Field> Level(size_t level) const {
@@ -130,7 +128,6 @@ class KeyBits {
  private:
   std::vector<Field> _fields;
   std::vector<size_t> _levels;
-  uint32_t _bits = 0;
 };
 
 }  // namespace irs::ordering

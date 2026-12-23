@@ -62,13 +62,11 @@ void ScanPlaces::Fill(idx_t row, const idx_t count, int64_t *places) const {
 //===--------------------------------------------------------------------===//
 class HashedSortGroup {
 public:
-	HashedSortGroup(Sort &sort, idx_t group_idx) : group_idx(group_idx), sort(sort) {
+	explicit HashedSortGroup(Sort &sort) : sort(sort) {
 	}
 
 	GlobalSinkState &GetSortSink(ClientContext &client);
 	GlobalSourceState &GetSortSource(ClientContext &client, InterruptState &interrupt);
-
-	const idx_t group_idx;
 
 	//	Sink
 	Sort &sort;
@@ -410,7 +408,7 @@ void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_p
 
 		auto &hash_group = hash_groups[group_idx];
 		if (!hash_group) {
-			hash_group = std::make_unique<HashedSortGroup>(*hashed_sort.sort, group_idx);
+			hash_group = std::make_unique<HashedSortGroup>(*hashed_sort.sort);
 		}
 		if (hashed_sort.group_partitions) {
 			AddBatches(group_idx, rows, batch_ends, last_batch);
@@ -485,7 +483,6 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 //===--------------------------------------------------------------------===//
 class HashedSortLocalSinkState : public LocalSinkState {
 public:
-	using LocalSortStatePtr = std::unique_ptr<LocalSinkState>;
 	using GroupingPartition = std::unique_ptr<PartitionedTupleData>;
 	using GroupingAppend = std::unique_ptr<PartitionedTupleDataAppendState>;
 
@@ -721,18 +718,16 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 //===--------------------------------------------------------------------===//
 class HashedSortGlobalSourceState : public GlobalSourceState {
 public:
-	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
 	using ChunkRow = HashedSort::ChunkRow;
 	using ChunkRows = HashedSort::ChunkRows;
 
-	HashedSortGlobalSourceState(ClientContext &client, HashedSortGlobalSinkState &gsink);
+	explicit HashedSortGlobalSourceState(HashedSortGlobalSinkState &gsink);
 
 	HashedSortGlobalSinkState &gsink;
 	ChunkRows chunk_rows;
 };
 
-HashedSortGlobalSourceState::HashedSortGlobalSourceState(ClientContext &client, HashedSortGlobalSinkState &gsink)
-    : gsink(gsink) {
+HashedSortGlobalSourceState::HashedSortGlobalSourceState(HashedSortGlobalSinkState &gsink) : gsink(gsink) {
 	if (!gsink.count) {
 		return;
 	}
@@ -755,10 +750,11 @@ HashedSortGlobalSourceState::HashedSortGlobalSourceState(ClientContext &client, 
 //===--------------------------------------------------------------------===//
 // HashedSort
 //===--------------------------------------------------------------------===//
-void HashedSort::GenerateOrderings(Orders &partitions, Orders &orders,
-                                   const std::vector<std::unique_ptr<Expression>> &partition_bys, const Orders &order_bys,
-                                   const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats) {
+HashedSort::Orders HashedSort::GenerateOrderings(const std::vector<std::unique_ptr<Expression>> &partition_bys,
+                                                 const Orders &order_bys,
+                                                 const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats) {
 	// we sort by both 1) partition by expression list and 2) order by expressions
+	Orders orders;
 	const auto partition_cols = partition_bys.size();
 	for (idx_t prt_idx = 0; prt_idx < partition_cols; prt_idx++) {
 		auto &pexpr = partition_bys[prt_idx];
@@ -769,12 +765,12 @@ void HashedSort::GenerateOrderings(Orders &partitions, Orders &orders,
 			orders.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST, pexpr->Copy(),
 			                    partition_stats[prt_idx]->ToUnique());
 		}
-		partitions.emplace_back(orders.back().Copy());
 	}
 
 	for (const auto &order : order_bys) {
 		orders.emplace_back(order.Copy());
 	}
+	return orders;
 }
 
 HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
@@ -782,13 +778,12 @@ HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<
                        const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
                        bool group_partitions)
     : SortStrategy(input_types), estimated_cardinality(estimated_cardinality), group_partitions(group_partitions),
-      in_scan_order(group_partitions && order_bys.empty()) {
-	GenerateOrderings(partitions, orders, partition_bys, order_bys, partition_stats);
-	partition_key_count = partitions.size();
+      in_scan_order(group_partitions && order_bys.empty()),
+      orders(GenerateOrderings(partition_bys, order_bys, partition_stats)), partition_key_count(partition_bys.size()) {
 	can_bypass_single_key_sort = partition_key_count > 0 && order_bys.empty() && !group_partitions;
 	partition_key_types.reserve(partition_key_count);
-	for (idx_t key_idx = 0; key_idx < partition_key_count; key_idx++) {
-		partition_key_types.push_back(partitions[key_idx].expression->GetReturnType());
+	for (const auto &partition_by : partition_bys) {
+		partition_key_types.push_back(partition_by->GetReturnType());
 	}
 
 	AddSortColumns(orders);
@@ -820,7 +815,7 @@ void HashedSort::RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperL
 }
 
 std::unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(ClientContext &client, GlobalSinkState &sink) const {
-	return std::make_unique<HashedSortGlobalSourceState>(client, sink.Cast<HashedSortGlobalSinkState>());
+	return std::make_unique<HashedSortGlobalSourceState>(sink.Cast<HashedSortGlobalSinkState>());
 }
 
 const HashedSort::ChunkRows &HashedSort::GetHashGroups(GlobalSourceState &gstate) const {

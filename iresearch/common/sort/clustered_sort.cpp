@@ -92,26 +92,13 @@ public:
 	std::unique_ptr<GlobalSourceState> state;
 };
 
-namespace {
-
-std::vector<BoundOrderByNode> GetClusteredOrders(const std::vector<std::unique_ptr<Expression>> &partition_bys,
-                                                 const std::vector<BoundOrderByNode> &order_bys,
-                                                 const std::vector<std::unique_ptr<BaseStatistics>> &stats) {
-	std::vector<BoundOrderByNode> partitions;
-	std::vector<BoundOrderByNode> orders;
-	HashedSort::GenerateOrderings(partitions, orders, partition_bys, order_bys, stats);
-	return orders;
-}
-
-} // namespace
-
 ClusteredSort::ClusteredSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                              const Orders &order_bys, const Types &input_types,
                              const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats,
                              const idx_t estimated_cardinality)
     : SortStrategy(input_types),
       hashed(client, partition_bys, order_bys, input_types, partition_stats, estimated_cardinality, true),
-      ordered(client, GetClusteredOrders(partition_bys, order_bys, partition_stats), input_types, true,
+      ordered(client, HashedSort::GenerateOrderings(partition_bys, order_bys, partition_stats), input_types, true,
               partition_bys.size()) {
 	D_ASSERT(ordered.payload_types == hashed.payload_types);
 	D_ASSERT(ordered.sort_ids == hashed.sort_ids);

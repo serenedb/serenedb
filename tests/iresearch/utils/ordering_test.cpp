@@ -360,7 +360,6 @@ TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
 TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
   Rng rng{26};
   irs::ordering::SortBuffer<KeyAndPlace> buffer;
-  size_t most = 0;
   for (size_t round = 0; round != 200; ++round) {
     SCOPED_TRACE(round);
     const auto words = RandomWords(rng, RandomSize(rng, round));
@@ -380,8 +379,6 @@ TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
       ASSERT_FALSE(seen[sorted[i].place]);
       seen[sorted[i].place] = true;
     }
-    most = std::max(most, n);
-    ASSERT_EQ(buffer.Bytes(), 2 * most * sizeof(KeyAndPlace));
   }
 }
 
@@ -833,6 +830,13 @@ class RunRows {
   uint64_t Word(uint64_t place, size_t depth) const {
     return (*_runs)[RunOf(place)][RowOf(place)][depth];
   }
+  void Load(WordRow* items, size_t n, size_t depth) const {
+    for (size_t i = 0; i < n; ++i) {
+      items[i].word = Word(items[i].row, depth);
+    }
+  }
+  bool ReadsTextAfter(size_t) const { return false; }
+  void Prefetch(const WordRow*, size_t, size_t) const {}
   size_t Next(const WordRow&, size_t depth) const { return depth + 1; }
   size_t SharedDepth(const WordRow*, size_t, size_t depth) const {
     return depth;

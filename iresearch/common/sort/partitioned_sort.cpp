@@ -52,9 +52,6 @@ public:
 	using GlobalStatePtr = optional_ptr<GlobalSinkState>;
 	using LocalStatePtr = std::unique_ptr<LocalSinkState>;
 
-	explicit PartitionedSortLocalSinkState(ExecutionContext &context) {
-	}
-
 	SinkCombineResultType Combine(ExecutionContext &context, const PartitionedSortGlobalSinkState &gstate,
 	                              InterruptState &interrupt_state) {
 		if (!partition_group) {
@@ -100,7 +97,7 @@ PartitionedSort::PartitionedSort(ClientContext &client, const std::vector<BoundO
 // GetLocalSinkState
 //===--------------------------------------------------------------------===//
 std::unique_ptr<LocalSinkState> PartitionedSort::GetLocalSinkState(ExecutionContext &context) const {
-	return std::make_unique<PartitionedSortLocalSinkState>(context);
+	return std::make_unique<PartitionedSortLocalSinkState>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -202,7 +199,6 @@ void PartitionedSort::Synchronize(ClientContext &client, const GlobalSinkState &
 class PartitionedSortGlobalSourceState : public GlobalSourceState {
 public:
 	using GlobalStatePtr = std::unique_ptr<GlobalSourceState>;
-	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
 	using ChunkRow = PartitionedSort::ChunkRow;
 	using ChunkRows = PartitionedSort::ChunkRows;
 

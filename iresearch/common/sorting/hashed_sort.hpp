@@ -15,12 +15,10 @@ namespace duckdb {
 class HashedSort : public SortStrategy {
 public:
 	using Orders = std::vector<BoundOrderByNode>;
-	using Types = std::vector<LogicalType>;
-	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
 
-	static void GenerateOrderings(Orders &partitions, Orders &orders,
-	                              const std::vector<std::unique_ptr<Expression>> &partition_bys, const Orders &order_bys,
-	                              const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats);
+	static Orders GenerateOrderings(const std::vector<std::unique_ptr<Expression>> &partition_bys,
+	                                const Orders &order_bys,
+	                                const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats);
 
 	HashedSort(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	           const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
@@ -68,8 +66,6 @@ public:
 	const bool group_partitions;
 	const bool in_scan_order;
 
-	//! The PARTITION BY sorting
-	Orders partitions;
 	//! The ORDER BY sorting
 	Orders orders;
 	//! The partition columns
@@ -79,7 +75,7 @@ public:
 	//! The PARTITION BY key types
 	std::vector<LogicalType> partition_key_types;
 	//! The number of PARTITION BY keys
-	idx_t partition_key_count = 0;
+	const idx_t partition_key_count;
 	//! Whether single-key hash groups can skip sorting
 	bool can_bypass_single_key_sort = false;
 	//! Common sort description

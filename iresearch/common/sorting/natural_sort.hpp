@@ -14,9 +14,6 @@ namespace duckdb {
 
 class NaturalSort : public SortStrategy {
 public:
-	using Types = std::vector<LogicalType>;
-	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-
 	explicit NaturalSort(const Types &payload_types);
 
 public:

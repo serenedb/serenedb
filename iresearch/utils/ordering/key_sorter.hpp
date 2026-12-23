@@ -155,15 +155,17 @@ class KeySorter {
   template<typename Position>
   bool Sort(size_t begin, size_t end, Position* order, SortBuffers& buffers) {
     const size_t n = end - begin;
-    if (_plan) {
-      const auto sorted = SortItems(begin, n, buffers.items);
-      bool in_order = true;
-      for (size_t i = 0; i < n; ++i) {
-        const size_t position = sorted[i].row - begin;
-        order[i] = static_cast<Position>(position);
-        in_order &= position == i;
+    if constexpr (kReadsTexts) {
+      if (_plan) {
+        const auto sorted = SortItems(begin, n, buffers.items);
+        bool in_order = true;
+        for (size_t i = 0; i < n; ++i) {
+          const size_t position = sorted[i].row - begin;
+          order[i] = static_cast<Position>(position);
+          in_order &= position == i;
+        }
+        return in_order;
       }
-      return in_order;
     }
     if (IsInOrder(begin, end, _sources)) {
       std::iota(order, order + n, Position{0});
@@ -179,6 +181,11 @@ class KeySorter {
   }
 
  private:
+  static constexpr bool kReadsTexts =
+    requires(const Values& values, const Source& source) {
+      values.Text(source, uint64_t{0});
+    };
+
   bool IsInOrder(size_t begin, size_t end,
                  std::span<const Source> sources) const {
     if (sources.empty() || end - begin < 2) {
@@ -221,10 +228,13 @@ template<typename Values>
 KeySorter<Values>::KeySorter(Values values,
                              std::span<const KeyPart<Source>> parts)
   : _values{std::move(values)} {
-  if (std::ranges::any_of(parts, &KeyPart<Source>::is_text)) {
-    _plan.emplace(_values, parts);
-    return;
+  if constexpr (kReadsTexts) {
+    if (std::ranges::any_of(parts, &KeyPart<Source>::is_text)) {
+      _plan.emplace(_values, parts);
+      return;
+    }
   }
+  SDB_ASSERT(std::ranges::none_of(parts, &KeyPart<Source>::is_text));
   _sources.reserve(parts.size());
   _ranges.reserve(parts.size());
   for (const KeyPart<Source>& part : parts) {

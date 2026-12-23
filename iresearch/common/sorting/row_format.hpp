@@ -145,10 +145,6 @@ class BlockValues {
     });
   }
 
-  const void* Text(const Source& source, uint64_t at) const {
-    return RowValues{}.Text(source, _first_row + at * _width);
-  }
-
  private:
   uint64_t _first_row;
   size_t _width;

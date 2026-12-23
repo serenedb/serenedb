@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -228,13 +230,15 @@ template<typename Values>
 KeySorter<Values>::KeySorter(Values values,
                              std::span<const KeyPart<Source>> parts)
   : _values{std::move(values)} {
+  const bool has_text =
+    absl::c_any_of(parts, [](const auto& part) { return part.is_text; });
   if constexpr (kReadsTexts) {
-    if (std::ranges::any_of(parts, &KeyPart<Source>::is_text)) {
+    if (has_text) {
       _plan.emplace(_values, parts);
       return;
     }
   }
-  SDB_ASSERT(std::ranges::none_of(parts, &KeyPart<Source>::is_text));
+  SDB_ASSERT(!has_text);
   _sources.reserve(parts.size());
   _ranges.reserve(parts.size());
   for (const KeyPart<Source>& part : parts) {

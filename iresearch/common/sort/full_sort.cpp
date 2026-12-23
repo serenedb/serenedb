@@ -676,8 +676,8 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(FullSortGlobalSinkState &gs
 	//	One sorted group
 	FullSort::ChunkRow chunk_row;
 	chunk_row.count = gsink.count;
-	chunk_row.chunks = gsink.collected ? gsink.collected->ChunkCount()
-	                                   : irs::math::DivCeil64(chunk_row.count, STANDARD_VECTOR_SIZE);
+	chunk_row.chunks =
+	    gsink.collected ? gsink.collected->ChunkCount() : irs::math::DivCeil64(chunk_row.count, STANDARD_VECTOR_SIZE);
 	chunk_rows.emplace_back(chunk_row);
 }
 

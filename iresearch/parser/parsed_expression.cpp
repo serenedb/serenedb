@@ -47,6 +47,11 @@ bool ParsedExpression::HasSubquery() const {
 	return has_subquery;
 }
 
+void ParsedExpression::MarkStored() {
+	is_stored = true;
+	ParsedExpressionIterator::EnumerateChildren(*this, [](ParsedExpression &child) { child.MarkStored(); });
+}
+
 bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression> &left, const std::unique_ptr<ParsedExpression> &right) {
 	if (left.get() == right.get()) {
 		return true;

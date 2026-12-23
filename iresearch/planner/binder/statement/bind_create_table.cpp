@@ -53,9 +53,8 @@ static void VerifyCompressionType(ClientContext &context, BoundCreateTableInfo &
 }
 
 std::vector<std::unique_ptr<BoundConstraint>> Binder::BindConstraints(const TableCatalogEntry &table) {
-	auto binder = CreateTableBinder(context, table.ParentSchema(context), this);
-	binder->BindStoredDefinition();
-	return binder->BindConstraints(table.GetConstraints(), table.name, table.GetColumns());
+	return CreateTableBinder(context, table.ParentSchema(context), this)
+	    ->BindConstraints(table.GetConstraints(), table.name, table.GetColumns());
 }
 
 std::vector<std::unique_ptr<BoundConstraint>> Binder::BindConstraints(const std::vector<std::unique_ptr<Constraint>> &constraints,
@@ -739,8 +738,6 @@ void Binder::BindDefaultValue(const ColumnDefinition &column, std::vector<std::u
 
 void Binder::BindDefaultValues(const TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &bound_defaults,
                                const std::function<bool(const ColumnDefinition &)> &evaluated) {
-	BinderScope definition(*this);
-	BindStoredDefinition();
 	BindDefaultValues(table.GetColumns(), bound_defaults, table.ParentSchema(context), evaluated);
 }
 

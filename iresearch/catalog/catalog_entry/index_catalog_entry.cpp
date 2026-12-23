@@ -19,6 +19,7 @@ IndexCatalogEntry::IndexCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	}
 	if (info.where_clause) {
 		where_clause = info.where_clause->Copy();
+		where_clause->MarkStored();
 	}
 	for (auto &opclass_options : info.column_opclass_options) {
 		column_opclass_options.push_back(opclass_options);
@@ -26,6 +27,7 @@ IndexCatalogEntry::IndexCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	for (auto &parsed_expr : info.parsed_expressions) {
 		D_ASSERT(parsed_expr);
 		parsed_expressions.push_back(parsed_expr->Copy());
+		parsed_expressions.back()->MarkStored();
 	}
 }
 

@@ -24,4 +24,8 @@ bool CheckConstraint::Equals(const Constraint &other) const {
 	return Constraint::Equals(other) && ParsedExpression::Equals(expression, other.Cast<CheckConstraint>().expression);
 }
 
+void CheckConstraint::MarkStored() {
+	expression->MarkStored();
+}
+
 } // namespace duckdb

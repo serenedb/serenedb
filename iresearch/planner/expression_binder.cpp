@@ -232,6 +232,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpress
 }
 
 BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression) {
+	const DefinitionScope definition(binder, *expr);
 	auto query_location = expr->GetQueryLocation();
 	auto alias = expr->GetAlias();
 	BindResult result;

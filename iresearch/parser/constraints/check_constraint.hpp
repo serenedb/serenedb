@@ -29,6 +29,7 @@ public:
 
 	DUCKDB_API std::unique_ptr<Constraint> Copy() const override;
 	DUCKDB_API bool Equals(const Constraint &other) const override;
+	void MarkStored() override;
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
 	DUCKDB_API static std::unique_ptr<Constraint> Deserialize(Deserializer &deserializer);

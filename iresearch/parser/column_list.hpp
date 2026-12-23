@@ -69,6 +69,8 @@ public:
 	}
 	DUCKDB_API void SetCaseSensitive(bool case_sensitive);
 
+	void MarkStored();
+
 private:
 	std::vector<ColumnDefinition> columns;
 	//! A map of column name to column index

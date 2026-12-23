@@ -213,6 +213,12 @@ ColumnList ColumnList::Copy() const {
 	return result;
 }
 
+void ColumnList::MarkStored() {
+	for (auto &column : columns) {
+		column.MarkStored();
+	}
+}
+
 ColumnList::ColumnListIterator ColumnList::Logical() const {
 	return ColumnListIterator(*this, false);
 }

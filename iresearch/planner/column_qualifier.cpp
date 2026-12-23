@@ -233,6 +233,7 @@ void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr
 
 CatalogEntryLookup ColumnQualifier::QualifyFunction(FunctionExpression &function) {
 	D_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
+	const DefinitionScope definition(binder, function);
 	// lookup the function in the catalog
 	QueryErrorContext error_context(function.GetQueryLocation());
 	CatalogEntryLookup found;

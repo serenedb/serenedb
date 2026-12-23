@@ -11,6 +11,7 @@ struct DomainInfo {
 	idx_t base_domain_oid = 0;
 
 	bool IsNotNull() const;
+	void MarkStored();
 
 	std::unique_ptr<DomainInfo> Copy() const;
 	void Serialize(Serializer &serializer) const;

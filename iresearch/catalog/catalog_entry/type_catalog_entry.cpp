@@ -44,6 +44,7 @@ TypeCatalogEntry::TypeCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema,
 	this->permissions = info.permissions;
 	const bool postgres = catalog.Compatibility() == SqlCompatibility::POSTGRES;
 	if (domain_info) {
+		domain_info->MarkStored();
 		auto &oids = catalog.GetDatabase().GetDatabaseManager();
 		for (auto &constraint : domain_info->constraints) {
 			if (constraint->oid) {

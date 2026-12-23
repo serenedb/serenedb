@@ -36,6 +36,8 @@ public:
 	bool HasDefaultValue() const;
 	void SetDefaultValue(std::unique_ptr<ParsedExpression> default_value);
 
+	void MarkStored();
+
 	//! type
 	DUCKDB_API const LogicalType &Type() const;
 	LogicalType &TypeMutable();

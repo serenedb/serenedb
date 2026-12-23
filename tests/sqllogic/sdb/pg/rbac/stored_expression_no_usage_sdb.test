@@ -1,0 +1,130 @@
+statement ok
+CREATE SCHEMA sesd_hidden;
+
+
+statement ok
+CREATE TYPE sesd_hidden.mood AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE FUNCTION sesd_hidden.clean(t TEXT) RETURNS TEXT LANGUAGE SQL IMMUTABLE AS 'SELECT lower(t)';
+
+
+statement ok
+CREATE TABLE sesd_items (id INT, name TEXT, m sesd_hidden.mood GENERATED ALWAYS AS (name::sesd_hidden.mood) VIRTUAL);
+
+
+statement ok
+CREATE TABLE sesd_log (was TEXT);
+
+
+statement ok
+CREATE TRIGGER sesd_old AFTER UPDATE ON sesd_items REFERENCING OLD TABLE AS before FOR EACH STATEMENT INSERT INTO sesd_log SELECT m::text FROM before;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY sesd_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE sesd_docs (id INT PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE INDEX sesd_idx ON sesd_docs USING inverted (id, (sesd_hidden.clean(body)) sesd_words);
+
+
+statement ok
+CREATE ROLE sesd_reader;
+
+
+statement ok
+GRANT ALL ON sesd_items, sesd_log, sesd_docs TO sesd_reader;
+
+
+statement ok
+SET ROLE sesd_reader;
+
+
+statement ok
+INSERT INTO sesd_items VALUES (1, 'low'), (2, 'high');
+
+
+query
+SELECT * FROM sesd_items ORDER BY id;
+----
+id	name	m
+1	low	low
+2	high	high
+
+
+query
+SELECT m, count(*) AS n FROM sesd_items GROUP BY m ORDER BY m;
+----
+m	n
+low	1
+high	1
+
+
+query
+SELECT id FROM sesd_items WHERE m = 'high';
+----
+id
+2
+
+
+query
+UPDATE sesd_items SET name = 'high' WHERE id = 1 RETURNING id, m;
+----
+id	m
+1	high
+
+
+query
+SELECT * FROM sesd_log;
+----
+was
+low
+
+
+statement ok
+INSERT INTO sesd_docs VALUES (1, 'Hello World');
+
+
+statement error Type with name mood does not exist!
+SELECT 'low'::sesd_hidden.mood;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT id FROM sesd_idx WHERE sesd_hidden.clean(body) @@ 'hello';
+----
+id
+1
+
+
+statement ok
+DROP TABLE sesd_items;
+
+
+statement ok
+DROP TABLE sesd_log;
+
+
+statement ok
+DROP TABLE sesd_docs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY sesd_words;
+
+
+statement ok
+DROP SCHEMA sesd_hidden CASCADE;
+
+
+statement ok
+DROP ROLE sesd_reader;

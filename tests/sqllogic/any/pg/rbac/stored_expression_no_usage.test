@@ -1,0 +1,311 @@
+statement ok
+CREATE SCHEMA senu_hidden;
+
+
+statement ok
+CREATE SCHEMA senu;
+
+
+statement ok
+CREATE ROLE senu_writer;
+
+
+statement ok
+CREATE ROLE senu_owner;
+
+
+statement ok
+CREATE FUNCTION senu_hidden.one() RETURNS INT LANGUAGE SQL IMMUTABLE AS 'SELECT 1';
+
+
+statement ok
+CREATE FUNCTION senu_hidden.twice(x INT) RETURNS INT LANGUAGE SQL IMMUTABLE AS 'SELECT x * 2';
+
+
+statement ok
+CREATE FUNCTION senu_hidden.positive(x INT) RETURNS BOOLEAN LANGUAGE SQL IMMUTABLE AS 'SELECT x > 0';
+
+
+statement ok
+CREATE SEQUENCE senu_hidden.numbers;
+
+
+statement ok
+CREATE DOMAIN senu_hidden.plain AS INT;
+
+
+statement ok
+CREATE DOMAIN senu.checked AS INT CHECK (senu_hidden.positive(VALUE));
+
+
+statement ok
+CREATE DOMAIN senu.defaulted AS INT DEFAULT senu_hidden.one();
+
+
+statement ok
+CREATE TABLE senu.items (id INT PRIMARY KEY, v INT DEFAULT senu_hidden.one(), n BIGINT DEFAULT nextval('senu_hidden.numbers'), o INT CHECK (senu_hidden.positive(o)), g INT GENERATED ALWAYS AS (senu_hidden.twice(id)) STORED, d senu.defaulted, h senu_hidden.plain);
+
+
+statement ok
+CREATE INDEX senu_items_expr ON senu.items (senu_hidden.twice(o));
+
+
+statement ok
+CREATE TABLE senu.domains (id INT, c senu.checked);
+
+
+statement ok
+GRANT USAGE ON SCHEMA senu TO senu_writer;
+
+
+statement ok
+GRANT ALL ON ALL TABLES IN SCHEMA senu TO senu_writer;
+
+
+statement ok
+GRANT USAGE ON SEQUENCE senu_hidden.numbers TO senu_writer, senu_owner;
+
+
+statement ok
+SET ROLE senu_writer;
+
+
+statement ok
+INSERT INTO senu.items (id, o) VALUES (1, 1);
+
+
+statement ok
+INSERT INTO senu.items (id, v, n, o, g, d, h) VALUES (2, DEFAULT, DEFAULT, 1, DEFAULT, DEFAULT, DEFAULT), (3, 30, 300, 1, DEFAULT, 40, 50);
+
+
+statement ok
+INSERT INTO senu.items (id, o) SELECT 4, 1;
+
+
+statement ok
+INSERT INTO senu.items (id, o) VALUES (1, 5), (5, 5) ON CONFLICT (id) DO UPDATE SET o = excluded.o;
+
+
+statement ok
+INSERT INTO senu.items (id, o) VALUES (3, 6) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
+
+
+statement ok
+MERGE INTO senu.items USING (VALUES (4), (6)) s (i) ON id = s.i WHEN MATCHED THEN UPDATE SET o = 8 WHEN NOT MATCHED THEN INSERT (id, v, o, d) VALUES (s.i, DEFAULT, 9, DEFAULT);
+
+
+statement ok
+UPDATE senu.items SET v = DEFAULT, d = DEFAULT WHERE id = 2;
+
+
+query
+SELECT id, v, o, g, d, h FROM senu.items ORDER BY id;
+----
+id	v	o	g	d	h
+1	1	5	2	1	NULL
+2	1	1	4	1	NULL
+3	1	1	6	40	50
+4	1	8	8	1	NULL
+5	1	5	10	1	NULL
+6	1	9	12	1	NULL
+
+
+statement ok
+INSERT INTO senu.domains VALUES (1, 5);
+
+
+statement ok
+UPDATE senu.domains SET id = 2;
+
+
+statement error (violates check constraint|CHECK constraint failed)
+INSERT INTO senu.domains VALUES (1, -5);
+
+
+query
+SELECT * FROM senu.domains;
+----
+id	c
+2	5
+
+
+query
+SELECT count(*) > 0 AS readable FROM pg_attribute;
+----
+readable
+t
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+SELECT senu_hidden.one();
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+INSERT INTO senu.items (id, v, o) VALUES (7, senu_hidden.one(), 1);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+REVOKE EXECUTE ON FUNCTION senu_hidden.twice(INT) FROM PUBLIC;
+
+
+statement ok
+SET ROLE senu_writer;
+
+
+query
+SELECT count(*) > 0 AS readable FROM pg_attribute;
+----
+readable
+t
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT EXECUTE ON FUNCTION senu_hidden.twice(INT) TO PUBLIC;
+
+
+statement ok
+GRANT USAGE, CREATE ON SCHEMA senu TO senu_owner;
+
+
+statement ok
+ALTER TABLE senu.items OWNER TO senu_owner;
+
+
+statement ok
+ALTER TABLE senu.domains OWNER TO senu_owner;
+
+
+statement ok
+ALTER DOMAIN senu.checked OWNER TO senu_owner;
+
+
+statement ok
+SET ROLE senu_owner;
+
+
+statement ok
+ALTER TABLE senu.items ADD COLUMN x INT DEFAULT 5;
+
+
+statement ok
+ALTER TABLE senu.items ALTER COLUMN x SET DEFAULT 7;
+
+
+statement ok
+ALTER TABLE senu.items ALTER COLUMN x SET NOT NULL;
+
+
+statement ok
+ALTER TABLE senu.items ADD CONSTRAINT senu_small CHECK (x < 100);
+
+
+statement ok
+ALTER TABLE senu.items ALTER COLUMN x TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE senu.items RENAME COLUMN x TO y;
+
+
+statement ok
+COMMENT ON COLUMN senu.items.y IS 'renamed';
+
+
+statement ok
+ALTER TABLE senu.items ALTER COLUMN o DROP DEFAULT;
+
+
+statement ok
+INSERT INTO senu.items (id, o) VALUES (7, 1);
+
+
+query
+SELECT id, v, o, g, d, y FROM senu.items WHERE id > 5 ORDER BY id;
+----
+id	v	o	g	d	y
+6	1	9	12	1	5
+7	1	1	14	1	7
+
+
+statement ok
+ALTER TABLE senu.items DROP CONSTRAINT senu_small;
+
+
+statement ok
+ALTER TABLE senu.items DROP COLUMN y;
+
+
+statement ok
+ALTER DOMAIN senu.checked SET DEFAULT 3;
+
+
+statement ok
+ALTER DOMAIN senu.checked ADD CONSTRAINT senu_below CHECK (VALUE < 100) NOT VALID;
+
+
+statement ok
+INSERT INTO senu.domains (id) VALUES (3);
+
+
+query
+SELECT * FROM senu.domains ORDER BY id;
+----
+id	c
+2	5
+3	3
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER TABLE senu.items ADD COLUMN bad INT DEFAULT senu_hidden.one();
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER TABLE senu.items ALTER COLUMN v SET DEFAULT senu_hidden.one();
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER TABLE senu.items ADD CONSTRAINT bad CHECK (senu_hidden.positive(id));
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER TABLE senu.items ALTER COLUMN o TYPE INT USING senu_hidden.one();
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER DOMAIN senu.checked SET DEFAULT senu_hidden.one();
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+ALTER DOMAIN senu.checked ADD CONSTRAINT bad CHECK (senu_hidden.positive(VALUE)) NOT VALID;
+
+
+statement error (permission denied for schema senu_hidden|does not exist)
+CREATE TABLE senu.bad (a INT DEFAULT senu_hidden.one());
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP SCHEMA senu CASCADE;
+
+
+statement ok
+DROP SCHEMA senu_hidden CASCADE;
+
+
+statement ok
+DROP ROLE senu_writer;
+
+
+statement ok
+DROP ROLE senu_owner;

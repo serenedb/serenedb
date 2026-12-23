@@ -242,6 +242,7 @@ duckdb::LogicalType IndexExpressionType(
     }
   }
   auto binder = duckdb::Binder::CreateBinder(context);
+  binder->BindUnchecked();
   binder->bind_context.AddGenericBinding(duckdb::TableIndex(0), relation.name,
                                          names, types);
   duckdb::IndexBinder index_binder(*binder, context);

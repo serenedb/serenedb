@@ -197,6 +197,11 @@ public:
 		is_named_parameter = v;
 	}
 
+	bool IsStored() const {
+		return is_stored;
+	}
+	void MarkStored();
+
 	//! Create a copy of this expression
 	virtual std::unique_ptr<ParsedExpression> Copy() const = 0;
 
@@ -222,6 +227,7 @@ protected:
 	//! syntax. Not serialized: the flag is consumed during binding (macro and
 	//! scalar-function argument classification) and irrelevant after.
 	bool is_named_parameter = false;
+	bool is_stored = false;
 };
 
 } // namespace duckdb

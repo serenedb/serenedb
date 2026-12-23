@@ -54,6 +54,13 @@
         "serialize_skip": true,
         "equals_skip": true,
         "hash_skip": true
+      },
+      {
+        "name": "is_stored",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true,
+        "hash_skip": true
       }
     ]
   },

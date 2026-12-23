@@ -938,4 +938,23 @@ private:
 	std::optional<CatalogEntryRetriever> caller_path;
 };
 
+class DefinitionScope {
+public:
+	DefinitionScope(Binder &binder, const ParsedExpression &expression)
+	    : acting(binder.acting), caller_lookups(acting.lookups) {
+		if (expression.IsStored()) {
+			binder.BindStoredDefinition();
+		}
+	}
+	~DefinitionScope() {
+		acting.lookups = caller_lookups;
+	}
+	DefinitionScope(const DefinitionScope &) = delete;
+	DefinitionScope &operator=(const DefinitionScope &) = delete;
+
+private:
+	ActingRoles &acting;
+	optional_ptr<const RoleAccess> caller_lookups;
+};
+
 } // namespace duckdb

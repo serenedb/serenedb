@@ -61,6 +61,12 @@ void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default
 	this->expression = std::move(default_value);
 }
 
+void ColumnDefinition::MarkStored() {
+	if (expression) {
+		expression->MarkStored();
+	}
+}
+
 const LogicalType &ColumnDefinition::Type() const {
 	return type;
 }

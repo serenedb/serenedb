@@ -11,6 +11,15 @@ bool DomainInfo::IsNotNull() const {
 	return false;
 }
 
+void DomainInfo::MarkStored() {
+	if (default_value) {
+		default_value->MarkStored();
+	}
+	for (auto &constraint : constraints) {
+		constraint->MarkStored();
+	}
+}
+
 std::unique_ptr<DomainInfo> DomainInfo::Copy() const {
 	auto result = std::make_unique<DomainInfo>();
 	result->default_value = default_value ? default_value->Copy() : nullptr;

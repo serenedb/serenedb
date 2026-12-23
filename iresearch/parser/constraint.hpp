@@ -74,6 +74,8 @@ public:
 
 	DUCKDB_API virtual std::unique_ptr<Constraint> Copy() const = 0;
 	DUCKDB_API virtual bool Equals(const Constraint &other) const;
+	virtual void MarkStored() {
+	}
 
 	DUCKDB_API virtual void Serialize(Serializer &serializer) const;
 	DUCKDB_API static std::unique_ptr<Constraint> Deserialize(Deserializer &deserializer);

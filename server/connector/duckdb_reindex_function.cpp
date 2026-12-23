@@ -68,6 +68,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/column_data_ref.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -438,8 +439,16 @@ std::vector<EqGroup> GroupCoveredFiles(const IcebergObserve& observe) {
   return groups;
 }
 
-// Empty = no road (a column outside the view output, or no rows). Only
-// IS-NULL-carrying rows are deduplicated: they become an
+bool KeepsValues(std::span<const ViewCast> casts,
+                 const duckdb::LogicalType& source,
+                 const duckdb::LogicalType& target) {
+  return casts.empty() ||
+         (casts.size() == 1 && !casts.front().try_cast &&
+          duckdb::BoundCastExpression::CastIsInvertible(source, target));
+}
+
+// Empty = no road (a column outside the view output or changed by a cast, or
+// no rows). Only IS-NULL-carrying rows are deduplicated: they become an
 // OR branch each; NULL-free rows feed an IN semi-join, repeats can't hurt.
 std::vector<EqRow> ParseEqRows(
   const std::vector<std::reference_wrapper<
@@ -458,22 +467,20 @@ std::vector<EqRow> ParseEqRows(
     if (source == columns.end()) {
       return std::nullopt;
     }
-    uint64_t pos = source - columns.begin();
-    if (!fast_path.projection_columns.empty()) {
-      const auto& name = pos < fast_path.column_aliases.size()
-                           ? fast_path.column_aliases[pos]
-                           : source->name;
-      const auto it = absl::c_find_if(fast_path.projection_columns,
-                                      [&](const auto& p) { return name == p; });
-      if (it == fast_path.projection_columns.end()) {
-        return std::nullopt;
+    const uint64_t pos = source - columns.begin();
+    if (fast_path.projection_columns.empty()) {
+      return pos < view_info.types.size() ? std::optional{pos} : std::nullopt;
+    }
+    const auto& name = pos < fast_path.column_aliases.size()
+                         ? fast_path.column_aliases[pos]
+                         : source->name;
+    for (uint64_t i = 0; i < fast_path.projection_columns.size(); ++i) {
+      if (name == fast_path.projection_columns[i] &&
+          KeepsValues(fast_path.CastsOf(i), source->type, view_info.types[i])) {
+        return i;
       }
-      pos = it - fast_path.projection_columns.begin();
     }
-    if (pos >= view_info.types.size()) {
-      return std::nullopt;
-    }
-    return pos;
+    return std::nullopt;
   };
   std::vector<EqRow> rows;
   irs::containers::FlatHashSet<std::string> seen_null_rows;

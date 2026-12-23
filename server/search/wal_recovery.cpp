@@ -40,6 +40,7 @@
 #include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
@@ -174,8 +175,12 @@ Chains PlanChains(std::span<const TableSnapshot> tables) {
     .versions = std::vector<std::vector<const PendingVersion*>>(count),
   };
   irs::containers::FlatHashMap<const Store*, size_t> at;
+  irs::containers::FlatHashSet<const PendingVersion*> origins;
   for (size_t i = 0; i != count; ++i) {
     at.emplace(tables[i].store.get(), i);
+    if (tables[i].origin) {
+      origins.insert(tables[i].origin.get());
+    }
   }
   for (size_t i = 0; i != count; ++i) {
     const auto& origin = tables[i].origin;
@@ -189,14 +194,10 @@ Chains PlanChains(std::span<const TableSnapshot> tables) {
     }
     chains.sources[i] = it->second;
     auto& versions = chains.versions[it->second];
-    if (!absl::c_linear_search(versions, origin.get())) {
-      versions.push_back(origin.get());
+    if (versions.empty()) {
+      versions = origin->GetLineage().Select(origins);
     }
-  }
-  for (auto& versions : chains.versions) {
-    absl::c_stable_sort(versions, [](const auto* lhs, const auto* rhs) {
-      return lhs->StateTick() < rhs->StateTick();
-    });
+    SDB_ASSERT(absl::c_linear_search(versions, origin.get()));
   }
   enum class Mark : uint8_t {
     None,
@@ -387,6 +388,11 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
         .origin = std::move(origin),
       });
     }
+  }
+  SDB_IF_FAILURE("search_snapshot_newest_first") {
+    absl::c_sort(tables, [](const auto& lhs, const auto& rhs) {
+      return lhs.store->GetId() > rhs.store->GetId();
+    });
   }
   return tables;
 }

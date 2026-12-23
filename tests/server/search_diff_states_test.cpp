@@ -175,18 +175,6 @@ TEST_F(DiffStatesTest, LogsOnlyTheDeletesAddedSince) {
   EXPECT_TRUE(delta->pieces[0].deleted->Contains(4));
 }
 
-TEST_F(DiffStatesTest, RewritesAUnitWhoseDeletesShrank) {
-  constexpr std::array<irs::doc_id_t, 2> kBefore{2, 3};
-  constexpr std::array<irs::doc_id_t, 1> kAfter{2};
-  const auto delta =
-    Diff(*State({Unit(0, Mask(kBefore))}), *State({Unit(0, Mask(kAfter))}));
-  ASSERT_TRUE(delta);
-  EXPECT_EQ(delta->drop, std::vector{Id(0)});
-  EXPECT_EQ(Added(*delta), std::vector{Id(0)});
-  ASSERT_EQ(1, delta->segments.size());
-  EXPECT_EQ(1, delta->segments[0].deleted->Count());
-}
-
 TEST_F(DiffStatesTest, LogsTheChunksOfPatchesChangedSince) {
   constexpr std::array<uint64_t, 1> kFirst{1};
   constexpr std::array<uint64_t, 1> kLater{5};
@@ -206,17 +194,6 @@ TEST_F(DiffStatesTest, LogsTheChunksOfPatchesChangedSince) {
   EXPECT_EQ(kField, delta->segments[0].patches[0].field);
   EXPECT_EQ(delta->segments[0].patches[0].patch->EntriesSince(nullptr).rows,
             (std::vector<uint64_t>{1, 5}));
-}
-
-TEST_F(DiffStatesTest, RewritesAUnitThatLostAPatchedField) {
-  constexpr std::array<uint64_t, 1> kRow{1};
-  const auto delta =
-    Diff(*State({Unit(0, nullptr, Patches(Patch(nullptr, kRow)))}),
-         *State({Unit(0)}));
-  ASSERT_TRUE(delta);
-  EXPECT_EQ(delta->drop, std::vector{Id(0)});
-  EXPECT_EQ(Added(*delta), std::vector{Id(0)});
-  EXPECT_TRUE(delta->segments.empty());
 }
 
 TEST_F(DiffStatesTest, DropsTheUnitsTheTargetLacks) {

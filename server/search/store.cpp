@@ -958,21 +958,17 @@ SegmentDelta WholeEntry(const StoreEntry& entry, uint64_t key) {
   };
 }
 
-std::optional<SegmentDelta> DiffEntry(const StoreEntry& before,
-                                      const StoreEntry& after, uint64_t key) {
+SegmentDelta DiffEntry(const StoreEntry& before, const StoreEntry& after,
+                       uint64_t key) {
   SegmentDelta changes{.segment = key};
   const auto* was = LiveMask(before.deleted);
   const auto* now = LiveMask(after.deleted);
   if (was != now) {
-    if (!now) {
-      return std::nullopt;
-    }
+    SDB_ASSERT(now);
     if (!was) {
       changes.deleted = after.deleted;
     } else {
-      if (now->AndCount(*was) != was->Count()) {
-        return std::nullopt;
-      }
+      SDB_ASSERT(now->AndCount(*was) == was->Count());
       irs::DocumentMaskBuilder added{*now};
       added.Subtract(*was);
       if (!added.Empty()) {
@@ -990,11 +986,9 @@ std::optional<SegmentDelta> DiffEntry(const StoreEntry& before,
     });
     return it == fields.end() ? nullptr : it->patch.get();
   };
-  for (const auto& patch : old_fields) {
-    if (!find(new_fields, patch.field)) {
-      return std::nullopt;
-    }
-  }
+  SDB_ASSERT(absl::c_all_of(old_fields, [&](const irs::FieldPatch& patch) {
+    return find(new_fields, patch.field);
+  }));
   for (const auto& [field, patch] : new_fields) {
     const auto* since = find(old_fields, field);
     if (since == patch.get()) {
@@ -1004,6 +998,7 @@ std::optional<SegmentDelta> DiffEntry(const StoreEntry& before,
       changes.patches.push_back({.field = field, .patch = patch});
       continue;
     }
+    SDB_ASSERT(patch->Count() >= since->Count());
     const auto entries = patch->EntriesSince(since);
     if (entries.rows.empty()) {
       continue;
@@ -1094,11 +1089,8 @@ std::optional<StoreDelta> DiffStates(
       }
       kept = std::min(kept, entry->first);
       auto changes = DiffEntry(*before, *entry, entry->first);
-      if (!changes) {
-        return std::nullopt;
-      }
-      if (!Unchanged(*changes)) {
-        delta.pieces.push_back(std::move(*changes));
+      if (!Unchanged(changes)) {
+        delta.pieces.push_back(std::move(changes));
       }
       continue;
     }
@@ -1106,13 +1098,10 @@ std::optional<StoreDelta> DiffStates(
     if (const auto it = segments.find(id); it != segments.end()) {
       auto changes = DiffEntry(*it->second, *entry, id);
       segments.erase(it);
-      if (changes) {
-        if (!Unchanged(*changes)) {
-          delta.segments.push_back(std::move(*changes));
-        }
-        continue;
+      if (!Unchanged(changes)) {
+        delta.segments.push_back(std::move(changes));
       }
-      delta.drop.push_back(id);
+      continue;
     }
     delta.add.push_back({
       .entry = entry->segment->Entry(),

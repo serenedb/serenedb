@@ -140,5 +140,22 @@ TEST_F(PrepareAdoptionTest, AdoptsNothingItDoesNotHold) {
   EXPECT_FALSE(Adopt({Unit(1), Piece(6, 0)}, Any));
 }
 
+TEST(LineageTest, SelectsVersionsOfOneTickAsTheyWereAdded) {
+  const auto lineage = std::make_shared<search::Lineage>();
+  const auto add = [&] {
+    auto version = std::make_shared<search::PendingVersion>(
+      lineage, nullptr, std::make_shared<const search::StoreVersion>());
+    lineage->Add(version);
+    return version;
+  };
+  const auto oldest = add();
+  const auto older = add();
+  const auto unused = add();
+  const auto newest = add();
+  EXPECT_EQ(lineage->Select({newest.get(), older.get(), oldest.get()}),
+            (std::vector<const search::PendingVersion*>{
+              oldest.get(), older.get(), newest.get()}));
+}
+
 }  // namespace
 }  // namespace sdb::test

@@ -29,6 +29,7 @@
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -59,6 +60,8 @@ struct VersionOutputs {
 class Lineage {
  public:
   std::vector<std::weak_ptr<PendingVersion>> Versions() const;
+  std::vector<const PendingVersion*> Select(
+    const irs::containers::FlatHashSet<const PendingVersion*>& versions) const;
   uint64_t FrozenMemory() const;
   void Add(const std::shared_ptr<PendingVersion>& version);
   void Committed(const PendingVersion& version) noexcept;

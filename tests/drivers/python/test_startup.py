@@ -379,6 +379,60 @@ def test_dropping_an_unread_segment_removes_every_file_it_lists(
         server.stop()
 
 
+MATERIALIZE_FAULT = "search_materialize_deferred"
+NEWEST_FIRST_FAULT = "search_snapshot_newest_first"
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("deletes", [False, True])
+def test_copies_keep_their_state_through_a_checkpoint_after_a_restart(
+        tmp_path: Path, deletes: bool) -> None:
+    datadir = tmp_path / "data"
+    copies = range(1, 4)
+    faults = {"SDB_FAULTS": f"{MATERIALIZE_FAULT},{NEWEST_FIRST_FAULT}"}
+    server = _Server(datadir, env=faults)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server,
+                 "CREATE TABLE src (id INT, body TEXT) "
+                 "WITH (compaction_interval = 0)",
+                 "INSERT INTO src SELECT i, 'old' FROM range(0, 1000) t(i)",
+                 "VACUUM (FLUSH_TABLE) src",
+                 "UPDATE src SET body = 'new' WHERE id = 0")
+        for i in copies:
+            _execute(server, f"UPDATE src SET body = 'new' WHERE id = {i}")
+            if deletes:
+                _execute(server, f"DELETE FROM src WHERE id = {100 + i}")
+            _execute(server,
+                     f"CREATE TABLE copy_{i} WITH (compaction_interval = 0) "
+                     "AS FROM src")
+    finally:
+        server.stop()
+
+    server = _Server(datadir, env=faults)
+    try:
+        assert server.wait_ready(), server.output()
+        _execute(server, "CHECKPOINT")
+    finally:
+        server.stop()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres") as conn:
+            states = {
+                i: conn.execute(
+                    "SELECT count(*), array_agg(id ORDER BY id) "
+                    f"FILTER (WHERE body = 'new') FROM copy_{i}").fetchone()
+                for i in copies}
+    finally:
+        server.stop()
+    assert states == {
+        i: (1000 - i if deletes else 1000, list(range(i + 1)))
+        for i in copies}
+
+
 def _setting(server: _Server, name: str) -> str:
     with psycopg.connect(host="127.0.0.1", port=server.port, user="postgres",
                          dbname="postgres") as conn:

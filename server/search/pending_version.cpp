@@ -145,6 +145,19 @@ std::vector<std::weak_ptr<PendingVersion>> Lineage::Versions() const {
   return versions;
 }
 
+std::vector<const PendingVersion*> Lineage::Select(
+  const irs::containers::FlatHashSet<const PendingVersion*>& versions) const {
+  absl::MutexLock lock{&_mutex};
+  std::vector<const PendingVersion*> selected;
+  selected.reserve(std::min(_entries.size(), versions.size()));
+  for (const auto& entry : _entries) {
+    if (versions.contains(entry.key)) {
+      selected.push_back(entry.key);
+    }
+  }
+  return selected;
+}
+
 uint64_t Lineage::FrozenMemory() const {
   absl::MutexLock lock{&_mutex};
   uint64_t frozen = 0;

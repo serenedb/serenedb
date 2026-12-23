@@ -115,13 +115,17 @@ add_library(
     duckdb/civil_date_tests.cpp
     duckdb/encoding_tests.cpp
     duckdb/file_buffer_handle_group_tests.cpp
+    duckdb/file_io_tests.cpp
+    duckdb/file_system_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/local_path_tests.cpp
     duckdb/logical_type_tests.cpp
     duckdb/lru_cache_tests.cpp
     duckdb/memory_limit_tests.cpp
     duckdb/memory_stream_tests.cpp
     duckdb/numeric_cast_tests.cpp
     duckdb/parquet_decoder_tests.cpp
+    duckdb/path_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/scalar_executor_tests.cpp
     duckdb/string_type_tests.cpp
@@ -166,6 +170,10 @@ add_library(
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
     formats/protobuf_tests.cpp
+    formats/row_boundary_tests.cpp
+    formats/row_input_tests.cpp
+    formats/row_ranges_tests.cpp
+    formats/row_stream_tests.cpp
     formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp

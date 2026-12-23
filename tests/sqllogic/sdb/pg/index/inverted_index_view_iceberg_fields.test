@@ -283,6 +283,59 @@ user_id	source
 86420	web
 97531	web
 
+statement ok
+REINDEX INDEX fields_sources_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_sources_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+up_to_date	0	0	0
+
+# An index on the first two of these files, which a refresh completes.
+
+statement ok
+COPY (
+  SELECT replace(content, '"current-snapshot-id" : 5128628767169163501', '"current-snapshot-id" : 2541674261311761067')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v7.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v8.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '8'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+CREATE INDEX fields_growing_i ON fields_events USING inverted(user_id);
+
+query
+SELECT * FROM fields_growing_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+67890	NULL
+
+statement ok
+COPY (SELECT '7'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+statement ok
+REINDEX INDEX fields_growing_i;
+
+query
+SELECT action, files_added, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'fields_growing_i' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added	files_changed	files_removed
+delta	4	0	0
+
+query
+SELECT * FROM fields_growing_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
 # The fields of a struct were renamed, dropped, added and widened: every data file has other ones.
 
 statement ok

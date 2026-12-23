@@ -66,8 +66,6 @@ struct FileManifestEntry {
       .file_size = size ? duckdb::optional_idx{*size} : duckdb::optional_idx{},
     };
   }
-
-  bool operator==(const FileManifestEntry&) const = default;
 };
 
 struct IcebergTableColumns {
@@ -95,8 +93,6 @@ struct FileManifest {
 
   static std::shared_ptr<const FileManifest> Read(
     duckdb::BinaryDeserializer& in);
-
-  bool operator==(const FileManifest&) const = default;
 };
 
 }  // namespace sdb::search

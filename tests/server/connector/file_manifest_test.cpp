@@ -94,24 +94,39 @@ search::FileManifest Stored(const search::FileManifest& manifest) {
   return *search::FileManifest::Read(in);
 }
 
-TEST(FileManifestTest, a_stored_manifest_is_equal) {
+TEST(FileManifestTest, a_stored_manifest_is_read_back) {
   const auto manifest = IcebergManifest();
-  EXPECT_EQ(Stored(manifest), manifest);
-  EXPECT_EQ(Stored({}), search::FileManifest{});
+  const auto stored = Stored(manifest);
+  EXPECT_EQ(stored.version, manifest.version);
+  EXPECT_EQ(stored.table, manifest.table);
+  ASSERT_EQ(stored.entries.size(), 1);
+  const auto& file = stored.entries.at(3);
+  EXPECT_EQ(file.file_id, 3);
+  EXPECT_EQ(file.path, "s3://bucket/docs/data/a.parquet");
+  EXPECT_EQ(file.size, 629);
+  ASSERT_EQ(file.partition_constants.size(), 2);
+  EXPECT_EQ(file.partition_constants.at(1),
+            duckdb::Value::DATE(duckdb::date_t{20000}));
+  EXPECT_TRUE(file.partition_constants.at(2).IsNull());
+
+  const auto empty = Stored({});
+  EXPECT_TRUE(empty.entries.empty());
+  EXPECT_EQ(empty.version, 0);
+  EXPECT_EQ(empty.table, search::IcebergTableColumns{});
 }
 
-TEST(FileManifestTest, a_changed_column_makes_it_different) {
-  const auto manifest = IcebergManifest();
-  auto changed = manifest;
-  changed.table.columns[1].identifier = duckdb::Value::INTEGER(12);
-  EXPECT_NE(changed, manifest);
-  changed = manifest;
-  changed.table.columns[1].default_expression =
+TEST(FileManifestTest, a_changed_column_makes_the_columns_different) {
+  const auto table = IcebergManifest().table;
+  auto changed = table;
+  changed.columns[1].identifier = duckdb::Value::INTEGER(12);
+  EXPECT_NE(changed, table);
+  changed = table;
+  changed.columns[1].default_expression =
     duckdb::ConstantExpression::FromValue(duckdb::Value::INTEGER(8));
-  EXPECT_NE(changed, manifest);
-  changed = manifest;
-  changed.table.columns[4].children.pop_back();
-  EXPECT_NE(changed, manifest);
+  EXPECT_NE(changed, table);
+  changed = table;
+  changed.columns[4].children.pop_back();
+  EXPECT_NE(changed, table);
 }
 
 }  // namespace

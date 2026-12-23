@@ -100,6 +100,21 @@ statement error violates foreign key constraint
 INSERT INTO o1.s.by_last_schema VALUES (2);
 
 
+query
+SELECT constraint_text FROM sdb_constraints() WHERE constraint_type = 'FOREIGN KEY' AND table_name = 'itself' AND database_name = current_database();
+----
+constraint_text
+FOREIGN KEY (x) REFERENCES o1.s.itself(id)
+
+
+statement error violates foreign key constraint
+INSERT INTO o1.s.itself VALUES (1, 2);
+
+
+statement ok
+DROP TABLE o1.s.itself;
+
+
 statement ok
 EXPORT DATABASE '${__TEST_DIR__}/fkp_export';
 
@@ -124,7 +139,6 @@ by_database	FOREIGN KEY (x) REFERENCES o1.s.p(id)
 by_last_schema	FOREIGN KEY (x) REFERENCES o1.s.p(id)
 by_name	FOREIGN KEY (x) REFERENCES o1.s.p(id)
 by_path	FOREIGN KEY (x) REFERENCES o1.s.p(id)
-itself	FOREIGN KEY (x) REFERENCES o1.s.itself(id)
 
 
 statement error violates foreign key constraint

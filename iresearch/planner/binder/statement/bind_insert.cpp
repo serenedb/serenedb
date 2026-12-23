@@ -81,7 +81,7 @@ void Binder::TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr
 		return;
 	}
 	expr = Binder::QualifiedDefaultValue(context, table, column);
-	if (table.catalog.Supports(RemoteCapability::DEFAULTS)) {
+	if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
 		OmitColumn(table, column, column_index_map);
 	}
 }
@@ -133,7 +133,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 			value = default_value->Copy();
 			default_count++;
 		}
-		if (default_count == 0 || !table.catalog.Supports(RemoteCapability::DEFAULTS)) {
+		if (default_count == 0 || !table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
 			continue;
 		}
 		if (default_count != expr_list.values.size()) {
@@ -147,7 +147,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 
 void Binder::ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &column_values) {
 	auto &columns = table.GetColumns();
-	if (table.catalog.Supports(RemoteCapability::DEFAULTS) ||
+	if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS) ||
 	    !absl::c_any_of(columns.Logical(), [](const ColumnDefinition &col) {
 		    return col.Category() == TableColumnType::GENERATED_STORED;
 	    })) {
@@ -193,7 +193,7 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
                                                            std::unique_ptr<LogicalOperator> root,
                                                            const std::vector<LogicalType> &source_types) {
 	auto &table = insert.table;
-	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS);
 	auto source_bindings = root->GetColumnBindings();
 
 	// Compute one non-generated physical column: the user value (reordered from the source) or, when unmapped,
@@ -622,7 +622,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	auto &columns = table.GetColumns();
 	auto arbiters = ConflictArbiters(on_conflict_info, table, storage_info);
 	const auto per_row = table.catalog.SupportsInsertOnConflict();
-	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS);
 	const auto remote_default = [&](const ColumnDefinition &column) {
 		return remote_defaults &&
 		       (column.Category() == TableColumnType::GENERATED_VIRTUAL ||

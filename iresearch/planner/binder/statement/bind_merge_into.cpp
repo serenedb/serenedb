@@ -174,7 +174,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// Fill the non-generated columns' value expressions, then inline the stored generated ones against them
 		// (same single-projection model as INSERT/COPY -- no BoundReferenceExpression in the plan).
 		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
-		const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
+		const bool remote_defaults = table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS);
 		idx_t phys_idx = 0;
 		for (auto &col : table.GetColumns().Physical()) {
 			if (remote_defaults || col.Category() != TableColumnType::GENERATED_STORED) {

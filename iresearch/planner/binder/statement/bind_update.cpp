@@ -65,7 +65,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	}
 
 	auto &all_columns = table.GetColumns();
-	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS);
 
 	// Bind one column assignment and add it to the UPDATE projection. Shared by
 	// the explicit SET list and the stored-generated recompute below so the two

@@ -1,0 +1,300 @@
+control substitution on
+
+statement ok
+CREATE SERVER pg FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE SCHEMA pg.s${__DATABASE__}_ft;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE s${__DATABASE__}_ft.docs (secret text, id int PRIMARY KEY, body text, note text)');
+
+
+statement ok
+CALL postgres_execute('pg', 'INSERT INTO s${__DATABASE__}_ft.docs VALUES (''x'', 1, ''red fox'', ''plain''), (''y'', 2, ''grey owl'', ''a fox'')');
+
+
+statement ok
+CREATE VIEW ft_all AS SELECT * FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_all_i ON ft_all USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_but AS SELECT * EXCLUDE (note) FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_but_i ON ft_but USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_columns AS SELECT COLUMNS('secret|id|body') FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_columns_i ON ft_columns USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_rename AS SELECT * RENAME (body AS text) FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_rename_i ON ft_rename USING inverted(text words);
+
+
+statement ok
+CREATE VIEW ft_prefix AS SELECT COLUMNS(*) AS 't_\0' FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_prefix_i ON ft_prefix USING inverted(t_body words);
+
+
+statement ok
+CREATE VIEW ft_replace AS SELECT * REPLACE (id::text AS id) FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_replace_i ON ft_replace USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_aliases AS SELECT * FROM pg.s${__DATABASE__}_ft.docs AS t(a);
+
+
+statement ok
+CREATE INDEX ft_aliases_i ON ft_aliases USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_named (a) AS SELECT * FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_named_i ON ft_named USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_all_named (a, b, c, d) AS SELECT * FROM pg.s${__DATABASE__}_ft.docs;
+
+
+statement ok
+CREATE INDEX ft_all_named_i ON ft_all_named USING inverted(c words);
+
+
+statement ok
+CREATE VIEW ft_where AS SELECT * FROM pg.s${__DATABASE__}_ft.docs WHERE secret <> 'z';
+
+
+statement ok
+CREATE INDEX ft_where_i ON ft_where USING inverted(body words);
+
+
+# From here on only searches name the views, so nothing tells a view what its table looks like now.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ft.docs DROP secret, ADD extra int DEFAULT 7');
+
+
+statement error
+SELECT * FROM ft_all_i WHERE body @@ 'fox';
+----
+db error: ERROR: Failed to execute query "SELECT u.ord, t."body", t."secret", t."id", t."note" FROM unnest($1) WITH ORDINALITY u(k0, ord) JOIN "s<slt:ignore>_ft"."docs" AS t ON t."id" = u.k0": ERROR:  column t.secret does not exist
+LINE 1: SELECT u.ord, t."body", t."secret", t."id", t."note" FROM un...
+                                ^
+
+
+query
+SELECT * FROM ft_all_i WHERE body @@ 'fox';
+----
+id	body	note	extra
+1	red fox	plain	7
+
+
+query
+SELECT * FROM ft_but_i WHERE body @@ 'fox';
+----
+id	body	extra
+1	red fox	7
+
+
+query
+SELECT * FROM ft_columns_i WHERE body @@ 'fox';
+----
+id	body
+1	red fox
+
+
+query
+SELECT * FROM ft_rename_i WHERE text @@ 'fox';
+----
+id	text	note	extra
+1	red fox	plain	7
+
+
+query
+SELECT * FROM ft_prefix_i WHERE t_body @@ 'fox';
+----
+t_id	t_body	t_note	t_extra
+1	red fox	plain	7
+
+
+query
+SELECT *, pg_typeof(id) AS type FROM ft_replace_i WHERE body @@ 'fox';
+----
+id	body	note	extra	type
+1	red fox	plain	7	text
+
+
+query
+SELECT * FROM ft_aliases_i WHERE body @@ 'fox';
+----
+a	body	note	extra
+1	red fox	plain	7
+
+
+query
+SELECT * FROM ft_named_i WHERE body @@ 'fox';
+----
+a	body	note	extra
+1	red fox	plain	7
+
+
+query
+SELECT * FROM ft_where_i WHERE body @@ 'fox';
+----
+id	body	note	extra
+1	red fox	plain	7
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM ft_all_i WHERE body @@ 'fox';
+----
+id	body	note	extra
+1	red fox	plain	7
+
+
+connection after_crash
+query
+SELECT * FROM ft_but_i WHERE body @@ 'fox';
+----
+id	body	extra
+1	red fox	7
+
+
+connection after_crash
+query
+SELECT * FROM ft_columns_i WHERE body @@ 'fox';
+----
+id	body
+1	red fox
+
+
+connection after_crash
+query
+SELECT * FROM ft_rename_i WHERE text @@ 'fox';
+----
+id	text	note	extra
+1	red fox	plain	7
+
+
+connection after_crash
+query
+SELECT * FROM ft_prefix_i WHERE t_body @@ 'fox';
+----
+t_id	t_body	t_note	t_extra
+1	red fox	plain	7
+
+
+connection after_crash
+query
+SELECT *, pg_typeof(id) AS type FROM ft_replace_i WHERE body @@ 'fox';
+----
+id	body	note	extra	type
+1	red fox	plain	7	text
+
+
+connection after_crash
+query
+SELECT * FROM ft_aliases_i WHERE body @@ 'fox';
+----
+a	body	note	extra
+1	red fox	plain	7
+
+
+connection after_crash
+query
+SELECT * FROM ft_named_i WHERE body @@ 'fox';
+----
+a	body	note	extra
+1	red fox	plain	7
+
+
+connection after_crash
+query
+SELECT * FROM ft_where_i WHERE body @@ 'fox';
+----
+id	body	note	extra
+1	red fox	plain	7
+
+
+# A list of names that is longer than what the table has left: the view fails, a search of the columns that are left goes on.
+connection after_crash
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ft.docs DROP extra');
+
+
+connection after_crash
+statement ok
+CALL pg_clear_cache();
+
+
+connection after_crash
+query
+SELECT b, c, d FROM ft_all_named_i WHERE c @@ 'fox';
+----
+b	c	d
+1	red fox	plain
+
+
+connection after_crash
+statement error
+SELECT a FROM ft_all_named_i WHERE c @@ 'fox';
+----
+db error: ERROR: column "secret" of the indexed view is not a column of its source
+
+
+connection after_crash
+statement ok
+REINDEX INDEX ft_all_i;
+
+
+connection after_crash
+query
+SELECT * FROM ft_all_i WHERE body @@ 'owl';
+----
+id	body	note
+2	grey owl	a fox
+
+
+connection after_crash
+statement ok
+DROP SCHEMA pg.s${__DATABASE__}_ft CASCADE;

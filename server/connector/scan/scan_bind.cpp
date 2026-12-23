@@ -332,8 +332,6 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
     data->lookup.label = "view";
   }
   const bool external = spec.fast_path && IsExternalPK(spec.fast_path->pk_spec);
-  const auto& types =
-    external ? spec.fast_path->current_types : view_base.types;
   const auto names = duckdb::CreateViewInfo::VisibleNames(
     std::move(view_base.names), view_base.aliases);
   data->columns.ids = index.ColumnIds(names);
@@ -341,9 +339,10 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   irs::containers::ReserveMore(spec.column_names, names.size());
   for (duckdb::idx_t i = 0; i < names.size(); ++i) {
     const auto* used = index.Config()->FindColumn(data->columns.ids[i]);
-    data->columns.types.emplace_back(used && !external ? used->type : types[i]);
+    const auto& type = view_base.types[i];
+    data->columns.types.emplace_back(used && !external ? used->type : type);
     spec.column_names.emplace_back(names[i].GetIdentifierName());
-    if (used && external && used->type != types[i]) {
+    if (used && external && used->type != type) {
       spec.changed_columns.emplace_back(used->id);
     }
   }

@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS ch (TYPE clickhouse);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE OR REPLACE TABLE default.ft_${__DATABASE__} (secret String, id Int64, body String, note String) ENGINE = MergeTree ORDER BY id');
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'INSERT INTO default.ft_${__DATABASE__} VALUES (''x'', 1, ''red fox'', ''plain''), (''y'', 2, ''grey owl'', ''a fox'')');
+
+
+statement ok
+CREATE VIEW ft_all AS SELECT * FROM ch.default.ft_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX ft_all_i ON ft_all USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_but AS SELECT * EXCLUDE (note) FROM ch.default.ft_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX ft_but_i ON ft_but USING inverted(body words);
+
+
+statement ok
+CREATE VIEW ft_rename AS SELECT * RENAME (body AS text) FROM ch.default.ft_${__DATABASE__};
+
+
+statement ok
+CREATE INDEX ft_rename_i ON ft_rename USING inverted(text words);
+
+
+# From here on only searches name the views, so nothing tells a view what its table looks like now.
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'ALTER TABLE default.ft_${__DATABASE__} DROP COLUMN secret, ADD COLUMN extra Int32 DEFAULT 7');
+
+
+statement error
+SELECT * FROM ft_all_i WHERE body @@ 'fox';
+----
+db error: ERROR: ClickHouse error running a lookup: Code: 47. DB::Exception: Identifier 't.secret' cannot be resolved from table with name t. In scope SELECT toInt64(e.__sdb_ord) AS __sdb_ord, t.body, t.secret, t.id, t.note FROM default.ft_<slt:ignore> AS t INNER JOIN (SELECT *, row_number() OVER () AS __sdb_ord FROM lookup) AS e ON t.id = e.k0 WHERE t.id IN (SELECT k0 FROM lookup). (UNKNOWN_IDENTIFIER)
+SQL: SELECT __sdb_ord, `body`, `secret`, `id`, `note` FROM (SELECT toInt64(e.__sdb_ord) AS __sdb_ord, t.`body`, t.`secret`, t.`id`, t.`note` FROM `default`.`ft_<slt:ignore>` AS t INNER JOIN (SELECT *, row_number() OVER () AS __sdb_ord FROM `lookup`) AS e ON t.`id` = e.k0 WHERE (t.`id`) IN (SELECT k0 FROM `lookup`))
+
+
+query
+SELECT * FROM ft_all_i WHERE body @@ 'fox';
+----
+id	body	note	extra
+1	red fox	plain	7
+
+
+query
+SELECT * FROM ft_but_i WHERE body @@ 'fox';
+----
+id	body	extra
+1	red fox	7
+
+
+query
+SELECT * FROM ft_rename_i WHERE text @@ 'fox';
+----
+id	text	note	extra
+1	red fox	plain	7
+
+
+statement ok
+REINDEX INDEX ft_all_i;
+
+
+query
+SELECT * FROM ft_all_i WHERE body @@ 'owl';
+----
+id	body	note	extra
+2	grey owl	a fox	7
+
+
+statement ok
+CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'DROP TABLE default.ft_${__DATABASE__}');

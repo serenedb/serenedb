@@ -65,7 +65,7 @@ struct SegmentEntries {
 };
 
 struct SortScratch {
-  RowBuffer rows;
+  ordering::SortBuffer<ordering::WordRow> rows;
   std::span<const ordering::WordRow> order;
   std::vector<uint32_t> remap;
   std::vector<duckdb::string_t> sorted;

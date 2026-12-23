@@ -1,9 +1,5 @@
 //===----------------------------------------------------------------------===//
 //                         DuckDB
-//
-// duckdb/common/sorting/natural_sort.hpp
-//
-//
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -38,7 +34,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
 
-	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const override;
+	const ChunkRows &GetChunkRows(GlobalSourceState &global_state) const override;
 };
 
 } // namespace duckdb

@@ -35,7 +35,6 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
-#include "iresearch/utils/ordering/merge_parts.hpp"
 #include "iresearch/utils/ordering/radix_sorter.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"

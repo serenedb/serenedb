@@ -816,7 +816,7 @@ std::unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(ClientContex
 	return std::make_unique<HashedSortGlobalSourceState>(sink.Cast<HashedSortGlobalSinkState>());
 }
 
-const HashedSort::ChunkRows &HashedSort::GetHashGroups(GlobalSourceState &gstate) const {
+const HashedSort::ChunkRows &HashedSort::GetChunkRows(GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<HashedSortGlobalSourceState>();
 	return gsource.chunk_rows;
 }

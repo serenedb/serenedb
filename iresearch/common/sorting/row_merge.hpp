@@ -37,7 +37,7 @@
 #include "iresearch/common/sorting/spilled_run.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/merge_parts.hpp"
+#include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/sorted_merge.hpp"
 
@@ -166,7 +166,7 @@ class RowMerge {
 
     struct Input {
       uint64_t first_row = 0;
-      const uint64_t* places = nullptr;
+      const uint64_t* addresses = nullptr;
       const uint64_t* words = nullptr;
       size_t size;
       std::unique_ptr<RunPages> run;

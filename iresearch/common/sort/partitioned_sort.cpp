@@ -226,7 +226,7 @@ PartitionedSortGlobalSourceState::PartitionedSortGlobalSourceState(ClientContext
 
 		//	Always include an empty chunk row so join sides match up.
 		ChunkRow chunk_row;
-		const auto &child_chunks = child_strategy.GetHashGroups(*child_source);
+		const auto &child_chunks = child_strategy.GetChunkRows(*child_source);
 		if (!child_chunks.empty()) {
 			D_ASSERT(child_chunks.size() == 1);
 			chunk_row = child_chunks[0];
@@ -248,9 +248,9 @@ std::unique_ptr<GlobalSourceState> PartitionedSort::GetGlobalSourceState(ClientC
 }
 
 //===--------------------------------------------------------------------===//
-// GetHashGroups
+// GetChunkRows
 //===--------------------------------------------------------------------===//
-const PartitionedSort::ChunkRows &PartitionedSort::GetHashGroups(GlobalSourceState &gstate) const {
+const PartitionedSort::ChunkRows &PartitionedSort::GetChunkRows(GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<PartitionedSortGlobalSourceState>();
 	return gsource.chunk_rows;
 }

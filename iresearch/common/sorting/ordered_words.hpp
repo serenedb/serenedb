@@ -35,7 +35,7 @@
 
 namespace irs {
 
-struct TextWord {
+struct StoredTextWord {
   uint64_t bytes;
 };
 
@@ -58,7 +58,7 @@ IRS_FORCE_INLINE inline uint64_t OrderedWord(const T& value) {
     return Part == 0 ? static_cast<uint64_t>(value.upper) ^ kSign : value.lower;
   } else if constexpr (std::is_same_v<T, duckdb::uhugeint_t>) {
     return Part == 0 ? value.upper : value.lower;
-  } else if constexpr (std::is_same_v<T, TextWord>) {
+  } else if constexpr (std::is_same_v<T, StoredTextWord>) {
     return absl::big_endian::ToHost64(value.bytes);
   } else if constexpr (std::is_same_v<T, float>) {
     return duckdb::Radix::EncodeFloat(value);

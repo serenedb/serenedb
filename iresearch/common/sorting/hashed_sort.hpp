@@ -1,9 +1,5 @@
 //===----------------------------------------------------------------------===//
 //                         DuckDB
-//
-// duckdb/common/sorting/hashed_sort.hpp
-//
-//
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -56,7 +52,7 @@ public:
 
 	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const final;
 
-	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const final;
+	const ChunkRows &GetChunkRows(GlobalSourceState &global_state) const final;
 
 	void RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const final;
 

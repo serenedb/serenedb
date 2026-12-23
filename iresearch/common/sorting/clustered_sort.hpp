@@ -48,7 +48,7 @@ public:
 	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const final;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const final;
 	std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const final;
-	const ChunkRows &GetHashGroups(GlobalSourceState &gstate) const final;
+	const ChunkRows &GetChunkRows(GlobalSourceState &gstate) const final;
 
 private:
 	void HashRuns(ClientContext &client, std::span<FullSort::Run> runs, GlobalSinkState &hashed_state) const;

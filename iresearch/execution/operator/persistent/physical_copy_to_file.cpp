@@ -2552,7 +2552,7 @@ bool PartitionedCopyState::IsCombineComplete() const {
 void PartitionedCopyState::CreateTaskList() {
 	global_source_state =
 	    partitioned_copy.sort_strategy->GetGlobalSourceState(partitioned_copy.context, *global_sink_state);
-	const auto &chunk_rows = partitioned_copy.sort_strategy->GetHashGroups(*global_source_state);
+	const auto &chunk_rows = partitioned_copy.sort_strategy->GetChunkRows(*global_source_state);
 	hash_groups.resize(chunk_rows.size());
 
 	for (idx_t group_idx = 0; group_idx < hash_groups.size(); ++group_idx) {
@@ -3135,12 +3135,12 @@ std::unique_ptr<ColumnDataCollection> PartitionedCopy::SortPartitionCollection(E
 	sort_strategy->Finalize(context, finalize_input);
 
 	auto global_source_state = sort_strategy->GetGlobalSourceState(context, *global_sink_state);
-	const auto &hash_groups = sort_strategy->GetHashGroups(*global_source_state);
+	const auto &chunk_rows = sort_strategy->GetChunkRows(*global_source_state);
 
 	auto local_source_state = sort_strategy->GetLocalSourceState(execution_context, *global_source_state);
 	OperatorSourceInput source_input {*global_source_state, *local_source_state, interrupt_state};
-	for (idx_t group_idx = 0; group_idx < hash_groups.size(); group_idx++) {
-		if (!hash_groups[group_idx].count) {
+	for (idx_t group_idx = 0; group_idx < chunk_rows.size(); group_idx++) {
+		if (!chunk_rows[group_idx].count) {
 			continue;
 		}
 

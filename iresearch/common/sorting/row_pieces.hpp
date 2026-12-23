@@ -57,7 +57,7 @@ class RowHeap {
 
 struct SortedPiece {
   std::vector<duckdb::AllocatedData> rows;
-  std::unique_ptr<uint64_t[]> places;
+  std::unique_ptr<uint64_t[]> addresses;
   std::unique_ptr<uint64_t[]> words;
   size_t size = 0;
   size_t width = 0;
@@ -66,8 +66,8 @@ struct SortedPiece {
   RowHeap texts;
 
   uint64_t Row(size_t at) const {
-    return places
-             ? places[at]
+    return addresses
+             ? addresses[at]
              : reinterpret_cast<uintptr_t>(rows.front().get()) + at * width;
   }
 
@@ -103,7 +103,7 @@ struct SortedPiece {
     for (const auto& block : rows) {
       bytes += block.GetSize();
     }
-    for (const auto* beside : {places.get(), words.get()}) {
+    for (const auto* beside : {addresses.get(), words.get()}) {
       bytes += beside ? size * sizeof(uint64_t) : 0;
     }
     return bytes;
@@ -117,11 +117,11 @@ class RowUnit {
   RowUnit(const RowUnit&) = delete;
   RowUnit& operator=(const RowUnit&) = delete;
 
-  static size_t KeyBytes(const RowFormat& format);
+  static size_t BytesBesideRow(const RowFormat& format);
 
   size_t Size() const { return _size; }
   size_t Bytes() const {
-    return _size * (_format.Width() + _key_bytes) + _heap.Used();
+    return _size * (_format.Width() + _bytes_beside_row) + _heap.Used();
   }
 
   void Append(duckdb::DataChunk& rows, size_t expected_rows, bool streams);
@@ -135,7 +135,7 @@ class RowUnit {
  private:
   uint64_t Row(size_t at) const {
     return _format.RowsStay()
-             ? _places[at]
+             ? _addresses[at]
              : reinterpret_cast<uintptr_t>(_rows.front().get()) +
                  at * _format.Width();
   }
@@ -149,9 +149,9 @@ class RowUnit {
 
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
-  const size_t _key_bytes;
+  const size_t _bytes_beside_row;
   std::vector<duckdb::AllocatedData> _rows;
-  std::vector<uint64_t> _places;
+  std::vector<uint64_t> _addresses;
   ScratchVector<duckdb::data_t> _stage;
   size_t _size = 0;
   RowHeap _heap;

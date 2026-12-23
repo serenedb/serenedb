@@ -87,7 +87,7 @@ std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(ClientConte
 	return std::make_unique<NaturalSortGlobalSourceState>(sink.Cast<NaturalSortGlobalSinkState>());
 }
 
-const NaturalSort::ChunkRows &NaturalSort::GetHashGroups(GlobalSourceState &gstate) const {
+const NaturalSort::ChunkRows &NaturalSort::GetChunkRows(GlobalSourceState &gstate) const {
 	return gstate.Cast<NaturalSortGlobalSourceState>().chunk_rows;
 }
 

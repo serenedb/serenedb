@@ -562,7 +562,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr uint32_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
   const auto key_bytes =
-    irs::KeyColumns::kSortingBytes +
+    irs::KeyColumns::kMostSortingBytes +
     irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT) +
     sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
@@ -605,7 +605,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
   const auto row_bytes =
     kKeys * (sizeof(int64_t) +
              irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT)) +
-    irs::KeyColumns::kSortingBytes + sizeof(uint32_t);
+    irs::KeyColumns::kMostSortingBytes + sizeof(uint32_t);
   auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
   options.limits.memory = kLimit;
   const auto dir = MemoryDir();

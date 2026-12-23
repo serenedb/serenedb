@@ -244,7 +244,7 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
   const size_t together =
     _row_lines == 0 ? _format.RowsTogether() : RowsAhead();
   if (const size_t first = std::min(count, together); _fetched < first) {
-    PrefetchLines(rows.first(first).subspan(_fetched), 0, _row_lines);
+    PrefetchRows(rows.first(first).subspan(_fetched), 0, _row_lines);
   }
   for (size_t begin = 0; begin < count; begin += together) {
     const size_t end = std::min(begin + together, count);
@@ -260,8 +260,8 @@ void RowGatherer::Gather(size_t count, duckdb::DataChunk& to,
   to.SetChildCardinality(count);
 }
 
-void RowGatherer::PrefetchLines(std::span<const data_ptr_t> rows, size_t begin,
-                                size_t end) const {
+void RowGatherer::PrefetchRows(std::span<const data_ptr_t> rows, size_t begin,
+                               size_t end) const {
   const size_t last = _format.Width() - 1;
   for (size_t line = begin; line < end; ++line) {
     const size_t at = std::min(line * ABSL_CACHELINE_SIZE, last);
@@ -276,8 +276,8 @@ void RowGatherer::GatherSlice(size_t begin, size_t count,
                               duckdb::DataChunk& to) {
   const auto slice = _slices.Slice(begin, count);
   for (size_t at = 0; at < _sliced.size(); ++at) {
-    PrefetchLines(next, _row_lines * at / _sliced.size(),
-                  _row_lines * (at + 1) / _sliced.size());
+    PrefetchRows(next, _row_lines * at / _sliced.size(),
+                 _row_lines * (at + 1) / _sliced.size());
     const uint32_t i = _sliced[at];
     const auto column = _state.column_ids[i];
     if (const size_t words = _format.Columns().TextWords(column); words != 0) {

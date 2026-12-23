@@ -428,10 +428,10 @@ std::vector<duckdb::data_ptr_t> FirstRows(
                    std::max<size_t>(rows.size(), STANDARD_VECTOR_SIZE)));
   VisitVectors(rows, [&](size_t, size_t count, duckdb::Vector& locations) {
     GatherKeys(bound, groups, locations, count, keys);
-    bound.keys.Reference(keys, keys, keyed);
+    bound.keys.Fill(keys, keys, keyed);
     all.Append(keyed);
   });
-  const auto sorted = BatchSorter{bound.keys, bound.limit}.Sort(all, 0);
+  const auto sorted = BatchSorter{bound.keys, bound.limit}.Sort(all, 0, 1);
   first.reserve(sorted.rows.size());
   for (const auto row : sorted.rows) {
     first.push_back(rows[row]);
@@ -554,7 +554,7 @@ void BoundedGroups::AddToBatch(duckdb::GroupedAggregateHashTable& table,
   }
   table.SliceNewGroups(_new_groups, created);
   _new_keys.ReferenceColumns(_new_groups, _bound.columns);
-  _bound.keys.Reference(_new_keys, _new_keys, _keyed);
+  _bound.keys.Fill(_new_keys, _new_keys, _keyed);
   _batch.Append(_keyed, duckdb::VectorAppendMode::ALLOW_RESIZE);
   if (_counting != Counting::Alone) {
     _bound.AddGroups(created);
@@ -565,7 +565,7 @@ void BoundedGroups::AddToBatch(duckdb::GroupedAggregateHashTable& table,
 }
 
 void BoundedGroups::CountBatch() {
-  const auto batch = _sorter.Sort(_batch, 0);
+  const auto batch = _sorter.Sort(_batch, 0, BatchSorter::kQuantiles);
   NoteKeys(batch);
   if (!batch.bound.empty()) {
     _bound.boundary.Update(duckdb::string_t{batch.bound});

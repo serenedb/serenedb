@@ -57,7 +57,7 @@ void TopNRows::SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const {
 
 void TopNRows::Add(const duckdb::DataChunk& input,
                    const duckdb::DataChunk& orders) {
-  _columns.Reference(input, orders, _input);
+  _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
   std::span added{RoomFor(_added, input.size()), input.size()};
   for (size_t i = 0; i < added.size(); ++i) {
@@ -95,7 +95,7 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 }
 
 void TopNRows::Share() {
-  const auto batch = _sorter.Sort(_rows, _shared);
+  const auto batch = _sorter.Sort(_rows, _shared, BatchSorter::kQuantiles);
   batch.AddPoints(_points);
   _known.Add(_points);
   _shared = _rows.size();

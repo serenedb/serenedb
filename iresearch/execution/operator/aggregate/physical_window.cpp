@@ -461,19 +461,19 @@ WindowGlobalSourceState::WindowGlobalSourceState(ClientContext &client, WindowGl
 	auto &sort_strategy = *gsink.sort_strategy;
 
 	hashed_source = sort_strategy.GetGlobalSourceState(client, *gsink.strategy_sink);
-	auto &hash_groups = sort_strategy.GetHashGroups(*hashed_source);
+	auto &chunk_rows = sort_strategy.GetChunkRows(*hashed_source);
 
-	for (idx_t bin_idx = 0; bin_idx < hash_groups.size(); ++bin_idx) {
-		const auto block_count = hash_groups[bin_idx].chunks;
+	for (idx_t bin_idx = 0; bin_idx < chunk_rows.size(); ++bin_idx) {
+		const auto block_count = chunk_rows[bin_idx].chunks;
 		if (!block_count) {
 			continue;
 		}
 
 		const idx_t group_idx = window_hash_groups.size();
-		auto window_hash_group = std::make_unique<WindowHashGroup>(gsink, hash_groups[bin_idx], group_idx, bin_idx);
+		auto window_hash_group = std::make_unique<WindowHashGroup>(gsink, chunk_rows[bin_idx], group_idx, bin_idx);
 		window_hash_group->batch_base = total_rows;
 		total_blocks += block_count;
-		total_rows += hash_groups[bin_idx].count;
+		total_rows += chunk_rows[bin_idx].count;
 
 		window_hash_groups.emplace_back(std::move(window_hash_group));
 	}

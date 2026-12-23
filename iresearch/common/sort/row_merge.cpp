@@ -40,7 +40,7 @@
 namespace irs {
 namespace {
 
-void PrefetchLines(const void* begin, size_t bytes, size_t step) {
+void PrefetchBlock(const void* begin, size_t bytes, size_t step) {
   const auto* const from = static_cast<const char*>(begin);
   for (size_t at = 0; at < bytes; at += step) {
     __builtin_prefetch(from + at);
@@ -492,7 +492,7 @@ RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
     if (begin < end) {
       _inputs.push_back({
         .first_row = piece.Row(begin),
-        .places = piece.places ? piece.places.get() + begin : nullptr,
+        .addresses = piece.addresses ? piece.addresses.get() + begin : nullptr,
         .words = merge._holds_words ? piece.words.get() + begin : nullptr,
         .size = end - begin,
         .piece = &piece,
@@ -583,9 +583,9 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
     return size;
   }
   const size_t size = std::min(count, from.size - begin);
-  if (from.places) {
+  if (from.addresses) {
     for (size_t i = 0; i < size; ++i) {
-      to[i].row = from.places[begin + i];
+      to[i].row = from.addresses[begin + i];
     }
     return size;
   }
@@ -650,14 +650,14 @@ void RowMerge::PartSource::Locate(std::span<ordering::InputRows> rows,
       continue;
     }
     if (from.words) {
-      PrefetchLines(from.words + begin, count * sizeof(uint64_t),
+      PrefetchBlock(from.words + begin, count * sizeof(uint64_t),
                     ABSL_CACHELINE_SIZE);
-    } else if (from.places) {
+    } else if (from.addresses) {
       for (size_t i = 0; i < count; ++i) {
         __builtin_prefetch(RowAt(to[i].row));
       }
     } else {
-      PrefetchLines(RowAt(to->row), count * width,
+      PrefetchBlock(RowAt(to->row), count * width,
                     std::max<size_t>(width, ABSL_CACHELINE_SIZE));
     }
     to += count;

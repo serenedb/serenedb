@@ -32,7 +32,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/utils/ordering/merge_parts.hpp"
+#include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/sorted_merge.hpp"
 

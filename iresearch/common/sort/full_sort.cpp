@@ -525,7 +525,6 @@ void FullSortRunCollector::ExtendRunBackwards(FullSortGlobalSinkState &gstate, O
 //===--------------------------------------------------------------------===//
 // FullSortLocalSinkState
 //===--------------------------------------------------------------------===//
-// Formerly PartitionLocalSinkState
 class FullSortLocalSinkState : public LocalSinkState {
 public:
 	FullSortLocalSinkState(ClientContext &client, const FullSort &full_sort)
@@ -709,7 +708,7 @@ std::unique_ptr<GlobalSourceState> FullSort::GetGlobalSourceState(ClientContext 
 	return std::make_unique<FullSortGlobalSourceState>(sink.Cast<FullSortGlobalSinkState>());
 }
 
-const FullSort::ChunkRows &FullSort::GetHashGroups(GlobalSourceState &gstate) const {
+const FullSort::ChunkRows &FullSort::GetChunkRows(GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<FullSortGlobalSourceState>();
 	return gsource.chunk_rows;
 }

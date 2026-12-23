@@ -674,7 +674,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 		auto &sort_strategy = *gsink.sort_strategies[child];
 		auto &strategy_sink = gsink.strategy_sinks[child];
 		auto hashed_source = sort_strategy.GetGlobalSourceState(client, *strategy_sink);
-		child_groups[child] = sort_strategy.GetHashGroups(*hashed_source);
+		child_groups[child] = sort_strategy.GetChunkRows(*hashed_source);
 		hashed_sources[child] = std::move(hashed_source);
 	}
 

@@ -65,7 +65,7 @@ class ParallelSort {
         for (size_t i = 0; i < _keys.size(); ++i) {
           keys.data[i].Reference(input.data[_keys[i].column]);
         }
-        _columns.Reference(input, keys, rows);
+        _columns.Fill(input, keys, rows);
         _sorter.Append(local, rows);
       });
       _sorter.Finish(local);

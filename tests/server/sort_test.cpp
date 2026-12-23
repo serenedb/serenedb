@@ -934,7 +934,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     for (const auto& chunk : table.chunks) {
       keys.Reset();
       executor.Execute(*chunk, keys);
-      columns.Reference(*chunk, keys, rows);
+      columns.Fill(*chunk, keys, rows);
       unit.Append(rows, table.rows, streams);
     }
     unit.Sort();

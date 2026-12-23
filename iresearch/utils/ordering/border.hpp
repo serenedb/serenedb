@@ -22,6 +22,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
+#include <vector>
+
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::ordering {
 
@@ -48,6 +52,43 @@ auto BorderOrder(Less less) {
       }
       return lhs.input != rhs.input ? lhs.input < rhs.input : lhs.row < rhs.row;
     };
+}
+
+template<typename Item>
+struct Sample {
+  Border<Item> border;
+  size_t rows;
+  size_t before = 0;
+};
+
+template<typename Item, typename Less>
+size_t RankSamples(std::span<Sample<Item>> samples, Less less) {
+  UnstableSort(samples, [before = BorderOrder(less)](const Sample<Item>& lhs,
+                                                     const Sample<Item>& rhs) {
+    return before(lhs.border, rhs.border);
+  });
+  size_t rows = 0;
+  for (Sample<Item>& sample : samples) {
+    sample.before = rows;
+    rows += sample.rows;
+  }
+  return rows;
+}
+
+template<typename Item, typename Less>
+std::vector<Border<Item>> ChooseBorders(std::span<Sample<Item>> samples,
+                                        size_t parts, Less less) {
+  const size_t total = RankSamples(samples, less);
+  std::vector<Border<Item>> borders;
+  borders.reserve(parts);
+  for (const Sample<Item>& sample : samples) {
+    const size_t part = sample.before * parts / total;
+    const size_t next = (sample.before + sample.rows) * parts / total;
+    if (next != part && borders.size() + 1 < parts) {
+      borders.push_back(sample.border);
+    }
+  }
+  return borders;
 }
 
 }  // namespace irs::ordering

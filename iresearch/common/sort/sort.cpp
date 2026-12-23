@@ -113,7 +113,7 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	    bounded && !bounded->filter.Slice(gstate.bound->boundary, lstate.order_values, chunk, bounded->sel)) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
-	rows.Reference(chunk, lstate.order_values, lstate.rows);
+	rows.Fill(chunk, lstate.order_values, lstate.rows);
 	gstate.sorter.Append(*lstate.sorted, lstate.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }

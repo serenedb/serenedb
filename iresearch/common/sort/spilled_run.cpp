@@ -187,10 +187,10 @@ RunReader::RunReader(duckdb::ClientContext& context,
     _run{run},
     _next{page},
     _end{end} {
-  Expect();
+  HintNext();
 }
 
-void RunReader::Expect() const {
+void RunReader::HintNext() const {
   if (_next != _end) {
     const SpilledPage& page = _run.pages[_next];
     page.file->HintRead(page.range);
@@ -212,7 +212,7 @@ void RunReader::Forget() {
 
 RunReader::Page RunReader::ReadPage(size_t kept) {
   const SpilledPage& page = _run.pages[_next++];
-  Expect();
+  HintNext();
   while (!_pages.empty() && _pages.front().End() <= kept) {
     _retired.push_back(std::move(_pages.front()));
     _pages.erase(_pages.begin());

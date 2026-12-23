@@ -75,7 +75,7 @@ void KnownRows::Reset() {
 }
 
 SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
-                              size_t parts) {
+                              size_t quantiles) {
   SDB_ASSERT(begin < rows.size());
   const auto columns = _columns.Keys();
   for (size_t i = 0; i < columns.size(); ++i) {
@@ -120,7 +120,7 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
   const auto add_quantile = [&](size_t row) {
     batch.quantiles.push_back({_columns.SortKeyOf(rows, batch.rows[row]), row});
   };
-  const size_t step = math::DivCeil64(count, parts);
+  const size_t step = math::DivCeil64(count, quantiles);
   for (size_t row = 0; row < count - 1; row += step) {
     add_quantile(row);
   }

@@ -88,15 +88,15 @@ size_t RowSorter::UnitBytes() const {
   const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
   size_t cached = CachedBytes(_threads);
   if (_format.RowsStay()) {
-    const size_t keys = RowUnit::KeyBytes(_format);
-    cached = std::min(cached / keys * (CollectedRowBytes() + keys), kMost);
+    const size_t beside = RowUnit::BytesBesideRow(_format);
+    cached = std::min(cached / beside * (CollectedRowBytes() + beside), kMost);
   }
   const size_t wanted = std::clamp(sorted / kUnits, cached, kMost);
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
 size_t RowSorter::UnitRows() const {
-  return UnitBytes() / (CollectedRowBytes() + RowUnit::KeyBytes(_format));
+  return UnitBytes() / (CollectedRowBytes() + RowUnit::BytesBesideRow(_format));
 }
 
 size_t RowSorter::PageBytes() const {
@@ -108,7 +108,8 @@ size_t RowSorter::PageBytes() const {
 size_t RowSorter::CollectingBytes() const {
   const size_t unit_rows = std::max<size_t>(UnitRows(), STANDARD_VECTOR_SIZE);
   return _collecting.load(std::memory_order_relaxed) * unit_rows *
-         (HeldCopies() * CollectedRowBytes() + RowUnit::KeyBytes(_format));
+         (HeldCopies() * CollectedRowBytes() +
+          RowUnit::BytesBesideRow(_format));
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {

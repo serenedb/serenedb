@@ -79,9 +79,8 @@ class KeyedRows {
   const std::vector<KeyRange>& KeyRanges() const { return _key_ranges; }
 
   void Initialize(duckdb::Allocator& allocator, duckdb::DataChunk& rows) const;
-  void Reference(const duckdb::DataChunk& input,
-                 const duckdb::DataChunk& orders,
-                 duckdb::DataChunk& rows) const;
+  void Fill(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,
+            duckdb::DataChunk& rows) const;
   std::string SortKeyOf(const duckdb::DataChunk& rows, size_t row) const;
 
   template<typename ValueOf>

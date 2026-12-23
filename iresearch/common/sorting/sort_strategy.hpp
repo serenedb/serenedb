@@ -1,9 +1,5 @@
 //===----------------------------------------------------------------------===//
 //                         DuckDB
-//
-// duckdb/common/sorting/sort_strategy.hpp
-//
-//
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -98,7 +94,7 @@ public:
 		idx_t count = 0;
 	};
 	using ChunkRows = std::vector<ChunkRow>;
-	virtual const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const = 0;
+	virtual const ChunkRows &GetChunkRows(GlobalSourceState &global_state) const = 0;
 
 	virtual void RegisterHyperLogLog(LocalSinkState &local_state, ParallelHyperLogLogLocalState &hll_state) const;
 

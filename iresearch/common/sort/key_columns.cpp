@@ -94,8 +94,9 @@ ordering::WordRange RangeOf(const duckdb::UnifiedVectorFormat& format,
 
 template class ordering::KeySorter<KeyArrays>;
 
-std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
-                                             RowBuffer& rows, size_t n) {
+std::span<const ordering::WordRow> SortTexts(
+  const duckdb::string_t* texts, ordering::SortBuffer<ordering::WordRow>& rows,
+  size_t n) {
   const ordering::KeyPart<KeyArrays::Source> text{
     .source = {.texts = texts},
     .is_text = true,
@@ -108,7 +109,7 @@ void SortTextsInPlace(std::span<duckdb::string_t> texts) {
   if (n < 2) {
     return;
   }
-  RowBuffer rows;
+  ordering::SortBuffer<ordering::WordRow> rows;
   ordering::WordRow* const items = rows.Start(n);
   for (size_t i = 0; i < n; ++i) {
     items[i].row = i;

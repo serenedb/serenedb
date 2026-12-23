@@ -1,9 +1,5 @@
 //===----------------------------------------------------------------------===//
 //                         DuckDB
-//
-// duckdb/common/sorting/full_sort.hpp
-//
-//
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -65,7 +61,7 @@ public:
 
 	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const final;
 
-	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const final;
+	const ChunkRows &GetChunkRows(GlobalSourceState &global_state) const final;
 
 public:
 	// OVER(...) (sorting)

@@ -274,9 +274,9 @@ std::vector<idx_t> ClusteredSort::GetPartitionBegins(const idx_t hash_bin, Opera
 	return gsource.sort.GetPartitionBegins(hash_bin, chosen);
 }
 
-const ClusteredSort::ChunkRows &ClusteredSort::GetHashGroups(GlobalSourceState &gstate) const {
+const ClusteredSort::ChunkRows &ClusteredSort::GetChunkRows(GlobalSourceState &gstate) const {
 	auto &gsource = gstate.Cast<ClusteredSortGlobalSourceState>();
-	return gsource.sort.GetHashGroups(*gsource.state);
+	return gsource.sort.GetChunkRows(*gsource.state);
 }
 
 } // namespace duckdb

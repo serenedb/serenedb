@@ -74,7 +74,7 @@ void RowHeap::Restart() {
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
-    _key_bytes{KeyBytes(format)},
+    _bytes_beside_row{BytesBesideRow(format)},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
     _copier{format} {
@@ -93,9 +93,9 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   _key_values.Initialize(allocator, types, is_text);
 }
 
-size_t RowUnit::KeyBytes(const RowFormat& format) {
-  return KeyColumns::kSortingBytes + sizeof(uint32_t) + format.KeyArrayBytes() +
-         (format.RowsStay() ? sizeof(uint64_t) : 0);
+size_t RowUnit::BytesBesideRow(const RowFormat& format) {
+  return KeyColumns::kMostSortingBytes + sizeof(uint32_t) +
+         format.KeyArrayBytes() + (format.RowsStay() ? sizeof(uint64_t) : 0);
 }
 
 data_ptr_t RowUnit::MakeRoom(size_t count, size_t expected_rows) {
@@ -109,7 +109,7 @@ data_ptr_t RowUnit::MakeRoom(size_t count, size_t expected_rows) {
     const data_ptr_t rows =
       _rows.emplace_back(_allocator.Allocate(count * width)).get();
     for (size_t i = 0; i < count; ++i) {
-      _places.push_back(reinterpret_cast<uintptr_t>(rows) + i * width);
+      _addresses.push_back(reinterpret_cast<uintptr_t>(rows) + i * width);
     }
     return rows;
   }
@@ -225,9 +225,9 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
   SortedPiece piece;
   if (stay) {
     piece.rows = std::exchange(_rows, {});
-    piece.places = std::make_unique_for_overwrite<uint64_t[]>(count);
+    piece.addresses = std::make_unique_for_overwrite<uint64_t[]>(count);
     for (size_t i = 0; i < count; ++i) {
-      piece.places[i] = row_of(i);
+      piece.addresses[i] = row_of(i);
     }
   } else {
     piece.rows.push_back(
@@ -251,7 +251,7 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
 void RowUnit::Clear() {
   if (_format.RowsStay()) {
     _rows.clear();
-    _places.clear();
+    _addresses.clear();
   }
   _heap.Restart();
   _keys.Clear();
@@ -263,7 +263,7 @@ void RowUnit::Shorten(SortedPiece& piece, size_t count) {
   auto rows = CopyRows(count, _format.HeapBytes(count, row_of), false, row_of);
   piece.rows.clear();
   piece.rows.push_back(std::move(rows));
-  piece.places.reset();
+  piece.addresses.reset();
   piece.texts = {};
   if (piece.words) {
     auto words = std::make_unique_for_overwrite<uint64_t[]>(count);

@@ -70,10 +70,9 @@ class KeyArrays {
 
 extern template class ordering::KeySorter<KeyArrays>;
 
-using RowBuffer = ordering::SortBuffer<ordering::WordRow>;
-
-std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
-                                             RowBuffer& rows, size_t n);
+std::span<const ordering::WordRow> SortTexts(
+  const duckdb::string_t* texts, ordering::SortBuffer<ordering::WordRow>& rows,
+  size_t n);
 void SortTextsInPlace(std::span<duckdb::string_t> texts);
 
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to);
@@ -134,7 +133,7 @@ class KeyColumns {
   KeyColumns(const KeyColumns&) = delete;
   KeyColumns& operator=(const KeyColumns&) = delete;
 
-  static constexpr uint64_t kSortingBytes = 2 * sizeof(ordering::WordRow);
+  static constexpr uint64_t kMostSortingBytes = 2 * sizeof(ordering::WordRow);
 
   static uint64_t ColumnBytes(const duckdb::LogicalType& type);
 

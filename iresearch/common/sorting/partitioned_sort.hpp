@@ -1,9 +1,5 @@
 //===----------------------------------------------------------------------===//
 //                         DuckDB
-//
-// duckdb/common/sorting/partitioned_sort.hpp
-//
-//
 //===----------------------------------------------------------------------===//
 
 #pragma once
@@ -40,7 +36,7 @@ public:
 	// Non-Standard Interface
 	//===--------------------------------------------------------------------===//
 	void SortColumnData(ExecutionContext &context, hash_t hash_bin, OperatorSinkFinalizeInput &finalize) const override;
-	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const override;
+	const ChunkRows &GetChunkRows(GlobalSourceState &global_state) const override;
 	void MaterializeColumnData(ExecutionContext &context, idx_t hash_bin, OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
 	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const override;

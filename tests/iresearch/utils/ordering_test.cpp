@@ -33,7 +33,6 @@
 #include <iresearch/utils/ordering/border.hpp>
 #include <iresearch/utils/ordering/key_plan.hpp>
 #include <iresearch/utils/ordering/key_sorter.hpp>
-#include <iresearch/utils/ordering/merge_parts.hpp>
 #include <iresearch/utils/ordering/radix_sort.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>

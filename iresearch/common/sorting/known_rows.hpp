@@ -87,13 +87,15 @@ struct SortedBatch {
 
 class BatchSorter {
  public:
+  static constexpr size_t kQuantiles = 16;
+
   BatchSorter(const KeyedRows& columns, size_t limit)
     : _columns{columns},
       _limit{limit},
       _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()} {}
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
-                   size_t parts = 16);
+                   size_t quantiles);
 
  private:
   const KeyedRows& _columns;

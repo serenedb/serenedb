@@ -91,7 +91,7 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
   if (row_bytes == 0) {
     return 0;
   }
-  return rows * (sizeof(uint32_t) + KeyColumns::kSortingBytes + row_bytes) +
+  return rows * (sizeof(uint32_t) + KeyColumns::kMostSortingBytes + row_bytes) +
          key_bytes;
 }
 

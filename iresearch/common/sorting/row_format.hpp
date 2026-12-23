@@ -85,7 +85,7 @@ class RowValues {
       return;
     }
     if (source.is_text_word) {
-      WithWords<0, TextWord>(source, use);
+      WithWords<0, StoredTextWord>(source, use);
       return;
     }
     duckdb::VisitPhysicalType(source.type, [&]<typename T>() {
@@ -235,8 +235,8 @@ class RowGatherer {
               std::span<const duckdb::data_ptr_t> next = {});
 
  private:
-  void PrefetchLines(std::span<const duckdb::data_ptr_t> rows, size_t begin,
-                     size_t end) const;
+  void PrefetchRows(std::span<const duckdb::data_ptr_t> rows, size_t begin,
+                    size_t end) const;
   void GatherSlice(size_t begin, size_t count,
                    std::span<const duckdb::data_ptr_t> next,
                    duckdb::DataChunk& to);

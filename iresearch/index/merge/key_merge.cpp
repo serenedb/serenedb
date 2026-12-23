@@ -511,7 +511,7 @@ void KeyOrder::Begin(size_t partitions) {
   }
   _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
   _cursor_row_bytes =
-    KeyColumns::kSortingBytes + 2 * (_sort_row_bytes + _key_row_bytes);
+    KeyColumns::kMostSortingBytes + 2 * (_sort_row_bytes + _key_row_bytes);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{
     .kind = PhaseKind::Init,
@@ -626,7 +626,7 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
     case PhaseKind::SortRuns: {
       const auto permutation = _rows * sizeof(uint32_t);
       return {
-        .open = _rows * (KeyColumns::kSortingBytes + _sort_row_bytes) +
+        .open = _rows * (KeyColumns::kMostSortingBytes + _sort_row_bytes) +
                 _key_bytes + 3 * permutation,
         .held = permutation,
       };
@@ -747,7 +747,7 @@ void AddSortFootprint(SortFootprint& total,
 }
 
 uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
-  constexpr uint64_t kOrderRowBytes = KeyColumns::kSortingBytes +
+  constexpr uint64_t kOrderRowBytes = KeyColumns::kMostSortingBytes +
                                       3 * sizeof(uint32_t) + sizeof(doc_id_t) +
                                       sizeof(uint16_t);
   constexpr uint64_t kKeptRowBytes =

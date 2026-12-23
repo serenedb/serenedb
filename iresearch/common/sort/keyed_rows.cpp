@@ -226,9 +226,9 @@ void KeyedRows::Initialize(duckdb::Allocator& allocator,
   rows.Initialize(allocator, _types, is_written);
 }
 
-void KeyedRows::Reference(const duckdb::DataChunk& input,
-                          const duckdb::DataChunk& orders,
-                          duckdb::DataChunk& rows) const {
+void KeyedRows::Fill(const duckdb::DataChunk& input,
+                     const duckdb::DataChunk& orders,
+                     duckdb::DataChunk& rows) const {
   const size_t count = input.size();
   rows.Reset();
   for (const auto& [column, from] : _inputs) {

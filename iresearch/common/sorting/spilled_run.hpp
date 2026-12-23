@@ -166,7 +166,7 @@ class RunReader {
   };
 
   Page ReadPage(size_t kept);
-  void Expect() const;
+  void HintNext() const;
 
   PageReader _reader;
   const RowFormat& _format;

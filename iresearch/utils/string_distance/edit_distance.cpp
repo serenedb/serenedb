@@ -571,7 +571,6 @@ IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
 }
 
 constexpr size_t kLeastWaveBytes = 3 * kBlock;
-constexpr uint64_t kLeastHopeless = 64;
 constexpr std::array<uint8_t, 16> kCharacterBytes{1, 1, 1, 1, 1, 1, 1, 1,
                                                   1, 1, 1, 1, 2, 2, 3, 4};
 
@@ -607,8 +606,10 @@ class PairRun {
   static constexpr size_t kHeadBlock = 2 * kBlock;
   static constexpr uint64_t kMostInBlock = kHeadBlock / 2;
 
-  IRS_FORCE_INLINE explicit PairRun(duckdb::ClientContext* context) noexcept
+  IRS_FORCE_INLINE explicit PairRun(duckdb::ClientContext* context,
+                                    int32_t searches = 1) noexcept
     : _budget{context},
+      _searches{searches},
       _units{context, _inline},
       _table{context, {}},
       _index{context, {}},
@@ -623,33 +624,33 @@ class PairRun {
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
+  static uint64_t SearchCost(uint64_t edits) noexcept {
+    return Core::kSwaps == Swaps::Apart ? 2 * edits * edits
+                                        : edits * (edits / 4 + 4);
+  }
+
+  static uint64_t EditsWithin(uint64_t cost) noexcept {
+    const auto root = [](uint64_t square) {
+      return static_cast<uint64_t>(std::sqrt(static_cast<double>(square)));
+    };
+    return Core::kSwaps == Swaps::Apart ? root(cost / 2)
+                                        : root(4 * cost + 64) - 8;
+  }
+
+  static uint64_t BandCost(uint64_t most, size_t columns) noexcept {
+    return (most / kWordBits + 1) * columns;
+  }
+
   struct WavePlan {
     uint64_t last;
     uint64_t hopeless;
   };
 
-  static WavePlan PlanWaves(uint64_t most, size_t units) noexcept {
-    struct Reach {
-      double all;
-      double some;
-    };
-    using Reaches = std::array<Reach, 3>;
-    constexpr Reaches kReaches =
-      Core::kSwaps == Swaps::Apart
-        ? Reaches{{{1.0, 0.75}, {1.5, 0.6}, {1.2, 1.2}}}
-      : Core::kReplaces ? Reaches{{{1.4, 1.2}, {2.0, 1.4}, {1.5, 1.5}}}
-                        : Reaches{{{2.0, 1.7}, {2.8, 2.0}, {1.8, 1.8}}};
-    const Reach reach = kReaches[most <= kMostNarrow<uint64_t>   ? 0
-                                 : most <= kMostNarrow<WideWord> ? 1
-                                                                 : 2];
-    const double root = std::sqrt(static_cast<double>(units));
-    const double all = reach.all * root;
-    const bool alone = static_cast<double>(most) <= all;
-    const uint64_t last =
-      alone ? most : static_cast<uint64_t>(reach.some * root);
-    const uint64_t hopeless =
-      alone ? static_cast<uint64_t>(all * all) / most : 2 * last;
-    return {.last = last, .hopeless = std::max(hopeless, kLeastHopeless)};
+  static WavePlan PlanWaves(uint64_t most, uint64_t cost) noexcept {
+    const uint64_t all = EditsWithin(7 * cost / 10);
+    const bool alone = most <= all;
+    const uint64_t last = alone ? most : EditsWithin(cost / 2);
+    return {.last = last, .hopeless = alone ? all * all / most : last};
   }
 
   struct Found {
@@ -659,19 +660,38 @@ class PairRun {
 
   template<typename Unit>
   Found FindFewEdits(std::span<const Unit> a, std::span<const Unit> b,
-                     uint64_t most) {
+                     uint64_t most, uint64_t cost) {
     const auto [shorter, longer] = std::minmax({a.size(), b.size()});
-    if (!LookUnrelated(a, b)) {
-      const WavePlan plan = PlanWaves(most, longer);
-      if (longer - shorter <= plan.last) {
-        const Found found = TryWaves<false>(a, b, std::ssize(b) - std::ssize(a),
-                                            plan.last, plan.hopeless);
-        return {.distance = found.distance,
-                .settled = found.settled &&
-                           (found.distance <= plan.last || plan.last == most)};
-      }
+    const Found unknown{.distance = Core::Largest(shorter, longer),
+                        .settled = false};
+    if (_searches <= 0 || SearchCost(longer - shorter) > cost ||
+        LookUnrelated(a, b)) {
+      return unknown;
     }
-    return {.distance = Core::Largest(shorter, longer), .settled = false};
+    const WavePlan plan = PlanWaves(most, cost);
+    if (longer - shorter > plan.last) {
+      return unknown;
+    }
+    Found found = TryWaves<false>(a, b, std::ssize(b) - std::ssize(a),
+                                  plan.last, plan.hopeless);
+    found.settled &= found.distance <= plan.last || plan.last == most;
+    const uint64_t edits = std::min(found.distance, plan.last);
+    const uint64_t spared =
+      edits == found.distance ? cost : cost * edits / found.distance;
+    const bool pays = found.settled && kLeastGain * SearchCost(edits) < spared;
+    _searches += pays ? kSearchPays : -1;
+    return found;
+  }
+
+  template<typename Unit>
+  Found SearchBeforeBand(std::span<const Unit> a, std::span<const Unit> b,
+                         uint64_t most) {
+    if (most > kMostNarrow<WideWord>) {
+      _searches = std::max(_searches, 1);
+    }
+    return FindFewEdits(
+      a, b, most,
+      BandCost(std::min(most, kFirstBand / 2), std::max(a.size(), b.size())));
   }
 
   template<typename Unit>
@@ -899,16 +919,17 @@ class PairRun {
         const uint64_t estimate =
           Estimate(static_cast<uint64_t>(edits), 0,
                    Furthest<kFields>(reached, low, high), a.size());
-        if (estimate > hopeless) {
+        if (IsHopeless(estimate, hopeless, edits)) {
           return {.distance = estimate, .settled = false};
         }
       }
     }
-    return {.distance = most + 1, .settled = true};
+    return Exceeded(most, load(reached, gap).a, a.size());
   }
 
  private:
-  static constexpr int32_t kFirstCredit = 16;
+  static constexpr int32_t kSearchPays = 2;
+  static constexpr uint64_t kLeastGain = 3;
   static constexpr uint64_t kFirstBand = 4 * kWordBits;
   static constexpr size_t kWholeTable = 2;
   static constexpr size_t kProbeColumns = 64;
@@ -951,7 +972,7 @@ class PairRun {
                                kNoLimit)
           .distance;
       }
-      found = FindFewEdits(x, y, most);
+      found = SearchBeforeBand(x, y, most);
       if (found->settled) {
         return found->distance;
       }
@@ -1013,7 +1034,7 @@ class PairRun {
   template<typename Unit>
   uint64_t RunUnits(std::span<const Unit> pattern, std::span<const Unit> text,
                     uint64_t limit, std::span<uint64_t> spare,
-                    std::optional<Found> searched = {}) {
+                    const std::optional<Found>& searched = {}) {
     _spare = spare;
     if (pattern.size() > text.size()) {
       std::swap(pattern, text);
@@ -1030,44 +1051,35 @@ class PairRun {
       return RunWord(pattern, text, most);
     }
     const size_t gap = text.size() - pattern.size();
-    const auto exceeds = [&](size_t head) IRS_FORCE_INLINE {
-      if (_credit <= 0 || 2 * head > pattern.size()) {
-        return false;
-      }
-      const bool found =
-        Exceeds(pattern.first(head), text.first(head + gap), most);
-      _credit += found ? 1 : -1;
-      return found;
-    };
     if (most <= kFewEdits) {
       return TryWaves<false>(pattern, text, static_cast<int64_t>(gap), most,
                              kNoLimit)
         .distance;
     }
-    if (most <= kMostNarrow<uint64_t> && pattern.size() < 2 * kWindowColumns) {
-      return BlockExceeds(pattern, text, most)
-               ? most + 1
-               : RunBanded(pattern, text, most, most);
-    }
-    if (8 * most <= kWindowColumns && exceeds(kWindowColumns)) {
+    if (BlockExceeds(pattern, text, most)) {
       return most + 1;
     }
-    const uint64_t largest = Core::Largest(pattern.size(), text.size());
-    uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
-    if (!searched) {
-      searched = FindFewEdits(pattern, text, most);
-      if (searched->settled) {
-        return searched->distance;
-      }
+    const Found found =
+      searched ? *searched : SearchBeforeBand(pattern, text, most);
+    if (found.settled) {
+      return found.distance;
     }
-    const uint64_t estimate = searched->distance;
+    if (most <= kMostNarrow<WideWord>) {
+      return RunBanded(pattern, text, most, most);
+    }
+    const uint64_t largest = Core::Largest(pattern.size(), text.size());
+    const uint64_t estimate = found.distance;
+    const size_t head = 2 * most * pattern.size() / estimate;
+    if (most < largest && 2 * head <= pattern.size() &&
+        RunBanded(pattern.first(head), text.first(head + gap), most, most) >
+          most) {
+      return most + 1;
+    }
+    uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
     if (2 * estimate > pattern.size() + text.size()) {
       bound = most;
     } else if (2 * estimate > largest) {
       bound = std::min(most, std::max(bound, estimate));
-    }
-    if (most < largest && exceeds(2 * most * pattern.size() / estimate)) {
-      return most + 1;
     }
     return RunBanded(pattern, text, bound, most);
   }
@@ -1141,12 +1153,12 @@ class PairRun {
         const uint64_t estimate =
           Estimate(static_cast<uint64_t>(edits), 0,
                    static_cast<size_t>(std::max(furthest, 1)), a.size());
-        if (estimate > hopeless) {
+        if (IsHopeless(estimate, hopeless, edits)) {
           return {.distance = estimate, .settled = false};
         }
       }
     }
-    return {.distance = most + 1, .settled = true};
+    return Exceeded(most, now[gap], a.size());
   }
 
   template<typename Unit>
@@ -1253,6 +1265,19 @@ class PairRun {
       }
     }
     return Narrow::Distance(misses, gap);
+  }
+
+  static bool IsHopeless(uint64_t estimate, uint64_t hopeless,
+                         int64_t edits) noexcept {
+    const double doubt = 1 / std::sqrt(static_cast<double>(edits));
+    return static_cast<double>(estimate) >
+           static_cast<double>(hopeless) * (1 + doubt);
+  }
+
+  static Found Exceeded(uint64_t most, int64_t reached, size_t size) noexcept {
+    const auto column = static_cast<size_t>(std::max<int64_t>(reached, 1));
+    return {.distance = std::max(most + 1, Estimate(most, 0, column, size)),
+            .settled = true};
   }
 
   static uint64_t Estimate(uint64_t distance, uint64_t gap, size_t column,
@@ -1410,7 +1435,7 @@ class PairRun {
   }
 
   InterruptBudget _budget;
-  int32_t _credit = kFirstCredit;
+  int32_t _searches;
   std::array<uint64_t, kInlineWords> _inline;
   Scratch _units;
   Scratch _table;
@@ -1427,16 +1452,16 @@ class EditKernel {
   static constexpr bool kFindsEqual = false;
   static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
-  static constexpr size_t kLeastLong = 256;
+  static constexpr size_t kLeastLong = 2 * kWordBits + 1;
 
   EditKernel(const DistanceBatch& batch, const uint64_t* limits, int64_t* out,
              const DistanceCheck<int64_t>& check) noexcept
     : _unit{batch.unit},
-      _shares_pattern{batch.a.constant || batch.b.constant},
       _limits{limits},
       _out{out},
       _check{check},
-      _pair{batch.context} {}
+      _heads{static_cast<int32_t>(2 + batch.count / kRowsPerTry)},
+      _pair{batch.context, _heads} {}
 
   IRS_FORCE_INLINE bool IsTooWide(size_t gap, uint32_t at) noexcept {
     if (kOutput == Output::Answers
@@ -1461,34 +1486,26 @@ class EditKernel {
 
   bool AllowsFewEdits(std::string_view a, std::string_view b, size_t a_units,
                       size_t b_units, bool shared, uint32_t at) const noexcept {
-    const uint64_t limit = LimitAt(at);
     const bool lanes_are_cheap = shared
                                    ? a_units <= kWordBits
                                    : Core::kSwaps == Swaps::Apart &&
                                        std::max(a_units, b_units) <= kWordBits;
+    const uint64_t limit = LimitAt(at);
     const size_t shorter = std::min(a_units, b_units);
     return !lanes_are_cheap &&
            std::min(a.size(), b.size()) >= kLeastWaveBytes &&
            (limit <= kFewEdits ||
-            (shorter >= kLeastLong && limit < kWordBits &&
-             (shared ? 4 : 1) * limit * limit <= shorter));
+            (limit < kWordBits &&
+             (shared ? 16 : 8) * limit * limit <= shorter));
   }
 
-  std::optional<size_t> TryFewEdits(std::string_view a, std::string_view b,
-                                    size_t a_units, size_t b_units,
-                                    size_t shorter, uint32_t at) {
+  void FewEdits(std::string_view a, std::string_view b, size_t a_units,
+                size_t b_units, uint32_t at) {
     const auto gap =
       static_cast<int64_t>(b_units) - static_cast<int64_t>(a_units);
-    const uint64_t limit = LimitAt(at);
     const auto found = _pair.template TryWaves<true>(
-      AsBytes(a), AsBytes(b), gap, limit,
-      limit <= kFewEdits ? kNoLimit
-                         : std::max(5 * shorter / (4 * limit), kLeastHopeless));
-    if (!found.settled) {
-      return 3 * limit * shorter / (2 * found.distance);
-    }
+      AsBytes(a), AsBytes(b), gap, LimitAt(at), kNoLimit);
     Store(at, found.distance);
-    return std::nullopt;
   }
 
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
@@ -1532,7 +1549,8 @@ class EditKernel {
 
   template<typename Unit>
   IRS_FORCE_INLINE bool Settles(std::span<const Unit> a,
-                                std::span<const Unit> b, uint32_t at) {
+                                std::span<const Unit> b, bool shared,
+                                uint32_t at) {
     const size_t longer = std::max(a.size(), b.size());
     const bool is_short = longer <= kWordBits;
     if (is_short && _credit <= 0) {
@@ -1544,26 +1562,41 @@ class EditKernel {
     }
     _credit -= kLengthCost;
     const uint64_t limit = LimitAt(at);
-    if (limit > kFewEdits && (is_short || limit >= longer / 4)) {
+    if (limit > kFewEdits && is_short) {
       return false;
     }
-    return a.size() <= b.size() ? SettlesEarly(a, b, at)
-                                : SettlesEarly(b, a, at);
+    return a.size() <= b.size() ? SettlesEarly(a, b, shared, at)
+                                : SettlesEarly(b, a, shared, at);
   }
 
   template<typename Unit>
-  bool SettlesClose(std::span<const Unit> a, std::span<const Unit> b,
-                    uint32_t at) {
-    const size_t shorter = std::min(a.size(), b.size());
-    if (_credit <= 0 || shorter < kLeastLong) {
-      return false;
-    }
-    if (const auto found = _pair.FindFewEdits(a, b, kNoLimit); found.settled) {
-      _credit += kSettledGain;
+  bool SettlesBeforeLanes(std::span<const Unit> pattern,
+                          std::span<const Unit> text, bool shared,
+                          uint32_t at) {
+    const uint64_t most =
+      std::min(LimitAt(at), Core::Largest(pattern.size(), text.size()));
+    const uint64_t cost =
+      LaneRows(pattern.size()) * text.size() / RowsPerColumn(shared);
+    const auto found = _pair.FindFewEdits(pattern, text, most, cost);
+    if (found.settled) {
       Store(at, found.distance);
       return true;
     }
-    _credit -= kHeadCost;
+    if (kOutput == Output::Exact || _heads <= 0) {
+      return false;
+    }
+    const size_t head =
+      std::min(pattern.size(), cost / PairRun<Core>::BandCost(most, 1));
+    if (most >= head) {
+      return false;
+    }
+    const size_t gap = text.size() - pattern.size();
+    if (_pair.Exceeds(pattern.first(head), text.first(head + gap), most)) {
+      ++_heads;
+      Store(at, most + 1);
+      return true;
+    }
+    _heads -= kHeadFails;
     return false;
   }
 
@@ -1606,10 +1639,30 @@ class EditKernel {
   static constexpr int32_t kLengthCost = 1;
   static constexpr int32_t kHeadCost = 5;
   static constexpr int32_t kSettledGain = 16;
+  static constexpr int32_t kHeadFails = 3;
+  static constexpr size_t kRowsPerTry = 128;
+
+  static size_t LaneRows(size_t pattern) noexcept {
+    return (pattern + kWordBits - 1) / kWordBits * kWordBits;
+  }
+
+  static size_t RowsPerColumn(bool shared) noexcept {
+    constexpr size_t kPairRows = Core::kSwaps == Swaps::None    ? 160
+                                 : Core::kSwaps == Swaps::Apart ? 256
+                                                                : 208;
+    return shared ? (HasAvx512() ? 352 : 256) : (HasAvx512() ? kPairRows : 144);
+  }
+
+  static bool LanesWin(size_t pattern, uint64_t most, bool shared) noexcept {
+    return (shared || pattern <= LanePatterns::kMaxUnits) &&
+           LaneRows(pattern) <=
+             PairRun<Core>::BandCost(most, RowsPerColumn(shared));
+  }
 
   template<typename Unit>
   IRS_NO_INLINE bool SettlesEarly(std::span<const Unit> pattern,
-                                  std::span<const Unit> text, uint32_t at) {
+                                  std::span<const Unit> text, bool shared,
+                                  uint32_t at) {
     const uint64_t limit = LimitAt(at);
     const bool few = limit <= kFewEdits;
     if (few && _credit > 0 && ExceedsLimit(pattern, text, at)) {
@@ -1625,11 +1678,17 @@ class EditKernel {
       Store(at, found.distance);
       return true;
     }
-    const bool lanes_win =
-      _shares_pattern || Core::kSwaps != Swaps::None || HasAvx512();
-    if (lanes_win && text.size() <= 2 * kWordBits) {
-      const bool in_block =
-        _shares_pattern && limit <= PairRun<Core>::kMostInBlock;
+    if (text.size() > 2 * kWordBits) {
+      const uint64_t most =
+        std::min(limit, Core::Largest(pattern.size(), text.size()));
+      if (LanesWin(pattern.size(), most, shared)) {
+        return pattern.size() >= kLeastLong &&
+               SettlesBeforeLanes(pattern, text, shared, at);
+      }
+    } else if (limit >= text.size() / 4) {
+      return false;
+    } else if (shared || Core::kSwaps != Swaps::None || HasAvx512()) {
+      const bool in_block = shared && limit <= PairRun<Core>::kMostInBlock;
       if (_credit <= 0 || !LookUnrelated(pattern, text) ||
           (in_block && !_pair.BlockExceeds(pattern, text, limit))) {
         _credit -= kHeadCost;
@@ -1672,11 +1731,11 @@ class EditKernel {
   }
 
   const TextUnit _unit;
-  const bool _shares_pattern;
   const uint64_t* const _limits;
   int64_t* const _out;
   const DistanceCheck<int64_t> _check;
   int32_t _credit = kFirstCredit;
+  int32_t _heads;
   PairRun<Core> _pair;
 };
 

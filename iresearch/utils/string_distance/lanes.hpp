@@ -750,14 +750,17 @@ class LaneRun {
                                 std::span<const Unit> text, uint32_t at) {
     if constexpr (Kernel::kHasLimits) {
       return _lower ? _kernel.AreCloseAnyway(pattern.size(), text.size(), at)
-                    : _kernel.Settles(pattern, text, at);
-    } else if constexpr (requires {
-                           _kernel.SettlesClose(pattern, text, at);
-                         }) {
-      if (pattern.size() < Kernel::kLeastLong) [[likely]] {
+                    : _kernel.Settles(pattern, text, bool{_shared}, at);
+    } else if constexpr (requires { Kernel::kLeastLong; }) {
+      const size_t shorter = std::min(pattern.size(), text.size());
+      if (shorter < Kernel::kLeastLong) [[likely]] {
         return false;
       }
-      return !_lower && _kernel.SettlesClose(pattern, text, at);
+      const bool shared{_shared};
+      return !_lower &&
+             (pattern.size() <= text.size()
+                ? _kernel.SettlesBeforeLanes(pattern, text, shared, at)
+                : _kernel.SettlesBeforeLanes(text, pattern, shared, at));
     } else {
       return false;
     }
@@ -870,12 +873,8 @@ class LaneRun {
       }
       if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&
           AreValid(a, b)) {
-        const auto head =
-          _kernel.TryFewEdits(a, b, a_units, b_units, shorter, at);
-        if (!head || (2 * *head <= shorter &&
-                      HeadExceedsLimit(a, a_units, b, b_units, *head, at))) {
-          return true;
-        }
+        _kernel.FewEdits(a, b, a_units, b_units, at);
+        return true;
       }
     } else if (SettlesMiddle(a, b, at)) {
       return true;

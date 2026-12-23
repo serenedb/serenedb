@@ -1195,7 +1195,7 @@
     },
     {
         "name": "warnings_as_errors",
-        "description": "Escalate all warnings to errors.",
+        "description": "Makes a statement fail when it logs a warning; the server's own warnings are only recorded.",
         "type": "BOOLEAN",
         "scope": "global",
         "default_value": "false",

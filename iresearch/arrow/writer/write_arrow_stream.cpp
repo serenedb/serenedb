@@ -8,6 +8,7 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
@@ -296,10 +297,16 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 	global_state.writer->Flush(*batch.serializer);
 }
 
-std::optional<LogicalType> ArrowWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+std::optional<LogicalType> ArrowWrittenType(ClientContext &context, const LogicalType &type,
+                                            CopyToType copy_to_type) {
+	if (type.id() == LogicalTypeId::ENUM) {
+		return LogicalType(LogicalTypeId::VARCHAR);
+	}
+	if (Settings::Get<ArrowLosslessConversionSetting>(context)) {
+		return std::nullopt;
+	}
 	switch (type.id()) {
 	case LogicalTypeId::BIT:
-	case LogicalTypeId::ENUM:
 	case LogicalTypeId::TIME_TZ:
 		return LogicalType(LogicalTypeId::VARCHAR);
 	case LogicalTypeId::UHUGEINT:

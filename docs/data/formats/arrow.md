@@ -92,7 +92,7 @@ An `ENUM` column is written as the text of its values:
 
 <SqlLogicTest id="data/formats/arrow/enum_text" />
 
-A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text too, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet, except that a `timetz` is written as its text, with its offset. A `uhugeint` column is written as `decimal(38,0)`, and a value with more digits fails the `COPY`.
+A column of a PostgreSQL type that Arrow has no type for, such as `macaddr`, `int4range` or `point`, is written as its text too, and loads back into the same type: [PostgreSQL Types](./parquet.md#postgresql-types) applies to Arrow as it does to Parquet, except that a `timetz` is written as its text, with its offset. A `uhugeint` column is written as `decimal(38,0)`, and a value with more digits fails the `COPY`. With the [setting](../../reference/settings.md) `arrow_lossless_conversion` on, `bit`, `timetz` and `uhugeint` columns are written as Arrow extension types that name them, and SereneDB reads them back as the same types.
 
 ## Loading Arrow Files into Tables
 

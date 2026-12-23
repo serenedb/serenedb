@@ -625,7 +625,8 @@ static bool IsLossyInExport(const LogicalType &type) {
 	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
 }
 
-static std::optional<LogicalType> ParquetWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+static std::optional<LogicalType> ParquetWrittenType(ClientContext &context, const LogicalType &type,
+                                                     CopyToType copy_to_type) {
 	const bool is_text = IsTypeNotSupported(type) || IsLossyAliasedType(type) ||
 	                     (copy_to_type == CopyToType::EXPORT_DATABASE && IsLossyInExport(type));
 	return is_text ? std::optional(LogicalType(LogicalTypeId::VARCHAR)) : std::nullopt;

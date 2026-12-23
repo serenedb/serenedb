@@ -618,7 +618,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 		const auto server_type = DBConfig::GetConfig(context).copy_to_written_type;
 		const auto written_type = [&](const LogicalType &type) {
 			auto written = server_type ? server_type(type) : std::nullopt;
-			return written ? written : function.written_type(type, copy_to_type);
+			return written ? written : function.written_type(context, type, copy_to_type);
 		};
 		auto select_list = CopySelectColumns(select_node);
 		bool changed = false;

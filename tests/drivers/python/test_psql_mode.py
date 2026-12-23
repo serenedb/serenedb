@@ -1227,6 +1227,12 @@ def test_docs_a_page_documenting_an_object_is_listed_once() -> None:
     assert r.stdout.count(page) == 1
 
 
+def test_docs_a_statement_name_opens_its_page() -> None:
+    r = _docs_shell("COPY")
+    assert r.returncode == 0, r.stderr
+    assert r.stdout.startswith("path: reference/sql/statements/copy.md#COPY:")
+
+
 _SHELL_PAGE = "reference/cli/serenedb-shell.md"
 
 

@@ -1,0 +1,123 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA o;
+
+
+statement ok
+CREATE SCHEMA o.i;
+
+
+statement ok
+CREATE TABLE o.i.t (id INT, v INT);
+
+
+statement ok
+INSERT INTO o.i.t VALUES (1, 10);
+
+
+statement ok
+CREATE VIEW by_path AS SELECT v FROM o.i.t;
+
+
+statement ok
+CREATE VIEW by_database AS SELECT v FROM ${__DATABASE__}.o.i.t;
+
+
+statement error
+ALTER TABLE o.i.t DROP COLUMN v;
+----
+db error: ERROR: cannot drop column v of table o.i.t because other objects depend on it
+DETAIL: view by_path depends on column v of table o.i.t
+view by_database depends on column v of table o.i.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE o.i.t RENAME COLUMN v TO w;
+
+
+query
+SELECT (SELECT v FROM by_path) AS by_path, (SELECT v FROM by_database) AS by_database;
+----
+by_path	by_database
+10	10
+
+
+statement ok
+ALTER TABLE o.i.t RENAME TO t2;
+
+
+query
+SELECT (SELECT v FROM by_path) AS by_path, (SELECT v FROM by_database) AS by_database;
+----
+by_path	by_database
+10	10
+
+
+statement ok
+CREATE FUNCTION o.i.f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE VIEW calls_f AS SELECT o.i.f(1) AS r;
+
+
+statement ok
+ALTER FUNCTION o.i.f(INT) RENAME TO g;
+
+
+query
+SELECT r FROM calls_f;
+----
+r
+2
+
+
+statement ok
+CREATE SEQUENCE o.i.sq;
+
+
+statement ok
+CREATE TABLE numbered (id INT DEFAULT nextval('o.i.sq'), v TEXT);
+
+
+statement ok
+ALTER SEQUENCE o.i.sq RENAME TO sq2;
+
+
+query
+INSERT INTO numbered (v) VALUES ('a') RETURNING id, v;
+----
+id	v
+1	a
+
+
+statement ok
+CREATE TABLE top (a INT);
+
+
+statement ok
+INSERT INTO top VALUES (5);
+
+
+statement ok
+CREATE VIEW reads_top AS SELECT a FROM top;
+
+
+statement ok
+ALTER TABLE top SET SCHEMA o.i;
+
+
+query
+SELECT a FROM reads_top;
+----
+a
+5
+
+
+query
+SELECT a FROM o.i.top;
+----
+a
+5

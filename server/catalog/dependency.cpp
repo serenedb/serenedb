@@ -379,14 +379,24 @@ std::optional<Kind> KindOf(duckdb::CatalogType type) {
   }
 }
 
+bool NamesDatabase(const duckdb::QualifiedName& name,
+                   duckdb::Catalog& catalog) {
+  const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
+  return !name.Catalog().empty() && equals(name.Catalog(), catalog.GetName());
+}
+
+std::vector<duckdb::Identifier> SchemaPathOf(const duckdb::QualifiedName& name,
+                                             duckdb::Catalog& catalog) {
+  const auto& path = name.Path();
+  return {path.begin() + (NamesDatabase(name, catalog) ? 1 : 0),
+          path.end() - 1};
+}
+
 duckdb::optional_ptr<duckdb::CatalogEntry> Resolve(
   duckdb::CatalogTransaction transaction, duckdb::CatalogEntry& dependent,
   duckdb::CatalogType type, const duckdb::QualifiedName& name) {
   auto& catalog = dependent.ParentCatalog().Cast<BaseCatalog>();
   const duckdb::IdentifierEquality equals{catalog.IsCaseSensitive()};
-  if (!name.Catalog().empty() && !equals(name.Catalog(), catalog.GetName())) {
-    return nullptr;
-  }
   const auto in = [&](duckdb::CatalogEntry* schema)
     -> duckdb::optional_ptr<duckdb::CatalogEntry> {
     if (!schema) {
@@ -395,13 +405,19 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Resolve(
     return schema->Cast<Schema>().Set(type).Get(transaction, name.Name());
   };
   if (!name.Schema().empty()) {
+    auto path = SchemaPathOf(name, catalog);
+    path.insert(path.begin(), catalog.GetName());
     return in(
       catalog
         .LookupSchema(transaction,
-                      duckdb::EntryLookupInfo{duckdb::CatalogType::SCHEMA_ENTRY,
-                                              name.Parent()},
+                      duckdb::EntryLookupInfo{
+                        duckdb::CatalogType::SCHEMA_ENTRY,
+                        duckdb::QualifiedName::FromPath(std::move(path))},
                       duckdb::OnEntryNotFound::RETURN_NULL)
         .get());
+  }
+  if (!name.Catalog().empty() && !NamesDatabase(name, catalog)) {
+    return nullptr;
   }
   if (auto found = in(&dependent.ParentSchema(transaction))) {
     return found;
@@ -433,7 +449,7 @@ class Rewriter {
  public:
   Rewriter(duckdb::CatalogTransaction transaction,
            duckdb::CatalogEntry& dependent, duckdb::CatalogEntry& subject,
-           Kind kind, const duckdb::Identifier& new_schema,
+           Kind kind, const std::vector<duckdb::Identifier>& new_schema,
            const duckdb::Identifier& new_name, bool qualify)
     : _transaction{transaction},
       _dependent{dependent},
@@ -563,7 +579,10 @@ class Rewriter {
       }
       name = name.WithName(_new_name);
     } else {
-      name = duckdb::QualifiedName{name.Catalog(), _new_schema, _new_name};
+      auto& catalog = _subject.ParentCatalog();
+      name = duckdb::QualifiedName::FromCatalogSchema(
+        NamesDatabase(name, catalog) ? catalog.GetName() : duckdb::Identifier{},
+        _new_schema, _new_name);
     }
     changed = true;
     return true;
@@ -574,7 +593,7 @@ class Rewriter {
   duckdb::CatalogEntry& _subject;
   Kind _kind;
   duckdb::IdentifierEquality _equals;
-  const duckdb::Identifier& _new_schema;
+  const std::vector<duckdb::Identifier>& _new_schema;
   const duckdb::Identifier& _new_name;
   bool _qualify;
   std::vector<duckdb::Identifier> _ctes;
@@ -732,9 +751,10 @@ class ColumnRewriter {
     }
     auto found =
       Resolve(_transaction, _dependent, duckdb::CatalogType::TABLE_ENTRY, name);
-    if (!found && !name.Catalog().empty() && !name.Schema().empty() &&
-        _equals(name.Catalog(), _table.ParentCatalog().GetName()) &&
-        _equals(name.Schema(), _table.ParentSchema(_transaction).name) &&
+    if (auto& catalog = _table.ParentCatalog();
+        !found && NamesDatabase(name, catalog) &&
+        absl::c_equal(SchemaPathOf(name, catalog),
+                      _table.ParentSchemaPath(_transaction), _equals) &&
         _equals(name.Name(), _table.name)) {
       found = &_table;
     }
@@ -1009,7 +1029,7 @@ void ReplaceTrigger(duckdb::CatalogTransaction transaction,
 }
 
 void Rewrite(duckdb::CatalogTransaction transaction, const Edge& edge,
-             Kind kind, const duckdb::Identifier& new_schema,
+             Kind kind, const std::vector<duckdb::Identifier>& new_schema,
              const duckdb::Identifier& new_name, bool qualify,
              std::vector<PendingDefault>& defaults) {
   auto& dependent = *edge.dependent;
@@ -1196,7 +1216,8 @@ void RefuseUnfollowable(duckdb::CatalogTransaction transaction,
 }
 
 void Follow(duckdb::CatalogTransaction transaction,
-            duckdb::CatalogEntry& subject, const duckdb::Identifier& new_schema,
+            duckdb::CatalogEntry& subject,
+            const std::vector<duckdb::Identifier>& new_schema,
             const duckdb::Identifier& new_name,
             std::vector<PendingDefault>& defaults) {
   const auto kind = KindOf(subject.type);
@@ -1557,14 +1578,14 @@ void FollowRename(duckdb::CatalogTransaction transaction,
   const auto edges = DirectDependents(transaction, entry);
   RefuseUnfollowable(transaction, entry, edges, {}, rewrites);
   if (rewrites) {
-    Follow(transaction, entry, entry.ParentSchema(transaction).name, new_name,
+    Follow(transaction, entry, entry.ParentSchemaPath(transaction), new_name,
            defaults);
   }
 }
 
 void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       duckdb::CatalogEntry& entry,
-                      const duckdb::Identifier& new_schema,
+                      const std::vector<duckdb::Identifier>& new_schema,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults) {
   const auto kind = KindOf(entry.type);
@@ -2035,8 +2056,10 @@ void FollowSchemaRename(duckdb::CatalogTransaction transaction,
       }
     });
   RefuseDependents(schema, dependents);
+  auto new_path = schema.Cast<Schema>().GetParentSchemaPath(transaction);
+  new_path.push_back(new_name);
   for (auto* member : members) {
-    Follow(transaction, *member, new_name, member->name, defaults);
+    Follow(transaction, *member, new_path, member->name, defaults);
   }
 }
 

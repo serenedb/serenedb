@@ -82,7 +82,7 @@ void FollowRename(duckdb::CatalogTransaction transaction,
 
 void FollowSchemaMove(duckdb::CatalogTransaction transaction,
                       duckdb::CatalogEntry& entry,
-                      const duckdb::Identifier& new_schema,
+                      const std::vector<duckdb::Identifier>& new_schema,
                       std::span<const duckdb::idx_t> moving,
                       std::vector<PendingDefault>& defaults);
 

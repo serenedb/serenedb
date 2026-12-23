@@ -1190,8 +1190,9 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
       }
       RefuseDependents(entry, dependents);
     }
+    const auto new_schema = target.GetSchemaInfo()->Path(transaction.view);
     for (const auto& item : moving) {
-      FollowSchemaMove(transaction, item.entry, target.name, oids, defaults);
+      FollowSchemaMove(transaction, item.entry, new_schema, oids, defaults);
     }
   }
   duckdb::optional_ptr<duckdb::CatalogEntry> result;

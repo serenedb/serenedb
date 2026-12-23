@@ -83,6 +83,10 @@ nested
 
 
 statement ok
+DROP VIEW v2;
+
+
+statement ok
 CREATE VIEW v3 AS SELECT nsn_src.o.i.ms(extra) OVER () AS r FROM o.i.t;
 
 
@@ -115,6 +119,10 @@ CREATE INDEX ie ON i.t (extra);
 
 
 statement ok
+DROP VIEW v3;
+
+
+statement ok
 ALTER TABLE o.i.t DROP COLUMN extra;
 
 
@@ -123,7 +131,7 @@ SELECT t.oid = 'i.t'::regclass AS top_table, a.attname
 FROM pg_index x
 JOIN pg_class c ON c.oid = x.indexrelid
 JOIN pg_class t ON t.oid = x.indrelid
-JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = x.indkey[0]
+JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (x.indkey)
 WHERE c.relname = 'ie';
 ----
 top_table	attname

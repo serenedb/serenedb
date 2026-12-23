@@ -51,7 +51,7 @@ public:
 namespace {
 
 IcebergSchemaEntry& RequireIcebergSchema(SchemaCatalogEntry& entry, const TableFunctionBindInput& input) {
-	if (entry.type != CatalogType::SCHEMA_ENTRY || entry.Cast<InCatalogEntry>().catalog.GetCatalogType() != "iceberg") {
+	if (entry.catalog.GetCatalogType() != "iceberg") {
 		throw InvalidInputException("Cannot call %s on non-iceberg schema", input.table_function.GetName().GetIdentifierName());
 	}
 	return entry.Cast<IcebergSchemaEntry>();

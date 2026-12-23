@@ -48,17 +48,6 @@ public:
 	bool properties_removed = false;
 };
 
-namespace {
-
-IcebergTableSchemaVersion& RequireIcebergTable(CatalogEntry& entry, const TableFunctionBindInput& input) {
-	if (entry.type != CatalogType::TABLE_ENTRY || entry.Cast<InCatalogEntry>().catalog.GetCatalogType() != "iceberg") {
-		throw InvalidInputException("Cannot call %s on non-iceberg table", input.table_function.GetName().GetIdentifierName());
-	}
-	return entry.Cast<IcebergTableSchemaVersion>();
-}
-
-}
-
 static void VerifyInputIsNotAFile(ClientContext &context, const std::string& input_string, const std::string& function_name) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	if (qualified_name.size() == 1) {
@@ -101,7 +90,7 @@ static std::unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	ret->iceberg_table = RequireIcebergTable(*iceberg_table, input);
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -135,7 +124,7 @@ static std::unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientCont
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	ret->iceberg_table = RequireIcebergTable(*iceberg_table, input);
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -168,7 +157,7 @@ static std::unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string);
-	ret->iceberg_table = RequireIcebergTable(*iceberg_table, input);
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);

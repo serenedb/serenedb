@@ -150,6 +150,9 @@ select * from iceberg_table_properties('not exists');
 # Resolve the same two-part name on both sides of USE. Only the Iceberg catalog owns this test schema.
 statement error
 select * from iceberg_table_properties('default_${__DATABASE__}.test');
+----
+db error: ERROR: Table with name "default_<slt:ignore>.test" does not exist because schema "default_<slt:ignore>" does not exist.
+
 
 statement ok
 use my_datalake.default_${__DATABASE__};

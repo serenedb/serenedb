@@ -189,6 +189,14 @@ optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &re
 	}
 }
 
+IcebergTableSchemaVersion &IcebergUtils::RequireIcebergTable(CatalogEntry &entry, const TableFunctionBindInput &input) {
+	if (entry.type != CatalogType::TABLE_ENTRY || entry.ParentCatalog().GetCatalogType() != "iceberg") {
+		throw InvalidInputException("Cannot call %s on non-iceberg table",
+		                            input.table_function.GetName().GetIdentifierName());
+	}
+	return entry.Cast<IcebergTableSchemaVersion>();
+}
+
 optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                               AclMode use) {
 	auto qualified_name = ParseEntryName(input_string, "schema");

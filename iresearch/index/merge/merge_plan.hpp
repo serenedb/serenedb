@@ -143,8 +143,6 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
 
 uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
 
-std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
-
 std::vector<MergeSource> MergeSources(const MergeDocMap& inputs);
 
 struct MergeKeptRange {

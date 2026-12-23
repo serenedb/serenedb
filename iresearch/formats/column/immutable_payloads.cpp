@@ -25,17 +25,21 @@
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <memory>
 
+#include "iresearch/utils/assert.hpp"
+
 namespace irs {
 
 void CertifyPayloads(duckdb::Vector& vector) {
   switch (vector.GetType().InternalType()) {
-    case duckdb::PhysicalType::VARCHAR:
-      if (const auto& buffer = vector.GetBufferRef();
-          buffer && buffer->GetAuxiliaryData()) {
+    case duckdb::PhysicalType::VARCHAR: {
+      const auto& buffer = vector.GetBufferRef();
+      SDB_ASSERT(buffer);
+      if (buffer->GetAuxiliaryData()) {
         duckdb::StringVector::AddAuxiliaryData(
           vector, std::make_unique<ImmutablePayloads>());
       }
       return;
+    }
     case duckdb::PhysicalType::STRUCT:
       for (auto& child : duckdb::StructVector::GetEntries(vector)) {
         CertifyPayloads(child);

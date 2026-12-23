@@ -198,9 +198,7 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
       continue;
     }
     const auto fields = reader.Fields(id);
-    if (fields.empty()) {
-      continue;
-    }
+    SDB_ASSERT(!fields.empty());
     const auto layout = fields.front()->meta().dict.layout;
     auto& field = field_meta_map.try_emplace(id, MergedField{.layout = layout})
                     .first->second;
@@ -238,10 +236,6 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
     }
   }
   return count;
-}
-
-std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
-  return std::make_unique<RemapItem>(input);
 }
 
 std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
@@ -997,9 +991,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartUnit(size_t unit) {
       return make(MergeStep::Columns, MergeColumn(work), done);
     case MergeUnitKind::ColumnsCommit:
       return make(MergeStep::ColumnsCommit, nullptr, [this] {
-        if (!_col_writer->Commit(_docs, _progress)) {
-          return false;
-        }
+        _col_writer->Commit(_docs);
         _col_reader = _col_writer->TakeReader();
         return true;
       });

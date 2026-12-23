@@ -409,6 +409,20 @@ TEST_F(PresortedMergeTest, LongRunsAreNotReadRowByRow) {
   EXPECT_GT(20000, sources[0]->RowsRead() + sources[1]->RowsRead());
 }
 
+TEST_F(PresortedMergeTest, RunEndingEarlyInItsProbedRangeStopsAtTheRival) {
+  const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
+  std::vector<std::vector<Row>> inputs(2);
+  for (int64_t r = 0; r != 10000; ++r) {
+    inputs[0].push_back({duckdb::Value::BIGINT(r)});
+  }
+  inputs[1].push_back({duckdb::Value::BIGINT(5000)});
+  const auto merge = MakeMerge(keys, inputs);
+  Partition(*merge, inputs.size(), 1);
+  const auto runs = MergeAll(*merge);
+  EXPECT_EQ(Expected(keys, inputs), Expand(runs));
+  EXPECT_EQ(3, runs.size());
+}
+
 TEST_F(PresortedMergeTest, ManyAndEmptyInputs) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   Check(keys, RandomInputs(keys, 64, 50, 1000, 7), 4);

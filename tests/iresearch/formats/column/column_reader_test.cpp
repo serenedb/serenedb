@@ -3986,6 +3986,29 @@ TEST_F(ColumnReaderTest, SkipLandsOnItsRowFromAnywhere) {
   EXPECT_EQ(col->GatherCursor(state), kRows);
 }
 
+TEST_F(ColumnReaderTest, AScanStateMovedOntoItselfKeepsItsRow) {
+  constexpr uint64_t kRows = 3000;
+  constexpr uint64_t kRow = 1500;
+  constexpr irs::field_id kId = 1;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  WriteColumn(Db(), dir, kId, duckdb::LogicalType::BIGINT, kRows, 1024,
+              [](uint64_t g) {
+                return duckdb::Value::BIGINT(static_cast<int64_t>(g * 7));
+              });
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  const auto* col = r.Column(kId);
+  ASSERT_NE(col, nullptr);
+  auto state = col->InitScan(r.Ctx());
+  col->Skip(state, kRow);
+  auto& same = state;
+  state = std::move(same);
+  EXPECT_EQ(kRow, col->GatherCursor(state));
+  duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+  col->Scan(state, out, 1);
+  out.Flatten();
+  EXPECT_EQ(int64_t{kRow * 7}, duckdb::FlatVector::GetData<int64_t>(out)[0]);
+}
+
 TEST_F(ColumnReaderTest, VectorReadsInRandomOrderLandOnTheirRows) {
   constexpr uint64_t kRows = 8000;
   constexpr uint32_t kRgSize = 1024;
@@ -9328,6 +9351,27 @@ TEST_F(ColumnReaderTest, CopiedRowsOfAColumnWithDistinctStatisticsAreCounted) {
   for (uint64_t g = 0; g < kRows; ++g) {
     ASSERT_EQ(values[g], value_of(g)) << "row " << g;
   }
+}
+
+TEST_F(ColumnReaderTest, BlocksAreCopiedOnlyIntoTheirTypeWithoutDistinctStats) {
+  constexpr uint32_t kRgSize = 4096;
+  constexpr irs::field_id kId = 1;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  WriteColumn(Db(), dir, kId, duckdb::LogicalType::BIGINT, 3 * kRgSize,
+              kRgSize, [](uint64_t g) {
+                return duckdb::Value::BIGINT(static_cast<int64_t>(g % 300));
+              });
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  const auto* col = r.Column(kId);
+  ASSERT_NE(col, nullptr);
+  const irs::ColumnWriterOptions plain{.row_group_size = kRgSize};
+  EXPECT_TRUE(irs::ColumnWriter::CopiesBlocks(
+    *col, duckdb::LogicalType::BIGINT, plain));
+  EXPECT_FALSE(irs::ColumnWriter::CopiesBlocks(
+    *col, duckdb::LogicalType::INTEGER, plain));
+  EXPECT_FALSE(irs::ColumnWriter::CopiesBlocks(
+    *col, duckdb::LogicalType::BIGINT,
+    {.row_group_size = kRgSize, .distinct = irs::DistinctStats::Exact}));
 }
 
 TEST_F(ColumnReaderTest, SparseStructsWithAListFieldPadNulls) {

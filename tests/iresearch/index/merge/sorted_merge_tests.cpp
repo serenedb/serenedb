@@ -608,6 +608,96 @@ TEST_F(SortedMergeTest,
   EXPECT_EQ(without_short[1], with_short[1]);
 }
 
+TEST_F(SortedMergeTest, PartitionsBeyondTheRowsStartNoExpand) {
+  constexpr size_t kPartitions = 8;
+  AddSegment(Keys(0, 2, 2));
+  AddSegment(Keys(1, 2, 2));
+  const auto inputs = Snapshot();
+  ASSERT_EQ(2, inputs.size());
+  const std::vector<irs::SortKey> spec{{.column = kBigint}};
+  irs::MergeDocMap map;
+  for (const auto* input : inputs) {
+    map.emplace_back(input);
+  }
+  irs::KeyOrder order{map, spec, nullptr};
+  order.Begin(kPartitions);
+  const auto phases = order.Phases();
+  size_t expands = 0;
+  size_t idle = 0;
+  for (size_t phase = 0; phase != phases.size(); ++phase) {
+    for (size_t index = 0; index != phases[phase].items; ++index) {
+      const auto item = order.StartItem(phase, index);
+      if (phases[phase].kind == irs::KeyOrder::PhaseKind::Expand) {
+        if (item) {
+          ++expands;
+        } else {
+          ++idle;
+          EXPECT_EQ(0, order.Memory(phase, index).open) << index;
+        }
+      }
+      if (item) {
+        ASSERT_TRUE(RunSteps(*item, [] { return true; }));
+      }
+    }
+  }
+  EXPECT_EQ(kPartitions, expands + idle);
+  EXPECT_LT(0, idle);
+  const auto ids = order.Order().Inputs();
+  ASSERT_EQ(4, ids.size());
+  for (uint64_t row = 0; row != ids.size(); ++row) {
+    EXPECT_EQ(row % 2, ids[row]) << row;
+  }
+  for (size_t i = 0; i != map.size(); ++i) {
+    SCOPED_TRACE(i);
+    const auto first = static_cast<irs::doc_id_t>(i);
+    EXPECT_EQ((std::vector<irs::doc_id_t>{first, first + 2}),
+              map[i].remap.id_map);
+    EXPECT_EQ(irs::KeyOrder::kNotIsolated, order.IsolatedBegin(i));
+  }
+}
+
+TEST_F(SortedMergeTest, NestedKeysProbedBackwardsKeepTheOrderOfTheirItems) {
+  constexpr int64_t kInputs = 3;
+  const auto list_type = duckdb::LogicalType::LIST(duckdb::LogicalType::BIGINT);
+  for (int64_t input = 0; input != kInputs; ++input) {
+    auto batch = _writer->Session();
+    for (const auto key : Keys(input, kInputs, 3000)) {
+      auto doc = batch.Insert();
+      WriteValue(doc, kBigint, duckdb::LogicalType::BIGINT,
+                 duckdb::Value::BIGINT(key));
+      WriteValue(doc, kList, list_type,
+                 duckdb::Value::LIST(duckdb::LogicalType::BIGINT,
+                                     {duckdb::Value::BIGINT(key)}));
+    }
+    _writer->Commit(batch);
+  }
+  const auto inputs = Snapshot();
+  ASSERT_EQ(kInputs, inputs.size());
+  const std::vector<irs::SortKey> by_bigint{{.column = kBigint}};
+  const std::vector<irs::SortKey> by_list{{.column = kList}};
+  irs::MergeDocMap bigint_map;
+  irs::MergeDocMap list_map;
+  for (const auto* input : inputs) {
+    bigint_map.emplace_back(input);
+    list_map.emplace_back(input);
+  }
+  irs::KeyOrder serial{bigint_map, by_bigint, nullptr};
+  ASSERT_TRUE(OrderKeys(serial, 1));
+  irs::KeyOrder split{list_map, by_list, nullptr};
+  ASSERT_TRUE(OrderKeys(split, 4));
+  const auto expected = serial.Order().Inputs();
+  const auto actual = split.Order().Inputs();
+  ASSERT_EQ(expected.size(), actual.size());
+  for (uint64_t row = 0; row != expected.size(); ++row) {
+    ASSERT_EQ(expected[row], actual[row]) << row;
+  }
+  for (size_t i = 0; i != inputs.size(); ++i) {
+    SCOPED_TRACE(i);
+    EXPECT_TRUE(
+      std::ranges::equal(bigint_map[i].remap.id_map, list_map[i].remap.id_map));
+  }
+}
+
 TEST_F(SortedMergeTest, UnsortedInputsAreOrderedRowByRow) {
   std::mt19937_64 gen{17};
   std::vector<std::vector<int64_t>> keys;
@@ -937,6 +1027,56 @@ TEST_F(SortedMergeTest, UnsortedInputsMergeWholeColumns) {
   }
   ASSERT_TRUE(ExecutePlan(plan));
   EXPECT_EQ("", MergedDifference(out, inputs, spec));
+}
+
+TEST_F(SortedMergeTest, UnsortedInputsSkipAFullyDeletedWindow) {
+  std::mt19937_64 gen{37};
+  for (const int64_t first : {0, 1}) {
+    auto keys = Keys(first, 2, 3 * STANDARD_VECTOR_SIZE);
+    std::shuffle(keys.begin(), keys.end(), gen);
+    AddSegment(keys);
+  }
+  std::vector<std::string> removed;
+  for (size_t id = STANDARD_VECTOR_SIZE; id != 2 * STANDARD_VECTOR_SIZE; ++id) {
+    removed.push_back(absl::StrCat("doc-", id));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  ASSERT_EQ(2, inputs.size());
+  ASSERT_EQ(2 * STANDARD_VECTOR_SIZE, inputs[0]->LiveDocs());
+  const std::vector<irs::SortKey> spec{{.column = kBigint}};
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs, spec, {}, false);
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, inputs, spec));
+}
+
+TEST_F(SortedMergeTest, AVariableWidthKeyMakesTheSortFootprintVariable) {
+  constexpr irs::field_id kMissing = kFirstColumn + 64;
+  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
+  AddSegment(Keys(0, 1, 500));
+  const auto inputs = Snapshot();
+  ASSERT_EQ(1, inputs.size());
+  const auto footprint = [&](std::vector<irs::SortKey> spec) {
+    return irs::InputSortFootprint(*inputs[0], spec);
+  };
+  const auto text = footprint({{.column = kText}});
+  const auto bigint = footprint({{.column = kBigint}});
+  const auto fixed = footprint({{.column = kBigint}, {.column = kDouble}});
+  EXPECT_EQ(kVariable, text.key_width);
+  EXPECT_NE(kVariable, fixed.key_width);
+  EXPECT_LT(bigint.key_width, fixed.key_width);
+  for (const auto& both :
+       {footprint({{.column = kText}, {.column = kBigint}}),
+        footprint({{.column = kBigint}, {.column = kText}})}) {
+    EXPECT_EQ(kVariable, both.key_width);
+    EXPECT_EQ(text.key_bytes + bigint.key_bytes, both.key_bytes);
+  }
+  const auto missing = footprint({{.column = kMissing}, {.column = kBigint}});
+  EXPECT_EQ(bigint.key_width, missing.key_width);
+  EXPECT_EQ(bigint.key_bytes, missing.key_bytes);
+  EXPECT_EQ(inputs[0]->Docs(), missing.rows);
 }
 
 TEST_F(SortedMergeTest, KeysMissingOrNullAtTheEndSortAsNulls) {

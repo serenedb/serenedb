@@ -59,3 +59,57 @@ units	misordered
 
 statement ok
 DROP TABLE stx;
+
+statement ok
+CREATE TABLE stu (id BIGINT, k BIGINT) SORTED BY (k)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 16384);
+
+statement ok
+INSERT INTO stu SELECT i, (i * 7919) % 800 FROM range(0, 100) t(i);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO stu SELECT i, (i * 7919) % 800 FROM range(100, 900) t(i);
+
+query
+SELECT count(*) FILTER (WHERE prev > k) > 0 AS unsorted
+FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM stu WHERE id >= 100);
+----
+unsorted
+t
+
+statement ok
+DELETE FROM stu WHERE id % 5 = 0;
+
+# the update's new rows push the transaction's rows past the budget: they flush before its own removal lands
+statement ok
+UPDATE stu SET k = k + 1000 WHERE id % 2 = 0;
+
+query
+SELECT count(*) AS n, count(DISTINCT rowid >> 32) AS units, count(*) FILTER (WHERE prev > k) AS misordered
+FROM (SELECT rowid, k, lag(k) OVER (ORDER BY rowid) AS prev FROM stu WHERE id >= 100);
+----
+n	units	misordered
+640	1	0
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, count(*) FILTER (WHERE id % 5 = 0 OR k <> (id * 7919) % 800 + CASE WHEN id % 2 = 0 THEN 1000 ELSE 0 END) AS wrong
+FROM stu;
+----
+n	ids	wrong
+720	720	0
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, count(*) FILTER (WHERE id % 5 = 0 OR k <> (id * 7919) % 800 + CASE WHEN id % 2 = 0 THEN 1000 ELSE 0 END) AS wrong
+FROM stu;
+----
+n	ids	wrong
+720	720	0
+
+statement ok
+DROP TABLE stu;

@@ -246,12 +246,6 @@ ColWriter::StagedSize ColWriter::Staged() const noexcept {
   return size;
 }
 
-constexpr auto kNoCancel = [] { return true; };
-
-bool ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
-  return Commit(target_row, kNoCancel, new2old);
-}
-
 uint64_t ColWriter::RowGroupRows(uint64_t row,
                                  uint64_t uniform) const noexcept {
   const auto next = absl::c_upper_bound(_row_group_starts, row);
@@ -259,8 +253,7 @@ uint64_t ColWriter::RowGroupRows(uint64_t row,
                                          : *next - row;
 }
 
-bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-                       std::span<const uint32_t> new2old) {
+bool ColWriter::Commit(uint64_t target_row, std::span<const uint32_t> new2old) {
   if (_committed) {
     return true;
   }
@@ -278,9 +271,6 @@ bool ColWriter::Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
     auto& entry = column.front();
     if (!entry.writer) {
       continue;
-    }
-    if (!progress()) {
-      return false;
     }
     SDB_ASSERT(column.size() == 1);
     Close(entry);

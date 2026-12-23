@@ -117,8 +117,6 @@ class ColWriter final {
   }
 
   bool Commit(uint64_t target_row, std::span<const uint32_t> new2old = {});
-  bool Commit(uint64_t target_row, absl::FunctionRef<bool()> progress,
-              std::span<const uint32_t> new2old = {});
 
   void Rollback() noexcept;
 

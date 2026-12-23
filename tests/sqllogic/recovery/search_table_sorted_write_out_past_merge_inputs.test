@@ -1,0 +1,58 @@
+# VACUUM (FLUSH_TABLE) writes out the in-memory rows of a sorted table also when
+# they span more pieces than one merge in key order takes: each write-out takes
+# as many pieces as one merge can, the next one the rest. The fault point lets a
+# merge here take at most 4 pieces.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE swo (k INTEGER, v VARCHAR) SORTED BY (k) WITH (compaction_interval = 0);
+
+loop s 0 6
+
+statement ok
+INSERT INTO swo SELECT ((${s} * 100 + n) * 1237) % 600, 'v' || ${s} FROM range(100) t(n);
+
+endloop
+
+query
+SELECT count(DISTINCT rowid >> 32) AS pieces FROM swo;
+----
+pieces
+6
+
+statement ok
+SET sdb_faults = 'sorted_merge_4_inputs_max';
+
+statement ok
+VACUUM (FLUSH_TABLE) swo;
+
+statement ok
+RESET sdb_faults;
+
+query
+SELECT origin, cardinality(inputs) AS inputs, input_docs
+FROM sdb_merges_history
+WHERE relation_id = 'swo'::regclass
+ORDER BY merge_id;
+----
+origin	inputs	input_docs
+write_out	4	400
+write_out	2	200
+
+query
+SELECT count(DISTINCT rowid >> 32) AS segments, count(*) AS rows, sum(k) AS keys FROM swo;
+----
+segments	rows	keys
+2	600	179700
+
+query
+SELECT count(*) AS misordered FROM (
+  SELECT k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS before FROM swo
+) WHERE k < before;
+----
+misordered
+0

@@ -31,7 +31,6 @@
 
 #include "iresearch/formats/column/merge.hpp"
 #include "iresearch/formats/column/norms_writer.hpp"
-#include "iresearch/formats/field_sink.hpp"
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/piece_fields.hpp"
 #include "iresearch/index/field_meta.hpp"
@@ -59,15 +58,11 @@ uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
   uint32_t docs = 0;
   for (auto& input : inputs) {
     const auto& reader = *input.reader;
+    SDB_ASSERT(!reader.HasDeletes());
     SDB_ENSURE(reader.LiveDocs() <= doc_limits::kMaxDocs - docs,
                "a merge into one segment of more than ", doc_limits::kMaxDocs,
                " documents");
     input.remap.base_id = docs;
-    if (reader.HasDeletes()) {
-      const auto remap = RemapDocs(input);
-      while (remap->Step()) {
-      }
-    }
     docs += reader.LiveDocs();
     ComputeFieldMeta(fields, index_features, reader, field_options);
   }
@@ -101,7 +96,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
   return out;
 }
 
-void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
+void WriteFields(PieceFieldWriter& field_writer, const FlushState& flush_state,
                  CompoundFieldIterator<CompoundPostings>& fields,
                  const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts) {
   field_writer.prepare(flush_state, keyed_dicts);

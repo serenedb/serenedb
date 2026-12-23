@@ -1489,6 +1489,60 @@ TEST(empty_term_reader_test, prefix_walk_is_empty) {
   ASSERT_FALSE(walk->next());
 }
 
+TEST(empty_term_reader_test, holds_its_docs_but_no_terms) {
+  const irs::EmptyTermReader reader{5};
+  EXPECT_EQ(uint64_t{5}, reader.docs_count());
+  EXPECT_EQ(size_t{0}, reader.size());
+  EXPECT_EQ(uint64_t{0}, reader.total_term_freq());
+  EXPECT_TRUE(reader.min().empty());
+  EXPECT_TRUE(reader.max().empty());
+  EXPECT_FALSE(reader.HasScoreBounds());
+  EXPECT_EQ(&irs::FieldMeta::kEmpty, &reader.meta());
+  const auto handles = reader.Handles();
+  EXPECT_EQ(nullptr, handles.doc);
+  EXPECT_EQ(nullptr, handles.pos);
+  EXPECT_EQ(nullptr, handles.pay);
+
+  const auto expect_empty = [](irs::SeekTermIterator::ptr walk) {
+    ASSERT_NE(nullptr, walk);
+    EXPECT_FALSE(walk->next());
+  };
+  expect_empty(reader.iterator());
+  const auto pattern = std::make_shared<const irs::RegexpAcceptor>(
+    irs::ViewCast<irs::byte_type>("ab.*"sv));
+  ASSERT_TRUE(pattern->ok());
+  expect_empty(reader.iterator(*pattern));
+  const auto description = irs::MakeParametricDescription(1, false);
+  const auto fuzzy = std::make_shared<const irs::BasicLevenshteinAcceptor<false>>(
+    description, irs::kEmptyStringView<irs::byte_type>,
+    irs::ViewCast<irs::byte_type>("abc"sv));
+  expect_empty(reader.iterator(*fuzzy));
+  const std::vector<std::shared_ptr<const irs::RegexpAcceptor>> patterns{
+    pattern};
+  const irs::RegexpConjunction regexps{patterns};
+  expect_empty(reader.iterator(regexps));
+  const WholeConjunction fuzzy_regexps{patterns, fuzzy};
+  expect_empty(reader.iterator(fuzzy_regexps));
+
+  const auto term = irs::ViewCast<irs::byte_type>("abc"sv);
+  EXPECT_EQ(irs::PostingMeta{}, reader.Lookup(term));
+  size_t found = 0;
+  reader.LookupBatch(
+    1, [&](size_t) { return term; },
+    [&](size_t, const irs::PostingMeta&, irs::TermReader::PositionsOf) {
+      ++found;
+    });
+  EXPECT_EQ(size_t{0}, found);
+  size_t docs = 0;
+  const auto count = [&](irs::doc_id_t) {
+    ++docs;
+    return true;
+  };
+  reader.ReadDocs(term, count);
+  reader.ReadDocs(irs::PostingMeta{.docs_count = 1, .freq = 1}, count);
+  EXPECT_EQ(size_t{0}, docs);
+}
+
 constexpr std::string_view kRe2Terms[]{
   "burden",
   "b\xC3\xBCrden",

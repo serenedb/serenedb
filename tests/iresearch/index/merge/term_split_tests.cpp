@@ -1021,6 +1021,63 @@ TEST_F(TermSplitTest, ASplitFieldLeftWithOneTermMatchesTheOracle) {
   EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
 }
 
+TEST_F(TermSplitTest, ASparseSplitFieldInAnInputWithDeletesMatchesTheOracle) {
+  Open();
+  for (size_t s = 0; s != 4; ++s) {
+    auto batch = _writer->Session();
+    for (size_t n = 0; n != 5000; ++n) {
+      auto doc = batch.Insert();
+      tests::StringField id{"id", Key(absl::StrCat("s", s, "-"), n)};
+      id.id = kIdField;
+      tests::InsertField(doc, id);
+      if (n % 4 != 0) {
+        tests::StringField tag{"tag", Key(absl::StrCat("t", s, "-"), n)};
+        tag.id = kTagField;
+        tests::InsertField(doc, tag);
+      }
+    }
+    _writer->Commit(batch);
+  }
+  std::vector<std::string> removed;
+  for (size_t n = 0; n < 5000; n += 3) {
+    removed.push_back(Key("s1-", n));
+  }
+  RemoveTerms(*_writer, kIdField, removed);
+  const auto inputs = Snapshot();
+  ASSERT_TRUE(absl::c_any_of(inputs, [](const irs::SegmentView* input) {
+    return input->HasDeletes() &&
+           input->Field(kTagField)->docs_count() != input->Docs();
+  }));
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs);
+  ASSERT_TRUE(PreparePlan(plan, 4));
+  EXPECT_LE(2, TermParts(plan)[kTagField]);
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, ExpectedMerge(inputs)));
+}
+
+TEST_F(TermSplitTest, AMergeWithoutLiveDocsSplitsNoTerms) {
+  Open();
+  AddSegments(12);
+  const auto inputs = Snapshot();
+  const auto live_out = MemoryDir();
+  auto& live = MakePlan(live_out, inputs);
+  ASSERT_TRUE(PreparePlan(live, 8));
+  ASSERT_FALSE(TermParts(live).empty());
+  std::vector<std::shared_ptr<const irs::SegmentView>> deleted;
+  std::vector<const irs::SegmentView*> views;
+  for (const auto* input : inputs) {
+    views.push_back(deleted.emplace_back(AllDeleted(*input)).get());
+  }
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, views);
+  ASSERT_TRUE(PreparePlan(plan, 8));
+  EXPECT_EQ(0, plan.Docs());
+  EXPECT_TRUE(TermParts(plan).empty());
+  EXPECT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ(std::vector<std::string>{}, MergePartFiles());
+}
+
 TEST_F(TermSplitTest, CutsBalanceTermCountsWhateverTheTermLengths) {
   const std::vector<size_t> sizes{40000, 12000, 3000, 500, 1};
   std::mt19937_64 rng{7};

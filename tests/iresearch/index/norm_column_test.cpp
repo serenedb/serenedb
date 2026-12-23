@@ -572,6 +572,48 @@ TEST_F(NormColumnTest, StagedNormsCountEverythingTheirValuesHold) {
 #endif
 }
 
+TEST_F(NormColumnTest, OnlyDeferredNormsCountAsStagedUntilReordered) {
+  constexpr uint64_t kRowCount = 3000;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  irs::SegmentNormsWriter direct{dir.Tracker("direct")};
+  irs::SegmentNormsWriter deferred{dir.Tracker("deferred")};
+  deferred.SetDeferred(true);
+  auto& direct_norms = direct.Open(9, 8192);
+  auto& deferred_norms = deferred.Open(9, 8192);
+  for (uint64_t row = 0; row != kRowCount; ++row) {
+    direct_norms.Append(row, 1 + row % 5);
+    deferred_norms.Append(row, 1 + row % 5);
+  }
+  EXPECT_EQ(uint64_t{0}, direct.StagedBytes());
+  EXPECT_GE(deferred.StagedBytes(), kRowCount * sizeof(uint32_t));
+  deferred.Reorder(kRowCount, {});
+  EXPECT_EQ(uint64_t{0}, deferred.StagedBytes());
+}
+
+TEST(NormStatsTest, RepeatedValuesCountLikeValuesAddedOneByOne) {
+  constexpr uint64_t kCount = 5;
+  for (const uint32_t value :
+       {uint32_t{0}, uint32_t{7}, irs::NormFirstCode(8), irs::NormFirstCode(16),
+        uint32_t{70000}}) {
+    SCOPED_TRACE(value);
+    irs::NormStats added;
+    added.Add(std::vector<uint32_t>(kCount, value));
+    irs::NormStats repeated;
+    repeated.AddRepeated(kCount, value);
+    EXPECT_EQ(added.rows, repeated.rows);
+    EXPECT_EQ(added.sum, repeated.sum);
+    EXPECT_EQ(added.non_zero, repeated.non_zero);
+    EXPECT_EQ(added.wide8, repeated.wide8);
+    EXPECT_EQ(added.wide16, repeated.wide16);
+    EXPECT_EQ(added.min, repeated.min);
+    EXPECT_EQ(added.max, repeated.max);
+  }
+  irs::NormStats wide;
+  wide.AddRepeated(kCount, irs::NormFirstCode(16));
+  EXPECT_EQ(kCount, wide.wide8);
+  EXPECT_EQ(kCount, wide.wide16);
+}
+
 TEST(NormColumnReaderTest, CorruptExceptionIndexThrows) {
   constexpr uint32_t kRows = 4096;
   constexpr uint32_t kWideEvery = 512;

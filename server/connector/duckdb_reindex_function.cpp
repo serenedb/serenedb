@@ -25,6 +25,7 @@
 #include <absl/status/statusor.h>
 #include <absl/strings/str_cat.h>
 
+#include <exception>
 #include <functional>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry.hpp>
@@ -113,10 +114,11 @@
 namespace sdb::connector {
 namespace {
 
-[[noreturn]] void ThrowSourceMoved() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-                  ERR_MSG("REINDEX delta: the source moved during the pass"));
-}
+struct SourceMoved final : std::exception {
+  const char* what() const noexcept final {
+    return "REINDEX delta: the source moved during the pass";
+  }
+};
 
 enum class ReindexAction {
   UpToDate,
@@ -997,12 +999,6 @@ ReindexOutcome RunAttempt(duckdb::ClientContext& context,
   return RunPass(session.Context(), session.Conn(), current, storage);
 }
 
-bool SourceMoved(const std::exception& error) {
-  const auto* sql = dynamic_cast<const irs::SqlException*>(&error);
-  return sql &&
-         sql->error().errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
-}
-
 void RunReindex(duckdb::ClientContext& context, const std::string& name,
                 std::vector<duckdb::Identifier> schema_path,
                 const std::string& catalog_p) {
@@ -1039,15 +1035,14 @@ void RunReindex(duckdb::ClientContext& context, const std::string& name,
   for (uint64_t attempt = 1; !run.outcome; ++attempt) {
     try {
       run.outcome = RunAttempt(context, conn_ctx, target, storage);
-    } catch (const std::exception& ex) {
-      if (!SourceMoved(ex)) {
-        duckdb::ErrorData error{ex};
-        context.SetInterruptReason(error);
-        run.error = irs::pg::ToSqlError(error).errmsg;
-        throw;
-      }
+    } catch (const SourceMoved& moved) {
       SDB_DEBUG(SEARCH, "reindex \"", name, "\" attempt ", attempt,
-                " retried: ", ex.what());
+                " retried: ", moved.what());
+    } catch (const std::exception& ex) {
+      duckdb::ErrorData error{ex};
+      context.SetInterruptReason(error);
+      run.error = irs::pg::ToSqlError(error).errmsg;
+      throw;
     }
   }
 }
@@ -1090,6 +1085,7 @@ duckdb::ListedRows<ReindexRun> ListReindexRuns(
 void NarrowScanToDelta(duckdb::LogicalGet& leaf,
                        const SereneDBCreateIndexInfo& info,
                        duckdb::ProjectionIndex file_index_slot) {
+  SDB_IF_FAILURE("reindex_source_moves") { throw SourceMoved{}; }
   SDB_ASSERT(leaf.bind_data);
   auto& mfbd = leaf.bind_data->Cast<duckdb::MultiFileBindData>();
   if (const auto* iceberg_list =
@@ -1099,7 +1095,7 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
       iceberg_list->GetScanPlanner().GetSnapshot().snapshot;
     const int64_t bound = snapshot ? snapshot->snapshot_id.value_or(0) : 0;
     if (bound != info.manifest->version) {
-      ThrowSourceMoved();
+      throw SourceMoved{};
     }
   }
   irs::containers::FlatHashMap<std::string_view, uint64_t> id_by_path;
@@ -1119,7 +1115,7 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
     SDB_ASSERT(it != id_by_path.end() && it->second >= info.delta_file_base);
     const auto ordinal = it->second - info.delta_file_base;
     if (ordinal >= files.size() || files[ordinal].path != path) {
-      ThrowSourceMoved();
+      throw SourceMoved{};
     }
     in_children.push_back(std::make_unique<duckdb::BoundConstantExpression>(
       duckdb::Value::UBIGINT(ordinal)));

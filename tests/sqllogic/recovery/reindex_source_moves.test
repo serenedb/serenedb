@@ -1,0 +1,144 @@
+control substitution on
+
+statement ok
+RESET sdb_faults;
+
+
+statement count 3
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(1, 4) t(i)) TO '${__TEST_DIR__}/rsm_1.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW rsm_v AS SELECT id, body FROM read_parquet('${__TEST_DIR__}/rsm_*.parquet');
+
+
+statement ok
+CREATE INDEX rsm_idx ON rsm_v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+CREATE SEQUENCE rsm_s;
+
+
+query
+SELECT nextval('rsm_s') AS next;
+----
+next
+1
+
+
+statement ok
+SET sdb_faults = 'view_index_definition_unchecked';
+
+
+statement ok
+CREATE VIEW rsm_old_v AS SELECT id, body FROM read_parquet('${__TEST_DIR__}/rsm_*.parquet') WHERE id >= lastval();
+
+
+statement ok
+CREATE INDEX rsm_old_idx ON rsm_old_v USING inverted(id, body) WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE JOB rsm_old_job EVERY 1 DAY SUSPENDED AS REINDEX INDEX public.rsm_old_idx;
+
+
+statement count 2
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(4, 6) t(i)) TO '${__TEST_DIR__}/rsm_2.parquet' (FORMAT parquet);
+
+
+statement ok
+SET statement_timeout = 5000 * ${SDB_SLOWDOWN};
+
+
+statement error
+REINDEX INDEX rsm_old_idx;
+----
+db error: ERROR: lastval is not yet defined in this session
+
+
+statement error
+EXECUTE JOB rsm_old_job;
+----
+db error: ERROR: lastval is not yet defined in this session
+
+
+query
+SELECT trigger, action, error FROM sdb_reindex_runs() WHERE index_name = 'rsm_old_idx' ORDER BY finish_time;
+----
+trigger	action	error
+manual	NULL	lastval is not yet defined in this session
+job	NULL	lastval is not yet defined in this session
+
+
+statement ok
+SET sdb_faults = 'reindex_source_moves';
+
+
+statement ok
+SET statement_timeout = 1000 * ${SDB_SLOWDOWN};
+
+
+statement error
+REINDEX INDEX rsm_idx;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection canceled
+statement async error
+REINDEX INDEX rsm_idx;
+----
+db error: ERROR: canceling statement due to user request
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT pg_cancel_backend(pid) AS canceled FROM pg_stat_activity WHERE query LIKE 'REINDEX INDEX rsm_idx%' AND state = 'active';
+----
+canceled
+t
+
+
+connection canceled
+wait
+
+
+connection default
+query
+SELECT count(*) AS before FROM rsm_idx;
+----
+before
+3
+
+
+connection default
+statement ok
+RESET sdb_faults;
+
+
+connection default
+statement ok
+REINDEX INDEX rsm_idx;
+
+
+connection default
+query
+SELECT count(*) AS after FROM rsm_idx;
+----
+after
+5
+
+
+connection default
+query
+SELECT trigger, action, files_added, error FROM sdb_reindex_runs() WHERE index_name = 'rsm_idx' ORDER BY finish_time;
+----
+trigger	action	files_added	error
+manual	NULL	NULL	canceling statement due to statement timeout
+manual	NULL	NULL	canceling statement due to user request
+manual	delta	1	NULL

@@ -39,7 +39,7 @@ enum class Gauge : uint8_t {
   CompactionActive,   // merges running now
   CompactionPending,  // tables held back by compaction_max_merges
   CleanupActive,      // cleanup tasks running now
-  CleanupPending,     // cleanup tasks queued
+  CleanupPending,     // replaced files waiting for running statements
   Count,
 };
 

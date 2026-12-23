@@ -40,7 +40,8 @@ constexpr std::array<const char*, kGaugeCount> kDescriptions = {
   "in memory to disk",
   "Tables whose background compaction waits for compaction_max_merges",
   "Search cleanup tasks currently running",
-  "Search cleanup tasks waiting to run",
+  "Sets of replaced files waiting for the statements that may still read "
+  "them",
 };
 
 std::atomic<int64_t>& Slot(Gauge g) noexcept {

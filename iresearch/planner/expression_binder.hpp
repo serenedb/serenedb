@@ -257,8 +257,6 @@ public:
 
 	static LogicalType GetExpressionReturnType(const Expression &expr);
 
-	std::unique_ptr<ParsedExpression> QualifyColumnName(ColumnRefExpression &col_ref, NameCase pass, ErrorData &error);
-
 	//! Returns true if the function name is an alias for the UNNEST function
 	static bool IsUnnestFunction(const Identifier &function_name);
 	//! Returns true if the catalog function returns a set (expands to rows) at

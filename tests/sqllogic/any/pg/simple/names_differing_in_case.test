@@ -314,10 +314,19 @@ id
 
 
 query
-SELECT (SELECT ROW("T".*)::text FROM (VALUES (1, 2)) t(x, y)) AS outer_row FROM (VALUES (5)) "T"(k);
+SELECT (SELECT ("T").k FROM (VALUES (1, 2)) t(x, y)) AS outer_row, (SELECT (t).x FROM (VALUES (1, 2)) t(x, y)) AS inner_row
+FROM (VALUES (5)) "T"(k);
 ----
-outer_row
-(5)
+outer_row	inner_row
+5	1
+
+
+query
+SELECT (SELECT t.x FROM (VALUES (1, 2)) t(x, y) WHERE ("T").k = 5) AS matching FROM (VALUES (5), (6)) "T"(k) ORDER BY 1;
+----
+matching
+1
+NULL
 
 
 query

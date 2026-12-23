@@ -152,8 +152,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 		return binder.bind_context.CreateColumnReference(table_binding->GetBindingAlias(), column_name);
 	}
 	if (!macro_parameter && binder.macro_binding && binder.macro_binding->HasMatchingBinding(column_name, name_case) &&
-	    (name_case == NameCase::Any ||
-	     binder.bind_context.GetMatchingBindings(column_name, NameCase::Any).empty())) {
+	    (name_case == NameCase::Any || !HasColumnInAnyCase(column_name))) {
 		return binder.bind_context.CreateColumnReference(binder.macro_binding->GetBindingAlias(), column_name);
 	}
 
@@ -431,8 +430,17 @@ bool ColumnQualifier::TableBindingExists(const BindingAlias &alias) {
 	});
 }
 
+bool ColumnQualifier::HasColumnInAnyCase(const Identifier &column_name) {
+	return !binder.bind_context.GetMatchingBindings(column_name, NameCase::Any).empty();
+}
+
+bool ColumnQualifier::YieldsToEnclosingTable(const ColumnRefExpression &col_ref) {
+	return col_ref.IsQualified() ||
+	       (TableNameExists(col_ref.GetColumnName()) && !HasColumnInAnyCase(col_ref.GetColumnName()));
+}
+
 bool ColumnQualifier::NamesEnclosingTable(ColumnRefExpression &col_ref) {
-	return col_ref.IsQualified() && binder.HasEnclosingScope() &&
+	return YieldsToEnclosingTable(col_ref) && binder.HasEnclosingScope() &&
 	       binder.GetInnermostScope().ResolveColumn(col_ref, 0, NameCase::Exact, false).found;
 }
 
@@ -498,7 +506,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnNameInternal(Col
 		// -> part1 refers to a column
 		// check if we can qualify the column name with the table name
 		auto qualified_col_ref = QualifyColumnName(col_ref, col_ref.GetColumnName(), error);
-		if (qualified_col_ref || name_case == NameCase::Exact) {
+		if (qualified_col_ref || (name_case == NameCase::Exact && HasColumnInAnyCase(col_ref.GetColumnName()))) {
 			// we could: return it
 			return qualified_col_ref;
 		}

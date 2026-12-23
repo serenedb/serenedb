@@ -43,6 +43,7 @@ public:
 	                        const bool within_function_expression = false);
 
 	CatalogEntryLookup QualifyFunction(FunctionExpression &function);
+	bool YieldsToEnclosingTable(const ColumnRefExpression &col_ref);
 
 private:
 	Binder &binder;
@@ -57,7 +58,7 @@ private:
 	bool TableBindingExists(const BindingAlias &alias);
 	//! Whether any binding in the current bind context has the given table name (ignoring catalog/schema)
 	bool TableNameExists(const Identifier &table_name);
-	//! Whether an enclosing scope has the table that a qualified reference spells exactly
+	bool HasColumnInAnyCase(const Identifier &column_name);
 	bool NamesEnclosingTable(ColumnRefExpression &col_ref);
 
 	std::unique_ptr<ParsedExpression> QualifyColumnNameInternal(ColumnRefExpression &col_ref, ErrorData &error);

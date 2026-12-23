@@ -53,12 +53,6 @@ BindResult ExpressionBinder::BindExpression(LambdaRefExpression &lambda_ref, idx
 	return (*lambda_bindings)[lambda_ref.LambdaIndex()].Bind(lambda_ref, depth);
 }
 
-std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefExpression &col_ref, NameCase pass,
-                                                                 ErrorData &error) {
-	ColumnQualifier qualifier(binder, lambda_bindings);
-	return qualifier.QualifyColumnName(col_ref, pass, error);
-}
-
 BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_t depth, bool root_expression,
                                             std::unique_ptr<ParsedExpression> &expr_ptr) {
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
@@ -71,12 +65,13 @@ BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_
 
 	std::unique_ptr<ParsedExpression> expr;
 	ErrorData error;
+	ColumnQualifier qualifier(binder, lambda_bindings);
 	for (const auto pass : NamePasses(NameCase::Any)) {
-		expr = QualifyColumnName(col_ref_p, pass, error);
+		expr = qualifier.QualifyColumnName(col_ref_p, pass, error);
 		if (expr) {
 			break;
 		}
-		if (pass == NameCase::Exact && col_ref_p.IsQualified()) {
+		if (pass == NameCase::Exact && qualifier.YieldsToEnclosingTable(col_ref_p)) {
 			auto enclosing = BindInEnclosingScope(col_ref_p, pass, depth, expr_ptr, ErrorData());
 			if (enclosing.expression) {
 				return enclosing;

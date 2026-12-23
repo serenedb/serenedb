@@ -8,9 +8,7 @@
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/atomic.hpp"
-#include <absl/synchronization/mutex.h>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/valid_checker.hpp"
@@ -19,18 +17,11 @@ namespace duckdb {
 class LocalDatabaseFileSystem;
 
 class BufferManager;
-class DatabaseManager;
-class ExternalResourceTypeRegistry;
-class ExternalResourcesManager;
-class Catalog;
-class TransactionManager;
 class ConnectionManager;
 class FileSystem;
 class TaskScheduler;
 class ObjectCache;
 class SharedObjectCache;
-struct AttachInfo;
-struct AttachOptions;
 class DatabaseFileSystem;
 class LogManager;
 class MetricsManager;
@@ -51,11 +42,7 @@ public:
 
 public:
 	BufferPool &GetBufferPool() const;
-	DUCKDB_API SecretManager &GetSecretManager();
 	DUCKDB_API BufferManager &GetBufferManager();
-	DUCKDB_API DatabaseManager &GetDatabaseManager();
-	DUCKDB_API ExternalResourceTypeRegistry &GetExternalResourceTypeRegistry();
-	DUCKDB_API ExternalResourcesManager &GetExternalResourcesManager();
 	DUCKDB_API FileSystem &GetFileSystem();
 	//! The filesystem of the files the database keeps itself, which enable_external_access does not restrict
 	DUCKDB_API FileSystem &GetInternalFileSystem();
@@ -74,33 +61,14 @@ public:
 
 	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
 
-	std::shared_ptr<AttachedDatabase> CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
-	                                                    AttachOptions &options);
-
-	DUCKDB_API void PublishSecurity(std::shared_ptr<const SecuritySnapshot> snapshot, idx_t catalog_version);
-	DUCKDB_API bool SecurityCurrent(idx_t catalog_version) const;
-	DUCKDB_API std::shared_ptr<const SecuritySnapshot> GetSecurity() const;
-	const SecuritySnapshot *CurrentSecurity() const {
-		return current_security.load(std::memory_order_acquire);
-	}
-
 private:
-	//! Initializes the instance without attaching a database: the system catalog is the only catalog until one is
-	//! attached (ATTACH, or DatabaseManager::AttachDatabase).
-	void InitializeEmpty(DBConfig *config);
-	//! The part of initialization shared by both, up to the main database.
-	void InitializeInstance(const char *path, DBConfig *config);
-	//! Launches the scheduler threads; last, since storage init races on the catalog otherwise.
-	void StartScheduler();
+	void Initialize(DBConfig *config);
 	void RegisterBuiltins();
 
 	void Configure(DBConfig &config, const char *path);
 
 private:
 	std::shared_ptr<BufferManager> buffer_manager;
-	std::unique_ptr<DatabaseManager> db_manager;
-	std::unique_ptr<ExternalResourceTypeRegistry> external_resource_type_registry;
-	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
 	std::unique_ptr<ObjectCache> object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
@@ -116,24 +84,14 @@ private:
 	//! external file cache
 	optional_ptr<MemoryFileSystem> memory_file_system;
 	std::unique_ptr<ResultSetManager> result_set_manager;
-	mutable absl::Mutex security_lock;
-	std::shared_ptr<const SecuritySnapshot> security;
-	idx_t security_version = 0;
-	std::atomic<const SecuritySnapshot *> current_security {nullptr};
 };
 
-//! The database object. This object holds the catalog and all the
-//! database-specific meta information.
 class DuckDB {
 public:
+	DUCKDB_API explicit DuckDB(DBConfig *config = nullptr);
 	DUCKDB_API explicit DuckDB(DatabaseInstance &instance);
 
 	DUCKDB_API ~DuckDB();
-
-	//! Creates an instance with no database attached. Databases are attached to it later (ATTACH, or
-	//! DatabaseManager::AttachDatabase); until then only the system catalog and each connection's temporary catalog
-	//! exist, and statements that need a default database fail.
-	DUCKDB_API static std::shared_ptr<DuckDB> CreateEmpty(DBConfig *config = nullptr);
 
 	//! Reference to the actual database instance
 	std::shared_ptr<DatabaseInstance> instance;

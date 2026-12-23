@@ -9,8 +9,8 @@
 #pragma once
 
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
 #include "iresearch/common/enums/catalog_type.hpp"
+#include "iresearch/common/enums/table_column_type.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
 #include "iresearch/common/serializer/serialization_data.hpp"

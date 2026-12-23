@@ -1,254 +1,130 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/column_definition.hpp"
+
 #include <absl/strings/str_cat.h>
-#include "iresearch/parser/parsed_expression_iterator.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/cast_expression.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/logical_type_info.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
+namespace {
 
-ColumnDefinition::ColumnDefinition(Identifier name_p, LogicalType type_p)
-    : name(std::move(name_p)), type(std::move(type_p)) {
+void CollectColumns(const ParsedExpression& expression,
+                    std::vector<std::string>& names) {
+  if (expression.GetExpressionType() == ExpressionType::LAMBDA) {
+    throw NotImplementedException(
+      "Lambda functions are currently not supported in generated columns.");
+  }
+  if (expression.GetExpressionType() == ExpressionType::COLUMN_REF) {
+    names.emplace_back(expression.Cast<ColumnRefExpression>().GetColumnName());
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expression,
+    [&](const ParsedExpression& child) { CollectColumns(child, names); });
 }
 
-ColumnDefinition::ColumnDefinition(Identifier name_p, LogicalType type_p, std::unique_ptr<ParsedExpression> expression,
-                                   TableColumnType category)
-    : name(std::move(name_p)), type(std::move(type_p)), category(category), expression(std::move(expression)) {
+}  // namespace
+
+const ParsedExpression& ColumnDefinition::DefaultValue() const {
+  SDB_ASSERT(HasDefaultValue());
+  return *_expression;
+}
+
+ParsedExpression& ColumnDefinition::DefaultValueMutable() {
+  SDB_ASSERT(HasDefaultValue());
+  return *_expression;
+}
+
+void ColumnDefinition::SetDefaultValue(
+  std::unique_ptr<ParsedExpression> default_value) {
+  SDB_ASSERT(!Generated());
+  _expression = std::move(default_value);
+}
+
+const ParsedExpression& ColumnDefinition::GeneratedExpression() const {
+  SDB_ASSERT(Generated());
+  return *_expression;
+}
+
+ParsedExpression& ColumnDefinition::GeneratedExpressionMutable() {
+  SDB_ASSERT(Generated());
+  return *_expression;
+}
+
+void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType& type) {
+  SDB_ASSERT(Generated());
+  SDB_ASSERT(_type.id() == LogicalTypeId::ANY);
+  _expression = std::make_unique<CastExpression>(type, std::move(_expression));
+}
+
+void ColumnDefinition::GetListOfDependencies(
+  std::vector<std::string>& dependencies) const {
+  CollectColumns(GeneratedExpression(), dependencies);
 }
 
 ColumnDefinition ColumnDefinition::Copy() const {
-	ColumnDefinition copy(name, type);
-	copy.oid = oid;
-	copy.storage_oid = storage_oid;
-	copy.catalog_oid = catalog_oid;
-	copy.expression = expression ? expression->Copy() : nullptr;
-	copy.compression_type = compression_type;
-	copy.compression_level = compression_level;
-	copy.category = category;
-	copy.comment = comment;
-	copy.tags = tags;
-	copy.acl = acl;
-	return copy;
-}
-
-const ParsedExpression &ColumnDefinition::DefaultValue() const {
-	if (!HasDefaultValue()) {
-		if (Generated()) {
-			throw InternalException("Calling DefaultValue() on a generated column");
-		}
-		throw InternalException("DefaultValue() called on a column without a default value");
-	}
-	return *expression;
-}
-
-ParsedExpression &ColumnDefinition::DefaultValueMutable() {
-	D_ASSERT(HasDefaultValue());
-	return *expression;
-}
-
-bool ColumnDefinition::HasDefaultValue() const {
-	return category == TableColumnType::STANDARD && expression;
-}
-
-void ColumnDefinition::SetRemoteDefault(std::string sql) {
-	expression = sql.empty() ? nullptr : ConstantExpression::String(std::move(sql));
-	category = TableColumnType::REMOTE_DEFAULT;
-}
-
-Value ColumnDefinition::DefaultSQL() const {
-	if (!expression) {
-		return Value();
-	}
-	if (category == TableColumnType::REMOTE_DEFAULT) {
-		return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
-	}
-	return Value(expression->ToString());
-}
-
-void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {
-	if (Generated()) {
-		throw InternalException("Calling SetDefaultValue() on a generated column");
-	}
-	category = TableColumnType::STANDARD;
-	expression = std::move(default_value);
-}
-
-const LogicalType &ColumnDefinition::Type() const {
-	return type;
-}
-
-LogicalType &ColumnDefinition::TypeMutable() {
-	return type;
-}
-
-void ColumnDefinition::SetType(const LogicalType &type) {
-	this->type = type;
-}
-
-const Identifier &ColumnDefinition::Name() const {
-	return name;
-}
-void ColumnDefinition::SetName(const Identifier &name) {
-	this->name = name;
-}
-
-const Value &ColumnDefinition::Comment() const {
-	return comment;
-}
-
-void ColumnDefinition::SetComment(const Value &comment) {
-	this->comment = comment;
-}
-
-const std::vector<AclItem> &ColumnDefinition::Acl() const {
-	return acl;
-}
-
-void ColumnDefinition::SetAcl(std::vector<AclItem> new_acl) {
-	acl = std::move(new_acl);
-}
-
-const InsertionOrderPreservingMap<std::string> &ColumnDefinition::Tags() const {
-	return tags;
-}
-
-const duckdb::CompressionType &ColumnDefinition::CompressionType() const {
-	return compression_type;
-}
-
-void ColumnDefinition::SetCompressionType(duckdb::CompressionType compression_type) {
-	this->compression_type = compression_type;
-}
-
-uint8_t ColumnDefinition::CompressionLevel() const {
-	return compression_level;
-}
-
-void ColumnDefinition::SetCompressionLevel(uint8_t compression_level) {
-	this->compression_level = compression_level;
-}
-
-const storage_t &ColumnDefinition::StorageOid() const {
-	return storage_oid;
-}
-
-LogicalIndex ColumnDefinition::Logical() const {
-	return LogicalIndex(oid);
-}
-
-PhysicalIndex ColumnDefinition::Physical() const {
-	return PhysicalIndex(storage_oid);
-}
-
-void ColumnDefinition::SetStorageOid(storage_t storage_oid) {
-	this->storage_oid = storage_oid;
-}
-
-const column_t &ColumnDefinition::Oid() const {
-	return oid;
-}
-
-void ColumnDefinition::SetOid(column_t oid) {
-	this->oid = oid;
-}
-
-const TableColumnType &ColumnDefinition::Category() const {
-	return category;
-}
-
-bool ColumnDefinition::Generated() const {
-	return category == TableColumnType::GENERATED_VIRTUAL || category == TableColumnType::GENERATED_STORED;
+  ColumnDefinition copy{_name, _type,
+                        _expression ? _expression->Copy() : nullptr, _category};
+  copy._compression_level = _compression_level;
+  copy._compression_type = _compression_type;
+  copy._logical = _logical;
+  copy._physical = _physical;
+  return copy;
 }
 
 std::string ColumnDefinition::ToSQLString() const {
-	auto &column_type = Type();
-	auto &type_info = column_type.GetTypeInfo();
-	std::string_view collation;
-	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
-		collation = type_info.Cast<StringTypeInfo>().collation;
-	}
-	const bool generated = Generated();
-	std::string generated_sql;
-	if (generated) {
-		std::reference_wrapper<const ParsedExpression> generated_expression = GeneratedExpression();
-		if (column_type.id() != LogicalTypeId::ANY) {
-			// We artificially add a cast if the type is specified, need to strip it
-			auto &expr = generated_expression.get();
-			D_ASSERT(expr.GetExpressionType() == ExpressionType::OPERATOR_CAST);
-			auto &cast_expr = expr.Cast<CastExpression>();
-			generated_expression = cast_expr.Child();
-		}
-		generated_sql = generated_expression.get().ToString();
-	}
-	const bool has_default = !generated && HasDefaultValue();
-	const bool has_compression = CompressionType() != CompressionType::COMPRESSION_AUTO;
-	const bool has_level = has_compression && compression_level != 0;
-	return absl::StrCat(
-	    SQLIdentifier::ToString(Name()), " ", column_type.id() != LogicalTypeId::ANY ? column_type.ToString() : "",
-	    collation.empty() ? "" : " COLLATE ",
-	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
-	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
-	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
-	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : std::string(), has_default ? ")" : "",
-	    has_compression ? " USING COMPRESSION " : "",
-	    has_compression ? CompressionTypeToString(CompressionType()) : std::string_view(),
-	    has_level ? "(compression_level = " : "",
-	    has_level ? absl::StrCat(compression_level) : std::string_view(), has_level ? ")" : "");
+  const auto collation = [&] -> std::string_view {
+    const auto& info = _type.GetTypeInfo();
+    return info.type == LogicalTypeInfoType::STRING_TYPE_INFO
+             ? std::string_view{info.Cast<StringTypeInfo>().collation}
+             : std::string_view{};
+  }();
+  const bool typed = _type.id() != LogicalTypeId::ANY;
+  auto sql = absl::StrCat(SQLIdentifier::ToString(_name), " ",
+                          typed ? _type.ToString() : std::string{});
+  if (!collation.empty()) {
+    absl::StrAppend(&sql, " COLLATE ", SQLIdentifier::ToString(collation));
+  }
+  if (Generated()) {
+    const auto& expression =
+      typed ? _expression->Cast<CastExpression>().Child() : *_expression;
+    absl::StrAppend(
+      &sql, " GENERATED ALWAYS AS(", expression.ToString(), ")",
+      _category == TableColumnType::GENERATED_STORED ? " STORED" : "");
+  } else if (_expression) {
+    absl::StrAppend(&sql, " DEFAULT(", _expression->ToString(), ")");
+  }
+  if (_compression_type != duckdb::CompressionType::COMPRESSION_AUTO) {
+    absl::StrAppend(&sql, " USING COMPRESSION ",
+                    CompressionTypeToString(_compression_type));
+    if (_compression_level != 0) {
+      absl::StrAppend(&sql, "(compression_level = ", _compression_level, ")");
+    }
+  }
+  return sql;
 }
 
-//===--------------------------------------------------------------------===//
-// Generated Columns (VIRTUAL)
-//===--------------------------------------------------------------------===//
-
-static void InnerGetListOfDependencies(ParsedExpression &expr, std::vector<std::string> &dependencies) {
-	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &columnref = expr.Cast<ColumnRefExpression>();
-		auto &name = columnref.GetColumnName();
-		dependencies.emplace_back(name);
-	}
-	ParsedExpressionIterator::EnumerateChildren(expr, [&](const ParsedExpression &child) {
-		if (expr.GetExpressionType() == ExpressionType::LAMBDA) {
-			throw NotImplementedException("Lambda functions are currently not supported in generated columns.");
-		}
-		InnerGetListOfDependencies((ParsedExpression &)child, dependencies);
-	});
-}
-
-void ColumnDefinition::GetListOfDependencies(std::vector<std::string> &dependencies) const {
-	D_ASSERT(Generated());
-	InnerGetListOfDependencies(*expression, dependencies);
-}
-
-Identifier ColumnDefinition::GetName() const {
-	return name;
-}
-
-LogicalType ColumnDefinition::GetType() const {
-	return type;
-}
-
-void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType &type) {
-	D_ASSERT(Generated());
-	// First time the type is set, add a cast around the expression
-	D_ASSERT(this->type.id() == LogicalTypeId::ANY);
-	expression = std::make_unique<CastExpression>(type, std::move(expression));
-	// Every generated expression should be wrapped in a cast on creation
-	// D_ASSERT(generated_expression->type == ExpressionType::OPERATOR_CAST);
-	// auto &cast_expr = generated_expression->Cast<CastExpression>();
-	// auto base_expr = std::move(cast_expr.child);
-	// generated_expression = make_uniq_base<ParsedExpression, CastExpression>(type, std::move(base_expr));
-}
-
-const ParsedExpression &ColumnDefinition::GeneratedExpression() const {
-	D_ASSERT(Generated());
-	return *expression;
-}
-
-ParsedExpression &ColumnDefinition::GeneratedExpressionMutable() {
-	D_ASSERT(Generated());
-	return *expression;
-}
-
-} // namespace duckdb
+}  // namespace duckdb

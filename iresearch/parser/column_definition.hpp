@@ -1,137 +1,104 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/column_definition.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/types/value.hpp"
-#include "iresearch/parser/parsed_expression.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
-#include "iresearch/catalog/catalog_entry/table_column_type.hpp"
-#include "iresearch/catalog/acl.hpp"
+#include "iresearch/common/enums/table_column_type.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/index_vector.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/parser/parsed_expression.hpp"
 
 namespace duckdb {
 
-struct RenameColumnInfo;
-struct RenameTableInfo;
-
-class ColumnDefinition;
-
-//! A column of a table.
 class ColumnDefinition {
-public:
-	DUCKDB_API ColumnDefinition(Identifier name, LogicalType type);
-	DUCKDB_API ColumnDefinition(Identifier name, LogicalType type, std::unique_ptr<ParsedExpression> expression,
-	                            TableColumnType category);
+ public:
+  ColumnDefinition(Identifier name, LogicalType type)
+    : _name{std::move(name)}, _type{std::move(type)} {}
+  ColumnDefinition(Identifier name, LogicalType type,
+                   std::unique_ptr<ParsedExpression> expression,
+                   TableColumnType category)
+    : _name{std::move(name)},
+      _type{std::move(type)},
+      _category{category},
+      _expression{std::move(expression)} {}
 
-public:
-	//! default_value
-	const ParsedExpression &DefaultValue() const;
-	ParsedExpression &DefaultValueMutable();
-	bool HasDefaultValue() const;
-	void SetDefaultValue(std::unique_ptr<ParsedExpression> default_value);
-	void SetRemoteDefault(std::string sql);
-	Value DefaultSQL() const;
+  const Identifier& Name() const noexcept { return _name; }
+  void SetName(Identifier name) { _name = std::move(name); }
 
-	//! type
-	DUCKDB_API const LogicalType &Type() const;
-	LogicalType &TypeMutable();
-	void SetType(const LogicalType &type);
+  const LogicalType& Type() const noexcept { return _type; }
+  LogicalType& TypeMutable() noexcept { return _type; }
+  void SetType(LogicalType type) { _type = std::move(type); }
 
-	//! name
-	DUCKDB_API const Identifier &Name() const;
-	void SetName(const Identifier &name);
+  TableColumnType Category() const noexcept { return _category; }
+  bool Generated() const noexcept {
+    return _category != TableColumnType::STANDARD;
+  }
 
-	//! comment
-	DUCKDB_API const Value &Comment() const;
-	void SetComment(const Value &comment);
+  bool HasDefaultValue() const noexcept { return !Generated() && _expression; }
+  const ParsedExpression& DefaultValue() const;
+  ParsedExpression& DefaultValueMutable();
+  void SetDefaultValue(std::unique_ptr<ParsedExpression> default_value);
 
-	//! tags
-	DUCKDB_API const InsertionOrderPreservingMap<std::string> &Tags() const;
+  const ParsedExpression& GeneratedExpression() const;
+  ParsedExpression& GeneratedExpressionMutable();
+  void ChangeGeneratedExpressionType(const LogicalType& type);
+  void GetListOfDependencies(std::vector<std::string>& dependencies) const;
 
-	DUCKDB_API const std::vector<AclItem> &Acl() const;
-	void SetAcl(std::vector<AclItem> new_acl);
+  duckdb::CompressionType CompressionType() const noexcept {
+    return _compression_type;
+  }
+  void SetCompressionType(duckdb::CompressionType type) noexcept {
+    _compression_type = type;
+  }
+  uint8_t CompressionLevel() const noexcept { return _compression_level; }
+  void SetCompressionLevel(uint8_t level) noexcept {
+    _compression_level = level;
+  }
 
-	//! compression_type
-	const duckdb::CompressionType &CompressionType() const;
-	void SetCompressionType(duckdb::CompressionType compression_type);
+  LogicalIndex Logical() const noexcept { return LogicalIndex{_logical}; }
+  PhysicalIndex Physical() const noexcept { return PhysicalIndex{_physical}; }
+  void SetLogical(idx_t index) noexcept { _logical = index; }
+  void SetPhysical(idx_t index) noexcept { _physical = index; }
 
-	//! compression_level (0 = the codec's or the table's default)
-	uint8_t CompressionLevel() const;
-	void SetCompressionLevel(uint8_t compression_level);
+  ColumnDefinition Copy() const;
+  std::string ToSQLString() const;
 
-	//! storage_oid
-	const storage_t &StorageOid() const;
-	void SetStorageOid(storage_t storage_oid);
-
-	LogicalIndex Logical() const;
-	PhysicalIndex Physical() const;
-
-	//! oid
-	const column_t &Oid() const;
-	void SetOid(column_t oid);
-
-	idx_t CatalogOid() const {
-		return catalog_oid;
-	}
-	void SetCatalogOid(idx_t catalog_oid_p) {
-		catalog_oid = catalog_oid_p;
-	}
-
-	//! category
-	const TableColumnType &Category() const;
-	//! Whether this column is a Generated Column
-	bool Generated() const;
-	DUCKDB_API ColumnDefinition Copy() const;
-
-	std::string ToSQLString() const;
-
-	DUCKDB_API void Serialize(Serializer &serializer) const;
-	DUCKDB_API static ColumnDefinition Deserialize(Deserializer &deserializer);
-
-	//===--------------------------------------------------------------------===//
-	// Generated Columns (VIRTUAL)
-	//===--------------------------------------------------------------------===//
-
-	ParsedExpression &GeneratedExpressionMutable();
-	const ParsedExpression &GeneratedExpression() const;
-	void ChangeGeneratedExpressionType(const LogicalType &type);
-	void GetListOfDependencies(std::vector<std::string> &dependencies) const;
-
-	Identifier GetName() const;
-
-	LogicalType GetType() const;
-
-private:
-	//! The name of the entry
-	Identifier name;
-	//! The type of the column
-	LogicalType type;
-	//! Compression Type used for this column
-	duckdb::CompressionType compression_type = duckdb::CompressionType::COMPRESSION_AUTO;
-	//! Level of the compression codec, 0 leaves it to the codec or the table
-	uint8_t compression_level = 0;
-	//! The category of the column
-	TableColumnType category = TableColumnType::STANDARD;
-	//! The index of the column in the storage of the table
-	storage_t storage_oid = DConstants::INVALID_INDEX;
-	//! The index of the column in the table
-	idx_t oid = DConstants::INVALID_INDEX;
-	//! The stable column id
-	idx_t catalog_oid = 0;
-	//! The default value of the column (for non-generated columns)
-	//! The generated column expression (for generated columns)
-	std::unique_ptr<ParsedExpression> expression;
-	//! Comment on this column
-	Value comment;
-	//! Tags on this column
-	InsertionOrderPreservingMap<std::string> tags;
-	std::vector<AclItem> acl;
+ private:
+  Identifier _name;
+  LogicalType _type;
+  TableColumnType _category = TableColumnType::STANDARD;
+  uint8_t _compression_level = 0;
+  duckdb::CompressionType _compression_type =
+    duckdb::CompressionType::COMPRESSION_AUTO;
+  idx_t _logical = DConstants::INVALID_INDEX;
+  idx_t _physical = DConstants::INVALID_INDEX;
+  std::unique_ptr<ParsedExpression> _expression;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

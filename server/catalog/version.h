@@ -1,0 +1,124 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <compare>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "catalog/kind.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/operation.h"
+#include "catalog/role_graph.h"
+#include "catalog/shared_map.h"
+
+namespace sdb::catalog {
+
+struct NameView {
+  Oid scope = 0;
+  NameSet set;
+  std::string_view name;
+
+  auto operator<=>(const NameView&) const = default;
+};
+
+struct NameKey {
+  Oid scope = 0;
+  NameSet set;
+  std::string name;
+
+  operator NameView() const noexcept { return {scope, set, name}; }
+};
+
+struct ReferenceKey {
+  Oid referenced = 0;
+  Kind kind = Kind::None;
+  Oid object = 0;
+  Oid part = 0;
+
+  auto operator<=>(const ReferenceKey&) const = default;
+};
+
+struct NameLess {
+  using is_transparent = void;
+
+  bool operator()(const NameView& a, const NameView& b) const noexcept {
+    return a < b;
+  }
+};
+
+class CatalogVersion final {
+ public:
+  CatalogVersion();
+
+  const ObjectPtr& Find(Oid oid) const noexcept;
+  Oid Find(const NameView& name) const noexcept;
+  Oid ObjectOfPart(Oid part) const noexcept;
+  const RoleGraph& Roles() const noexcept { return *_roles; }
+
+  template<typename Each>
+  void ForEach(Each&& each) const {
+    _objects.ForEach([&](Oid, const ObjectPtr& object) { each(object); });
+  }
+
+  template<typename Each>
+  void ForEachIn(Oid scope, NameSet set, Each&& each) const {
+    _names.ForEachFrom(NameView{scope, set, {}},
+                       [&](const NameKey& key, Oid oid) {
+                         if (key.scope != scope || key.set != set) {
+                           return false;
+                         }
+                         each(std::string_view{key.name}, Find(oid));
+                         return true;
+                       });
+  }
+
+  template<typename Each>
+  void ForEachReference(Oid referenced, Each&& each) const {
+    _references.ForEachFrom(ReferenceKey{.referenced = referenced},
+                            [&](const ReferenceKey& key, Empty) {
+                              if (key.referenced != referenced) {
+                                return false;
+                              }
+                              each(key);
+                              return true;
+                            });
+  }
+
+  std::shared_ptr<const CatalogVersion> With(
+    std::span<const Operation> operations) const;
+
+ private:
+  struct Empty {};
+
+  SharedMap<Oid, ObjectPtr> _objects;
+  SharedMap<NameKey, Oid, NameLess> _names;
+  SharedMap<Oid, Oid> _parts;
+  SharedMap<ReferenceKey, Empty> _references;
+  std::shared_ptr<const RoleGraph> _roles;
+};
+
+using VersionPtr = std::shared_ptr<const CatalogVersion>;
+
+}  // namespace sdb::catalog

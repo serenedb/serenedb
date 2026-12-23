@@ -28,8 +28,10 @@ target_include_directories(
     duckdb_deps
     INTERFACE
         ${CMAKE_SOURCE_DIR}
+        ${CMAKE_SOURCE_DIR}/server
         ${CMAKE_BINARY_DIR}
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
 )
 target_include_directories(
     duckdb_deps
@@ -128,14 +130,12 @@ add_subdirectory(optimizer)
 add_subdirectory(planner)
 add_subdirectory(parser)
 add_subdirectory(function)
-add_subdirectory(catalog)
 add_subdirectory(common)
 add_subdirectory(logging)
 add_subdirectory(execution)
 add_subdirectory(main)
 add_subdirectory(parallel)
 add_subdirectory(storage)
-add_subdirectory(transaction)
 
 add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)

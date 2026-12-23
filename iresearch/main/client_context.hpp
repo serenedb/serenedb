@@ -8,9 +8,8 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
-#include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/catalog/role_graph.hpp"
+#include "catalog/login.h"
+#include "catalog/role_graph.h"
 #include "iresearch/common/atomic.hpp"
 #include <deque>
 #include "iresearch/common/optional_idx.hpp"
@@ -25,20 +24,24 @@
 #include "iresearch/main/external_dependencies.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/table_description.hpp"
+#include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "iresearch/transaction/transaction_context.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/query_parameters.hpp"
 
+namespace sdb::catalog {
+
+class CatalogView;
+class Session;
+class Transaction;
+
+} // namespace sdb::catalog
+
 namespace duckdb {
 class Logger;
 
-class AttachedDatabase;
 class Binder;
-class Catalog;
-class DatabasePin;
-class CatalogSearchPath;
 class ColumnDataCollection;
 class CopyOutputGate;
 class DatabaseInstance;
@@ -53,8 +56,6 @@ class BufferedFileWriter;
 class QueryProfiler;
 class ClientContextLock;
 class SchedulerAccount;
-struct CreateScalarFunctionInfo;
-class ScalarFunctionCatalogEntry;
 struct ActiveQueryContext;
 struct ParserOptions;
 class SimpleBufferedData;
@@ -97,8 +98,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
 	friend class PhysicalTransaction;
 
 public:
-	DUCKDB_API explicit ClientContext(std::shared_ptr<DatabaseInstance> db,
-	                                  std::shared_ptr<AttachedDatabase> shared_temporary_objects = nullptr);
+	DUCKDB_API ClientContext(std::shared_ptr<DatabaseInstance> db, sdb::catalog::Login login);
 	DUCKDB_API virtual ~ClientContext();
 
 	//! The database that this client is connected to
@@ -116,13 +116,14 @@ public:
 	ClientConfig config;
 	//! The set of client-specific data
 	std::unique_ptr<ClientData> client_data;
-	//! Data for the currently running transaction
-	TransactionContext transaction;
 
-	//! PG session_user — the role the connection authenticated as. Used to
-	//! resolve the literal "$user" placeholder in catalog_search_path. Set by
-	//! the wire layer at connect time; updated on SET ROLE if applicable.
-	std::string session_user;
+public:
+	sdb::catalog::Session &Session() const {
+		return *session;
+	}
+	DUCKDB_API sdb::catalog::Transaction &Transaction() const;
+	DUCKDB_API const sdb::catalog::CatalogView &View() const;
+	DUCKDB_API const sdb::catalog::RoleAccess &Role() const;
 
 public:
 	virtual void ValidateIsolationLevel(TransactionIsolationLevel level) {
@@ -135,14 +136,6 @@ public:
 	virtual void OnQueryBegin() {
 	}
 	virtual void OnQueryEnd() {
-	}
-	virtual void OnTransactionPreCommit(MetaTransaction &transaction) {
-	}
-	virtual void OnTransactionPreRollback(MetaTransaction &transaction) {
-	}
-	virtual void OnTransactionCommit(MetaTransaction &transaction) {
-	}
-	virtual void OnTransactionRollback(MetaTransaction &transaction) {
 	}
 	virtual void OnBoundPlan(Binder &binder, LogicalOperator &plan) {
 	}
@@ -159,7 +152,7 @@ public:
 	}
 
 	struct AccessScope {
-		optional_ptr<const RoleAccess> role;
+		const sdb::catalog::RoleAccess *role = nullptr;
 		bool catalog = false;
 		bool during_execution = false;
 		optional_ptr<StatementProperties> properties;
@@ -168,8 +161,6 @@ public:
 	};
 	optional_ptr<const AccessScope> access_scope;
 	optional_ptr<const StatementProperties> planned_properties;
-
-	SessionSecurity security;
 
 	class AccessScopeGuard {
 	public:
@@ -195,32 +186,11 @@ public:
 	};
 
 	bool SecretsVisible() const {
-		return !access_scope || !access_scope->role || access_scope->role->is_superuser;
+		return !access_scope || !access_scope->role || access_scope->role->superuser;
 	}
 	DUCKDB_API bool FileSecretsVisible() const;
 
 public:
-	//! Connect this client to a remote-style AttachedDatabase. Subsequent non-control SQL routes via
-	//! Catalog::GetConnectFunctionName. Use DisconnectFromCatalog() to revert to LOCAL.
-	DUCKDB_API void ConnectToCatalog(const std::shared_ptr<AttachedDatabase> &target);
-	//! Clear any active CONNECT; subsequent SQL goes through the normal DuckDB pipeline.
-	DUCKDB_API void DisconnectFromCatalog();
-	//! True iff a CONNECT is currently active (even if the target was detached out from under us).
-	DUCKDB_API bool IsConnected() const {
-		return is_connected;
-	}
-	//! Resolve the currently-connected AttachedDatabase. Returns an empty pin if not connected or if the
-	//! target has been detached out from under us (in that case IsConnected() is still true — call it
-	//! directly to disambiguate "never connected" from "was connected, target was detached elsewhere").
-	DUCKDB_API DatabasePin TryGetConnectedCatalog() const;
-
-	bool HasActiveTransaction() const {
-		return transaction.HasActiveTransaction();
-	}
-	MetaTransaction &ActiveTransaction() {
-		return transaction.ActiveTransaction();
-	}
-
 	DUCKDB_API optional_ptr<const StatementProperties> ActiveStatementProperties() const;
 	DUCKDB_API void WarnUser(const std::string &message, std::string_view subtype = {});
 
@@ -332,27 +302,19 @@ public:
 	                                                 bool requires_valid_transaction = true);
 
 	//! Equivalent to CURRENT_SETTING(key) SQL function.
-	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const RoleAccess &role, const Identifier &key, Value &result);
-	DUCKDB_API SettingLookupResult TryGetCurrentSetting(NoCheckTag, const Identifier &key, Value &result) const;
-	[[deprecated("Pass NoCheck, or the role that reads the setting")]] SettingLookupResult
-	TryGetCurrentSetting(const Identifier &key, Value &result) const {
-		return TryGetCurrentSetting(NoCheck, key, result);
-	}
+	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const sdb::catalog::RoleAccess &role, const Identifier &key,
+	                                                    Value &result);
+	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
 	DUCKDB_API SettingLookupResult TryGetFileSetting(const Identifier &key, Value &result) const;
 	//! Typed variant, leaves result untouched if not found
 	template <class TYPE>
-	SettingLookupResult TryGetCurrentSetting(NoCheckTag, const Identifier &key, TYPE &result) const {
+	SettingLookupResult TryGetCurrentSetting(const Identifier &key, TYPE &result) const {
 		Value output;
-		auto lookup_result = TryGetCurrentSetting(NoCheck, key, output);
+		auto lookup_result = TryGetCurrentSetting(key, output);
 		if (lookup_result) {
 			result = output.GetValue<TYPE>();
 		}
 		return lookup_result;
-	}
-	template <class TYPE>
-	[[deprecated("Pass NoCheck, or the role that reads the setting")]] SettingLookupResult
-	TryGetCurrentSetting(const Identifier &key, TYPE &result) const {
-		return TryGetCurrentSetting(NoCheck, key, result);
 	}
 	//! Returns the value of the current setting set by the user - if the user has set it.
 	DUCKDB_API SettingLookupResult TryGetCurrentUserSetting(idx_t setting_index, Value &result) const;
@@ -390,7 +352,7 @@ private:
 
 	//! Runs a transaction statement without going through the local query processing pipeline.
 	void RunTransactionStatement(const TransactionInfo &info);
-	//! Same as RunTransactionStatement, but does not obtain a lock or route CONNECT statements.
+	//! Same as RunTransactionStatement, but does not obtain a lock.
 	void RunTransactionStatementInternal(const TransactionInfo &info);
 
 	//! Submits a query to the database and returns its handle
@@ -474,12 +436,8 @@ private:
 	//! The connection corresponding to this client context
 	connection_t connection_id;
 	std::atomic<idx_t> binding_generation {0};
-	//! Routing target for SQL execution while CONNECT-ed (CONNECT/DISCONNECT). When is_connected is
-	//! true and connected_to_database can be locked, the chokepoint dispatches non-control SQL via
-	//! `Catalog::RemoteExecute(string)` and wraps the returned TableRef into a SelectStatement.
-	std::weak_ptr<AttachedDatabase> connected_to_database;
-	bool is_connected = false;
 	std::shared_ptr<SchedulerAccount> scheduler_account;
+	std::unique_ptr<sdb::catalog::Session> session;
 };
 
 class ClientContextLock {

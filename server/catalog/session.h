@@ -1,0 +1,94 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "catalog/login.h"
+#include "catalog/oid.h"
+#include "catalog/search_path.h"
+#include "catalog/transaction.h"
+#include "catalog/version.h"
+#include "search/version_chain.h"
+
+namespace sdb::catalog {
+
+class Session final {
+ public:
+  explicit Session(Login login);
+  ~Session();
+
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+
+  const Login& LoggedIn() const noexcept { return _login; }
+
+  Oid Place() const noexcept { return _current.place; }
+  const SearchPathPtr& Path() const noexcept { return _current.path; }
+  void Use(CurrentPlace current);
+  void ResetPlace();
+
+  Oid SessionRole() const noexcept { return _session_role; }
+  Oid CurrentRole() const noexcept { return _current_role; }
+  void SetSessionRole(Oid role);
+  void SetCurrentRole(Oid role);
+
+  uint64_t SettingsNumber() const noexcept { return _settings; }
+  void SettingChanged() noexcept { ++_settings; }
+
+  Oid NextOid();
+  search::VersionChain<CatalogVersion>& Objects() noexcept { return _objects; }
+  void Discard(duckdb::ClientContext& context);
+
+  bool AutoCommit() const noexcept { return _auto_commit; }
+  void SetAutoCommit(bool on) noexcept { _auto_commit = on; }
+
+  bool HasTransaction() const noexcept { return _transaction != nullptr; }
+  Transaction& Active() const noexcept { return *_transaction; }
+  Transaction& Begin(duckdb::ClientContext& context, Isolation isolation,
+                     bool read_only);
+  void Commit(duckdb::ClientContext& context);
+  void Rollback(duckdb::ClientContext& context) noexcept;
+
+  bool Aborted() const noexcept { return !_aborted_by.empty(); }
+  const std::string& AbortedBy() const noexcept { return _aborted_by; }
+  void Abort(duckdb::ClientContext& context, std::string error) noexcept;
+
+ private:
+  Login _login;
+  CurrentPlace _current;
+  CurrentPlace _before;
+  Oid _session_role = 0;
+  Oid _current_role = 0;
+  uint64_t _settings = 0;
+  std::vector<Oid> _oid_blocks;
+  Oid _next_oid = 0;
+  search::VersionChain<CatalogVersion> _objects;
+  std::unique_ptr<Transaction> _transaction;
+  std::string _aborted_by;
+  bool _auto_commit = true;
+};
+
+}  // namespace sdb::catalog

@@ -1,0 +1,15 @@
+target_sources(
+    sereneserver
+    PRIVATE
+        builtin.cpp
+        lookup.cpp
+        plan_uses.cpp
+        rights.cpp
+        role_graph.cpp
+        search_path.cpp
+        session.cpp
+        source.cpp
+        transaction.cpp
+        version.cpp
+        view.cpp
+)

@@ -24,7 +24,6 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
-#include <array>
 #include <iterator>
 #include <utility>
 

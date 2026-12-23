@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"

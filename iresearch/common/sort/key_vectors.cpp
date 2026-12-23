@@ -31,6 +31,7 @@ std::vector<KeyVectors::Column> ColumnsOf(
   std::span<const KeyRange> ranges) {
   std::vector<KeyVectors::Column> columns(types.size());
   for (size_t i = 0; i < types.size(); ++i) {
+    SDB_ASSERT(!IsEncodedKey(types[i]));
     auto& column = columns[i];
     column.type = types[i].InternalType();
     column.flip = FlipOf(modifiers[i]);

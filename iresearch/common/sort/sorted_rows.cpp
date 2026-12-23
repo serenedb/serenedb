@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <array>
 #include <iterator>
 #include <utility>
 

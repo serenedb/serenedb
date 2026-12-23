@@ -102,6 +102,32 @@ IRS_FORCE_INLINE inline simd::U8x16 LoadBlock(const uint8_t* data, size_t size,
                   (8 * (kBlock - 1 - left)) >> 8});
 }
 
+inline constexpr size_t kCountedBytes = 8 * kBlock;
+
+[[gnu::pure]] IRS_NO_INLINE inline size_t CountContinuations(
+  const uint8_t* data, size_t blocks) noexcept {
+  using Block = simd::U8x32;
+  constexpr size_t kMostBlocks = std::numeric_limits<uint8_t>::max();
+  size_t count = 0;
+  while (blocks != 0) {
+    const size_t taken = std::min(blocks, kMostBlocks);
+    std::array<Block, kCountedBytes / sizeof(Block)> counts{};
+    for (size_t i = 0; i < taken; ++i) {
+      for (Block& continuations : counts) {
+        continuations -= std::bit_cast<Block>(
+          (simd::Load<Block>(data) & uint8_t{0xC0}) == kNonAscii);
+        data += sizeof(Block);
+      }
+    }
+    for (const Block& continuations : counts) {
+      count += __builtin_reduce_add(__builtin_convertvector(
+        continuations, simd::Vec<uint32_t, sizeof(Block)>));
+    }
+    blocks -= taken;
+  }
+  return count;
+}
+
 inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
   const size_t size = text.size();
   if (unit != TextUnit::Character || size == 0) {
@@ -120,6 +146,11 @@ inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
     using Block = simd::Vec<uint8_t, kStep>;
     size_t skipped = 0;
     size_t at = 0;
+    if (kWide && size > 4 * kCountedBytes) {
+      const size_t blocks = (size - 1) / kCountedBytes;
+      skipped = CountContinuations(data, blocks);
+      at = blocks * kCountedBytes;
+    }
     for (; at + kStep < size; at += kStep) {
       skipped += static_cast<size_t>(
         std::popcount(continuations(simd::Load<Block>(data + at))));
@@ -645,11 +676,14 @@ size_t DecodeCharacters(std::string_view text, Unit* out,
                ? simdutf::convert_utf8_to_utf32(text.data(), text.size(), out)
                : DecodeWindows(text, out, codes);
     } else {
-      const bool supplementary = text.size() > kBlock && HasSupplementary(text);
+      const bool in_blocks = text.size() <= (HasAvx512() ? kBlock : kLong);
+      const bool supplementary =
+        text.size() > kBlock &&
+        HasSupplementary(in_blocks ? text.substr(0, kBlock) : text);
       if (supplementary && text.size() > 2 * kBlock) {
         return DecodeWindows(text, out, codes);
       }
-      if (supplementary || text.size() <= (HasAvx512() ? kBlock : kLong)) {
+      if (supplementary || in_blocks) {
         return DecodeBlocks(text, out, codes);
       }
       const size_t converted =

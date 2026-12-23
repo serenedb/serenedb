@@ -705,11 +705,10 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
   return initial - remaining;
 }
 
-ColumnReader::Derivation ColumnReader::DerivationOf(
+ColumnReader::Derivation ColumnReader::DerivationOfBlocks(
   const ScanState& s, uint64_t first, uint64_t last,
   codecs::RowAccess access) const noexcept {
-  const auto& column = s.st.column;
-  if (!column.Derived() || first >= _row_count) {
+  if (first >= _row_count) {
     return Derivation::None;
   }
   bool computed = true;
@@ -719,8 +718,9 @@ ColumnReader::Derivation ColumnReader::DerivationOf(
     const auto& m = _segments[block];
     const auto computes = m.codec->decompression.computes;
     const bool plain = IsAscii(m.statistics);
-    computed = computed && computes &&
-               computes(ScanColumn::ForSegment(column.Output(), plain), access);
+    computed =
+      computed && computes &&
+      computes(ScanColumn::ForSegment(s.st.column.Output(), plain), access);
     ascii = ascii && plain;
   }
   if (computed) {

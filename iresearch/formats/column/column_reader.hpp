@@ -466,7 +466,13 @@ class ColumnReader {
                            duckdb::ScanVectorType scan_type,
                            duckdb::idx_t result_offset) const;
   Derivation DerivationOf(const ScanState& s, uint64_t first, uint64_t last,
-                          codecs::RowAccess access) const noexcept;
+                          codecs::RowAccess access) const noexcept {
+    return s.st.column.Derived() ? DerivationOfBlocks(s, first, last, access)
+                                 : Derivation::None;
+  }
+  Derivation DerivationOfBlocks(const ScanState& s, uint64_t first,
+                                uint64_t last,
+                                codecs::RowAccess access) const noexcept;
   template<typename Read>
   duckdb::idx_t DeriveRows(ScanState& s, Derivation from, bool flat,
                            duckdb::Vector& out, duckdb::idx_t at,

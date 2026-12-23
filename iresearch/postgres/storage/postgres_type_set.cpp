@@ -237,6 +237,7 @@ optional_ptr<CatalogEntry> PostgresTypeSet::CreateType(PostgresTransaction &tran
 	info.type = info.type.WithAlias(info.GetTypeName().GetIdentifierName());
 	auto pg_type = PostgresUtils::CreateEmptyPostgresType(info.type);
 	auto type_entry = std::make_shared<PostgresTypeEntry>(catalog, schema, info, pg_type);
+	transaction.StageCatalogChange(*this);
 	return CreateEntry(transaction, std::move(type_entry));
 }
 

@@ -77,6 +77,7 @@ private:
 	absl::Mutex changes_lock;
 	std::vector<CatalogChange> pending_changes;
 	std::vector<CatalogChange> TakeCatalogChanges();
+	void DiscardCatalogChanges();
 
 private:
 	//! Retrieves the connection **without** starting a transaction if none is active

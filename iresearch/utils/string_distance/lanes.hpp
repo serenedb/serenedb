@@ -203,6 +203,20 @@ IRS_FORCE_INLINE inline void LoadUnitBlock(const LaneStrings& strings,
   }
 }
 
+IRS_FORCE_INLINE inline bool IsShort(uint32_t size) noexcept {
+  return size - 1 < kBlock;
+}
+
+IRS_FORCE_INLINE inline simd::U8x16 LoadShort(const char* data,
+                                              uint32_t size) noexcept {
+  const uint32_t stored =
+    std::max<uint32_t>(size, duckdb::string_t::INLINE_LENGTH);
+  const uint64_t end =
+    absl::little_endian::Load64(data + stored - sizeof(uint64_t));
+  return std::bit_cast<simd::U8x16>(simd::U64x2{
+    absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
+}
+
 using ShortTexts = std::array<simd::U8x16, kLanes>;
 
 IRS_FORCE_INLINE inline void LoadShortTexts(const ShortTexts& texts, bool lower,
@@ -521,14 +535,14 @@ class LaneRun {
   }
 
   void Run() {
-    Resolve(_batch.IsScattered(), [&]<bool kScattered> {
+    Resolve(_batch.Layout(bool{_shared}), [&]<RowLayout kLayout> {
       for (size_t from = 0; from < _batch.count; from += kWindowRows) {
         const size_t to = std::min(_batch.count, from + kWindowRows);
         _narrow = 0;
         if (_shared) {
-          CollectConstant<kScattered>(from, to);
+          CollectConstant<kLayout>(from, to);
         } else {
-          CollectColumns<kScattered>(from, to);
+          CollectColumns<kLayout>(from, to);
         }
         RunRows({_rows.data(), _narrow}, 1);
         RunWideRows();
@@ -587,22 +601,9 @@ class LaneRun {
     return false;
   }
 
-  static bool IsShort(const duckdb::string_t& text) noexcept {
-    return static_cast<uint32_t>(text.GetSize()) - 1 < kBlock;
-  }
-
-  static simd::U8x16 LoadShort(const duckdb::string_t& text) noexcept {
-    const char* data = DataOf(text);
-    const size_t stored =
-      std::max<size_t>(text.GetSize(), duckdb::string_t::INLINE_LENGTH);
-    const uint64_t end =
-      absl::little_endian::Load64(data + stored - sizeof(uint64_t));
-    return std::bit_cast<simd::U8x16>(simd::U64x2{
-      absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
-  }
-
-  template<bool kScattered>
+  template<RowLayout kLayout>
   void CollectConstant(size_t from, size_t to) {
+    constexpr bool kFlat = kLayout == RowLayout::Flat;
     const StringArgument texts = _batch.b;
     const size_t constant_size = _constant.size();
     const auto constant =
@@ -610,21 +611,22 @@ class LaneRun {
     _short.pattern_size.fill(static_cast<uint32_t>(_pattern.size()));
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      if constexpr (kScattered) {
+      if constexpr (kLayout == RowLayout::Scattered) {
         _batch.PrefetchAhead(i);
       }
-      const uint32_t at = _batch.RowAt(i);
-      const auto& text = texts[at];
-      if (!IsShort(text)) {
-        AddText({DataOf(text), text.GetSize()}, at);
+      const uint32_t at = kFlat ? static_cast<uint32_t>(i) : _batch.RowAt(i);
+      const auto& text = texts.At<kFlat>(kFlat ? i : at);
+      const uint32_t text_size = text.GetSize();
+      if (!IsShort(text_size)) {
+        AddText({DataOf(text), text_size}, at);
         continue;
       }
-      const auto units = LoadShort(text);
-      if (SettlesEqual(units, text.GetSize(), constant, constant_size, at)) {
+      const auto units = LoadShort(DataOf(text), text_size);
+      if (SettlesEqual(units, text_size, constant, constant_size, at)) {
         continue;
       }
       _short_texts[lane] = units;
-      _short.text_size[lane] = static_cast<uint32_t>(text.GetSize());
+      _short.text_size[lane] = text_size;
       _short.at[lane] = at;
       if (++lane == kLanes) {
         RunShort(lane);
@@ -636,33 +638,37 @@ class LaneRun {
     }
   }
 
-  template<bool kScattered>
+  template<RowLayout kLayout>
   void CollectColumns(size_t from, size_t to) {
+    constexpr bool kFlat = kLayout == RowLayout::Flat;
     const StringArgument patterns = _batch.a;
     const StringArgument texts = _batch.b;
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      if constexpr (kScattered) {
+      if constexpr (kLayout == RowLayout::Scattered) {
         _batch.PrefetchAhead(i);
       }
-      const uint32_t at = _batch.RowAt(i);
-      const auto& pattern = patterns[at];
-      const auto& text = texts[at];
-      if (!IsShort(pattern) || !IsShort(text)) {
-        AddPair({DataOf(pattern), pattern.GetSize()},
-                {DataOf(text), text.GetSize()}, at);
+      const uint32_t at = kFlat ? static_cast<uint32_t>(i) : _batch.RowAt(i);
+      const auto& a = patterns.At<kFlat>(kFlat ? i : at);
+      const auto& b = texts.At<kFlat>(kFlat ? i : at);
+      const char* const pattern = DataOf(a);
+      const char* const text = DataOf(b);
+      const uint32_t pattern_size = a.GetSize();
+      const uint32_t text_size = b.GetSize();
+      if (!IsShort(pattern_size) || !IsShort(text_size)) {
+        AddPair({pattern, pattern_size}, {text, text_size}, at);
         continue;
       }
-      const auto pattern_units = LoadShort(pattern);
-      const auto text_units = LoadShort(text);
-      if (SettlesEqual(pattern_units, pattern.GetSize(), text_units,
-                       text.GetSize(), at)) {
+      const auto pattern_units = LoadShort(pattern, pattern_size);
+      const auto text_units = LoadShort(text, text_size);
+      if (SettlesEqual(pattern_units, pattern_size, text_units, text_size,
+                       at)) {
         continue;
       }
       _short_patterns[lane] = pattern_units;
       _short_texts[lane] = text_units;
-      _short.pattern_size[lane] = static_cast<uint32_t>(pattern.GetSize());
-      _short.text_size[lane] = static_cast<uint32_t>(text.GetSize());
+      _short.pattern_size[lane] = pattern_size;
+      _short.text_size[lane] = text_size;
       _short.at[lane] = at;
       if (++lane == kLanes) {
         RunShort(lane);

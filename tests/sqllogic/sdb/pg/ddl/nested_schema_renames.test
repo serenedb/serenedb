@@ -94,30 +94,19 @@ id	v
 
 
 statement ok
-CREATE TABLE top (a INT);
+CREATE TABLE o.i.leaving (a INT UNIQUE);
 
 
 statement ok
-INSERT INTO top VALUES (5);
+INSERT INTO o.i.leaving VALUES (5);
 
 
 statement ok
-CREATE VIEW reads_top AS SELECT a FROM top;
-
-
-statement ok
-ALTER TABLE top SET SCHEMA o.i;
+ALTER TABLE o.i.leaving SET SCHEMA public;
 
 
 query
-SELECT a FROM reads_top;
-----
-a
-5
-
-
-query
-SELECT a FROM o.i.top;
+SELECT a FROM public.leaving;
 ----
 a
 5

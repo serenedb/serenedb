@@ -66,10 +66,26 @@ client-test
 statement ok
 CALL truncate_sdb_logs();
 
-# Header names are case-insensitive. The override must remain visible while X-Private stays hidden.
+# Header names are case-insensitive, so the log shows the override under the usual name.
 statement ok
 SET extra_http_headers = MAP {'user-agent': 'client-test', 'X-Private': 'hidden'};
 
+query
+SELECT i FROM 's3://test-bucket-public/${__DATABASE__}/agent.csv';
+----
+i
+42
+
+query
+SELECT DISTINCT request.headers['User-Agent'], request.headers['user-agent'] FROM sdb_logs_parsed('HTTP');
+----
+headers	headers
+client-test	NULL
+
+statement ok
+CALL truncate_sdb_logs();
+
+# An HTTP request shows no other configured header.
 query
 SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/agent.csv';
 ----

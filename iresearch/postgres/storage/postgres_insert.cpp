@@ -95,9 +95,9 @@ public:
 static std::string InsertTarget(const PostgresTableEntry &table, std::span<const PhysicalIndex> columns) {
 	auto target = absl::StrCat(PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()), ".",
 	                           PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()));
-	if (!columns.empty()) {
+	if (!columns.empty() && columns.size() != table.GetColumns().LogicalColumnCount()) {
 		for (idx_t i = 0; i < columns.size(); ++i) {
-			absl::StrAppend(&target, i ? ", " : " (", PostgresUtils::WriteIdentifier(table.postgres_names[columns[i].index]));
+			absl::StrAppend(&target, i ? ", " : " (", PostgresUtils::WriteIdentifier(table.GetPostgresName(columns[i])));
 		}
 		target.push_back(')');
 	}
@@ -235,15 +235,14 @@ InsertionOrderPreservingMap<std::string> PostgresInsert::ParamsToString() const 
 }
 
 void PostgresInsert::OmitDefaults(std::span<const std::unique_ptr<Expression>> values) {
+	target_columns.clear();
 	target_columns.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); ++i) {
 		if (values[i]->GetExpressionClass() != ExpressionClass::BOUND_DEFAULT) {
 			target_columns.emplace_back(i);
 		}
 	}
-	if (target_columns.size() == values.size()) {
-		target_columns.clear();
-	} else if (target_columns.empty()) {
+	if (target_columns.empty()) {
 		default_values = true;
 		use_plain_inserts = true;
 	}
@@ -333,7 +332,7 @@ PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPl
 
 	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table).Cast<PostgresInsert>();
 	insert.OmitDefaults(op.bound_defaults);
-	if (insert.target_columns.empty()) {
+	if (insert.default_values || insert.target_columns.size() == op.bound_defaults.size()) {
 		insert.children.push_back(*plan);
 		return insert;
 	}

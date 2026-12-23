@@ -71,6 +71,9 @@ public:
 	//! Get the copy format (text or binary) that should be used when writing data to this table
 	PostgresCopyFormat GetCopyFormat(ClientContext &context);
 	std::vector<irs::pg::RemoteType> GetRemoteTypes(std::span<const PhysicalIndex> target_columns) const;
+	const std::string &GetPostgresName(PhysicalIndex column) const {
+		return postgres_names[columns.PhysicalToLogical(column).index];
+	}
 
 	static dbconnector::attached::AttachedTable Lookup(ClientContext &ctx, QualifiedName name);
 

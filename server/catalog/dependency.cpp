@@ -58,11 +58,13 @@
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/query_node/delete_query_node.hpp>
 #include <iresearch/parser/query_node/insert_query_node.hpp>
+#include <iresearch/parser/query_node/merge_query_node.hpp>
 #include <iresearch/parser/query_node/recursive_cte_node.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/parser/query_node/update_query_node.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/statement/merge_into_statement.hpp>
 #include <iresearch/parser/statement/update_statement.hpp>
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
@@ -434,6 +436,20 @@ bool IsSequenceFunction(const duckdb::Identifier& name) {
   return name == "nextval" || name == "currval" || name == "setval";
 }
 
+// The table a statement writes to, which a WITH query of its name can't be
+duckdb::TableRef* TargetOf(duckdb::QueryNode& node) {
+  switch (node.type) {
+    case duckdb::QueryNodeType::UPDATE_QUERY_NODE:
+      return node.Cast<duckdb::UpdateQueryNode>().table.get();
+    case duckdb::QueryNodeType::DELETE_QUERY_NODE:
+      return node.Cast<duckdb::DeleteQueryNode>().table.get();
+    case duckdb::QueryNodeType::MERGE_QUERY_NODE:
+      return node.Cast<duckdb::MergeQueryNode>().target.get();
+    default:
+      return nullptr;
+  }
+}
+
 class Rewriter {
  public:
   Rewriter(duckdb::CatalogTransaction transaction,
@@ -459,14 +475,35 @@ class Rewriter {
   }
 
   void Visit(duckdb::QueryNode& node) {
-    CollectCtes(node);
+    const auto outer_ctes = _ctes.size();
+    absl::Cleanup leave = [&] { _ctes.resize(outer_ctes); };
+    irs::containers::FlatHashSet<const duckdb::QueryNode*> cte_bodies;
+    for (const auto& [name, cte] : node.cte_map.map) {
+      cte_bodies.insert(cte->query_node.get());
+      const bool recursive =
+        cte->query_node->type == duckdb::QueryNodeType::RECURSIVE_CTE_NODE;
+      if (recursive) {
+        _ctes.push_back(name);
+      }
+      Visit(*cte->query_node);
+      if (!recursive) {
+        _ctes.push_back(name);
+      }
+    }
     if (node.type == duckdb::QueryNodeType::INSERT_QUERY_NODE) {
       VisitTarget(node.Cast<duckdb::InsertQueryNode>().qualified_name);
+    } else if (auto* target = TargetOf(node)) {
+      RenameRef(*target);
     }
-    duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
       node,
-      [&](std::unique_ptr<duckdb::ParsedExpression>& child) { Visit(*child); },
-      [&](duckdb::TableRef& ref) { VisitRef(ref); });
+      {[&](std::unique_ptr<duckdb::ParsedExpression>& child) { Visit(*child); },
+       [&](duckdb::TableRef& child) { Visit(child); },
+       [&](duckdb::QueryNode& child) {
+         if (!cte_bodies.contains(&child)) {
+           Visit(child);
+         }
+       }});
   }
 
   void Visit(duckdb::ParsedExpression& expr) {
@@ -500,27 +537,31 @@ class Rewriter {
   }
 
  private:
-  void CollectCtes(duckdb::QueryNode& node) {
-    irs::containers::ReserveMore(_ctes, node.cte_map.map.size());
-    for (const auto& [name, cte] : node.cte_map.map) {
-      _ctes.push_back(name);
+  void Visit(duckdb::TableRef& ref) {
+    duckdb::ParsedExpressionIterator::EnumerateChildren(
+      ref,
+      {[&](std::unique_ptr<duckdb::ParsedExpression>& child) { Visit(*child); },
+       [&](duckdb::TableRef& child) { Visit(child); },
+       [&](duckdb::QueryNode& child) { Visit(child); }});
+    if (ref.type != duckdb::TableReferenceType::BASE_TABLE) {
+      return;
+    }
+    const auto& name = ref.Cast<duckdb::BaseTableRef>().GetQualifiedName();
+    if (!name.Schema().empty() ||
+        absl::c_none_of(_ctes, [&](const duckdb::Identifier& cte) {
+          return _equals(cte, name.Name());
+        })) {
+      RenameRef(ref);
     }
   }
 
-  void VisitRef(duckdb::TableRef& ref) {
+  void RenameRef(duckdb::TableRef& ref) {
     if (_kind != Kind::Relation ||
         ref.type != duckdb::TableReferenceType::BASE_TABLE) {
       return;
     }
-    auto& name = ref.Cast<duckdb::BaseTableRef>().GetQualifiedNameMutable();
-    if (name.Schema().empty() &&
-        absl::c_any_of(_ctes, [&](const duckdb::Identifier& cte) {
-          return _equals(cte, name.Name());
-        })) {
-      return;
-    }
-    if (Rename(name) && ref.alias.empty() &&
-        !_equals(_new_name, _subject.name)) {
+    if (Rename(ref.Cast<duckdb::BaseTableRef>().GetQualifiedNameMutable()) &&
+        ref.alias.empty() && !_equals(_new_name, _subject.name)) {
       ref.alias = _subject.name;
     }
   }
@@ -651,6 +692,8 @@ class ColumnRewriter {
         return VisitUpdate(node.Cast<duckdb::UpdateQueryNode>());
       case duckdb::QueryNodeType::DELETE_QUERY_NODE:
         return VisitDelete(node.Cast<duckdb::DeleteQueryNode>());
+      case duckdb::QueryNodeType::MERGE_QUERY_NODE:
+        return VisitMerge(node.Cast<duckdb::MergeQueryNode>());
       case duckdb::QueryNodeType::SET_OPERATION_NODE: {
         auto& children = node.Cast<duckdb::SetOperationNode>().children;
         bool passes = false;
@@ -892,6 +935,19 @@ class ColumnRewriter {
     }
   }
 
+  void AddTarget(duckdb::QueryNode& node, Scope& scope) {
+    auto* target = TargetOf(node);
+    if (!target) {
+      return;
+    }
+    if (target->type == duckdb::TableReferenceType::BASE_TABLE) {
+      AddBase(target->Cast<duckdb::BaseTableRef>().GetQualifiedName(),
+              target->alias, scope);
+    } else {
+      VisitFrom(*target, scope);
+    }
+  }
+
   bool VisitInsert(duckdb::InsertQueryNode& insert) {
     if (insert.select_statement) {
       Visit(*insert.select_statement->node);
@@ -901,62 +957,95 @@ class ColumnRewriter {
             insert.table_ref ? insert.table_ref->alias : duckdb::Identifier{},
             scope);
     auto* conflict = insert.on_conflict_info.get();
-    if (!scope.qualifiers.empty()) {
+    const bool target = !scope.qualifiers.empty();
+    if (target) {
       RenameColumns(insert.columns);
       if (conflict) {
         RenameColumns(conflict->indexed_columns);
-        if (conflict->set_info) {
-          RenameColumns(conflict->set_info->columns);
-        }
       }
       scope.qualifiers.push_back(duckdb::Identifier{"excluded"});
     }
     _scopes.push_back(&scope);
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
+    if (conflict && conflict->condition) {
+      Rewrite(*conflict->condition);
+    }
     if (conflict && conflict->set_info) {
-      for (auto& expression : conflict->set_info->expressions) {
-        Rewrite(*expression);
-      }
-      if (conflict->set_info->condition) {
-        Rewrite(*conflict->set_info->condition);
-      }
+      RewriteSet(*conflict->set_info, target);
     }
     return RewriteOutputs(insert.returning_list);
+  }
+
+  void RewriteSet(duckdb::UpdateSetInfo& set, bool target) {
+    if (target) {
+      RenameColumns(set.columns);
+    }
+    for (auto& expression : set.expressions) {
+      Rewrite(*expression);
+    }
+    if (set.condition) {
+      Rewrite(*set.condition);
+    }
   }
 
   bool VisitUpdate(duckdb::UpdateQueryNode& update) {
     Scope scope;
     _scopes.push_back(&scope);
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
-    if (update.table) {
-      VisitFrom(*update.table, scope);
-    }
+    AddTarget(update, scope);
     const bool target = !scope.qualifiers.empty();
     if (update.from_table) {
       VisitFrom(*update.from_table, scope);
     }
-    if (target && update.set_info) {
-      RenameColumns(update.set_info->columns);
-    }
     Complete(scope);
     if (update.set_info) {
-      for (auto& expression : update.set_info->expressions) {
-        Rewrite(*expression);
-      }
-      if (update.set_info->condition) {
-        Rewrite(*update.set_info->condition);
-      }
+      RewriteSet(*update.set_info, target);
     }
     return RewriteOutputs(update.returning_list);
+  }
+
+  bool VisitMerge(duckdb::MergeQueryNode& merge) {
+    Scope scope;
+    _scopes.push_back(&scope);
+    absl::Cleanup pop = [&] { _scopes.pop_back(); };
+    AddTarget(merge, scope);
+    const bool target = !scope.qualifiers.empty();
+    VisitFrom(*merge.source, scope);
+    if (merge.join_condition) {
+      scope.conditions.push_back(merge.join_condition.get());
+    }
+    scope.merged =
+      scope.merged || (scope.Showing() != 0 &&
+                       absl::c_any_of(merge.using_columns, OldColumn()));
+    Complete(scope);
+    for (auto& [_, actions] : merge.actions) {
+      for (auto& action : actions) {
+        if (action->condition) {
+          Rewrite(*action->condition);
+        }
+        if (action->update_info) {
+          RewriteSet(*action->update_info, target);
+        }
+        if (target) {
+          RenameColumns(action->insert_columns);
+          if (action->exclude_columns.erase(_old_column) != 0) {
+            action->exclude_columns.insert(_new_column);
+            changed = true;
+          }
+        }
+        for (auto& expression : action->expressions) {
+          Rewrite(*expression);
+        }
+      }
+    }
+    return RewriteOutputs(merge.returning_list);
   }
 
   bool VisitDelete(duckdb::DeleteQueryNode& del) {
     Scope scope;
     _scopes.push_back(&scope);
     absl::Cleanup pop = [&] { _scopes.pop_back(); };
-    if (del.table) {
-      VisitFrom(*del.table, scope);
-    }
+    AddTarget(del, scope);
     for (auto& clause : del.using_clauses) {
       VisitFrom(*clause, scope);
     }

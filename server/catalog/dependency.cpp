@@ -918,8 +918,7 @@ class ColumnRewriter {
 
   static duckdb::ParsedExpression& ArgumentValue(
     duckdb::ParsedExpression& argument) {
-    if (argument.GetExpressionType() ==
-        duckdb::ExpressionType::COMPARE_EQUAL) {
+    if (argument.GetExpressionType() == duckdb::ExpressionType::COMPARE_EQUAL) {
       auto& comparison = argument.Cast<duckdb::ComparisonExpression>();
       if (comparison.Left().GetExpressionClass() ==
             duckdb::ExpressionClass::COLUMN_REF &&
@@ -945,8 +944,8 @@ class ColumnRewriter {
       if (ref.type == duckdb::TableReferenceType::PIVOT) {
         passes = PassesPivot(ref.Cast<duckdb::PivotRef>(), source);
       } else if (ref.type == duckdb::TableReferenceType::MATCH_RECOGNIZE) {
-        passes = PassesMatch(*ref.Cast<duckdb::MatchRecognizeRef>().config,
-                             source);
+        passes =
+          PassesMatch(*ref.Cast<duckdb::MatchRecognizeRef>().config, source);
       }
     }
     _scopes.push_back(&source);
@@ -1047,11 +1046,10 @@ class ColumnRewriter {
         return false;
       }
       if (!scope.known) {
-        uncertain =
-          uncertain ||
-          absl::c_any_of(std::span{_scopes}.first(i), [](const Scope* outer) {
-            return outer->Showing() != 0;
-          });
+        uncertain = uncertain || absl::c_any_of(std::span{_scopes}.first(i),
+                                                [](const Scope* outer) {
+                                                  return outer->Showing() != 0;
+                                                });
         return false;
       }
     }

@@ -137,13 +137,7 @@ function(sdb_add_codegen)
     foreach(
         name
         IN
-        ITEMS
-            tableref
-            query_node
-            result_modifier
-            nodes
-            statement
-            parse_info
+        ITEMS tableref query_node result_modifier nodes statement parse_info
     )
         list(APPEND tree_jsons ${irs}/storage/serialization/${name}.json)
     endforeach()

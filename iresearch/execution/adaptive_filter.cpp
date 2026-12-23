@@ -99,7 +99,7 @@ void AdaptiveFilter::SetLogger(std::shared_ptr<Logger> logger_p, std::string fil
 std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(AdaptiveFilterSource source) const {
 	std::vector<std::pair<std::string, std::string>> info;
 	info.emplace_back("source", magic_enum::enum_name(source));
-	if (!filter_global_pos.empty() && filter_global_pos.size() == permutation.size()) {
+	if (!filter_global_pos.empty()) {
 		info.emplace_back("columns", absl::StrCat("[",
 		                                          absl::StrJoin(permutation, ", ",
 		                                                        [&](std::string *out, idx_t p) {

@@ -12,12 +12,15 @@ AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientCon
 	for (const auto &global_index : reader.filter_global_indices) {
 		identities.push_back(global_index.GetIndex());
 	}
-	const bool seeded = filter && filter->Remap(*reader.filters, identities);
-	if (!seeded) {
+	if (previous && !filter->WasMeasured()) {
+		filter = std::move(previous);
+	}
+	if (!filter || !filter->Remap(*reader.filters, identities)) {
+		previous = std::move(filter);
 		filter = std::make_unique<AdaptiveFilter>(*reader.filters, identities);
 	}
 	filter->SetLogger(context.logger, reader.GetFileName(),
-	                  seeded ? AdaptiveFilterSource::SEEDED : AdaptiveFilterSource::INITIAL);
+	                  filter->WasMeasured() ? AdaptiveFilterSource::SEEDED : AdaptiveFilterSource::INITIAL);
 	return *filter;
 }
 

@@ -137,9 +137,7 @@ void UnpackMultiStatement(MultiStatement &multi_statement, const CurrentTransact
 
 static std::unique_ptr<TableRef> TruncateTargetRef(ClientContext &context, TableCatalogEntry &table) {
 	auto ref = std::make_unique<BaseTableRef>();
-	auto &catalog = table.ParentCatalog();
-	ref->SetQualifiedName(QualifiedName::FromCatalogSchema(
-	    catalog.GetName(), table.ParentSchemaPath(catalog.GetCatalogTransaction(context)), table.name));
+	ref->SetQualifiedName(table.FullName(table.ParentCatalog().GetCatalogTransaction(context)));
 	return std::move(ref);
 }
 

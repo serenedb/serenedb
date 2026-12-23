@@ -35,15 +35,6 @@ std::string TransformColIdName(PEGTransformer &transformer, ParseResult &col_id_
 	return transformer.Transform<std::string>(col_id_pr);
 }
 
-// QualifiedName -> dotted "catalog.schema.name" (same as the TSDictionary path).
-std::string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_pr) {
-	const auto name = transformer.Transform<QualifiedName>(qname_pr);
-	const auto &catalog = name.Catalog().GetIdentifierName();
-	const auto &schema = name.Schema().GetIdentifierName();
-	return absl::StrCat(catalog, catalog.empty() ? "" : ".", schema, schema.empty() ? "" : ".",
-	                    name.Name().GetIdentifierName());
-}
-
 // 'VALID' 'UNTIL' StringLiteral -> microseconds since the Unix epoch (UTC). The
 // literal is parsed here so the value travels typed; a bad literal is a parse
 // error (sqlstate diverges from PG's 22007, which is accepted).
@@ -808,7 +799,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterDefaultPrivil
 		// LIST(DefaultPrivInSchema): 0:'IN' 1:'SCHEMA' 2:List(QualifiedName)
 		for (auto &schema : PEGTransformerFactory::ExtractParseResultsFromList(
 		         schema_opt.GetResult().Cast<ListParseResult>().GetChild(2))) {
-			info.default_schemas.push_back(QualifiedTableName(transformer, schema.get()));
+			info.default_schemas.push_back(transformer.Transform<QualifiedName>(schema.get()));
 		}
 	}
 

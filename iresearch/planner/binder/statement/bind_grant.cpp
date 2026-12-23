@@ -203,9 +203,7 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		throw BinderException("%s is not a domain", entry->name.GetIdentifierName());
 	}
 	object.type = entry->type == CatalogType::VIEW_ENTRY ? CatalogType::TABLE_ENTRY : entry->type;
-	object.name = QualifiedName::FromCatalogSchema(
-	    entry->ParentCatalog().GetName(),
-	    entry->ParentSchemaPath(entry->ParentCatalog().GetCatalogTransaction(context)), entry->name);
+	object.name = entry->FullName(entry->ParentCatalog().GetCatalogTransaction(context));
 	return entry;
 }
 
@@ -367,6 +365,14 @@ static bool ResolveOwner(Binder &binder, AlterPermissionsInfo &info, ObjectRefer
 	return true;
 }
 
+static SchemaCatalogEntry &NamedSchema(Binder &binder, const QualifiedName &name) {
+	const auto resolved = Binder::ResolveCatalog(binder.EntryRetriever(), name);
+	auto &path = resolved.Path();
+	return *binder.EntryRetriever().GetSchema(AclMode::NoRights, path.front(),
+	                                          std::vector<Identifier>(path.begin() + 1, path.end()),
+	                                          OnEntryNotFound::THROW_EXCEPTION);
+}
+
 static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info) {
 	auto &context = binder.context;
 	for (auto &grantee : info.grantees) {
@@ -396,11 +402,12 @@ static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info)
 	if (info.default_schemas.empty()) {
 		info.default_scopes.push_back(0);
 	}
-	for (auto &schema : info.default_schemas) {
-		info.default_scopes.push_back(
-		    binder.EntryRetriever()
-		        .GetSchema(AclMode::NoRights, database, {Identifier(schema)}, OnEntryNotFound::THROW_EXCEPTION)
-		        ->oid);
+	for (auto &name : info.default_schemas) {
+		auto &schema = NamedSchema(binder, name);
+		if (schema.ParentCatalog().GetName() != database) {
+			throw NotImplementedException("cross-database references are not implemented: %s", name.ToString());
+		}
+		info.default_scopes.push_back(schema.oid);
 	}
 	binder.EntryRetriever().GetEntry(AclMode::NoRights,
 	                                 EntryLookupInfo(CatalogType::DATABASE_ENTRY, QualifiedName(database)));
@@ -483,11 +490,7 @@ static void ExpandAllInSchema(Binder &binder, AlterPermissionsInfo &grant) {
 	const auto kind = grant.entry_catalog_type;
 	std::vector<ObjectReference> objects;
 	for (auto &listed : grant.objects) {
-		const auto name = Binder::ResolveCatalog(binder.EntryRetriever(), listed.name);
-		auto &path = name.Path();
-		auto &schema = *binder.EntryRetriever().GetSchema(AclMode::NoRights, path.front(),
-		                                                  std::vector<Identifier>(path.begin() + 1, path.end()),
-		                                                  OnEntryNotFound::THROW_EXCEPTION);
+		auto &schema = NamedSchema(binder, listed.name);
 		const CatalogEntryRetriever retriever(binder.context, binder.CheckAs());
 		const auto scan = [&](CatalogType type) {
 			schema.Scan(binder.context, type, [&](CatalogEntry &entry) {

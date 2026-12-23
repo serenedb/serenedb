@@ -1468,26 +1468,10 @@ void RemotePushdownOptimizer::StripCatalogName(ParsedExpression &expr, const Cat
 	// Also handle 2-part names (schema.func/type) where the schema is actually the remote catalog name
 	// (e.g. "rpc.my_func()" parsed as schema="rpc", catalog="").
 	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
-		auto &func = expr.Cast<FunctionExpression>();
-		if (catalog_name.IsCatalog(func.GetQualifiedName().Catalog())) {
-			func.SetQualifiedName(
-			    QualifiedName(Identifier(), func.GetQualifiedName().Schema(), func.GetQualifiedName().Name()));
-		} else if (func.GetQualifiedName().Catalog().empty() &&
-		           catalog_name.IsCatalogAlone(func.GetQualifiedName().Schema())) {
-			func.SetQualifiedName(
-			    QualifiedName(func.GetQualifiedName().Catalog(), Identifier(), func.GetQualifiedName().Name()));
-		}
+		StripCatalogFromName(expr.Cast<FunctionExpression>().GetQualifiedNameMutable(), catalog_name);
 		// Fall through to EnumerateChildren to also strip catalog refs inside arguments
 	} else if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
-		auto &win = expr.Cast<WindowExpression>();
-		if (catalog_name.IsCatalog(win.GetQualifiedName().Catalog())) {
-			win.SetQualifiedName(
-			    QualifiedName(Identifier(), win.GetQualifiedName().Schema(), win.GetQualifiedName().Name()));
-		} else if (win.GetQualifiedName().Catalog().empty() &&
-		           catalog_name.IsCatalogAlone(win.GetQualifiedName().Schema())) {
-			win.SetQualifiedName(
-			    QualifiedName(win.GetQualifiedName().Catalog(), Identifier(), win.GetQualifiedName().Name()));
-		}
+		StripCatalogFromName(expr.Cast<WindowExpression>().GetQualifiedNameMutable(), catalog_name);
 		// Fall through to EnumerateChildren to strip catalog refs inside partitions/orders/children
 	} else if (expr.GetExpressionClass() == ExpressionClass::CAST) {
 		// The cast target is not an expression child, so EnumerateChildren only visits the value being cast -
@@ -1497,12 +1481,7 @@ void RemotePushdownOptimizer::StripCatalogName(ParsedExpression &expr, const Cat
 		// Fall through to EnumerateChildren to strip catalog refs inside the cast argument
 	} else if (expr.GetExpressionClass() == ExpressionClass::TYPE) {
 		// TypeExpression (used as a type argument) may carry catalog/schema qualifiers.
-		auto &type_expr = expr.Cast<TypeExpression>();
-		if (catalog_name.IsCatalog(type_expr.GetCatalog())) {
-			type_expr.SetCatalog("");
-		} else if (type_expr.GetCatalog().empty() && catalog_name.IsCatalogAlone(type_expr.GetSchema())) {
-			type_expr.SetSchema("");
-		}
+		StripCatalogFromName(expr.Cast<TypeExpression>().GetQualifiedNameMutable(), catalog_name);
 		// Fall through to EnumerateChildren to strip catalog refs inside type parameters
 	}
 	ParsedExpressionIterator::EnumerateChildren(

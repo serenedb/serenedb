@@ -129,7 +129,7 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	std::vector<idx_t> grantee_ids;
 	std::vector<RoleSpec> for_roles;
 	std::vector<idx_t> target_roles;
-	std::vector<std::string> default_schemas;
+	std::vector<QualifiedName> default_schemas;
 	std::vector<idx_t> default_scopes;
 
 public:

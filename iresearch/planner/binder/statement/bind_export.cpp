@@ -17,6 +17,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <algorithm>
 
@@ -46,15 +47,11 @@ std::string SanitizeExportIdentifier(const Identifier &str) {
 	return result;
 }
 
-bool ReferencedTableIsOrdered(const Identifier &referenced_table, catalog_entry_vector_t &ordered) {
-	for (auto &entry : ordered) {
-		auto &table_entry = entry.get().Cast<TableCatalogEntry>();
-		if (table_entry.name == referenced_table) {
-			// The referenced table is already ordered
-			return true;
-		}
-	}
-	return false;
+static bool ReferencedTableIsOrdered(const CatalogEntry &referencing, const Identifier &referenced_table,
+                                     const catalog_entry_vector_t &ordered) {
+	return absl::c_any_of(ordered, [&](const CatalogEntry &table) {
+		return table.ParentSchemaOid() == referencing.ParentSchemaOid() && table.name == referenced_table;
+	});
 }
 
 void ScanForeignKeyTable(catalog_entry_vector_t &ordered, catalog_entry_vector_t &unordered,
@@ -79,7 +76,7 @@ void ScanForeignKeyTable(catalog_entry_vector_t &ordered, catalog_entry_vector_t
 				// This table references a table, don't move it yet
 				move_to_ordered = false;
 				break;
-			} else if (!ReferencedTableIsOrdered(fk.info.table, ordered)) {
+			} else if (!ReferencedTableIsOrdered(table_entry, fk.info.table, ordered)) {
 				// The table that it references isn't ordered yet
 				move_to_ordered = false;
 				break;

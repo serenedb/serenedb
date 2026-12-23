@@ -386,9 +386,7 @@ inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
     return std::move(select);
   }
   auto ref = std::make_unique<duckdb::BaseTableRef>();
-  const auto& qualified = copy.info->GetQualifiedName();
-  ref->SetQualifiedName(qualified.Catalog(), qualified.Schema(),
-                        qualified.Name());
+  ref->SetQualifiedName(copy.info->GetQualifiedName());
   auto node = std::make_unique<duckdb::SelectNode>();
   node->from_table = std::move(ref);
   if (copy.info->select_list.empty()) {

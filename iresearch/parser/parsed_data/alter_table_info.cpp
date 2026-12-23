@@ -2,8 +2,6 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
-#include <absl/strings/strip.h>
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -13,13 +11,6 @@
 #include "iresearch/parser/constraint.hpp"
 
 namespace duckdb {
-
-static std::string DottedNameToSQL(std::string_view name) {
-	if (name.empty()) {
-		return {};
-	}
-	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
-}
 
 static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures,
                                            bool is_domain) {
@@ -262,12 +253,7 @@ std::string AlterPermissionsInfo::ToString() const {
 	const bool for_role = default_privileges && !for_roles.empty();
 	const bool in_schema = default_privileges && !default_schemas.empty();
 	const auto roles = for_role ? RoleSpec::ToString(for_roles) : std::string();
-	std::string schemas;
-	if (in_schema) {
-		schemas = absl::StrJoin(default_schemas, ", ", [](std::string *out, const std::string &schema) {
-			absl::StrAppend(out, DottedNameToSQL(schema));
-		});
-	}
+	const auto schemas = in_schema ? absl::StrJoin(default_schemas, ", ", ToStringFormatter()) : std::string();
 	std::string_view all;
 	std::string_view object_keyword;
 	std::string_view object_suffix;

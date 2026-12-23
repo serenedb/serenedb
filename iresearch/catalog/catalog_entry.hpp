@@ -103,6 +103,7 @@ public:
 	virtual Identifier ParentSchemaName(CatalogTransaction transaction) const;
 	virtual std::vector<Identifier> ParentSchemaPath() const;
 	virtual std::vector<Identifier> ParentSchemaPath(CatalogTransaction transaction) const;
+	QualifiedName FullName(CatalogTransaction transaction) const;
 	virtual idx_t ParentSchemaOid() const;
 	virtual SchemaCatalogEntry &ParentSchema(CatalogTransaction transaction) const;
 	SchemaCatalogEntry &ParentSchema(ClientContext &context) const;

@@ -73,12 +73,14 @@ int64_t SearchTableBytes(const catalog::SearchTableEntry& table) {
   return store.HasVersions() ? static_cast<int64_t>(store.ByteSize()) : 0;
 }
 
-void VisitEntries(duckdb::ClientContext& context, duckdb::Catalog& catalog,
-                  duckdb::CatalogType type, std::string_view only_schema,
-                  absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
+void VisitEntries(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog,
+  duckdb::CatalogType type,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> only_schema,
+  absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   std::vector<std::reference_wrapper<duckdb::CatalogEntry>> entries;
   for (auto& schema : catalog.GetSchemas(context)) {
-    if (!only_schema.empty() && schema.get().name != only_schema) {
+    if (only_schema && schema.get().oid != only_schema->oid) {
       continue;
     }
     schema.get().Scan(context, type, [&](duckdb::CatalogEntry& entry) {
@@ -122,9 +124,9 @@ int64_t TableIndexesTotalBytes(duckdb::ClientContext& context,
   return total;
 }
 
-duckdb::DatabaseSize DatabaseStorageSize(duckdb::ClientContext& context,
-                                         duckdb::Catalog& catalog,
-                                         std::string_view only_schema) {
+duckdb::DatabaseSize DatabaseStorageSize(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog,
+  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> only_schema) {
   int64_t bytes = 0;
   VisitEntries(context, catalog, duckdb::CatalogType::TABLE_ENTRY, only_schema,
                [&](duckdb::CatalogEntry& entry) {
@@ -288,8 +290,7 @@ void SchemaSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         ERR_MSG("schema ", KeyText(key), " does not exist"));
       }
       return static_cast<int64_t>(
-        DatabaseStorageSize(*session.context, *session.database,
-                            schema->name.GetIdentifierName())
+        DatabaseStorageSize(*session.context, *session.database, *schema)
           .bytes);
     });
 }

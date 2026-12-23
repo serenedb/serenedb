@@ -790,8 +790,7 @@ void InvertedIndexEntry::RetargetReindexJob(
     return;
   }
   auto info = job->GetInfo();
-  info->SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
-    catalog.GetName(), job->ParentSchemaPath(transaction), job->name));
+  info->SetQualifiedName(job->FullName(transaction));
   auto& body = info->Cast<duckdb::CreateJobInfo>().body;
   body.clear();
   body.push_back(ReindexBody(ParentSchemaPath(transaction), index));

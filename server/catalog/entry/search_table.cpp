@@ -1574,9 +1574,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropConstraint(
       }
       duckdb::DropConstraintInfo drop{
         duckdb::AlterEntryData{
-          duckdb::QualifiedName{catalog.GetName(),
-                                child.table->ParentSchema(context).name,
-                                child.table->name},
+          child.table->FullName(catalog.GetCatalogTransaction(context)),
           duckdb::OnEntryNotFound::THROW_EXCEPTION},
         child.spec->constraint, false, false};
       catalog.Alter(context, drop);
@@ -1658,14 +1656,12 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropColumn(
   }
   std::vector<duckdb::QualifiedName> indexes;
   if (!IsReplay(info)) {
-    DropColumnReaders(catalog.GetCatalogTransaction(context), *this, dropped,
-                      info.cascade);
+    const auto transaction = catalog.GetCatalogTransaction(context);
+    DropColumnReaders(transaction, *this, dropped, info.cascade);
     for (const auto column : dropped) {
       ForEachIndexOn(context, *this, _columns.GetColumn(column),
                      [&](const duckdb::IndexCatalogEntry& index) {
-                       duckdb::QualifiedName name{catalog.GetName(),
-                                                  ParentSchema(context).name,
-                                                  index.name};
+                       auto name = index.FullName(transaction);
                        if (!absl::c_linear_search(indexes, name)) {
                          indexes.push_back(std::move(name));
                        }

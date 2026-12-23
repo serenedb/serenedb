@@ -685,7 +685,7 @@
       {
         "id": 346,
         "name": "default_schemas",
-        "type": "std::vector<std::string>"
+        "type": "std::vector<QualifiedName>"
       },
       {
         "id": 347,

@@ -1,0 +1,338 @@
+control substitution on
+
+statement ok
+CREATE DATABASE nsn_src;
+
+
+statement ok
+USE nsn_src;
+
+
+statement ok
+CREATE SCHEMA o;
+
+
+statement ok
+CREATE SCHEMA o.i;
+
+
+statement ok
+CREATE SCHEMA i;
+
+
+statement ok
+CREATE FUNCTION o.i.f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 100';
+
+
+statement ok
+CREATE FUNCTION i.f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x - 100';
+
+
+statement ok
+CREATE FUNCTION o.i.tf() RETURNS TABLE (z TEXT) LANGUAGE sql AS 'SELECT ''nested''';
+
+
+statement ok
+CREATE FUNCTION i.tf() RETURNS TABLE (z TEXT) LANGUAGE sql AS 'SELECT ''top''';
+
+
+statement ok
+CREATE MACRO o.i.ms(x) AS sum(x) + 1000;
+
+
+statement ok
+CREATE MACRO i.ms(x) AS sum(x) - 1000;
+
+
+statement ok
+CREATE TABLE o.i.t (id INT PRIMARY KEY, v TEXT, extra INT);
+
+
+statement ok
+CREATE TABLE i.t (id INT PRIMARY KEY, v TEXT, extra INT);
+
+
+statement ok
+INSERT INTO o.i.t VALUES (1, 'nested', 1);
+
+
+statement ok
+INSERT INTO i.t VALUES (7, 'top', 2);
+
+
+statement ok
+CREATE VIEW v1 AS SELECT nsn_src.o.i.f(1) AS r;
+
+
+query
+SELECT * FROM v1;
+----
+r
+101
+
+
+statement ok
+CREATE VIEW v2 AS SELECT z FROM nsn_src.o.i.tf();
+
+
+query
+SELECT * FROM v2;
+----
+z
+nested
+
+
+statement ok
+CREATE VIEW v3 AS SELECT nsn_src.o.i.ms(extra) OVER () AS r FROM o.i.t;
+
+
+query
+SELECT * FROM v3;
+----
+r
+1001
+
+
+query
+SELECT o.i.ms(extra) OVER () AS r FROM o.i.t;
+----
+r
+1001
+
+
+statement error
+SELECT o.i.missing(extra) OVER () AS r FROM o.i.t;
+----
+db error: ERROR: <slt:ignore>missing<slt:ignore>
+
+
+statement ok
+CREATE INDEX ie ON o.i.t (extra);
+
+
+statement ok
+CREATE INDEX ie ON i.t (extra);
+
+
+statement ok
+ALTER TABLE o.i.t DROP COLUMN extra;
+
+
+query
+SELECT t.oid = 'i.t'::regclass AS top_table, a.attname
+FROM pg_index x
+JOIN pg_class c ON c.oid = x.indexrelid
+JOIN pg_class t ON t.oid = x.indrelid
+JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = x.indkey[0]
+WHERE c.relname = 'ie';
+----
+top_table	attname
+t	extra
+
+
+statement ok
+CREATE TABLE o.i.p (id INT PRIMARY KEY, u INT CONSTRAINT pu UNIQUE);
+
+
+statement ok
+CREATE TABLE i.p (id INT PRIMARY KEY, u INT CONSTRAINT pu UNIQUE);
+
+
+statement ok
+CREATE TABLE o.i.c (r INT REFERENCES o.i.p (u));
+
+
+statement ok
+CREATE TABLE i.c (r INT REFERENCES i.p (u));
+
+
+statement ok
+ALTER TABLE o.i.p DROP CONSTRAINT pu CASCADE;
+
+
+statement ok
+INSERT INTO o.i.c VALUES (5);
+
+
+statement error
+INSERT INTO i.c VALUES (5);
+----
+db error: ERROR: insert or update on table "c" violates foreign key constraint "c_r_fkey"
+DETAIL: Key (r)=(5) is not present in table "p".
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE i.moved (id INT PRIMARY KEY, e INT);
+
+
+statement ok
+CREATE INDEX moved_e ON i.moved (e);
+
+
+statement ok
+ALTER TABLE i.moved DROP COLUMN e;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname = 'moved_e';
+----
+n
+0
+
+
+statement ok
+CREATE ROLE nsn_role;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA o.i, nsn_src.i GRANT SELECT ON TABLES TO nsn_role;
+
+
+query
+SELECT n.nspname, d.defaclnamespace = 'i'::regnamespace AS top_schema, d.defaclacl
+FROM pg_default_acl d JOIN pg_namespace n ON n.oid = d.defaclnamespace
+ORDER BY top_schema;
+----
+nspname	top_schema	defaclacl
+i	f	{nsn_role=r/postgres}
+i	t	{nsn_role=r/postgres}
+
+
+statement error
+ALTER DEFAULT PRIVILEGES IN SCHEMA postgres.public GRANT SELECT ON TABLES TO nsn_role;
+----
+db error: ERROR: cross-database references are not implemented: postgres.public
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA o.i, nsn_src.i REVOKE SELECT ON TABLES FROM nsn_role;
+
+
+statement ok
+DROP ROLE nsn_role;
+
+
+statement ok
+CREATE TABLE big (v TEXT);
+
+
+statement ok
+CREATE TABLE o.i.big (v TEXT);
+
+
+statement ok
+CREATE SCHEMA empty_one;
+
+
+statement ok
+CREATE SCHEMA o.empty_one;
+
+
+statement ok
+CREATE TABLE o.empty_one.filled AS SELECT repeat('x', 100) || i AS v FROM generate_series(1, 5000) AS s (i);
+
+
+query
+SELECT pg_schema_size('empty_one') AS empty_size;
+----
+empty_size
+0
+
+
+statement ok
+CREATE SCHEMA t1;
+
+
+statement ok
+CREATE SCHEMA t2;
+
+
+statement ok
+CREATE TABLE t1.customers (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE t1.orders (id INT PRIMARY KEY, c INT REFERENCES t1.customers (id));
+
+
+statement ok
+CREATE TABLE t1.items (id INT PRIMARY KEY, o INT REFERENCES t1.orders (id));
+
+
+statement ok
+CREATE TABLE t2.customers (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE t2.orders (id INT PRIMARY KEY, c INT REFERENCES t2.customers (id));
+
+
+statement ok
+CREATE TABLE t2.items (id INT PRIMARY KEY, o INT REFERENCES t2.orders (id));
+
+
+statement ok
+INSERT INTO t1.customers VALUES (1);
+
+
+statement ok
+INSERT INTO t1.orders VALUES (10, 1);
+
+
+statement ok
+INSERT INTO t1.items VALUES (100, 10);
+
+
+statement ok
+INSERT INTO t2.customers VALUES (2);
+
+
+statement ok
+INSERT INTO t2.orders VALUES (20, 2);
+
+
+statement ok
+INSERT INTO t2.items VALUES (200, 20);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/nsn_export';
+
+
+statement ok
+CREATE DATABASE nsn_dst;
+
+
+statement ok
+USE nsn_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/nsn_export';
+
+
+query
+SELECT id, o FROM t2.items;
+----
+id	o
+200	20
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE nsn_dst;
+
+
+statement ok
+DROP DATABASE nsn_src;

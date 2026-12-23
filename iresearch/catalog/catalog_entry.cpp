@@ -156,6 +156,10 @@ SchemaCatalogEntry &CatalogEntry::ParentSchema(ClientContext &context) const {
 	return ParentSchema(catalog.GetCatalogTransaction(context));
 }
 
+QualifiedName CatalogEntry::FullName(CatalogTransaction transaction) const {
+	return QualifiedName::FromCatalogSchema(ParentCatalog().GetName(), ParentSchemaPath(transaction), name);
+}
+
 idx_t CatalogEntry::ParentSchemaOid() const {
 	return 0;
 }

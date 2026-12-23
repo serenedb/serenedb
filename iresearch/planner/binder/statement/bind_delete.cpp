@@ -25,9 +25,7 @@ std::vector<QualifiedName> Binder::TruncateIdentitySequences(ClientContext &cont
 	auto &catalog = table.ParentCatalog();
 	auto transaction = catalog.GetCatalogTransaction(context);
 	for (auto &owned : catalog.OwnedEntries(transaction, table)) {
-		auto &entry = owned.get();
-		result.push_back(
-		    QualifiedName::FromCatalogSchema(catalog.GetName(), entry.ParentSchemaPath(transaction), entry.name));
+		result.push_back(owned.get().FullName(transaction));
 	}
 	return result;
 }

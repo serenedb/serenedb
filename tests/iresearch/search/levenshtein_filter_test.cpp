@@ -124,7 +124,7 @@ TEST(by_edit_distance_test, options) {
   ASSERT_EQ(0, opts.max_terms);
   ASSERT_FALSE(opts.with_transpositions);
   ASSERT_FALSE(opts.starts_with);
-  ASSERT_FALSE(opts.bytes);
+  ASSERT_EQ(irs::TextUnit::Character, opts.unit);
   ASSERT_TRUE(opts.term.empty());
 }
 
@@ -153,7 +153,7 @@ TEST(by_edit_distance_test, equal) {
   }
   {
     auto rhs = MakeFilter("field", "bar", 1, 0, true);
-    rhs.mutable_options()->bytes = true;
+    rhs.mutable_options()->unit = irs::TextUnit::Byte;
     ASSERT_NE(q, rhs);
   }
   {
@@ -176,7 +176,7 @@ TEST(levenshtein_automaton_filter_test, equal) {
     nullptr,
     true,
     false,
-    false,
+    irs::TextUnit::Character,
     irs::ViewCast<irs::byte_type>(std::string_view{"b"}),
     irs::ViewCast<irs::byte_type>(std::string_view{"ar"}),
     0};
@@ -191,7 +191,7 @@ TEST(levenshtein_automaton_filter_test, equal) {
   EXPECT_TRUE(differs([](auto& o) { ++o.no_distance; }));
   EXPECT_TRUE(differs([](auto& o) { o.with_transpositions = false; }));
   EXPECT_TRUE(differs([](auto& o) { o.starts_with = true; }));
-  EXPECT_TRUE(differs([](auto& o) { o.bytes = true; }));
+  EXPECT_TRUE(differs([](auto& o) { o.unit = irs::TextUnit::Byte; }));
   EXPECT_TRUE(differs([](auto& o) { o.with_ties = true; }));
   EXPECT_TRUE(differs([](auto& o) { o.max_terms = 7; }));
   EXPECT_TRUE(differs([](auto& o) { o.merge = irs::ScoreMergeType::Sum; }));

@@ -27,55 +27,10 @@
 #include <span>
 
 #include "iresearch/utils/string_distance/scratch.hpp"
+#include "iresearch/utils/string_distance/unit_table.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 namespace irs::string_distance {
-
-template<typename Unit, typename Value>
-class UnitTable {
- public:
-  static constexpr size_t Values(size_t units) noexcept {
-    return kPages == 0 ? kPageUnits
-                       : (std::min(units, kPages) + 2) * kPageUnits;
-  }
-
-  explicit UnitTable(Value* values) noexcept : _values{values} {
-    std::fill_n(_values, (kPages == 0 ? 1 : 2) * kPageUnits, Value{});
-  }
-
-  IRS_FORCE_INLINE Value& operator[](Unit unit) noexcept {
-    if constexpr (kPages == 0) {
-      return _values[unit];
-    } else {
-      uint16_t& page = _pages[unit / kPageUnits];
-      _used += page == 0;
-      page = page == 0 ? static_cast<uint16_t>(_used) : page;
-      std::fill_n(_values + (_used + 1) * kPageUnits, kPageUnits, Value{});
-      return _values[size_t{page} * kPageUnits + unit % kPageUnits];
-    }
-  }
-
-  IRS_FORCE_INLINE Value& Find(Unit unit) const noexcept {
-    if constexpr (kPages == 0) {
-      return _values[unit];
-    } else {
-      return _values[size_t{_pages[unit / kPageUnits]} * kPageUnits +
-                     unit % kPageUnits];
-    }
-  }
-
- private:
-  static constexpr size_t kPageUnits =
-    sizeof(Unit) == sizeof(char16_t) ? 32 : 256;
-  static constexpr size_t kPages =
-    sizeof(Unit) == 1
-      ? 0
-      : (sizeof(Unit) == sizeof(char16_t) ? 0x10000 : 0x110000) / kPageUnits;
-
-  Value* _values;
-  size_t _used = 0;
-  std::array<uint16_t, kPages> _pages{};
-};
 
 template<typename Unit>
 class MatchRows {

@@ -29,14 +29,9 @@
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/text_unit.hpp"
 
 namespace irs {
-
-enum class TextUnit : uint8_t {
-  Byte,
-  ByteToLower,
-  Character,
-};
 
 inline constexpr int64_t kNotAllowed = int64_t{1} << 61;
 

@@ -37,8 +37,8 @@ void AssertDescription(
   const irs::bytes_view& term,
   const std::vector<std::tuple<irs::bytes_view, size_t, size_t, size_t>>&
     candidates) {
-  const irs::BasicLevenshteinAcceptor<false> acceptor{description, prefix,
-                                                      term};
+  using Acceptor = irs::BasicLevenshteinAcceptor<irs::TextUnit::Character>;
+  const Acceptor acceptor{description, prefix, term};
 
   irs::bstring target(prefix.data(), prefix.size());
   target += term;
@@ -47,7 +47,7 @@ void AssertDescription(
     auto state = acceptor.Start();
     for (const auto label : candidate) {
       state = acceptor.Step(state, label);
-      if (!irs::BasicLevenshteinAcceptor<false>::Alive(state)) {
+      if (!Acceptor::Alive(state)) {
         return std::optional<size_t>{};
       }
     }

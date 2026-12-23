@@ -13,6 +13,7 @@ target_sources(
         huge_page_allocator.cpp
         index_utils.cpp
         number_of_cores.cpp
+        levenshtein_acceptor.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp

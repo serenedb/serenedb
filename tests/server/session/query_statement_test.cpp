@@ -19,23 +19,22 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <gtest/gtest.h>
 
 #include <future>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
-
 namespace {
 
 TEST(QueryStatementTest, PivotExpansionPreservesFollowingStatement) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   constexpr std::string_view kSql =
     "PIVOT (SELECT 'a' AS col) ON col using first(col);SELECT 42;";
   const auto statements = con.ExtractStatements(kSql);
@@ -55,7 +54,7 @@ TEST(QueryStatementTest, PivotExpansionPreservesFollowingStatement) {
 }
 
 TEST(QueryStatementTest, ConcurrentPrepareWhileReplacingTable) {
-  auto& db = tests::Database();
+  auto& db = irs::Runtime::Get().Db();
   duckdb::Connection setup{db};
   // Both workers must see the same table. A temporary table would be private
   // to the connection that created it.

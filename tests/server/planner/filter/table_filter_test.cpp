@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -29,12 +31,10 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <numeric>
 #include <utility>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -50,7 +50,7 @@ using duckdb::Value;
 using duckdb::Vector;
 
 TEST(TableFilterTest, BetweenUsesConstantBoundsOfTheColumnType) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   constexpr idx_t kCount = 10;
   constexpr idx_t kNull = 5;
   Vector values{LogicalType::INTEGER, kCount};
@@ -123,7 +123,7 @@ TEST(TableFilterTest,
   constexpr idx_t kRows = STANDARD_VECTOR_SIZE;
   constexpr idx_t kCount = std::max<idx_t>(1, kRows / 64);
   constexpr idx_t kNull = kCount - 1;
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   auto& context = *con.context;
   Vector keys{LogicalType::BIGINT, kRows};
   auto* data = FlatVector::GetDataMutable<int64_t>(keys);
@@ -166,7 +166,7 @@ TEST(TableFilterTest,
 }
 
 TEST(TableFilterTest, CrossProductReusesFlushedFilterChunks) {
-  duckdb::Connection con{tests::Database()};
+  duckdb::Connection con{irs::Runtime::Get().Db()};
   con.Query("PRAGMA disable_optimizer")->ThrowIfError();
   // The embedded catalog is shared, but the filtered input belongs to this
   // connection.

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -48,13 +50,11 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -344,7 +344,7 @@ class TableInOutTest : public testing::Test {
   static void SetUpTestSuite() {
     // The embedded catalog is shared, so the two sum tests need one
     // registration.
-    duckdb::BuiltinFunctions functions{tests::Database()};
+    duckdb::BuiltinFunctions functions{irs::Runtime::Get().Db()};
     TableFunction sum{"throttling_sum", {LogicalType::TABLE}, nullptr, BindSum,
                       InitSum,          InitRowSums};
     sum.in_out_function = ThrottlingSum;
@@ -412,7 +412,7 @@ class TableInOutTest : public testing::Test {
     }
   }
 
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection{irs::Runtime::Get().Db()};
 };
 
 TEST_F(TableInOutTest, CachingAndRepeatedFinalization) {

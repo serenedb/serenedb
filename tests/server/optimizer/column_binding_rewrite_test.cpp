@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <gtest/gtest.h>
 
 #include <iresearch/common/projection_index.hpp>
 #include <iresearch/common/table_index.hpp>
@@ -35,8 +36,6 @@
 #include <memory>
 #include <utility>
 #include <vector>
-
-#include "tests_shared.hpp"
 
 namespace {
 

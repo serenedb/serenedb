@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
 #include <cstdint>
 #include <iresearch/common/enums/expression_type.hpp>
@@ -41,8 +42,6 @@
 #include <memory>
 #include <utility>
 #include <vector>
-
-#include "tests_shared.hpp"
 
 namespace {
 

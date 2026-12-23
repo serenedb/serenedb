@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <gtest/gtest.h>
+
 #include <iresearch/common/enums/logical_operator_type.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parser.hpp>
@@ -28,8 +30,6 @@
 #include <memory>
 #include <string_view>
 #include <utility>
-
-#include "tests_shared.hpp"
 
 namespace tests {
 

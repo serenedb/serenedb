@@ -22,12 +22,15 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
+#include <gtest/gtest.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/exception/binder_exception.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/uuid.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
@@ -43,8 +46,7 @@
 #include <utility>
 #include <vector>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "app/embedded.h"
 
 namespace {
 
@@ -207,31 +209,46 @@ void CheckLookup(duckdb::Connection& con, std::string_view sql,
   EXPECT_EQ(result->Collection().GetValue(0, 0).ToString(), expected);
 }
 
-class SecretStorageTest : public TestBase {
+class SecretStorageTest : public ::testing::Test {
  protected:
+  void SetUp() final {
+    auto root = std::filesystem::temp_directory_path() /
+                duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID());
+    ASSERT_TRUE(std::filesystem::create_directory(root));
+    _root = std::move(root);
+  }
+
+  void TearDown() final {
+    if (!_root.empty()) {
+      std::filesystem::remove_all(_root);
+    }
+  }
+
+  std::filesystem::path _root;
+
   duckdb::DuckDB NewDatabase() {
     // All settings and registrations belong to one test. Keep even the default
     // persistent directory under its private root before the first lookup.
     duckdb::DBConfig config;
     config.SetOptionByName("secret_directory",
-                           duckdb::Value{(test_dir() / "secrets").string()});
+                           duckdb::Value{(_root / "secrets").string()});
     config.SetOptionByName("temp_directory",
-                           duckdb::Value{(test_dir() / "temp").string()});
-    return tests::NewInstance(config);
+                           duckdb::Value{(_root / "temp").string()});
+    return sdb::app::NewInstance(config);
   }
 
   duckdb::Connection Connect(duckdb::DuckDB& db) {
     duckdb::Connection con{db};
     con
       .Query(absl::StrCat("SET home_directory = ",
-                          duckdb::Value{test_dir().string()}.ToSQLString()))
+                          duckdb::Value{_root.string()}.ToSQLString()))
       ->ThrowIfError();
     return con;
   }
 
   void EnablePersistence(duckdb::Connection& con, std::string_view directory) {
     con.Query("SET allow_persistent_secrets = true")->ThrowIfError();
-    const duckdb::Value path{(test_dir() / directory).string()};
+    const duckdb::Value path{(_root / directory).string()};
     con.Query(absl::StrCat("SET secret_directory = ", path.ToSQLString()))
       ->ThrowIfError();
   }

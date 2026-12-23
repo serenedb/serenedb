@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
 #include <atomic>
 #include <cstdint>
 #include <iresearch/catalog/catalog.hpp>
@@ -44,13 +46,11 @@
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -190,7 +190,7 @@ class AggregateRewriteTest : public ::testing::Test {
     });
   }
 
-  duckdb::Connection _connection{tests::Database()};
+  duckdb::Connection _connection{irs::Runtime::Get().Db()};
 };
 
 TEST_F(AggregateRewriteTest, PlanSupportsFanOutAndBranchJoins) {

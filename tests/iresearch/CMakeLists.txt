@@ -104,8 +104,6 @@ add_library(
     duckdb/text_parse_tests.cpp
     duckdb/utf8_tests.cpp
     duckdb/adaptive_filter_tests.cpp
-    duckdb/aggregate_rewrite_tests.cpp
-    duckdb/binary_serialization_tests.cpp
     duckdb/buffer_manager_pins_tests.cpp
     duckdb/caching_file_system_wrapper_tests.cpp
     duckdb/gzip_file_system_tests.cpp
@@ -115,38 +113,25 @@ add_library(
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/civil_date_tests.cpp
-    duckdb/column_binding_rewrite_tests.cpp
     duckdb/encoding_tests.cpp
     duckdb/file_buffer_handle_group_tests.cpp
     duckdb/file_io_tests.cpp
     duckdb/file_system_tests.cpp
     duckdb/immutable_strings_tests.cpp
-    duckdb/join_order_conflict_tests.cpp
     duckdb/local_path_tests.cpp
-    duckdb/logging_tests.cpp
     duckdb/logical_type_tests.cpp
     duckdb/lru_cache_tests.cpp
     duckdb/memory_stream_tests.cpp
     duckdb/numeric_cast_tests.cpp
-    duckdb/optimizer_plan_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/path_tests.cpp
-    duckdb/query_statement_tests.cpp
-    duckdb/relation_statistics_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/scalar_executor_tests.cpp
-    duckdb/secret_storage_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/string_view_tests.cpp
-    duckdb/table_bind_replace_tests.cpp
-    duckdb/table_filter_tests.cpp
     duckdb/table_function_tests.cpp
-    duckdb/table_in_out_tests.cpp
-    duckdb/table_scan_tests.cpp
     duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
-    duckdb/union_alls_tests.cpp
-    duckdb/utility_api_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/vector_tests.cpp
     duckdb/wire_format_tests.cpp
@@ -301,6 +286,10 @@ add_library(
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
+    types/uuid_test.cpp
+    utils/containers/insertion_order_preserving_map_test.cpp
+    utils/serializer/binary_serialization_test.cpp
+    utils/system/process_util_test.cpp
     utils/bit_utils_tests.cpp
     utils/bitpack_test.cpp
     utils/bitset_tests.cpp

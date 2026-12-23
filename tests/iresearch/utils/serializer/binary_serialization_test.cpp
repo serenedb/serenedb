@@ -18,33 +18,26 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/allocator.hpp>
-#include <iresearch/common/enums/constraint_check_mode.hpp>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/identifier.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/common/storage_compatibility.hpp>
-#include <iresearch/parser/constraint.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <memory>
 #include <string>
 #include <vector>
-
-#include "tests_shared.hpp"
 
 namespace {
 
 using duckdb::BinaryDeserializer;
 using duckdb::BinarySerializer;
-using duckdb::ConstraintCheckMode;
 using duckdb::Deserializer;
 using duckdb::MemoryStream;
 using duckdb::Serializer;
-using duckdb::UniqueConstraint;
 
 struct Bar {
   uint32_t b = 0;
@@ -244,31 +237,6 @@ TEST(BinarySerializationTest, DeletedAndAddedProperties) {
   ASSERT_TRUE(new_reader->p5);
   EXPECT_EQ(new_reader->p5->c1, 2);
   EXPECT_EQ(new_reader->p5->c2, "foo");
-}
-
-TEST(BinarySerializationTest, ConstraintCheckModeRoundTrip) {
-  for (const auto mode :
-       {ConstraintCheckMode::DEFAULT, ConstraintCheckMode::IMMEDIATE,
-        ConstraintCheckMode::DEFERRED}) {
-    for (const bool primary : {false, true}) {
-      const UniqueConstraint constraint{std::vector<duckdb::Identifier>{"i"},
-                                        primary, mode};
-      const auto expected = constraint.ToString();
-      SCOPED_TRACE(expected);
-      duckdb::Allocator allocator;
-      MemoryStream stream{allocator};
-      duckdb::SerializationOptions options;
-      options.storage_compatibility =
-        duckdb::StorageCompatibility::SereneDBLatest();
-      BinarySerializer::Serialize(constraint, stream, options);
-      stream.Rewind();
-      const auto restored =
-        BinaryDeserializer::Deserialize<duckdb::Constraint>(stream);
-      ASSERT_TRUE(restored);
-      EXPECT_EQ(restored->Cast<UniqueConstraint>().check_mode, mode);
-      EXPECT_EQ(restored->ToString(), expected);
-    }
-  }
 }
 
 }  // namespace

@@ -20,6 +20,7 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
 #include <array>
 #include <cstdint>
@@ -32,13 +33,11 @@
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -114,7 +113,7 @@ std::unique_ptr<TableRef> ExpandTree(ClientContext&,
 }
 
 TEST(TableBindReplaceTest, RecursiveReplacementFallsBackToRegularBindAtLeaves) {
-  auto& db = tests::Database();
+  auto& db = irs::Runtime::Get().Db();
   TableFunction tree{"bind_replace_demo",
                      {LogicalType::BIGINT, LogicalType::VARCHAR},
                      ReadLeaf,
@@ -162,7 +161,7 @@ std::unique_ptr<TableRef> ReplaceWithRange(ClientContext&,
 }
 
 TEST(TableBindReplaceTest, ReplacementRequiredWithoutRegularBind) {
-  auto& db = tests::Database();
+  auto& db = irs::Runtime::Get().Db();
   TableFunction alias{
     "bind_replace_demo2", {LogicalType::BIGINT}, nullptr, nullptr};
   alias.bind_replace = ReplaceWithRange;

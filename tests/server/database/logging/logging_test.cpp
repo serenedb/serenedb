@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
 #include <cstddef>
 #include <iresearch/common/identifier.hpp>
@@ -48,8 +49,7 @@
 #include <string_view>
 #include <vector>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "app/embedded.h"
 
 namespace {
 
@@ -127,7 +127,7 @@ TEST(LoggingTest, LevelsAndTypeFilters) {
     const auto levels = std::span{kLevels}.subspan(min);
     for (const auto& filter : kFilters) {
       SCOPED_TRACE(absl::StrCat(levels.front().name, " ", filter.types));
-      auto db = tests::NewInstance();
+      auto db = sdb::app::NewInstance();
       duckdb::Connection con{db};
       con.Query("SET enable_logging=true")->ThrowIfError();
       con.Query(absl::StrCat("SET logging_level='", levels.front().name, "'"))
@@ -202,7 +202,7 @@ void LogFromThread(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 }
 
 TEST(LoggingTest, ThreadContext) {
-  auto db = tests::NewInstance();
+  auto db = sdb::app::NewInstance();
   duckdb::Connection con{db};
   // SereneDB registers table functions directly without an extension loader.
   duckdb::BuiltinFunctions builtins{*db.instance};
@@ -244,7 +244,7 @@ struct MyLogStorage final : duckdb::LogStorage {
 };
 
 TEST(LoggingTest, PluggableStorage) {
-  auto db = tests::NewInstance();
+  auto db = sdb::app::NewInstance();
   duckdb::Connection con{db};
   auto storage = std::make_shared<MyLogStorage>();
   auto& manager = db.instance->GetLogManager();
@@ -264,7 +264,7 @@ struct CorrectLogType final : duckdb::LogType {
 };
 
 TEST(LoggingTest, RegisterVarcharType) {
-  auto db = tests::NewInstance();
+  auto db = sdb::app::NewInstance();
   duckdb::Connection con{db};
   auto& manager = db.instance->GetLogManager();
   ASSERT_NO_THROW(manager.RegisterLogType(std::make_unique<CorrectLogType>()));

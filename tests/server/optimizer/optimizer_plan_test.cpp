@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <gtest/gtest.h>
 
 #include <iresearch/common/enums/logical_operator_type.hpp>
 #include <iresearch/common/projection_index.hpp>
@@ -41,15 +42,14 @@
 #include <iresearch/planner/operator/logical_dummy_scan.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "optimizer_test_utils.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "optimizer_test_utils.h"
 
 namespace {
 
@@ -122,7 +122,7 @@ void CheckPruning(std::span<const idx_t> predicate_columns,
                   std::vector<ProjectionIndex> projection_map,
                   std::unique_ptr<Expression> output_expression,
                   ProjectionIndex expected) {
-  Connection connection{tests::Database()};
+  Connection connection{irs::Runtime::Get().Db()};
   auto filter =
     std::make_unique<LogicalFilter>(BooleanColumn(predicate_columns.front()));
   for (const auto index : predicate_columns.subspan(1)) {
@@ -178,7 +178,7 @@ TEST(RemoveUnusedColumnsTest, DistinguishesRemovedAndShiftedBindings) {
 
 void CheckRecursivePruning(std::string_view sql,
                            std::vector<ProjectionIndex> projection_map) {
-  Connection connection{tests::Database()};
+  Connection connection{irs::Runtime::Get().Db()};
   connection.BeginTransaction();
   absl::Cleanup rollback = [&] { connection.Rollback(); };
   auto plan = PlanQuery(*connection.context, sql);
@@ -246,7 +246,7 @@ void CheckOrdinaryFlip(Connection& connection, LogicalOperator& plan,
 }
 
 TEST(BuildProbeSideOptimizerTest, PreservesCorrelatedRecursiveDomainBuildSide) {
-  Connection connection{tests::Database()};
+  Connection connection{irs::Runtime::Get().Db()};
   connection.BeginTransaction();
   absl::Cleanup rollback = [&] { connection.Rollback(); };
   constexpr std::string_view kCorrelatedQuery = R"(

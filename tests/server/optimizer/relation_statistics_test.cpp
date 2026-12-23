@@ -20,6 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 
 #include <cstdint>
 #include <functional>
@@ -56,6 +57,7 @@
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/operator/logical_window.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -63,9 +65,7 @@
 #include <utility>
 #include <vector>
 
-#include "optimizer_test_utils.hpp"
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "optimizer_test_utils.h"
 
 namespace {
 
@@ -205,7 +205,7 @@ class RelationStatisticsTest : public ::testing::Test {
               DistinctCountSource::CARDINALITY);
   }
 
-  Connection _connection{tests::Database()};
+  Connection _connection{irs::Runtime::Get().Db()};
   idx_t _visits = 0;
 };
 

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/match.h>
+#include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -27,14 +28,12 @@
 #include <iresearch/function/partition_stats.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
@@ -72,7 +71,7 @@ std::unique_ptr<FunctionData> BindPartitions(ClientContext&,
 }
 
 TEST(TableScanTest, PartitionColumnsWithoutProjectionPushdown) {
-  auto& db = tests::Database();
+  auto& db = irs::Runtime::Get().Db();
   TableFunction scan{"non_pushdown_partitions",
                      {LogicalType::BIGINT, LogicalType::BIGINT},
                      [](ClientContext&, TableFunctionInput&,
@@ -154,7 +153,7 @@ void ReadProjectedColumns(ClientContext&, TableFunctionInput& input,
 }
 
 TEST(TableScanTest, RejectedFilterPreservesProjectedColumns) {
-  auto& db = tests::Database();
+  auto& db = irs::Runtime::Get().Db();
   TableFunction scan{
     "rejecting_scan",
     {},

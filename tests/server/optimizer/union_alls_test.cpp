@@ -18,18 +18,18 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <gtest/gtest.h>
+
 #include <cstdint>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
-
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
 
 namespace {
 
 TEST(UnionAllTest, GrowingUnionChains) {
-  duckdb::Connection connection{tests::Database()};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   constexpr std::string_view kTerm = " union all select 1 as num";
   std::string query{"select 1 as num"};
   query.reserve(query.size() + 550 * kTerm.size());

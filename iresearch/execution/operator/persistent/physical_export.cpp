@@ -281,8 +281,9 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 		}
 	}
 	for (auto &entry : entries) {
-		if (entry.get().internal || (entry.get().type == CatalogType::SCHEMA_ENTRY &&
-		                             entry.get().name == entry.get().ParentCatalog().GetDefaultSchema())) {
+		if (entry.get().internal ||
+		    (entry.get().type == CatalogType::SCHEMA_ENTRY && !entry.get().ParentSchemaOid() &&
+		     entry.get().name == entry.get().ParentCatalog().GetDefaultSchema())) {
 			continue;
 		}
 		if (CreatedByOwner(entry) && catalog.OwnerOf(transaction, entry)) {

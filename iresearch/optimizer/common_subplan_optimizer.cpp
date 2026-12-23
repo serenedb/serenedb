@@ -15,6 +15,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <span>
+#include <string_view>
 
 namespace duckdb {
 
@@ -647,8 +648,8 @@ private:
 		return hash;
 	}
 
-	String GetSignature() const {
-		return String(char_ptr_cast(stream.GetData() + offset), NumericCast<uint32_t>(length));
+	std::string_view GetSignature() const {
+		return {const_char_ptr_cast(stream.GetData() + offset), length};
 	}
 
 	static bool OperatorIsSupported(const LogicalOperator &op) {

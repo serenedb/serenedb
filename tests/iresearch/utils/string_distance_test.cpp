@@ -22,6 +22,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/string_distance.hpp>
 #include <limits>
@@ -657,6 +658,56 @@ TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
   };
   ForEachBatch(250, {.most = 300}, matches);
   ForEachBatch(40, {.least = 500, .most = 5000, .rows = 10}, matches);
+}
+
+TEST_P(StringDistanceTest, strings_far_apart_measure_the_same) {
+  constexpr size_t kHalf = size_t{1} << 19;
+  const auto heap = std::make_unique<char[]>(2 * kHalf);
+  ForEachBatch(
+    20, {.least = 13, .most = 60, .rows = 1000},
+    [&](Draws&, const Batch& strings, const irs::DistanceBatch& batch) {
+      std::array<size_t, 2> ends{0, kHalf};
+      const auto spread = [&](std::vector<duckdb::string_t> texts) {
+        for (size_t i = 0; i < texts.size(); ++i) {
+          const auto text = texts[i].AsView();
+          char* const begin = heap.get() + ends[i % 2];
+          ends[i % 2] += text.size();
+          std::copy(text.begin(), text.end(), begin);
+          texts[i] = duckdb::string_t{std::string_view{begin, text.size()}};
+        }
+        return texts;
+      };
+      const auto a = spread(strings.a);
+      const auto b = spread(strings.b);
+      auto far = batch;
+      far.a.data = a.data();
+      far.b.data = b.data();
+      const auto measures_the_same = [&]<typename T>(auto&& run) {
+        std::vector<T> near_values(a.size(), -2);
+        std::vector<T> far_values(a.size(), -2);
+        run(batch, near_values.data());
+        run(far, far_values.data());
+        ASSERT_EQ(near_values, far_values);
+      };
+      std::vector<Measure> measures{std::begin(kMeasures), std::end(kMeasures)};
+      measures.push_back({.costs = irs::kHamming});
+      for (const auto& measure : measures) {
+        measures_the_same.template operator()<int64_t>(
+          [&](const irs::DistanceBatch& texts, int64_t* out) {
+            measure.Distances(texts, nullptr, out);
+          });
+      }
+      for (const auto metric : kJaroMetrics) {
+        measures_the_same.template operator()<double>(
+          [&](const irs::DistanceBatch& texts, double* out) {
+            irs::JaroSimilarities(metric, texts, nullptr, out);
+          });
+      }
+      measures_the_same.template operator()<double>(
+        [&](const irs::DistanceBatch& texts, double* out) {
+          irs::JaccardSimilarities(texts, out);
+        });
+    });
 }
 
 TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {

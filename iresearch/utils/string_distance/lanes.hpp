@@ -514,7 +514,8 @@ class LaneRun {
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
     : _kernel{kernel},
       _batch{ConstantFirst(batch)},
-      _lower{_batch.unit == TextUnit::ByteToLower} {
+      _lower{_batch.unit == TextUnit::ByteToLower},
+      _scattered{_batch.IsScattered()} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
@@ -564,10 +565,6 @@ class LaneRun {
                     _wide_tables.data()};
   }
 
-  uint32_t RowAt(size_t i) const noexcept {
-    return _batch.rows ? _batch.rows[i] : static_cast<uint32_t>(i);
-  }
-
   bool NeedsDecoding(std::string_view text) const noexcept {
     return text.size() > Kernel::kMaxUnits || !IsNarrow(_batch.unit, text);
   }
@@ -594,8 +591,7 @@ class LaneRun {
   }
 
   static simd::U8x16 LoadShort(const duckdb::string_t& text) noexcept {
-    const char* data = IRS_UNPREDICTABLE(text.IsInlined()) ? text.GetPrefix()
-                                                           : text.GetPointer();
+    const char* data = DataOf(text);
     const size_t stored =
       std::max<size_t>(text.GetSize(), duckdb::string_t::INLINE_LENGTH);
     const uint64_t end =
@@ -612,7 +608,10 @@ class LaneRun {
     _short.pattern_size.fill(static_cast<uint32_t>(_pattern.size()));
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      const uint32_t at = RowAt(i);
+      if (_scattered) {
+        _batch.PrefetchAhead(i);
+      }
+      const uint32_t at = _batch.RowAt(i);
       const auto& text = texts[at];
       if (!IsShort(text)) {
         AddText(text.AsView(), at);
@@ -640,7 +639,10 @@ class LaneRun {
     const StringArgument texts = _batch.b;
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      const uint32_t at = RowAt(i);
+      if (_scattered) {
+        _batch.PrefetchAhead(i);
+      }
+      const uint32_t at = _batch.RowAt(i);
       const auto& pattern = patterns[at];
       const auto& text = texts[at];
       if (!IsShort(pattern) || !IsShort(text)) {
@@ -1054,6 +1056,7 @@ class LaneRun {
   Kernel& _kernel;
   const DistanceBatch _batch;
   const bool _lower;
+  const bool _scattered;
   bool _exact = true;
   SharedPattern _shared;
   SharedPattern _shared_wide;

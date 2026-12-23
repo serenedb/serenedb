@@ -170,13 +170,17 @@ template<TextUnit kUnit>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
   constexpr bool kLower = kUnit == TextUnit::ByteToLower;
   constexpr bool kBytes = kUnit != TextUnit::Character;
-  const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
+  const DistanceBatch ordered = ConstantFirst(batch);
   CharacterPairs characters;
-  InterruptBudget budget{context};
-  for (size_t i = 0; i < count; ++i) {
-    const size_t at = rows ? rows[i] : i;
-    const auto& x = a[at];
-    const auto& y = b[at];
+  InterruptBudget budget{ordered.context};
+  const bool scattered = ordered.IsScattered();
+  for (size_t i = 0; i < ordered.count; ++i) {
+    if (scattered) {
+      ordered.PrefetchAhead(i);
+    }
+    const uint32_t at = ordered.RowAt(i);
+    const auto& x = ordered.a[at];
+    const auto& y = ordered.b[at];
     if (x.GetSize() == y.GetSize() && x.IsInlined()) {
       const auto x_bytes = std::bit_cast<simd::U8x16>(x);
       const auto y_bytes = std::bit_cast<simd::U8x16>(y);
@@ -205,7 +209,7 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
       }
     }
     if constexpr (!kBytes) {
-      out[at] = characters.Count(x.AsView(), a.constant, y.AsView());
+      out[at] = characters.Count(x.AsView(), ordered.a.constant, y.AsView());
     }
   }
 }

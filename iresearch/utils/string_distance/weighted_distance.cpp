@@ -275,7 +275,7 @@ void WeightedDistances(const WeightedCosts& costs, const DistanceBatch& batch,
   }
   WeightedPair pair{costs, batch.context};
   for (size_t i = 0; i < batch.count; ++i) {
-    const size_t at = batch.rows ? batch.rows[i] : i;
+    const uint32_t at = batch.RowAt(i);
     out[at] = pair.Run(batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
   }
 }

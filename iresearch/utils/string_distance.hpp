@@ -22,11 +22,13 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <string_view>
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace irs {
 
@@ -54,6 +56,11 @@ inline constexpr EditCosts kDamerauLevenshtein{
 inline constexpr EditCosts kLcs{.insertion = 1, .deletion = 1};
 inline constexpr EditCosts kHamming{.substitution = 1};
 
+inline const char* DataOf(const duckdb::string_t& text) noexcept {
+  return IRS_UNPREDICTABLE(text.IsInlined()) ? text.GetPrefix()
+                                             : text.GetPointer();
+}
+
 struct StringArgument {
   const duckdb::string_t* data;
   const uint32_t* sel;
@@ -71,6 +78,45 @@ struct DistanceBatch {
   const uint32_t* rows;
   size_t count;
   duckdb::ClientContext* context;
+
+  uint32_t RowAt(size_t i) const noexcept {
+    return rows ? rows[i] : static_cast<uint32_t>(i);
+  }
+
+  bool IsScattered() const noexcept {
+    constexpr size_t kProbes = 4;
+    constexpr ptrdiff_t kNear = ptrdiff_t{1} << 18;
+    for (size_t i = 0; i + 2 * kRowsAhead < count; i += count / kProbes) {
+      for (const auto* texts : {&a, &b}) {
+        const auto& text = (*texts)[RowAt(i)];
+        const auto& next = (*texts)[RowAt(i + 1)];
+        if (text.IsInlined() == next.IsInlined() &&
+            std::abs(DataOf(next) - DataOf(text)) > kNear) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void PrefetchAhead(size_t i) const noexcept {
+    if (i + 2 * kRowsAhead >= count) {
+      return;
+    }
+    const uint32_t soon = RowAt(i + kRowsAhead);
+    const uint32_t later = RowAt(i + 2 * kRowsAhead);
+    for (const auto* texts : {&a, &b}) {
+      if (!texts->constant) {
+        const auto& text = (*texts)[soon];
+        const char* const data = DataOf(text);
+        __builtin_prefetch(data);
+        __builtin_prefetch(data + text.GetSize());
+        __builtin_prefetch(&(*texts)[later]);
+      }
+    }
+  }
+
+  static constexpr size_t kRowsAhead = 16;
 };
 
 inline constexpr int64_t kImpossible = -1;

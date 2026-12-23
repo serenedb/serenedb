@@ -221,7 +221,7 @@ IRS_NO_INLINE void GenericDistances(const EditCosts& costs,
                                     const DistanceBatch& batch, int64_t* out) {
   GenericPair pair{costs, batch.context};
   for (size_t i = 0; i < batch.count; ++i) {
-    const size_t at = batch.rows ? batch.rows[i] : i;
+    const uint32_t at = batch.RowAt(i);
     out[at] = pair.Run(batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
   }
 }
@@ -287,7 +287,7 @@ void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
     return;
   }
   for (size_t i = 0; i < batch.count; ++i) {
-    const size_t at = batch.rows ? batch.rows[i] : i;
+    const uint32_t at = batch.RowAt(i);
     const int64_t distance = plan.Total(
       out[at], batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
     out[at] = limits ? string_distance::Capped(distance, limits[at]) : distance;

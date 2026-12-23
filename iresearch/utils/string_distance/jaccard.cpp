@@ -308,27 +308,31 @@ class CharacterSets {
 
 template<TextUnit kUnit>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
-  const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
+  const DistanceBatch ordered = ConstantFirst(batch);
   CharacterSets characters;
-  InterruptBudget budget{context};
+  InterruptBudget budget{ordered.context};
   ByteSet<kUnit> bytes;
   bool narrow = false;
   bool ready = false;
-  for (size_t i = 0; i < count; ++i) {
-    const size_t at = rows ? rows[i] : i;
-    const auto x = a[at].AsView();
-    const auto y = b[at].AsView();
+  const bool scattered = ordered.IsScattered();
+  for (size_t i = 0; i < ordered.count; ++i) {
+    if (scattered) {
+      ordered.PrefetchAhead(i);
+    }
+    const uint32_t at = ordered.RowAt(i);
+    const auto x = ordered.a[at].AsView();
+    const auto y = ordered.b[at].AsView();
     if (!ready) {
       narrow = IsNarrow(kUnit, x);
       if (narrow) {
         bytes = CollectBytes<kUnit>(AsBytes(x));
       }
-      ready = a.constant;
+      ready = ordered.a.constant;
     }
     if (kUnit != TextUnit::Character || (narrow && IsNarrow(kUnit, y))) {
       out[at] = Overlap(bytes, CollectBytes<kUnit>(AsBytes(y)));
     } else {
-      out[at] = characters.Overlap(x, a.constant, y);
+      out[at] = characters.Overlap(x, ordered.a.constant, y);
     }
     budget.Spend((x.size() + y.size()) / kWordChunks);
   }

@@ -159,7 +159,7 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
 template<typename F>
 void ForEachRow(const irs::DistanceBatch& batch, F&& f) {
   for (size_t i = 0; i < batch.count; ++i) {
-    f(batch.rows ? batch.rows[i] : i);
+    f(batch.RowAt(i));
   }
 }
 
@@ -286,10 +286,15 @@ Distances LargestDistances(const Measure& measure,
                            const irs::DistanceBatch& batch) {
   const Lengths a{batch.unit, batch.a};
   const Lengths b{batch.unit, batch.b};
+  const bool scattered = batch.IsScattered();
   Distances largest;
-  ForEachRow(batch, [&](idx_t row) {
+  for (size_t i = 0; i < batch.count; ++i) {
+    if (scattered) {
+      batch.PrefetchAhead(i);
+    }
+    const idx_t row = batch.RowAt(i);
     largest[row] = measure.Largest(a[row], b[row]);
-  });
+  }
   return largest;
 }
 

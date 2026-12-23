@@ -685,6 +685,10 @@ class StreamTransport : public TransportBase {
         if (direct && !ec && read != 0) {
           _recv.CommitWrite(read);
         }
+        SDB_IF_FAILURE("pause_recv_committed") {
+          _task->RequestRun();
+          SDB_PARK_ONCE_ON_FAILURE("pause_recv_committed");
+        }
         const bool failed =
           direct ? (ec || read == 0) : (ec && ec != asio_ns::error::eof);
         if (failed || ec == asio_ns::error::eof) {

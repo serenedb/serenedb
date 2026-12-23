@@ -683,14 +683,14 @@
         "type": "std::vector<idx_t>"
       },
       {
-        "id": 346,
-        "name": "default_schemas",
-        "type": "std::vector<QualifiedName>"
-      },
-      {
         "id": 347,
         "name": "default_scopes",
         "type": "std::vector<idx_t>"
+      },
+      {
+        "id": 348,
+        "name": "default_schemas",
+        "type": "std::vector<QualifiedName>"
       }
     ]
   },

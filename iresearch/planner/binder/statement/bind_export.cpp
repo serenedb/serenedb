@@ -47,12 +47,16 @@ std::string SanitizeExportIdentifier(const Identifier &str) {
 	return result;
 }
 
-static bool ReferencedTableIsOrdered(const CatalogEntry &referencing, const Identifier &referenced_table,
-                                     const catalog_entry_vector_t &ordered) {
+namespace {
+
+bool ReferencedTableIsOrdered(const CatalogEntry &referencing, const Identifier &referenced_table,
+                              const catalog_entry_vector_t &ordered) {
 	return absl::c_any_of(ordered, [&](const CatalogEntry &table) {
 		return table.ParentSchemaOid() == referencing.ParentSchemaOid() && table.name == referenced_table;
 	});
 }
+
+} // namespace
 
 void ScanForeignKeyTable(catalog_entry_vector_t &ordered, catalog_entry_vector_t &unordered,
                          bool move_primary_keys_only) {

@@ -1,0 +1,82 @@
+statement ok
+CREATE SCHEMA nsl;
+
+
+statement ok
+CREATE SCHEMA nsl.i;
+
+
+statement ok
+CREATE TABLE nsl.i.t (a INT, id INT);
+
+
+statement ok
+INSERT INTO nsl.i.t VALUES (1, 100), (2, 200);
+
+
+statement ok
+ALTER TABLE nsl.i.t ADD COLUMN IF NOT EXISTS id serial;
+
+
+query
+SELECT a, id FROM nsl.i.t ORDER BY a;
+----
+a	id
+1	100
+2	200
+
+
+statement ok
+CREATE TABLE nsl.i.u (a INT);
+
+
+statement ok
+INSERT INTO nsl.i.u VALUES (1), (2);
+
+
+statement ok
+ALTER TABLE IF EXISTS nsl.i.u ADD COLUMN s serial;
+
+
+statement ok
+ALTER TABLE IF EXISTS nsl.i.u ADD COLUMN k INT UNIQUE;
+
+
+statement ok
+ALTER TABLE IF EXISTS nsl.i.missing ADD COLUMN k serial;
+
+
+statement ok
+INSERT INTO nsl.i.u (a, k) VALUES (3, 7);
+
+
+statement error violates unique constraint
+INSERT INTO nsl.i.u (a, k) VALUES (4, 7);
+
+
+query
+SELECT a, s, k FROM nsl.i.u ORDER BY a;
+----
+a	s	k
+1	1	NULL
+2	2	NULL
+3	3	7
+
+
+statement ok
+CREATE FUNCTION nsl.i.same(x FLOAT8) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT x = x';
+
+
+statement ok
+CREATE FUNCTION nsl.calls_nested(x FLOAT8) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT nsl.i.same(x) AND x = x';
+
+
+query
+SELECT bool_and(nsl.calls_nested(random())) AS evaluated_once FROM generate_series(1, 100);
+----
+evaluated_once
+t
+
+
+statement ok
+DROP SCHEMA nsl CASCADE;

@@ -376,7 +376,7 @@ protected:
 	//! Look up an entry using the (possibly nested) qualification carried in the lookup itself
 	optional_ptr<CatalogEntry> GetCatalogEntry(AclMode use, const EntryLookupInfo &lookup_info,
 	                                           OnEntryNotFound on_entry_not_found);
-	optional_ptr<CatalogEntry> ProbeCatalogEntry(const EntryLookupInfo &lookup_info);
+	optional_ptr<CatalogEntry> ProbeCatalogEntry(CatalogType type, const QualifiedName &name);
 
 	Binder &binder;
 	ClientContext &context;

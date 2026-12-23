@@ -308,7 +308,7 @@ MacroFunctionLookup ExpressionBinder::LookupMacroFunction(const FunctionExpressi
 		return cached->second;
 	}
 	MacroFunctionLookup lookup;
-	auto entry = ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, qualified_name));
+	auto entry = ProbeCatalogEntry(CatalogType::SCALAR_FUNCTION_ENTRY, qualified_name);
 	if (entry) {
 		switch (entry->type) {
 		case CatalogType::SCALAR_FUNCTION_ENTRY: {
@@ -728,11 +728,11 @@ void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, Dumm
 		column.push_back(name.Catalog());
 	}
 	column.push_back(name.Schema());
-	if (ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, name))) {
+	if (ProbeCatalogEntry(CatalogType::SCALAR_FUNCTION_ENTRY, name)) {
 		return;
 	}
 	QualifiedName unqualified(name.Name());
-	if (!ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, unqualified))) {
+	if (!ProbeCatalogEntry(CatalogType::SCALAR_FUNCTION_ENTRY, unqualified)) {
 		return;
 	}
 	std::unique_ptr<ParsedExpression> parameter = std::make_unique<ColumnRefExpression>(std::move(column));
@@ -849,8 +849,7 @@ void ExpressionBinder::FindAggregateExprs(std::unique_ptr<ParsedExpression> &exp
 		auto &fn_expr = expr->Cast<FunctionExpression>();
 
 		// Look up the function in the catalog, check to see if it is actually an aggregate function
-		EntryLookupInfo fn_entry(CatalogType::AGGREGATE_FUNCTION_ENTRY, fn_expr.GetQualifiedName());
-		auto entry = ProbeCatalogEntry(fn_entry);
+		auto entry = ProbeCatalogEntry(CatalogType::AGGREGATE_FUNCTION_ENTRY, fn_expr.GetQualifiedName());
 
 		if (entry && entry->type == CatalogType::AGGREGATE_FUNCTION_ENTRY) {
 			exprs.push_back(expr);
@@ -988,11 +987,10 @@ bool ExpressionBinder::IsSetReturningFunction(const FunctionExpression &function
 	if (IsUnnestFunction(name) || IsSelectListSetReturningFunction(name)) {
 		return true;
 	}
-	if (ProbeCatalogEntry(EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName()))) {
+	if (ProbeCatalogEntry(CatalogType::SCALAR_FUNCTION_ENTRY, function.GetQualifiedName())) {
 		return false;
 	}
-	return ProbeCatalogEntry(EntryLookupInfo(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName())) !=
-	       nullptr;
+	return ProbeCatalogEntry(CatalogType::TABLE_FUNCTION_ENTRY, function.GetQualifiedName()) != nullptr;
 }
 
 bool ExpressionBinder::HasSetReturningFunction(const ParsedExpression &expr) {

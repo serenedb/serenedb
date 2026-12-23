@@ -233,8 +233,10 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 		return;
 	}
 	auto &add_column = alter.Cast<AddColumnInfo>();
-	auto entry = CatalogEntryRetriever(context).GetEntry(
-	    AclMode::NoRights, EntryLookupInfo(CatalogType::TABLE_ENTRY, add_column.GetQualifiedName()),
+	CatalogEntryRetriever retriever(context);
+	auto entry = retriever.GetEntry(
+	    AclMode::NoRights,
+	    EntryLookupInfo(CatalogType::TABLE_ENTRY, Binder::BindTableName(retriever, add_column.GetQualifiedName())),
 	    OnEntryNotFound::RETURN_NULL);
 	if (!entry) {
 		if (add_column.if_not_found == OnEntryNotFound::RETURN_NULL) {

@@ -365,13 +365,17 @@ static bool ResolveOwner(Binder &binder, AlterPermissionsInfo &info, ObjectRefer
 	return true;
 }
 
-static SchemaCatalogEntry &NamedSchema(Binder &binder, const QualifiedName &name) {
+namespace {
+
+SchemaCatalogEntry &NamedSchema(Binder &binder, const QualifiedName &name) {
 	const auto resolved = Binder::ResolveCatalog(binder.EntryRetriever(), name);
 	auto &path = resolved.Path();
 	return *binder.EntryRetriever().GetSchema(AclMode::NoRights, path.front(),
 	                                          std::vector<Identifier>(path.begin() + 1, path.end()),
 	                                          OnEntryNotFound::THROW_EXCEPTION);
 }
+
+} // namespace
 
 static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info) {
 	auto &context = binder.context;

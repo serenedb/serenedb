@@ -274,6 +274,8 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/write_log" />
 
+When the logger records warnings (`enable_logging` is on and `logging_level` is `WARNING` or lower), `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message. The server's own warnings, and one written with `scope := 'database'`, are only recorded.
+
 At the `DEBUG` level, the logger keeps the text of each query as a message of the type `QueryLog`:
 
 <SqlLogicTest id="reference/settings/logging_query_log" />
@@ -880,4 +882,4 @@ Settings that fit none of the groups above.
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | The row group size from which `VARIANT` columns are shredded. `-1` turns shredding off. The default is about a quarter of the default `row_group_size`. | `BIGINT` | `GLOBAL` | `superuser` | `30000` |
-| `warnings_as_errors` | Turns every warning into an error. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
+| `warnings_as_errors` | Makes a statement fail when it logs a warning; the server's own warnings are only recorded. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |

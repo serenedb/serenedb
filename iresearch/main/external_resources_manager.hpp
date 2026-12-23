@@ -58,7 +58,7 @@ public:
 	//! Run the teardown on a private internal connection; throws on failure, with a retry hint.
 	void Delete(optional_ptr<const ClientContext> caller = nullptr);
 	//! Best-effort teardown: logs a warning on failure instead of throwing.
-	void TryDelete();
+	void TryDelete() noexcept;
 
 private:
 	DatabaseInstance &db;

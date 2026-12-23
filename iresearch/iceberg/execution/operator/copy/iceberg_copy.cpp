@@ -2,6 +2,7 @@
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include <set>
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 
@@ -58,9 +59,12 @@ static void CheckNoExistingTable(FileSystem &fs, const CopyIcebergBindData &bind
 static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::vector<std::string> &files) {
 	TaskScheduler::InterruptScope held;
 	try {
+		SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
+			throw IOException("intentional debug error");
+		}
 		fs.RemoveFiles(files);
 	} catch (std::exception &ex) {
-		DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete one or more of %llu file(s): %s",
+		DUCKDB_LOG_WARNING(*context.db, "Iceberg COPY cleanup, failed to delete one or more of %llu file(s): %s",
 		                   static_cast<uint64_t>(files.size()), ErrorData(ex).Message());
 	}
 }

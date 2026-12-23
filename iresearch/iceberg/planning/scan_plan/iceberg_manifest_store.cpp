@@ -92,7 +92,6 @@ void IcebergManifestStore::LoadManifestList() {
 		auto &iceberg_path = context.path;
 		auto &snapshot = *snapshot_info.snapshot;
 		auto &metadata = context.metadata;
-		auto &fs = context.fs;
 
 		std::vector<IcebergManifestListEntry> manifest_list_entries;
 		if (context.transaction_data && !context.transaction_data->alters.empty()) {
@@ -102,7 +101,7 @@ void IcebergManifestStore::LoadManifestList() {
 				IcebergManifestList::LoadManifestFiles(snapshot_info, metadata, context.context, manifest_list_entries);
 			} else {
 				auto manifest_list_full_path = context.options.allow_moved_paths
-				                                   ? IcebergUtils::GetFullPath(iceberg_path, snapshot.manifest_list, fs)
+				                                   ? IcebergUtils::GetFullPath(iceberg_path, metadata.location, snapshot.manifest_list)
 				                                   : snapshot.manifest_list;
 				auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context.context,
 				                                       manifest_list_full_path, manifest_list_entries);
@@ -147,9 +146,8 @@ void IcebergManifestStore::LoadManifestList() {
 		}
 
 		if (!manifests_to_eagerly_load.empty()) {
-			auto scan =
-			    AvroScan::ScanManifest(context.snapshot, data_manifests, context.options, context.fs, context.path,
-			                           context.metadata, context.context, nullptr, manifests_to_eagerly_load);
+			auto scan = AvroScan::ScanManifest(context.snapshot, data_manifests, context.options, context.path,
+			                                   context.metadata, context.context, nullptr, manifests_to_eagerly_load);
 			auto reader = std::make_unique<manifest_file::ManifestReader>(*scan);
 			while (!reader->Finished()) {
 				reader->Read();
@@ -227,7 +225,7 @@ void IcebergManifestStore::StartDataManifestScan(const std::vector<bool> &matchi
 	}
 
 	if (!selected_committed_manifests.empty()) {
-		auto data_scan = AvroScan::ScanManifest(context.snapshot, committed_data_manifests, context.options, context.fs,
+		auto data_scan = AvroScan::ScanManifest(context.snapshot, committed_data_manifests, context.options,
 		                                        context.path, context.metadata, context.context, &read_state,
 		                                        selected_committed_manifests);
 		data_manifest_read_state =
@@ -300,8 +298,8 @@ void IcebergManifestStore::ReadDeleteManifests(const std::vector<idx_t> &manifes
 		//! At least one of the manifests we need aren't referenced yet, need to start a scan for it/them
 		ErrorData load_error;
 		try {
-			auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests, context.options, context.fs,
-			                                   context.path, context.metadata, context.context);
+			auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests, context.options, context.path,
+			                                   context.metadata, context.context);
 			new_load->scan_state =
 			    std::make_shared<IcebergManifestScanningState>(context.context, std::move(scan), new_load->manifests);
 

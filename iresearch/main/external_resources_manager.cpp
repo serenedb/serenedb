@@ -14,6 +14,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/qualified_name.hpp"
+#include "iresearch/utils/log.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <optional>
@@ -63,11 +64,11 @@ void ResourceDeleter::Delete(optional_ptr<const ClientContext> caller) {
 	}
 }
 
-void ResourceDeleter::TryDelete() {
+void ResourceDeleter::TryDelete() noexcept {
 	try {
 		Delete();
 	} catch (std::exception &ex) {
-		DUCKDB_LOG_WARNING(db, ErrorData(ex).Message());
+		SDB_WARN(GENERAL, ErrorData(ex).Message());
 	}
 }
 

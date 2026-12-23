@@ -620,7 +620,6 @@ inline void MapCharacters(std::span<const char32_t> characters, char16_t* out,
                           const UnitCodes<char16_t>& codes) noexcept {
   using Characters = simd::Vec<uint32_t, kBlock>;
   constexpr uint32_t kMostBasic = 0xFFFF;
-  constexpr size_t kFewCodes = 16;
   const auto store = [&](size_t at, const Characters& units) IRS_FORCE_INLINE {
     simd::Store(out + at,
                 __builtin_convertvector(units, simd::Vec<uint16_t, kBlock>));
@@ -631,23 +630,8 @@ inline void MapCharacters(std::span<const char32_t> characters, char16_t* out,
     }
     return;
   }
-  const size_t known = codes.codes->count;
-  if (codes.side == Side::Text && known <= kFewCodes) {
-    for (size_t at = 0; at < characters.size(); at += kBlock) {
-      const auto block = simd::Load<Characters>(characters.data() + at);
-      Characters units =
-        block > kMostBasic
-          ? Characters{} + uint32_t{SupplementaryCodes::kUnknown}
-          : block;
-      for (uint32_t i = 0; i < known; ++i) {
-        units = block == static_cast<uint32_t>(codes.codes->characters[i])
-                  ? Characters{} + (SupplementaryCodes::kFirst + i)
-                  : units;
-      }
-      store(at, units);
-    }
-    return;
-  }
+  SupplementaryCodes& known = *codes.codes;
+  const bool is_text = codes.side == Side::Text;
   for (size_t from = 0; from < characters.size(); from += kWordBits) {
     const size_t size = std::min(kWordBits, characters.size() - from);
     uint64_t supplementary = 0;
@@ -656,11 +640,30 @@ inline void MapCharacters(std::span<const char32_t> characters, char16_t* out,
       store(from + at, block);
       supplementary |= uint64_t{simd::MoveMask(block > kMostBasic)} << at;
     }
-    for (supplementary &= ~uint64_t{0} >> (kWordBits - size);
-         supplementary != 0; supplementary &= supplementary - 1) {
+    supplementary &= ~uint64_t{0} >> (kWordBits - size);
+    if (is_text &&
+        static_cast<size_t>(std::popcount(supplementary)) > 2 * known.count) {
+      for (size_t at = 0; at < size; at += kBlock) {
+        const auto block =
+          simd::Load<Characters>(characters.data() + from + at);
+        Characters units =
+          block > kMostBasic
+            ? Characters{} + uint32_t{SupplementaryCodes::kUnknown}
+            : block;
+        for (uint32_t i = 0; i < known.count; ++i) {
+          units = block == static_cast<uint32_t>(known.characters[i])
+                    ? Characters{} + (SupplementaryCodes::kFirst + i)
+                    : units;
+        }
+        store(from + at, units);
+      }
+      continue;
+    }
+    for (; supplementary != 0; supplementary &= supplementary - 1) {
       const size_t at =
         from + static_cast<size_t>(std::countr_zero(supplementary));
-      out[at] = codes.Of(characters[at]);
+      out[at] =
+        is_text ? known.Find(characters[at]) : known.Add(characters[at]);
     }
   }
 }

@@ -75,11 +75,13 @@ class RowSorter {
     std::unique_ptr<RowMerge> merge;
     std::unique_ptr<duckdb::TemporaryMemoryState> memory;
     size_t needed_bytes = 0;
-    size_t part_bytes = 0;
+    size_t output_row_bytes = 0;
+    size_t output_page_bytes = 0;
     size_t page_bytes = 0;
     size_t threads = 0;
 
     size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
+    size_t SplitForOneReader(duckdb::ClientContext& context);
   };
 
   Merging StartMerge(size_t batch_rows, RowRange range);

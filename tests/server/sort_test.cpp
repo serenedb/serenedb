@@ -577,6 +577,52 @@ class SortTest : public ::testing::Test {
                  top ? top->limit : table.rows);
   }
 
+  template<typename Use>
+  void ReadWithOneReader(const Sorted& sorted,
+                         const std::vector<LogicalType>& types, Use&& use) {
+    auto& context = *_connection.context;
+    const auto& sort = *sorted.sort;
+    duckdb::ThreadContext thread{context};
+    duckdb::ExecutionContext execution{context, thread, nullptr};
+    const auto local = sort.GetLocalSourceState(execution, *sorted.source);
+    sort.ReadAhead(context, *sorted.source, *local);
+    const auto signal = std::make_shared<duckdb::InterruptDoneSignalState>();
+    duckdb::InterruptState interrupt{
+      std::weak_ptr<duckdb::InterruptDoneSignalState>{signal}};
+    duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    while (true) {
+      chunk.Reset();
+      const auto result = sort.GetData(execution, chunk, input);
+      if (result == duckdb::SourceResultType::FINISHED) {
+        return;
+      }
+      if (result == duckdb::SourceResultType::BLOCKED) {
+        signal->Await();
+        continue;
+      }
+      use(chunk,
+          sort
+            .GetPartitionData(execution, chunk, *sorted.source, *local,
+                              duckdb::OperatorPartitionInfo::BatchIndex())
+            .batch_index);
+    }
+  }
+
+  void CheckOneReader(const Table& table, const std::vector<Order>& orders) {
+    std::vector<duckdb::idx_t> all(table.types.size());
+    absl::c_iota(all, duckdb::idx_t{0});
+    InMemoryAndThroughFiles([&] {
+      duckdb::ColumnDataCollection rows{duckdb::Allocator::DefaultAllocator(),
+                                        table.types};
+      ReadWithOneReader(
+        SortTable(table, orders, all, 3), table.types,
+        [&](duckdb::DataChunk& chunk, size_t) { rows.Append(chunk); });
+      ExpectSorted(table, KeysOf(table, orders), all, rows, 0, table.rows);
+    });
+  }
+
   static void ExpectSorted(const Table& table,
                            const std::vector<std::string>& keys,
                            const std::vector<duckdb::idx_t>& projection,
@@ -1096,6 +1142,79 @@ TEST_F(SortTest, AllThreadsMergeAFewLongRows) {
   EXPECT_EQ(duckdb::TaskScheduler::QueryThreads(*_connection.context),
             SortTable(table, orders, {0, 1, 2}, 3).source->MaxThreads());
   Check(table, orders, {0, 1, 2}, 3);
+}
+
+TEST_F(SortTest, OneReaderGetsAllRowsInOrder) {
+  Run("SET threads = 8");
+  std::mt19937_64 rng{19};
+  std::vector<LogicalType> wide{LogicalType::UBIGINT, LogicalType::BIGINT,
+                                LogicalType::VARCHAR};
+  wide.insert(wide.end(), 6, LogicalType::HUGEINT);
+  const std::vector<Table> tables = [&] {
+    std::vector<Table> made;
+    made.push_back(
+      MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, 60000, rng));
+    made.push_back(
+      MakeTable({LogicalType::UBIGINT, LogicalType::VARCHAR}, 30000, rng));
+    made.push_back(MakeTable(wide, 15000, rng));
+    made.push_back(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT,
+                              LogicalType::LIST(LogicalType::INTEGER)},
+                             10000, rng));
+    made.push_back(RepeatingTable(40000, 100));
+    return made;
+  }();
+  for (const bool small_parts : {false, true}) {
+    _connection.context->config.verify_parallelism = small_parts;
+    for (size_t i = 0; i != tables.size(); ++i) {
+      SCOPED_TRACE(absl::StrCat("table ", i, ", small parts ", small_parts));
+      CheckOneReader(tables[i], {{1, duckdb::OrderType::ASCENDING,
+                                  duckdb::OrderByNullType::NULLS_LAST}});
+    }
+  }
+}
+
+TEST_F(SortTest, OneReaderGetsALargeSortInSmallParts) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kRows = 50 * STANDARD_VECTOR_SIZE;
+  constexpr size_t kNumbers = 96;
+  Run(absl::StrCat("SET threads = ", kThreads));
+  std::mt19937_64 rng{20};
+  Table table{.types = {LogicalType::UBIGINT}, .chunks = {}, .rows = kRows};
+  table.types.insert(table.types.end(), kNumbers, LogicalType::HUGEINT);
+  std::vector<uint64_t> wanted;
+  for (size_t begin = 0; begin != kRows; begin += STANDARD_VECTOR_SIZE) {
+    auto& chunk =
+      *table.chunks.emplace_back(std::make_unique<duckdb::DataChunk>());
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), table.types);
+    for (size_t row = 0; row != STANDARD_VECTOR_SIZE; ++row) {
+      wanted.push_back(rng());
+      chunk.data[0].SetValue(row, Value::UBIGINT(wanted.back()));
+    }
+    for (size_t i = 1; i != table.types.size(); ++i) {
+      chunk.data[i].Reference(Value::HUGEINT(static_cast<int64_t>(i)),
+                              duckdb::count_t{STANDARD_VECTOR_SIZE});
+    }
+    chunk.SetChildCardinality(STANDARD_VECTOR_SIZE);
+  }
+  absl::c_sort(wanted);
+
+  std::vector<duckdb::idx_t> all(table.types.size());
+  absl::c_iota(all, duckdb::idx_t{0});
+  const auto sorted = SortTable(
+    table,
+    {{0, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    all, 4);
+  std::vector<uint64_t> read;
+  size_t parts = 0;
+  const auto take = [&](const duckdb::DataChunk& chunk, size_t part) {
+    const auto* const keys =
+      duckdb::FlatVector::GetData<uint64_t>(chunk.data[0]);
+    read.insert(read.end(), keys, keys + chunk.size());
+    parts = part + 1;
+  };
+  ReadWithOneReader(sorted, table.types, take);
+  EXPECT_EQ(wanted, read);
+  EXPECT_GT(parts, 8 * kThreads + kThreads);
 }
 
 TEST_F(SortTest, PartsHoldWholeBatchesOfTheSink) {

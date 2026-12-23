@@ -512,19 +512,48 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   auto merge =
     std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),
                                std::exchange(_runs, {}), parts);
-  const size_t rows = merge->Rows() / merge->Parts();
-  size_t part_bytes = rows * OutputBytes(_format.Columns().OutputTypes());
-  if (runs != 0) {
-    part_bytes += rows * RowBytes() + runs * page_bytes;
-  }
+  const auto& types = _format.Columns().OutputTypes();
+  const bool holds_rows =
+    runs != 0 || absl::c_any_of(types, [](const duckdb::LogicalType& type) {
+      return type.IsNested();
+    });
   return {
     .merge = std::move(merge),
     .memory = std::move(_memory),
     .needed_bytes = _used + threads * merging_bytes,
-    .part_bytes = part_bytes,
+    .output_row_bytes = OutputBytes(types) + (holds_rows ? RowBytes() : 0),
+    .output_page_bytes = runs * page_bytes,
     .page_bytes = page_bytes,
     .threads = threads,
   };
+}
+
+size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
+  constexpr size_t kLeastAhead = size_t{1} << 23;
+  constexpr size_t kShareAhead = 64;
+  constexpr size_t kOfPiece = size_t{1} << 10;
+  constexpr size_t kRowOverhead = 16;
+  const size_t helpers = std::min(threads, merge->Parts());
+  if (helpers < 2) {
+    return helpers;
+  }
+  const auto bytes_of = [&](size_t parts) {
+    return merge->Rows() / parts * output_row_bytes + output_page_bytes;
+  };
+  size_t parts = merge->Parts();
+  size_t ahead = helpers * bytes_of(parts);
+  if (merge->CanSplit()) {
+    ahead = std::min(ahead, std::max(kLeastAhead, needed_bytes / kShareAhead));
+    const size_t part_rows =
+      std::max(ahead / (helpers * output_row_bytes),
+               merge->Pieces() * kOfPiece / (output_row_bytes + kRowOverhead));
+    parts = std::max(parts, merge->Rows() / part_rows);
+  }
+  const size_t held = RoomFor(context, ahead) / bytes_of(parts);
+  if (held > 1 && parts != merge->Parts()) {
+    merge->SplitInto(parts);
+  }
+  return held;
 }
 
 size_t RowSorter::Merging::RoomFor(duckdb::ClientContext& context,

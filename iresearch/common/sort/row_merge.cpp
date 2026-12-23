@@ -95,29 +95,36 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _pieces, [&](const SortedPiece& piece) { return HoldsWords(piece); });
   _range.end = std::min(_range.end, _rows);
   SDB_ASSERT(_range.begin < _range.end);
-  Slices read = AllRows();
   if (_range.begin != 0) {
-    _first = ExactEdge(_range.begin);
-    for (Slice& slice : read) {
-      slice.begin = _first->rows[slice.input];
-    }
+    _first = std::make_shared<const Edge>(ExactEdge(_range.begin));
   }
   if (_range.end != _rows) {
-    _last = ExactEdge(_range.end);
-    for (Slice& slice : read) {
-      slice.end = _last->rows[slice.input];
-    }
+    _last = std::make_shared<const Edge>(ExactEdge(_range.end));
   }
   if (_exact_rows != 0) {
     _parts = math::DivCeil64(Rows(), _exact_rows);
-  } else if (parts.count > 1) {
-    constexpr size_t kSamplesPerPart = 8;
-    const size_t step = Rows() / (parts.count * kSamplesPerPart);
-    auto samples = SampleRows(read, std::max<size_t>(step, 1));
-    _borders = ordering::ChooseBorders(std::span{samples}, parts.count,
-                                       _plan.SortKeys().LessFrom(0));
-    _parts = _borders.size() + 1;
+    _edges = std::make_unique<SharedEdge[]>(_parts - 1);
+  } else {
+    SplitInto(parts.count);
   }
+}
+
+void RowMerge::SplitInto(size_t parts) {
+  constexpr size_t kSamplesPerPart = 8;
+  SDB_ASSERT(_exact_rows == 0);
+  _borders.clear();
+  if (parts > 1) {
+    Slices read = AllRows();
+    for (Slice& slice : read) {
+      slice.begin = _first ? _first->rows[slice.input] : slice.begin;
+      slice.end = _last ? _last->rows[slice.input] : slice.end;
+    }
+    const size_t step = Rows() / (parts * kSamplesPerPart);
+    auto samples = SampleRows(read, std::max<size_t>(step, 1));
+    _borders = ordering::ChooseBorders(std::span{samples}, parts,
+                                       _plan.SortKeys().LessFrom(0));
+  }
+  _parts = _borders.size() + 1;
   _edges = std::make_unique<SharedEdge[]>(_parts - 1);
 }
 
@@ -224,24 +231,28 @@ std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
   return samples;
 }
 
-const RowMerge::Edge* RowMerge::EdgeBefore(size_t part) const {
+std::shared_ptr<const RowMerge::Edge> RowMerge::EdgeBefore(
+  size_t part, const Edge* from) const {
   if (part == 0) {
-    return _first ? &*_first : nullptr;
+    return _first;
   }
   if (part == _parts) {
-    return _last ? &*_last : nullptr;
+    return _last;
   }
   SharedEdge& shared = _edges[part - 1];
   const absl::MutexLock lock{&shared.mutex};
-  if (!shared.edge) {
-    if (_exact_rows != 0) {
-      shared.edge = ExactEdge(_range.begin + part * _exact_rows);
-    } else {
-      const Border& border = _borders[part - 1];
-      shared.edge = Edge{border, RowsBefore(border), {}};
-    }
+  if (shared.edge) {
+    return std::move(shared.edge);
   }
-  return &*shared.edge;
+  if (_exact_rows != 0) {
+    shared.edge = std::make_shared<const Edge>(
+      ExactEdge(_range.begin + part * _exact_rows));
+  } else {
+    const Border& border = _borders[part - 1];
+    shared.edge =
+      std::make_shared<const Edge>(Edge{border, RowsBefore(border, from), {}});
+  }
+  return shared.edge;
 }
 
 RowMerge::Edge RowMerge::ExactEdge(size_t rank) const {
@@ -357,11 +368,19 @@ std::vector<RowMerge::Border> RowMerge::RowsOf(const Slices& slices,
   return rows;
 }
 
-std::vector<size_t> RowMerge::RowsBefore(const Border& border) const {
+std::vector<size_t> RowMerge::RowsBefore(const Border& border,
+                                         const Edge* from) const {
   Slices pieces = AllRows();
   pieces.resize(_pieces.size());
-  std::vector<size_t> rows(_pieces.size());
-  SearchPieces(border, std::move(pieces), rows);
+  size_t reach = 0;
+  if (from && !pieces.empty()) {
+    for (Slice& slice : pieces) {
+      slice.begin = from->rows[slice.input];
+    }
+    reach = 2 * (Rows() / (_parts * pieces.size()) + 1);
+  }
+  std::vector<size_t> rows(pieces.size());
+  SearchPieces(border, pieces, reach, rows);
   return rows;
 }
 
@@ -369,7 +388,7 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
                                          const Slices& around,
                                          HeldPages& pages) const {
   std::vector<size_t> rows(around.size());
-  SearchPieces(border, {around.begin(), around.begin() + _pieces.size()}, rows);
+  SearchPieces(border, std::span{around}.first(_pieces.size()), 0, rows);
   for (size_t i = 0; i < _runs.size(); ++i) {
     const SpilledRun& run = _runs[i];
     const size_t input = _pieces.size() + i;
@@ -384,29 +403,41 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
   return rows;
 }
 
-void RowMerge::SearchPieces(const Border& border, Slices open,
-                            std::vector<size_t>& rows) const {
-  const auto middle = [](const Slice& slice) {
-    return slice.begin + (slice.end - slice.begin) / 2;
+void RowMerge::SearchPieces(const Border& border, std::span<const Slice> pieces,
+                            size_t reach, std::vector<size_t>& rows) const {
+  struct Search {
+    Slice open;
+    size_t reach;
+
+    size_t Next() const {
+      const size_t size = open.end - open.begin;
+      return open.begin + (reach != 0 && reach < size ? reach : size / 2);
+    }
   };
-  ScratchVector<Item> items(open.size());
+  std::vector<Search> searches;
+  searches.reserve(pieces.size());
+  for (const Slice& piece : pieces) {
+    searches.push_back({piece, reach});
+  }
+  ScratchVector<Item> items(pieces.size());
   while (true) {
     size_t left = 0;
-    for (const Slice& slice : open) {
-      if (slice.begin == slice.end) {
-        rows[slice.input] = slice.begin;
+    for (const Search& search : searches) {
+      const auto& [input, begin, end] = search.open;
+      if (begin == end) {
+        rows[input] = begin;
       } else {
-        _pieces[slice.input].Prefetch(middle(slice));
-        open[left++] = slice;
+        _pieces[input].Prefetch(search.Next());
+        searches[left++] = search;
       }
     }
     if (left == 0) {
       return;
     }
-    open.resize(left);
+    searches.resize(left);
     for (size_t i = 0; i < left; ++i) {
-      const SortedPiece& piece = _pieces[open[i].input];
-      const size_t row = middle(open[i]);
+      const SortedPiece& piece = _pieces[searches[i].open.input];
+      const size_t row = searches[i].Next();
       items[i].row = piece.Row(row);
       if (_holds_words) {
         LoadHeldWords(piece, row, 1, &items[i]);
@@ -416,12 +447,14 @@ void RowMerge::SearchPieces(const Border& border, Slices open,
       _plan.SortKeys().Load(items.data(), left, 0);
     }
     for (size_t i = 0; i < left; ++i) {
-      Slice& slice = open[i];
-      const size_t row = middle(slice);
-      if (IsBefore({items[i], slice.input, row}, border)) {
-        slice.begin = row + 1;
+      Search& search = searches[i];
+      const size_t row = search.Next();
+      if (IsBefore({items[i], search.open.input, row}, border)) {
+        search.open.begin = row + 1;
+        search.reach *= 2;
       } else {
-        slice.end = row;
+        search.open.end = row;
+        search.reach = 0;
       }
     }
   }
@@ -446,8 +479,8 @@ size_t RowMerge::PagesBefore(const SpilledRun& run, size_t input,
 
 RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
   : _merge{merge},
-    _from{merge.EdgeBefore(part)},
-    _until{merge.EdgeBefore(part + 1)} {
+    _from{merge.EdgeBefore(part, nullptr)},
+    _until{merge.EdgeBefore(part + 1, _from.get())} {
   SDB_ASSERT(part < merge.Parts());
   const size_t pieces = merge._pieces.size();
   _inputs.reserve(pieces + merge._runs.size());

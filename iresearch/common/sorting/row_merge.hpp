@@ -77,7 +77,11 @@ class RowMerge {
   RowMerge(const RowMerge&) = delete;
   RowMerge& operator=(const RowMerge&) = delete;
 
+  bool CanSplit() const { return _exact_rows == 0 && !HasRuns(); }
+  void SplitInto(size_t parts);
+
   size_t Parts() const { return _parts; }
+  size_t Pieces() const { return _pieces.size(); }
   size_t Rows() const { return _range.end - _range.begin; }
   bool HasRuns() const { return !_runs.empty(); }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
@@ -107,7 +111,7 @@ class RowMerge {
 
   struct SharedEdge {
     absl::Mutex mutex;
-    std::optional<Edge> edge;
+    std::shared_ptr<const Edge> edge;
   };
 
   class PartSource {
@@ -173,8 +177,8 @@ class RowMerge {
     RunReader::Cut CutPage(const Input& from, size_t page, uint64_t rows) const;
 
     const RowMerge& _merge;
-    const Edge* _from;
-    const Edge* _until;
+    const std::shared_ptr<const Edge> _from;
+    const std::shared_ptr<const Edge> _until;
     std::vector<Input> _inputs;
   };
 
@@ -190,17 +194,17 @@ class RowMerge {
   Slices AllRows() const;
   static size_t CountRows(const Slices& slices);
   std::vector<Sample> SampleRows(const Slices& slices, size_t step) const;
-  const Edge* EdgeBefore(size_t part) const;
+  std::shared_ptr<const Edge> EdgeBefore(size_t part, const Edge* from) const;
   Edge ExactEdge(size_t rank) const;
   void NarrowTo(size_t rank, size_t wanted_samples, Slices& around,
                 HeldPages& pages) const;
   size_t RankError(const Slices& slices, size_t step) const;
   std::vector<Border> RowsOf(const Slices& slices, HeldPages& pages) const;
-  std::vector<size_t> RowsBefore(const Border& border) const;
+  std::vector<size_t> RowsBefore(const Border& border, const Edge* from) const;
   std::vector<size_t> RowsBefore(const Border& border, const Slices& around,
                                  HeldPages& pages) const;
-  void SearchPieces(const Border& border, Slices open,
-                    std::vector<size_t>& rows) const;
+  void SearchPieces(const Border& border, std::span<const Slice> pieces,
+                    size_t reach, std::vector<size_t>& rows) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
   size_t PagesBefore(const SpilledRun& run, size_t input,
@@ -218,8 +222,8 @@ class RowMerge {
   RowRange _range;
   size_t _rows = 0;
   size_t _parts = 1;
-  std::optional<Edge> _first;
-  std::optional<Edge> _last;
+  std::shared_ptr<const Edge> _first;
+  std::shared_ptr<const Edge> _last;
   std::vector<Border> _borders;
   bool _holds_words;
   std::unique_ptr<SharedEdge[]> _edges;

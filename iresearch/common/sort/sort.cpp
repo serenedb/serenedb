@@ -203,17 +203,13 @@ std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, 
 
 void Sort::ReadAhead(ClientContext &context, GlobalSourceState &gstate_p, LocalSourceState &lstate) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
-	const auto &merging = gstate.merging;
-	const auto wanted = std::min(merging.threads, gstate.parts);
-	if (wanted < 2) {
-		return;
-	}
-	const auto window = merging.RoomFor(context, wanted * merging.part_bytes) / merging.part_bytes;
-	if (window < 2) {
+	auto &merging = gstate.merging;
+	const auto held_parts = merging.merge ? merging.SplitForOneReader(context) : 0;
+	if (held_parts < 2) {
 		return;
 	}
 	lstate.Cast<SortLocalSourceState>().ahead =
-	    std::make_unique<irs::PartsAhead>(context, gstate, *merging.merge, format, window);
+	    std::make_unique<irs::PartsAhead>(context, gstate, *merging.merge, format, held_parts);
 }
 
 static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate, DataChunk &chunk) {

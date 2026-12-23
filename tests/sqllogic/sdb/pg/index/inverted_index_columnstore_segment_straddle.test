@@ -52,3 +52,89 @@ pk	v
 3000	3000
 3001	3001
 3002	3002
+
+
+# Two segments merge into one with a block for each: the rows of one vector come
+# from blocks of different compressions, some of which size the vector they fill.
+
+statement ok
+CREATE TABLE blocks (id INTEGER, dict TEXT, few TEXT, same TEXT, nothing TEXT, number BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO blocks SELECT i, 'v' || i, 'u' || (i % 3), 'v' || i, 'v' || i, i FROM generate_series(0, 59) i;
+
+statement ok
+VACUUM (FLUSH_TABLE) blocks;
+
+statement ok
+INSERT INTO blocks SELECT i, 'w' || (i % 5), 'w', 'w', NULL, 7 FROM generate_series(60, 419) i;
+
+statement ok
+CREATE INDEX blocks_idx ON blocks USING inverted (id) INCLUDE (dict, few, same, nothing, number);
+
+query
+SELECT row_group_id, column_name, start, count, compression FROM pragma_storage_info('blocks_idx')
+WHERE column_name <> 'id' AND segment_type <> 'VALIDITY' ORDER BY ALL;
+----
+row_group_id	column_name	start	count	compression
+0	dict	0	60	FSST
+0	dict	60	360	DICT_LZ4
+0	few	0	60	DICT_LZ4
+0	few	60	360	Constant
+0	nothing	0	60	FSST
+0	nothing	60	360	Constant
+0	number	0	60	BitPacking
+0	number	60	360	Constant
+0	same	0	60	FSST
+0	same	60	360	Constant
+
+query
+SELECT dict, count(*) FROM blocks WHERE id < 60 OR id % 4 = 1 GROUP BY dict ORDER BY 2 DESC, 1 LIMIT 6;
+----
+dict	count
+w0	18
+w1	18
+w2	18
+w3	18
+w4	18
+v0	1
+
+query
+SELECT few, count(*) FROM blocks WHERE id < 60 OR id % 4 = 1 GROUP BY few ORDER BY 2 DESC, 1;
+----
+few	count
+w	90
+u0	20
+u1	20
+u2	20
+
+query
+SELECT same, count(*) FROM blocks WHERE id < 60 OR id % 4 = 1 GROUP BY same ORDER BY 2 DESC, 1 LIMIT 3;
+----
+same	count
+w	90
+v0	1
+v1	1
+
+query
+SELECT nothing, count(*) FROM blocks WHERE id < 60 OR id % 4 = 1 GROUP BY nothing ORDER BY 2 DESC, 1 LIMIT 3;
+----
+nothing	count
+NULL	90
+v0	1
+v1	1
+
+query
+SELECT number, count(*) FROM blocks WHERE id < 60 OR id % 4 = 1 GROUP BY number ORDER BY 2 DESC, 1 LIMIT 3;
+----
+number	count
+7	91
+0	1
+1	1
+
+query
+SELECT count(length(dict)) AS dict, max(few || same) AS joined, count(left(same, 1)) AS same, count(octet_length(nothing)) AS nothing, sum(-number) AS number
+FROM blocks WHERE id < 60 OR id % 4 = 1;
+----
+dict	joined	same	nothing	number
+150	ww	150	60	-2400

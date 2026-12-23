@@ -95,6 +95,9 @@ add_library(
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/adaptive_filter_tests.cpp
+    duckdb/buffer_manager_pins_tests.cpp
+    duckdb/caching_file_system_wrapper_tests.cpp
+    duckdb/gzip_file_system_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
@@ -117,6 +120,7 @@ add_library(
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
     formats/docs_slack_test.cpp
+    formats/copy_from_tests.cpp
     formats/formats_10_tests.cpp
     formats/formats_11_tests.cpp
     formats/formats_12_tests.cpp
@@ -250,6 +254,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp

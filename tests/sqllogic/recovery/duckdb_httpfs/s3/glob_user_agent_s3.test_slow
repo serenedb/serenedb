@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 
@@ -37,6 +34,7 @@ SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/*')
 query
 SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
 ----
+?column?
 t
 
 query
@@ -46,6 +44,7 @@ SELECT count(*) > 0, count(*) FILTER (
 )
 FROM sdb_logs_parsed('HTTP')
 ----
+?column?	count
 t	0
 
 statement ok
@@ -61,6 +60,7 @@ COPY (SELECT 42 AS i) TO 's3://test-bucket-public/${__DATABASE__}/agent.csv' (HE
 query
 SELECT DISTINCT request.headers['User-Agent'] FROM sdb_logs_parsed('HTTP');
 ----
+headers
 client-test
 
 statement ok
@@ -89,10 +89,12 @@ CALL truncate_sdb_logs();
 query
 SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/agent.csv';
 ----
+i
 42
 
 query
 SELECT DISTINCT request.headers['User-Agent'], request.headers['X-Private']
 FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
 ----
+headers	headers
 client-test	NULL

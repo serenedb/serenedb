@@ -27,9 +27,9 @@ CREATE VIEW by_database AS SELECT v FROM ${__DATABASE__}.o.i.t;
 statement error
 ALTER TABLE o.i.t DROP COLUMN v;
 ----
-db error: ERROR: cannot drop column v of table o.i.t because other objects depend on it
-DETAIL: view by_path depends on column v of table o.i.t
-view by_database depends on column v of table o.i.t
+db error: ERROR: cannot drop column v of table i.t because other objects depend on it
+DETAIL: view by_path depends on column v of table i.t
+view by_database depends on column v of table i.t
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 

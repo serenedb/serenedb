@@ -56,6 +56,8 @@ class PartsAhead {
   using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
 
   struct Merger {
+    explicit Merger(const RowFormat& format) : gatherer{format} {}
+
     RowGatherer gatherer;
     RowMerge::Scan::Buffers buffers;
   };
@@ -90,6 +92,7 @@ class PartsAhead {
   size_t _next ABSL_GUARDED_BY(_reader.lock) = 0;
   size_t _helpers ABSL_GUARDED_BY(_reader.lock) = 0;
   std::vector<Chunks> _free ABSL_GUARDED_BY(_reader.lock);
+  std::vector<std::unique_ptr<Merger>> _idle ABSL_GUARDED_BY(_reader.lock);
   duckdb::ErrorData _error ABSL_GUARDED_BY(_reader.lock);
   duckdb::TaskExecutor _executor;
 };

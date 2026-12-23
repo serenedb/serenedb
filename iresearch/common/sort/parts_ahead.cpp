@@ -38,7 +38,7 @@ PartsAhead::PartsAhead(duckdb::ClientContext& context,
     _reader{reader},
     _merge{merge},
     _format{format},
-    _merger{RowGatherer{format}, {}},
+    _merger{format},
     _slots(window),
     _executor{context} {}
 
@@ -105,18 +105,28 @@ void PartsAhead::StartHelpers() {
 
 void PartsAhead::Help() {
   try {
-    Merger merger{RowGatherer{_format}, {}};
+    std::unique_ptr<Merger> merger;
     while (true) {
       std::optional<size_t> part;
       {
         const absl::MutexLock lock{&_reader.lock};
         part = TakePart();
         if (!part) {
+          if (merger) {
+            _idle.push_back(std::move(merger));
+          }
           --_helpers;
           return;
         }
+        if (!merger && !_idle.empty()) {
+          merger = std::move(_idle.back());
+          _idle.pop_back();
+        }
       }
-      Fill(*part, merger);
+      if (!merger) {
+        merger = std::make_unique<Merger>(_format);
+      }
+      Fill(*part, *merger);
     }
   } catch (const std::exception& error) {
     const absl::MutexLock lock{&_reader.lock};

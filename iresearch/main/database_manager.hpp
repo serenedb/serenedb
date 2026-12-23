@@ -14,6 +14,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
+#include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
 class AttachedDatabase;
@@ -21,7 +22,6 @@ class Catalog;
 class CatalogEntryRetriever;
 class ClientContext;
 class DatabaseInstance;
-class MetaTransaction;
 class TaskScheduler;
 struct AttachOptions;
 struct AlterInfo;

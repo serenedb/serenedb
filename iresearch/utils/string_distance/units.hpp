@@ -38,6 +38,7 @@
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -101,32 +102,31 @@ IRS_FORCE_INLINE inline simd::U8x16 LoadBlock(const uint8_t* data, size_t size,
 }
 
 inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
-  constexpr size_t kMostBlocks = 16;
   const size_t size = text.size();
   if (unit != TextUnit::Character || size == 0) {
     return size;
   }
-  if (size > kMostBlocks * kBlock) {
-    return simdutf::count_utf8(text.data(), size);
-  }
   const uint8_t* data = AsBytes(text).data();
-  const auto continuations = [](const simd::U8x16& block) IRS_FORCE_INLINE {
+  const auto continuations = [](const auto& block) IRS_FORCE_INLINE {
     return uint32_t{simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)};
   };
   if (size < kBlock) {
     return size - static_cast<size_t>(
                     std::popcount(continuations(LoadBlock(data, size, 0))));
   }
-  size_t skipped = 0;
-  size_t at = 0;
-  for (; at + kBlock <= size; at += kBlock) {
-    skipped += static_cast<size_t>(
-      std::popcount(continuations(simd::Load<simd::U8x16>(data + at))));
-  }
-  const uint32_t last =
-    continuations(simd::Load<simd::U8x16>(data + size - kBlock));
-  return size - skipped -
-         static_cast<size_t>(std::popcount(last >> (at + kBlock - size)));
+  return Resolve(size > 2 * kBlock, [&]<bool kWide> IRS_FORCE_INLINE {
+    constexpr size_t kStep = kWide ? 2 * kBlock : kBlock;
+    using Block = simd::Vec<uint8_t, kStep>;
+    size_t skipped = 0;
+    size_t at = 0;
+    for (; at + kStep < size; at += kStep) {
+      skipped += static_cast<size_t>(
+        std::popcount(continuations(simd::Load<Block>(data + at))));
+    }
+    const uint32_t last = continuations(simd::Load<Block>(data + size - kStep));
+    return size - skipped -
+           static_cast<size_t>(std::popcount(last >> (at + kStep - size)));
+  });
 }
 
 IRS_FORCE_INLINE inline bool Splits(TextUnit unit, std::string_view text,

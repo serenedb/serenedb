@@ -187,6 +187,24 @@ bool IsClean(std::string_view text, uint8_t largest) noexcept {
 
 constexpr size_t kMostPlanes = 4;
 
+struct Planes {
+  static constexpr size_t kUnits = 12 * kWindowBytes;
+  static constexpr size_t kStride = kUnits + kWordBits;
+
+  uint8_t* At(size_t plane, size_t unit) noexcept {
+    return bytes.data() + plane * kStride + unit;
+  }
+
+  size_t count = 0;
+  std::array<uint8_t, kMostPlanes * kStride> bytes;
+};
+
+struct Compared {
+  size_t bytes = 0;
+  size_t units = 0;
+  int64_t equal = 0;
+};
+
 constexpr auto kRanks = [] {
   std::array<std::array<uint8_t, kBlock / 2>, 256> ranks{};
   for (size_t mask = 0; mask < ranks.size(); ++mask) {
@@ -255,6 +273,150 @@ IRS_FORCE_INLINE size_t ForEachSplit(std::span<const uint8_t> text,
   return size;
 }
 
+struct Blocks {
+  template<size_t kPlanes>
+  static size_t Append(std::span<const uint8_t> text, Planes& planes) noexcept {
+    return ForEachSplit<kPlanes>(
+      text, [&](const SplitBlock<kPlanes>& block) IRS_FORCE_INLINE {
+        const auto order =
+          LookUpHalves(duckdb::SET_BIT_POSITIONS, block.starts);
+        for (size_t plane = 0; plane < kPlanes; ++plane) {
+          const auto halves =
+            simd::Halves(simd::Lookup16(block.planes[plane], order));
+          uint8_t* const to = planes.At(plane, planes.count);
+          simd::Store(to, halves[0]);
+          simd::Store(to + block.counts[0], halves[1]);
+        }
+        planes.count += block.Count();
+        return planes.count + kBlock <= Planes::kUnits;
+      });
+  }
+
+  template<size_t kPlanes>
+  static Compared Compare(std::span<const uint8_t> text, Planes& planes,
+                          bool complete) noexcept {
+    Compared result;
+    result.bytes = ForEachSplit<kPlanes + 1>(
+      text, [&](const SplitBlock<kPlanes + 1>& block) IRS_FORCE_INLINE {
+        const auto ranks = LookUpHalves(kRanks, block.starts);
+        auto same = block.planes[kPlanes] == uint8_t{0};
+        for (size_t plane = 0; plane < kPlanes; ++plane) {
+          const uint8_t* const expected = planes.At(plane, result.units);
+          same &=
+            block.planes[plane] ==
+            simd::Lookup16(
+              simd::Join(simd::Load<simd::U8x8>(expected),
+                         simd::Load<simd::U8x8>(expected + block.counts[0])),
+              ranks);
+        }
+        result.equal += std::popcount(simd::MoveMask(same) & block.starts);
+        result.units += block.Count();
+        return complete ? result.units <= planes.count
+                        : result.units + kBlock <= planes.count;
+      });
+    return result;
+  }
+};
+
+#if defined(__x86_64__)
+struct WideBlocks {
+  template<size_t kPlanes>
+  IRS_TARGET_AVX512_VBMI2 IRS_NO_INLINE static size_t Append(
+    std::span<const uint8_t> text, Planes& planes) noexcept {
+    return ForEach<kPlanes>(
+      text, [&](const Split<kPlanes>& block)
+              IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+                for (size_t plane = 0; plane < kPlanes; ++plane) {
+                  _mm512_storeu_si512(planes.At(plane, planes.count),
+                                      block.planes[plane]);
+                }
+                planes.count += block.count;
+                return planes.count + kWordBits <= Planes::kUnits;
+              });
+  }
+
+  template<size_t kPlanes>
+  IRS_TARGET_AVX512_VBMI2 IRS_NO_INLINE static Compared Compare(
+    std::span<const uint8_t> text, Planes& planes, bool complete) noexcept {
+    const size_t most = planes.count - (complete ? 0 : kWordBits);
+    Compared result;
+    result.bytes = ForEach<kPlanes + 1>(
+      text, [&](const Split<kPlanes + 1>& block)
+              IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+                const __m512i& rest = block.planes[kPlanes];
+                __mmask64 same = _mm512_testn_epi8_mask(rest, rest);
+                for (size_t plane = 0; plane < kPlanes; ++plane) {
+                  same = _mm512_mask_cmpeq_epi8_mask(
+                    same, block.planes[plane],
+                    _mm512_loadu_si512(planes.At(plane, result.units)));
+                }
+                result.equal += std::popcount(_bzhi_u64(same, block.count));
+                result.units += block.count;
+                return result.units <= most;
+              });
+    return result;
+  }
+
+ private:
+  template<size_t kCount>
+  struct Split {
+    std::array<__m512i, kCount> planes;
+    uint32_t count;
+  };
+
+  template<size_t kCount, typename F>
+  IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE static size_t ForEach(
+    std::span<const uint8_t> text, F&& f) noexcept {
+    const __m512i least = _mm512_set1_epi8(static_cast<char>(0xC0));
+    const uint8_t* const data = text.data();
+    const size_t size = text.size();
+    const auto split =
+      [&](const auto& load) IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+        Split<kCount> block;
+        const __m512i first = load(0);
+        const __mmask64 starts = _mm512_cmpge_epi8_mask(first, least);
+        block.planes[0] = _mm512_maskz_compress_epi8(starts, first);
+        block.count = static_cast<uint32_t>(std::popcount(starts));
+        __mmask64 belongs = _mm512_movepi8_mask(first);
+        for (size_t plane = 1; plane < kCount; ++plane) {
+          const __m512i bytes = load(plane);
+          belongs = _mm512_mask_cmplt_epi8_mask(belongs, bytes, least);
+          block.planes[plane] = _mm512_maskz_compress_epi8(
+            starts, _mm512_maskz_mov_epi8(belongs, bytes));
+        }
+        return block;
+      };
+    size_t at = 0;
+    for (; at + kWordBits + kCount - 1 <= size; at += kWordBits) {
+      const auto load = [&](size_t plane)
+                          IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+                            return _mm512_loadu_si512(data + at + plane);
+                          };
+      if (!f(split(load))) {
+        return at + kWordBits;
+      }
+    }
+    for (; at < size; at += kWordBits) {
+      const auto load =
+        [&](size_t plane) IRS_TARGET_AVX512_VBMI2 IRS_FORCE_INLINE {
+          const size_t left = std::max(size, at + plane) - at - plane;
+          const uint8_t outside = plane == 0 ? kNonAscii : 0;
+          return _mm512_mask_loadu_epi8(
+            _mm512_set1_epi8(static_cast<char>(outside)),
+            _bzhi_u64(~uint64_t{0}, std::min(left, kWordBits)),
+            data + at + plane);
+        };
+      if (!f(split(load))) {
+        return std::min(at + kWordBits, size);
+      }
+    }
+    return size;
+  }
+};
+#else
+using WideBlocks = Blocks;
+#endif
+
 struct PlanesAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {
   static constexpr size_t Of(uint8_t most) noexcept {
     return size_t{1} + (most >= 0xC0) + (most >= 0xE0) + (most >= 0xF0);
@@ -274,89 +436,52 @@ class CharacterPairs {
 
   IRS_NO_INLINE int64_t Count(std::string_view a, bool constant,
                               std::string_view b) noexcept {
-    const bool converts_faster =
-      !constant && a.size() > 32 * kBlock && HasSupplementary(a);
+    const bool converts_faster = !constant && !HasAvx512Vbmi2() &&
+                                 a.size() > 32 * kBlock && HasSupplementary(a);
     if (converts_faster || !Trusts(a, constant)) {
       return CountDecoded(a, b);
     }
     return Resolve<PlanesAxis>(_largest, [&]<size_t kPlanes> {
-      if (!_split) {
-        _count = 0;
-        _rest = AsBytes(a);
-        Split<kPlanes>();
-        _split = constant && _rest.empty();
-      }
-      return CountShifted<kPlanes>(AsBytes(b));
+      return HasAvx512Vbmi2()
+               ? CountShifted<WideBlocks, kPlanes>(a, constant, AsBytes(b))
+               : CountShifted<Blocks, kPlanes>(a, constant, AsBytes(b));
     });
   }
 
  private:
-  static constexpr size_t kUnits = 12 * kWindowBytes;
-  static constexpr size_t kStride = kUnits + 3 * kBlock;
-
-  uint8_t* Plane(size_t plane) noexcept {
-    return _bytes.data() + plane * kStride;
-  }
-
-  template<size_t kPlanes>
-  void Split() noexcept {
-    const size_t done = ForEachSplit<kPlanes>(
-      _rest, [&](const SplitBlock<kPlanes>& block) IRS_FORCE_INLINE {
-        const auto order =
-          LookUpHalves(duckdb::SET_BIT_POSITIONS, block.starts);
-        for (size_t plane = 0; plane < kPlanes; ++plane) {
-          const auto halves =
-            simd::Halves(simd::Lookup16(block.planes[plane], order));
-          simd::Store(Plane(plane) + _count, halves[0]);
-          simd::Store(Plane(plane) + _count + block.counts[0], halves[1]);
-        }
-        _count += block.Count();
-        return _count + kBlock <= kUnits;
-      });
-    _rest = _rest.subspan(done);
-  }
-
-  template<size_t kPlanes>
-  int64_t CountShifted(std::span<const uint8_t> b) noexcept {
+  template<typename B, size_t kPlanes>
+  int64_t CountShifted(std::string_view a, bool constant,
+                       std::span<const uint8_t> b) noexcept {
+    if (!_split) {
+      _planes.count = 0;
+      _rest = AsBytes(a);
+      _rest = _rest.subspan(B::template Append<kPlanes>(_rest, _planes));
+      _split = constant && _rest.empty();
+    }
     int64_t equal = 0;
     size_t passed = 0;
-    size_t seen = 0;
     for (;;) {
       const bool complete = _rest.empty();
-      const size_t done = ForEachSplit<kPlanes + 1>(
-        b, [&](const SplitBlock<kPlanes + 1>& block) IRS_FORCE_INLINE {
-          const auto ranks = LookUpHalves(kRanks, block.starts);
-          auto same = block.planes[kPlanes] == uint8_t{0};
-          for (size_t plane = 0; plane < kPlanes; ++plane) {
-            const uint8_t* const expected = Plane(plane) + seen;
-            same &=
-              block.planes[plane] ==
-              simd::Lookup16(
-                simd::Join(simd::Load<simd::U8x8>(expected),
-                           simd::Load<simd::U8x8>(expected + block.counts[0])),
-                ranks);
-          }
-          equal += std::popcount(simd::MoveMask(same) & block.starts);
-          seen += block.Count();
-          return complete ? seen <= _count : seen + kBlock <= _count;
-        });
-      b = b.subspan(done);
+      const Compared compared =
+        B::template Compare<kPlanes>(b, _planes, complete);
+      equal += compared.equal;
+      passed += compared.units;
+      b = b.subspan(compared.bytes);
       if (complete || b.empty()) {
-        break;
+        const std::string_view rest{reinterpret_cast<const char*>(_rest.data()),
+                                    _rest.size()};
+        return compared.units == _planes.count &&
+                   CountUnits(TextUnit::Character, rest) == 0
+                 ? static_cast<int64_t>(passed) - equal
+                 : kImpossible;
       }
-      passed += seen;
-      _count -= seen;
+      _planes.count -= compared.units;
       for (size_t plane = 0; plane < kPlanes; ++plane) {
-        std::memmove(Plane(plane), Plane(plane) + seen, _count);
+        std::memmove(_planes.At(plane, 0), _planes.At(plane, compared.units),
+                     _planes.count);
       }
-      seen = 0;
-      Split<kPlanes>();
+      _rest = _rest.subspan(B::template Append<kPlanes>(_rest, _planes));
     }
-    const std::string_view rest{reinterpret_cast<const char*>(_rest.data()),
-                                _rest.size()};
-    return seen == _count && CountUnits(TextUnit::Character, rest) == 0
-             ? static_cast<int64_t>(passed + seen) - equal
-             : kImpossible;
   }
 
   IRS_NO_INLINE int64_t CountDecoded(std::string_view a,
@@ -395,9 +520,8 @@ class CharacterPairs {
   bool _trusted = false;
   bool _split = false;
   uint8_t _largest = 0;
-  size_t _count = 0;
   std::span<const uint8_t> _rest;
-  std::array<uint8_t, kMostPlanes * kStride> _bytes;
+  Planes _planes;
 };
 
 constexpr uint32_t kInlined = duckdb::string_t::INLINE_LENGTH;

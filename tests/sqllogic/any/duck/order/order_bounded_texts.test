@@ -2,7 +2,7 @@ show-column-names false
 
 control substitution on
 
-# description: Texts whose statistics bound their length sort like the same texts without statistics: lengths around whole words of eight bytes, zero bytes, NULLs, several keys, windows, top-N, joins and files
+# description: Texts whose statistics bound their length sort like the same texts without statistics: lengths around whole words of eight bytes, zero bytes, NULLs, several keys, windows, top-N and joins
 
 statement ok
 PRAGMA verify_parallelism;
@@ -31,11 +31,6 @@ FROM (SELECT i, r, same,
 	(hash(i + 4) >> 1)::BIGINT AS p5, (hash(i + 5) >> 1)::BIGINT AS p6, (hash(i + 6) >> 1)::BIGINT AS p7, (hash(i + 7) >> 1)::BIGINT AS p8,
 	(hash(i + 8) >> 1)::BIGINT AS p9, (hash(i + 9) >> 1)::BIGINT AS p10, (hash(i + 10) >> 1)::BIGINT AS p11, (hash(i + 11) >> 1)::BIGINT AS p12
 	FROM hashed) q;
-
-foreach external false true
-
-statement ok
-SET debug_force_external = ${external};
 
 foreach text t0 t15 t16 t23 t24 t31 t32 zeros whole
 
@@ -101,7 +96,5 @@ SELECT (SELECT count(*) FROM bounded a JOIN bounded b ON a.${text} < b.${text} A
 	= (SELECT count(*) FROM bounded a JOIN bounded b ON a.${text} || '' < b.${text} || '' AND a.r > b.r WHERE a.i < 2000 AND b.i < 2000);
 ----
 t
-
-endloop
 
 endloop

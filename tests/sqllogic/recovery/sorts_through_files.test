@@ -9,7 +9,7 @@ statement ok
 SET threads = 4;
 
 statement ok
-SET debug_force_external = true;
+SET sdb_faults = 'force_external';
 
 statement ok
 CREATE TABLE numbers AS SELECT i, (i * 7919) % 500009 AS v, 'a text that is not inlined ' || i AS t FROM range(500009) r(i);
@@ -90,7 +90,7 @@ SELECT max(CASE WHEN place = 400000 THEN t::INTEGER ELSE v END) FROM (SELECT v, 
 
 
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
 
 statement ok
 SET memory_limit = '100MB';

@@ -21,11 +21,6 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach external false true
-
-statement ok
-SET debug_force_external = ${external};
-
 query
 SELECT count(*), count(*) FILTER (WHERE h != hash(p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12)), count(*) FILTER (WHERE s < before)
 FROM (SELECT *, lag(s) OVER () AS before FROM (SELECT * FROM wide ORDER BY c, s) q) q;
@@ -120,8 +115,6 @@ SELECT count(*), count(*) FILTER (WHERE a.i != b.i), count(*) FILTER (WHERE a.h 
 FROM wide a ASOF JOIN wide b ON a.c = b.c AND a.d = b.d AND a.maybe = b.maybe AND a.u <= b.u;
 ----
 82286	0	0	0
-
-endloop
 
 endloop
 

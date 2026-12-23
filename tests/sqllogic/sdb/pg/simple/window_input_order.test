@@ -77,13 +77,6 @@ a	first_b
 13	22
 
 
-foreach external false true
-
-
-statement ok
-SET debug_force_external = ${external};
-
-
 foreach source,key crossing,p placed,few placed,many placed,rising placed,falling swapped,short swapped,long swapped,whole
 
 
@@ -111,13 +104,6 @@ endloop
 
 
 endloop
-
-
-endloop
-
-
-statement ok
-SET debug_force_external = false;
 
 
 statement ok

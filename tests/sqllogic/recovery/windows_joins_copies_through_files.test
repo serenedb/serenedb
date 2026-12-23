@@ -1,0 +1,14 @@
+# The tests of windows, sorts, ASOF joins and partitioned COPYs once more, with their rows going through temporary files
+
+statement ok
+SET sdb_faults = 'force_external';
+
+include ../sdb/pg/simple/window_input_order.test
+
+include ../any/duck/order/order_constant_keys.test
+
+include ../any/duck/join/asof/test_asof_join_spread_matches.test
+
+include ../any/duck/copy/partitioned/partitioned_rows_stay_apart.test
+
+include ../any/duck/order/order_bounded_texts.test

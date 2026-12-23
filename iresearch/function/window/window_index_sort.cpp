@@ -20,7 +20,7 @@
 
 #include "iresearch/function/window/window_index_sort.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
 #include <limits>
@@ -53,7 +53,7 @@ void WindowIndexSort::Local::Sink(ExecutionContext &context, DataChunk &chunk, c
 WindowIndexSort::WindowIndexSort(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
                                  std::vector<column_t> order_idx_p, const idx_t count, const bool unique)
     : columns(orders.size() + 1), key_columns(orders.size() + unique), order_idx(std::move(order_idx_p)),
-      narrow(count <= std::numeric_limits<int32_t>::max() && !Settings::Get<DebugForceExternalSetting>(client)) {
+      narrow(count <= std::numeric_limits<int32_t>::max() && !SDB_FAILURE_ARMED("force_external")) {
 	std::iota(columns.begin(), columns.end(), 0);
 	std::iota(key_columns.begin(), key_columns.end(), 0);
 

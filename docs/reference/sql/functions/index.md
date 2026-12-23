@@ -3,7 +3,8 @@ redirect_from:
     - /docs/sql/functions
     - /docs/sql/functions/overview
     - /docs/sql/functions/nested
-title: Functions
+title: "SQL functions: call, chain and list them"
+sidebar_label: Functions
 description: Call SQL functions in SereneDB, chain them with the dot operator, list the built-in ones, and find the functions for each nested type.
 sidebar_position: 6
 split: headings

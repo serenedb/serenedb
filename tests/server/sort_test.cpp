@@ -31,6 +31,7 @@
 #include <fstream>
 #include <functional>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/sorting/key_vectors.hpp>
 #include <iresearch/common/sorting/keyed_rows.hpp>
@@ -391,7 +392,7 @@ std::vector<std::string> KeysOf(const Table& table,
 class SortTest : public ::testing::Test {
  protected:
   void TearDown() final {
-    Run("RESET debug_force_external");
+    AlwaysSpill(false);
     Run("RESET memory_limit");
     Run("RESET threads");
     _connection.context->config.verify_parallelism = false;
@@ -409,12 +410,21 @@ class SortTest : public ::testing::Test {
              : chunk->GetValue(0, 0).GetValue<int64_t>();
   }
 
+  static void AlwaysSpill([[maybe_unused]] bool spills) {
+#ifdef SDB_FAULT_INJECTION
+    if (spills) {
+      duckdb::FaultPoints::Arm("force_external");
+    } else {
+      duckdb::FaultPoints::Disarm("force_external");
+    }
+#endif
+  }
+
   template<typename Work>
   void InMemoryAndThroughFiles(Work&& work) {
     for (const bool spills : {false, true}) {
       SCOPED_TRACE(spills ? "through files" : "in memory");
-      Run(spills ? "SET debug_force_external = true"
-                 : "SET debug_force_external = false");
+      AlwaysSpill(spills);
       work();
     }
   }
@@ -788,7 +798,7 @@ TEST_F(SortTest, RowsMovedWithTheirTexts) {
 TEST_F(SortTest, MoreTemporaryFilesThanAreReadAtOnce) {
   std::mt19937_64 rng{11};
   Run("SET memory_limit = '100MB'");
-  Run("SET debug_force_external = true");
+  AlwaysSpill(true);
   std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT};
   types.insert(types.end(), 3, LogicalType::HUGEINT);
   const auto table =
@@ -1481,10 +1491,10 @@ TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
       });
     for (const size_t threads : {1, 4}) {
       SCOPED_TRACE(threads);
-      Run("SET debug_force_external = false");
+      AlwaysSpill(false);
       EXPECT_LE(most_held(table, threads, top).memory,
                 most_held(table, threads, {}).memory / kLimits * kHeldLimits);
-      Run("SET debug_force_external = true");
+      AlwaysSpill(true);
       EXPECT_LE(most_held(table, threads, top).stored,
                 most_held(table, threads, {}).stored / kLimits * kHeldLimits);
     }

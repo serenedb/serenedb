@@ -27,8 +27,8 @@
 #include <iterator>
 #include <utility>
 
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -75,9 +75,7 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
     _threads{duckdb::TaskScheduler::QueryThreads(context)},
     _can_spill{
       duckdb::BufferManager::GetBufferManager(context).HasTemporaryDirectory()},
-    _always_spills{
-      _can_spill &&
-      duckdb::Settings::Get<duckdb::DebugForceExternalSetting>(context)},
+    _always_spills{_can_spill && SDB_FAILURE_ARMED("force_external")},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)} {}
 
 size_t RowSorter::UnitBytes() const {

@@ -1,6 +1,6 @@
 #include "iresearch/common/sorting/hashed_sort.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/sorting/hash_grouping.hpp"
 #include "iresearch/common/sorting/partition_key_tracker.hpp"
@@ -442,7 +442,7 @@ SinkFinalizeType HashedSort::Finalize(ClientContext &client, OperatorSinkFinaliz
 		return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
 	}
 
-	const auto group_in_memory = group_partitions && !Settings::Get<DebugForceExternalSetting>(client);
+	const auto group_in_memory = group_partitions && !SDB_FAILURE_ARMED("force_external");
 	const auto max_group_size = PhysicalOperator::GetMaxThreadMemory(client);
 	const auto max_sort_rows =
 	    std::max<idx_t>(DEFAULT_ROW_GROUP_SIZE, gsink.count / TaskScheduler::QueryThreads(client));

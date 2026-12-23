@@ -55,7 +55,7 @@ n
 3
 
 statement ok
-SET debug_force_external = true;
+SET sdb_faults = 'force_external';
 
 query
 SELECT count(*) AS n, count(DISTINCT s) AS texts, min(s) AS least FROM (
@@ -68,7 +68,7 @@ n	texts	least
 10000	10000	longer than twelve bytes 00007
 
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
 
 statement ok
 RESET debug_verification;

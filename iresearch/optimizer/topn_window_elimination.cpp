@@ -1269,9 +1269,6 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(std::uniqu
 	lhs->ResolveOperatorTypes();
 	rhs->ResolveOperatorTypes();
 
-	// NOTE: the RHS is deliberately not pruned here. Running RemoveUnusedColumns on it before the join exists
-	// leaves the operators below referencing columns it removed, which trips debug_verify_column_bindings.
-
 	const idx_t rowid_column_count =
 	    params.include_row_number ? rhs->types.size() - (aggregate_offset + 1) : rhs->types.size() - aggregate_offset;
 

@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/grant
-title: GRANT
+title: "GRANT: give privileges and role membership"
+sidebar_label: GRANT
 description: "Grant privileges on tables, schemas and other objects to a role with GRANT, or grant membership in a role so the member inherits its privileges."
 split: headings
 sidebar_position: 31

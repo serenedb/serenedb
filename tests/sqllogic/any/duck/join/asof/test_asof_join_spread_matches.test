@@ -1,19 +1,12 @@
 show-column-names false
 
-control substitution on
-
-# description: ASOF joins whose left rows find their matches all over a much larger right side, in memory and in temporary files
+# description: ASOF joins whose left rows find their matches all over a much larger right side
 
 statement ok
 CREATE TABLE prices AS SELECT i AS at, i % 1000 AS price, 'price ' || i AS note FROM range(1500000) t(i);
 
 statement ok
 CREATE TABLE trades AS SELECT i * 367 AS at, i FROM range(4100) t(i);
-
-foreach external false true
-
-statement ok
-SET debug_force_external = ${external};
 
 query
 SELECT count(*), sum(i), sum(price), count(DISTINCT note), min(trades.at - prices.at), max(trades.at - prices.at), max(note)
@@ -41,5 +34,3 @@ query
 SELECT count(*), sum(i) FROM trades ASOF ANTI JOIN prices ON trades.at - 1000000 >= prices.at;
 ----
 2725	3711450
-
-endloop

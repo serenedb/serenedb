@@ -3058,12 +3058,8 @@ char *JSONStringWriter::WriteUnsignedInteger(char *out, uint64_t value) {
 	return NumberText::WriteUnsigned(value, out);
 }
 
-char *JSONStringWriter::WriteCheckedDouble(char *out, double value, JSONWriteFlags flags) {
-	auto end = WriteDouble(out, value, flags);
-	if (!end) {
-		throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
-	}
-	return end;
+void JSONStringWriter::ThrowNotFinite() {
+	throw SerializationException("Failed to write JSON: NaN and Infinity are not allowed");
 }
 
 char *JSONStringWriter::WriteCheckedString(char *out, std::string_view value, JSONWriteFlags flags) {
@@ -3093,7 +3089,8 @@ void JSONStringWriter::PutSignedInteger(int64_t value) {
 	used += NumericCast<idx_t>(WriteSignedInteger(out, value) - out);
 }
 
-void JSONStringWriter::PutDouble(double value) {
+template <typename T>
+void JSONStringWriter::PutDouble(T value) {
 	auto out = Reserve(MAX_DOUBLE_LENGTH);
 	used += NumericCast<idx_t>(WriteCheckedDouble(out, value, flags) - out);
 }
@@ -3160,6 +3157,11 @@ void JSONStringWriter::UnsignedInteger(uint64_t value) {
 void JSONStringWriter::SignedInteger(int64_t value) {
 	BeforeValue();
 	PutSignedInteger(value);
+}
+
+void JSONStringWriter::Float(float value) {
+	BeforeValue();
+	PutDouble(value);
 }
 
 void JSONStringWriter::Double(double value) {
@@ -3327,13 +3329,6 @@ void JSONStringWriter::Value(const JSONNode &root) {
 
 void JSONStringWriter::Value(const JSONBuildValue &root) {
 	WriteTree<JSONBuildTree>(root, build_frames);
-}
-
-char *JSONStringWriter::WriteDouble(char *out, double value, JSONWriteFlags flags) {
-	if (!std::isfinite(value) && !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
-		return nullptr;
-	}
-	return NumberText::WriteFloat<NumberText::Json>(value, out);
 }
 
 idx_t JSONStringWriter::StringLength(std::string_view value) {

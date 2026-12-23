@@ -127,7 +127,6 @@ MOVE_LIST = [
 
 REFERENCE_LIST = ["ClientContext", "bound_parameter_map_t", "Catalog"]
 
-# A member that holds one of these, or a list of them, has them in every statement unless it is described as nullable
 STATEMENT_PARTS = [
     "CommonTableExpressionInfo",
     "CopyInfo",
@@ -320,7 +319,6 @@ supported_member_entries = [
     # accessor annotations (used by generate_util.py for Children/ChildrenMutable generation)
     "accessor_mut",
     "accessor",
-    # the member may be missing in a parsed statement (see STATEMENT_PARTS; also used by generate_util.py)
     "nullable",
 ]
 

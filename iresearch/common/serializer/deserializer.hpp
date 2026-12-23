@@ -114,7 +114,6 @@ public:
 		return ret;
 	}
 
-	// Read a pointer, or a container of pointers, that are never null
 	template <typename T>
 	inline T ReadRequiredProperty(this auto &self, const field_id_t field_id, const char *tag) {
 		auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
@@ -129,7 +128,13 @@ public:
 		ret = self.template ReadRequiredProperty<T>(field_id, tag);
 	}
 
-	// Turn a pointer that was read as its base class into the class the property has
+	template <typename T>
+	static void VerifyNotEmpty(const char *tag, const std::vector<T> &list) {
+		if (list.empty()) {
+			throw SerializationException("Required part '%s' is missing", tag);
+		}
+	}
+
 	template <typename DERIVED, typename BASE>
 	static std::unique_ptr<DERIVED> CastProperty(const char *tag, std::unique_ptr<BASE> value) {
 		auto *derived = dynamic_cast<DERIVED *>(value.get());

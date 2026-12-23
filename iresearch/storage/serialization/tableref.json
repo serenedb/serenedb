@@ -262,6 +262,9 @@
         "name": "values",
         "type": "std::vector<std::vector<ParsedExpression*>>"
       }
+    ],
+    "finalize_deserialization": [
+      "Deserializer::VerifyNotEmpty(\"values\", result->values);"
     ]
   },
   {
@@ -325,6 +328,9 @@
         "name": "include_nulls",
         "type": "bool"
       }
+    ],
+    "finalize_deserialization": [
+      "Deserializer::VerifyNotEmpty(\"pivots\", result->pivots);"
     ]
   },
   {

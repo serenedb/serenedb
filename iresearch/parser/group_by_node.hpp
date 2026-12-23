@@ -27,7 +27,6 @@ public:
 	std::vector<GroupingSet> grouping_sets;
 
 public:
-	//! Whether each entry of a grouping set stands for one of the group expressions
 	bool SetsNameGroups() const {
 		return absl::c_all_of(grouping_sets, [&](const GroupingSet &set) {
 			return set.empty() || *set.rbegin() < ProjectionIndex(group_expressions.size());

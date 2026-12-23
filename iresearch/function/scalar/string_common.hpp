@@ -16,7 +16,7 @@ namespace duckdb {
 idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint);
 void FillRepeated(ExpressionState &state, char *data, idx_t unit_size, idx_t size);
 template <idx_t N, typename Visit>
-void VisitUtf8Lanes(const char *input, idx_t n, Visit &&visit) {
+IRS_FORCE_INLINE void VisitUtf8Lanes(const char *input, idx_t n, Visit &&visit) {
 	const auto leads = [input](idx_t at) -> uint64_t {
 		return irs::simd::MoveMask(irs::simd::Load<irs::simd::Vec<int8_t, N>>(input + at) >= int8_t(-64));
 	};
@@ -32,7 +32,7 @@ void VisitUtf8Lanes(const char *input, idx_t n, Visit &&visit) {
 }
 
 template <typename Visit>
-void VisitUtf8Leads(const char *input, idx_t n, Visit &&visit) {
+IRS_FORCE_INLINE void VisitUtf8Leads(const char *input, idx_t n, Visit &&visit) {
 	if (n >= 32) {
 		VisitUtf8Lanes<32>(input, n, visit);
 	} else if (n >= 16) {

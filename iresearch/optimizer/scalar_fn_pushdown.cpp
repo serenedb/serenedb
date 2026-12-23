@@ -72,6 +72,11 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(BoundOperatorExpressio
 	return std::move(*ptr);
 }
 
+void ScalarFnReplace::VisitOperator(LogicalOperator &op) {
+	VisitOperatorExpressions(op);
+	VisitOperatorChildren(op);
+}
+
 std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) {
 	const auto binding = Resolve(expr.Binding(), analyses, projections);
 	if (!binding) {

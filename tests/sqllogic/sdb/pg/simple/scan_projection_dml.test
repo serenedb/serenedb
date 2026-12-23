@@ -1,0 +1,106 @@
+statement ok
+CREATE TABLE spd (id INTEGER, s TEXT);
+
+
+statement ok
+INSERT INTO spd VALUES (1, 'xyz'), (2, 'ééé'), (3, NULL), (4, ''), (5, 'abcdef');
+
+
+query
+SELECT left(left(s, 2), 1) AS one, left(s, 2) AS two FROM spd ORDER BY id;
+----
+one	two
+x	xy
+é	éé
+NULL	NULL
+(empty)	(empty)
+a	ab
+
+
+query
+SELECT length(left(s, 2)) AS chars, left(s, 2) AS two FROM spd ORDER BY id;
+----
+chars	two
+2	xy
+2	éé
+NULL	NULL
+0	(empty)
+2	ab
+
+
+query
+SELECT length(x) AS chars, octet_length(x) AS bytes FROM (SELECT id, left(s, 2) AS x FROM spd) q ORDER BY id;
+----
+chars	bytes
+2	2
+2	4
+NULL	NULL
+0	0
+2	2
+
+
+statement ok
+CREATE VIEW spd_view AS SELECT id, left(s, 2) AS x FROM spd;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT x, length(x) FROM spd_view;
+----
+QUERY PLAN
+PROJECTION (est=5) Projections: x, length(x)
+  IRESEARCH_SCAN (est=5) Table: spd; Projections: "\\"left\\"(s, 2)"
+
+
+statement ok
+CREATE TABLE spd_copy AS SELECT id, x, length(x) AS chars FROM spd_view;
+
+
+query
+SELECT id, x, chars FROM spd_copy ORDER BY id;
+----
+id	x	chars
+1	xy	2
+2	éé	2
+3	NULL	NULL
+4	(empty)	0
+5	ab	2
+
+
+statement ok
+CREATE TABLE spd_generated (
+  id INTEGER,
+  a TEXT,
+  s TEXT,
+  chars BIGINT GENERATED ALWAYS AS (length(a)) STORED,
+  first TEXT GENERATED ALWAYS AS (left(a, 1)) STORED
+);
+
+
+statement ok
+INSERT INTO spd_generated (id, a, s) SELECT id, left(s, 2), s FROM spd;
+
+
+query
+SELECT id, a, s, chars, first FROM spd_generated ORDER BY id;
+----
+id	a	s	chars	first
+1	xy	xyz	2	x
+2	éé	ééé	2	é
+3	NULL	NULL	NULL	NULL
+4	(empty)	(empty)	0	(empty)
+5	ab	abcdef	2	a
+
+
+statement ok
+UPDATE spd_generated SET a = left(s, 3);
+
+
+query
+SELECT id, a, s, chars, first FROM spd_generated ORDER BY id;
+----
+id	a	s	chars	first
+1	xyz	xyz	3	x
+2	ééé	ééé	3	é
+3	NULL	NULL	NULL	NULL
+4	(empty)	(empty)	0	(empty)
+5	abc	abcdef	3	a

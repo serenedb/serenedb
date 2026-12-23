@@ -34,6 +34,7 @@ struct ScalarFnReplace final : LogicalOperatorVisitor {
 	const Projections &projections;
 
 	ScalarFnReplace(Analyses &analyses, const Projections &aliases);
+	void VisitOperator(LogicalOperator &op) override;
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *ptr) override;
 	std::unique_ptr<Expression> VisitReplace(BoundFunctionExpression &expr, std::unique_ptr<Expression> *ptr) override;
 };

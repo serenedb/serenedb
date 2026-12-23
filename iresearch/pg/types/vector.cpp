@@ -143,8 +143,13 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
     source, result, count, [&](duckdb::list_entry_t list) {
       text.clear();
       for (duckdb::idx_t i = 0; i < list.length; ++i) {
-        absl::StrAppend(&text, i == 0 ? "" : " ",
-                        elements[list.offset + i].GetValueUnsafe());
+        const auto element = elements[list.offset + i];
+        absl::StrAppend(&text, i == 0 ? "" : " ");
+        if (element.IsValid()) {
+          absl::StrAppend(&text, element.GetValue());
+        } else {
+          absl::StrAppend(&text, "NULL");
+        }
       }
       return heap.AddString(text);
     });

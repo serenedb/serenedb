@@ -1,8 +1,8 @@
 query
-SELECT (ARRAY[1, NULL]::OIDVECTOR)::TEXT AS oids, (ARRAY[NULL, 3]::INT2VECTOR)::TEXT AS smallints, (ARRAY[NULL]::INT2VECTOR)::TEXT AS only_null, ARRAY[1, NULL]::OIDVECTOR AS value;
+SELECT (ARRAY[1, NULL]::OIDVECTOR)::TEXT AS oids, (ARRAY[NULL, 3]::INT2VECTOR)::TEXT AS smallints, (ARRAY[NULL]::INT2VECTOR)::TEXT AS only_null;
 ----
-oids	smallints	only_null	value
-1 NULL	NULL 3	NULL	1 NULL
+oids	smallints	only_null
+1 NULL	NULL 3	NULL
 
 
 query

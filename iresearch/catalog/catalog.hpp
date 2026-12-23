@@ -29,7 +29,6 @@
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/parser/parsed_data/alter_subscription_info.hpp"
 #include "iresearch/parser/parsed_data/create_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"

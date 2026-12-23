@@ -112,7 +112,7 @@ void ForEachNull(const Vector &compared, idx_t count, const uint64_t *among, FUN
 	}
 	for (idx_t word = 0; word * 64 < count; word++) {
 		auto nulls = ~valid[word];
-		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(MinValue<idx_t>(64, count - word * 64));
+		nulls &= among ? among[word] : ValidityMask::EntryWithValidBits(std::min<idx_t>(64, count - word * 64));
 		for (; nulls != 0; nulls &= nulls - 1) {
 			fun(word * 64 + CountZeros<uint64_t>::Trailing(nulls));
 		}

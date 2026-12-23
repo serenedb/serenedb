@@ -1,0 +1,26 @@
+statement ok
+SET pivot_filter_threshold = 0;
+
+query
+SELECT * FROM (VALUES (1, 'a_b', 'c', 10), (2, 'a', 'b_c', 20), (3, '', 'β', 30)) t(g, k1, k2, v)
+PIVOT (sum(v) FOR (k1, k2) IN (('a_b', 'c') AS ab_c, ('a', 'b_c') AS a_bc, ('', 'β') AS empty_first)) ORDER BY g;
+----
+g	ab_c	a_bc	empty_first
+1	10	NULL	NULL
+2	NULL	20	NULL
+3	NULL	NULL	30
+
+query
+SELECT * FROM (VALUES (1, 'p\', 'q_vs', 10), (2, 'p_vq\', 's', 20)) t(g, k1, k2, v)
+PIVOT (sum(v) FOR (k1, k2) IN (('p\', 'q_vs') AS slash_first, ('p_vq\', 's') AS slash_second)) ORDER BY g;
+----
+g	slash_first	slash_second
+1	10	NULL
+2	NULL	20
+
+query
+SELECT * FROM (VALUES (NULL, 2), ('NULL', 3), ('N', 4), ('', 5)) t(k, v)
+PIVOT (sum(v) FOR k IN (NULL AS missing, 'NULL' AS literal, 'N' AS n, '' AS blank));
+----
+missing	literal	n	blank
+2	3	4	5

@@ -12,7 +12,7 @@ static idx_t ReadBufferSize(ClientContext &context, const CSVReaderOptions &opti
 	if (!RowInput::HostStream(context, handle, file.path, options.encoding == "utf-8")) {
 		return size;
 	}
-	return MaxValue(MinValue(size, RowInput::HOST_STREAM_BYTES), options.maximum_line_size.GetValue());
+	return std::max(std::min(size, RowInput::HOST_STREAM_BYTES), options.maximum_line_size.GetValue());
 }
 
 CSVBufferManager::CSVBufferManager(ClientContext &context_p, const CSVReaderOptions &options,
@@ -62,7 +62,7 @@ idx_t CSVBufferManager::KnownBufferSize(const idx_t buffer_idx) const {
 	D_ASSERT(HasKnownBufferRanges() && buffer_idx < KnownBufferCount());
 	const idx_t file_size = file_handle->FileSize();
 	const idx_t buffer_start = buffer_idx * buffer_size;
-	return MinValue<idx_t>(buffer_size, file_size - buffer_start);
+	return std::min<idx_t>(buffer_size, file_size - buffer_start);
 }
 
 idx_t CSVBufferManager::GetBufferSize() const {
@@ -79,7 +79,7 @@ idx_t CSVBufferManager::ReadBuffered(char *data, idx_t count, idx_t offset, bool
 		if (!handle || within >= handle->actual_size) {
 			break;
 		}
-		const idx_t piece = MinValue(count - read, handle->actual_size - within);
+		const idx_t piece = std::min(count - read, handle->actual_size - within);
 		memcpy(data + read, handle->Ptr() + within, piece);
 		read += piece;
 	}

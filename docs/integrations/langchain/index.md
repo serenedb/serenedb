@@ -1,13 +1,13 @@
 ---
 redirect_from:
     - /docs/clients/langchain-serenedb
-title: LangChain
+title: "LangChain vector store for SereneDB"
 sidebar_label: Overview
 description: LangChain vector store integration for SereneDB — install, quickstart and API reference.
 split: page
 ---
 
-# LangChain
+# LangChain vector store for SereneDB
 
 [`langchain-serenedb`](https://github.com/serenedb/langchain-serenedb) is a [LangChain](https://docs.langchain.com/oss/python/langchain/overview) vector store backed by SereneDB. SereneDB speaks the PostgreSQL wire protocol, so the package connects with [psycopg 3](https://www.psycopg.org/psycopg3/) and maps the `VectorStore` contract onto SereneDB's native features: fixed-size `FLOAT[N]` vector columns, the [inverted index](../../search/index.md) with an `ivf` or `hnsw` operator class for approximate nearest neighbor search, and BM25 relevance scoring for the lexical half of a hybrid query.
 

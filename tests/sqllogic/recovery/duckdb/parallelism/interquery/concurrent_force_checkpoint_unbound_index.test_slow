@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test FORCE CHECKPOINT while a running CHECKPOINT binds an unbound index
@@ -29,25 +25,38 @@ SELECT 1;
 statement ok
 CREATE TABLE u AS SELECT 42 AS j
 
-concurrentloop i 0 2
-
-onlyif i=1
 statement ok
-SET max_execution_time=15000
+SET sdb_faults = 'pause_checkpoint';
 
-# thread 0 takes the checkpoint lock and sleeps inside the checkpoint before binding the index.
-# If thread 1 got there first, this fails harmlessly instead of exercising the race.
-onlyif i=0
-statement maybe there are other write transactions active
-CHECKPOINT
+connection checkpointer
+statement async ok
+CHECKPOINT;
 
-# thread 1 arrives while the first checkpoint is still sleeping
-onlyif i=1
-sleep 1000ms
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_checkpoint:parked';
 
-endloop
+connection forced
+statement ok
+SET max_execution_time = 15000 * ${SDB_SLOWDOWN};
+
+connection forced
+statement async ok
+FORCE CHECKPOINT;
+
+query ok retry 40 backoff 250ms
+SELECT COUNT(*) AS waiting FROM pg_stat_activity
+WHERE state = 'active' AND query LIKE 'FORCE CHECKPOINT%';
+----
+waiting
+1
+
+statement ok
+SET sdb_faults = 'pause_checkpoint:release';
+
+wait
 
 query
 SELECT COUNT(*) FROM t WHERE i = 500
 ----
+count
 1

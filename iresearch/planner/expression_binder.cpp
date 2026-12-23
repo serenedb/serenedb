@@ -241,13 +241,13 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		auto &column = expr->Cast<ColumnRefExpression>();
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
-			expr = MacroParameterArgument(column);
-			const auto hidden = HideNames(resolution.caller_depth);
+			const auto hidden = HideNames(MacroParameterOf(column).sql_function ? resolution.caller_depth : 0);
 			absl::Cleanup show_names = [&] {
 				for (auto &scope : hidden) {
 					scope.get().names_hidden = false;
 				}
 			};
+			expr = MacroParameterArgument(column);
 			return Bind(expr, depth, root_expression);
 		}
 		expr = std::move(resolution.qualified);

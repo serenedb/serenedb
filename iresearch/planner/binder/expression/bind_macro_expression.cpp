@@ -752,7 +752,8 @@ idx_t ExpressionBinder::MacroParameterReferenceFor(MacroCall &call, const Column
 		MaterializeMacroParameters(argument);
 		auto &parameters = binder.global_binder_state->macro_parameters;
 		reference = parameters.size();
-		parameters.push_back(MacroParameterReference {std::move(argument), call.caller, names});
+		parameters.push_back(
+		    MacroParameterReference {std::move(argument), call.caller, names, macro_binding->sql_function});
 	}
 	return reference.GetIndex();
 }
@@ -771,7 +772,7 @@ void ExpressionBinder::MaterializeMacroParameters(std::unique_ptr<ParsedExpressi
 			return;
 		}
 		auto argument = MacroParameterArgument(column);
-		if (BindsAnywhere(*argument)) {
+		if (!MacroParameterOf(column).sql_function || BindsAnywhere(*argument)) {
 			expr = std::move(argument);
 		}
 		return;
@@ -1443,8 +1444,7 @@ void ExpressionBinder::AddSqlFunctionParameters(std::unique_ptr<ParsedExpression
 			          if (!column.MacroParameter().IsValid()) {
 				          return is_parameter(column);
 			          }
-			          auto &argument =
-			              *binder.global_binder_state->macro_parameters[column.MacroParameter().GetIndex()].argument;
+			          auto &argument = *MacroParameterOf(column).argument;
 			          return argument.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
 			                 is_parameter(argument.Cast<ColumnRefExpression>());
 		          });

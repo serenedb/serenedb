@@ -53,6 +53,7 @@ struct MacroCall;
 struct MacroArgumentScan;
 struct MacroBodyUse;
 struct MacroFunctionLookup;
+struct MacroParameterReference;
 
 struct BoundColumnReferenceInfo {
 	Identifier name;
@@ -254,6 +255,7 @@ public:
 	void ReplaceMacroParametersInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params,
 	                                    optional_ptr<MacroCall> call, bool in_query);
 	ColumnResolution ResolveMacroParameter(ColumnRefExpression &colref);
+	const MacroParameterReference &MacroParameterOf(const ColumnRefExpression &colref) const;
 	std::unique_ptr<ParsedExpression> MacroParameterArgument(const ColumnRefExpression &colref);
 	std::vector<std::reference_wrapper<ExpressionBinder>> HideNames(idx_t scopes);
 	BindResult BindCallerColumn(ColumnRefExpression &col_ref, idx_t depth, std::unique_ptr<ParsedExpression> &expr_ptr);

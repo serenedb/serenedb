@@ -149,7 +149,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 	const auto macro_parameter = colref.MacroParameter();
 	optional_ptr<const ExpressionBinder> caller;
 	if (macro_parameter.IsValid()) {
-		caller = binder.global_binder_state->macro_parameters[macro_parameter.GetIndex()].caller;
+		caller = MacroParameterOf(colref).caller;
 	}
 	for (idx_t depth = start; depth < ScopeCount(); depth++) {
 		auto &scope = ScopeAt(depth);
@@ -196,8 +196,12 @@ ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &co
 	return ResolveColumn(colref, 0, false);
 }
 
+const MacroParameterReference &ExpressionBinder::MacroParameterOf(const ColumnRefExpression &colref) const {
+	return binder.global_binder_state->macro_parameters[colref.MacroParameter().GetIndex()];
+}
+
 std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
-	auto &parameter = binder.global_binder_state->macro_parameters[colref.MacroParameter().GetIndex()];
+	auto &parameter = MacroParameterOf(colref);
 	auto result = parameter.argument->Copy();
 	auto &names = colref.ColumnNames();
 	for (idx_t i = parameter.names; i < names.size(); i++) {

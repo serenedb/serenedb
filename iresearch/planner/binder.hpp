@@ -245,6 +245,7 @@ struct MacroParameterReference {
 	std::unique_ptr<ParsedExpression> argument;
 	optional_ptr<const ExpressionBinder> caller;
 	idx_t names;
+	bool sql_function;
 };
 
 struct MacroCall {

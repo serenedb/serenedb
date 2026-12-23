@@ -182,6 +182,7 @@ public:
 	std::vector<std::unique_ptr<ParsedExpression>> *arguments;
 	//! The name of the dummy binding
 	Identifier dummy_name;
+	bool sql_function = false;
 
 public:
 	//! Binding macros

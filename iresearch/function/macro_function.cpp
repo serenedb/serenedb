@@ -355,6 +355,7 @@ std::unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
 
 	auto res = std::make_unique<DummyBinding>(types, names, name.GetIdentifierName());
 	res->arguments = &positional_arguments;
+	res->sql_function = !macro_def.return_types.empty();
 	return res;
 }
 

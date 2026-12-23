@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
@@ -103,6 +104,7 @@ struct StoreWrites {
   // rows and of its own segments were checked, and the committed rows all of
   // them were checked against.
   std::vector<KeySpec> keys;
+  const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   HotKeys buffered_keys;
   duckdb::idx_t keyed_rows = 0;
   uint64_t keyed_generation = 0;
@@ -115,7 +117,6 @@ struct StoreWrites {
     const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
-  const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
@@ -309,8 +310,7 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
-  StoreRead LatestView(duckdb::ClientContext& context, Store& store,
-                       bool allow_rebuilt_newer = false);
+  StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
   bool Empty() const noexcept { return _writes.empty(); }
 
@@ -347,13 +347,13 @@ class Writes {
   std::span<const PendingConstraintCheck> PendingChecks() const noexcept {
     return _pending_checks;
   }
-  std::unique_ptr<const StoreVersion> UncheckedPart(
-    const Store& store, const StoreRead& read) const;
+  StoreRead RowsChangedSinceAlterCheck(duckdb::ClientContext& context,
+                                       const Store& store);
 
   void PrepareCommit(duckdb::ClientContext& context);
   void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
-  std::vector<Store*> CommittingStores() const;
+  absl::btree_map<duckdb::idx_t, Store*> CommittingStores() const;
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
@@ -400,10 +400,6 @@ class Writes {
                         const duckdb::RoleAccess& role, StoreWrites& w,
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
-  void CatchUpRows(duckdb::ClientContext& context, StoreWrites& w);
-  bool PassedRowConstraint(const StoreWrites& w, duckdb::idx_t oid) const;
-  const catalog::SearchTableEntry* UncheckedConstraintsEntry(
-    const StoreWrites& w) const;
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
     duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     const catalog::SearchTableEntry& table, const KeySpec& spec);

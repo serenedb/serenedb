@@ -540,6 +540,13 @@ void CheckPatchedColumns(const StoreWrites& w) {
   }
 }
 
+StoreRead ReadLatest(duckdb::ClientContext& context, StoreWrites& w) {
+  if (w.store->HasIndexes() && w.changes.HasBufferedRows()) {
+    FlushRows(context, w);
+  }
+  return w.store->Read(OwnOf(w));
+}
+
 std::unique_ptr<const StoreVersion> ChangedSince(const StoreVersion& now,
                                                  const StoreVersion& base) {
   irs::containers::FlatHashMap<uint64_t, const irs::SegmentPatches*>
@@ -554,6 +561,43 @@ std::unique_ptr<const StoreVersion> ChangedSince(const StoreVersion& now,
   });
   changed->SealView();
   return changed;
+}
+
+bool HasConstraint(const catalog::SearchTableEntry& table, duckdb::idx_t oid) {
+  return absl::c_any_of(table.GetConstraints(), [&](const auto& constraint) {
+    return constraint->oid == oid;
+  });
+}
+
+void VerifyOwnRows(duckdb::ClientContext& context, const StoreWrites& w,
+                   const catalog::SearchTableEntry& table,
+                   std::span<const duckdb::Constraint* const> constraints) {
+  w.table->RequireCurrentSchema();
+  std::vector<irs::WrittenSegment> own_segments{w.own_segments.begin(),
+                                                w.own_segments.end()};
+  if (w.piece.segment) {
+    own_segments.push_back(w.piece);
+  }
+  auto own = OwnOf(w);
+  own.segments = own_segments;
+  const auto latest_version = w.store->State();
+  const auto written =
+    ChangedSince(*w.store->View(*latest_version, own), *latest_version);
+  written->Open();
+  const auto segments = written->Segments();
+  auto binder =
+    duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context));
+  for (const auto* constraint : constraints) {
+    const auto bound =
+      binder->BindConstraint(*constraint, table.name, table.GetColumns());
+    irs::On(context)(segments.size(), [&](size_t i) {
+      ScanConstrainedRows(context, table, *bound, segments[i],
+                          [&](duckdb::DataChunk& chunk) {
+                            duckdb::TableCatalogEntry::VerifyRowConstraint(
+                              context, table, *bound, chunk);
+                          });
+    });
+  }
 }
 
 }  // namespace
@@ -1920,89 +1964,50 @@ void Writes::AddPendingCheck(const catalog::SearchTableEntry& table,
                              .checked_version = SnapshotState(w)});
 }
 
-std::unique_ptr<const StoreVersion> Writes::UncheckedPart(
-  const Store& store, const StoreRead& read) const {
+StoreRead Writes::RowsChangedSinceAlterCheck(duckdb::ClientContext& context,
+                                             const Store& store) {
   const auto first = absl::c_find_if(_pending_checks, [&](const auto& check) {
     return check.table->Storage().get() == &store;
   });
   SDB_ASSERT(first != _pending_checks.end());
-  return ChangedSince(read.Version(), *first->checked_version);
-}
-
-bool Writes::PassedRowConstraint(const StoreWrites& w,
-                                 duckdb::idx_t oid) const {
-  SDB_ASSERT(w.checked_constraints_entry);
-  return absl::c_any_of(
-           w.checked_constraints_entry->GetConstraints(),
-           [&](const auto& constraint) { return constraint->oid == oid; }) ||
-         absl::c_any_of(_pending_checks, [&](const auto& check) {
-           return check.constraint_oid == oid;
-         });
-}
-
-const catalog::SearchTableEntry* Writes::UncheckedConstraintsEntry(
-  const StoreWrites& w) const {
-  if (!w.table || !HasOwnRows(w)) {
-    return nullptr;
-  }
-  const auto* latest = dynamic_cast<const catalog::SearchTableEntry*>(
-    w.table->catalog.Cast<catalog::BaseCatalog>()
-      .FindRelation(Latest(*w.table), w.table->oid)
-      .get());
-  if (!latest ||
-      absl::c_all_of(latest->GetConstraints(), [&](const auto& constraint) {
-        return !IsRowConstraint(*constraint) ||
-               PassedRowConstraint(w, constraint->oid);
-      })) {
-    return nullptr;
-  }
-  return latest;
+  auto* w = FindStoreWrites(store.GetId());
+  SDB_ASSERT(w);
+  absl::MutexLock lock{&w->mutex};
+  auto latest = ReadLatest(context, *w);
+  auto unchecked = ChangedSince(latest.Version(), *first->checked_version);
+  return {.state = std::move(latest.state), .own = std::move(unchecked)};
 }
 
 void Writes::CatchUpRows(duckdb::ClientContext& context) {
+  const auto added_here = [&](duckdb::idx_t oid) {
+    return absl::c_any_of(_pending_checks, [&](const auto& check) {
+      return check.constraint_oid == oid;
+    });
+  };
   for (auto& [store_id, w] : _writes) {
-    if (w.prepared) {
-      CatchUpRows(context, w);
-    }
-  }
-}
-
-void Writes::CatchUpRows(duckdb::ClientContext& context, StoreWrites& w) {
-  const auto* latest = UncheckedConstraintsEntry(w);
-  if (!latest) {
-    return;
-  }
-  w.table->RequireCurrentSchema();
-  std::vector<irs::WrittenSegment> own_segments{w.own_segments.begin(),
-                                                w.own_segments.end()};
-  if (w.piece.segment) {
-    own_segments.push_back(w.piece);
-  }
-  auto own = OwnOf(w);
-  own.segments = own_segments;
-  const auto latest_version = w.store->State();
-  const auto written =
-    ChangedSince(*w.store->View(*latest_version, own), *latest_version);
-  written->Open();
-  const auto segments = written->Segments();
-  auto binder =
-    duckdb::Binder::CreateTableBinder(context, latest->ParentSchema(context));
-  for (const auto& constraint : latest->GetConstraints()) {
-    if (!IsRowConstraint(*constraint) ||
-        PassedRowConstraint(w, constraint->oid)) {
+    if (!w.prepared || !w.table || !HasOwnRows(w)) {
       continue;
     }
-    const auto bound =
-      binder->BindConstraint(*constraint, latest->name, latest->GetColumns());
-    irs::On(context)(segments.size(), [&](size_t i) {
-      ScanConstrainedRows(context, *latest, *bound, segments[i],
-                          [&](duckdb::DataChunk& chunk) {
-                            duckdb::TableCatalogEntry::VerifyRowConstraint(
-                              context, *latest, *bound, chunk);
-                          });
-    });
+    const auto* latest = dynamic_cast<const catalog::SearchTableEntry*>(
+      w.table->catalog.Cast<catalog::BaseCatalog>()
+        .FindRelation(Latest(*w.table), w.table->oid)
+        .get());
+    if (!latest) {
+      continue;
+    }
+    SDB_ASSERT(w.checked_constraints_entry);
+    std::vector<const duckdb::Constraint*> unchecked;
+    for (const auto& constraint : latest->GetConstraints()) {
+      if (IsRowConstraint(*constraint) &&
+          !HasConstraint(*w.checked_constraints_entry, constraint->oid) &&
+          !added_here(constraint->oid)) {
+        unchecked.push_back(constraint.get());
+      }
+    }
+    if (!unchecked.empty()) {
+      VerifyOwnRows(context, w, *latest, unchecked);
+    }
   }
-  w.checked_constraints_entry = latest;
 }
 
 void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
@@ -2152,21 +2157,17 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
   }
 }
 
-StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store,
-                             bool allow_rebuilt_newer) {
+StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
   const auto& table = store;
   auto* w = FindStoreWrites(store.GetId());
   if (!w) {
     return table.Read({});
   }
   absl::MutexLock lock{&w->mutex};
-  if (w->rebuilt_newer && !allow_rebuilt_newer) {
+  if (w->rebuilt_newer) {
     ThrowConcurrentUpdate();
   }
-  if (store.HasIndexes() && w->changes.HasBufferedRows()) {
-    FlushRows(context, *w);
-  }
-  return table.Read(OwnOf(*w));
+  return ReadLatest(context, *w);
 }
 
 void Writes::PrepareCommit(duckdb::ClientContext& context) {
@@ -2294,7 +2295,6 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   for (auto& [store_id, w] : _writes) {
     if (w.prepared) {
       CatchUpKeys(context, w);
-      SDB_ASSERT(!UncheckedConstraintsEntry(w));
     }
     CheckVerifiedKeys(context, w, [&](const KeySpec& spec) {
       return !w.dropping &&
@@ -2334,16 +2334,13 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
   return sections;
 }
 
-std::vector<Store*> Writes::CommittingStores() const {
-  std::vector<Store*> stores;
+absl::btree_map<duckdb::idx_t, Store*> Writes::CommittingStores() const {
+  absl::btree_map<duckdb::idx_t, Store*> stores;
   for (const auto& [store_id, w] : _writes) {
     if (w.prepared || HasChangesToCommit(w)) {
-      stores.push_back(w.store.get());
+      stores.emplace(store_id, w.store.get());
     }
   }
-  absl::c_sort(stores, [](const Store* lhs, const Store* rhs) {
-    return lhs->GetId() < rhs->GetId();
-  });
   return stores;
 }
 

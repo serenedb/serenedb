@@ -1022,10 +1022,7 @@ void SessionTransaction::AcquireTableGatesForChecks(
   const irs::containers::FlatHashSet<search::Store*>& checked_tables) {
   SDB_ASSERT(_table_gates.empty());
   SDB_ASSERT(_commit_check_reads.empty());
-  absl::btree_map<duckdb::idx_t, search::Store*> gated_tables;
-  for (auto* store : _search.CommittingStores()) {
-    gated_tables.emplace(store->GetId(), store);
-  }
+  auto gated_tables = _search.CommittingStores();
   for (auto* store : checked_tables) {
     gated_tables.emplace(store->GetId(), store);
   }
@@ -1037,19 +1034,14 @@ void SessionTransaction::AcquireTableGatesForChecks(
     }
   }
   for (auto* store : checked_tables) {
-    auto latest = _search.LatestView(context, *store, true);
-    auto unchecked = _search.UncheckedPart(*store, latest);
-    _commit_check_reads.emplace(store->GetId(),
-                                search::StoreRead{
-                                  .state = std::move(latest.state),
-                                  .own = std::move(unchecked),
-                                });
+    _commit_check_reads.emplace(
+      store->GetId(), _search.RowsChangedSinceAlterCheck(context, *store));
   }
 }
 
 void SessionTransaction::AcquireTableGatesForWrites(
   duckdb::ClientContext& context) {
-  for (auto* store : _search.CommittingStores()) {
+  for (const auto& [store_id, store] : _search.CommittingStores()) {
     _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
   }
 }

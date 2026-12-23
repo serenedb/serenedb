@@ -896,39 +896,6 @@ ALTER TABLE pg_catalog.pg_class ADD CONSTRAINT acip_system_check CHECK (true)
 db error: ERROR: permission denied: "pg_class" is a system catalog
 
 
-# The rows committed after the statement's check are checked at COMMIT.
-statement ok
-CREATE TABLE acip_passes (a int, b int)
-
-
-statement ok
-INSERT INTO acip_passes SELECT g, g FROM generate_series(1, 2000) g
-
-
-statement ok
-BEGIN
-
-
-statement ok
-ALTER TABLE acip_passes ADD CONSTRAINT acip_passes_b_pos CHECK (b > 0)
-
-
-connection writer
-statement ok
-INSERT INTO acip_passes VALUES (2001, -1)
-
-
-connection default
-statement error
-COMMIT
-----
-db error: ERROR: check constraint "acip_passes_b_pos" of relation "acip_passes" is violated by some row
-
-
-statement ok
-DROP TABLE acip_passes
-
-
 # Compaction merges the segments the scan checked before the ALTER commits.
 # The COMMIT checks the merged segments again, and no row is skipped:
 # a row committed after the scan, a row changed in place after the scan, and
@@ -1125,3 +1092,204 @@ db error: ERROR: check constraint "acip_merged_b_pos" of relation "acip_merged" 
 
 statement ok
 DROP TABLE acip_merged
+
+
+connection default
+statement ok
+CREATE TABLE acip_rr (a int, b int)
+
+
+statement ok
+INSERT INTO acip_rr VALUES (1, 1)
+
+
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ
+
+
+query
+SELECT count(*) FROM acip_rr
+----
+count
+1
+
+
+statement ok
+ALTER TABLE acip_rr ADD CONSTRAINT acip_rr_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO acip_rr VALUES (2, -2)
+
+
+connection default
+statement ok
+ALTER TABLE acip_rr ADD COLUMN w int DEFAULT 5
+
+
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "acip_rr_b_pos" of relation "acip_rr" is violated by some row
+
+
+query
+SELECT * FROM acip_rr ORDER BY a
+----
+a	b
+1	1
+2	-2
+
+
+statement ok
+DROP TABLE acip_rr
+
+
+connection default
+statement ok
+CREATE TABLE acip_rr (a int, b int)
+
+
+statement ok
+INSERT INTO acip_rr VALUES (1, 1)
+
+
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ
+
+
+query
+SELECT count(*) FROM acip_rr
+----
+count
+1
+
+
+statement ok
+ALTER TABLE acip_rr ADD CONSTRAINT acip_rr_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO acip_rr VALUES (2, 2)
+
+
+connection default
+statement ok
+ALTER TABLE acip_rr ADD COLUMN w int DEFAULT 5
+
+
+statement ok
+COMMIT
+
+
+query
+SELECT * FROM acip_rr ORDER BY a
+----
+a	b	w
+1	1	5
+2	2	5
+
+
+statement error
+INSERT INTO acip_rr VALUES (3, -3, 5)
+----
+db error: ERROR: CHECK constraint failed on table "acip_rr" with expression CHECK((b > 0))
+
+
+statement ok
+DROP TABLE acip_rr
+
+
+connection default
+statement ok
+CREATE TABLE acip_renamed (a int, b int)
+
+
+statement ok
+INSERT INTO acip_renamed VALUES (1, 1)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO acip_renamed VALUES (2, -2)
+
+
+connection default
+statement ok
+ALTER TABLE acip_renamed RENAME COLUMN b TO c
+
+
+statement ok
+ALTER TABLE acip_renamed ADD CONSTRAINT acip_renamed_c_pos CHECK (c > 0)
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: CHECK constraint failed on table "acip_renamed" with expression CHECK((c > 0))
+
+
+connection default
+query
+SELECT * FROM acip_renamed ORDER BY a
+----
+a	c
+1	1
+
+
+statement ok
+DROP TABLE acip_renamed
+
+
+connection default
+statement ok
+CREATE TABLE acip_renamed (a int, b int)
+
+
+statement ok
+INSERT INTO acip_renamed VALUES (1, 1)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO acip_renamed VALUES (2, 2)
+
+
+connection default
+statement ok
+ALTER TABLE acip_renamed RENAME COLUMN b TO c
+
+
+statement ok
+ALTER TABLE acip_renamed ADD CONSTRAINT acip_renamed_c_pos CHECK (c > 0)
+
+
+connection writer
+statement ok
+COMMIT
+
+
+connection default
+query
+SELECT * FROM acip_renamed ORDER BY a
+----
+a	c
+1	1
+2	2
+
+
+statement ok
+DROP TABLE acip_renamed

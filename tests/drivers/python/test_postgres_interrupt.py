@@ -9,6 +9,7 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from serened import SLOWDOWN
 
 CONNECT_TIMEOUT = 30
 CANCEL_KEY = struct.pack("!II", 4321, 8765)
@@ -98,7 +99,7 @@ def test_an_attach_stops_waiting_for_a_server_that_never_answers(
           psycopg.connect(dsn, autocommit=True) as other):
         pid = conn.info.backend_pid
         if stop == "limit":
-            conn.execute("SET statement_timeout = '1s'")
+            conn.execute(f"SET statement_timeout = {500 * SLOWDOWN:.0f}")
 
         def interrupt() -> None:
             silent.waited_for.wait(CONNECT_TIMEOUT)

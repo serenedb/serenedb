@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import psycopg
 import pytest
 from fake_s3 import FakeS3
+from serened import SLOWDOWN
 
 ATTACH_LAKE = ("ATTACH 'warehouse' AS lake (TYPE iceberg, AUTHORIZATION_TYPE 'none', "
                "URI 'http://{endpoint}/catalog')")
@@ -32,12 +33,12 @@ def conn(own_server) -> Iterator[psycopg.Connection]:
 
 
 def _exceeds_its_limit(conn, statement: str) -> None:
-    conn.execute("SET statement_timeout = '2s'")
+    conn.execute(f"SET statement_timeout = '{SLOWDOWN:g}s'")
     began = time.monotonic()
     with pytest.raises(psycopg.errors.QueryCanceled,
                        match="canceling statement due to statement timeout"):
         conn.execute(statement)
-    assert time.monotonic() - began < 7
+    assert time.monotonic() - began < SLOWDOWN + 5
 
 
 def _store(conn, fake: FakeS3) -> None:

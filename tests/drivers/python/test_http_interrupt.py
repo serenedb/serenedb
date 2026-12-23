@@ -11,6 +11,7 @@ from pathlib import Path
 import psycopg
 import pytest
 from fake_s3 import FakeS3
+from serened import SLOWDOWN
 
 SERENEDB_BIN = os.environ.get(
     "SDB_DRV_SERENEDB_BIN",
@@ -175,7 +176,7 @@ def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
             waited.append(time.monotonic())
 
         if stop == "limit":
-            waiter.execute("SET statement_timeout = '2s'")
+            waiter.execute(f"SET statement_timeout = '{SLOWDOWN:g}s'")
         fake.hold_read("shared.parquet", 64 * 1024, every=True)
         loading = threading.Thread(target=load)
         waiting = threading.Thread(target=wait)
@@ -188,7 +189,7 @@ def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
                 waiter.cancel()
             waited_from = time.monotonic()
             waiting.join(30)
-            assert waited and waited[0] - waited_from < 5
+            assert waited and waited[0] - waited_from < SLOWDOWN + 5
             assert fake.read_held.is_set()
         finally:
             fake.read_resumed.set()
@@ -316,7 +317,7 @@ def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
 
         fake.hold_read("docs_2", 64 * 1024, every=True)
         if stop == "limit":
-            conn.execute("SET statement_timeout = '2s'")
+            conn.execute(f"SET statement_timeout = '{SLOWDOWN:g}s'")
         canceller = threading.Thread(target=cancel)
         canceller.start()
         try:
@@ -325,7 +326,7 @@ def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
             returned = time.monotonic()
             canceller.join()
             assert fake.read_held.is_set()
-            assert returned - held_at[0] < 5
+            assert returned - held_at[0] < SLOWDOWN + 5
         finally:
             fake.read_resumed.set()
             conn.execute("RESET statement_timeout")

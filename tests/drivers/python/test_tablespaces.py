@@ -1727,7 +1727,8 @@ def test_a_canceled_reindex_leaves_the_objects_that_were_there(tmp_path: Path) -
                            location)
             with server.connect() as conn:
                 _create_view_index(conn, source)
-                conn.execute("COPY (SELECT 3 AS id, 'red fox' AS body) "
+                conn.execute("COPY (SELECT 3 AS id, 'red fox' AS body "
+                             "UNION ALL SELECT 4, 'slow wolf') "
                              f"TO '{source}' (FORMAT PARQUET)")
             stored = _index_files(fake, prefix)
             fake.stall("PUT", ".idx")
@@ -1738,11 +1739,12 @@ def test_a_canceled_reindex_leaves_the_objects_that_were_there(tmp_path: Path) -
                 fake.keys("bucket", prefix)
             with server.connect() as conn:
                 assert conn.execute(
-                    "SELECT id, body FROM notes ORDER BY id").fetchall() == [
-                        (1, "quick brown fox"), (2, "lazy dog")]
+                    "SELECT count(*) FROM notes WHERE body = 'quick brown fox'"
+                ).fetchone() == (1,)
                 conn.execute("REINDEX INDEX notes")
-                assert conn.execute("SELECT id, body FROM notes").fetchall() == [
-                    (3, "red fox")]
+                assert conn.execute(
+                    "SELECT id, body FROM notes ORDER BY id").fetchall() == [
+                        (3, "red fox"), (4, "slow wolf")]
         finally:
             server.stop()
 

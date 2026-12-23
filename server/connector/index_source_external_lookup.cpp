@@ -35,6 +35,7 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/common/vector_size.hpp>
 #include <iresearch/execution/execution_context.hpp>
+#include <iresearch/main/caller_scope.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/thread_context.hpp>
@@ -145,6 +146,7 @@ void ExternalLookupIndexSource::PrepareLookup(
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::Identifier> names;
   duckdb::Connection bind_con(*context.db);
+  const duckdb::CallerScope bind_scope{*bind_con.context, context};
   bind_con.BeginTransaction();
   _bind_data = _lookup_func.bind(*bind_con.context, bind_input, types, names);
   bind_con.Commit();
@@ -160,6 +162,7 @@ void ExternalLookupIndexSource::BuildPostgresQuery(
   duckdb::ClientContext& context, const CatalogTableRef& ref,
   const std::vector<std::string>& select_names) {
   duckdb::Connection meta_con(*context.db);
+  const duckdb::CallerScope meta_scope{*meta_con.context, context};
   std::vector<std::string> key_type_names;
   if (_postgres_ctid) {
     key_type_names = {"tid"};
@@ -178,6 +181,7 @@ void ExternalLookupIndexSource::BuildPostgresQuery(
                                               SingleQuote(ref.catalog), ", ",
                                               SingleQuote(meta), ")"));
     if (result->HasError()) {
+      context.InterruptCheck();
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_EXCEPTION),
                       ERR_MSG("external lookup key type resolution failed: ",
                               result->GetError()));

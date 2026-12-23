@@ -682,6 +682,13 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 			} else {
 				val_idx = SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(val_idx, offset);
 			}
+			if (row_idx < frame.start || row_idx >= frame.end) {
+				if (offset == 0) {
+					rows[i] = row_idx;
+					continue;
+				}
+				val_idx -= val_idx > NumericCast<int64_t>(own_row);
+			}
 			const auto frame_width = NumericCast<int64_t>(frame.end - frame.start);
 			if (val_idx >= 0 && val_idx < frame_width) {
 				// (3) find the row at that offset

@@ -779,8 +779,9 @@ class LaneRun {
     constexpr size_t kMostUnits = 1024;
     const auto [shorter, longer] = std::minmax(a_units, b_units);
     const size_t gap = longer - shorter;
-    constexpr size_t kRoom =
-      kMostUnits * utf8_utils::kMaxCharSize + kBlock + kDecodeMargin;
+    constexpr size_t kMostBytes =
+      kMostUnits * utf8_utils::kMaxCharSize + kBlock;
+    constexpr size_t kRoom = kMostBytes + kDecodeMargin;
     std::array<char16_t, 2 * kRoom> heads;
     const auto exceeds = [&](size_t head) {
       const auto decode = [&](std::string_view text, size_t units, Side side) {
@@ -789,7 +790,8 @@ class LaneRun {
         const size_t most = head + units - shorter;
         const size_t average = text.size() * most / units;
         const size_t bytes =
-          std::clamp(kUsualBytes * most, average, average + kBlock);
+          std::min(std::clamp(kUsualBytes * most, average, average + kBlock),
+                   kMostBytes);
         const size_t size =
           Decode(TakeWindow(_batch.unit, text, bytes), side, out);
         return std::span<const char16_t>{out, std::min(size, most)};

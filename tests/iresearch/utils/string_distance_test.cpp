@@ -603,6 +603,48 @@ TEST_P(StringDistanceTest, a_character_ends_where_the_next_one_starts) {
   }
 }
 
+TEST_P(StringDistanceTest, limits_hold_beside_an_endless_character) {
+  const std::string endless = "\xC3" + std::string(1'000'000, '\x80');
+  Draws draws{.rng = std::mt19937_64{1'000'000}};
+  for (const size_t size : {300, 5'000, 20'000}) {
+    const std::string text = draws.String(kAlphabets[3], size);
+    std::string edited = text;
+    edited[size / 2] = '!';
+    const std::vector<Text> texts = [&] {
+      std::vector<Text> all;
+      all.emplace_back(text + endless);
+      all.emplace_back(edited + endless);
+      all.emplace_back(std::string(size, '#'));
+      return all;
+    }();
+    const std::vector<duckdb::string_t> a(2, texts[0].Value());
+    const std::vector<duckdb::string_t> b{texts[1].Value(), texts[2].Value()};
+    const std::vector<uint32_t> first(2, 0);
+    for (const uint64_t limit : {2, 10, 60, 100}) {
+      const std::vector<uint64_t> limits(2, limit);
+      for (const bool constant : {false, true}) {
+        for (const auto& measure : kMeasures) {
+          std::vector<int64_t> out(2, -2);
+          measure.Distances(
+            {.unit = TextUnit::Character,
+             .a = {.data = a.data(),
+                   .sel = constant ? first.data() : nullptr,
+                   .constant = constant},
+             .b = {.data = b.data(), .sel = nullptr, .constant = false},
+             .rows = nullptr,
+             .count = b.size(),
+             .context = nullptr},
+            limits.data(), out.data());
+          const int64_t replaced = measure.costs.substitution == 1 ? 1 : 2;
+          EXPECT_EQ(replaced, out[0]) << size << " characters, limit " << limit;
+          EXPECT_EQ(limit + 1, out[1])
+            << size << " characters, limit " << limit;
+        }
+      }
+    }
+  }
+}
+
 TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
   Draws draws{.rng = std::mt19937_64{40'000}};
   const std::string a = draws.String(kIdeographs, 40'000);

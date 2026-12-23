@@ -24,6 +24,8 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
+#include <absl/algorithm/container.h>
+
 /*
  * This pass implements type pushdown for file readers. If a LOGICAL_PROJECTION
  * has a LOGICAL_GET as a child, and for some column that's cast in
@@ -366,5 +368,11 @@ void ReplaceGetFilters(LogicalOperatorVisitor &replace, GetAnalysis &analysis) {
 
 idx_t GetAnalysis::StorageIndex(ProjectionIndex idx) const {
 	return get.GetColumnIds()[idx].GetPrimaryIndex();
+}
+
+bool GetAnalysis::ListedOnce(ProjectionIndex idx) const {
+	return absl::c_count_if(get.GetColumnIds(), [column = StorageIndex(idx)](const auto &listed) {
+		       return listed.GetPrimaryIndex() == column;
+	       }) == 1;
 }
 } // namespace duckdb

@@ -37,6 +37,7 @@ struct GetAnalysis {
 	std::vector<GetFilter> filters;
 
 	idx_t StorageIndex(ProjectionIndex idx) const;
+	bool ListedOnce(ProjectionIndex idx) const;
 };
 
 using Analyses = irs::containers::NodeHashMap<TableIndex, GetAnalysis>;
@@ -142,7 +143,8 @@ std::unique_ptr<LogicalOperator> PushdownOptimize(ClientContext &context, std::u
 				continue;
 			}
 			TableFunctionProjectionExpressionInput input {analysis.get, *expr, column_index};
-			if (analysis.get.function.projection_expression_pushdown(context, input)) {
+			if (analysis.ListedOnce(column_index) &&
+			    analysis.get.function.projection_expression_pushdown(context, input)) {
 				analysis.get.has_pushed_projection = true;
 				analysis.get.returned_types[analysis.StorageIndex(column_index)] = expr->GetReturnType();
 				if (!analysis.get.types.empty()) {

@@ -1713,10 +1713,11 @@ std::string Value::ToSQLString() const {
 	case LogicalTypeId::TIMESTAMP_MS:
 	case LogicalTypeId::TIMESTAMP_NS:
 	case LogicalTypeId::INTERVAL:
-	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
 		return absl::StrCat("'", ToString(), "'::", type_.ToString());
+	case LogicalTypeId::BLOB:
+		return Blob::ToSQLString(StringValue::Get(*this), type_.ToString());
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM: {
 		auto str_val = ToString();

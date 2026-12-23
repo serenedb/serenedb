@@ -173,6 +173,7 @@ add_library(
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     parser/query_completeness_tests.cpp
+    parser/value_roundtrip_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
     search/block_scoring_test.cpp

@@ -43,6 +43,10 @@ A string converts to `BYTEA` in one of two formats:
 
 <SqlLogicTest id="reference/sql/types/binary/input" />
 
+When a binary constant contains a zero byte, `EXPLAIN` shows the entire value in hex. You can paste the displayed literal into SQL and get the same bytes. In this example the zero byte precedes the letters `a` and `b`, whose hex codes are `61` and `62`.
+
+<SqlLogicTest id="reference/sql/types/binary/plan_literal" />
+
 A hex string fails when it has an odd number of digits or a character that isn't a hex digit:
 
 <SqlLogicTest id="reference/sql/types/binary/input_odd" />

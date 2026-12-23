@@ -43,6 +43,9 @@ struct GroupLimit {
 	bool RanksByAggregate(idx_t group_count) const {
 		return absl::c_any_of(columns, [&](idx_t column) { return column >= group_count; });
 	}
+	bool TakesFirstGroups() const {
+		return limit.IsValid() && columns.empty();
+	}
 	optional_idx FilterColumn() const {
 		return filter ? optional_idx(filter_column) : optional_idx();
 	}

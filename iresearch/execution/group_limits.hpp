@@ -45,6 +45,7 @@
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/planner/group_limit.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
 
@@ -53,19 +54,59 @@ KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
 std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
                                                TopNRows& top);
 
-class SharedGroups {
+class LimitedGroups {
  public:
-  SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
-
- private:
-  friend class GroupCounter;
-  friend class FirstGroups;
-
   enum class Answer : uint8_t {
     Added,
     Known,
     Refused,
   };
+
+  explicit LimitedGroups(size_t most) : _most{most} {}
+
+  size_t Most() const { return _most; }
+  size_t Size() const { return _size.load(); }
+  bool IsOpen() const { return Size() < _most; }
+  void Count(size_t added) {
+    if (added != 0) {
+      _size.fetch_add(added, std::memory_order_relaxed);
+    }
+  }
+
+ private:
+  const size_t _most;
+  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
+};
+
+class CountedGroups : public LimitedGroups {
+ public:
+  CountedGroups(duckdb::Allocator& allocator, size_t most);
+
+  void Expect(duckdb::hash_t hash) const;
+  Answer Add(duckdb::hash_t hash, bool is_open);
+
+ private:
+  using Word = std::atomic<uint64_t>;
+
+  ABSL_CACHELINE_ALIGNED const size_t _mask;
+  duckdb::AllocatedData _data;
+  Word* const _words;
+};
+
+class SharedGroups : public LimitedGroups {
+ public:
+  SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
+
+  static size_t MostGroups(size_t most, size_t threads);
+  void Expect(duckdb::hash_t hash) const;
+  Answer Add(duckdb::hash_t hash, bool is_open);
+  size_t AddAndSelect(std::span<const duckdb::hash_t> hashes,
+                      duckdb::SelectionVector& sel);
+  size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
+                     duckdb::SelectionVector& sel) const;
+
+ private:
+  friend class FirstGroups;
 
   using Slot = std::atomic<uint16_t>;
 
@@ -77,37 +118,25 @@ class SharedGroups {
   }
   static bool IsGroup(uint16_t held) { return (held & 1) != 0; }
 
-  bool IsOpen() const { return _size.load() < _most; }
-  Answer Add(duckdb::hash_t hash, bool is_open);
-  template<bool MostlyNew>
-  void AddAll(size_t count, const auto& hash_of, const auto& use);
-  size_t AddAndSelect(std::span<const duckdb::hash_t> hashes,
-                     duckdb::SelectionVector& sel);
-  size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
-                     duckdb::SelectionVector& sel) const;
-
-  const size_t _most;
-  const size_t _mask;
+  ABSL_CACHELINE_ALIGNED const size_t _mask;
   duckdb::AllocatedData _data;
   Slot* const _slots;
-  ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
   std::atomic<size_t> _threads_adding{0};
 };
 
 class KnownGroups {
  public:
-  KnownGroups(duckdb::Allocator& allocator, size_t first_most, size_t threads)
-    : _allocator{allocator}, _first_most{first_most}, _threads{threads} {}
+  KnownGroups(duckdb::Allocator& allocator, size_t first_most)
+    : _allocator{allocator}, _first_most{first_most} {}
 
-  SharedGroups& Set(size_t i);
-  void Reset(size_t threads);
+  CountedGroups& Set(size_t i);
+  void Reset();
 
  private:
   duckdb::Allocator& _allocator;
   const size_t _first_most;
   absl::Mutex _mutex;
-  size_t _threads ABSL_GUARDED_BY(_mutex);
-  std::vector<std::unique_ptr<SharedGroups>> _sets ABSL_GUARDED_BY(_mutex);
+  std::vector<std::unique_ptr<CountedGroups>> _sets ABSL_GUARDED_BY(_mutex);
 };
 
 class GroupCounter {
@@ -118,10 +147,10 @@ class GroupCounter {
                std::span<uint8_t> is_new);
 
  private:
-  SharedGroups& Set(size_t i);
+  CountedGroups& Set(size_t i);
 
   KnownGroups& _known;
-  std::vector<SharedGroups*> _sets;
+  std::vector<CountedGroups*> _sets;
   std::vector<size_t> _refused;
 };
 
@@ -144,14 +173,14 @@ class GroupBound {
   GroupBound(duckdb::Allocator& allocator,
              std::span<const duckdb::LogicalType> group_types,
              GroupStatistics group_stats,
-             const duckdb::GroupLimit& group_limit, size_t threads);
+             const duckdb::GroupLimit& group_limit);
 
   bool Contains(const std::string& key) const;
   bool HasEnoughGroups() const {
     return _groups.load(std::memory_order_relaxed) >= 2 * limit;
   }
   void AddGroups(size_t count);
-  void Reset(size_t threads);
+  void Reset();
 
   const std::vector<duckdb::column_t> columns;
   const size_t limit;
@@ -237,7 +266,7 @@ class BoundedGroups {
   void AddToBatch(duckdb::GroupedAggregateHashTable& table, size_t created);
   bool CanCount(size_t own_groups) const;
   void CountBatch();
-  void CountInRange(const SortedBatch& batch);
+  bool CountInRange(const SortedBatch& batch);
   void CountByHash(const SortedBatch& batch);
   void NoteKeys(const SortedBatch& batch);
 
@@ -263,11 +292,12 @@ class BoundedGroups {
   duckdb::DataChunk _new_keys;
   duckdb::DataChunk _keyed;
   duckdb::DataChunk _batch;
-  std::vector<duckdb::hash_t> _hashes;
-  std::vector<duckdb::hash_t> _counted;
-  std::vector<uint8_t> _is_new;
+  ScratchVector<duckdb::hash_t> _hashes;
+  ScratchVector<duckdb::hash_t> _counted;
+  ScratchVector<uint8_t> _is_new;
   BatchSorter _sorter;
   std::vector<KnownRows::Point> _points;
+  std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;
   std::string _last_key;
 };
@@ -289,6 +319,28 @@ class FirstGroups {
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;
+};
+
+class FoundGroups {
+ public:
+  FoundGroups(CountedGroups& found, size_t threads);
+
+  void AddTo(duckdb::GroupedAggregateHashTable& table,
+             duckdb::DataChunk& groups);
+
+ private:
+  size_t AddPart(duckdb::GroupedAggregateHashTable& table,
+                 duckdb::DataChunk& groups);
+
+  CountedGroups& _found;
+  size_t _step;
+  size_t _counted = 0;
+  size_t _known = 0;
+  bool _may_reach_limit = true;
+  duckdb::DataChunk _part;
+  duckdb::DataChunk _no_payload;
+  const std::vector<duckdb::idx_t> _no_filter;
+  ScratchVector<duckdb::hash_t> _hashes;
 };
 
 }  // namespace irs

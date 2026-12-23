@@ -29,6 +29,10 @@ inline double ExpectedDistinct(double values, double draws) {
   return -values * std::expm1(-draws / values);
 }
 
+inline double DrawsForDistinct(double distinct, double values) {
+  return -values * std::log1p(-distinct / values);
+}
+
 inline double ValuesForDistinct(double distinct, double draws, double most) {
   constexpr size_t kSteps = 48;
   double low = distinct;

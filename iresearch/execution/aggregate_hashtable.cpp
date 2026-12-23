@@ -1679,6 +1679,15 @@ GroupedAggregateHashTable::PartitionChunks::PartitionChunks(GroupedAggregateHash
 	alive.Initialize(data->Count());
 }
 
+idx_t GroupedAggregateHashTable::PartitionChunks::SliceBits(const TupleDataLayout &layout, const idx_t rows,
+                                                            const idx_t table_groups, const idx_t max_slice_bits) {
+	idx_t bits = 0;
+	while (layout.AllConstant() && (rows >> bits) > table_groups && bits < max_slice_bits) {
+		bits++;
+	}
+	return bits;
+}
+
 void GroupedAggregateHashTable::PartitionChunks::Slice(const idx_t slice_bits, const idx_t radix_bits,
                                                        const optional_ptr<const RowBins> bins) {
 	D_ASSERT(!slices && slice_bits != 0 && data->Count() != 0 && ht.layout_ptr->AllConstant());

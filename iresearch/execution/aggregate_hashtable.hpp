@@ -79,6 +79,7 @@ public:
 		                bool keep_pinned = false);
 		~PartitionChunks();
 
+		static idx_t SliceBits(const TupleDataLayout &layout, idx_t rows, idx_t table_groups, idx_t max_slice_bits);
 		void Slice(idx_t slice_bits, idx_t radix_bits, optional_ptr<const RowBins> bins = nullptr);
 		void AddUnfinished(RowBins &bins);
 		bool Next();

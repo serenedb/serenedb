@@ -1,6 +1,10 @@
 control substitution on
 
 statement ok
+SET threads = 1
+
+
+statement ok
 CREATE TABLE glo (k BIGINT, v INT)
 WITH (compaction_interval = 0, row_group_size = 2048)
 
@@ -11,10 +15,6 @@ INSERT INTO glo SELECT (100000 - i) * 1000003, i % 7 FROM range(0, 40960) t(i)
 
 statement ok
 VACUUM (FLUSH_TABLE) glo
-
-
-statement ok
-SET threads = 1
 
 
 statement ok
@@ -54,13 +54,15 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/glo_plain.json'
 
 
+# The rows are stored from the largest key to the smallest, so a plain LIMIT takes the largest
+
 query rowsort
 SELECT k, count(*) AS n FROM glo GROUP BY k LIMIT 3
 ----
 k	n
-59041177123	1
-59042177126	1
-59043177129	1
+100000300000	1
+99998299994	1
+99999299997	1
 
 
 statement ok
@@ -115,7 +117,7 @@ EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 10
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 10
   HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 10
-    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query
@@ -181,7 +183,7 @@ EXPLAIN (FORMAT compact) SELECT k, count(*) FROM glo GROUP BY k LIMIT 5000
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 5000
   HASH_GROUP_BY (est=25891) Groups: #0; Aggregates: count_star(); Group Limit: 5000
-    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
+    IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k >= ?)
 
 
 query

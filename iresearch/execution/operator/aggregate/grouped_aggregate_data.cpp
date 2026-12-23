@@ -42,10 +42,12 @@ bool GroupedAggregateData::LimitFitsInMemory(ClientContext &context, const idx_t
 	return limit <= BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() / MEMORY_PER_GROUP;
 }
 
-bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups) {
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t groups,
+                                           const bool has_aggregates) {
 	const auto looks_up = TaskScheduler::QueryThreads(context) <= MAXIMUM_THREADS_WITH_LOOKUPS;
+	const auto groups_per_kept = has_aggregates && !looks_up ? 32 : 2;
 	return limit <= MAXIMUM_UNPARTITIONED_GROUPS ||
-	       (limit <= groups / (looks_up ? 2 : 32) && LimitFitsInMemory(context, limit));
+	       (limit <= groups / groups_per_kept && LimitFitsInMemory(context, limit));
 }
 
 static bool BoundSavesRows(const double part, const double rows_per_group, const double threads) {

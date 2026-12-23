@@ -142,8 +142,7 @@ struct TopGroups {
 class GroupTopNGlobalSinkState : public GlobalSinkState {
 public:
 	GroupTopNGlobalSinkState(ClientContext &context, const GroupTopNTable &top_n)
-	    : bound(BufferAllocator::Get(context), top_n.group_types, top_n.op.group_stats, top_n.op.group_limit,
-	            TaskScheduler::QueryThreads(context)),
+	    : bound(BufferAllocator::Get(context), top_n.group_types, top_n.op.group_stats, top_n.op.group_limit),
 	      radix_bits(RadixBitsFor(TaskScheduler::QueryThreads(context))) {
 	}
 
@@ -210,7 +209,7 @@ void GroupTopNGlobalSinkState::Clear(const idx_t threads) {
 	row_count = 0;
 	may_exceed_bound = false;
 	radix_bits = RadixBitsFor(threads);
-	bound.Reset(threads);
+	bound.Reset();
 }
 
 void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTable &top_n,
@@ -393,8 +392,8 @@ void GroupTopNTable::ResetLocalSinkState(ExecutionContext &, GlobalSinkState &, 
 	lstate.run.reset();
 }
 
-void GroupTopNTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
-                          DataChunk &payload_input, const std::vector<idx_t> &filter) const {
+SinkResultType GroupTopNTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input,
+                                    DataChunk &payload_input, const std::vector<idx_t> &filter) const {
 	auto &gstate = input.global_state.Cast<GroupTopNGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<GroupTopNLocalSinkState>();
 	if (!lstate.run) {
@@ -402,6 +401,7 @@ void GroupTopNTable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	}
 	PopulateGroupChunk(lstate.group_chunk, chunk);
 	lstate.run->Sink(lstate.group_chunk, payload_input, filter);
+	return SinkResultType::NEED_MORE_INPUT;
 }
 
 void GroupTopNTable::Combine(ExecutionContext &context, GlobalSinkState &gstate_p, LocalSinkState &lstate_p) const {

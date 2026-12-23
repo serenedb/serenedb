@@ -31,6 +31,10 @@ public:
 	std::vector<std::unique_ptr<Expression>> groups;
 	//! The aggregates that have to be computed
 	std::vector<std::unique_ptr<Expression>> aggregates;
+	//! The number of groups after which the threads stop, if they only look for groups
+	optional_idx group_limit;
+
+	void TrySetGroupLimit(idx_t limit);
 
 public:
 	// Source interface

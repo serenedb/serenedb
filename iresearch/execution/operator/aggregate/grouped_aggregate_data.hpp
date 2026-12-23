@@ -49,6 +49,9 @@ public:
 
 public:
 	idx_t GroupCount() const;
+	bool StopsAtLimit() const {
+		return aggregates.empty() && group_limit.TakesFirstGroups();
+	}
 
 	const std::vector<std::vector<ProjectionIndex>> &GetGroupingFunctions() const;
 
@@ -56,7 +59,7 @@ public:
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
 	static bool LimitFitsInMemory(ClientContext &context, idx_t limit);
-	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
+	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups, bool has_aggregates);
 	static bool TopCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows);
 	static bool HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups);
 

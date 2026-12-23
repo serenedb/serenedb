@@ -25,6 +25,7 @@ add_library_unity(
   perfect_hash_join_table.cpp
   physical_operator.cpp
   physical_plan_generator.cpp
+  pruned_merge.cpp
   row_id_deduplicator.cpp
   radix_partitioned_hashtable.cpp
   top_n_rows.cpp)

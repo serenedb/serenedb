@@ -24,7 +24,7 @@ physical_plan	<REGEX>:.*Group Limit: 10.*
 query
 EXPLAIN SELECT DISTINCT s FROM t LIMIT 3
 ----
-physical_plan	<REGEX>:.*LIMITED_DISTINCT.*
+physical_plan	<REGEX>:.*Group Limit: 3.*
 
 query
 EXPLAIN SELECT g, count(*) FROM t GROUP BY g LIMIT 5 OFFSET 3
@@ -362,10 +362,14 @@ SELECT count(*), bool_and(c = (SELECT count(*) FROM skewed s WHERE s.k = r.k)) F
 ----
 10	t
 
+# one thread stores the rows from the largest key to the smallest
+statement ok
+CREATE TABLE backwards AS SELECT 2000000 - i AS k FROM range(1000000) r(i)
+
 query
-EXPLAIN SELECT k, count(*) FROM d GROUP BY k LIMIT 10
+EXPLAIN SELECT k, count(*) FROM backwards GROUP BY k LIMIT 10
 ----
-physical_plan	<REGEX>:.*Dynamic Filter \(k ?<= ?\?\).*
+physical_plan	<REGEX>:.*Dynamic Filter \(k ?>= ?\?\).*
 
 statement ok
 CREATE TABLE fallback AS SELECT i % 2 = 0 AS b, CASE WHEN i < 122880 THEN NULL ELSE i % 1000 END AS k FROM range(3 * 122880) r(i)

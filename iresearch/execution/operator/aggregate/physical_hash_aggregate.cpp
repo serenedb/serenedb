@@ -542,6 +542,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext &context, DataChunk 
 	aggregate_input_chunk.Verify(context.client.db);
 
 	// For every grouping set there is one radix_table
+	auto result = SinkResultType::FINISHED;
 	for (idx_t i = 0; i < groupings.size(); i++) {
 		auto &grouping_global_state = global_state.grouping_states[i];
 		auto &grouping_local_state = local_state.grouping_states[i];
@@ -549,12 +550,15 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext &context, DataChunk 
 		OperatorSinkInput sink_input {*grouping_global_state.table_state, *grouping_local_state.table_state,
 		                              interrupt_state};
 
-		groupings[i].Visit([&](const auto &table) {
-			table.Sink(context, chunk, sink_input, aggregate_input_chunk, non_distinct_filter);
+		const auto table_result = groupings[i].Visit([&](const auto &table) {
+			return table.Sink(context, chunk, sink_input, aggregate_input_chunk, non_distinct_filter);
 		});
+		if (table_result != SinkResultType::FINISHED) {
+			result = table_result;
+		}
 	}
 
-	return SinkResultType::NEED_MORE_INPUT;
+	return result;
 }
 
 //===--------------------------------------------------------------------===//

@@ -13,6 +13,9 @@
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 
+#include <memory>
+#include <span>
+
 namespace duckdb {
 
 class PerfectAggregateHashTable : public BaseAggregateHashTable {
@@ -25,6 +28,10 @@ public:
 public:
 	//! Add the given data to the HT
 	void AddChunk(DataChunk &groups, DataChunk &payload);
+	//! The groups that the last added chunk brought into the HT
+	std::span<const idx_t> NewGroups() const {
+		return {new_groups.get(), new_group_count};
+	}
 
 	//! Combines the target perfect aggregate HT into this one
 	void Combine(PerfectAggregateHashTable &other);
@@ -39,6 +46,8 @@ public:
 protected:
 	Vector addresses;
 	Vector new_state_addresses;
+	std::unique_ptr<idx_t[]> new_groups;
+	idx_t new_group_count = 0;
 	//! The required bits per group
 	std::vector<idx_t> required_bits;
 	//! The total required bits for the HT (this determines the max capacity)
@@ -74,12 +83,11 @@ private:
 	//! Try adding a chunk using the clustered aggregation path. Returns false if not applicable.
 	bool AddChunkClustered(uintptr_t *address_data, DataChunk &payload);
 	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
-		const auto state = data + group * tuple_size;
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
-			FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses)[new_count++] = state;
+			new_groups[new_count++] = group;
 		}
-		return state;
+		return data + group * tuple_size;
 	}
 	void InitializeNewStates(idx_t new_count);
 	//! Destroy the perfect aggregate HT (called automatically by the destructor)

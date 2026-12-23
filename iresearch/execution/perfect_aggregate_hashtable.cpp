@@ -38,11 +38,17 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
 
 	group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
 	memset(group_is_set.get(), 0, total_groups * sizeof(bool));
+	new_groups = std::make_unique_for_overwrite<idx_t[]>(STANDARD_VECTOR_SIZE);
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
-	if (new_count == 0) {
+	new_group_count = new_count;
+	if (new_count == 0 || layout_ptr->GetAggregates().empty()) {
 		return;
+	}
+	const auto new_states = FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
+	for (idx_t i = 0; i < new_count; i++) {
+		new_states[i] = data + new_groups[i] * tuple_size;
 	}
 	FlatVector::SetSize(new_state_addresses, new_count);
 	RowOperations::InitializeStates(*layout_ptr, new_state_addresses, *FlatVector::IncrementalSelectionVector(),

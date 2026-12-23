@@ -188,15 +188,15 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	auto &group_limit = aggregate->group_limit;
+	const auto groups = aggregate->EstimateCardinality(context);
 	if (aggregate->expressions.empty()) {
-		if (total <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+		if (GroupedAggregateData::LimitCutsGroups(context, total, groups, false)) {
 			group_limit.limit = total;
 		}
 		return;
 	}
-	const auto groups = aggregate->EstimateCardinality(context);
 	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, PartOfGroups(total, groups));
-	if (!SavesReading(context, order, total) && !GroupedAggregateData::LimitCutsGroups(context, total, groups)) {
+	if (!SavesReading(context, order, total) && !GroupedAggregateData::LimitCutsGroups(context, total, groups, true)) {
 		return;
 	}
 	const auto [order_type, null_type] = order.modifiers;

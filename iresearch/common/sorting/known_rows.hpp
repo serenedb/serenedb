@@ -23,7 +23,6 @@
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <algorithm>
 #include <cstddef>
 #include <span>
 #include <string>
@@ -102,10 +101,5 @@ class BatchSorter {
   KeyVectors _keys;
   ordering::SortBuffer<ordering::WordRow> _items;
 };
-
-inline size_t BatchRows(size_t limit, size_t threads, size_t least,
-                        size_t most) {
-  return std::clamp(limit / (2 * threads), least, most);
-}
 
 }  // namespace irs

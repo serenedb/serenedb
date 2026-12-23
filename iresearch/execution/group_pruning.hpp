@@ -16,8 +16,8 @@
 #include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 
+#include <array>
 #include <atomic>
 #include <optional>
 
@@ -315,7 +315,7 @@ private:
 	std::unique_ptr<uint32_t[]> row_bins;
 	idx_t row_bins_capacity = 0;
 	uint64_t chunk_amounts[STANDARD_VECTOR_SIZE];
-	irs::containers::FlatHashSet<hash_t> sampled_hashes;
+	std::array<uint64_t, 2048> sampled_hashes;
 	RandomEngine random;
 };
 

@@ -125,7 +125,7 @@ private:
 	};
 
 	void Grow(ArenaAllocator &allocator) {
-		const auto grown = std::min(n, std::max(2 * allocated, uint32_t {1}));
+		const auto grown = HAS_VALUES ? std::min(n, std::max(2 * allocated, uint32_t {1})) : n;
 		const auto old_bytes = allocated * sizeof(Entry);
 		const auto bytes = grown * sizeof(Entry);
 		entries = reinterpret_cast<Entry *>(

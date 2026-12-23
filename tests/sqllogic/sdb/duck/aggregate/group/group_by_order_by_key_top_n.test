@@ -719,7 +719,7 @@ FROM (SELECT k, GROUPING(k) AS g, count(*) AS c FROM t GROUP BY k LIMIT 10) r
 query
 EXPLAIN SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000
 ----
-physical_plan	<!REGEX>:.*(Group Limit|Top:|LIMITED_DISTINCT).*
+physical_plan	<!REGEX>:.*(Group Limit|Top:).*
 
 query
 SELECT count(*), count(*) FILTER (WHERE k IS NULL) FROM (SELECT k FROM t GROUP BY ROLLUP (k) LIMIT 70000)

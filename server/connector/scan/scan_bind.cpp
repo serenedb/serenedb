@@ -331,19 +331,20 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   } else {
     data->lookup.label = "view";
   }
-  const auto& types = spec.fast_path && !spec.fast_path->current_types.empty()
-                        ? spec.fast_path->current_types
-                        : view_base.types;
+  const bool external = spec.fast_path && IsExternalPK(spec.fast_path->pk_spec);
+  const auto& types =
+    external ? spec.fast_path->current_types : view_base.types;
   const auto names = duckdb::CreateViewInfo::VisibleNames(
     std::move(view_base.names), view_base.aliases);
   data->columns.ids = index.ColumnIds(names);
   irs::containers::ReserveMore(data->columns.types, names.size());
   irs::containers::ReserveMore(spec.column_names, names.size());
   for (duckdb::idx_t i = 0; i < names.size(); ++i) {
-    data->columns.types.emplace_back(types[i]);
+    const auto* used = index.Config()->FindColumn(data->columns.ids[i]);
+    data->columns.types.emplace_back(used && !external ? used->type : types[i]);
     spec.column_names.emplace_back(names[i].GetIdentifierName());
-    if (types[i] != view_base.types[i]) {
-      spec.changed_columns.emplace_back(data->columns.ids[i]);
+    if (used && external && used->type != types[i]) {
+      spec.changed_columns.emplace_back(used->id);
     }
   }
   return data;
@@ -410,22 +411,9 @@ std::unique_ptr<AnnFilter> MakeAnnFilter(
   return f;
 }
 
-void CheckExternalTypes(duckdb::ClientContext& context,
-                        const ScanBindData& bind) {
-  if (!bind.view->fast_path || !IsExternalPK(bind.view->fast_path->pk_spec)) {
-    return;
-  }
-  const auto segments = bind.Read(context).version->Segments();
-  if (segments.empty()) {
-    return;
-  }
-  for (size_t i = 0; i < bind.columns.ids.size(); ++i) {
-    const auto id = bind.columns.ids[i];
-    if (!bind.relation.Stores(id)) {
-      continue;
-    }
-    const auto* column = segments.front().Column(id);
-    if (column && column->Type() != bind.columns.types[i]) {
+void CheckStoredTypes(const ScanBindData& bind) {
+  for (const auto id : bind.view->changed_columns) {
+    if (bind.relation.Stores(id)) {
       const auto& index = bind.relation.inverted_index->name;
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -475,7 +463,7 @@ std::unique_ptr<ScanBindData> BindIndexScan(
   data->score.prune = search_table ? search_table->Storage()->TopKScorer()
                                    : entry.Config()->top_k_scorer;
   if (data->view) {
-    CheckExternalTypes(context, *data);
+    CheckStoredTypes(*data);
   }
   return data;
 }

@@ -43,6 +43,28 @@ statement ok
 ALTER TABLE visr_${__DATABASE__}.${__DATABASE__}_r.t ALTER COLUMN m SET DATA TYPE BIGINT;
 
 
+query
+SELECT id, pg_typeof(n) AS n, pg_typeof(m) AS m FROM visr_v ORDER BY id;
+----
+id	n	m
+1	bigint	bigint
+2	bigint	bigint
+
+
+query
+SELECT id, m, pg_typeof(m) AS type FROM visr_idx WHERE n = 5;
+----
+id	m	type
+1	50	integer
+
+
+query
+SELECT id FROM visr_idx WHERE n > 6;
+----
+id
+2
+
+
 statement ok
 REINDEX INDEX visr_idx;
 

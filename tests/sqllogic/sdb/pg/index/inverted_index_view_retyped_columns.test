@@ -48,6 +48,28 @@ statement ok
 COPY (SELECT * FROM (VALUES (3, 5.5, 'fox'), (4, 5, '10')) AS t(id, n, code)) TO '${__TEST_DIR__}/ivrt_b.csv' (FORMAT csv, HEADER);
 
 
+query
+SELECT id, n, code FROM ivrt_v WHERE n = 5 ORDER BY id;
+----
+id	n	code
+1	5	10
+4	5	10
+
+
+query
+SELECT id, n, pg_typeof(n) AS type FROM ivrt_idx WHERE n = 5;
+----
+id	n	type
+1	5	bigint
+
+
+query
+SELECT id, code FROM ivrt_idx WHERE upper(code || 'x') @@ '10X';
+----
+id	code
+1	10
+
+
 statement ok
 REINDEX INDEX ivrt_idx;
 

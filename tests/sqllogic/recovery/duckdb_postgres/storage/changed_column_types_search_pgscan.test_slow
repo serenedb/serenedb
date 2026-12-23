@@ -101,6 +101,13 @@ count
 5
 
 
+query
+SELECT sum(amount) FROM docs;
+----
+sum
+152.5
+
+
 statement error
 SELECT id, amount FROM docs_idx WHERE amount >= 40 ORDER BY id;
 ----
@@ -156,9 +163,9 @@ CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cs.docs DROP remark');
 statement error
 SELECT id, remark FROM docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
 ----
-db error: ERROR: Failed to execute query "SELECT u.ord, t."id", t."remark" FROM unnest($1) WITH ORDINALITY u(k0, ord) JOIN "s${__DATABASE__}_cs"."docs" AS t ON t."id" = u.k0": ERROR:  column t.remark does not exist
-LINE 1: SELECT u.ord, t."id", t."remark" FROM unnest($1) WITH ORDINA...
-                              ^
+db error: ERROR: Failed to execute query "SELECT u.ord, t."remark" FROM unnest($1) WITH ORDINALITY u(k0, ord) JOIN "s<slt:ignore>_cs"."docs" AS t ON t."id" = u.k0": ERROR:  column t.remark does not exist
+LINE 1: SELECT u.ord, t."remark" FROM unnest($1) WITH ORDINALITY u(k...
+                      ^
 
 
 statement error

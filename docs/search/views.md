@@ -224,7 +224,7 @@ What a pass detects — and how much work it does — depends on the source:
 Three caveats:
 
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
-- If a column the index uses has another type now, the pass is a full rebuild. This happens when an Iceberg column was promoted from `INTEGER` to `BIGINT`, or when a new CSV file has a fraction in a column that held only whole numbers.
+- If a column the index uses has another type now, the pass is a full rebuild. This happens when an Iceberg column was promoted from `INTEGER` to `BIGINT`, or when a new CSV file has a fraction in a column that held only whole numbers. Until then, searches over files use the type the index was built with.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
 `sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:

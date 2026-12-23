@@ -10,7 +10,8 @@
 
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include <string>
+#include <concepts>
+#include <string_view>
 
 namespace duckdb {
 
@@ -77,16 +78,15 @@ private:
 struct StringVector {
 	//! Add a string to the string heap of the vector (auxiliary data)
 	DUCKDB_API static string_t AddString(Vector &vector, const char *data, idx_t len);
-	DUCKDB_API static string_t AddString(Vector &vector, std::string_view data);
+	static string_t AddString(Vector &vector, const std::convertible_to<std::string_view> auto &data) {
+		const std::string_view text = data;
+		return AddString(vector, text.data(), text.size());
+	}
 	//! Add a string or a blob to the string heap of the vector (auxiliary data)
 	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
 	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len);
 	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const char *data);
-	//! Add a string to the string heap of the vector (auxiliary data)
 	DUCKDB_API static string_t AddString(Vector &vector, string_t data);
-	//! Add a string to the string heap of the vector (auxiliary data)
-	DUCKDB_API static string_t AddString(Vector &vector, const std::string &data);
 	//! Add a string or a blob to the string heap of the vector (auxiliary data)
 	//! This function is the same as ::AddString, except the added data does not need to be valid UTF8
 	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, string_t data);

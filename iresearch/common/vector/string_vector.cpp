@@ -59,16 +59,18 @@ idx_t StringHeapHolder::GetAllocationSize() const {
 
 void VectorStringBuffer::CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count,
                                       idx_t source_offset, idx_t target_offset, idx_t copy_count) {
-	auto ldata = FlatVector::GetData<string_t>(source);
-	auto tdata = reinterpret_cast<string_t *>(data_ptr);
+	const auto *input = FlatVector::GetData<string_t>(source);
+	const auto *selection = source_sel.data();
+	D_ASSERT(!selection || source_offset + copy_count <= source_sel.Capacity());
+	auto *output = reinterpret_cast<string_t *>(data_ptr);
 	auto &append_heap = GetHeap();
-	for (idx_t i = 0; i < copy_count; i++) {
-		auto source_idx = source_sel.get_index(source_offset + i);
-		auto target_idx = target_offset + i;
+	for (idx_t i = 0; i < copy_count; ++i) {
+		const auto target_idx = target_offset + i;
 		if (!validity.RowIsValid(target_idx)) {
 			continue;
 		}
-		tdata[target_idx] = append_heap.AddBlob(ldata[source_idx]);
+		const auto source_idx = source_offset + i;
+		output[target_idx] = append_heap.AddBlob(input[selection ? selection[source_idx] : source_idx]);
 	}
 }
 
@@ -154,10 +156,6 @@ buffer_ptr<VectorBuffer> VectorStringBuffer::FlattenSliceInternal(const LogicalT
 	return result;
 }
 
-string_t StringVector::AddString(Vector &vector, std::string_view data) {
-	return StringVector::AddString(vector, data.data(), data.size());
-}
-
 string_t StringVector::AddString(Vector &vector, const char *data, idx_t len) {
 	D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
 	return GetStringHeap(vector).AddString(data, len);
@@ -166,14 +164,6 @@ string_t StringVector::AddString(Vector &vector, const char *data, idx_t len) {
 string_t StringVector::AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
 	D_ASSERT(vector.GetType().InternalType() == PhysicalType::VARCHAR);
 	return GetStringHeap(vector).AddBlob(data, len);
-}
-
-string_t StringVector::AddString(Vector &vector, const char *data) {
-	return StringVector::AddString(vector, data, strlen(data));
-}
-
-string_t StringVector::AddString(Vector &vector, const std::string &data) {
-	return StringVector::AddString(vector, data.data(), data.size());
 }
 
 VectorStringBuffer &StringVector::GetStringBuffer(Vector &vector) {

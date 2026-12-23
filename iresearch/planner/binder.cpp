@@ -53,6 +53,7 @@ Binder::Binder(ClientContext &context, std::shared_ptr<Binder> parent_p, BinderT
 		macro_binding = parent->macro_binding;
 		acting = parent->acting;
 		cte_barrier = parent->binds_function_body;
+		function_bodies = parent->bound_bodies;
 		if (binder_type != BinderType::VIEW_BINDER) {
 			// inherit expression binders from parent
 			active_binders = parent->active_binders;
@@ -202,7 +203,12 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	return result;
 }
 
-optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
+optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name,
+                                               optional_ptr<const MacroFunction> function_body) {
+	const auto leaves_body = [&](const Binder &binder) {
+		return binder.cte_barrier ||
+		       (function_body && absl::c_linear_search(binder.function_bodies, function_body));
+	};
 #ifdef D_ASSERT_IS_ENABLED
 	auto get_by_walk = [&] {
 		std::reference_wrapper<Binder> current_binder(*this);
@@ -221,7 +227,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 			    (current.cte_barrier && !current.acting.trigger_body)) {
 				break;
 			}
-			generated_only |= current.cte_barrier;
+			generated_only |= leaves_body(current);
 			current_binder = *current.parent;
 		}
 		return result;
@@ -271,7 +277,7 @@ optional_ptr<CTEBinding> Binder::GetCTEBinding(const BindingAlias &name) {
 		    (last.cte_barrier && !last.acting.trigger_body)) {
 			break;
 		}
-		generated_only |= last.cte_barrier;
+		generated_only |= leaves_body(last);
 		current_binder = *last.parent;
 	}
 	D_ASSERT_V(result == get_by_walk());

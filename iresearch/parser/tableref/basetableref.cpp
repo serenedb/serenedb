@@ -28,6 +28,7 @@ std::unique_ptr<TableRef> BaseTableRef::Copy() {
 	copy->SetQualifiedName(GetQualifiedName());
 	copy->column_name_alias = column_name_alias;
 	copy->at_clause = at_clause ? at_clause->Copy() : nullptr;
+	copy->function_body = function_body;
 	CopyProperties(*copy);
 
 	return std::move(copy);

@@ -449,13 +449,16 @@ public:
 	optional_ptr<CatalogEntry> GetBuiltinEntry(const EntryLookupInfo &lookup_info, OnEntryNotFound on_entry_not_found);
 
 	//! Find all candidate common table expression by name; returns empty vector if none exists
-	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &name);
+	optional_ptr<CTEBinding> GetCTEBinding(const BindingAlias &name,
+	                                       optional_ptr<const MacroFunction> function_body = nullptr);
 
 	//! Add the view to the set of currently bound views - used for detecting recursive view definitions
 	void AddBoundView(ViewCatalogEntry &view);
 
 	ActingRoles acting;
 	bool binds_function_body = false;
+	//! The functions whose bodies are being bound as expressions of this binder
+	std::vector<optional_ptr<const MacroFunction>> bound_bodies;
 	const RoleAccess &CheckAs() const;
 	const RoleAccess &ActsAs() const;
 	const RoleAccess &Role() const;
@@ -621,6 +624,8 @@ private:
 	//! Whether procedure calls are allowed (set by CALL statement binding)
 	bool allow_procedure_call = false;
 	bool cte_barrier = false;
+	//! The functions whose bodies begin at this binder
+	std::vector<optional_ptr<const MacroFunction>> function_bodies;
 	//! The set of bound views
 	reference_set_t<ViewCatalogEntry> bound_views;
 	//! Used to retrieve CatalogEntry's
@@ -946,6 +951,7 @@ private:
 	Binder &binder;
 	ActingRoles acting;
 	bool binds_function_body;
+	const idx_t bound_bodies;
 	std::optional<CatalogEntryRetriever> caller_path;
 };
 

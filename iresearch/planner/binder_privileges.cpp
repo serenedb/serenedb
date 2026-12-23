@@ -126,7 +126,8 @@ void Binder::RequirePlacement(Catalog &catalog, const CreateInfo &info, optional
 }
 
 BinderScope::BinderScope(Binder &binder_p)
-    : binder(binder_p), acting(binder.acting), binds_function_body(binder.binds_function_body) {
+    : binder(binder_p), acting(binder.acting), binds_function_body(binder.binds_function_body),
+      bound_bodies(binder.bound_bodies.size()) {
 }
 
 BinderScope::~BinderScope() {
@@ -135,6 +136,7 @@ BinderScope::~BinderScope() {
 	}
 	binder.acting = acting;
 	binder.binds_function_body = binds_function_body;
+	binder.bound_bodies.resize(bound_bodies);
 }
 
 void BinderScope::UseFunctionSearchPath(const std::vector<std::string> &config, const Catalog &catalog) {

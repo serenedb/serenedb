@@ -14,6 +14,7 @@
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
+class MacroFunction;
 
 //! Represents a TableReference to a base table in a catalog and schema.
 class BaseTableRef : public TableRef {
@@ -29,6 +30,8 @@ public:
 
 	//! The timestamp/version at which to read this table entry (if any)
 	std::unique_ptr<AtClause> at_clause;
+	//! The SQL function whose body names the table: a WITH query of the function's caller isn't meant
+	optional_ptr<const MacroFunction> function_body;
 
 public:
 	const QualifiedName &GetQualifiedName() const {

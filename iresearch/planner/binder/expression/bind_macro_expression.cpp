@@ -1869,6 +1869,7 @@ BindResult ExpressionBinder::BindMacro(FunctionExpression &function, ScalarMacro
 		return BindResult(std::make_unique<BoundReferenceExpression>(macro_def.ResultType(), 0));
 	}
 	BinderScope body(binder);
+	binder.bound_bodies.emplace_back(macro_def);
 	binder.binds_function_body = body_role || body_search_path;
 	if (body_role) {
 		binder.BindAsFunctionBody(*body_role);

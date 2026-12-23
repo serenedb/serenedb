@@ -133,7 +133,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 	// CTE name should never be qualified (i.e. schema_name should be empty)
 	// unless we want to refer to the recurring table of "using key".
 	BindingAlias binding_alias(ref.GetQualifiedName().Schema(), ref.Table());
-	auto ctebinding = GetCTEBinding(binding_alias);
+	auto ctebinding = use == TableRefUse::READ ? GetCTEBinding(binding_alias, ref.function_body) : nullptr;
 	if (ctebinding && ctebinding->CanBeReferenced()) {
 		ctebinding->Reference();
 

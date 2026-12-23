@@ -541,6 +541,7 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 		binder_child->alias = ref.alias.empty() ? "unnamed_query" : ref.alias;
 		binder_child->allow_procedure_call = scope.lifted && allow_procedure_call;
 		binder_child->cte_barrier = scope.role || scope.search_path;
+		binder_child->function_bodies.emplace_back(*definition);
 		if (scope.role) {
 			binder_child->BindAsFunctionBody(*scope.role);
 			binder_child->acting.security_definer |= definition->security_definer;

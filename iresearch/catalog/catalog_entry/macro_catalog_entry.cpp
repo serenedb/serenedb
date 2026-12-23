@@ -6,12 +6,49 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
+#include "iresearch/function/table_macro_function.hpp"
+#include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/parser/query_node.hpp"
+#include "iresearch/parser/tableref/basetableref.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
+
+namespace {
+
+void OwnTableNames(ParsedExpression &expression, const MacroFunction &function);
+
+void OwnTableNames(QueryNode &node, const MacroFunction &function) {
+	ParsedExpressionIterator::EnumerateQueryNodeChildren(
+	    node, [&](std::unique_ptr<ParsedExpression> &child) { OwnTableNames(*child, function); },
+	    [&](TableRef &ref) {
+		    if (ref.type == TableReferenceType::BASE_TABLE) {
+			    ref.Cast<BaseTableRef>().function_body = function;
+		    }
+	    });
+}
+
+void OwnTableNames(ParsedExpression &expression, const MacroFunction &function) {
+	if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
+		OwnTableNames(*expression.Cast<SubqueryExpression>().SubqueryMutable()->node, function);
+	}
+	ParsedExpressionIterator::EnumerateChildren(
+	    expression, [&](ParsedExpression &child) { OwnTableNames(child, function); });
+}
+
+void OwnTableNames(MacroFunction &function) {
+	if (function.type == MacroType::TABLE_MACRO) {
+		OwnTableNames(*function.Cast<TableMacroFunction>().query_node, function);
+	} else {
+		OwnTableNames(*function.Cast<ScalarMacroFunction>().expression, function);
+	}
+}
+
+} // namespace
 
 MacroCatalogEntry::MacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateMacroInfo &info)
     : FunctionEntry(
@@ -30,6 +67,9 @@ MacroCatalogEntry::MacroCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	auto &manager = catalog.GetDatabase().GetDatabaseManager();
 	bool entry_oid_taken = false;
 	for (auto &macro : macros) {
+		if (!macro->return_types.empty()) {
+			OwnTableNames(*macro);
+		}
 		if (macro->oid) {
 			manager.ClaimOid(macro->oid);
 		} else if (entry_oid_taken && !info.oid) {

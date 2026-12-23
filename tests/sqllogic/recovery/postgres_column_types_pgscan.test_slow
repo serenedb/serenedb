@@ -34,6 +34,21 @@ ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN single REAL;
 statement ok
 ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN big UBIGINT;
 
+statement ok
+CREATE TABLE pg.${__DATABASE__}.defaults AS SELECT 1 AS id;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.defaults ADD COLUMN double DOUBLE PRECISION DEFAULT -42.2;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.defaults ADD COLUMN time_tz TIME WITH TIME ZONE DEFAULT '23:58:59+00';
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.defaults ADD COLUMN timestamp_tz TIMESTAMP WITH TIME ZONE DEFAULT '2020-12-30 23:59:58+00';
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.defaults ADD COLUMN b BIT DEFAULT '101010';
+
 query
 SELECT * FROM postgres_query('pg', $$
   SELECT replace(c.relname, '${__DATABASE__}_', '') AS "table", a.attname AS "column", format_type(a.atttypid, a.atttypmod) AS type
@@ -52,6 +67,11 @@ altered	single	real
 altered	big	numeric(20,0)
 composite	b	bit varying
 composite	tiny	smallint
+defaults	id	integer
+defaults	double	double precision
+defaults	time_tz	time with time zone
+defaults	timestamp_tz	timestamp with time zone
+defaults	b	bit varying
 from_query	b	bit varying
 from_query	bits	bit varying[]
 
@@ -73,6 +93,13 @@ SELECT * FROM pg.${__DATABASE__}.altered;
 ----
 b	bits	added_b	added_bits	tiny	bytes	single	big
 00	{000}	10101	{1,01011}	-128	\\x6162	0.5	18446744073709551615
+
+# The row that was there before each ADD COLUMN has its default.
+query
+SELECT * FROM pg.${__DATABASE__}.defaults;
+----
+id	double	time_tz	timestamp_tz	b
+1	-42.2	23:58:59+00	2020-12-30 23:59:58+00	101010
 
 # UPDATE sends the new values through a temporary table.
 statement ok

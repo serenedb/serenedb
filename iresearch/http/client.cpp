@@ -583,7 +583,8 @@ void Connection::WriteHead(const Url& url, Method method,
       has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
   }
   for (const auto& [name, value] : options.extra_headers) {
-    if (!IsUserAgent(name) && (!foreign || !Credential(name)) &&
+    if (!name.empty() && !IsUserAgent(name) &&
+        (!foreign || !Credential(name)) &&
         std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
           return absl::EqualsIgnoreCase(header.name, name);
         })) {

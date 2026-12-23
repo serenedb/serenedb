@@ -9,7 +9,7 @@ CREATE TABLE test (b INTEGER);
 statement ok
 INSERT INTO test VALUES (22), (2), (7);
 
-# A large LIMIT uses a full sort instead of Top-N.
+# A LIMIT larger than the table uses Top-N too.
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
@@ -22,4 +22,4 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT b FROM test ORDER BY b LIMIT 6000;
 ----
-logical_opt	<REGEX>:(?s).*ORDER_BY.*
+logical_opt	<REGEX>:(?s).*TOP_N.*

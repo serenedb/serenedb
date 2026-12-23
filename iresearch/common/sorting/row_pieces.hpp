@@ -51,6 +51,7 @@ class RowHeap {
   size_t _at = 0;
   size_t _bytes = 0;
   size_t _used = 0;
+  size_t _expected = 0;
 };
 
 struct SortedPiece {
@@ -109,13 +110,21 @@ class RowUnit {
   RowUnit(const RowUnit&) = delete;
   RowUnit& operator=(const RowUnit&) = delete;
 
-  static size_t SortedRowBytes(const RowFormat& format);
+  static size_t KeyBytes(const RowFormat& format);
 
   size_t Size() const { return _size; }
-  size_t Bytes() const { return _size * _sorted_row_bytes + _heap.Used(); }
+  size_t CachedBytes() const {
+    return std::max(_size * _format.Width() + _heap.Used(),
+                    _size * _key_bytes / 2);
+  }
 
   void Append(duckdb::DataChunk& rows);
-  SortedPiece Sort(bool streams);
+  void Sort();
+  uint64_t SortedRow(size_t at) const { return Row(_order[at]); }
+  SortedPiece TakeFirst(size_t count, bool streams);
+  void Clear();
+
+  void Shorten(SortedPiece& piece, size_t count);
 
  private:
   uint64_t Row(size_t at) const {
@@ -125,11 +134,15 @@ class RowUnit {
   void LocateRows(size_t begin, size_t count);
   void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count);
   void AppendKeys(duckdb::DataChunk& rows);
-  SortedPiece CopyRows(const uint32_t* order, bool streams);
+  template<typename RowOf>
+  size_t HeapBytes(size_t count, const RowOf& row_of) const;
+  template<typename RowOf>
+  duckdb::AllocatedData CopyRows(size_t count, size_t heap_bytes, bool streams,
+                                 const RowOf& row_of);
 
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
-  const size_t _sorted_row_bytes;
+  const size_t _key_bytes;
   duckdb::AllocatedData _rows;
   size_t _size = 0;
   RowHeap _heap;

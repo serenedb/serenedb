@@ -29,7 +29,7 @@ public:
 	//! Optimize ORDER BY + LIMIT to TopN
 	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
 	//! Whether we can perform the optimization on this operator
-	static bool CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context = nullptr);
+	static bool CanOptimize(LogicalOperator &op);
 	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(const std::vector<PushdownFilterTarget> &scans,
 	                                                                const LogicalType &type, bool nulls_first,
 	                                                                ExpressionType comparison_type);

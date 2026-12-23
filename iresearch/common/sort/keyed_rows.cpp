@@ -256,34 +256,20 @@ void KeyedRows::Reference(const duckdb::DataChunk& input,
 
 std::string KeyedRows::SortKeyOf(const duckdb::DataChunk& rows,
                                  size_t row) const {
-  std::string bytes;
-  std::array<char, kMostPacked> text;
-  size_t key = 0;
-  for (size_t order = 0; order < _order_types.size(); ++order) {
-    const Key& first = _keys[key];
-    const auto& values = rows.data[first.column];
-    const size_t words = _text_words[first.column];
-    key += std::max<size_t>(words, 1);
-    if (first.is_encoded) {
-      bytes += FlatVector::GetData<duckdb::string_t>(values)[row].AsView();
-      continue;
+  std::array<char, kMostPacked> unpacked;
+  return SortKey([&](size_t column, size_t words,
+                     duckdb::string_t& text) -> duckdb::const_data_ptr_t {
+    const auto& values = rows.data[column];
+    if (!FlatVector::Validity(values).RowIsValid(row)) {
+      return nullptr;
     }
-    const auto& type = _order_types[order];
-    duckdb::string_t unpacked;
-    duckdb::const_data_ptr_t value = nullptr;
-    if (FlatVector::Validity(values).RowIsValid(row)) {
-      if (words != 0) {
-        unpacked = UnpackText(&values, words, row, text);
-        value = duckdb::const_data_ptr_cast(&unpacked);
-      } else {
-        value = FlatVector::GetData(values) +
-                row * duckdb::GetTypeIdSize(type.InternalType());
-      }
+    if (words != 0) {
+      text = UnpackText(&values, words, row, unpacked);
+      return duckdb::const_data_ptr_cast(&text);
     }
-    duckdb::CreateSortKeyHelpers::AppendSortKey(
-      type, value, _order_modifiers[order], bytes);
-  }
-  return bytes;
+    return FlatVector::GetData(values) +
+           row * duckdb::GetTypeIdSize(values.GetType().InternalType());
+  });
 }
 
 }  // namespace irs

@@ -147,7 +147,8 @@ class KeyColumns {
 
   size_t Rows() const { return _rows; }
   std::vector<KeyRange> Ranges();
-  std::unique_ptr<uint64_t[]> StartWords(const uint32_t* order, bool streams);
+  std::unique_ptr<uint64_t[]> StartWords(std::span<const uint32_t> order,
+                                         bool streams);
 
   template<typename Visit>
   void VisitParts(Visit visit) const {

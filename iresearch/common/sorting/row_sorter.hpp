@@ -27,8 +27,10 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/sorting/row_format.hpp"
 #include "iresearch/common/sorting/row_merge.hpp"
 #include "iresearch/common/sorting/row_pieces.hpp"
@@ -40,7 +42,8 @@ namespace irs {
 
 class RowSorter {
  public:
-  RowSorter(duckdb::ClientContext& context, const RowFormat& format);
+  RowSorter(duckdb::ClientContext& context, const RowFormat& format,
+            KnownRows* known);
 
   RowSorter(const RowSorter&) = delete;
   RowSorter& operator=(const RowSorter&) = delete;
@@ -52,11 +55,13 @@ class RowSorter {
     }
 
     std::optional<RowUnit> unit;
+    std::vector<KnownRows::Point> points;
+    SortedPieces pieces;
+    size_t pieces_bytes = 0;
     std::shared_ptr<duckdb::TemporaryRunFile> file;
     RowMerge::Scan::Buffers buffers;
   };
 
-  bool HasRoomFor(size_t thread_bytes);
   void Append(Local& local, duckdb::DataChunk& rows);
   void Finish(Local& local);
 
@@ -97,16 +102,27 @@ class RowSorter {
 
   size_t ThreadShare() const { return _memory->GetReservation() / _threads; }
   size_t UnitBytes() const;
-  SortedPiece SortUnit(Local& local) const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
-  size_t MergingBytes(size_t runs) const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RowBytes() const;
   size_t PartRows(size_t pieces, size_t runs) const;
   size_t CountParts(size_t rows, size_t part_rows) const;
 
-  void AddPiece(Local& local, SortedPiece piece);
+  bool IsFull(const RowUnit& unit) const;
+  void SortUnit(Local& local);
+  size_t CountUnit(Local& local) const;
+  void CutPieces(Local& local);
+  void AddPieces(Local& local);
+
+  const std::string* Bound() const;
+  const std::string* BoundToCut() const;
+  bool IsInside(uint64_t row, const std::string& bound) const;
+  template<typename RowOf>
+  size_t RowsInside(const std::string* bound, size_t rows,
+                    const RowOf& row_of) const;
+  void ForgetRows(size_t count);
+
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t SpillStep() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -116,12 +132,15 @@ class RowSorter {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Help(Local& local);
+  std::vector<SpilledPage> WritePages(Local& local, const SpillPart& part);
   void WritePart(Local& local, const SpillPart& part);
-  void FinishJob(const std::shared_ptr<SpillJob>& job)
+  void FinishJob(const std::shared_ptr<SpillJob>& job);
+  void CutRuns(std::vector<SpilledPage>& cut)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   duckdb::ClientContext& _context;
   const RowFormat& _format;
+  KnownRows* const _known;
   duckdb::Allocator& _allocator;
   const size_t _threads;
   const bool _can_spill;

@@ -57,7 +57,8 @@ statement ok
 CREATE TABLE stored AS SELECT v, t FROM numbers ORDER BY v;
 
 query
-SELECT count(*) AS rows, count(*) FILTER (WHERE v <> rowid) AS misplaced FROM stored;
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> before + 1) AS misplaced
+FROM (SELECT v, lag(v) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS before FROM stored) q;
 ----
 rows	misplaced
 500009	0

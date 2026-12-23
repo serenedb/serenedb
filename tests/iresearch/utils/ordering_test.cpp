@@ -1382,8 +1382,8 @@ TEST(OrderingTest, EqualRowsAreSharedOutBetweenTheRoundsOfAMerge) {
     for (const size_t distinct : {1, 2, 5}) {
       SCOPED_TRACE(inputs);
       SCOPED_TRACE(distinct);
-      const size_t round_rows =
-        irs::ordering::RoundRows(inputs, 2 * sizeof(WordRow));
+      const size_t round_rows = irs::ordering::RoundRows(
+        inputs, 2 * sizeof(WordRow), irs::ordering::kLeastCachedBytes);
       const auto runs =
         RunsOfFewKeys(rng, inputs, 10 * round_rows / inputs, distinct);
       MergedOrder order{runs};

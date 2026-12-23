@@ -88,4 +88,9 @@ logical_opt	<REGEX>:.*TOP_N.*
 query
 EXPLAIN select * from large_table order by a limit 30000;
 ----
-logical_opt	<!REGEX>:.*TOP_N.*
+logical_opt	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN select * from large_table order by a limit 90000;
+----
+logical_opt	<REGEX>:.*TOP_N.*

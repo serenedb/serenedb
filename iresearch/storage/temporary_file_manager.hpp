@@ -330,7 +330,7 @@ public:
 	idx_t GetTotalUsedSpaceInBytes() const;
 	//! Register temporary file size growth
 	void IncreaseSizeOnDisk(idx_t amount);
-	void ReserveSizeOnDisk(idx_t amount);
+	bool TryIncreaseSizeOnDisk(idx_t amount);
 	//! Register temporary file size decrease
 	void DecreaseSizeOnDisk(idx_t amount);
 	void SetCopies(optional_ptr<BlockCopyStore> copies);
@@ -399,16 +399,20 @@ public:
 	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);
 	void Read(QueryContext context, const Range &range, data_ptr_t to, AllocatedData &compressed) const;
 	void HintRead(const Range &range) const;
+	void Free(idx_t offset, idx_t stored_size);
 
 	TemporaryFileInformation GetTemporaryFile() const;
 
 private:
 	static constexpr idx_t LEAST_SAVED = 8;
 
+	void Forget(idx_t stored_size);
+
 	TemporaryFileManager &manager;
 	const std::unique_ptr<FileHandle> handle;
 	std::atomic<idx_t> &evicted_data;
-	std::atomic<idx_t> size {0};
+	std::atomic<idx_t> stored {0};
+	idx_t end = 0;
 	AllocatedData compressed;
 };
 

@@ -87,7 +87,7 @@ void BlockCopyStore::Load(idx_t limit) {
 	for (auto &path : strays) {
 		fs.TryRemoveFile(path);
 	}
-	files.ReserveSizeOnDisk(total);
+	files.IncreaseSizeOnDisk(total);
 	absl::MutexLock guard(lock);
 	has_directory = true;
 	for (; kept < found.size(); kept++) {
@@ -113,25 +113,30 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 	entries.erase(entry);
 }
 
-template <class FITS>
-void BlockCopyStore::MakeRoomLocked(FITS &&fits) {
+template <class RESERVES>
+bool BlockCopyStore::MakeRoomLocked(const RESERVES &reserves) {
 	auto &fs = FileSystem::GetFileSystem(db);
-	while (!fits() && !unheld.empty()) {
+	while (!reserves()) {
+		if (unheld.empty()) {
+			return false;
+		}
 		const auto name = unheld.front();
 		EraseLocked(entries.find(name));
 		fs.TryRemoveFile(PathOf(name));
 	}
+	return true;
 }
 
-void BlockCopyStore::MakeRoom(idx_t needed) {
+bool BlockCopyStore::TryMakeRoom(idx_t needed) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	absl::MutexLock guard(lock);
-	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
-	const auto fits = [&] {
-		return files.GetTotalUsedSpaceInBytes() + needed <= max_swap;
+	const auto reserves = [&] {
+		return files.TryIncreaseSizeOnDisk(needed);
 	};
-	MakeRoomLocked(fits);
-	for (auto entry = entries.begin(); entry != entries.end() && !fits();) {
+	if (MakeRoomLocked(reserves)) {
+		return true;
+	}
+	for (auto entry = entries.begin(); entry != entries.end();) {
 		const auto current = entry++;
 		if (current->second.write != 0) {
 			continue;
@@ -139,7 +144,11 @@ void BlockCopyStore::MakeRoom(idx_t needed) {
 		const auto path = PathOf(current->first);
 		EraseLocked(current);
 		fs.TryRemoveFile(path);
+		if (reserves()) {
+			return true;
+		}
 	}
+	return false;
 }
 
 bool BlockCopyStore::Hold(const BlockCopyName &name) {
@@ -172,7 +181,6 @@ void BlockCopyStore::Release(const BlockCopyName &name) {
 bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, FileBuffer &buffer, idx_t limit) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	const auto size = sizeof(CopyHeader) + buffer.AllocSize();
-	const auto max_swap = files.GetMaxSwapSpace().GetIndex();
 	idx_t write;
 	{
 		absl::MutexLock guard(lock);
@@ -182,18 +190,16 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 			HoldLocked(entry);
 			return true;
 		}
-		const auto fits = [&] {
-			return bytes + size <= limit && files.GetTotalUsedSpaceInBytes() + size <= max_swap;
-		};
-		MakeRoomLocked(fits);
-		if (!fits()) {
+		if (size > limit) {
 			return false;
 		}
 		if (!has_directory) {
 			fs.CreateDirectory(directory);
 			has_directory = true;
 		}
-		files.ReserveSizeOnDisk(size);
+		if (!MakeRoomLocked([&] { return bytes + size <= limit && files.TryIncreaseSizeOnDisk(size); })) {
+			return false;
+		}
 		bytes += size;
 		write = ++writes;
 		entries.emplace(name, Entry {size, 1, write, unheld.end()});

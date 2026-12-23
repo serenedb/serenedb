@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -82,6 +83,27 @@ class KeyedRows {
                  const duckdb::DataChunk& orders,
                  duckdb::DataChunk& rows) const;
   std::string SortKeyOf(const duckdb::DataChunk& rows, size_t row) const;
+
+  template<typename ValueOf>
+  std::string SortKey(const ValueOf& value_of) const {
+    std::string bytes;
+    size_t key = 0;
+    for (size_t order = 0; order < _order_types.size(); ++order) {
+      const Key& first = _keys[key];
+      const size_t words = _text_words[first.column];
+      key += std::max<size_t>(words, 1);
+      duckdb::string_t text;
+      const duckdb::const_data_ptr_t value =
+        value_of(first.column, words, text);
+      if (first.is_encoded) {
+        bytes += duckdb::Load<duckdb::string_t>(value).AsView();
+      } else {
+        duckdb::CreateSortKeyHelpers::AppendSortKey(
+          _order_types[order], value, _order_modifiers[order], bytes);
+      }
+    }
+    return bytes;
+  }
 
  private:
   struct Column {

@@ -40,11 +40,34 @@ void SpilledRun::Add(std::vector<SpilledPage> more) {
   }
 }
 
+void SpilledRun::CutPages(size_t count, std::vector<SpilledPage>& cut) {
+  for (SpilledPage& page : std::span{pages}.subspan(count)) {
+    size -= page.rows;
+    bytes -= page.range.size;
+    cut.push_back(std::move(page));
+  }
+  pages.resize(count);
+}
+
 size_t SpilledRun::PageOf(size_t row) const {
   const auto after = absl::c_upper_bound(
     pages, row,
     [](size_t row, const SpilledPage& page) { return row < page.first; });
   return static_cast<size_t>(after - pages.begin()) - 1;
+}
+
+void FreePages(std::span<const SpilledPage> pages) {
+  for (auto page = pages.begin(); page != pages.end();) {
+    const SpilledPage& first = *page;
+    const size_t begin = first.range.offset;
+    size_t end = begin;
+    do {
+      end += page->range.stored_size;
+      ++page;
+    } while (page != pages.end() && page->file == first.file &&
+             page->range.offset == end);
+    first.file->Free(begin, end - begin);
+  }
 }
 
 PageWriter::PageWriter(duckdb::ClientContext& context, const RowFormat& format,

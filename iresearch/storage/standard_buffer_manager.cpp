@@ -137,7 +137,7 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext context, MemoryTag tag,
                                                                     idx_t memory_delta, std::unique_ptr<FileBuffer> *buffer,
                                                                     const char *error_message) {
-	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
+	auto r = buffer_pool.EvictBlocksExhaustively(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
 	if (!r.success) {
 		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
 		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
@@ -725,7 +725,11 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	    temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
 		return false;
 	}
-	WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+	try {
+		WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+	} catch (const OutOfMemoryException &) {
+		return false;
+	}
 	copy_bytes.fetch_add(size, std::memory_order_relaxed);
 	return true;
 }

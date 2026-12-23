@@ -1,6 +1,6 @@
 #include "iresearch/common/sorting/sort.hpp"
 
-#include "iresearch/common/sorting/bounded_rows.hpp"
+#include "iresearch/common/sorting/known_rows.hpp"
 #include "iresearch/common/sorting/parts_ahead.hpp"
 #include "iresearch/common/sorting/row_merge.hpp"
 #include "iresearch/common/sorting/row_sorter.hpp"
@@ -35,12 +35,22 @@ Sort::Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
 //===--------------------------------------------------------------------===//
 class SortGlobalSinkState : public GlobalSinkState {
 public:
-	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format) : sorter(context, format) {
+	struct Bound {
+		Bound(const irs::KeyedRows &rows, const SortTop &top)
+		    : boundary(rows.OrderTypes()[0], rows.OrderModifiers()[0], top.filter),
+		      known(top.offset + top.limit, boundary) {
+		}
+
+		SortKeyBoundary boundary;
+		irs::KnownRows known;
+	};
+
+	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format, std::unique_ptr<Bound> bound_p)
+	    : bound(std::move(bound_p)), sorter(context, format, bound ? &bound->known : nullptr) {
 	}
 
+	const std::unique_ptr<Bound> bound;
 	irs::RowSorter sorter;
-	std::optional<SortKeyBoundary> boundary;
-	std::optional<irs::KnownRows> known;
 };
 
 class SortLocalSinkState : public LocalSinkState {
@@ -53,19 +63,13 @@ public:
 	}
 
 	struct Bounded {
-		Bounded(ClientContext &context, const irs::KeyedRows &columns, irs::KnownRows &known)
-		    : filter(BufferAllocator::Get(context), columns.OrderTypes(), columns.OrderModifiers()),
-		      rows(BufferAllocator::Get(context), columns, TaskScheduler::QueryThreads(context), known) {
+		Bounded(ClientContext &context, const irs::KeyedRows &columns)
+		    : filter(BufferAllocator::Get(context), columns.OrderTypes(), columns.OrderModifiers()) {
 		}
 
 		SortKeyBoundaryFilter filter;
 		SelectionVector sel {STANDARD_VECTOR_SIZE};
-		irs::BoundedRows rows;
 	};
-
-	void SortBounded(irs::RowSorter &sorter) {
-		bounded->rows.Take([&](DataChunk &kept) { sorter.Append(*sorted, kept); });
-	}
 
 	ExpressionExecutor executor;
 	DataChunk order_values;
@@ -75,15 +79,14 @@ public:
 };
 
 std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context) const {
-	auto gstate = std::make_unique<SortGlobalSinkState>(context, format);
+	std::unique_ptr<SortGlobalSinkState::Bound> bound;
 	if (top) {
 		if (top->filter) {
 			top->filter->Reset();
 		}
-		gstate->boundary.emplace(rows.OrderTypes()[0], rows.OrderModifiers()[0], top->filter);
-		gstate->known.emplace(top->offset + top->limit, *gstate->boundary);
+		bound = std::make_unique<SortGlobalSinkState::Bound>(rows, *top);
 	}
-	return gstate;
+	return std::make_unique<SortGlobalSinkState>(context, format, std::move(bound));
 }
 
 std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context) const {
@@ -98,37 +101,25 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	}
 	if (!lstate.sorted) {
 		lstate.sorted.emplace(gstate.sorter);
-		if (top) {
-			lstate.bounded.emplace(context.client, rows, *gstate.known);
+		if (gstate.bound) {
+			lstate.bounded.emplace(context.client, rows);
 		}
 	}
 	lstate.order_values.Reset();
 	lstate.executor.Execute(chunk, lstate.order_values);
-	if (!lstate.bounded) {
-		rows.Reference(chunk, lstate.order_values, lstate.rows);
-		gstate.sorter.Append(*lstate.sorted, lstate.rows);
-		return SinkResultType::NEED_MORE_INPUT;
-	}
-	auto &bounded = *lstate.bounded;
-	if (!bounded.filter.Slice(*gstate.boundary, lstate.order_values, chunk, bounded.sel)) {
+	if (auto &bounded = lstate.bounded;
+	    bounded && !bounded->filter.Slice(gstate.bound->boundary, lstate.order_values, chunk, bounded->sel)) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
 	rows.Reference(chunk, lstate.order_values, lstate.rows);
-	bounded.rows.Add(lstate.rows);
-	if (!gstate.sorter.HasRoomFor(bounded.rows.Bytes())) {
-		lstate.SortBounded(gstate.sorter);
-	}
+	gstate.sorter.Append(*lstate.sorted, lstate.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
 SinkCombineResultType Sort::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
 	auto &lstate = input.local_state.Cast<SortLocalSinkState>();
-	auto &sorter = input.global_state.Cast<SortGlobalSinkState>().sorter;
-	if (lstate.bounded) {
-		lstate.SortBounded(sorter);
-	}
 	if (lstate.sorted) {
-		sorter.Finish(*lstate.sorted);
+		input.global_state.Cast<SortGlobalSinkState>().sorter.Finish(*lstate.sorted);
 	}
 	return SinkCombineResultType::FINISHED;
 }

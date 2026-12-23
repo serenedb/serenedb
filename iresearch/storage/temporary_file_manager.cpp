@@ -607,25 +607,27 @@ To get usage information of the temp_directory, use 'CALL sdb_temporary_files();
 }
 
 void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
-	if (copies && GetTotalUsedSpaceInBytes() + bytes > max_swap_space) {
-		copies->MakeRoom(bytes);
+	if (TryIncreaseSizeOnDisk(bytes) || (copies && copies->TryMakeRoom(bytes))) {
+		return;
 	}
-	ReserveSizeOnDisk(bytes);
-}
-
-void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
-	auto current_size_on_disk = GetTotalUsedSpaceInBytes();
-	if (current_size_on_disk + bytes > max_swap_space) {
-		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
-		auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
-		auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
+	auto used = StringUtil::BytesToHumanReadableString(GetTotalUsedSpaceInBytes());
+	auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
+	auto data_size = StringUtil::BytesToHumanReadableString(bytes);
+	throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
 You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
-		                           data_size, used, max);
-	}
-	size_on_disk += bytes;
+	                           data_size, used, max);
+}
+
+bool TemporaryFileManager::TryIncreaseSizeOnDisk(idx_t bytes) {
+	auto used = GetTotalUsedSpaceInBytes();
+	do {
+		if (used + bytes > max_swap_space) {
+			return false;
+		}
+	} while (!size_on_disk.compare_exchange_weak(used, used + bytes, std::memory_order_relaxed));
+	return true;
 }
 
 void TemporaryFileManager::DecreaseSizeOnDisk(idx_t bytes) {
@@ -709,30 +711,42 @@ TemporaryRunFile::~TemporaryRunFile() {
 		const absl::MutexLock lock(manager.manager_lock);
 		manager.run_files.erase(this);
 	}
-	const auto stored = size.load(std::memory_order_relaxed);
-	manager.DecreaseSizeOnDisk(stored);
-	evicted_data.fetch_sub(stored, std::memory_order_relaxed);
+	Forget(stored.load(std::memory_order_relaxed));
 	try {
 		FileSystem::GetFileSystem(manager.db).TryRemoveFile(handle->GetPath());
 	} catch (...) { // NOLINT
 	}
 }
 
+void TemporaryRunFile::Forget(idx_t stored_size) {
+	stored.fetch_sub(stored_size, std::memory_order_relaxed);
+	evicted_data.fetch_sub(stored_size, std::memory_order_relaxed);
+	manager.DecreaseSizeOnDisk(stored_size);
+}
+
+void TemporaryRunFile::Free(idx_t offset, idx_t stored_size) {
+	if (handle->file_system.Trim(*handle, offset, stored_size)) {
+		Forget(stored_size);
+	}
+}
+
 TemporaryRunFile::Range TemporaryRunFile::Append(QueryContext context, data_ptr_t bytes, idx_t bytes_size) {
-	Range range {size.load(std::memory_order_relaxed), bytes_size, bytes_size};
+	Range range {end, bytes_size, bytes_size};
 	if (bytes_size <= LZ4_MAX_INPUT_SIZE) {
 		const auto room = bytes_size - bytes_size / LEAST_SAVED;
 		if (compressed.GetSize() < room) {
 			compressed = Allocator::Get(manager.db).Allocate(room);
 		}
-		if (const auto stored = LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
-		                                             static_cast<int>(bytes_size), static_cast<int>(room))) {
-			range.stored_size = static_cast<idx_t>(stored);
+		if (const auto compressed_size =
+		        LZ4_compress_default(const_char_ptr_cast(bytes), char_ptr_cast(compressed.get()),
+		                             static_cast<int>(bytes_size), static_cast<int>(room))) {
+			range.stored_size = static_cast<idx_t>(compressed_size);
 			bytes = compressed.get();
 		}
 	}
 	manager.IncreaseSizeOnDisk(range.stored_size);
-	size.fetch_add(range.stored_size, std::memory_order_relaxed);
+	end += range.stored_size;
+	stored.fetch_add(range.stored_size, std::memory_order_relaxed);
 	evicted_data.fetch_add(range.stored_size, std::memory_order_relaxed);
 	handle->Write(context, bytes, range.stored_size, range.offset);
 	return range;
@@ -760,7 +774,7 @@ void TemporaryRunFile::HintRead(const Range &range) const {
 }
 
 TemporaryFileInformation TemporaryRunFile::GetTemporaryFile() const {
-	return {handle->GetPath(), size.load(std::memory_order_relaxed)};
+	return {handle->GetPath(), stored.load(std::memory_order_relaxed)};
 }
 
 void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock &lock, block_id_t id, TemporaryFileHandle &handle,

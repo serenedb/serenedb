@@ -41,6 +41,10 @@ public:
 
 	bool Remap(const TableFilterSet &new_filters, const std::vector<idx_t> &new_ids);
 
+	bool WasMeasured() const {
+		return !warmup || iteration_count != 0;
+	}
+
 	AdaptiveFilterState BeginFilter() const;
 	void EndFilter(AdaptiveFilterState state);
 

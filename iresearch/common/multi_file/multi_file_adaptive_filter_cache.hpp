@@ -22,6 +22,7 @@ public:
 
 private:
 	std::unique_ptr<AdaptiveFilter> filter;
+	std::unique_ptr<AdaptiveFilter> previous;
 	std::vector<idx_t> identities;
 };
 

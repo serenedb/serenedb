@@ -97,7 +97,7 @@ This is a (non-exhaustive) list of the available log types in SereneDB.
 | `PostgresQueryLog` | Logs every query sent to a PostgreSQL server, with `query` and `duration_ms` | Yes |
 | `ClickHouseQueryLog` | Logs every query sent to a ClickHouse server, with `query` and `duration_ms`; a failed query is logged too | Yes |
 
-For a scan across files, `AdaptiveFilter` records the order a file starts with in `INIT` and the outcome of each timing trial in `REORDER`. In an `INIT` event, `info['source']` is `SEEDED` when the file starts with the order learned from an earlier one, and `INITIAL` otherwise. Compare the orders of two files by `info['columns']`: the positions in `permutation` can differ when the files store their columns in different orders.
+For a scan across files, `AdaptiveFilter` records the order a file starts with in `INIT` and the outcome of each timing trial in `REORDER`. In an `INIT` event, `info['source']` is `SEEDED` when the file starts with the order learned from an earlier one, and `INITIAL` otherwise. Compare the orders of two files by `info['columns']`, which numbers the filtered columns by their position among the columns the scan reads: the numbers in `permutation` count only the filters of that file, so they shift when a file lacks a filtered column.
 
 ### SereneDB Server Log Types
 

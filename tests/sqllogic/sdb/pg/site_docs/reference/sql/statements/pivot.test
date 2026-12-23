@@ -310,3 +310,74 @@ country	name	2000	2010	2020
 NL	Amsterdam	1005000	1065000	1158000
 US	New York City	8015000	8175000	8772000
 US	Seattle	564000	608000	738000
+
+# DOCS_TEST: example_020
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE sales (product VARCHAR, quarter VARCHAR, amount INTEGER);
+
+statement ok
+INSERT INTO sales VALUES
+    ('widget', 'q1', 10),
+    ('widget', 'q2', 15),
+    ('gadget', 'q1', 7);
+
+query
+SELECT *
+FROM sales
+ORDER BY product DESC, quarter;
+----
+product	quarter	amount
+widget	q1	10
+widget	q2	15
+gadget	q1	7
+
+# DOCS_TEST: example_021
+
+# DOCS_TEST_BODY
+
+skipif pg-wire-extended
+query
+PIVOT sales
+ON quarter
+USING sum(amount)
+ORDER BY product;
+----
+product	q1	q2
+gadget	7	NULL
+widget	10	15
+
+# DOCS_TEST: example_022
+
+# DOCS_TEST_BODY
+
+skipif pg-wire-extended
+query
+SELECT *
+FROM sales
+PIVOT (
+    sum(amount)
+    FOR quarter IN ('q1', 'q2')
+) AS p
+ORDER BY product;
+----
+product	q1	q2
+gadget	7	NULL
+widget	10	15
+
+# DOCS_TEST: example_023
+
+# DOCS_TEST_BODY
+
+skipif pg-wire-extended
+query
+PIVOT sales
+ON quarter
+USING coalesce(sum(amount), 0)
+ORDER BY product;
+----
+product	q1	q2
+gadget	7	0
+widget	10	15

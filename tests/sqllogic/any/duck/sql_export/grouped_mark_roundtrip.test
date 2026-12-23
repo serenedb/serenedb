@@ -18,10 +18,10 @@ INSERT INTO candidates VALUES ('a',[1,NULL],2),('a',[1,NULL],NULL),('B',NULL,4),
 
 foreach serializer false true
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 foreach external false true
 
@@ -67,7 +67,7 @@ endloop
 endloop
 
 statement ok
-RESET debug_disable_optimizer;
+PRAGMA enable_optimizer;
 
 # Duplicate candidates span multiple build chunks.
 statement ok

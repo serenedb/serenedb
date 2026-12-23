@@ -776,7 +776,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownCorrelatedN
 		RewriteCorrelatedAggregates::Rewrite(*plan, replacement_map);
 	}
 	if (!parent) {
-		LogicalPlanVerifier::Verify(binder.context, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 	}
 	return state;
 }
@@ -868,7 +868,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownProjection(
 	auto &proj = plan->Cast<LogicalProjection>();
 	auto correlated_offset = plan->expressions.size() - correlated_columns.size();
 	if (!parent) {
-		LogicalPlanVerifier::Verify(binder.context, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 	}
 	result.bindings = CreateContiguousState(ColumnBinding(proj.table_index, ProjectionIndex(correlated_offset)));
 	return result;

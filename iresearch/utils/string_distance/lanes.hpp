@@ -559,10 +559,9 @@ class LaneRun {
   }
 
   void ShareCharacters() {
-    _codes.count = 0;
-    const auto decoded = Decode(_constant, Side::Pattern, _characters.data());
-    _exact = decoded.exact;
-    _shared_wide = {std::span<const char16_t>{_characters.data(), decoded.size},
+    _codes.Clear();
+    const size_t size = Decode(_constant, Side::Pattern, _characters.data());
+    _shared_wide = {std::span<const char16_t>{_characters.data(), size},
                     _wide_tables.data()};
   }
 
@@ -757,7 +756,7 @@ class LaneRun {
     }
   }
 
-  Decoded Decode(std::string_view text, Side side, char16_t* out) noexcept {
+  size_t Decode(std::string_view text, Side side, char16_t* out) noexcept {
     return DecodeCharacters<char16_t>(text, out,
                                       {.codes = &_codes, .side = side});
   }
@@ -778,8 +777,7 @@ class LaneRun {
         heads.data() + (side == Side::Pattern ? 0 : heads.size() / 2);
       const size_t most = head + units - shorter;
       const size_t size =
-        Decode(TakeWindow(_batch.unit, text, kUsualBytes * most), side, out)
-          .size;
+        Decode(TakeWindow(_batch.unit, text, kUsualBytes * most), side, out);
       return std::span<const char16_t>{out, std::min(size, most)};
     };
     auto a_head = _shared ? std::span<const char16_t>{_characters.data(),
@@ -826,7 +824,7 @@ class LaneRun {
       return;
     }
     if (!_shared) {
-      _codes.count = 0;
+      _codes.Clear();
     } else if (!_shared_wide) {
       ShareCharacters();
     }
@@ -838,31 +836,30 @@ class LaneRun {
       RunWideRows();
     }
     char16_t* const units = _arena.data() + _arena_used;
-    const Decoded first = _shared
-                            ? Decoded{.size = _pattern.size(), .exact = _exact}
-                            : Decode(a, Side::Pattern, units);
-    if (!first.exact) {
+    const size_t first =
+      _shared ? _pattern.size() : Decode(a, Side::Pattern, units);
+    if (!_codes.complete) {
       _kernel.Pair(a, b, at);
       return;
     }
-    char16_t* const text = _shared ? units : units + first.size;
-    const size_t second = Decode(b, Side::Text, text).size;
-    if (first.size == 0 || second == 0) {
-      _kernel.OneEmpty(at, first.size + second);
+    char16_t* const text = _shared ? units : units + first;
+    const size_t second = Decode(b, Side::Text, text);
+    if (first == 0 || second == 0) {
+      _kernel.OneEmpty(at, first + second);
       return;
     }
     if (Settles(std::span<const char16_t>{_shared ? _characters.data() : units,
-                                          first.size},
+                                          first},
                 std::span<const char16_t>{text, second}, at)) {
       return;
     }
-    const bool swapped = !_shared && first.size > second;
-    const auto [shorter, longer] = std::minmax(first.size, second);
+    const bool swapped = !_shared && first > second;
+    const auto [shorter, longer] = std::minmax(first, second);
     _rows[kWindowRows - ++_wide] = {
       .at = at,
       .swapped = swapped,
       .start = static_cast<uint32_t>(_arena_used),
-      .pattern_size = static_cast<uint32_t>(_shared ? first.size : shorter),
+      .pattern_size = static_cast<uint32_t>(_shared ? first : shorter),
       .text_size = static_cast<uint32_t>(_shared ? second : longer)};
     _arena_used += static_cast<size_t>(text - units) + second;
     if (_wide % kLanes == 0 &&
@@ -920,7 +917,7 @@ class LaneRun {
     if (_shared && !_shared_wide) {
       ShareCharacters();
     }
-    if (!_exact) {
+    if (_shared && !_codes.complete) {
       for (size_t lane = 0; lane < count; ++lane) {
         RunAlone(_short.at[lane]);
       }
@@ -930,15 +927,15 @@ class LaneRun {
     const auto decode = [&](size_t lane, const ShortTexts& texts, Side side,
                             std::array<uint32_t, kLanes>& sizes,
                             LaneStrings& strings) {
-      const auto decoded = DecodeShort(texts[lane], sizes[lane], slot,
-                                       {.codes = &_codes, .side = side});
-      sizes[lane] = static_cast<uint32_t>(decoded.size);
+      const size_t size = DecodeShort(texts[lane], sizes[lane], slot,
+                                      {.codes = &_codes, .side = side});
+      sizes[lane] = static_cast<uint32_t>(size);
       strings.Set(lane, slot, kSlotUnits * sizeof(char16_t));
       slot += kSlotUnits;
     };
     for (size_t lane = 0; lane < count; ++lane) {
       if (!_shared) {
-        _codes.count = 0;
+        _codes.Clear();
         decode(lane, _short_patterns, Side::Pattern, _short.pattern_size,
                patterns);
       }
@@ -1061,7 +1058,6 @@ class LaneRun {
   Kernel& _kernel;
   const DistanceBatch _batch;
   const bool _lower;
-  bool _exact = true;
   SharedPattern _shared;
   SharedPattern _shared_wide;
   std::string_view _constant;

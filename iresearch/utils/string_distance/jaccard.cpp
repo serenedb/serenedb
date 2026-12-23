@@ -98,7 +98,7 @@ class CharacterSets {
   IRS_FORCE_INLINE double Overlap(std::string_view a, bool constant,
                                   std::string_view b) {
     if (!_ready) {
-      _codes.count = 0;
+      _codes.Clear();
       _a = Load(a, _a_units);
       _a_distinct = 0;
       _marked = false;

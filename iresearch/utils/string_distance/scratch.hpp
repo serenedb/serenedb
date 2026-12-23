@@ -166,12 +166,11 @@ decltype(auto) WithUnits(TextUnit unit, std::string_view a, std::string_view b,
              rest);
   }
   SupplementaryCodes codes;
-  bool exact;
   char16_t* units;
   const auto rest = reserve(units);
-  const auto x = LoadUnits<char16_t>(
-    unit, a, units, {.codes = &codes, .side = Side::Pattern}, &exact);
-  if (exact) {
+  const auto x = LoadUnits<char16_t>(unit, a, units,
+                                     {.codes = &codes, .side = Side::Pattern});
+  if (codes.complete) {
     const auto y = LoadUnits<char16_t>(unit, b, units + a_room,
                                        {.codes = &codes, .side = Side::Text});
     return WithFolded(

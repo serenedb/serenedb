@@ -227,6 +227,8 @@ const std::vector<std::vector<std::string>> kAlphabets = {
   {"a", "\xF0\x9F\x98\x80", "\xF0\x9F\x98\x81", "\xC3\xA9"},
   {"a", "\xFF", "\xE4\xB8", "\x80", "\xC3", "\xC3\xA9", "\xED\xA0\x80",
    "\xC0\x80", std::string(1, '\0')},
+  {"a", "b", "c", "\xF0\x9F\x98\x80", "\xF0\x9F\x98\x81", "\xF0\x9F\x98",
+   "\xF4\x90\x80\x80", "\xF0\x80\x80\x80", "\xE6\x96\x87", "\xD0\xB4"},
 };
 constexpr size_t kLengths[] = {0,   1,   7,   8,   9,   11,  12, 13, 15,
                                16,  17,  31,  32,  33,  63,  64, 65, 127,
@@ -508,6 +510,37 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
         }
       }
     });
+}
+
+TEST_P(StringDistanceTest, a_character_ends_where_the_next_one_starts) {
+  const std::string emoji = "\xF0\x9F\x98\x80";
+  const std::string endless = "\xC3" + std::string(3000, '\x80');
+  const std::string replaced = "\xEF\xBF\xBD";
+  for (const std::string_view end : {"", "x", "\xF0\x9F\x98"}) {
+    const std::string a = absl::StrCat("x", endless, emoji, "y", end);
+    const std::string b =
+      absl::StrCat("x", replaced, emoji, "y", end.size() > 1 ? replaced : end);
+    for (const auto& measure : kMeasures) {
+      EXPECT_EQ(0, measure.Distance(TextUnit::Character, a, b)) << end.size();
+      EXPECT_EQ(1, measure.Distance(TextUnit::Character, a + "z", b));
+    }
+    EXPECT_EQ(0, irs::EditDistance(irs::kHamming, TextUnit::Character, a, b));
+    for (const auto metric : kJaroMetrics) {
+      EXPECT_EQ(1, irs::JaroSimilarity(metric, TextUnit::Character, a, b));
+    }
+    const Text x{a};
+    const Text y{b};
+    double overlap = 0;
+    irs::JaccardSimilarities(
+      {.unit = TextUnit::Character,
+       .a = {.data = &x.Value(), .sel = nullptr, .constant = false},
+       .b = {.data = &y.Value(), .sel = nullptr, .constant = false},
+       .rows = nullptr,
+       .count = 1,
+       .context = nullptr},
+      &overlap);
+    EXPECT_EQ(1, overlap);
+  }
 }
 
 TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {

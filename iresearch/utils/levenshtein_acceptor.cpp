@@ -59,9 +59,8 @@ std::vector<char32_t> SymbolsOf(bytes_view target, TextUnit unit) {
   for (auto rest = ViewCast<char>(target); !rest.empty();) {
     const auto valid = utf8_utils::ValidPrefixLength(rest.data(), rest.size());
     size += string_distance::DecodeCharacters(
-              rest.substr(0, valid), symbols.data() + size,
-              string_distance::UnitCodes<char32_t>{})
-              .size;
+      rest.substr(0, valid), symbols.data() + size,
+      string_distance::UnitCodes<char32_t>{});
     rest.remove_prefix(valid);
     if (!rest.empty()) {
       symbols[size++] = kInvalidSymbol;

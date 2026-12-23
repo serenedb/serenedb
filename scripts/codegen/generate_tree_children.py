@@ -49,8 +49,6 @@ CHILDREN = {
     'ResultModifier': 'EnumerateChildren(*{}, children);',
 }
 
-EXPRESSION = 'std::unique_ptr<ParsedExpression>'
-
 CONTAINERS = {
     'std::vector': (0, ''),
     'std::map': (1, '.second'),
@@ -107,6 +105,11 @@ def split_arguments(text):
     return [argument.strip() for argument in arguments]
 
 
+def pointee(kind):
+    owned = re.fullmatch(r'std::unique_ptr<(.*)>|(.*)\*', kind)
+    return owned and (owned[1] or owned[2])
+
+
 class Generator:
     def __init__(self, classes):
         self.classes = classes
@@ -123,22 +126,19 @@ class Generator:
 
     def value(self, kind, access, depth):
         indent = '\t' * depth
-        owned = re.fullmatch(r'std::unique_ptr<(.*)>', kind)
+        owned = pointee(kind)
         if owned:
-            kind = owned[1] + '*'
-        if kind.endswith('*'):
-            pointee = kind[:-1]
-            if pointee in CHILDREN:
-                body = [f'{indent}\t{CHILDREN[pointee].format(access)}']
+            if owned in CHILDREN:
+                body = [f'{indent}\t{CHILDREN[owned].format(access)}']
             else:
-                body = self.described(pointee, f'{access}->', depth + 1)
+                body = self.described(owned, f'{access}->', depth + 1)
             return [f'{indent}if ({access}) {{', *body, f'{indent}}}'] if body else []
         container = re.fullmatch(r'([\w:]+)<(.*)>', kind)
         if container and container[1] in CONTAINERS:
             argument, element = CONTAINERS[container[1]]
             item = f'item{depth}'
             item_kind = split_arguments(container[2])[argument]
-            if item_kind == EXPRESSION:
+            if pointee(item_kind) == 'ParsedExpression':
                 body = [f'{indent}\t{CHILDREN["ParsedExpression"].format(item + element)}']
             else:
                 body = self.value(item_kind, item + element, depth + 1)

@@ -42,8 +42,23 @@ statement ok
 INSERT INTO test VALUES (22, 10);
 
 #Using VALUES incorrectly, too many values
+onlyif duckdb
 statement error
 INSERT INTO test VALUES (22, 10, 10)
+----
+<REGEX>:.*table "test" has 2 columns.*
+
+
+skipif duckdb
+statement error
+INSERT INTO test VALUES (22, 10, 10)
+----
+<REGEX>:.*Cannot insert a non-DEFAULT value into generated column "bar".*
+
+
+skipif duckdb
+statement error
+INSERT INTO test VALUES (22, 10, 10, 10)
 ----
 <REGEX>:.*table "test" has 2 columns.*
 

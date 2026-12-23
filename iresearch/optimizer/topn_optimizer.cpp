@@ -169,6 +169,10 @@ static bool BeatsPerfectHash(ClientContext &context, const GroupLimitOrder &orde
 	return COST_OF_HASHING * std::max(order.part_read * row_groups, threads) < row_groups;
 }
 
+static bool SavesReading(ClientContext &context, const GroupLimitOrder &order, const idx_t limit) {
+	return order.part_read < 0.5 && GroupedAggregateData::LimitFitsInMemory(context, limit);
+}
+
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
 	    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() != LimitNodeType::UNSET)) {
@@ -191,11 +195,8 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	const auto groups = aggregate->EstimateCardinality(context);
-	if (!GroupedAggregateData::LimitCutsGroups(context, total, groups, false)) {
-		return;
-	}
 	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, PartOfGroups(total, groups));
-	if (order.part_read >= 0.5 && !GroupedAggregateData::LimitCutsGroups(context, total, groups, true)) {
+	if (!SavesReading(context, order, total) && !GroupedAggregateData::LimitCutsGroups(context, total, groups)) {
 		return;
 	}
 	const auto [order_type, null_type] = order.modifiers;
@@ -264,20 +265,28 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		}
 	}
 	const auto group = leading.GetIndex();
+	if (group >= aggregate->groups.size()) {
+		return true;
+	}
 	const auto limit = op.limit + op.offset;
 	const auto groups = aggregate->EstimateCardinality(context);
-	if (group < aggregate->groups.size() && GroupedAggregateData::LimitCutsGroups(context, limit, groups, false)) {
-		const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
-		auto &group_limit = aggregate->group_limit;
-		group_limit.filter_column = group;
-		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(modifiers.order_type),
-		                                     modifiers.null_type == OrderByNullType::NULLS_FIRST);
-		if (group_limit.filter && groups <= idx_t(1) << PerfectHashBudget::MAX_BITS) {
-			group_limit.beats_perfect_hash =
-			    BeatsPerfectHash(context, RowGroupPruner::EstimateGroupLimitOrder(context, *aggregate, group, modifiers,
-			                                                                      PartOfGroups(limit, groups)));
-		}
+	const auto rows = aggregate->children[0]->EstimateCardinality(context);
+	const OrderModifiers modifiers(op.orders[0].type, op.orders[0].null_order);
+	GroupLimitOrder order;
+	if (limit > GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS ||
+	    groups <= idx_t(1) << PerfectHashBudget::MAX_BITS) {
+		order = RowGroupPruner::EstimateGroupLimitOrder(context, *aggregate, group, modifiers,
+		                                                PartOfGroups(limit, groups));
 	}
+	if (!SavesReading(context, order, limit) &&
+	    !GroupedAggregateData::TopCutsGroups(context, limit, groups, rows)) {
+		return true;
+	}
+	auto &group_limit = aggregate->group_limit;
+	group_limit.filter_column = group;
+	group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(modifiers.order_type),
+	                                     modifiers.null_type == OrderByNullType::NULLS_FIRST);
+	group_limit.beats_perfect_hash = group_limit.filter && BeatsPerfectHash(context, order);
 	return true;
 }
 

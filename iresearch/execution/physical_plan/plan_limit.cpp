@@ -108,7 +108,7 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	auto &data = aggregate->grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
 	if (!group_limit.limit.IsValid() &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality, true)) {
+	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
 		return;
 	}
 	group_limit.limit = limit;

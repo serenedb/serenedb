@@ -216,19 +216,13 @@ namespace {
 
 class KeyStatistics {
 public:
-	KeyStatistics(const std::vector<PartitionStatistics> &row_groups, const StorageIndex &storage_index_p,
-	              const LogicalType &type)
-	    : storage_index(storage_index_p),
-	      column_type(type == LogicalType::VARCHAR ? OrderByColumnType::STRING : OrderByColumnType::NUMERIC) {
+	KeyStatistics(const std::vector<PartitionStatistics> &row_groups, const StorageIndex &storage_index) {
 		static constexpr idx_t MAXIMUM_ROW_GROUPS = 1024;
 		for (idx_t i = 0; i < row_groups.size(); i += row_groups.size() / MAXIMUM_ROW_GROUPS + 1) {
 			counts.push_back(row_groups[i].count);
-			if (auto &access = row_groups[i].partition_row_group) {
-				statistics.emplace_back(access->GetColumnStatistics(storage_index),
-				                        access->MinMaxIsExact(storage_index));
-			} else {
-				statistics.emplace_back();
-			}
+			auto &access = row_groups[i].partition_row_group;
+			statistics.push_back(access ? access->GetColumnStatistics(storage_index)
+			                            : optionally_owned_ptr<const BaseStatistics>());
 		}
 	}
 
@@ -241,24 +235,40 @@ public:
 
 	double PartRead(const OrderModifiers &order, const double needed_part) const {
 		const auto rows = absl::c_accumulate(counts, idx_t(0));
-		const auto needed_rows = LossyNumericCast<idx_t>(needed_part * static_cast<double>(rows)) + 1;
-		const auto order_by =
-		    order.order_type == OrderType::ASCENDING ? OrderByStatistics::MIN : OrderByStatistics::MAX;
-		const RowGroupOrderOptions options(storage_index, order_by, order.order_type, order.null_type, column_type,
-		                                   needed_rows);
-		idx_t read = 0;
-		for (const auto row_group :
-		     RowGroupReorderer::OrderPartitions(options, statistics, [&](idx_t i) { return counts[i]; })) {
-			read += counts[row_group];
+		const auto is_ascending = order.order_type == OrderType::ASCENDING;
+		const auto first = is_ascending ? OrderByStatistics::MIN : OrderByStatistics::MAX;
+		const auto last = is_ascending ? OrderByStatistics::MAX : OrderByStatistics::MIN;
+		std::vector<std::pair<RowGroupOrderKey, idx_t>> ends;
+		for (idx_t i = 0; i < counts.size(); i++) {
+			if (const auto &stats = statistics[i]) {
+				ends.emplace_back(RowGroupOrderKeys::Get(*stats, last, order.order_type, order.null_type), counts[i]);
+			}
 		}
-		return rows == 0 ? 1 : static_cast<double>(read) / static_cast<double>(rows);
+		absl::c_sort(ends);
+		idx_t covered = 0;
+		const auto bound = absl::c_find_if(ends, [&](const auto &end) {
+			covered += end.second;
+			return static_cast<double>(covered) >= needed_part * static_cast<double>(rows);
+		});
+		if (bound == ends.end()) {
+			return 1;
+		}
+		idx_t read = 0;
+		for (idx_t i = 0; i < counts.size(); i++) {
+			const auto &stats = statistics[i];
+			if (!stats || (order.null_type == OrderByNullType::NULLS_FIRST && stats->CanHaveNull()) ||
+			    RowGroupOrderKeys::Get(*stats, first, order.order_type, order.null_type) <= bound->first) {
+				read += counts[i];
+			}
+		}
+		return static_cast<double>(read) / static_cast<double>(rows);
 	}
 
 private:
 	idx_t RowGroupsAtEnd(const OrderByStatistics order_by, const OrderType order_type) const {
 		RowGroupOrderKey end;
 		idx_t reached = 0;
-		for (auto &[stats, min_max_is_exact] : statistics) {
+		for (auto &stats : statistics) {
 			if (!stats) {
 				continue;
 			}
@@ -275,9 +285,7 @@ private:
 		return reached;
 	}
 
-	const StorageIndex storage_index;
-	const OrderByColumnType column_type;
-	std::vector<RowGroupReorderer::PartitionOrderStatistics> statistics;
+	std::vector<optionally_owned_ptr<const BaseStatistics>> statistics;
 	std::vector<idx_t> counts;
 };
 
@@ -325,7 +333,7 @@ GroupLimitOrder RowGroupPruner::FindGroupLimitOrder(ClientContext &context, Logi
 			known = scans.emplace(known, scan, RowGroupsOf(context, *scan));
 		}
 		const auto &row_groups = known->second;
-		const KeyStatistics statistics(row_groups, storage_index, aggregate.groups[group]->GetReturnType());
+		const KeyStatistics statistics(row_groups, storage_index);
 		const OrderModifiers modifiers(statistics.RarerEnd(), OrderByNullType::NULLS_LAST);
 		const auto part_read = statistics.PartRead(modifiers, needed_part);
 		if (best.row_groups == 0 || part_read < best.part_read) {
@@ -344,7 +352,7 @@ GroupLimitOrder RowGroupPruner::EstimateGroupLimitOrder(ClientContext &context, 
 		return {group, modifiers};
 	}
 	const auto row_groups = RowGroupsOf(context, *scan);
-	const KeyStatistics statistics(row_groups, storage_index, aggregate.groups[group]->GetReturnType());
+	const KeyStatistics statistics(row_groups, storage_index);
 	return {group, modifiers, statistics.PartRead(modifiers, needed_part), row_groups.size()};
 }
 

@@ -32,11 +32,13 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 		}
 		group_limit.AddColumn(source.column.GetIndex(), order.type, order.null_order);
 	}
-	if (group_limit.LeadsByGroup(data.groups.size()) &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality, false)) {
+	const auto filters_scan = data.group_limit.FilterColumn() == group_limit.columns[0];
+	if (group_limit.LeadsByGroup(data.groups.size()) && !filters_scan &&
+	    !GroupedAggregateData::TopCutsGroups(context, limit, aggregate->estimated_cardinality,
+	                                         aggregate->children[0].get().estimated_cardinality)) {
 		return false;
 	}
-	if (data.group_limit.FilterColumn() == group_limit.columns[0]) {
+	if (filters_scan) {
 		group_limit.filter = std::move(data.group_limit.filter);
 		group_limit.filter_column = group_limit.columns[0];
 	}

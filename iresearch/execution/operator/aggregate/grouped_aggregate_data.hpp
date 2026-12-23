@@ -55,7 +55,9 @@ public:
 	static bool CanLimitGroups(const std::vector<std::unique_ptr<Expression>> &groups,
 	                           const std::vector<std::unique_ptr<Expression>> &aggregates,
 	                           const std::vector<GroupingSet> &grouping_sets, bool has_grouping_functions);
-	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t group_count, bool stops_without_bound);
+	static bool LimitFitsInMemory(ClientContext &context, idx_t limit);
+	static bool LimitCutsGroups(ClientContext &context, idx_t limit, idx_t groups);
+	static bool TopCutsGroups(ClientContext &context, idx_t limit, idx_t groups, idx_t rows);
 	static bool HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups);
 
 	void InitializeGroupby(std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> expressions,

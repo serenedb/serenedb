@@ -1,0 +1,100 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg (TYPE postgres);
+
+statement ok
+CREATE SCHEMA pg.${__DATABASE__};
+
+# BIT without a length is bit(1) in PostgreSQL, and PostgreSQL has no TINYINT, BLOB or UBIGINT.
+statement count 1
+CREATE TABLE pg.${__DATABASE__}.from_query AS SELECT B'10101' AS b, [B'1', B'01011', NULL] AS bits;
+
+statement ok
+CREATE TYPE pg.public.${__DATABASE__}_composite AS STRUCT(b BIT, tiny TINYINT);
+
+statement ok
+CREATE TABLE pg.${__DATABASE__}.altered(b BIT, bits BIT[]);
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN added_b BIT;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN added_bits BIT[];
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN tiny TINYINT DEFAULT 7;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN bytes BLOB;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN single REAL;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}.altered ADD COLUMN big UBIGINT;
+
+query
+SELECT * FROM postgres_query('pg', $$
+  SELECT replace(c.relname, '${__DATABASE__}_', '') AS "table", a.attname AS "column", format_type(a.atttypid, a.atttypmod) AS type
+  FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE (n.nspname = '${__DATABASE__}' OR c.relname = '${__DATABASE__}_composite') AND a.attnum > 0 ORDER BY 1, a.attnum
+$$);
+----
+table	column	type
+altered	b	bit varying
+altered	bits	bit varying[]
+altered	added_b	bit varying
+altered	added_bits	bit varying[]
+altered	tiny	smallint
+altered	bytes	bytea
+altered	single	real
+altered	big	numeric(20,0)
+composite	b	bit varying
+composite	tiny	smallint
+from_query	b	bit varying
+from_query	bits	bit varying[]
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.from_query VALUES (B'00', [B'000', B'1']);
+
+query
+SELECT b, bits FROM pg.${__DATABASE__}.from_query ORDER BY bit_length(b);
+----
+b	bits
+00	{000,1}
+10101	{1,01011,NULL}
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.altered VALUES (B'00', [B'000'], B'10101', [B'1', B'01011'], -128, 'ab'::BLOB, 0.5, 18446744073709551615);
+
+query
+SELECT * FROM pg.${__DATABASE__}.altered;
+----
+b	bits	added_b	added_bits	tiny	bytes	single	big
+00	{000}	10101	{1,01011}	-128	\\x6162	0.5	18446744073709551615
+
+# UPDATE sends the new values through a temporary table.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.fixed_length(b bit(5), bits bit(5)[])');
+
+statement ok
+CALL pg_clear_cache();
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.fixed_length VALUES (B'00000', NULL);
+
+statement count 1
+UPDATE pg.${__DATABASE__}.fixed_length SET b = B'10101', bits = [B'10101', B'11111'];
+
+query
+SELECT * FROM pg.${__DATABASE__}.fixed_length;
+----
+b	bits
+10101	{10101,11111}
+
+statement ok
+CALL postgres_execute('pg', 'DROP SCHEMA ${__DATABASE__} CASCADE');
+
+statement ok
+DROP TYPE pg.public.${__DATABASE__}_composite;

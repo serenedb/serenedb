@@ -463,8 +463,8 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 
 	transaction.Query(absl::StrCat(prefix, " ADD COLUMN  ", info.if_column_not_exists ? "IF NOT EXISTS " : "",
 	                               PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName()), " ",
-	                               info.new_column.Type().ToString(), has_default ? " DEFAULT " : "",
-	                               default_value));
+	                               PostgresUtils::TypeToString(PostgresUtils::ToPostgresType(info.new_column.Type())),
+	                               has_default ? " DEFAULT " : "", default_value));
 }
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, RemoveColumnInfo &info) {

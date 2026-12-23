@@ -119,23 +119,3 @@ SELECT COUNT(*) FROM s.all_types WHERE varchar_array IS NOT DISTINCT FROM getvar
 ----
 count
 2
-
-# PostgreSQL BIT defaults to one bit. VARBIT must preserve different lengths and leading zeros, even in arrays.
-statement count 1
-CREATE TABLE s.bits AS SELECT B'10101' AS b, [B'1', B'01011', NULL] AS bits;
-
-query
-SELECT * FROM postgres_query('s', 'SELECT pg_typeof(b)::text AS scalar_type, pg_typeof(bits)::text AS array_type FROM bits');
-----
-scalar_type	array_type
-bit varying	bit varying[]
-
-statement ok
-INSERT INTO s.bits VALUES (B'00', [B'000', B'1']);
-
-query
-SELECT b, bits FROM s.bits ORDER BY bit_length(b);
-----
-b	bits
-00	{000,1}
-10101	{1,01011,NULL}

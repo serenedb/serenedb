@@ -242,9 +242,9 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
                                   const std::vector<std::string>& names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
-    if (col_id < bind.columns.expressions.size() &&
-        !bind.columns.expressions[col_id].empty()) {
-      return bind.columns.expressions[col_id];
+    if (const auto pushed = bind.columns.pushed.find(col_id);
+        pushed != bind.columns.pushed.end()) {
+      return pushed->second.expression;
     }
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
         col_id < bind.columns.types.size()) {

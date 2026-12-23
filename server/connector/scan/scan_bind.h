@@ -33,6 +33,7 @@
 #include <iresearch/search/scorers/scorer.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <map>
@@ -218,20 +219,23 @@ struct ViewSpec {
   std::optional<ViewFastPath> fast_path;
 };
 
+struct PushedOutput {
+  irs::ScanColumn output;
+  std::string expression;
+
+  bool operator==(const PushedOutput&) const = default;
+};
+
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
-  std::vector<irs::ScanColumn> outputs;
-  std::vector<std::string> expressions;
+  irs::containers::FlatHashMap<duckdb::idx_t, PushedOutput> pushed;
 
-  void Add(ColumnId id, duckdb::LogicalType type) {
-    ids.push_back(id);
-    outputs.push_back(irs::ScanColumn::Values(type));
-    types.push_back(std::move(type));
-    expressions.emplace_back();
+  irs::ScanColumn Output(duckdb::idx_t column) const {
+    const auto it = pushed.find(column);
+    return it != pushed.end() ? it->second.output
+                              : irs::ScanColumn::Values(types[column]);
   }
-
-  bool operator==(const ScanColumns&) const = default;
 };
 
 struct RelationSpec {

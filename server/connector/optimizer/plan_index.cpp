@@ -141,7 +141,8 @@ AppendedColumn PlannedScan::AppendColumn(connector::ColumnId id,
   auto& get = *_get;
   auto& columns = _bind->columns;
   const auto bind_column = columns.ids.size();
-  columns.Add(id, type);
+  columns.ids.push_back(id);
+  columns.types.push_back(type);
   get.returned_types.push_back(type);
   get.names.emplace_back(name);
   const auto get_column = get.GetColumnIds().size();

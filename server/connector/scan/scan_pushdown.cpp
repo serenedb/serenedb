@@ -183,14 +183,11 @@ bool IResearchPushdownProjectionExpression(
   }
   const auto bind_column = column.GetPrimaryIndex();
   auto& columns = bind.columns;
-  if (bind_column >= columns.ids.size() ||
-      columns.outputs[bind_column].Derived() ||
-      !bind.relation.Reads(columns.ids[bind_column])) {
-    return false;
-  }
-  columns.outputs[bind_column] = std::move(*output);
-  columns.expressions[bind_column] = input.expr.ToString();
-  return true;
+  return bind_column < columns.ids.size() &&
+         bind.relation.Reads(columns.ids[bind_column]) &&
+         columns.pushed
+           .try_emplace(bind_column, std::move(*output), input.expr.ToString())
+           .second;
 }
 
 }  // namespace sdb::connector

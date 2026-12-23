@@ -599,7 +599,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
           state.projected_types.push_back(col_index.GetScanType());
         } else {
           state.projected_types.push_back(
-            bind_data.columns.outputs[col_id].Type());
+            bind_data.columns.Output(col_id).Type());
         }
       }
     } else {
@@ -679,7 +679,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
-        .output = bind_data.columns.outputs[bind_col]};
+        .output = bind_data.columns.Output(bind_col)};
       if (proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {
@@ -712,7 +712,7 @@ void ClassifyColumnstoreProjections(ScanGlobalState& state,
       irs::ColumnstoreProjection cp{
         .output_slot = proj,
         .column_id = col_id,
-        .output = bind_data.columns.outputs[bind_col]};
+        .output = bind_data.columns.Output(bind_col)};
       if (info->store_values && proj < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj];
         if (column_index.IsPushdownExtract() && column_index.HasChildren()) {

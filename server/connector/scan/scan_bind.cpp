@@ -304,7 +304,8 @@ std::unique_ptr<ScanBindData> MakeTableScanBindData(
   data->columns.ids.reserve(table.GetColumns().LogicalColumnCount());
   data->columns.types.reserve(table.GetColumns().LogicalColumnCount());
   for (const auto& column : table.GetColumns().Logical()) {
-    data->columns.Add(TableColumnId(column), column.Type());
+    data->columns.ids.emplace_back(TableColumnId(column));
+    data->columns.types.emplace_back(column.Type());
   }
   return data;
 }
@@ -333,7 +334,8 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   irs::containers::ReserveMore(data->columns.types, view_base.names.size());
   irs::containers::ReserveMore(spec.column_names, view_base.names.size());
   for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
-    data->columns.Add(i, view_base.types[i]);
+    data->columns.ids.emplace_back(i);
+    data->columns.types.emplace_back(view_base.types[i]);
     spec.column_names.emplace_back(view_base.names[i].GetIdentifierName());
   }
   return data;
@@ -509,7 +511,8 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
-  if (columns != o.columns || partitions_to_scan != o.partitions_to_scan) {
+  if (columns.ids != o.columns.ids || columns.pushed != o.columns.pushed ||
+      partitions_to_scan != o.partitions_to_scan) {
     return false;
   }
   if (view) {
@@ -526,9 +529,7 @@ bool ScanBindData::HasPushdowns() const noexcept {
          score.top_n_consumed || score.order ||
          score.static_floor != std::numeric_limits<float>::lowest() ||
          offsets.Active() || ts_dict.Active() || plan_cache.deferred ||
-         absl::c_any_of(columns.outputs, [](const irs::ScanColumn& output) {
-           return output.Derived();
-         });
+         !columns.pushed.empty();
 }
 
 bool ScanBindData::ReadsParametersAtExecution() const {

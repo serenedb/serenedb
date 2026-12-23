@@ -1016,16 +1016,12 @@
       {
         "id": 203,
         "name": "body",
-        "type": "std::string",
-        "serialize_property": "BodyToString(body)"
+        "type": "std::string"
       }
     ],
     "methods": {
       "SetName": [
         "name"
-      ],
-      "SetBody": [
-        "body"
       ]
     }
   }

@@ -60,8 +60,6 @@ SQLStatement:
   by_value: true
   rules:
     - Statement
-    - JobBody
-    - JobScript
     - AlterStatement
     - AnalyzeStatement
     - AttachStatement
@@ -1862,6 +1860,17 @@ overrides:
   IncludedColumn:
     type: "IncludedColumnDefinition"
     by_value: true
+  # create_job.gram
+  JobBody:
+    type: "std::string"
+    by_value: true
+  JobScript:
+    type: "std::string"
+    by_value: true
+  JobStatement:
+    type: "std::string"
+    by_value: true
+    pass_location: true
   # create_schema.gram
   SchemaAuthorization: "RoleSpec"
   # create_table.gram

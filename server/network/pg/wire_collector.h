@@ -209,8 +209,9 @@ class WireSinkContext {
 };
 
 // get_result_collector hook: returns the wire collector when a WireSinkContext
-// is armed in the ConnectionContext and the statement returns rows; falls
-// back to DuckDB's stock collector choice otherwise.
+// is armed in the ConnectionContext and the statement returns rows, or one that
+// drops them for discard_rows; falls back to DuckDB's stock collector choice
+// otherwise.
 std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data);
 

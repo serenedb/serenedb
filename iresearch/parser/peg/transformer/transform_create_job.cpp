@@ -3,32 +3,31 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/statement/multi_statement.hpp"
+#include "iresearch/parser/statement/explain_statement.hpp"
 
 namespace duckdb {
+
+static void CheckOnlyStatement(const SQLStatement &body) {
+	const bool explained = body.type == StatementType::EXPLAIN_STATEMENT;
+	auto &statement = explained ? *body.Cast<ExplainStatement>().stmt : body;
+	if (statement.type == StatementType::TRANSACTION_STATEMENT) {
+		throw ParserException("CREATE JOB body cannot be a transaction statement");
+	}
+	if (explained && statement.type == StatementType::MULTI_STATEMENT) {
+		throw ParserException("CREATE JOB body cannot be a statement that runs as several statements");
+	}
+}
 
 std::unique_ptr<CreateStatement>
 PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const std::optional<bool> &if_not_exists,
                                               const QualifiedName &qualified_name, JobScheduleInfo job_schedule,
-                                              const std::optional<bool> &job_suspended, std::unique_ptr<SQLStatement> statement) {
-	transformer.PivotEntryCheck("job");
-	if (statement->type == StatementType::MULTI_STATEMENT && statement->query.empty()) {
-		throw ParserException(
-		    "CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$");
-	}
+                                              const std::optional<bool> &job_suspended, std::string job_body) {
 	if (transformer.ParamCount() > 0) {
 		throw ParserException("CREATE JOB cannot have parameters");
 	}
 	auto result = std::make_unique<CreateStatement>();
 	auto info = std::make_unique<CreateJobInfo>();
-	if (statement->type == StatementType::MULTI_STATEMENT) {
-		info->body = std::move(statement->Cast<MultiStatement>().statements);
-	} else {
-		info->body.push_back(std::move(statement));
-	}
-	if (info->body.size() == 1 && info->body[0]->type == StatementType::TRANSACTION_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a transaction statement");
-	}
+	info->body = std::move(job_body);
 	info->SetQualifiedName(qualified_name);
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	info->parsed_schedule = std::make_unique<JobScheduleInfo>(std::move(job_schedule));
@@ -37,8 +36,7 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
 	return result;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTransformer &transformer,
-                                                                   const std::string &string_literal) {
+std::string PEGTransformerFactory::TransformJobScript(PEGTransformer &transformer, const std::string &string_literal) {
 	Parser parser(transformer.options);
 	parser.ParseQuery(string_literal);
 	if (parser.statements.empty()) {
@@ -49,10 +47,17 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformJobScript(PEGTrans
 			throw ParserException("CREATE JOB cannot have parameters");
 		}
 	}
-	auto script = std::make_unique<MultiStatement>();
-	script->statements = std::move(parser.statements);
-	script->query = string_literal;
-	return std::move(script);
+	if (parser.statements.size() == 1) {
+		CheckOnlyStatement(*parser.statements[0]);
+	}
+	return string_literal;
+}
+
+std::string PEGTransformerFactory::TransformJobStatement(PEGTransformer &transformer,
+                                                         std::unique_ptr<SQLStatement> statement, optional_idx offset) {
+	CheckOnlyStatement(*statement);
+	transformer.pivot_entries.clear();
+	return std::string(transformer.SourceFrom(offset.GetIndex()));
 }
 
 JobScheduleInfo PEGTransformerFactory::TransformJobEvery(PEGTransformer &transformer,

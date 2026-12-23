@@ -116,12 +116,38 @@ duckdb::DataChunk& Rendered(duckdb::ClientContext& context,
   return lstate.text;
 }
 
-class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
+class RowlessCollector : public duckdb::PhysicalResultCollector {
+ public:
+  using PhysicalResultCollector::PhysicalResultCollector;
+
+  std::unique_ptr<duckdb::QueryResult> GetResult(
+    duckdb::GlobalSinkState&) const final {
+    auto collection = std::make_unique<duckdb::ColumnDataCollection>(
+      duckdb::Allocator::DefaultAllocator(), types);
+    return std::make_unique<duckdb::QueryResult>(statement_type, properties,
+                                                 names, std::move(collection),
+                                                 duckdb::ClientProperties{});
+  }
+};
+
+class PhysicalDiscardCollector final : public RowlessCollector {
+ public:
+  using RowlessCollector::RowlessCollector;
+
+  duckdb::SinkResultType Sink(duckdb::ExecutionContext&, duckdb::DataChunk&,
+                              duckdb::OperatorSinkInput&) const final {
+    return duckdb::SinkResultType::NEED_MORE_INPUT;
+  }
+
+  bool ParallelSink() const final { return true; }
+};
+
+class PhysicalPgWireCollector final : public RowlessCollector {
  public:
   PhysicalPgWireCollector(duckdb::PhysicalPlan& physical_plan,
                           duckdb::PreparedStatementData& data,
                           std::shared_ptr<WireSinkContext> ctx)
-    : PhysicalResultCollector(physical_plan, data), _ctx{std::move(ctx)} {}
+    : RowlessCollector(physical_plan, data), _ctx{std::move(ctx)} {}
 
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -248,17 +274,6 @@ class PhysicalPgWireCollector final : public duckdb::PhysicalResultCollector {
     return std::make_unique<PgWireCollectorLocalState>();
   }
 
-  // The rows already went to the wire; the session only needs a valid result
-  // object for the standard fetch/cleanup path.
-  std::unique_ptr<duckdb::QueryResult> GetResult(
-    duckdb::GlobalSinkState& state) const override {
-    auto collection = std::make_unique<duckdb::ColumnDataCollection>(
-      duckdb::Allocator::DefaultAllocator(), types);
-    return std::make_unique<duckdb::QueryResult>(statement_type, properties,
-                                                 names, std::move(collection),
-                                                 duckdb::ClientProperties{});
-  }
-
   bool ParallelSink() const override {
     return _ctx->mode != WireSinkContext::Mode::Direct;
   }
@@ -330,10 +345,13 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
 std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   duckdb::ClientContext& context, duckdb::PreparedStatementData& data) {
   auto ctx = ConnectionContext::Get(context).wire_sink;
-  if (!ctx || ctx->discard_rows ||
-      data.properties.return_type !=
-        duckdb::StatementReturnType::QUERY_RESULT) {
+  if (!ctx || data.properties.return_type !=
+                duckdb::StatementReturnType::QUERY_RESULT) {
     return duckdb::PhysicalResultCollector::GetResultCollector(context, data);
+  }
+  if (ctx->discard_rows) {
+    return std::make_unique<PhysicalDiscardCollector>(*data.physical_plan,
+                                                      data);
   }
   ctx->context = context.shared_from_this();
   ctx->engaged = true;

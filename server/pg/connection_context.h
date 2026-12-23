@@ -240,7 +240,13 @@ class ConnectionContext final : public duckdb::ClientContext {
   bool HadQueryInTransaction() const noexcept {
     return _had_query_in_transaction;
   }
-  void MarkQueryInTransaction() noexcept { _had_query_in_transaction = true; }
+  void MarkQueryInTransaction(
+    const duckdb::StatementProperties& properties) noexcept {
+    _had_query_in_transaction =
+      _had_query_in_transaction ||
+      (IsExplicitTransaction() && (!properties.read_databases.empty() ||
+                                   !properties.modified_databases.empty()));
+  }
   [[nodiscard]] auto InternalStatements() noexcept {
     ++_internal_statements;
     return absl::Cleanup{[this] { --_internal_statements; }};

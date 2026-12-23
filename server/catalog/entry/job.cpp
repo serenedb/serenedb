@@ -41,7 +41,7 @@ JobCatalogEntry::JobCatalogEntry(duckdb::Catalog& catalog,
                           info.GetQualifiedName().Name(), info.oid},
     _schedule{info.schedule},
     _suspended{info.suspended},
-    _body{duckdb::CreateJobInfo::CopyBody(info.body)},
+    _body{info.body},
     _state{std::move(state)} {
   temporary = info.temporary;
   comment = info.comment;
@@ -55,7 +55,7 @@ std::unique_ptr<duckdb::CreateInfo> JobCatalogEntry::GetInfo() const {
   info->SetQualifiedName(GetQualifiedName(name));
   info->schedule = _schedule;
   info->suspended = _suspended;
-  info->body = duckdb::CreateJobInfo::CopyBody(_body);
+  info->body = _body;
   info->temporary = temporary;
   info->comment = comment;
   info->tags = tags;

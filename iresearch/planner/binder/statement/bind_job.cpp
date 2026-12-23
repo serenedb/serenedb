@@ -3,7 +3,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/create_job_info.hpp"
 #include "iresearch/parser/statement/execute_job_statement.hpp"
-#include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/operator/logical_execute_job.hpp"
@@ -39,26 +38,9 @@ void Binder::BindJobSchedule(JobSchedule &schedule, std::unique_ptr<JobScheduleI
 	parsed_schedule.reset();
 }
 
-static void CheckExplainedJobBody(const SQLStatement &body) {
-	if (body.type != StatementType::EXPLAIN_STATEMENT) {
-		return;
-	}
-	auto &statement = *body.Cast<ExplainStatement>().stmt;
-	if (statement.type == StatementType::TRANSACTION_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a transaction statement");
-	}
-	if (statement.type == StatementType::MULTI_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a statement that runs as several statements");
-	}
-}
-
 SchemaCatalogEntry &Binder::BindCreateJobInfo(CreateJobInfo &info) {
 	auto &schema = BindCreateSchema(info);
 	BindJobSchedule(info.schedule, info.parsed_schedule);
-	if (!CreateJobInfo::IsScript(info.body)) {
-		CheckExplainedJobBody(*info.body[0]);
-		info.SetBody(info.body[0]->ToString());
-	}
 	return schema;
 }
 

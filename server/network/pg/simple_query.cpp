@@ -37,7 +37,7 @@ void SimpleQuery::Parse(std::string_view query) {
     }
   }
   _statement = 0;
-  _implicit = _parsed.size() > 1;
+  _implicit = _scope == ImplicitTransaction::PerQuery && _parsed.size() > 1;
 }
 
 bool SimpleQuery::Next(Step& step) {
@@ -60,7 +60,8 @@ bool SimpleQuery::Next(Step& step) {
       return true;
     }
     _tag = sdb::pg::ExpandedCommandTag(command, _peel, _context);
-    _implicit = _implicit || _peel.size() > 1;
+    _implicit = (_implicit && _scope == ImplicitTransaction::PerQuery) ||
+                _peel.size() > 1;
   }
   auto& statement = _peel[_peeled++];
   step.type = statement->type;
@@ -77,7 +78,9 @@ bool SimpleQuery::Next(Step& step) {
 }
 
 bool SimpleQuery::Commits(const Step& step) const {
-  return step.last && _implicit &&
+  const bool ends =
+    _scope == ImplicitTransaction::PerQuery ? step.last : step.ends_raw;
+  return ends && _implicit &&
          step.type != duckdb::StatementType::TRANSACTION_STATEMENT;
 }
 

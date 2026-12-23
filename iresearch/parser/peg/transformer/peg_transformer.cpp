@@ -590,6 +590,23 @@ idx_t PEGTransformer::ParamCount() const {
 	return prepared_statement_parameter_index;
 }
 
+std::string_view PEGTransformer::SourceFrom(idx_t offset) const {
+	const auto outside = [&](idx_t index) {
+		const auto type = token_iterator.GetToken(index).type;
+		return type == TokenType::TERMINATOR || type == TokenType::END_OF_INPUT;
+	};
+	auto last = token_iterator.Position() - 1;
+	while (outside(last)) {
+		last--;
+	}
+	auto first = last;
+	while (token_iterator.GetToken(first).offset > offset) {
+		first--;
+	}
+	const auto &end = token_iterator.GetToken(last).text;
+	return {token_iterator.GetToken(first).text.data(), end.data() + end.size()};
+}
+
 void PEGTransformer::SetParamCount(idx_t new_count) {
 	prepared_statement_parameter_index = new_count;
 }

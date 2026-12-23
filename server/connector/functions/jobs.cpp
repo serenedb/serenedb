@@ -159,8 +159,7 @@ void JobsExecute(duckdb::ClientContext& context,
     output.data[col++].SetValue(count, Count(status.run_count));
     output.data[col++].SetValue(count, Count(status.failure_count));
     output.data[col++].SetValue(count, job.comment);
-    output.data[col++].SetValue(
-      count, duckdb::Value{duckdb::CreateJobInfo::BodyToString(job.Body())});
+    output.data[col++].SetValue(count, duckdb::Value{job.Body()});
     output.data[col++].SetValue(count, duckdb::Value{job.ToSQL()});
     ++count;
   }

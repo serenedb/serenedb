@@ -36,7 +36,8 @@ struct Script {
     sdb::CreateClientContext(irs::Runtime::Get().Db())};
   ImplicitTxnState txn{connection.context->transaction};
   SimpleQuery query{*connection.context,
-                    sdb::ConnectionContext::Get(*connection.context), txn};
+                    sdb::ConnectionContext::Get(*connection.context), txn,
+                    SimpleQuery::ImplicitTransaction::PerQuery};
 };
 
 }  // namespace

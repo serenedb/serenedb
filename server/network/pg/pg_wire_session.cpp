@@ -530,9 +530,6 @@ bool PgWireSession::SetupConnection() {
       }
     };
 
-  _connection_ctx->SetSetting("session_authorization", std::string{UserName()});
-  _connection_ctx->KeepSettingAsDefault("session_authorization");
-
   const auto apply = [&](std::string_view name, std::string_view value) {
     try {
       _connection_ctx->SetSettingChecked(name, std::string{value});
@@ -630,12 +627,7 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingQueryEnsured(
   // precede any query -- enforced by ValidateIsolationLevel). A statement
   // that reads or modifies a database takes a snapshot; SET/SHOW and
   // transaction-control statements do not.
-  if (_connection_ctx->IsExplicitTransaction()) {
-    const auto& props = prepared.GetStatementProperties();
-    if (!props.read_databases.empty() || !props.modified_databases.empty()) {
-      _connection_ctx->MarkQueryInTransaction();
-    }
-  }
+  _connection_ctx->MarkQueryInTransaction(prepared.GetStatementProperties());
   if (!wire) {
     return prepared.Submit(values, DrivenQuery());
   }
@@ -657,12 +649,8 @@ std::unique_ptr<duckdb::QueryResult> PgWireSession::PendingStatementEnsured(
   _connection_ctx->wire_sink = wire;
   auto pending = _conn->Submit(std::move(statement), DrivenQuery());
   _connection_ctx->wire_sink.reset();
-  if (pending && !pending->HasError() &&
-      _connection_ctx->IsExplicitTransaction()) {
-    const auto& props = pending->GetStatementProperties();
-    if (!props.read_databases.empty() || !props.modified_databases.empty()) {
-      _connection_ctx->MarkQueryInTransaction();
-    }
+  if (pending && !pending->HasError()) {
+    _connection_ctx->MarkQueryInTransaction(pending->GetStatementProperties());
   }
   return pending;
 }
@@ -1192,7 +1180,8 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
   while (!query.empty() && query.back() == '\0') {
     query.remove_suffix(1);
   }
-  SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state};
+  SimpleQuery simple{*_conn->context, *_connection_ctx, *_txn_state,
+                     SimpleQuery::ImplicitTransaction::PerQuery};
   const auto refusable = [&](auto&& step) {
     try {
       return step();

@@ -386,6 +386,7 @@ public:
 	bool GetParam(const Identifier &name, idx_t &index, PreparedParamType type);
 	void SetParamCount(idx_t new_count);
 	idx_t ParamCount() const;
+	std::string_view SourceFrom(idx_t offset) const;
 	std::unique_ptr<SQLStatement> CreatePivotStatement(std::unique_ptr<SQLStatement> statement);
 	std::unique_ptr<SQLStatement> GenerateCreateEnumStmt(std::unique_ptr<CreatePivotEntry> entry);
 	void PivotEntryCheck(const std::string &type);

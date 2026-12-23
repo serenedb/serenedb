@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <iresearch/common/enums/statement_type.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <memory>
@@ -45,6 +46,11 @@ class ImplicitTxnState;
 
 class SimpleQuery {
  public:
+  enum class ImplicitTransaction : uint8_t {
+    PerQuery,
+    PerStatement,
+  };
+
   struct Step {
     std::unique_ptr<duckdb::SQLStatement> statement;
     duckdb::StatementType type = duckdb::StatementType::INVALID_STATEMENT;
@@ -54,8 +60,8 @@ class SimpleQuery {
   };
 
   SimpleQuery(duckdb::ClientContext& context, ConnectionContext& connection,
-              ImplicitTxnState& txn)
-    : _context{context}, _connection{connection}, _txn{txn} {}
+              ImplicitTxnState& txn, ImplicitTransaction scope)
+    : _context{context}, _connection{connection}, _txn{txn}, _scope{scope} {}
 
   void Parse(std::string_view query);
 
@@ -77,6 +83,7 @@ class SimpleQuery {
   size_t _raw = 0;
   size_t _peeled = 0;
   size_t _statement = 0;
+  const ImplicitTransaction _scope;
   bool _implicit = false;
 };
 

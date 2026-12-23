@@ -224,6 +224,8 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
   security.session_role = identity.role;
   security.SetCurrentRole(*this, identity.role);
   PublishSuperuser();
+  SetSetting("session_authorization", _user);
+  KeepSettingAsDefault("session_authorization");
   if (!_login_claims.empty()) {
     SetSetting("request.jwt.claims", _login_claims);
     KeepSettingAsDefault("request.jwt.claims");

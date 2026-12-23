@@ -45,17 +45,19 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
+#include <source_location>
 #include <utility>
 
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
 #include "catalog/entry/job.h"
+#include "network/pg/protocol_state.h"
+#include "network/pg/simple_query.h"
+#include "network/pg/wire_collector.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 
@@ -135,9 +137,7 @@ JobDefinition DefinitionOf(catalog::JobCatalogEntry& job) {
           .name = job.name,
           .oid = job.oid,
           .owner = job.permissions.owner,
-          .body = std::make_shared<
-            const std::vector<std::unique_ptr<duckdb::SQLStatement>>>(
-            duckdb::CreateJobInfo::CopyBody(job.Body()))};
+          .body = job.Body()};
 }
 
 size_t HistorySize() {
@@ -239,8 +239,10 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
      .database_id = database->oid,
      .temporary = temporary},
     {.what = "job", .name = job.name.GetIdentifierName()}};
-  ConnectionContext::Get(*connection.conn->context).job_depth = depth;
   context = connection.conn->context;
+  auto& session = ConnectionContext::Get(*context);
+  session.job_depth = depth;
+  context->RunFunctionInTransaction([&] { session.ApplyRoleSettings(); });
   if (!temporary && !job.schema->parent) {
     context->client_data->catalog_search_path->Set(
       {duckdb::CatalogSearchEntry{database->GetName(), job.schema->Name()}},
@@ -254,40 +256,50 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     absl::MutexLock lock{&state.mutex};
     state.contexts.emplace_back(context);
   }
+  auto sink = std::make_shared<network::pg::WireSinkContext>();
+  sink->discard_rows = true;
+  duckdb::ClientConfig::GetConfig(*context).get_result_collector =
+    network::pg::MakeWireCollector;
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
-  auto body = duckdb::CreateJobInfo::CopyBody(*job.body);
-  if (duckdb::CreateJobInfo::IsScript(body)) {
-    duckdb::Parser parser{*context};
-    try {
-      parser.ParseQuery(duckdb::CreateJobInfo::BodyToString(body));
-    } catch (const std::exception& e) {
-      return duckdb::ErrorData{e};
-    }
-    body = std::move(parser.statements);
-  }
-  for (auto& peel : body) {
-    std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
-    statements.push_back(std::move(peel));
-    try {
-      context->PreprocessStatements(statements);
-    } catch (const std::exception& e) {
-      return duckdb::ErrorData{e};
-    }
-    for (auto& statement : statements) {
+  network::pg::ImplicitTxnState txn{context->transaction};
+  network::pg::SimpleQuery query{
+    *context, session, txn,
+    network::pg::SimpleQuery::ImplicitTransaction::PerStatement};
+  try {
+    query.Parse(job.body);
+    for (network::pg::SimpleQuery::Step step; query.Next(step);) {
+      if (!step.statement) {
+        continue;
+      }
       if (Dropped(state)) {
         return duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
                                  "Interrupted!"};
       }
-      auto result = context->Query(std::move(statement), parameters);
+      session.wire_sink = sink;
+      auto result = context->Submit(std::move(step.statement), parameters);
+      session.wire_sink.reset();
+      result->Complete();
       if (result->HasError()) {
         return result->GetErrorObject();
+      }
+      session.MarkQueryInTransaction(result->GetStatementProperties());
+      if (step.type == duckdb::StatementType::TRANSACTION_STATEMENT) {
+        txn.TrackTxnStatement();
+      }
+      if (query.Commits(step) && txn.ShouldCommitAtSync()) {
+        if (auto error = txn.Commit()) {
+          throw irs::SqlException{std::move(*error),
+                                  std::source_location::current()};
+        }
       }
       if (Dropped(state)) {
         return {};
       }
       SDB_PARK_ONCE_ON_FAILURE("pause_job_after_statement");
     }
+  } catch (const std::exception& e) {
+    return duckdb::ErrorData{e};
   }
   return {};
 }

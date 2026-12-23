@@ -83,8 +83,12 @@ public:
 
 	//! category
 	const TableColumnType &Category() const;
-	//! Whether this column is a Generated Column
-	bool Generated() const;
+	bool HasStorage() const {
+		return category != TableColumnType::GENERATED_VIRTUAL;
+	}
+	bool IsComputed() const {
+		return category != TableColumnType::STANDARD;
+	}
 	DUCKDB_API ColumnDefinition Copy() const;
 
 	std::string ToSQLString() const;

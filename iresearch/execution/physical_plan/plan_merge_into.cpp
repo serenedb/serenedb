@@ -70,6 +70,19 @@ static std::vector<std::unique_ptr<BoundConstraint>> CopyBoundConstraints(Logica
 	return result;
 }
 
+namespace {
+
+std::vector<StoredGeneratedColumn> CopyGeneratedColumns(const LogicalMergeInto &op) {
+	std::vector<StoredGeneratedColumn> result;
+	result.reserve(op.generated_columns.size());
+	for (auto &generated : op.generated_columns) {
+		result.emplace_back(generated.column, generated.expression->Copy(), generated.reads);
+	}
+	return result;
+}
+
+} // namespace
+
 //! Plans a merge action through the regular INSERT/UPDATE/DELETE planning of the catalog - the source of the action
 //! takes the place of the child plan that the operators of a regular INSERT/UPDATE/DELETE read from
 static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientContext &context, LogicalMergeInto &op,
@@ -110,6 +123,7 @@ static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientConte
 		update.update_is_del_and_insert = action.update_is_del_and_insert;
 		update.update_column_count = action.update_column_count;
 		update.bound_constraints = CopyBoundConstraints(op);
+		update.generated_columns = CopyGeneratedColumns(op);
 		for (auto &def : op.bound_defaults) {
 			update.bound_defaults.push_back(def->Copy());
 		}
@@ -149,6 +163,7 @@ static std::unique_ptr<MergeIntoOperator> PlanGenericMergeIntoAction(ClientConte
 		LogicalInsert insert(op.table, TableIndex(0));
 		insert.return_chunk = op.return_chunk;
 		insert.bound_constraints = CopyBoundConstraints(op);
+		insert.generated_columns = CopyGeneratedColumns(op);
 		for (auto &def : op.bound_defaults) {
 			insert.bound_defaults.push_back(def->Copy());
 		}

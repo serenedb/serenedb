@@ -149,7 +149,7 @@ bool SyncSession::BeginSync(SyncTable& table) {
     const duckdb::Identifier column{name};
     if (!columns.ColumnExists(column)) {
       missing.push_back(name);
-    } else if (columns.GetColumn(column).Generated()) {
+    } else if (columns.GetColumn(column).IsComputed()) {
       generated.push_back(name);
     }
   }

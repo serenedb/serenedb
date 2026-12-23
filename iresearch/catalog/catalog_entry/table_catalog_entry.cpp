@@ -59,9 +59,9 @@ TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	}
 }
 
-bool TableCatalogEntry::HasGeneratedColumns() const {
+bool TableCatalogEntry::StoresAllColumns() const {
 	auto &columns = GetColumns();
-	return columns.LogicalColumnCount() != columns.PhysicalColumnCount();
+	return columns.LogicalColumnCount() == columns.PhysicalColumnCount();
 }
 
 StorageIndex TableCatalogEntry::GetStorageIndex(const ColumnIndex &column_id) const {
@@ -268,7 +268,7 @@ static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector
 static void VerifyGeneratedExpressionSuccess(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
                                              Expression &expr, column_t index) {
 	auto &col = table.GetColumn(LogicalIndex(index));
-	D_ASSERT(col.Generated());
+	D_ASSERT(!col.HasStorage());
 	ExpressionExecutor executor(context, expr);
 	Vector result(col.Type());
 	try {
@@ -306,7 +306,7 @@ static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntr
 }
 
 static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk) {
-	if (!table.HasGeneratedColumns()) {
+	if (table.StoresAllColumns()) {
 		return;
 	}
 	// Verify the generated columns against the inserted values.
@@ -314,7 +314,7 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	physical_index_set_t bound_columns;
 	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
 	for (auto &col : table.GetColumns().Logical()) {
-		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
+		if (col.HasStorage()) {
 			continue;
 		}
 		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);
@@ -411,7 +411,7 @@ static void BindMissingColumns(TableCatalogEntry &table, LogicalGet &get, Logica
 }
 
 void LogicalUpdate::BindExtraColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
-                                     LogicalUpdate &update, physical_index_set_t &bound_columns,
+                                     LogicalUpdate &update, const physical_index_set_t &bound_columns,
                                      bool reuse_projected_columns) {
 	if (bound_columns.size() <= 1) {
 		return;
@@ -645,7 +645,7 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
 		if (same(col.Name(), info.old_name)) {
 			copy.SetName(info.new_name);
 		}
-		if (col.Generated()) {
+		if (col.IsComputed()) {
 			RenameExpression(copy.GeneratedExpressionMutable(), info, same);
 		}
 		renamed.AddColumn(std::move(copy));

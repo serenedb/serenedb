@@ -56,7 +56,7 @@ std::vector<SortKey> ResolveSortKeys(
         ERR_MSG("column \"", name.GetIdentifierName(), "\" does not exist"));
     }
     const auto& column = columns.GetColumn(name);
-    if (column.Generated()) {
+    if (column.IsComputed()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("SORTED BY cannot use generated column \"",
                               name.GetIdentifierName(), "\""));

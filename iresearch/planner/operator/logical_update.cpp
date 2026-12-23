@@ -7,7 +7,10 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+
+#include <span>
 
 namespace duckdb {
 
@@ -20,6 +23,7 @@ LogicalUpdate::LogicalUpdate(ClientContext &context, const std::unique_ptr<Creat
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
 	bound_constraints = binder->BindConstraints(table);
+	generated_columns = binder->BindStoredGeneratedColumns(table);
 }
 
 idx_t LogicalUpdate::EstimateCardinality(ClientContext &context) {
@@ -58,6 +62,10 @@ std::string LogicalUpdate::GetName() const {
 	}
 #endif
 	return LogicalOperator::GetName();
+}
+
+bool LogicalUpdate::Assigns(PhysicalIndex column) const {
+	return absl::c_linear_search(std::span(columns).first(update_column_count), column);
 }
 
 void LogicalUpdate::RewriteInPlaceUpdates(LogicalOperator &update_op) {

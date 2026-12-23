@@ -1006,7 +1006,7 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
         continue;
       }
       const auto& local = locals.GetColumn(name);
-      if (local.Generated()) {
+      if (local.IsComputed()) {
         info.generated_columns.push_back(column.name);
       } else {
         column.type = local.Type();

@@ -756,7 +756,8 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	std::vector<LogicalIndex> named_column_map;
 	std::vector<LogicalType> expected_types;
 	std::vector<Identifier> expected_names;
-	BindInsertColumnList(table, stmt.info->select_list, false, named_column_map, expected_types, column_index_map);
+	BindInsertColumnList(table, stmt.info->select_list, false, optional_idx(), named_column_map, expected_types,
+	                     column_index_map);
 	expected_names.reserve(named_column_map.size());
 	for (auto &column_index : named_column_map) {
 		expected_names.push_back(table.GetColumn(column_index).Name());
@@ -948,6 +949,34 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 	}
 }
 
+std::unique_ptr<QueryNode> Binder::CopyTableQuery(CatalogEntryRetriever &retriever, const CopyInfo &info) {
+	auto query = std::make_unique<SelectNode>();
+	for (auto &name : info.select_list) {
+		query->select_list.push_back(std::make_unique<ColumnRefExpression>(name));
+	}
+	if (info.select_list.empty()) {
+		const auto entry = retriever.GetEntry(
+		    AclMode::NoRights,
+		    EntryLookupInfo(CatalogType::TABLE_ENTRY, BindTableName(retriever, info.GetQualifiedName())),
+		    OnEntryNotFound::RETURN_NULL);
+		if (entry && entry->type == CatalogType::TABLE_ENTRY) {
+			auto &columns = entry->Cast<TableCatalogEntry>().GetColumns();
+			if (columns.HasComputed()) {
+				for (auto &column : columns.Writable()) {
+					query->select_list.push_back(std::make_unique<ColumnRefExpression>(column.Name()));
+				}
+			}
+		}
+	}
+	if (query->select_list.empty()) {
+		query->select_list.push_back(std::make_unique<StarExpression>());
+	}
+	auto table = std::make_unique<BaseTableRef>();
+	table->SetQualifiedName(info.GetQualifiedName());
+	query->from_table = std::move(table);
+	return query;
+}
+
 BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 	// bind the copy options
 	BindCopyOptions(*stmt.info);
@@ -960,21 +989,7 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 	}
 
 	if (!stmt.info->is_from && !stmt.info->select_statement) {
-		// copy table into file without a query
-		// generate SELECT * FROM table;
-		auto ref = std::make_unique<BaseTableRef>();
-		ref->SetQualifiedName(stmt.info->GetQualifiedName());
-
-		auto statement = std::make_unique<SelectNode>();
-		statement->from_table = std::move(ref);
-		if (!stmt.info->select_list.empty()) {
-			for (auto &name : stmt.info->select_list) {
-				statement->select_list.push_back(std::make_unique<ColumnRefExpression>(name));
-			}
-		} else {
-			statement->select_list.push_back(std::make_unique<StarExpression>());
-		}
-		stmt.info->select_statement = std::move(statement);
+		stmt.info->select_statement = CopyTableQuery(entry_retriever, *stmt.info);
 	}
 
 	// Let's first bind our format

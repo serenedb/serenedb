@@ -1,13 +1,13 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 #include "iresearch/planner/constraints/bound_check_constraint.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression_binder/update_binder.hpp"
 #include "iresearch/planner/expression_binder/where_binder.hpp"
@@ -18,39 +18,14 @@
 
 #include <absl/algorithm/container.h>
 
-#include <ranges>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-void Binder::ExpandStoredGeneratedExpression(std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table) {
-	ExpandStoredGeneratedExpression(expr, table, [](const Identifier &) { return std::unique_ptr<ParsedExpression>(); });
-}
-
-void Binder::ExpandStoredGeneratedExpression(
-    std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table,
-    absl::FunctionRef<std::unique_ptr<ParsedExpression>(const Identifier &)> substitute) {
-	if (expr->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-		ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
-			ExpandStoredGeneratedExpression(child, table, substitute);
-		});
-		return;
-	}
-	const auto &name = expr->Cast<ColumnRefExpression>().GetColumnName();
-	if (auto replacement = substitute(name)) {
-		expr = std::move(replacement);
-		return;
-	}
-	// A reference to another generated column is inlined and expanded, so chains resolve here.
-	if (table.ColumnExists(name) && table.GetColumn(name).Generated()) {
-		expr = Binder::QualifiedGeneratedExpression(context, table, table.GetColumn(name));
-		ExpandStoredGeneratedExpression(expr, table, substitute);
-	}
-}
-
 void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperator> &root, UpdateSetInfo &set_info,
                            TableCatalogEntry &table, const RelationChecks &target, std::vector<PhysicalIndex> &columns,
                            const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+                           std::span<const StoredGeneratedColumn> generated_columns,
                            std::vector<std::unique_ptr<Expression>> &update_expressions,
                            std::vector<std::unique_ptr<Expression>> &projection_expressions, bool prioritize_table_when_binding) {
 	D_ASSERT(set_info.columns.size() == set_info.expressions.size());
@@ -66,47 +41,15 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 
 	auto &all_columns = table.GetColumns();
 
-	// Bind one column assignment and add it to the UPDATE projection. Shared by
-	// the explicit SET list and the stored-generated recompute below so the two
-	// paths stay in lockstep.
-	auto append_assignment = [&](const ColumnDefinition &column, std::unique_ptr<ParsedExpression> &expr) {
+	const auto assign = [&](const ColumnDefinition &column, std::unique_ptr<Expression> value) {
 		columns.push_back(column.Physical());
-		if (expr->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-			auto bound_default = bound_defaults[column.StorageOid()]->Copy();
-			auto expr_index = ColumnBinding::PushExpression(projection_expressions, std::move(bound_default));
-			update_expressions.push_back(
-			    std::make_unique<BoundColumnRefExpression>(column.Type(), ColumnBinding(proj_index, expr_index)));
-			return;
-		}
-		UpdateBinder binder(*expr_binder_ptr, context);
-		binder.target_type = table.GetExpectedTypeForInsert(column);
-		auto bound_expr = binder.Bind(expr);
-		if (root) {
-			PlanSubqueries(bound_expr, root);
-		}
-		auto bound_type = bound_expr->GetReturnType();
-		auto expr_index = ColumnBinding::PushExpression(projection_expressions, std::move(bound_expr));
-		auto source_binding = ColumnBinding(proj_index, expr_index);
+		const auto type = value->GetReturnType();
+		const auto index = ColumnBinding::PushExpression(projection_expressions, std::move(value));
 		update_expressions.push_back(table.GetDefaultExpressionForColumn(
-		    context, bound_type, column.Type(), source_binding, *bound_defaults[column.StorageOid()]));
+		    context, type, column.Type(), ColumnBinding(proj_index, index), *bound_defaults[column.StorageOid()]));
 	};
 
-	// Stored generated columns are recomputed below when an UPDATE assigns a
-	// column they derive from; with none present, skip all of that work.
-	const bool has_stored_generated = absl::c_any_of(all_columns.Logical(), [](const ColumnDefinition &col) {
-		return col.Category() == TableColumnType::GENERATED_STORED;
-	});
-
-	// Snapshot the parsed SET expressions before the bind loop consumes them.
-	identifier_map_t<std::unique_ptr<ParsedExpression>> parsed_set_exprs;
-	if (has_stored_generated) {
-		parsed_set_exprs.reserve(set_info.columns.size());
-		for (idx_t i = 0; i < set_info.columns.size(); i++) {
-			parsed_set_exprs[set_info.columns[i]] = set_info.expressions[i]->Copy();
-		}
-	}
-
-	const auto assigned = columns.size();
+	logical_index_set_t assigned;
 	for (idx_t i = 0; i < set_info.columns.size(); i++) {
 		auto &colname = set_info.columns[i];
 		auto &expr = set_info.expressions[i];
@@ -121,51 +64,41 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			                      candidates);
 		}
 		auto &column = table.GetColumn(colname);
-		if (column.Generated()) {
+		const bool to_default = expr->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
+		if (column.IsComputed() && !to_default) {
 			throw BinderException("Cant update column %s because it is a generated column!", column.Name());
 		}
-		if (absl::c_contains(columns, column.Physical())) {
+		if (!assigned.insert(column.Logical()).second) {
 			throw BinderException("Multiple assignments to same column %s", colname);
 		}
-		append_assignment(column, expr);
-	}
-	RequireColumns(
-	    table, target, AclMode::Update,
-	    std::views::transform(std::span<const PhysicalIndex>(columns).subspan(assigned),
-	                          [&](PhysicalIndex column) { return all_columns.GetColumn(column).Logical(); }));
-
-	if (!has_stored_generated) {
-		return;
-	}
-	BinderScope definition(*expr_binder_ptr);
-	expr_binder_ptr->BindStoredDefinition();
-	// Recompute each stored generated column whose value depends on an assigned
-	// column. Generated-column references are expanded inline -- the same
-	// recursion the binder uses for INSERT defaults and SELECT -- and assigned
-	// columns are substituted with their new value, so chained and virtual
-	// dependencies resolve without an explicit ordering pass.
-	for (auto &column : all_columns.Logical()) {
-		if (column.Category() != TableColumnType::GENERATED_STORED) {
+		if (column.IsComputed()) {
 			continue;
 		}
-		auto recompute = Binder::QualifiedGeneratedExpression(context, table, column);
-		bool depends_on_update = false;
-		ExpandStoredGeneratedExpression(recompute, table, [&](const Identifier &name) -> std::unique_ptr<ParsedExpression> {
-			auto entry = parsed_set_exprs.find(name);
-			if (entry == parsed_set_exprs.end()) {
-				return nullptr;
-			}
-			// Assigned column: substitute its new value (DEFAULT means the column's default expression, or NULL
-			// when it has none). Its own refs read the old row, so it is not expanded further.
-			depends_on_update = true;
-			if (entry->second->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
-				return entry->second->Copy();
-			}
-			return Binder::QualifiedDefaultValue(context, table, table.GetColumn(name));
-		});
-		if (depends_on_update) {
-			append_assignment(column, recompute);
+		if (to_default) {
+			assign(column, bound_defaults[column.StorageOid()]->Copy());
+			continue;
 		}
+		UpdateBinder binder(*expr_binder_ptr, context);
+		binder.target_type = table.GetExpectedTypeForInsert(column);
+		auto value = binder.Bind(expr);
+		if (root) {
+			PlanSubqueries(value, root);
+		}
+		assign(column, std::move(value));
+	}
+	RequireColumns(table, target, AclMode::Update, assigned);
+
+	if (generated_columns.empty()) {
+		return;
+	}
+	physical_index_set_t changed(columns.begin(), columns.end());
+	for (auto &generated : generated_columns) {
+		if (absl::c_none_of(generated.reads, [&](PhysicalIndex read) { return changed.contains(read); })) {
+			continue;
+		}
+		changed.insert(generated.column);
+		auto &column = all_columns.GetColumn(generated.column);
+		assign(column, std::make_unique<BoundConstantExpression>(Value(column.Type())));
 	}
 }
 
@@ -175,11 +108,12 @@ std::unique_ptr<LogicalOperator> Binder::BindUpdateSet(LogicalOperator &op, std:
                                                   UpdateSetInfo &set_info, TableCatalogEntry &table,
                                                   const RelationChecks &target,
                                                   const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+                                                  std::span<const StoredGeneratedColumn> generated_columns,
                                                   std::vector<PhysicalIndex> &columns, bool prioritize_table_when_binding) {
 	auto proj_index = GenerateTableIndex();
 
 	std::vector<std::unique_ptr<Expression>> projection_expressions;
-	BindUpdateSet(proj_index, root, set_info, table, target, columns, bound_defaults, op.expressions,
+	BindUpdateSet(proj_index, root, set_info, table, target, columns, bound_defaults, generated_columns, op.expressions,
 	              projection_expressions, prioritize_table_when_binding);
 	if (op.type != LogicalOperatorType::LOGICAL_UPDATE && projection_expressions.empty()) {
 		return root;
@@ -313,6 +247,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode &node) {
 	// bind the default values
 	BindDefaultValues(table, update->bound_defaults);
 	update->bound_constraints = BindConstraints(table);
+	update->generated_columns = BindStoredGeneratedColumns(table);
 
 	// project any additional columns required for the condition/expressions
 	if (node.set_info->condition) {
@@ -329,7 +264,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode &node) {
 	D_ASSERT(node.set_info->columns.size() == node.set_info->expressions.size());
 
 	auto proj_tmp = BindUpdateSet(*update, std::move(root), *node.set_info, table, target, update->bound_defaults,
-	                              update->columns, node.prioritize_table_when_binding);
+	                              update->generated_columns, update->columns, node.prioritize_table_when_binding);
 	D_ASSERT(proj_tmp->type == LogicalOperatorType::LOGICAL_PROJECTION);
 	auto proj = irs::utils::downCast<LogicalProjection>(std::move(proj_tmp));
 	RequireIndexCalls(table, target, update->columns);

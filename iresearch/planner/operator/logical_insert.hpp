@@ -12,6 +12,7 @@
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/planner/stored_generated_column.hpp"
 
 namespace duckdb {
 struct CreateInfo;
@@ -39,6 +40,7 @@ public:
 	std::vector<std::unique_ptr<Expression>> bound_defaults;
 	//! The constraints used by the table
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<StoredGeneratedColumn> generated_columns;
 	OnConflictAction action_type = OnConflictAction::THROW;
 	irs::containers::NodeHashSet<column_t> on_conflict_filter;
 	std::vector<PhysicalIndex> set_columns;

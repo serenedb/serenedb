@@ -372,7 +372,7 @@ std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<st
 		                    PostgresUtils::TypeToString(column.Type()),
 		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
 		                    is_single_key_pk ? " PRIMARY KEY" : "", is_unique ? " UNIQUE" : "");
-		    if (column.Generated()) {
+		    if (column.IsComputed()) {
 			    absl::StrAppend(out, " GENERATED ALWAYS AS(", column.GeneratedExpression().ToString(), ")");
 		    } else if (column.HasDefaultValue()) {
 			    absl::StrAppend(out, " DEFAULT(", column.DefaultValue().ToString(), ")");

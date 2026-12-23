@@ -272,8 +272,7 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
           }
           const auto& name =
             expr.Cast<duckdb::ColumnRefExpression>().GetColumnName();
-          if (table.GetColumn(name).Category() ==
-              duckdb::TableColumnType::GENERATED_VIRTUAL) {
+          if (!table.GetColumn(name).HasStorage()) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
               ERR_MSG(

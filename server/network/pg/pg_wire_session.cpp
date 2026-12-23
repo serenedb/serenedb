@@ -56,6 +56,7 @@
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/serialize.hpp>
+#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
@@ -376,32 +377,20 @@ inline bool IsBinaryWireFormat(CopyFormat format) {
 
 // The runnable inner query for a COPY ... TO. `select_statement` is the parsed
 // source SELECT for `COPY (query) TO`; for `COPY table TO` it is null until
-// bind, so synthesize `SELECT [cols|*] FROM [catalog.][schema.]table` exactly
-// as Binder::Bind(CopyStatement) does. Consumes the CopyStatement's nodes.
+// bind. Consumes the CopyStatement's nodes.
 inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
-  duckdb::CopyStatement& copy) {
+  ConnectionContext& conn, duckdb::CopyStatement& copy) {
   auto select = std::make_unique<duckdb::SelectStatement>();
-  if (copy.info->select_statement) {
-    select->node = std::move(copy.info->select_statement);
-    return std::move(select);
+  select->node = std::move(copy.info->select_statement);
+  if (!select->node) {
+    duckdb::ClientContext& context = conn;
+    context.RunFunctionInTransaction(
+      [&] {
+        duckdb::CatalogEntryRetriever retriever{context};
+        select->node = duckdb::Binder::CopyTableQuery(retriever, *copy.info);
+      },
+      false);
   }
-  auto ref = std::make_unique<duckdb::BaseTableRef>();
-  const auto& qualified = copy.info->GetQualifiedName();
-  ref->SetQualifiedName(qualified.Catalog(), qualified.Schema(),
-                        qualified.Name());
-  auto node = std::make_unique<duckdb::SelectNode>();
-  node->from_table = std::move(ref);
-  if (copy.info->select_list.empty()) {
-    node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
-  } else {
-    irs::containers::ReserveMore(node->select_list,
-                                 copy.info->select_list.size());
-    for (auto& name : copy.info->select_list) {
-      node->select_list.push_back(
-        std::make_unique<duckdb::ColumnRefExpression>(name));
-    }
-  }
-  select->node = std::move(node);
   return std::move(select);
 }
 
@@ -1350,7 +1339,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
     if (table) {
-      copy_columns = table->GetColumns().LogicalColumnCount();
+      copy_columns = std::ranges::distance(table->GetColumns().Writable());
     }
   }
   CheckCopyColumns(copy_columns);
@@ -1427,7 +1416,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto options = duckdb::ParseCopyFormatOptions(
     NativeCopyFormat(format), false, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
-  auto inner = ExtractCopyToQuery(copy);
+  auto inner = ExtractCopyToQuery(*_connection_ctx, copy);
   auto prepared = PrepareInternal(std::move(inner));
   ThrowIfError(*prepared);
   // The wire collector runs the extracted INNER query, so the generic COPY
@@ -1475,7 +1464,8 @@ yaclib::Task<> PgWireSession::RunCopyToStdoutViaFormat(
   auto probe = statement->Copy();
   auto prepared = PrepareInternal(std::move(statement));
   ThrowIfError(*prepared);
-  auto inner = ExtractCopyToQuery(probe->Cast<duckdb::CopyStatement>());
+  auto inner =
+    ExtractCopyToQuery(*_connection_ctx, probe->Cast<duckdb::CopyStatement>());
   auto inner_prepared = PrepareInternal(std::move(inner));
   ThrowIfError(*inner_prepared);
 

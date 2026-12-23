@@ -19,6 +19,7 @@ LogicalInsert::LogicalInsert(ClientContext &context, const std::unique_ptr<Creat
       table(Catalog::GetEntry<TableCatalogEntry>(context, table_info->GetQualifiedName())) {
 	auto binder = Binder::CreateBinder(context);
 	bound_constraints = binder->BindConstraints(table);
+	generated_columns = binder->BindStoredGeneratedColumns(table);
 }
 
 idx_t LogicalInsert::EstimateCardinality(ClientContext &context) {

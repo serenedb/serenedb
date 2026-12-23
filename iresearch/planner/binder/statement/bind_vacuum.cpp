@@ -71,8 +71,7 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 			throw BinderException("Column with name %s does not exist", col_name);
 		}
 		auto &col = table.GetColumn(col_name);
-		// ignore generated column
-		if (col.Generated()) {
+		if (!col.HasStorage()) {
 			throw BinderException(
 			    "cannot vacuum or analyze generated column %s - specify non-generated columns to vacuum or analyze",
 			    col.GetName());

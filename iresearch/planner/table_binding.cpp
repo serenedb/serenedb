@@ -265,7 +265,7 @@ std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(ClientCont
 
 	// Get the index of the generated column
 	auto column_index = GetBindingIndex(column_name);
-	D_ASSERT(table_entry.GetColumn(LogicalIndex(column_index)).Generated());
+	D_ASSERT(!table_entry.GetColumn(LogicalIndex(column_index)).HasStorage());
 	// Get a copy of the generated column
 	auto expression =
 	    Binder::QualifiedGeneratedExpression(context, table_entry, table_entry.GetColumn(LogicalIndex(column_index)));
@@ -332,7 +332,7 @@ BindResult TableBinding::Bind(ColumnRefExpression &colref, idx_t depth) {
 		auto &column_entry = table_entry.GetColumn(LogicalIndex(column_index));
 		(void)table_entry;
 		(void)column_entry;
-		D_ASSERT(column_entry.Category() != TableColumnType::GENERATED_VIRTUAL);
+		D_ASSERT(column_entry.HasStorage());
 	}
 	// fetch the type of the column
 	LogicalType col_type;

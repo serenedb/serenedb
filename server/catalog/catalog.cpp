@@ -33,6 +33,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/persistent/physical_merge_into.hpp>
+#include <iresearch/execution/operator/projection/physical_projection.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
@@ -46,7 +47,9 @@
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_binder/index_binder.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_alter.hpp>
 #include <iresearch/planner/operator/logical_create_table.hpp>
 #include <iresearch/planner/operator/logical_delete.hpp>
@@ -128,6 +131,49 @@ const SearchTableEntry& SearchTable(const duckdb::TableCatalogEntry& table) {
     RefuseSystemCatalog(table);
   }
   return table.Cast<SearchTableEntry>();
+}
+
+duckdb::PhysicalOperator& ComputeGeneratedColumns(
+  duckdb::PhysicalPlanGenerator& planner, duckdb::PhysicalOperator& rows,
+  std::vector<duckdb::StoredGeneratedColumn> columns, size_t column_count,
+  absl::FunctionRef<duckdb::idx_t(duckdb::PhysicalIndex)> position) {
+  std::vector<std::vector<duckdb::StoredGeneratedColumn>> steps;
+  std::vector<size_t> available_at(column_count);
+  for (auto& generated : columns) {
+    size_t step = 0;
+    for (const auto read : generated.reads) {
+      step = std::max(step, available_at[read.index]);
+    }
+    available_at[generated.column.index] = step + 1;
+    if (step == steps.size()) {
+      steps.emplace_back();
+    }
+    steps[step].push_back(std::move(generated));
+  }
+  auto* result = &rows;
+  for (auto& step : steps) {
+    std::vector<std::unique_ptr<duckdb::Expression>> values;
+    values.reserve(rows.types.size());
+    for (size_t i = 0; i != rows.types.size(); ++i) {
+      values.push_back(
+        std::make_unique<duckdb::BoundReferenceExpression>(rows.types[i], i));
+    }
+    for (auto& generated : step) {
+      duckdb::ExpressionIterator::VisitExpressionMutable<
+        duckdb::BoundReferenceExpression>(
+        generated.expression,
+        [&](duckdb::BoundReferenceExpression& reference, auto&) {
+          reference.IndexMutable() =
+            position(duckdb::PhysicalIndex{reference.Index()});
+        });
+      values[position(generated.column)] = std::move(generated.expression);
+    }
+    auto& projection = planner.Make<duckdb::PhysicalProjection>(
+      rows.types, std::move(values), rows.estimated_cardinality);
+    projection.children.emplace_back(*result);
+    result = &projection;
+  }
+  return *result;
 }
 
 bool ExactKeyType(const duckdb::LogicalType& type) {
@@ -803,12 +849,16 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
   duckdb::optional_ptr<duckdb::PhysicalOperator> plan) {
   SDB_ASSERT(plan);
   const auto& table = SearchTable(op.table);
+  auto& rows = ComputeGeneratedColumns(
+    planner, *plan, std::move(op.generated_columns),
+    table.GetColumns().PhysicalColumnCount(),
+    [](duckdb::PhysicalIndex column) { return column.index; });
   if (op.action_type == duckdb::OnConflictAction::THROW) {
     auto& insert = planner.Make<connector::SereneDBSearchInsert>(
       table, std::move(op.bound_constraints), op.types,
       op.estimated_cardinality, op.return_chunk);
-    insert.children.emplace_back(*plan);
-    connector::ShareScanPayloads(*plan);
+    insert.children.emplace_back(rows);
+    connector::ShareScanPayloads(rows);
     return insert;
   }
   std::vector<connector::ColumnId> target;
@@ -835,7 +885,7 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanInsert(
     table, std::move(op.bound_constraints), op.types, op.estimated_cardinality,
     op.return_chunk, replace, in_place, std::move(target), std::move(patched),
     op.set_columns);
-  upsert.children.emplace_back(*plan);
+  upsert.children.emplace_back(rows);
   return upsert;
 }
 
@@ -885,13 +935,31 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanCreateTableAs(
 duckdb::PhysicalOperator& SereneDBCatalog::PlanUpdate(
   duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalUpdate& op, duckdb::PhysicalOperator& plan) {
+  const auto& table = SearchTable(op.table);
+  std::erase_if(op.generated_columns,
+                [&](const duckdb::StoredGeneratedColumn& generated) {
+                  return !op.Assigns(generated.column);
+                });
+  auto* rows = &plan;
+  if (!op.generated_columns.empty()) {
+    std::vector<duckdb::idx_t> positions(
+      table.GetColumns().PhysicalColumnCount(),
+      duckdb::DConstants::INVALID_INDEX);
+    for (size_t i = 0; i != op.columns.size(); ++i) {
+      positions[op.columns[i].index] =
+        op.expressions[i]->Cast<duckdb::BoundReferenceExpression>().Index();
+    }
+    rows = &ComputeGeneratedColumns(
+      planner, plan, std::move(op.generated_columns), positions.size(),
+      [&](duckdb::PhysicalIndex column) { return positions[column.index]; });
+  }
   auto& update = planner.Make<connector::SereneDBSearchUpdate>(
-    SearchTable(op.table), op.columns, std::move(op.expressions),
+    table, op.columns, std::move(op.expressions),
     std::move(op.bound_constraints), op.types, op.estimated_cardinality,
     op.return_chunk, op.capture_old_rows, std::move(op.old_row_columns),
     op.row_id_handling, !op.update_is_del_and_insert, op.update_column_count);
-  update.children.emplace_back(plan);
-  connector::ShareScanPayloads(plan);
+  update.children.emplace_back(*rows);
+  connector::ShareScanPayloads(*rows);
   return update;
 }
 

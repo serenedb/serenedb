@@ -1214,7 +1214,7 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	// resolve NEW.col / OLD.col references.
 	std::unique_ptr<ExpressionBinder> row_scope_binder;
 	if (create_trigger_info.for_each == TriggerForEach::ROW) {
-		if (table.HasGeneratedColumns()) {
+		if (!table.StoresAllColumns()) {
 			throw NotImplementedException(
 			    "FOR EACH ROW triggers on tables with generated columns are not yet supported");
 		}

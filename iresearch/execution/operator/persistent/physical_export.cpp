@@ -375,15 +375,10 @@ static void WriteCopyStatement(FileSystem &fs, std::string &out, CopyInfo &info,
 	table_name.StripCatalog();
 	absl::StrAppend(&out, "COPY ", table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA));
 	std::vector<std::string> columns;
-	bool has_generated = false;
-	for (auto &column : table.GetColumns().Physical()) {
-		if (column.Generated()) {
-			has_generated = true;
-		} else {
-			columns.push_back(SQLIdentifier::ToString(column.Name()));
-		}
+	for (auto &column : table.GetColumns().Writable()) {
+		columns.push_back(SQLIdentifier::ToString(column.Name()));
 	}
-	if (has_generated) {
+	if (columns.size() != table.GetColumns().PhysicalColumnCount()) {
 		absl::StrAppend(&out, " (", absl::StrJoin(columns, ", "), ")");
 	}
 	// write the copy options

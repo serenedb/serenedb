@@ -142,7 +142,7 @@ std::optional<std::string> ListColumnDefault(const ListedColumn &column) {
 	if (!column.definition) {
 		return std::nullopt;
 	}
-	if (column.definition->Generated()) {
+	if (column.definition->IsComputed()) {
 		return column.definition->GeneratedExpression().ToString();
 	}
 	return column.definition->HasDefaultValue() ? std::optional {column.definition->DefaultValue().ToString()}
@@ -155,7 +155,7 @@ const InsertionOrderPreservingMap<std::string> &ListColumnTags(const ListedColum
 }
 
 bool IsGeneratedColumn(const ListedColumn &column) {
-	return column.definition && column.definition->Generated();
+	return column.definition && column.definition->IsComputed();
 }
 
 constexpr std::tuple COLUMN_COLUMNS {

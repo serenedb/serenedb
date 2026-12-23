@@ -40,7 +40,7 @@ void ColumnList::SetCaseSensitive(bool case_sensitive_p) {
 
 void ColumnList::AddColumn(ColumnDefinition column) {
 	auto oid = columns.size();
-	if (column.Category() != TableColumnType::GENERATED_VIRTUAL) {
+	if (column.HasStorage()) {
 		column.SetStorageOid(physical_columns.size());
 		physical_columns.push_back(oid);
 	} else {
@@ -146,7 +146,7 @@ std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const Co
 	std::vector<idx_t> uses(columns.size(), 0);
 	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(*expression, [&](const ColumnRefExpression &colref) {
 		auto &referenced = GetColumn(colref.GetColumnName());
-		if (referenced.Generated()) {
+		if (!referenced.HasStorage()) {
 			uses[referenced.Logical().index]++;
 		}
 	});
@@ -181,7 +181,7 @@ std::unique_ptr<ParsedExpression> ColumnList::SharedGeneratedExpression(const Co
 
 PhysicalIndex ColumnList::LogicalToPhysical(LogicalIndex logical) const {
 	auto &column = GetColumn(logical);
-	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
+	if (!column.HasStorage()) {
 		throw InternalException("Column at position %d is not a physical column", logical.index);
 	}
 	return column.Physical();

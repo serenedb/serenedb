@@ -683,6 +683,13 @@ void SearchTableEntry::BindUpdateConstraints(duckdb::Binder&,
     !PatchesColumns(update.columns);
   if (update.update_is_del_and_insert || update.return_chunk) {
     duckdb::LogicalUpdate::BindAllColumns(*this, get, proj, update);
+    return;
+  }
+  for (const auto& generated : update.generated_columns) {
+    if (update.Assigns(generated.column)) {
+      duckdb::LogicalUpdate::BindExtraColumns(*this, get, proj, update,
+                                              generated.reads);
+    }
   }
 }
 
@@ -971,7 +978,7 @@ bool ConstraintUsesColumn(duckdb::ClientContext& context,
     case duckdb::ConstraintType::NOT_NULL:
       return IsNotNullOn(constraint, column);
     case duckdb::ConstraintType::CHECK:
-      return !columns.GetColumn(column).Generated() &&
+      return columns.GetColumn(column).HasStorage() &&
              duckdb::Binder::CreateTableBinder(context,
                                                table.ParentSchema(context))
                ->BindConstraint(constraint, table.name, columns)
@@ -997,7 +1004,7 @@ bool ConstraintUsesColumn(duckdb::ClientContext& context,
 bool DependsOn(const duckdb::ColumnList& columns,
                const duckdb::ColumnDefinition& generated,
                const duckdb::ColumnDefinition& column) {
-  if (!generated.Generated() || generated.Logical() == column.Logical()) {
+  if (!generated.IsComputed() || generated.Logical() == column.Logical()) {
     return false;
   }
   const duckdb::IdentifierEquality same_name{columns.IsCaseSensitive()};
@@ -1088,7 +1095,7 @@ void RequireRetypable(duckdb::ClientContext& context,
                       const duckdb::TableCatalogEntry& table,
                       duckdb::LogicalIndex index) {
   const auto& column = table.GetColumns().GetColumn(index);
-  if (column.Generated()) {
+  if (column.IsComputed()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Changing types of generated columns is not supported yet"));
@@ -1409,7 +1416,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnDefault(
   auto definition = Definition();
   auto& column =
     definition->columns.GetColumnMutable(GetColumnIndex(info.column_path[0]));
-  if (column.Generated()) {
+  if (column.IsComputed()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cannot set a default for generated column \"",
                             column.Name().GetIdentifierName(), "\""));
@@ -1423,7 +1430,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterSetNotNull(
   RequireTopLevelColumn(info.column_path,
                         "Setting a NOT NULL constraint on a nested field");
   const auto column = GetColumnIndex(info.column_path[0]);
-  if (_columns.GetColumn(column).Generated()) {
+  if (!_columns.GetColumn(column).HasStorage()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Unsupported constraint for generated column!"));
   }
@@ -1754,7 +1761,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterColumnCompression(
   auto definition = Definition();
   auto& column =
     definition->columns.GetColumnMutable(GetColumnIndex(info.column_name));
-  if (column.Category() == duckdb::TableColumnType::GENERATED_VIRTUAL) {
+  if (!column.HasStorage()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cannot SET COMPRESSION for generated column \"",
                             column.Name().GetIdentifierName(), "\""));

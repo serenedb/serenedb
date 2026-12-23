@@ -34,7 +34,7 @@ ColumnDefinition ColumnDefinition::Copy() const {
 
 const ParsedExpression &ColumnDefinition::DefaultValue() const {
 	if (!HasDefaultValue()) {
-		if (Generated()) {
+		if (IsComputed()) {
 			throw InternalException("Calling DefaultValue() on a generated column");
 		}
 		throw InternalException("DefaultValue() called on a column without a default value");
@@ -48,14 +48,14 @@ ParsedExpression &ColumnDefinition::DefaultValueMutable() {
 }
 
 bool ColumnDefinition::HasDefaultValue() const {
-	if (Generated()) {
+	if (IsComputed()) {
 		return false;
 	}
 	return expression != nullptr;
 }
 
 void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {
-	if (Generated()) {
+	if (IsComputed()) {
 		throw InternalException("Calling SetDefaultValue() on a generated column");
 	}
 	this->expression = std::move(default_value);
@@ -144,10 +144,6 @@ const TableColumnType &ColumnDefinition::Category() const {
 	return category;
 }
 
-bool ColumnDefinition::Generated() const {
-	return category == TableColumnType::GENERATED_VIRTUAL || category == TableColumnType::GENERATED_STORED;
-}
-
 std::string ColumnDefinition::ToSQLString() const {
 	auto &column_type = Type();
 	auto &type_info = column_type.GetTypeInfo();
@@ -155,7 +151,7 @@ std::string ColumnDefinition::ToSQLString() const {
 	if (type_info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
 		collation = type_info.Cast<StringTypeInfo>().collation;
 	}
-	const bool generated = Generated();
+	const bool generated = IsComputed();
 	std::string generated_sql;
 	if (generated) {
 		std::reference_wrapper<const ParsedExpression> generated_expression = GeneratedExpression();
@@ -176,7 +172,7 @@ std::string ColumnDefinition::ToSQLString() const {
 	    collation.empty() ? "" : " COLLATE ",
 	    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
 	    generated ? " GENERATED ALWAYS AS(" : "", generated_sql,
-	    generated ? ")" : "", generated && category == TableColumnType::GENERATED_STORED ? " STORED" : "",
+	    generated ? ")" : "", generated && HasStorage() ? " STORED" : "",
 	    has_default ? " DEFAULT(" : "", has_default ? DefaultValue().ToString() : std::string(), has_default ? ")" : "",
 	    has_compression ? " USING COMPRESSION " : "",
 	    has_compression ? CompressionTypeToString(CompressionType()) : std::string_view(),
@@ -203,7 +199,7 @@ static void InnerGetListOfDependencies(ParsedExpression &expr, std::vector<std::
 }
 
 void ColumnDefinition::GetListOfDependencies(std::vector<std::string> &dependencies) const {
-	D_ASSERT(Generated());
+	D_ASSERT(IsComputed());
 	InnerGetListOfDependencies(*expression, dependencies);
 }
 
@@ -216,7 +212,7 @@ LogicalType ColumnDefinition::GetType() const {
 }
 
 void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType &type) {
-	D_ASSERT(Generated());
+	D_ASSERT(IsComputed());
 	// First time the type is set, add a cast around the expression
 	D_ASSERT(this->type.id() == LogicalTypeId::ANY);
 	expression = std::make_unique<CastExpression>(type, std::move(expression));
@@ -228,12 +224,12 @@ void ColumnDefinition::ChangeGeneratedExpressionType(const LogicalType &type) {
 }
 
 const ParsedExpression &ColumnDefinition::GeneratedExpression() const {
-	D_ASSERT(Generated());
+	D_ASSERT(IsComputed());
 	return *expression;
 }
 
 ParsedExpression &ColumnDefinition::GeneratedExpressionMutable() {
-	D_ASSERT(Generated());
+	D_ASSERT(IsComputed());
 	return *expression;
 }
 

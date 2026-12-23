@@ -106,7 +106,7 @@ struct ColumnConstraintInfo {
 };
 
 static Value DefaultValue(const ColumnDefinition &def) {
-	if (def.Generated()) {
+	if (def.IsComputed()) {
 		return Value(def.GeneratedExpression().ToString());
 	}
 	if (!def.HasDefaultValue()) {

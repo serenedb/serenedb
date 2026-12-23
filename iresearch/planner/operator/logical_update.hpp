@@ -10,6 +10,7 @@
 
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/planner/stored_generated_column.hpp"
 #include "iresearch/common/index_map.hpp"
 #include "iresearch/common/enums/row_id_handling.hpp"
 
@@ -39,6 +40,7 @@ public:
 	std::vector<PhysicalIndex> columns;
 	std::vector<std::unique_ptr<Expression>> bound_defaults;
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<StoredGeneratedColumn> generated_columns;
 	bool update_is_del_and_insert;
 	//! how to handle a target row-id appearing more than once in the input (e.g. UPDATE ... FROM): keep the
 	//! lock-free path (ASSUME_UNIQUE), deduplicate keeping the first match (KEEP_FIRST), or error (ERROR)
@@ -59,8 +61,10 @@ public:
 	idx_t EstimateCardinality(ClientContext &context) override;
 	std::string GetName() const override;
 
+	bool Assigns(PhysicalIndex column) const;
+
 	DUCKDB_API static void BindExtraColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
-	                                        LogicalUpdate &update, physical_index_set_t &bound_columns,
+	                                        LogicalUpdate &update, const physical_index_set_t &bound_columns,
 	                                        bool reuse_projected_columns = false);
 	DUCKDB_API static void BindAllColumns(TableCatalogEntry &table, LogicalGet &get, LogicalProjection &proj,
 	                                      LogicalUpdate &update, bool reuse_projected_columns = false);

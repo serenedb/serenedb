@@ -172,28 +172,8 @@ static std::vector<Identifier> OldCaptureColumnNames(const TableCatalogEntry &ta
 	return names;
 }
 
-// Recursively replace references to generated columns with a copy of their generated expression, so the result
-// references only physical columns. This makes the recomputation independent of generated-column declaration
-// order (a generated column may reference another generated column declared later).
-static void InlineGeneratedColumnRefs(ClientContext &context, std::unique_ptr<ParsedExpression> &expr,
-                                      const TableCatalogEntry &table) {
-	if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-		auto &colref = expr->Cast<ColumnRefExpression>();
-		if (!colref.IsQualified() && table.GetColumns().ColumnExists(colref.GetColumnName())) {
-			auto &column = table.GetColumns().GetColumn(colref.GetColumnName());
-			if (column.Generated()) {
-				expr = Binder::QualifiedGeneratedExpression(context, table, column);
-				InlineGeneratedColumnRefs(context, expr, table);
-				return;
-			}
-		}
-	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { InlineGeneratedColumnRefs(context, child, table); });
-}
-
 // OLD transition alias for UPDATE: the base CTE exposes the pre-update physical columns under internal names.
-// Rename them back to the real column names and (re)compute generated columns over those OLD values. The result
+// Rename them back to the real column names and compute the virtual columns over those OLD values. The result
 // exposes exactly the logical table columns, in table order — no rowid, physical-only, or capture columns.
 static std::unique_ptr<CommonTableExpressionInfo> MakeUpdateOldAliasCTE(ClientContext &context,
                                                                    const TableCatalogEntry &table,
@@ -215,27 +195,27 @@ static std::unique_ptr<CommonTableExpressionInfo> MakeUpdateOldAliasCTE(ClientCo
 	auto alias_cte = std::make_unique<CommonTableExpressionInfo>();
 	alias_cte->materialized = CTEMaterialize::CTE_MATERIALIZE_DEFAULT;
 
-	if (!table.HasGeneratedColumns()) {
+	if (table.StoresAllColumns()) {
 		// The renamed physical columns already are the full logical row, in table order.
 		alias_cte->query_node = std::move(inner);
 		return alias_cte;
 	}
 
-	// Wrap the renamed OLD image so generated columns can be recomputed over it, producing every logical column.
+	// Wrap the renamed OLD image so virtual columns can be computed over it, producing every logical column.
 	auto inner_stmt = std::make_unique<SelectStatement>();
 	inner_stmt->node = std::move(inner);
 	auto subquery = std::make_unique<SubqueryRef>(std::move(inner_stmt));
 
 	auto outer = std::make_unique<SelectNode>();
 	for (auto &column : table.GetColumns().Logical()) {
-		if (column.Generated()) {
-			auto expr = Binder::QualifiedGeneratedExpression(context, table, column);
-			InlineGeneratedColumnRefs(context, expr, table);
-			expr->SetAlias(column.Name());
-			outer->select_list.push_back(std::move(expr));
-		} else {
+		if (column.HasStorage()) {
 			outer->select_list.push_back(std::make_unique<ColumnRefExpression>(column.Name()));
+			continue;
 		}
+		auto expr = Binder::GeneratedExpressionOver(context, table, column,
+		                                            [](const ColumnDefinition &given) { return given.HasStorage(); });
+		expr->SetAlias(column.Name());
+		outer->select_list.push_back(std::move(expr));
 	}
 	outer->from_table = std::move(subquery);
 	alias_cte->query_node = std::move(outer);

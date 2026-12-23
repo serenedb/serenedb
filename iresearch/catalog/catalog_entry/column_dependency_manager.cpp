@@ -13,7 +13,7 @@ ColumnDependencyManager::~ColumnDependencyManager() {
 }
 
 void ColumnDependencyManager::AddGeneratedColumn(const ColumnDefinition &column, const ColumnList &list) {
-	D_ASSERT(column.Generated());
+	D_ASSERT(column.IsComputed());
 	std::vector<std::string> referenced_columns;
 	column.GetListOfDependencies(referenced_columns);
 	std::vector<LogicalIndex> indices;
@@ -118,7 +118,7 @@ std::stack<LogicalIndex> ColumnDependencyManager::GetBindOrder(const ColumnList 
 	// Add generated columns that have no dependencies, but still might need to have their type resolved
 	for (auto &col : columns.Logical()) {
 		// Not a generated column
-		if (!col.Generated()) {
+		if (!col.IsComputed()) {
 			continue;
 		}
 		// Already added to the bind_order stack

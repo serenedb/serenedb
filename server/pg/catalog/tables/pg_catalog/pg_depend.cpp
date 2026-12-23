@@ -310,7 +310,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     for (const auto& column : table.GetColumns().Logical()) {
       if (owner_column.IsValid()
             ? owner_column.GetIndex() == column.CatalogOid()
-            : (HasDefault(column) || column.Generated()) &&
+            : (HasDefault(column) || column.IsComputed()) &&
                 NamesSequence(DefaultExpression(column), sequence.name)) {
         attnum = Attnum(column);
         break;
@@ -595,7 +595,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void Attrdef(const duckdb::TableCatalogEntry& table,
                const duckdb::ColumnDefinition& column) {
-    if (!column.Generated()) {
+    if (!column.IsComputed()) {
       Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable, table.oid,
              Attnum(column), 'a');
       return;
@@ -632,7 +632,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       return;
     }
     for (const auto& column : table.GetColumns().Logical()) {
-      if ((HasDefault(column) || column.Generated()) && HasAttrdef(column) &&
+      if ((HasDefault(column) || column.IsComputed()) && HasAttrdef(column) &&
           NamesSequence(DefaultExpression(column), sequence.name)) {
         Depend(kPgAttrdefTable, column.CatalogOid(), 0, kPgClassTable,
                sequence.oid, 0, 'n');

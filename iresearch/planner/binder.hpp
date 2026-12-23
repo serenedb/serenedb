@@ -43,6 +43,7 @@
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/stored_generated_column.hpp"
 #include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp"
 #include "iresearch/common/enums/copy_option_mode.hpp"
@@ -51,6 +52,8 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
+
+#include <span>
 
 //! fwd declare
 namespace duckdb_re2 {
@@ -353,6 +356,8 @@ public:
 	DUCKDB_API BoundStatement Bind(SQLStatement &statement);
 	DUCKDB_API BoundStatement BindCopyTo(CopyStatement &stmt, const CopyFunction &function, CopyToType copy_to_type);
 	DUCKDB_API BoundStatement Bind(QueryNode &node);
+	//! The query whose rows COPY ... TO of a table writes
+	static std::unique_ptr<QueryNode> CopyTableQuery(CatalogEntryRetriever &retriever, const CopyInfo &info);
 	void BindCopyOptions(CopyInfo &info);
 	static void AddGenericCopyOptions(identifier_map_t<CopyOption> &copy_options);
 	void CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, CopyInfo &info);
@@ -376,6 +381,7 @@ public:
 	std::vector<std::unique_ptr<BoundConstraint>> BindConstraints(const std::vector<std::unique_ptr<Constraint>> &constraints,
 	                                                    const Identifier &table_name, const ColumnList &columns);
 	std::vector<std::unique_ptr<BoundConstraint>> BindConstraints(const TableCatalogEntry &table);
+	std::vector<StoredGeneratedColumn> BindStoredGeneratedColumns(const TableCatalogEntry &table);
 	std::vector<std::unique_ptr<BoundConstraint>> BindNewConstraints(BoundCreateTableInfo &info);
 	//! A binder that binds the expressions of a table in this schema
 	static std::shared_ptr<Binder> CreateTableBinder(ClientContext &context, const SchemaCatalogEntry &schema,
@@ -385,6 +391,10 @@ public:
 	static std::unique_ptr<ParsedExpression> QualifiedGeneratedExpression(ClientContext &context,
 	                                                                 const TableCatalogEntry &table,
 	                                                                 const ColumnDefinition &column);
+	//! The same over rows that only have the columns `is_given` accepts: the others are computed inline
+	static std::unique_ptr<ParsedExpression>
+	GeneratedExpressionOver(ClientContext &context, const TableCatalogEntry &table, const ColumnDefinition &column,
+	                        absl::FunctionRef<bool(const ColumnDefinition &)> is_given);
 	static std::unique_ptr<ParsedExpression> QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
 	                                                          const ColumnDefinition &column);
 	//! Fails when a name in the table's expressions would resolve differently once the table is in the target schema
@@ -540,11 +550,13 @@ public:
 	                                          UpdateSetInfo &set_info, TableCatalogEntry &table,
 	                                          const RelationChecks &target,
 	                                          const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+	                                          std::span<const StoredGeneratedColumn> generated_columns,
 	                                          std::vector<PhysicalIndex> &columns,
 	                                          bool prioritize_table_when_binding = false);
 	void BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperator> &root, UpdateSetInfo &set_info,
 	                   TableCatalogEntry &table, const RelationChecks &target, std::vector<PhysicalIndex> &columns,
 	                   const std::vector<std::unique_ptr<Expression>> &bound_defaults,
+	                   std::span<const StoredGeneratedColumn> generated_columns,
 	                   std::vector<std::unique_ptr<Expression>> &update_expressions,
 	                   std::vector<std::unique_ptr<Expression>> &projection_expressions,
 	                   bool prioritize_table_when_binding = false);
@@ -871,7 +883,8 @@ private:
 	BoundStatement BindSummarize(ShowRef &ref);
 
 	void BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
-	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
+	                          optional_idx value_count, std::vector<LogicalIndex> &named_column_map,
+	                          std::vector<LogicalType> &expected_types,
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
 	                                 const ColumnDefinition &column);
@@ -883,17 +896,6 @@ private:
 	                                                   const IndexVector<idx_t, PhysicalIndex> &column_index_map,
 	                                                   std::unique_ptr<LogicalOperator> root,
 	                                                   const std::vector<LogicalType> &source_types);
-	//! Expand a stored generated column's expression into a self-contained parsed expression by inlining every
-	//! reference to another generated column, so chains resolve without an ordering pass.
-	void ExpandStoredGeneratedExpression(std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table);
-	//! As above, but `substitute` may also replace a reference with a caller-supplied value (the assigned value
-	//! in UPDATE); every other reference is left for the caller to bind.
-	void
-	ExpandStoredGeneratedExpression(std::unique_ptr<ParsedExpression> &expr, TableCatalogEntry &table,
-	                                absl::FunctionRef<std::unique_ptr<ParsedExpression>(const Identifier &name)> substitute);
-	//! Fill the stored-generated slots of `column_values` (indexed by physical position; non-generated slots
-	//! already filled) by expanding each generated expression and inlining the surrounding value expressions.
-	void ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &column_values);
 
 	std::unique_ptr<BoundMergeIntoAction>
 	BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, LogicalGet &get, TableIndex proj_index,
@@ -902,6 +904,7 @@ private:
 	                const RelationChecks &target, bool inserts_checked);
 
 	std::unique_ptr<MergeIntoStatement> GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
+	                                                 std::span<const LogicalIndex> named_columns,
 	                                                 std::unique_ptr<TableRef> source);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,

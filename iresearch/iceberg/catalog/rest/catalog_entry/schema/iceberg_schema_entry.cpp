@@ -99,7 +99,7 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateTable(CatalogTransaction &t
 		}
 	}
 	for (auto &column : base_info.columns.Logical()) {
-		if (column.Generated()) {
+		if (column.IsComputed()) {
 			throw NotImplementedException("Generated columns are not supported for Iceberg tables");
 		}
 		if (column.CompressionType() != CompressionType::COMPRESSION_AUTO) {

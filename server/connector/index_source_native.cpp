@@ -109,7 +109,7 @@ void NativeIndexSource::BindTable(
   auto& column_ids = _source->GetMutableColumnIds();
   const auto add_column = [&](duckdb::LogicalIndex index) {
     const auto& column = columns.GetColumn(index);
-    if (column.Category() == duckdb::TableColumnType::GENERATED_VIRTUAL) {
+    if (!column.HasStorage()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("cannot materialise generated column \"",

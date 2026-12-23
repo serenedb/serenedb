@@ -92,7 +92,7 @@ public:
 	DUCKDB_API static void RenameColumn(ColumnList &columns, std::vector<std::unique_ptr<Constraint>> &constraints,
 	                                    const RenameColumnInfo &info);
 
-	DUCKDB_API bool HasGeneratedColumns() const;
+	bool StoresAllColumns() const;
 
 	//! Returns whether or not a column with the given name exists
 	DUCKDB_API bool ColumnExists(const Identifier &name) const;

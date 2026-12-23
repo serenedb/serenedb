@@ -45,11 +45,13 @@ BindResult AlterBinder::BindColumnReference(ColumnRefExpression &col_ref) {
 		throw BinderException("Table does not contain column %s referenced in alter statement!",
 		                      col_ref.ColumnNames()[0]);
 	}
-	if (table.GetColumn(idx).Generated()) {
-		throw BinderException("Using generated columns in alter statement not supported");
+	auto &column = table.GetColumn(idx);
+	if (!column.HasStorage()) {
+		auto expression = table.GetColumns().SharedGeneratedExpression(column);
+		return BindExpression(expression, 0, false);
 	}
 	bound_columns.push_back(idx);
-	return BindChunkColumn(col_name, table.GetColumn(idx).Type(), bound_columns.size() - 1);
+	return BindChunkColumn(col_name, column.Type(), bound_columns.size() - 1);
 }
 
 } // namespace duckdb

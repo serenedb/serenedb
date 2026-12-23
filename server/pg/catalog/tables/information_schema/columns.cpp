@@ -235,15 +235,15 @@ class InfoColumns final : public SystemTableScan<kInfoColumnsSql> {
       return std::string_view{row.internal ? "NO" : "YES"};
     }),
     Col<"is_generated">([](const auto& row) {
-      return std::string_view{row.column->Generated() ? "ALWAYS" : "NEVER"};
+      return std::string_view{row.column->IsComputed() ? "ALWAYS" : "NEVER"};
     }),
     Col<"generation_expression">([](const auto& row) {
-      return row.column->Generated()
+      return row.column->IsComputed()
                ? std::optional{row.column->GeneratedExpression().ToString()}
                : std::nullopt;
     }),
     Col<"column_default">([](const auto& row) {
-      return row.column->Generated() || !HasDefault(*row.column)
+      return row.column->IsComputed() || !HasDefault(*row.column)
                ? std::nullopt
                : std::optional{row.column->DefaultValue().ToString()};
     }));

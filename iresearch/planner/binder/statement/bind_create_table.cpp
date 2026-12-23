@@ -37,7 +37,7 @@ namespace duckdb {
 static void CreateColumnDependencyManager(BoundCreateTableInfo &info) {
 	auto &base = info.base->Cast<CreateTableInfo>();
 	for (auto &col : base.columns.Logical()) {
-		if (!col.Generated()) {
+		if (!col.IsComputed()) {
 			continue;
 		}
 		info.column_dependency_manager.AddGeneratedColumn(col, base.columns);
@@ -302,7 +302,7 @@ void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &inf
 		if (column.HasDefaultValue()) {
 			RerootNames(column.DefaultValueMutable(), source, target, mode);
 		}
-		if (column.Generated()) {
+		if (column.IsComputed()) {
 			RerootNames(column.GeneratedExpressionMutable(), source, target, mode);
 		}
 	}
@@ -330,10 +330,31 @@ std::unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientCon
 	return QualifyTableExpression(context, table, table.GetColumns().SharedGeneratedExpression(column));
 }
 
+std::unique_ptr<ParsedExpression>
+Binder::GeneratedExpressionOver(ClientContext &context, const TableCatalogEntry &table, const ColumnDefinition &column,
+                                absl::FunctionRef<bool(const ColumnDefinition &)> is_given) {
+	auto result = QualifiedGeneratedExpression(context, table, column);
+	const auto compute_missing = [&](this auto &&self, std::unique_ptr<ParsedExpression> &expr) -> void {
+		if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+			auto &colref = expr->Cast<ColumnRefExpression>();
+			if (!colref.IsQualified() && table.ColumnExists(colref.GetColumnName())) {
+				auto &referenced = table.GetColumn(colref.GetColumnName());
+				if (!is_given(referenced)) {
+					expr = GeneratedExpressionOver(context, table, referenced, is_given);
+				}
+			}
+			return;
+		}
+		ParsedExpressionIterator::EnumerateChildren(*expr, self);
+	};
+	compute_missing(result);
+	return result;
+}
+
 std::unique_ptr<ParsedExpression> Binder::QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
                                                            const ColumnDefinition &column) {
 	if (!column.HasDefaultValue()) {
-		if (auto domain_default = DomainDefaultValue(context, column.Type())) {
+		if (auto domain_default = column.IsComputed() ? nullptr : DomainDefaultValue(context, column.Type())) {
 			return domain_default;
 		}
 		return ConstantExpression::FromValue(Value(column.Type()));
@@ -364,7 +385,7 @@ void Binder::VerifyMovedTableExpressions(ClientContext &context, TableCatalogEnt
 		});
 	};
 	for (auto &column : table.GetColumns().Logical()) {
-		if (column.Generated()) {
+		if (column.IsComputed()) {
 			verify(column.GeneratedExpression());
 		} else if (column.HasDefaultValue()) {
 			verify(column.DefaultValue());
@@ -378,7 +399,7 @@ void Binder::VerifyMovedTableExpressions(ClientContext &context, TableCatalogEnt
 }
 
 void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, ColumnDefinition &column) {
-	if (column.Generated()) {
+	if (column.IsComputed()) {
 		QualifyUserFunctions(home, column.GeneratedExpressionMutable());
 	} else if (column.HasDefaultValue()) {
 		QualifyUserFunctions(home, column.DefaultValueMutable());
@@ -570,7 +591,7 @@ std::unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &
 			throw CatalogException("table %s does not have a column named %s", table, col_name);
 		}
 		auto &col = columns.GetColumn(col_name);
-		if (col.Generated()) {
+		if (!col.HasStorage()) {
 			std::string constraint_type = unique.IsPrimaryKey() ? "PRIMARY KEY" : "UNIQUE constraint";
 			throw BinderException("cannot create a %s on a generated column: %s", constraint_type,
 			                      SQLIdentifier::ToString(col.GetName()));
@@ -682,7 +703,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 		if (bound_indices.count(i)) {
 			continue;
 		}
-		D_ASSERT(col.Generated());
+		D_ASSERT(col.IsComputed());
 
 		auto expression = col.GeneratedExpression().Copy();
 
@@ -696,7 +717,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			throw BinderException("Failed to bind generated column %s because the expression contains a subquery",
 			                      col.Name());
 		}
-		bool computed_by_readers = postgres && creates && col.Category() == TableColumnType::GENERATED_VIRTUAL;
+		bool computed_by_readers = postgres && creates && !col.HasStorage();
 		SDB_IF_FAILURE("generated_column_unchecked") {
 			computed_by_readers = false;
 		}
@@ -721,7 +742,7 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			BindLogicalType(col.TypeMutable());
 			table_binding->SetColumnType(i.index, col.Type());
 		}
-		if (col.Category() == TableColumnType::GENERATED_VIRTUAL && TypeCatalogEntry::ContainsDomain(col.Type())) {
+		if (!col.HasStorage() && TypeCatalogEntry::ContainsDomain(col.Type())) {
 			throw NotImplementedException("virtual generated column \"%s\" cannot have a domain type",
 			                              col.Name().GetIdentifierName());
 		}
@@ -812,7 +833,7 @@ static void ExpressionContainsGeneratedColumn(const ParsedExpression &root_expr,
 static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) {
 	identifier_set_t generated_columns;
 	for (auto &col : table_info.columns.Logical()) {
-		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
+		if (col.HasStorage()) {
 			continue;
 		}
 		generated_columns.insert(col.Name());
@@ -835,7 +856,7 @@ static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) 
 		}
 		case ConstraintType::NOT_NULL: {
 			auto &constraint = constr->Cast<NotNullConstraint>();
-			if (table_info.columns.GetColumn(constraint.index).Generated()) {
+			if (!table_info.columns.GetColumn(constraint.index).HasStorage()) {
 				return true;
 			}
 			break;
@@ -849,7 +870,7 @@ static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) 
 					}
 				}
 			} else {
-				if (table_info.columns.GetColumn(constraint.GetIndex()).Generated()) {
+				if (!table_info.columns.GetColumn(constraint.GetIndex()).HasStorage()) {
 					return true;
 				}
 			}
@@ -876,7 +897,7 @@ static void FindForeignKeyIndexes(const ColumnList &columns, const std::vector<I
 			throw BinderException("column %s named in key does not exist", name);
 		}
 		auto &column = columns.GetColumn(name);
-		if (column.Generated()) {
+		if (!column.HasStorage()) {
 			throw BinderException("Failed to create foreign key: referenced column %s is a generated column",
 			                      column.Name());
 		}

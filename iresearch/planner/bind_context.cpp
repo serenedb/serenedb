@@ -219,7 +219,7 @@ static bool ColumnIsVirtualGenerated(Binding &binding, column_t index) {
 	}
 	D_ASSERT(catalog_entry->type == CatalogType::TABLE_ENTRY);
 	auto &table_entry = catalog_entry->Cast<TableCatalogEntry>();
-	return table_entry.GetColumn(LogicalIndex(index)).Category() == TableColumnType::GENERATED_VIRTUAL;
+	return !table_entry.GetColumn(LogicalIndex(index)).HasStorage();
 }
 
 std::unique_ptr<ParsedExpression> BindContext::CreateColumnReference(const BindingAlias &table_alias,

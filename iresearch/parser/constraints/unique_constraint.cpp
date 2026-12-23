@@ -94,7 +94,7 @@ std::vector<LogicalIndex> UniqueConstraint::GetLogicalIndexes(const ColumnList &
 	for (auto &col_name : GetColumnNames()) {
 		D_ASSERT(column_list.ColumnExists(col_name));
 		auto &col = column_list.GetColumn(col_name);
-		D_ASSERT(!col.Generated());
+		D_ASSERT(col.HasStorage());
 		indexes.push_back(col.Logical());
 	}
 	return indexes;

@@ -284,7 +284,7 @@ bool LogicalGet::TryGetStorageIndex(const ColumnIndex &column_index, StorageInde
 	}
 
 	auto &column = table->GetColumn(LogicalIndex(column_index.GetPrimaryIndex()));
-	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
+	if (!column.HasStorage()) {
 		//! This is a virtual generated column, can't use the row group pruner
 		return false;
 	}

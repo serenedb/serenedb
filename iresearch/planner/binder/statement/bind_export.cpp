@@ -250,10 +250,8 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 				not_null_columns.emplace_back(table.GetColumn(not_null_constraint.index).GetName().GetIdentifierName());
 			}
 		}
-		for (auto &col : table.GetColumns().Physical()) {
-			if (!col.Generated()) {
-				select_list.emplace_back(std::make_pair(col.Name(), col.Type()));
-			}
+		for (auto &col : table.GetColumns().Writable()) {
+			select_list.emplace_back(col.Name(), col.Type());
 		}
 
 		ExportedTableData exported_data;

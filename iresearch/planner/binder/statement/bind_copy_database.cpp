@@ -109,10 +109,7 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_ca
 
 		auto select_node = std::make_unique<SelectNode>();
 		auto &select_list = select_node->select_list;
-		for (auto &col : table.GetColumns().Physical()) {
-			if (col.Generated()) {
-				continue;
-			}
+		for (auto &col : table.GetColumns().Writable()) {
 			select_list.push_back(std::make_unique<ColumnRefExpression>(col.Name(), table.name));
 			insert_node.columns.push_back(col.Name());
 		}

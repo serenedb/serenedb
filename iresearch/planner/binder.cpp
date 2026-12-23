@@ -507,7 +507,7 @@ void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &ge
 		// Get the column by logical index, then get its storage index
 		auto logical_idx = col_id.GetPrimaryIndex();
 		auto &col = columns.GetColumn(LogicalIndex(logical_idx));
-		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
+		if (col.HasStorage()) {
 			auto storage_idx = col.StorageOid();
 			return_columns[storage_idx] = chunk_idx;
 		}
@@ -568,7 +568,7 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 	for (auto &col : table.GetColumns().Logical()) {
 		names.emplace_back(col.Name());
 		types.push_back(col.Type());
-		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
+		if (col.HasStorage()) {
 			bound_columns.emplace_back(column_count);
 		}
 		column_count++;

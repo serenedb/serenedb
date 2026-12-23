@@ -8,6 +8,10 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <ranges>
+
 #include "iresearch/parser/column_definition.hpp"
 #include "iresearch/common/identifier.hpp"
 
@@ -59,6 +63,12 @@ public:
 
 	DUCKDB_API ColumnListIterator Logical() const;
 	DUCKDB_API ColumnListIterator Physical() const;
+	auto Writable() const {
+		return columns | std::views::filter([](const ColumnDefinition &column) { return !column.IsComputed(); });
+	}
+	bool HasComputed() const {
+		return absl::c_any_of(columns, [](const ColumnDefinition &column) { return column.IsComputed(); });
+	}
 
 	void SetAllowDuplicates(bool allow_duplicates) {
 		allow_duplicate_names = allow_duplicates;

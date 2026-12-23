@@ -12,6 +12,7 @@
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/planner/bound_constraint.hpp"
+#include "iresearch/planner/stored_generated_column.hpp"
 
 namespace duckdb {
 struct CreateInfo;
@@ -61,6 +62,7 @@ public:
 	optional_idx source_marker;
 	//! Bound constraints
 	std::vector<std::unique_ptr<BoundConstraint>> bound_constraints;
+	std::vector<StoredGeneratedColumn> generated_columns;
 	//! Whether or not to return the input data
 	bool return_chunk = false;
 	//! For DELETE with RETURNING: maps storage_idx -> input chunk position

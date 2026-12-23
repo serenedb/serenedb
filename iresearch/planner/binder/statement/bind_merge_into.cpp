@@ -65,7 +65,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 				}
 			} else {
 				// UPDATE BY POSITION - get the name list from the table
-				for (auto &col : table.GetColumns().Physical()) {
+				for (auto &col : table.GetColumns().Writable()) {
 					action.update_info->columns.push_back(col.Name());
 				}
 				if (source_names.size() != action.update_info->columns.size()) {
@@ -78,7 +78,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		}
 		std::unique_ptr<LogicalOperator> fake_root;
 		BindUpdateSet(proj_index, fake_root, *action.update_info, table, target, result->columns,
-		              merge_into.bound_defaults, result->expressions, expressions);
+		              merge_into.bound_defaults, merge_into.generated_columns, result->expressions, expressions);
 		RequireIndexCalls(table, target, result->columns);
 
 		// bind any additional columns that need to be bound for update constraints
@@ -91,6 +91,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		update.expressions = std::move(result->expressions);
 		update.bound_defaults = std::move(merge_into.bound_defaults);
 		update.bound_constraints = std::move(merge_into.bound_constraints);
+		update.generated_columns = std::move(merge_into.generated_columns);
 		update.update_is_del_and_insert = false;
 		update.update_column_count = 0;
 
@@ -107,6 +108,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// move all moved values back
 		merge_into.bound_defaults = std::move(update.bound_defaults);
 		merge_into.bound_constraints = std::move(update.bound_constraints);
+		merge_into.generated_columns = std::move(update.generated_columns);
 		expressions = std::move(proj.expressions);
 		result->columns = std::move(update.columns);
 		result->expressions = std::move(update.expressions);
@@ -126,20 +128,17 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			}
 			action.insert_columns = source_names;
 		}
-		std::vector<LogicalIndex> named_column_map;
-		std::vector<LogicalType> expected_types;
-		physical_index_vector_t<idx_t> column_index_map;
-		BindInsertColumnList(table, action.insert_columns, action.default_values, named_column_map, expected_types,
-		                     column_index_map);
-
-		std::vector<ColumnBinding> insert_bindings;
-		std::vector<LogicalType> insert_types;
 		const bool listed = !action.expressions.empty();
 		if (!action.default_values && !listed) {
 			// no expressions: *
 			// expand source bindings
 			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
 		}
+		std::vector<LogicalIndex> named_column_map;
+		std::vector<LogicalType> expected_types;
+		physical_index_vector_t<idx_t> column_index_map;
+		BindInsertColumnList(table, action.insert_columns, action.default_values, action.expressions.size(),
+		                     named_column_map, expected_types, column_index_map);
 		CheckInsertColumnCountMismatch(expected_types.size(), action.expressions.size(), !action.insert_columns.empty(),
 		                               table.name);
 		if (!inserts_checked) {
@@ -147,11 +146,14 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			               std::span<const LogicalIndex>(named_column_map)
 			                   .first(std::min<idx_t>(action.expressions.size(), named_column_map.size())));
 		}
+		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
 			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
-			if (!inserts_checked && column.Generated() &&
-			    action.expressions[i]->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
+			if (column.IsComputed()) {
+				if (inserts_checked || action.expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
+					continue;
+				}
 				if (listed) {
 					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
 					                      column.Name().GetIdentifierName());
@@ -164,31 +166,20 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 
 			TryReplaceDefaultExpression(action.expressions[i], table, column);
 			auto insert_expr = insert_binder.Bind(action.expressions[i]);
-			auto insert_type = insert_expr->GetReturnType();
-			auto expr_index = ColumnBinding::PushExpression(expressions, std::move(insert_expr));
-			insert_bindings.emplace_back(proj_index, expr_index);
-			insert_types.push_back(std::move(insert_type));
+			const auto insert_type = insert_expr->GetReturnType();
+			const auto expr_index = ColumnBinding::PushExpression(expressions, std::move(insert_expr));
+			result->expressions[column.StorageOid()] = table.GetDefaultExpressionForColumn(
+			    context, insert_type, column.Type(), ColumnBinding(proj_index, expr_index),
+			    *merge_into.bound_defaults[column.StorageOid()]);
 		}
-
-		// Fill the non-generated columns' value expressions, then inline the stored generated ones against them
-		// (same single-projection model as INSERT/COPY -- no BoundReferenceExpression in the plan).
-		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
-		idx_t phys_idx = 0;
 		for (auto &col : table.GetColumns().Physical()) {
-			if (col.Category() != TableColumnType::GENERATED_STORED) {
-				auto storage_idx = col.StorageOid();
-				auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
-				if (mapped_index == DConstants::INVALID_INDEX) {
-					result->expressions[phys_idx] = merge_into.bound_defaults[storage_idx]->Copy();
-				} else {
-					result->expressions[phys_idx] = table.GetDefaultExpressionForColumn(
-					    context, insert_types[mapped_index], col.Type(), insert_bindings[mapped_index],
-					    *merge_into.bound_defaults[storage_idx]);
-				}
+			auto &value = result->expressions[col.StorageOid()];
+			if (col.IsComputed()) {
+				value = std::make_unique<BoundConstantExpression>(Value(col.Type()));
+			} else if (!value) {
+				value = merge_into.bound_defaults[col.StorageOid()]->Copy();
 			}
-			phys_idx++;
 		}
-		ComputeStoredGeneratedColumns(table, result->expressions);
 		break;
 	}
 	case MergeActionType::MERGE_ERROR: {
@@ -337,6 +328,7 @@ BoundStatement Binder::BindNode(MergeQueryNode &node, bool inserts_checked) {
 	BindDefaultValues(table, merge_into->bound_defaults);
 
 	merge_into->bound_constraints = BindConstraints(table);
+	merge_into->generated_columns = BindStoredGeneratedColumns(table);
 
 	// must be set before ANY action is bound: update actions bound with return_chunk
 	// project every table column (PhysicalUpdate builds the full RETURNING row from them)

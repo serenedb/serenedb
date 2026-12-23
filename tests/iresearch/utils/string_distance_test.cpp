@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <array>
@@ -691,6 +693,66 @@ TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
   };
   ForEachBatch(250, {.most = 300}, matches);
   ForEachBatch(40, {.least = 500, .most = 5000, .rows = 10}, matches);
+}
+
+TEST_P(StringDistanceTest, hamming_compares_characters_of_any_length) {
+  const std::vector<std::string> same_length = {"\xE4\xB8\xAD", "\xE6\x96\x87",
+                                                "\xE0\xA4\x95", "\xEF\xBF\xBD"};
+  const std::vector<std::string> any_length = {"a",
+                                               " ",
+                                               "\xC3\xA9",
+                                               "\xD0\xB4",
+                                               "\xE4\xB8\xAD",
+                                               "\xF0\x9F\x98\x80",
+                                               "\xF0\x9F\x98\x81"};
+  const std::vector<std::string> damaged = {
+    "a", "\xFF", "\xC3", "\xE4\xB8", "\xE4\xB8\xAD", "\xF0\x9F\x98"};
+  Draws draws{.rng = std::mt19937_64{12}};
+  for (const size_t size : {15, 100, 1'000, 12'300, 30'000}) {
+    for (const auto* alphabet : {&same_length, &any_length, &damaged}) {
+      const auto draw = [&](const std::vector<std::string>& from) {
+        return from[draws.Below(from.size())];
+      };
+      std::vector<std::string> characters(size);
+      absl::c_generate(characters, [&] { return draw(*alphabet); });
+      const Text a{absl::StrJoin(characters, "")};
+      std::vector<Text> texts;
+      std::vector<duckdb::string_t> b;
+      for (size_t row = 0; row < 8; ++row) {
+        auto edited = characters;
+        for (size_t edits = draws.Below(6); edits != 0; --edits) {
+          edited[draws.Below(size)] = draw(row % 2 == 0 ? *alphabet : damaged);
+        }
+        if (row == 7) {
+          edited.push_back("a");
+        }
+        b.push_back(texts.emplace_back(absl::StrJoin(edited, "")).Value());
+      }
+      const std::vector<duckdb::string_t> column(b.size(), a.Value());
+      const std::vector<uint32_t> first(b.size(), 0);
+      const auto x = Units(TextUnit::Character, a.Value().AsView());
+      for (const bool constant : {false, true}) {
+        std::vector<int64_t> different(b.size(), -2);
+        irs::EditDistances(
+          irs::kHamming,
+          {.unit = TextUnit::Character,
+           .a = {.data = column.data(),
+                 .sel = constant ? first.data() : nullptr,
+                 .constant = constant},
+           .b = {.data = b.data(), .sel = nullptr, .constant = false},
+           .rows = nullptr,
+           .count = b.size(),
+           .context = nullptr},
+          nullptr, different.data());
+        for (size_t row = 0; row < b.size(); ++row) {
+          ASSERT_EQ(
+            ReferenceHamming(x, Units(TextUnit::Character, b[row].AsView())),
+            different[row])
+            << size << " characters, row " << row << ", constant " << constant;
+        }
+      }
+    }
+  }
 }
 
 TEST_P(StringDistanceTest, strings_far_apart_measure_the_same) {

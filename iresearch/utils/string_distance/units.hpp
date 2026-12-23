@@ -599,23 +599,34 @@ size_t DecodeWindows(std::string_view text, Unit* out,
   return decoded;
 }
 
-inline bool HasSupplementary(std::string_view text) noexcept {
-  const uint8_t* data = AsBytes(text).data();
+template<typename F>
+IRS_FORCE_INLINE auto WithLargestBytes(std::string_view text, F&& f) noexcept {
+  const uint8_t* const data = AsBytes(text).data();
   const size_t size = text.size();
   if (size < kBlock) {
-    return simd::AnyLane(LoadBlock(data, size, 0) >= kFourByteLead);
+    return f(LoadBlock(data, size, 0));
   }
-  const auto most_of = [&]<typename Block>(Block most) IRS_FORCE_INLINE {
+  const auto largest = [&]<typename Block>(Block most) IRS_FORCE_INLINE {
     const size_t last = size - sizeof(Block);
     for (size_t at = 0; at < last; at += sizeof(Block)) {
       most = __builtin_elementwise_max(most, simd::Load<Block>(data + at));
     }
-    return simd::AnyLane(
-      __builtin_elementwise_max(most, simd::Load<Block>(data + last)) >=
-      kFourByteLead);
+    return f(__builtin_elementwise_max(most, simd::Load<Block>(data + last)));
   };
-  return size < sizeof(simd::U8x32) ? most_of(simd::U8x16{})
-                                    : most_of(simd::U8x32{});
+  return size < sizeof(simd::U8x32) ? largest(simd::U8x16{})
+                                    : largest(simd::U8x32{});
+}
+
+inline bool HasSupplementary(std::string_view text) noexcept {
+  return WithLargestBytes(text, [](const auto& bytes) IRS_FORCE_INLINE {
+    return simd::AnyLane(bytes >= kFourByteLead);
+  });
+}
+
+inline uint8_t LargestByte(std::string_view text) noexcept {
+  return WithLargestBytes(text, [](const auto& bytes) IRS_FORCE_INLINE {
+    return __builtin_reduce_max(bytes);
+  });
 }
 
 inline void TouchPageBehind(char16_t* end) noexcept {

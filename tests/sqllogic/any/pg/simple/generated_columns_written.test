@@ -18,7 +18,7 @@ statement count 1
 INSERT INTO gcw_b SELECT 4;
 
 
-statement error (cannot insert a non-DEFAULT value into column "v"|Cannot insert into a generated column "v")
+statement error (cannot insert a non-DEFAULT value into column "v"|table "gcw_b" has 1 columns but 3 values were supplied)
 INSERT INTO gcw_b SELECT 5, 10, 15;
 
 

@@ -70,6 +70,13 @@ statement ok
 RESET sdb_faults;
 
 
+statement error
+REINDEX INDEX vicn_hidden;
+----
+db error: ERROR: index "vicn_hidden" uses column "id", which view "vicn_named" does not have
+HINT: Drop the index and create it again with the columns the view has.
+
+
 query
 SELECT note FROM vicn_old WHERE upper(note) @@ 'FOX';
 ----

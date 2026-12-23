@@ -811,7 +811,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   pass_conn.RunPass(target, std::move(info));
 }
 
-bool ColumnTypesChanged(const ReindexTarget& target, const Source& src) {
+bool ColumnsChanged(const ReindexTarget& target, const Source& src) {
   const auto& view = *target.view_info;
   const auto shown =
     duckdb::CreateViewInfo::VisibleNames(view.names, view.aliases);
@@ -821,7 +821,11 @@ bool ColumnTypesChanged(const ReindexTarget& target, const Source& src) {
   duckdb::QueryResult::DeduplicateColumns(names);
   const auto changed = [&](const catalog::ColumnRecord& column) {
     const size_t position = absl::c_find(shown, column.name) - shown.begin();
-    if (position == shown.size() || (!fp.casts.empty() && fp.casts[position])) {
+    if (position == shown.size()) {
+      return true;
+    }
+    if (column.type.id() == duckdb::LogicalTypeId::INVALID ||
+        (!fp.casts.empty() && fp.casts[position])) {
       return false;
     }
     const size_t source =
@@ -830,7 +834,7 @@ bool ColumnTypesChanged(const ReindexTarget& target, const Source& src) {
         : absl::c_find(names, fp.projection_columns[position]) - names.begin();
     return source < names.size() && bind.types[source] != column.type;
   };
-  return absl::c_any_of(target.index->Config()->columns, changed);
+  return absl::c_any_of(target.index->UsedColumns(), changed);
 }
 
 void RunFullRebuild(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
@@ -956,9 +960,9 @@ ReindexOutcome RunPass(duckdb::ClientContext& context,
   if (manifest) {
     src = ResolveSource(context, target);
   }
-  // No manifest (external-pk index), no observable source, or columns of other
-  // types than the index holds: full rebuild.
-  if (!src || ColumnTypesChanged(target, *src)) {
+  // No manifest (external-pk index), no observable source, or columns that the
+  // view lost or whose types changed: full rebuild.
+  if (!src || ColumnsChanged(target, *src)) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }

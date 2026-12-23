@@ -13,7 +13,7 @@ CALL clickhouse_execute('host=${CHHOST} port=${CHPORT}', '
     c Nullable(Int32) DEFAULT 42,
     e Nullable(Int32) DEFAULT i + 1,
     n Int32 DEFAULT i + 2,
-    s String DEFAULT ''a\\\\b'',
+    s String DEFAULT ''a\\b'',
     p Nullable(String),
     z Int32,
     m Int32 MATERIALIZED i * 10,
@@ -47,15 +47,18 @@ INSERT INTO chom.default.omitted(i, c, e) VALUES (3, NULL, NULL);
 statement count 1
 INSERT INTO chom.default.omitted VALUES (4, 8, DEFAULT, DEFAULT, DEFAULT, 'x', DEFAULT, DEFAULT, DEFAULT);
 
-# DEFAULT in some rows works for a constant and for a column without a default.
+# DEFAULT in some rows works for a constant and for a nullable column without a default.
 statement count 2
-INSERT INTO chom.default.omitted(i, c, p, z) VALUES (5, DEFAULT, 'x', DEFAULT), (6, 7, DEFAULT, 1);
+INSERT INTO chom.default.omitted(i, c, p, z) VALUES (5, DEFAULT, 'x', 0), (6, 7, DEFAULT, 1);
 
 statement error DEFAULT for column "e" of the attached table "omitted" must be in every row of the VALUES list or in none
 INSERT INTO chom.default.omitted(i, e) VALUES (7, DEFAULT), (8, 9);
 
 statement error DEFAULT for column "s" of the attached table "omitted" must be in every row of the VALUES list or in none
 INSERT INTO chom.default.omitted(i, s) VALUES (7, DEFAULT), (8, 'x');
+
+statement error DEFAULT for column "z" of the attached table "omitted" must be in every row of the VALUES list or in none
+INSERT INTO chom.default.omitted(i, z) VALUES (7, DEFAULT), (8, 1);
 
 statement ok
 COPY (SELECT 7 AS i, 'copied' AS p) TO '${__TEST_DIR__}/omitted_defaults.csv' (FORMAT csv, HEADER);
@@ -118,10 +121,20 @@ MERGE INTO chom.default.omitted t USING (VALUES (3)) v(i) ON t.i = v.i WHEN MATC
 # excluded.e is the default as well.
 statement count 2
 INSERT INTO chom.default.omitted(i, n) VALUES (4, 1), (9, 1)
-ON CONFLICT (i) DO UPDATE SET n = excluded.n, e = excluded.e, c = excluded.c + 1, p = coalesce(excluded.p, omitted.p);
+ON CONFLICT (i) DO UPDATE SET n = excluded.n, e = excluded.e, c = excluded.c + 1, p = coalesce(excluded.p, omitted.p), z = excluded.z;
 
 statement error Cannot read excluded."e": the INSERT leaves the column to the default of an attached table
 INSERT INTO chom.default.omitted(i) VALUES (4) ON CONFLICT (i) DO UPDATE SET e = excluded.e + 1;
+
+statement error Cannot read excluded."z": the INSERT leaves the column to the default of an attached table
+INSERT INTO chom.default.omitted(i) VALUES (4) ON CONFLICT (i) DO UPDATE SET z = excluded.z + 1;
+
+# The left-out key would be 0 in every row, and ClickHouse keeps duplicates.
+statement error ON CONFLICT cannot check the key column "i": the INSERT leaves it to the default of an attached table
+INSERT INTO chom.default.omitted(p) VALUES ('x') ON CONFLICT (i) DO NOTHING;
+
+statement error ON CONFLICT cannot check the key column "i": the INSERT leaves it to the default of an attached table
+INSERT INTO chom.default.omitted(p) VALUES ('x') ON CONFLICT DO NOTHING;
 
 query
 SELECT * FROM chom.default.omitted WHERE i BETWEEN 1 AND 9 ORDER BY i;
@@ -130,7 +143,7 @@ i	c	e	n	s	p	z	m	a
 1	42	2	3	a\\b	NULL	0	10	100
 2	42	3	6	a\\b	NULL	0	20	200
 3	0	4	0	new	new	1	30	300
-4	43	5	1	new	new	1	40	400
+4	43	5	1	new	new	0	40	400
 5	0	0	0	new	new	1	50	500
 6	0	0	0	new	new	1	60	600
 7	0	0	0	new	new	1	70	700

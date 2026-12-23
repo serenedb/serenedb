@@ -266,17 +266,19 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
         const auto* kinds = FlatVector::GetData<string_t>(chunk.data[3]);
         const auto* defaults = FlatVector::GetData<string_t>(chunk.data[4]);
         for (idx_t row = 0; row < chunk.size(); ++row) {
-          columns.Add(std::string{names[row].AsView()},
-                      std::string{types[row].AsView()}, blob);
+          const auto type = types[row].AsView();
+          columns.Add(std::string{names[row].AsView()}, std::string{type},
+                      blob);
           ColumnDefinition column{Identifier{columns.names.back()},
                                   columns.types.back()};
-          if (const auto kind = kinds[row].AsView(); !kind.empty()) {
-            const auto sql = defaults[row].AsView();
-            if (auto value = kind == "DEFAULT" ? ParseConstant(sql) : nullptr) {
-              column.SetDefaultValue(std::move(value));
-            } else {
-              column.SetRemoteDefault(std::string{sql});
-            }
+          const auto kind = kinds[row].AsView();
+          const auto sql = defaults[row].AsView();
+          if (auto value = kind == "DEFAULT" ? ParseConstant(sql) : nullptr) {
+            column.SetDefaultValue(std::move(value));
+          } else if (!kind.empty() ||
+                     (!absl::StartsWith(type, "Nullable(") &&
+                      !absl::StartsWith(type, "LowCardinality(Nullable("))) {
+            column.SetRemoteDefault(std::string{sql});
           }
           info.columns.AddColumn(std::move(column));
           if (primary[row] != 0) {

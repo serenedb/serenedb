@@ -646,10 +646,19 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 	}
 	std::erase_if(arbiters, [&](const auto &key) {
-		return absl::c_any_of(key, [&](column_t id) {
-			auto &column = columns.GetColumn(PhysicalIndex(id));
-			return omitted(column) && !column.HasDefaultValue();
-		});
+		bool known = true;
+		for (auto &column : columns.Physical()) {
+			if (!key.contains(column.Physical().index) || !omitted(column)) {
+				continue;
+			}
+			if (unknown(column) && column.DefaultSQL().IsNull()) {
+				throw BinderException("ON CONFLICT cannot check the key column \"%s\": the INSERT leaves it to the "
+				                      "default of an attached table",
+				                      column.Name().GetIdentifierName());
+			}
+			known = known && column.HasDefaultValue();
+		}
+		return !known;
 	});
 	if (on_conflict_info.indexed_columns.empty() || !absl::EqualsIgnoreCase(table_name, "excluded")) {
 		std::vector<std::unique_ptr<ParsedExpression>> join_conditions;

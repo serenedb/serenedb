@@ -208,12 +208,14 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     }
   }
 
+  auto names = duckdb::CreateViewInfo::VisibleNames(std::move(view_base.names),
+                                                    view_base.aliases);
   const auto kept_index = binder.GenerateTableIndex();
   std::vector<duckdb::ColumnIndex> kept;
   auto kept_binder = duckdb::Binder::CreateBinder(context, &binder);
-  kept_binder->bind_context.AddTableFunction(
-    kept_index, view.name, view_base.names, view_base.types, kept, nullptr,
-    duckdb::virtual_column_map_t{});
+  kept_binder->bind_context.AddTableFunction(kept_index, view.name, names,
+                                             view_base.types, kept, nullptr,
+                                             duckdb::virtual_column_map_t{});
 
   auto& dependencies = info->dependencies;
   auto& catalog = view.ParentCatalog();
@@ -256,7 +258,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     select_list.emplace_back(std::move(ref));
   }
   info->scan_types.emplace_back(duckdb::LogicalType::ROW_TYPE);
-  info->names = view_base.names;
+  info->names = std::move(names);
   auto qualification =
     view.ParentSchemaPath(view.ParentCatalog().GetCatalogTransaction(context));
   qualification.insert(qualification.begin(), view.ParentCatalog().GetName());

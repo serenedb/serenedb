@@ -32,7 +32,29 @@ CREATE VIEW view_alias_columns_v(key, text_body) AS
 
 statement ok
 CREATE INDEX view_alias_columns_idx ON view_alias_columns_v
+  USING inverted(key, text_body view_alias_columns_en);
+
+
+statement error
+CREATE INDEX view_alias_columns_hidden_idx ON view_alias_columns_v
   USING inverted(k, body view_alias_columns_en);
+----
+db error: ERROR: Referenced column "k" not found in FROM clause!
+Candidate bindings: "key"
+
+
+query
+SELECT * FROM view_alias_columns_idx WHERE text_body @@ 'pudge';
+----
+key	text_body
+a	pudge alpha
+
+
+query
+SELECT text_body FROM view_alias_columns_idx WHERE key = 'b';
+----
+text_body
+manga beta
 
 
 query
@@ -55,7 +77,18 @@ indkey	indnatts
 
 statement ok
 CREATE INDEX view_alias_columns_expr_idx ON view_alias_columns_v
-  USING inverted(k, (body || k) view_alias_columns_en);
+  USING inverted(key, (text_body || key) view_alias_columns_en) WHERE key > 'a';
+
+
+query
+SELECT text_body FROM view_alias_columns_expr_idx;
+----
+text_body
+manga beta
+
+
+statement ok
+REINDEX INDEX view_alias_columns_expr_idx;
 
 
 query

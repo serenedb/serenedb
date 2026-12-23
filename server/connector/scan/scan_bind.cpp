@@ -315,7 +315,7 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   duckdb::ClientContext& context, duckdb::ViewCatalogEntry& view,
   const duckdb::case_insensitive_map_t<duckdb::Value>& index_options) {
   auto view_info = view.GetInfo();
-  const auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
+  auto& view_base = view_info->Cast<duckdb::CreateViewInfo>();
   auto data = std::make_unique<ScanBindData>();
   auto& spec = data->view.emplace();
   spec.id = view.oid;
@@ -334,13 +334,15 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   const auto& types = spec.fast_path && !spec.fast_path->current_types.empty()
                         ? spec.fast_path->current_types
                         : view_base.types;
-  irs::containers::ReserveMore(data->columns.ids, view_base.names.size());
-  irs::containers::ReserveMore(data->columns.types, view_base.names.size());
-  irs::containers::ReserveMore(spec.column_names, view_base.names.size());
-  for (duckdb::idx_t i = 0; i < view_base.names.size(); ++i) {
+  const auto names = duckdb::CreateViewInfo::VisibleNames(
+    std::move(view_base.names), view_base.aliases);
+  irs::containers::ReserveMore(data->columns.ids, names.size());
+  irs::containers::ReserveMore(data->columns.types, names.size());
+  irs::containers::ReserveMore(spec.column_names, names.size());
+  for (duckdb::idx_t i = 0; i < names.size(); ++i) {
     data->columns.ids.emplace_back(i);
     data->columns.types.emplace_back(types[i]);
-    spec.column_names.emplace_back(view_base.names[i].GetIdentifierName());
+    spec.column_names.emplace_back(names[i].GetIdentifierName());
     if (types[i] != view_base.types[i]) {
       spec.changed_columns.emplace_back(i);
     }

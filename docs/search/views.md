@@ -48,6 +48,8 @@ The next sections search a view over a table of documents.
 
 Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)`, then query the index relation `v_docs_idx`. Full-text `@@` and [BM25](./bm25-vs-tf-idf.md) ranking work exactly as they do on a table-backed index. The view here reads a table, so the index [`INCLUDE`s](#include-columns) the columns the queries return; over [files](./files-and-data-lakes.md) the columns it does not store are read live from the source instead.
 
+The index and its queries name the columns as the view shows them: over `CREATE VIEW v (key, words) AS …` they are `key` and `words`, not the names in the view's query. An index that an older SereneDB release created with the names in the query must be dropped and created again; `REINDEX` cannot repair it.
+
 <SqlLogicTest id="search/views-examples/example_001" />
 
 ### Facet through it

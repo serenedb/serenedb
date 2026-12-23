@@ -537,9 +537,10 @@ std::unique_ptr<duckdb::ParsedExpression> CombineExprs(
 // nodes), planned as a hash semi-join. IS-NULL rows cannot ride IN (NULL
 // never matches) and stay plain OR branches.
 std::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
-  const std::vector<EqRow>& rows, const duckdb::CreateViewInfo& view_info) {
+  const std::vector<EqRow>& rows, const duckdb::CreateViewInfo& view_info,
+  const std::vector<duckdb::Identifier>& view_names) {
   const auto column_ref = [&](uint64_t pos) {
-    return std::make_unique<duckdb::ColumnRefExpression>(view_info.names[pos]);
+    return std::make_unique<duckdb::ColumnRefExpression>(view_names[pos]);
   };
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> branches;
   std::vector<const EqRow*> in_rows;
@@ -592,7 +593,7 @@ std::unique_ptr<duckdb::ParsedExpression> BuildEqWhere(
     names.reserve(head.size());
     for (const auto& conjunct : head) {
       types.push_back(view_info.types[conjunct.pos]);
-      names.push_back(view_info.names[conjunct.pos]);
+      names.push_back(view_names[conjunct.pos]);
     }
     auto& allocator = duckdb::Allocator::DefaultAllocator();
     auto collection =
@@ -673,7 +674,9 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
                         IcebergObserve& observe,
                         std::vector<std::pair<uint64_t, int64_t>>& dead_rows) {
   const auto& view_info = *target.view_info;
-  if (absl::c_any_of(view_info.names, [](const duckdb::Identifier& name) {
+  const auto names =
+    duckdb::CreateViewInfo::VisibleNames(view_info.names, view_info.aliases);
+  if (absl::c_any_of(names, [](const duckdb::Identifier& name) {
         return name == "file_index";
       })) {
     // A real view column shadows the flat pk half the file scope binds by:
@@ -688,8 +691,8 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
       return false;
     }
     branches.push_back(std::make_unique<duckdb::ConjunctionExpression>(
-      duckdb::ExpressionType::CONJUNCTION_AND, BuildEqWhere(rows, view_info),
-      BuildFileScope(group.files)));
+      duckdb::ExpressionType::CONJUNCTION_AND,
+      BuildEqWhere(rows, view_info, names), BuildFileScope(group.files)));
   }
   if (branches.empty()) {
     return true;

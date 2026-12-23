@@ -25,13 +25,13 @@
 
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/constraint.hpp>
 #include <iresearch/parser/constraints/not_null_constraint.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <ranges>
 #include <vector>
@@ -65,13 +65,9 @@ std::shared_ptr<duckdb::ViewColumnInfo> ViewColumns(
   if (!columns || view.aliases.empty()) {
     return columns;
   }
-  auto aliased = std::make_shared<duckdb::ViewColumnInfo>(*columns);
-  for (size_t i = 0; i < aliased->names.size() && i < view.aliases.size();
-       ++i) {
-    aliased->names[i] = view.aliases[i];
-  }
-  duckdb::QueryResult::DeduplicateColumns(aliased->names);
-  return aliased;
+  return std::make_shared<duckdb::ViewColumnInfo>(
+    columns->types,
+    duckdb::CreateViewInfo::VisibleNames(columns->names, view.aliases));
 }
 
 bool HasDefault(const duckdb::ColumnDefinition& column) {
@@ -171,7 +167,7 @@ std::vector<int16_t> IndexAttnums(duckdb::ClientContext& context,
   auto* view = relation.type == duckdb::CatalogType::VIEW_ENTRY
                  ? &relation.Cast<duckdb::ViewCatalogEntry>()
                  : nullptr;
-  const auto columns = view ? BoundColumns(context, *view) : nullptr;
+  const auto columns = view ? ViewColumns(context, *view) : nullptr;
   const auto attnum = [&](const duckdb::Identifier& name) -> int16_t {
     if (!view) {
       const auto& table = relation.Cast<duckdb::TableCatalogEntry>();

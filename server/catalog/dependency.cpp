@@ -1970,9 +1970,10 @@ size_t ColumnPart(const duckdb::CatalogEntry& relation,
       return relation.Cast<duckdb::TableCatalogEntry>().ColumnExists(name);
     }
     if (relation.type == duckdb::CatalogType::VIEW_ENTRY) {
-      const auto columns =
-        relation.Cast<duckdb::ViewCatalogEntry>().GetColumnInfo();
-      return !columns || absl::c_any_of(columns->names,
+      const auto& view = relation.Cast<duckdb::ViewCatalogEntry>();
+      const auto columns = view.GetColumnInfo();
+      return !columns || absl::c_any_of(duckdb::CreateViewInfo::VisibleNames(
+                                          columns->names, view.aliases),
                                         [&](const duckdb::Identifier& column) {
                                           return same(column, name);
                                         });

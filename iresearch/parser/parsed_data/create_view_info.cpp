@@ -4,6 +4,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -58,6 +59,15 @@ std::unique_ptr<CreateInfo> CreateViewInfo::Copy() const {
 
 std::unique_ptr<AlterInfo> CreateViewInfo::GetAlterInfo() const {
 	return std::make_unique<ReplaceDefinitionInfo>(Copy());
+}
+
+std::vector<Identifier> CreateViewInfo::VisibleNames(std::vector<Identifier> names,
+                                                     const std::vector<Identifier> &aliases) {
+	if (!aliases.empty()) {
+		std::copy_n(aliases.begin(), std::min(aliases.size(), names.size()), names.begin());
+		QueryResult::DeduplicateColumns(names);
+	}
+	return names;
 }
 
 std::unique_ptr<SelectStatement> CreateViewInfo::ParseSelect(Parser &parser, std::string_view sql) {

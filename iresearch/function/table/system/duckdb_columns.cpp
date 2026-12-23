@@ -1,8 +1,8 @@
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
-#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
@@ -72,9 +72,7 @@ private:
 			column_count = 1;
 			return;
 		}
-		view_names = view_columns->names;
-		std::copy_n(view.aliases.begin(), std::min(view.aliases.size(), view_names.size()), view_names.begin());
-		QueryResult::DeduplicateColumns(view_names);
+		view_names = CreateViewInfo::VisibleNames(view_columns->names, view.aliases);
 		column_count = view_columns->types.size();
 	}
 

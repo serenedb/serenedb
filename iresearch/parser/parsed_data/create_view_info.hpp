@@ -59,6 +59,8 @@ public:
 	std::unique_ptr<CreateInfo> Copy() const override;
 	std::unique_ptr<AlterInfo> GetAlterInfo() const override;
 
+	static std::vector<Identifier> VisibleNames(std::vector<Identifier> names, const std::vector<Identifier> &aliases);
+
 	//! Gets a bound CreateViewInfo object from a SELECT statement and a view name, schema name, etc
 	DUCKDB_API static std::unique_ptr<CreateViewInfo> FromSelect(Parser &parser, std::unique_ptr<CreateViewInfo> info);
 	//! Parse a SELECT statement from a SQL string

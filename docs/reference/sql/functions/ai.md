@@ -33,7 +33,7 @@ The functions read the provider's endpoint and API key from a [secret](../statem
 - **`TYPE openai`** is used by every `ai_*` function. It names the OpenAI wire protocol, not a vendor, so it reaches OpenAI itself, any hosted provider with an OpenAI-compatible endpoint, such as OpenRouter or Google Gemini (see [endpoint URLs](#endpoint-urls)), and locally hosted models served by [Ollama](https://ollama.com/), vLLM, LM Studio, LiteLLM or llama.cpp.
 - **`TYPE typesafe`** is used by `ai_system_one`. It reaches the hosted [TypeSafe](https://typesafe.ai/) Jev API, or a self-hosted [Kev](https://github.com/jaredpalmer/kev) server, which serves the same API from open models.
 
-Model names on this page, such as `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `gemini-3.8-flash` and `text-embedding-3-small`, are examples. Providers retire models, so check your provider's model list before you use one.
+Model names on this page, such as `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `gemini-3.8-flash` and `text-embedding-3-small`, are examples. Providers retire models, so check your provider's model list before you use one. Every chat request carries `max_tokens` and `temperature`, so the chat model has to accept both: many of OpenAI's reasoning models reject them.
 
 For OpenAI itself, an `api_key` is all you need:
 

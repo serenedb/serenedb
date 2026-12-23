@@ -39,6 +39,8 @@ Support is Partial where an everyday call of the driver fails and the guide show
 
 ## SQL clients
 
+DBeaver and DataGrip are Partial because with auto-commit off both set savepoints, which SereneDB does not support. Their guides show what to do instead.
+
 | Client | Version | Support | Guide |
 |---|---|---|---|
 | psql | any | Full | [psql](./sql-clients/psql.md) |

@@ -154,11 +154,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     session_user = EffectiveUserName();
     PublishSuperuser();
   }
-  void SetSessionRole(duckdb::idx_t role) {
-    security.session_role = role;
-    SetEffectiveRole(role);
-  }
-  void ResetIdentity() { SetSessionRole(_login_role_id); }
+  void SetSessionRole(duckdb::idx_t role, duckdb::SetScope scope);
   void ApplyRoleSettings();
 
   auto* GetSendBuffer() const { return _send_buffer; }
@@ -295,19 +291,29 @@ class ConnectionContext final : public duckdb::ClientContext {
     SetSetting("is_superuser", duckdb::Role(*this).is_superuser ? "on" : "off");
   }
 
+  struct SavedSetting {
+    duckdb::Value value;
+    duckdb::idx_t role = 0;
+    std::vector<duckdb::CatalogSearchEntry> search_path;
+  };
+
   struct TxnVariable {
-    duckdb::Value rollback_restore;
-    std::optional<duckdb::Value> commit_restore;
+    SavedSetting rollback_restore;
+    std::optional<SavedSetting> commit_restore;
   };
 
   void EndTransaction() noexcept;
   void ReleaseSnapshot() noexcept;
 
-  void OnSet(std::string_view name, bool is_local, duckdb::Value old_value);
+  void OnSet(const duckdb::Identifier& setting, bool is_local,
+             duckdb::Value old_value);
+  SavedSetting Save(const duckdb::Identifier& setting,
+                    duckdb::Value value) const;
+  bool RestoreSessionState(const duckdb::Identifier& setting,
+                           SavedSetting& saved);
   void RestoreValue(const duckdb::Identifier& setting,
-                    duckdb::Value value) noexcept;
-  void RollbackVariables() noexcept;
-  void CommitVariables() noexcept;
+                    SavedSetting saved) noexcept;
+  void RestoreVariables(bool committed) noexcept;
 
   const std::string _user;
   const std::string _system_user;

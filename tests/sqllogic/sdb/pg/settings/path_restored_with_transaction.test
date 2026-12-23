@@ -1,0 +1,130 @@
+connection a
+statement ok
+CREATE DATABASE prt_other;
+
+
+connection a
+statement ok
+CREATE SCHEMA prt_schema;
+
+
+connection a
+statement ok
+CREATE TABLE prt_keys (a INT PRIMARY KEY);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+USE prt_other;
+
+
+connection a
+query
+SELECT current_database() AS database;
+----
+database
+prt_other
+
+
+connection a
+statement ok
+ROLLBACK;
+
+
+connection a
+query
+SELECT current_database() = 'prt_other' AS other, current_setting('search_path') AS path;
+----
+other	path
+f	"$user", public
+
+
+connection a
+statement ok
+SET search_path = prt_schema, public;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+SET LOCAL search_path = public;
+
+
+connection a
+statement ok
+USE prt_other;
+
+
+connection a
+statement ok
+ROLLBACK;
+
+
+connection a
+query
+SELECT current_database() = 'prt_other' AS other, current_setting('search_path') AS path;
+----
+other	path
+f	prt_schema, public
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+SET search_path = public;
+
+
+connection a
+statement ok
+INSERT INTO prt_keys VALUES (1);
+
+
+connection b
+statement ok
+INSERT INTO prt_keys VALUES (1);
+
+
+connection a
+statement error duplicate key value violates unique constraint
+COMMIT;
+
+
+connection a
+query
+SELECT current_setting('search_path') AS path;
+----
+path
+prt_schema, public
+
+
+connection a
+statement ok
+RESET search_path;
+
+
+connection a
+statement ok
+DROP TABLE prt_keys;
+
+
+connection a
+statement ok
+DROP SCHEMA prt_schema;
+
+
+connection a
+statement ok
+DROP DATABASE prt_other;

@@ -160,6 +160,11 @@ namespace {
 
 std::atomic<uint64_t> gGlobalSettingsEpoch{0};
 
+constexpr std::string_view kRole = "role";
+constexpr std::string_view kNoRole = "none";
+constexpr std::string_view kSessionAuthorization = "session_authorization";
+constexpr std::string_view kSearchPath = duckdb::SearchPathSetting::Name;
+
 std::string RoleName(const duckdb::SecuritySnapshot& roles, duckdb::idx_t role,
                      std::string_view fallback) {
   auto name = roles.NameOf(role);
@@ -417,49 +422,98 @@ void ConnectionContext::ReleaseSnapshot() noexcept {
 }
 
 void ConnectionContext::EndTransaction() noexcept {
+  _variables.clear();
   ReleaseSnapshot();
   _transaction.reset();
   _transaction_owner = duckdb::MAX_TRANSACTION_ID;
   _had_query_in_transaction = false;
 }
 
-void ConnectionContext::OnSet(std::string_view name, bool is_local,
+void ConnectionContext::SetSessionRole(duckdb::idx_t role,
+                                       duckdb::SetScope scope) {
+  const duckdb::Identifier dropped{kRole};
+  const auto option = duckdb::DBConfig::GetOptionByName(dropped);
+  OnSettingChange(
+    std::string{kRole}, scope,
+    duckdb::PhysicalSet::SessionValue(*this, dropped, option->setting_idx));
+  SetSetting(kRole, std::string{kNoRole});
+  security.session_role = role;
+  SetEffectiveRole(role);
+}
+
+void ConnectionContext::OnSet(const duckdb::Identifier& setting, bool is_local,
                               duckdb::Value old_value) {
-  auto [it, inserted] = _variables.try_emplace(duckdb::Identifier{name});
-  if (inserted) {
-    it->second.rollback_restore = old_value;
-    if (is_local) {
-      it->second.commit_restore = std::move(old_value);
-    }
+  auto [it, inserted] = _variables.try_emplace(setting);
+  auto& variable = it->second;
+  if (!is_local && !inserted) {
+    variable.commit_restore.reset();
     return;
   }
-  if (is_local) {
-    if (!it->second.commit_restore) {
-      it->second.commit_restore = std::move(old_value);
-    }
-  } else {
-    it->second.commit_restore.reset();
+  auto saved = Save(setting, std::move(old_value));
+  if (is_local && !variable.commit_restore) {
+    variable.commit_restore = saved;
+  }
+  if (inserted) {
+    variable.rollback_restore = std::move(saved);
   }
 }
 
+ConnectionContext::SavedSetting ConnectionContext::Save(
+  const duckdb::Identifier& setting, duckdb::Value value) const {
+  SavedSetting saved{.value = std::move(value)};
+  if (setting == kRole) {
+    saved.role = GetRoleId();
+  } else if (setting == kSessionAuthorization) {
+    saved.role = GetSessionRoleId();
+  } else if (setting == kSearchPath) {
+    saved.search_path = client_data->catalog_search_path->GetSetPaths();
+  }
+  return saved;
+}
+
+bool ConnectionContext::RestoreSessionState(const duckdb::Identifier& setting,
+                                            SavedSetting& saved) {
+  if (setting == kRole) {
+    SetEffectiveRole(saved.role);
+    return true;
+  }
+  if (setting == kSessionAuthorization) {
+    security.session_role = saved.role;
+    duckdb::Value role;
+    if (!TryGetCurrentSetting(duckdb::NoCheck, duckdb::Identifier{kRole},
+                              role) ||
+        role.IsNull() || absl::EqualsIgnoreCase(role.ToString(), kNoRole)) {
+      SetEffectiveRole(saved.role);
+    }
+    return true;
+  }
+  return false;
+}
+
 void ConnectionContext::RestoreValue(const duckdb::Identifier& setting,
-                                     duckdb::Value value) noexcept {
+                                     SavedSetting saved) noexcept {
   auto& db_config = duckdb::DBConfig::GetConfig(*db);
   const std::string_view key = setting.GetIdentifierName();
+  auto& value = saved.value;
   const bool is_reset = value.IsNull();
   try {
     duckdb::optional_ptr<const duckdb::ConfigurationOption> option;
     auto setting_index = db_config.TryGetSettingIndex(setting, option);
     if (option) {
-      if (const auto* desc = FindVariable(key)) {
+      if (setting == kSearchPath) {
+        client_data->catalog_search_path->Set(
+          std::move(saved.search_path),
+          duckdb::CatalogSetPathType::SET_DIRECTLY);
+      } else if (const auto* desc = FindVariable(key)) {
+        const bool restored = RestoreSessionState(setting, saved);
         if (is_reset) {
-          if (desc->reset_callback) {
+          if (!restored && desc->reset_callback) {
             desc->reset_callback(*this, duckdb::SetScope::SESSION);
           }
           config.user_settings.ClearSetting(setting_index.GetIndex());
         } else {
           auto typed = value.CastAs(*this, duckdb::LogicalType{desc->type});
-          if (desc->set_callback) {
+          if (!restored && desc->set_callback) {
             desc->set_callback(*this, duckdb::SetScope::SESSION, typed);
           }
           config.user_settings.SetUserSetting(setting_index.GetIndex(),
@@ -495,26 +549,32 @@ void ConnectionContext::RestoreValue(const duckdb::Identifier& setting,
   }
 }
 
-void ConnectionContext::RollbackVariables() noexcept {
-  if (_variables.empty()) {
-    return;
-  }
-  for (auto&& [key, var] : _variables) {
-    RestoreValue(key, std::move(var.rollback_restore));
-  }
-  _variables.clear();
-  MarkSettingsChanged();
-}
-
-void ConnectionContext::CommitVariables() noexcept {
+void ConnectionContext::RestoreVariables(bool committed) noexcept {
   bool restored = false;
-  for (auto&& [key, var] : _variables) {
-    if (var.commit_restore) {
-      RestoreValue(key, std::move(*var.commit_restore));
-      restored = true;
+  const auto restore = [&](const duckdb::Identifier& setting,
+                           const TxnVariable& variable) {
+    if (!committed) {
+      RestoreValue(setting, variable.rollback_restore);
+    } else if (variable.commit_restore) {
+      RestoreValue(setting, *variable.commit_restore);
+    } else {
+      return;
+    }
+    restored = true;
+  };
+  const auto authorization =
+    _variables.find(duckdb::Identifier{kSessionAuthorization});
+  if (authorization != _variables.end()) {
+    restore(authorization->first, authorization->second);
+  }
+  for (const auto& [setting, variable] : _variables) {
+    if (setting != kSessionAuthorization) {
+      restore(setting, variable);
     }
   }
-  _variables.clear();
+  if (!committed) {
+    _variables.clear();
+  }
   if (restored) {
     MarkSettingsChanged();
   }
@@ -572,13 +632,11 @@ void ConnectionContext::OnSettingChange(const std::string& name,
   if (IsNonTransactionalSetting(name)) {
     return;
   }
-  const bool local = scope == duckdb::SetScope::LOCAL;
-  if (absl::EqualsIgnoreCase(name, duckdb::SchemaSetting::Name)) {
-    OnSet(duckdb::SearchPathSetting::Name, local,
-          duckdb::SearchPathSetting::GetSetting(*this));
-    return;
+  duckdb::Identifier setting{name};
+  if (setting == duckdb::SchemaSetting::Name) {
+    setting = duckdb::Identifier{kSearchPath};
   }
-  OnSet(name, local, previous);
+  OnSet(setting, scope == duckdb::SetScope::LOCAL, previous);
 }
 
 void ConnectionContext::OnQueryBegin() {
@@ -670,7 +728,7 @@ void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
         ERR_MSG("database \"", name.GetIdentifierName(), "\" does not exist"));
     }
   }
-  CommitVariables();
+  RestoreVariables(true);
   if (meta.ModifiedDatabase() || !written.empty()) {
     if (!_commit_pass) {
       _commit_pass = backup::CommitGate().Enter(*this);
@@ -680,7 +738,7 @@ void ConnectionContext::OnTransactionPreCommit(duckdb::MetaTransaction& meta) {
 }
 
 void ConnectionContext::OnTransactionPreRollback(duckdb::MetaTransaction&) {
-  RollbackVariables();
+  RestoreVariables(false);
 }
 
 void ConnectionContext::OnTransactionCommit(duckdb::MetaTransaction& meta) {
@@ -702,7 +760,7 @@ void ConnectionContext::OnTransactionRollback(duckdb::MetaTransaction&) {
   if (std::exchange(_query_in_transaction, false)) {
     _progress->xact_rollback.fetch_add(1, std::memory_order_relaxed);
   }
-  RollbackVariables();
+  RestoreVariables(false);
   EndTransaction();
   RefreshCatalogEpoch();
 }

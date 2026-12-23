@@ -444,7 +444,7 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
   conn.SetEffectiveRole(role.oid);
 }
 
-void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
+void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
                             duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
@@ -457,14 +457,13 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
       duckdb::Role(ctx, login))
       .Require(&naming);
   }
-  conn.SetSessionRole(role.oid);
-  conn.SetSetting("role", "none");
+  conn.SetSessionRole(role.oid, scope);
 }
 
-void ResetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
+void ResetSessionAuthCallback(duckdb::ClientContext& ctx,
+                              duckdb::SetScope scope) {
   auto& conn = ConnectionContext::Get(ctx);
-  conn.ResetIdentity();
-  conn.SetSetting("role", "none");
+  conn.SetSessionRole(conn.GetLoginRoleId(), scope);
 }
 
 void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,

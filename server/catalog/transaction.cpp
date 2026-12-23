@@ -1047,6 +1047,8 @@ void SessionTransaction::AcquireTableGatesForWrites(
 }
 
 void SessionTransaction::PrepareCommit(duckdb::ClientContext& context) {
+  SDB_ASSERT(_search.PendingChecks().empty() ||
+             context.transaction.GetAutoRollback());
   _search.PrepareCommit(context);
   if (_table_gates.empty()) {
     AcquireTableGatesForWrites(context);

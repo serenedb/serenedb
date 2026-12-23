@@ -44,9 +44,6 @@ static void CheckExplainedJobBody(const SQLStatement &body) {
 		return;
 	}
 	auto &statement = *body.Cast<ExplainStatement>().stmt;
-	if (statement.type == StatementType::TRANSACTION_STATEMENT) {
-		throw ParserException("CREATE JOB body cannot be a transaction statement");
-	}
 	if (statement.type == StatementType::MULTI_STATEMENT) {
 		throw ParserException("CREATE JOB body cannot be a statement that runs as several statements");
 	}

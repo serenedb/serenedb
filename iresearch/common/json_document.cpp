@@ -506,7 +506,7 @@ static simdjson::error_code ReadJSONNumberOf(VALUE &value, std::string_view toke
 		double real;
 		const auto parsed =
 		    TextParse::Float<TextForm::Json>(token.data(), token.size(), token.data() + token.size(), '.', real);
-		if (parsed.failure != TextFailure::NONE && parsed.failure != TextFailure::RANGE) {
+		if (!parsed.Ok()) {
 			return simdjson::NUMBER_ERROR;
 		}
 		const bool overflow = std::isinf(real);

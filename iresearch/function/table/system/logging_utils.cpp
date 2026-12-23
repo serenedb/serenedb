@@ -84,6 +84,11 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 			throw InvalidInputException("EnableLogging: unknown named parameter: %s", param.first.c_str());
 		}
 	}
+	for (const auto &[option, value] : result->storage_config) {
+		if (value.IsNull() && !absl::EqualsIgnoreCase(option, "path")) {
+			throw InvalidInputException("EnableLogging: storage option '%s' cannot be NULL", option);
+		}
+	}
 
 	// If the user didn't explicitly set storage=, infer it. A 'path' in storage_config (provided
 	// either via storage_path= or storage_config={path:...}) implies file storage. Otherwise
@@ -116,6 +121,9 @@ static std::unique_ptr<FunctionData> BindEnableLogging(ClientContext &context, T
 
 	// Process positional params
 	if (!input.inputs.empty()) {
+		if (input.inputs[0].IsNull()) {
+			throw InvalidInputException("EnableLogging: the log type cannot be NULL");
+		}
 		if (input.inputs[0].type() == LogicalType::VARCHAR) {
 			result->log_types_to_set.push_back(input.inputs[0].GetValue<std::string>());
 		} else if (input.inputs[0].type() == LogicalType::LIST(LogicalType::VARCHAR)) {

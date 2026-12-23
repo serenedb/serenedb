@@ -6,6 +6,9 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 #include "iresearch/common/random_engine.hpp"
 
+#include <absl/algorithm/container.h>
+#include <functional>
+
 namespace duckdb {
 
 namespace {
@@ -36,9 +39,16 @@ struct ST_GeneratePoints {
 		return_types.push_back(GeoTypes::POINT_2D());
 		names.push_back("point");
 
+		if (absl::c_any_of(input.inputs, std::mem_fn(&Value::IsNull))) {
+			return std::move(result);
+		}
+
 		// Extract the bounding box
 		const auto &box_value = input.inputs[0];
 		auto &box_components = StructValue::GetChildren(box_value);
+		if (absl::c_any_of(box_components, std::mem_fn(&Value::IsNull))) {
+			return std::move(result);
+		}
 		result->bbox.min.x = box_components[0].GetValue<double>();
 		result->bbox.min.y = box_components[1].GetValue<double>();
 		result->bbox.max.x = box_components[2].GetValue<double>();

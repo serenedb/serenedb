@@ -8,6 +8,7 @@
 #include <set>
 #include "iresearch/formats/copy_options.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -501,6 +502,12 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 
 		// Parse into temporary lists first
 		std::vector<std::string> sql_type_names;
+		const auto add_type = [&](const Value &type) {
+			if (type.IsNull()) {
+				throw BinderException("read_csv %s cannot have a NULL type", key);
+			}
+			sql_type_names.push_back(StringValue::Get(type));
+		};
 		identifier_map_t<idx_t> parsed_types_per_column;
 		if (child_type.id() == LogicalTypeId::STRUCT) {
 			auto &struct_children = StructValue::GetChildren(val);
@@ -511,7 +518,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 				if (val.type().id() != LogicalTypeId::VARCHAR) {
 					throw BinderException("read_csv %s requires a type specification as string", key);
 				}
-				sql_type_names.push_back(StringValue::Get(val));
+				add_type(val);
 				parsed_types_per_column[name] = i;
 			}
 		} else {
@@ -520,9 +527,7 @@ void CSVReaderOptions::ParseOption(ClientContext &context, const Identifier &key
 				throw BinderException("read_csv %s requires a list of types (varchar) as input", key);
 			}
 			auto &children = ListValue::GetChildren(val);
-			for (auto &child : children) {
-				sql_type_names.push_back(StringValue::Get(child));
-			}
+			absl::c_for_each(children, add_type);
 		}
 		std::vector<LogicalType> parsed_types;
 		parsed_types.reserve(sql_type_names.size());

@@ -97,7 +97,10 @@ void CastFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	}
 	parameters.cast_source = &BoundCastExpression::Child(cast_expr);
 	parameters.cast_target = cast_expr;
-	cast_data.bound_cast.Cast(source, result, count, parameters);
+	if (!cast_data.bound_cast.Cast(source, result, count, parameters) && !cast_data.try_cast) {
+		throw InternalException("Casting %s to %s failed without an error", cast_data.source_type.ToString(),
+		                        cast_data.target_type.ToString());
+	}
 }
 
 static std::unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,

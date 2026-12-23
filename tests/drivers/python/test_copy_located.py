@@ -511,8 +511,10 @@ def test_read_binary_index_lookup_names_the_byte_offset(
             cur.execute(f'CREATE INDEX "{table}_idx" ON public."{table}" '
                         f'USING inverted (id, body "{table}_en")')
             start = offset + at
+            written = path.stat()
             path.write_bytes(data[:start] + corrupt +
                              data[start + len(corrupt):])
+            os.utime(path, ns=(written.st_atime_ns, written.st_mtime_ns))
             with pytest.raises(psycopg.Error) as scan:
                 cur.execute(f'SELECT max(body) FROM public."{table}"')
             assert scan.value.diag.message_primary == message

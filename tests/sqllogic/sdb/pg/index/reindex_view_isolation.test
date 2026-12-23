@@ -66,15 +66,22 @@ count
 
 
 # The in-flight reader keeps the pre-REINDEX view of the index to the end of
-# its transaction. (Only the count class is asserted mid-transaction: the old
-# index's positional keys point into a rewritten file, so materialisation
-# through them is undefined by design until the manifest read path lands.)
+# its transaction, so a search that reads the rewritten file says that this
+# index is out of date.
 connection reader
 query
 SELECT count(*) FROM reindex_iso_idx WHERE body @@ ts_phrase('pudge');
 ----
 count
 2
+
+
+connection reader
+statement error
+SELECT body FROM reindex_iso_idx WHERE body @@ ts_phrase('pudge');
+----
+db error: ERROR: index "reindex_iso_idx" is out of date: file "<slt:ignore>/reindex_iso.parquet" changed
+HINT: Run REINDEX INDEX "reindex_iso_idx".
 
 
 connection reader

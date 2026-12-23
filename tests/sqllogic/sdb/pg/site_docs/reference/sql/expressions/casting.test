@@ -410,10 +410,11 @@ SELECT
     CAST(-3 AS BOOLEAN) AS negative,
     CAST(0.5 AS BOOLEAN) AS fraction,
     CAST(TRUE AS INTEGER) AS true_number,
-    CAST(FALSE AS DOUBLE) AS false_number;
+    CAST(FALSE AS DOUBLE) AS false_number,
+    TRY_CAST(TRUE AS DECIMAL(4,4)) AS no_integer_digits;
 ----
-zero	negative	fraction	true_number	false_number
-f	t	t	1	0
+zero	negative	fraction	true_number	false_number	no_integer_digits
+f	t	t	1	0	NULL
 
 # DOCS_TEST: text_to_numbers
 

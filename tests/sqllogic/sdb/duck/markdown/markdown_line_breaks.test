@@ -11,3 +11,25 @@ name	tag_line	wikilink_line	is_reference
 cr	3	3	t
 crlf	3	3	t
 lf	3	3	t
+
+
+query
+SELECT name, exact, s.line_count, s.heading_count, s.word_count
+FROM (SELECT name, exact, md_stats(replace(E'# A\n\n## B\n```\n# no\n```\n# C\n', E'\n', line_break), exact) AS s
+      FROM (VALUES ('cr', E'\r'), ('crlf', E'\r\n'), ('lf', E'\n')) v(name, line_break), (VALUES (false), (true)) e(exact)) t
+ORDER BY name, exact;
+----
+name	exact	line_count	heading_count	word_count
+cr	f	8	3	10
+cr	t	8	3	10
+crlf	f	8	3	10
+crlf	t	8	3	10
+lf	f	8	3	10
+lf	t	8	3	10
+
+
+query
+SELECT md_stats('').line_count AS empty, md_stats('a').line_count AS one, md_stats(E'a\r').line_count AS ended;
+----
+empty	one	ended
+0	1	2

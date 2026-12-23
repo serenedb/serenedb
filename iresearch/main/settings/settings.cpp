@@ -74,11 +74,12 @@ void Settings::ApplyConfigChange(std::vector<std::string> &config, const std::ve
 		config.clear();
 	}
 	for (auto &key : reset_config) {
-		std::erase_if(config, [&](std::string_view entry) { return ConfigKey(entry) == key; });
+		std::erase_if(config, [&](std::string_view entry) { return absl::EqualsIgnoreCase(ConfigKey(entry), key); });
 	}
 	for (auto &entry : set_config) {
 		const auto key = ConfigKey(entry);
-		auto it = absl::c_find_if(config, [&](std::string_view existing) { return ConfigKey(existing) == key; });
+		auto it = absl::c_find_if(
+		    config, [&](std::string_view existing) { return absl::EqualsIgnoreCase(ConfigKey(existing), key); });
 		if (it == config.end()) {
 			config.emplace_back(entry);
 		} else {

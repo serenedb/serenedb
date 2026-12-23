@@ -144,7 +144,7 @@ A `DOUBLE` or a `FLOAT` cast to an integer type is the exception: a value halfwa
 
 `NaN` and infinity fail to cast to an integer type.
 
-A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`:
+A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`, so `true` fails to cast to a `DECIMAL` without integer digits, such as `DECIMAL(4,4)`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/numbers_and_booleans" />
 
@@ -184,7 +184,7 @@ To read text in another format, use [`strptime`](../functions/date-formatting.md
 
 ### Dates, timestamps and times
 
-A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. A `DATE` casts to `TIMESTAMP` as midnight of that day:
+A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. The time of day of `infinity` and `-infinity` is NULL. A `DATE` casts to `TIMESTAMP` as midnight of that day:
 
 <SqlLogicTest id="reference/sql/expressions/casting/between_dates" />
 

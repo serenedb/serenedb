@@ -97,7 +97,7 @@ sum
 # The optimizer setting intentionally stays on for the rest of the file: the chained-CTE shapes below
 # depend on the unoptimized plan.
 statement ok
-SET debug_disable_optimizer=true;
+PRAGMA disable_optimizer;
 
 # Demoting one gated consumer must not starve the remaining consumer: the chain a -> b -> UNION ordering
 # comes back to a's completion through a blocked sink.
@@ -180,7 +180,7 @@ RESET threads;
 # The remaining buffered probe legitimately polls without progress while the throttled producer hands off,
 # which the stall heuristic can flag under thread contention.
 statement ok
-SET debug_verify_progress_ignore='STALLED:CTE_SCAN';
+SET sdb_faults = 'verify_progress_ignore=STALLED:CTE_SCAN';
 
 # Two exchanges whose buffered probes gate each other.
 query

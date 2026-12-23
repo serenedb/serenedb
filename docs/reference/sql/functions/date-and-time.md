@@ -212,11 +212,11 @@ Returns the `TIMESTAMPTZ` that many microseconds after 1970-01-01 00:00:00 UTC.
 
 ### epoch(value) {#epochtimestamp}
 
-Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, and a `TIME` from midnight. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
+Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, a `TIME` from midnight and a `TIMETZ` from midnight UTC, so `01:00:00+05` gives -14400. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 

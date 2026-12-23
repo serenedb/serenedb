@@ -147,7 +147,7 @@ A path that matches no file, a file that does not end in `.md` or `.markdown` an
 
 <SqlLogicTest id="data/formats/markdown/example_007" />
 
-For HTTP and HTTPS URLs, enable [`allow_asterisks_in_http_paths`](../../reference/settings.md#security) to read a path containing a literal `*`. With `ignore_errors = true`, the reader skips missing URLs with a warning. A `403 Forbidden` response when checking whether a file exists still raises an error.
+For HTTP and HTTPS URLs, enable [`allow_asterisks_in_http_paths`](../../reference/settings.md#security) to read a path containing a literal `*`. With `ignore_errors = true`, the reader skips a URL that answers `404 Not Found`, with a warning; any other HTTP error, such as `403 Forbidden`, raises an error.
 
 ## Parameters
 

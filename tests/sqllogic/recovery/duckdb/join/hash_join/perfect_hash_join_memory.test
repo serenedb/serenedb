@@ -8,14 +8,10 @@ statement ok
 SET threads=1;
 
 statement ok
-SET debug_enable_caching_operators=false;
+SET sdb_faults = 'disable_caching_operators';
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation,compressed_materialization';
-
-statement ok
-SET VARIABLE check_activation = NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer');
 
 statement ok
 CREATE TABLE b AS SELECT i%128 k FROM range(1000000) t(i);
@@ -48,9 +44,8 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_activation') OR
-       (count(*) FILTER (WHERE event='Lookup' AND info['backend']='bitmap')=1
-        AND count(*) FILTER (WHERE event='Finalize' AND info['external']='0')=1)
+SELECT count(*) FILTER (WHERE event='Lookup' AND info['backend']='bitmap')=1
+       AND count(*) FILTER (WHERE event='Finalize' AND info['external']='0')=1
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin';
 ----
 true
@@ -74,10 +69,9 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_activation') OR
-       (count(*) FILTER (WHERE event='Lookup' AND info['backend']='direct')=1
-        AND count(*) FILTER (WHERE event='Finalize' AND info['external']='0')=1
-        AND count(*) FILTER (WHERE event='DictionaryLookup')=0)
+SELECT count(*) FILTER (WHERE event='Lookup' AND info['backend']='direct')=1
+       AND count(*) FILTER (WHERE event='Finalize' AND info['external']='0')=1
+       AND count(*) FILTER (WHERE event='DictionaryLookup')=0
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin';
 ----
 true
@@ -106,7 +100,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_activation') OR count(*)=1
+SELECT count(*)=1
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='DictionaryLookup';
 ----
@@ -135,7 +129,7 @@ CALL disable_logging();
 
 # External fallback refreshes its reservation before deciding whether to repartition.
 query
-SELECT NOT getvariable('check_activation') OR count(*)=0
+SELECT count(*)=0
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Repartition';
 ----
 true
@@ -164,7 +158,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_activation') OR list_sort(list(info['backend']))=['bitmap','hash']
+SELECT list_sort(list(info['backend']))=['bitmap','hash']
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Lookup';
 ----
 true

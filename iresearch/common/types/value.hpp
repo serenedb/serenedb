@@ -26,7 +26,6 @@
 
 namespace duckdb {
 
-class String;
 class CastFunctionSet;
 struct GetCastFunctionInput;
 struct ExtraValueInfo;

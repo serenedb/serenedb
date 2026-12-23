@@ -153,6 +153,30 @@ bool Credential(std::string_view name) noexcept {
          absl::EqualsIgnoreCase(name, "Host");
 }
 
+constexpr std::string_view kUserAgent = "User-Agent";
+
+bool IsUserAgent(std::string_view name) noexcept {
+  return absl::EqualsIgnoreCase(name, kUserAgent);
+}
+
+std::optional<std::string_view> SentUserAgent(std::span<const Header> headers,
+                                              const Options& options) {
+  for (const auto& header : headers) {
+    if (IsUserAgent(header.name)) {
+      return header.value;
+    }
+  }
+  for (const auto& [name, value] : options.extra_headers) {
+    if (IsUserAgent(name)) {
+      return value;
+    }
+  }
+  if (options.user_agent.empty()) {
+    return std::nullopt;
+  }
+  return options.user_agent;
+}
+
 bool Secret(std::string_view name) noexcept {
   static constexpr std::string_view kSecrets[] = {
     "Authorization",
@@ -546,9 +570,9 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  bool has_agent = false;
   for (const auto& header : headers) {
-    if (header.name.empty() || (foreign && Credential(header.name))) {
+    if (header.name.empty() || IsUserAgent(header.name) ||
+        (foreign && Credential(header.name))) {
       continue;
     }
     absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
@@ -557,10 +581,9 @@ void Connection::WriteHead(const Url& url, Method method,
     has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
     has_authorization =
       has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
-    has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
   }
   for (const auto& [name, value] : options.extra_headers) {
-    if ((!foreign || !Credential(name)) &&
+    if (!IsUserAgent(name) && (!foreign || !Credential(name)) &&
         std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
           return absl::EqualsIgnoreCase(header.name, name);
         })) {
@@ -569,7 +592,6 @@ void Connection::WriteHead(const Url& url, Method method,
       has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
       has_authorization =
         has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
-      has_agent = has_agent || absl::EqualsIgnoreCase(name, "User-Agent");
     }
   }
   if (!has_host) {
@@ -582,8 +604,9 @@ void Connection::WriteHead(const Url& url, Method method,
     absl::StrAppend(&head, "Authorization: Bearer ", options.bearer_token,
                     "\r\n");
   }
-  if (!has_agent && !options.user_agent.empty()) {
-    absl::StrAppend(&head, "User-Agent: ", options.user_agent, "\r\n");
+  if (const auto agent = SentUserAgent(headers, options)) {
+    absl::StrAppend(&head, kUserAgent, agent->empty() ? ":" : ": ", *agent,
+                    "\r\n");
   }
   if (body_size != 0 || method == Method::Put || method == Method::Post ||
       method == Method::Patch) {
@@ -1195,23 +1218,14 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
-       bool has_agent = false;
        for (const auto& header : _request.headers) {
-         add(header.name,
-             Secret(header.name) ? std::string_view{"REDACTED"} : header.value);
-         has_agent |= absl::EqualsIgnoreCase(header.name, "User-Agent");
-       }
-       if (has_agent) {
-         return;
-       }
-       for (const auto& [name, value] : _options.extra_headers) {
-         if (absl::EqualsIgnoreCase(name, "User-Agent")) {
-           add("User-Agent", value);
-           has_agent = true;
+         if (!IsUserAgent(header.name)) {
+           add(header.name, Secret(header.name) ? std::string_view{"REDACTED"}
+                                                : header.value);
          }
        }
-       if (!has_agent && !_options.user_agent.empty()) {
-         add("User-Agent", _options.user_agent);
+       if (const auto agent = SentUserAgent(_request.headers, _options)) {
+         add(kUserAgent, *agent);
        }
      })},
     {"start_time",

@@ -12,8 +12,7 @@ struct IcebergPartitionConstants {
 	                                               const IcebergTableMetadataSchemas &schemas);
 
 	//! The last spec field for a source wins, including non-identity transforms.
-	//! Missing, NULL, and untyped values are omitted. SQL encoding supplies typed
-	//! NULLs where required; readers preserve their normal missing-column defaults.
+	//! Missing and untyped values are omitted, a NULL partition value is a typed NULL.
 	static irs::containers::NodeHashMap<int32_t, Value> Resolve(int32_t spec_id, const std::vector<IcebergPartitionInfo> &partition_values,
 	                                             const IcebergTableMetadata &metadata,
 	                                             const IcebergTableSchema &schema);

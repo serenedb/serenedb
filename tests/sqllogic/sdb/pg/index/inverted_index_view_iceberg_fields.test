@@ -233,6 +233,56 @@ kind	user_id	event_date	source
 NULL	12345	2024-01-01 00:00:00	web
 NULL	13579	2024-01-03 00:00:00	web
 
+# Two data files are partitioned by a column that they do not have, and its value is NULL. The others have its default.
+
+statement ok
+COPY (
+  SELECT replace(replace(replace(content, '"current-schema-id" : 0', '"current-schema-id" : 3'), '"schemas" : [ {',
+    '"schemas" : [ {"type": "struct", "schema-id": 3, "fields": [
+       {"id": 2, "name": "user_id", "required": false, "type": "long"},
+       {"id": 4, "name": "source", "required": false, "type": "string", "initial-default": "web", "write-default": "web"}
+     ]}, {'), '"spec-id" : 0,
+    "fields" : [ {
+      "name" : "event_date",
+      "transform" : "identity",
+      "source-id" : 1,
+      "field-id" : 1000', '"spec-id" : 0,
+    "fields" : [ {
+      "name" : "source",
+      "transform" : "identity",
+      "source-id" : 4,
+      "field-id" : 1002')::BLOB
+  FROM read_text('${__TEST_DIR__}/events/metadata/v4.metadata.json')
+) TO '${__TEST_DIR__}/events/metadata/v7.metadata.json' (FORMAT blob);
+
+statement ok
+COPY (SELECT '7'::BLOB) TO '${__TEST_DIR__}/events/metadata/version-hint.text' (FORMAT blob);
+
+query
+SELECT * FROM fields_events ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
+statement ok
+CREATE INDEX fields_sources_i ON fields_events USING inverted(user_id);
+
+query
+SELECT * FROM fields_sources_i ORDER BY user_id;
+----
+user_id	source
+12345	NULL
+13579	web
+24680	web
+67890	NULL
+86420	web
+97531	web
+
 # The fields of a struct were renamed, dropped, added and widened: every data file has other ones.
 
 statement ok

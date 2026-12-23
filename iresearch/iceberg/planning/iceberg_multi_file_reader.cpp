@@ -311,7 +311,7 @@ void IcebergMultiFileReader::ApplyPartitionConstants(const irs::containers::Node
 		auto &column = global_columns[id.GetPrimaryIndex()];
 		auto field_id = column.GetIdentifierFieldId();
 		auto value = constants.find(field_id);
-		if (!local_ids.count(field_id) && value != constants.end() && !value->second.IsNull()) {
+		if (!local_ids.count(field_id) && value != constants.end()) {
 			reader_data.constant_map.Add(MultiFileGlobalIndex(i), value->second.DefaultCastAs(column.type));
 		}
 	}

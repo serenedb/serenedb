@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Test rolling back of an attach leading to the default database not being attached
+# description: Test rolling back of an attach that the same transaction made the default database
 
 statement ok
 begin;
@@ -15,5 +15,13 @@ use mem;
 statement ok
 rollback;
 
-statement error mem does not exist
+query
+SELECT current_database() = 'mem';
+----
+false
+
+statement ok
 create table tbl(i int);
+
+statement ok
+drop table tbl;

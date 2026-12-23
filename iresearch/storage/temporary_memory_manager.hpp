@@ -35,6 +35,7 @@ public:
 	void SetRemainingSize(idx_t new_remaining_size);
 	//! Set the remaining size needed for this state and update the reservation
 	void SetRemainingSizeAndUpdateReservation(ClientContext &context, idx_t new_remaining_size);
+	bool RaiseReservation(ClientContext &context, idx_t wanted);
 	//! Set the remaining size to 0 (NOTE: updates the reservation to 0 as well)
 	void SetZero();
 	//! Get the remaining size that was set for this state

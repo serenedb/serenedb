@@ -912,7 +912,6 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));
     return;
   }
-  _active.emplace(metrics::Gauge::CompactionActive);
 }
 
 void Store::Merge::Submit(std::shared_ptr<Merge> merge,

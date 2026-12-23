@@ -36,8 +36,8 @@ namespace sdb::metrics {
 enum class Gauge : uint8_t {
   PgConnections,      // live pg-wire connections
   HttpConnections,    // live http connections
-  CompactionActive,   // compaction tasks running now
-  CompactionPending,  // compaction tasks queued
+  CompactionActive,   // merges running now
+  CompactionPending,  // tables held back by compaction_max_merges
   CleanupActive,      // cleanup tasks running now
   CleanupPending,     // cleanup tasks queued
   Count,

@@ -36,8 +36,9 @@ constexpr std::array<const char*, kGaugeCount> kNames = {
 constexpr std::array<const char*, kGaugeCount> kDescriptions = {
   "Open pg-wire client connections",
   "Open HTTP client connections",
-  "Search compaction tasks currently running",
-  "Search compaction tasks waiting to run",
+  "Merges running now: background compaction, VACUUM and writes of rows held "
+  "in memory to disk",
+  "Tables whose background compaction waits for compaction_max_merges",
   "Search cleanup tasks currently running",
   "Search cleanup tasks waiting to run",
 };

@@ -51,6 +51,7 @@
 #include "search/task.h"
 #include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
+#include "server/utils/metrics.h"
 
 namespace sdb::search {
 namespace {
@@ -129,11 +130,11 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
   duckdb::ClientConfig::GetConfig(context).threads = workers.threads;
-  pool._running.fetch_add(1, std::memory_order_relaxed);
+  metrics::Add(metrics::Gauge::CompactionActive);
 }
 
 MergeContexts::Lease::~Lease() {
-  _pool._running.fetch_sub(1, std::memory_order_relaxed);
+  metrics::Sub(metrics::Gauge::CompactionActive);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
   duckdb::ClientConfig::GetConfig(context).threads.SetInvalid();

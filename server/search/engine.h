@@ -26,7 +26,6 @@
 #include <absl/status/status.h>
 #include <absl/synchronization/mutex.h>
 
-#include <atomic>
 #include <cstddef>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
@@ -83,15 +82,10 @@ class MergeContexts final {
 
   void Close();
 
-  size_t Running() const noexcept {
-    return _running.load(std::memory_order_relaxed);
-  }
-
  private:
   absl::Mutex _mutex;
   std::vector<Idle> _idle ABSL_GUARDED_BY(_mutex);
   bool _closed ABSL_GUARDED_BY(_mutex) = false;
-  std::atomic<size_t> _running{0};
 };
 
 class SearchEngine final {

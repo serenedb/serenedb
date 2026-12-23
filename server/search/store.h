@@ -72,7 +72,6 @@
 #include "search/store_replay.h"
 #include "search/store_stats.h"
 #include "search/version_chain.h"
-#include "server/utils/metrics.h"
 
 namespace duckdb {
 
@@ -506,7 +505,6 @@ class Store::Merge final {
   Entered _entered;
   std::shared_ptr<Store> _store;
   Counted _counted;
-  std::optional<metrics::Scoped> _active;
   std::shared_ptr<const irs::IndexFieldOptions> _field_options;
   irs::MergeProgress _progress;
   irs::Workers _workers;

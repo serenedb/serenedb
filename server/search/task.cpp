@@ -406,23 +406,27 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       }
     }
   }
-  auto& engine = GetSearchEngine();
-  const auto merges_max = engine.CompactionMaxMerges();
+  const auto merges_max = GetSearchEngine().CompactionMaxMerges();
   if (merges_max != 0) {
     absl::c_stable_sort(due, [](const Due& lhs, const Due& rhs) {
       return lhs.held_since < rhs.held_since;
     });
   }
+  size_t held = 0;
   for (size_t i = 0; i != due.size(); ++i) {
     if (ShouldStop()) {
       break;
     }
-    if (merges_max != 0 && engine.Merges().Running() >= merges_max) {
+    if (merges_max != 0 &&
+        metrics::Get(metrics::Gauge::CompactionActive) >=
+          static_cast<int64_t>(merges_max)) {
       SDB_PARK_ONCE_ON_FAILURE("pause_compaction_held_back");
+      const auto waiting = std::span{due}.subspan(i);
+      held = waiting.size();
       absl::MutexLock lock{&targets.mutex};
-      for (const auto& held : std::span{due}.subspan(i)) {
-        held.target->state = TargetState::Cascade;
-        held.target->held_since = std::min(held.target->held_since, now);
+      for (const auto& waits : waiting) {
+        waits.target->state = TargetState::Cascade;
+        waits.target->held_since = std::min(waits.target->held_since, now);
       }
       break;
     }
@@ -438,6 +442,7 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
       BackOff(*target);
     }
   }
+  metrics::Set(metrics::Gauge::CompactionPending, static_cast<int64_t>(held));
   if (settle_log) {
     const auto commit = catalog::Transactions::Get().LastCommit();
     if (commit == settled_commit) {
@@ -464,6 +469,8 @@ yaclib::Future<> MaintenanceLoop() {
       if (HasMaintenanceWork(targets)) {
         co_await yaclib::On(s.Background());
         next = RunMaintenanceTurn(targets, settled_commit);
+      } else {
+        metrics::Set(metrics::Gauge::CompactionPending, 0);
       }
       co_await yaclib::WhenAny(
         s.Delay(std::clamp<Clock::duration>(

@@ -311,3 +311,17 @@ id
 99
 30
 2
+
+
+query
+SELECT (SELECT ROW("T".*)::text FROM (VALUES (1, 2)) t(x, y)) AS outer_row FROM (VALUES (5)) "T"(k);
+----
+outer_row
+(5)
+
+
+query
+SELECT l.* FROM (VALUES (5)) "Q"(k), LATERAL (SELECT "Q".* FROM (VALUES (1)) q(z)) l;
+----
+k
+5

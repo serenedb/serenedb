@@ -23,6 +23,7 @@
 #include "iresearch/planner/table_binding.hpp"
 
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
 namespace duckdb {
 class Binder;
@@ -174,6 +175,7 @@ public:
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
+	optional_ptr<Binding> FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find);
 	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:

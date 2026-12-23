@@ -2,6 +2,7 @@
 
 #include "iresearch/catalog/catalog_entry/table_column_type.hpp"
 #include "iresearch/catalog/standard_entry.hpp"
+#include <ranges>
 #include <utility>
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -15,6 +16,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/binder.hpp"
 
@@ -397,15 +399,37 @@ BindingAlias GetBindingAlias(ColumnRefExpression &colref) {
 	return BindingAlias(catalog, schema_path, table_name);
 }
 
+optional_ptr<Binding> BindContext::FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find) {
+	auto binding = find(*this);
+	for (auto &enclosing : std::views::reverse(binder.GetEnclosingScopes())) {
+		if (binding) {
+			break;
+		}
+		binding = find(enclosing.get().GetBinder().bind_context);
+	}
+	return binding;
+}
+
 Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 	auto &column_name = colref.GetColumnName();
 	if (!colref.IsQualified()) {
 		return column_name;
 	}
-	ErrorData error;
-	auto binding = GetBinding(GetBindingAlias(colref), column_name, NameCase::Exact, error);
+	const auto alias = GetBindingAlias(colref);
+	bool is_table = false;
+	auto binding = FindInScopes([&](BindContext &scope) -> optional_ptr<Binding> {
+		ErrorData missing;
+		auto tables = scope.GetBindings(alias, NameCase::Exact, missing);
+		std::erase_if(tables, [&](Binding &table) { return !table.HasMatchingBinding(column_name, NameCase::Exact); });
+		is_table = tables.size() == 1;
+		if (!tables.empty()) {
+			return &tables.front().get();
+		}
+		const auto structs = scope.GetMatchingBindings(colref.ColumnNames().front(), NameCase::Exact);
+		return structs.empty() ? nullptr : &structs.front().get();
+	});
 	column_t column_index;
-	if (!binding || !binding->TryGetBindingIndex(column_name, NameCase::Exact, column_index) ||
+	if (!is_table || !binding->TryGetBindingIndex(column_name, NameCase::Exact, column_index) ||
 	    column_index >= binding->GetColumnCount() || binding->GetColumnNames()[column_index] != column_name) {
 		return column_name;
 	}
@@ -588,11 +612,14 @@ std::string CandidateColumnMessage(const std::vector<Identifier> &candidate_colu
 
 void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
                                                std::vector<std::unique_ptr<ParsedExpression>> &new_select_list) {
-	if (bindings_list.empty()) {
-		throw BinderException("* expression without FROM clause!");
-	}
+	const auto require_from = [&] {
+		if (bindings_list.empty()) {
+			throw BinderException("* expression without FROM clause!");
+		}
+	};
 	StarBindState star_state(new_select_list);
 	if (expr.RelationName().empty()) {
+		require_from();
 		// SELECT * case
 		// PG convention: within one FROM item the USING columns come first, then the remaining columns in
 		// table order. Independent FROM items are expanded one after another, so two joins that happen to
@@ -690,15 +717,31 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 	} else {
 		// SELECT tbl.* case
 		// SELECT struct.* case
-		ErrorData error;
-		auto binding = GetBinding(BindingAlias(expr.RelationName()), NameCase::Any, error);
+		optional_ptr<BindContext> scope;
 		bool is_struct_ref = false;
-		if (!binding) {
-			binding = GetMatchingBinding(expr.RelationName(), NameCase::Any, expr);
-			if (!binding) {
-				error.Throw();
+		ErrorData error;
+		optional_ptr<Binding> binding;
+		for (const auto pass : NamePasses(NameCase::Any)) {
+			binding = FindInScopes([&](BindContext &candidate) {
+				scope = &candidate;
+				ErrorData missing;
+				auto match = candidate.GetBinding(BindingAlias(expr.RelationName()), pass, missing);
+				if (!match) {
+					match = candidate.GetMatchingBinding(expr.RelationName(), pass, expr);
+					is_struct_ref = static_cast<bool>(match);
+				}
+				if (!error.HasError()) {
+					error = std::move(missing);
+				}
+				return match;
+			});
+			if (binding) {
+				break;
 			}
-			is_struct_ref = true;
+		}
+		if (!binding) {
+			require_from();
+			error.Throw();
 		}
 		auto &binding_alias = binding->GetBindingAlias();
 		auto &column_names = binding->GetColumnNames();
@@ -749,7 +792,7 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 					continue;
 				}
 				auto new_expr =
-				    CreateColumnReference(binding_alias, column_name, ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
+				    scope->CreateColumnReference(binding_alias, column_name, ColumnBindType::DO_NOT_EXPAND_GENERATED_COLUMNS);
 				if (HandleRename(expr, qualified_name, new_expr, star_state)) {
 					new_select_list.push_back(std::move(new_expr));
 				}

@@ -1,0 +1,26 @@
+# The _azure fixture serves both files from Azurite. Recovery isolates the server-wide trace.
+control substitution on
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+CALL enable_logging('FileSystem', storage='memory', level='trace');
+
+query
+SELECT (SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv') AS csv,
+       (SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet') AS parquet;
+----
+csv	parquet
+1802759573	1802759573
+
+# Parquet opens three handles for this scan. Each successful open needs exactly one close.
+query
+SELECT path, count(*) FILTER (WHERE op = 'OPEN') AS opened, count(*) FILTER (WHERE op = 'CLOSE') AS closed
+FROM sdb_logs_parsed('FileSystem')
+WHERE path LIKE 'az://testing-private/l.%'
+GROUP BY path ORDER BY path;
+----
+path	opened	closed
+az://testing-private/l.csv	1	1
+az://testing-private/l.parquet	3	3

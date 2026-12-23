@@ -358,6 +358,7 @@ bool IsCausedByValue(const std::exception& exception) {
     const auto errcode = sql->error().errcode;
     switch (ERRCODE_TO_CATEGORY(errcode)) {
       case ERRCODE_DATA_EXCEPTION:
+      case ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION:
       case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
       case ERRCODE_UNDEFINED_DATABASE:
       case ERRCODE_UNDEFINED_SCHEMA:

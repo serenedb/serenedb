@@ -69,6 +69,20 @@ server_encoding	UTF8
 try_missing	NULL
 
 statement ok
+CREATE DOMAIN try_positive AS INTEGER NOT NULL CHECK (VALUE > 0);
+
+query
+SELECT n, TRY(n::try_positive) AS v, TRY(ARRAY[n, 1]::try_positive[]) AS a FROM (VALUES (1), (-1), (NULL)) v(n) ORDER BY n;
+----
+n	v	a
+-1	NULL	NULL
+1	1	{1,1}
+NULL	NULL	NULL
+
+statement ok
+DROP DOMAIN try_positive;
+
+statement ok
 CREATE ROLE try_reader_${__DATABASE__};
 
 statement ok

@@ -580,9 +580,8 @@ void VerifyOwnRows(duckdb::ClientContext& context, const StoreWrites& w,
   }
   auto own = OwnOf(w);
   own.segments = own_segments;
-  const auto latest_version = w.store->State();
-  const auto written =
-    ChangedSince(*w.store->View(*latest_version, own), *latest_version);
+  const auto read = w.store->Read(own);
+  const auto written = ChangedSince(read.Version(), *read.state);
   written->Open();
   const auto segments = written->Segments();
   auto binder =
@@ -646,7 +645,7 @@ StoreWrites* Writes::FindStoreWrites(duckdb::idx_t store_id) const {
 void Writes::Adopt(StoreWrites& w, const catalog::SearchTableEntry& table) {
   w.keys = table.KeySpecs();
   AddIndexKeys(w, table);
-  if (!w.checked_constraints_entry || !HasOwnRows(w)) {
+  if (!HasOwnRows(w)) {
     w.checked_constraints_entry = &table;
   }
   w.table = &table;
@@ -849,7 +848,6 @@ const StoreWrites::Pin& Writes::EnsurePin(duckdb::ClientContext& context,
   if (w.rebuilt_newer) {
     ThrowConcurrentUpdate();
   }
-  SDB_ASSERT(!w.adopting || w.rebuilt);
   const auto& table = *w.store;
   const auto* state = SnapshotState(w).get();
   if (w.store->HasIndexes() && w.changes.HasBufferedRows()) {
@@ -890,6 +888,7 @@ const std::shared_ptr<const StoreVersion>& Writes::SnapshotState(
   if (w.rebuilt && w.rebuilt->tick > snapshot) {
     return w.rebuilt;
   }
+  SDB_ASSERT(!w.adopting || w.rebuilt);
   return w.store->VersionAt(snapshot, _walks).state;
 }
 
@@ -1988,16 +1987,16 @@ void Writes::CatchUpRows(duckdb::ClientContext& context) {
     if (!w.prepared || !w.table || !HasOwnRows(w)) {
       continue;
     }
-    const auto* latest = dynamic_cast<const catalog::SearchTableEntry*>(
-      w.table->catalog.Cast<catalog::BaseCatalog>()
-        .FindRelation(Latest(*w.table), w.table->oid)
-        .get());
-    if (!latest) {
+    const auto entry =
+      w.table->catalog.Cast<catalog::BaseCatalog>().FindRelation(
+        Latest(*w.table), w.table->oid);
+    if (!entry) {
       continue;
     }
+    const auto& latest = entry->Cast<catalog::SearchTableEntry>();
     SDB_ASSERT(w.checked_constraints_entry);
     std::vector<const duckdb::Constraint*> unchecked;
-    for (const auto& constraint : latest->GetConstraints()) {
+    for (const auto& constraint : latest.GetConstraints()) {
       if (IsRowConstraint(*constraint) &&
           !HasConstraint(*w.checked_constraints_entry, constraint->oid) &&
           !added_here(constraint->oid)) {
@@ -2005,7 +2004,7 @@ void Writes::CatchUpRows(duckdb::ClientContext& context) {
       }
     }
     if (!unchecked.empty()) {
-      VerifyOwnRows(context, w, *latest, unchecked);
+      VerifyOwnRows(context, w, latest, unchecked);
     }
   }
 }

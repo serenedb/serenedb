@@ -112,8 +112,7 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
       [](const auto& row) { return row.status.peak_memory; }));
 
   static constexpr auto kWaiting = Shape<kSql, const WaitingMerge>(
-    Col<"relation_id">(&WaitingMerge::relation),
-    Col<"origin">([](const auto&) {
+    Col<"relation_id">(&WaitingMerge::relation), Col<"origin">([](const auto&) {
       return magic_enum::enum_name(search::MergeOrigin::Background);
     }),
     Col<"state">([](const auto&) { return std::string_view{"waiting"}; }),
@@ -135,17 +134,16 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
     }
     if (!_merges) {
       const auto database = Database().GetAttached().oid;
-      _merges.emplace(
-        SortedByRelation(
-          search::GetSearchEngine().Registry().Running(database)),
-        SortedByRelation(search::WaitingMerges(database)));
+      _merges.emplace(SortedByRelation(
+                        search::GetSearchEngine().Registry().Running(database)),
+                      SortedByRelation(search::WaitingMerges(database)));
     }
     for (const auto& row : MergesOf(
            std::span<const RunningMergeRow>{_merges->running}, relation)) {
       Emit<kRunning>(row);
     }
-    for (const auto& row : MergesOf(
-           std::span<const WaitingMerge>{_merges->waiting}, relation)) {
+    for (const auto& row :
+         MergesOf(std::span<const WaitingMerge>{_merges->waiting}, relation)) {
       Emit<kWaiting>(row);
     }
   }

@@ -174,8 +174,7 @@ class MergeStages {
     const auto done = _parts_done.load(std::memory_order_relaxed);
     return {
       .done = done,
-      .planned =
-        std::max(_parts_planned.load(std::memory_order_relaxed), done),
+      .planned = std::max(_parts_planned.load(std::memory_order_relaxed), done),
     };
   }
 

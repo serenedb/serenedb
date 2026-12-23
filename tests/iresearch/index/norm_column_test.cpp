@@ -592,9 +592,8 @@ TEST_F(NormColumnTest, OnlyDeferredNormsCountAsStagedUntilReordered) {
 
 TEST(NormStatsTest, RepeatedValuesCountLikeValuesAddedOneByOne) {
   constexpr uint64_t kCount = 5;
-  for (const uint32_t value :
-       {uint32_t{0}, uint32_t{7}, irs::NormFirstCode(8), irs::NormFirstCode(16),
-        uint32_t{70000}}) {
+  for (const uint32_t value : {uint32_t{0}, uint32_t{7}, irs::NormFirstCode(8),
+                               irs::NormFirstCode(16), uint32_t{70000}}) {
     SCOPED_TRACE(value);
     irs::NormStats added;
     added.Add(std::vector<uint32_t>(kCount, value));

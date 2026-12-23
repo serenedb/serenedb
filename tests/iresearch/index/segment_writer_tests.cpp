@@ -537,8 +537,8 @@ TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
 TEST_F(SegmentWriterTests, sorted_flush_of_single_doc_keeps_identity_order) {
   const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
   const auto dir = MemoryDir();
-  auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
-                                                     SortedOptions(&spec));
+  auto writer =
+    std::make_unique<irs::SegmentWriter>(dir.Directory(), SortedOptions(&spec));
   writer->Start(1);
   {
     irs::SegmentWriter::Batch batch{*writer};

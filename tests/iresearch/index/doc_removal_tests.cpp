@@ -544,10 +544,9 @@ TEST(MapRowsTest, SortedRowsMapLikeOneAtATime) {
 TEST(MapRowsTest, NoMapsGetNoRows) {
   const std::vector<uint64_t> rows{0, 1, 7};
   size_t calls = 0;
-  irs::MapRows({}, rows,
-               [&](const irs::DocMap&, std::span<const irs::MappedRow>) {
-                 ++calls;
-               });
+  irs::MapRows(
+    {}, rows,
+    [&](const irs::DocMap&, std::span<const irs::MappedRow>) { ++calls; });
   EXPECT_EQ(size_t{0}, calls);
 }
 

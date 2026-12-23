@@ -445,9 +445,8 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
     if (ShouldStop()) {
       break;
     }
-    if (merges_max != 0 &&
-        metrics::Get(metrics::Gauge::CompactionActive) >=
-          static_cast<int64_t>(merges_max)) {
+    if (merges_max != 0 && metrics::Get(metrics::Gauge::CompactionActive) >=
+                             static_cast<int64_t>(merges_max)) {
       SDB_PARK_ONCE_ON_FAILURE("pause_compaction_held_back");
       const auto waiting = std::span{due}.subspan(i);
       held = waiting.size();
@@ -463,7 +462,8 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
     try {
       ClaimMerge(target, store);
     } catch (const std::exception& e) {
-      SDB_WARN(SEARCH, "could not start background compaction of Search index '",
+      SDB_WARN(SEARCH,
+               "could not start background compaction of Search index '",
                store->GetId(), "': ", duckdb::ErrorData{e}.RawMessage());
       absl::MutexLock lock{&targets.mutex};
       target->state = TargetState::Idle;

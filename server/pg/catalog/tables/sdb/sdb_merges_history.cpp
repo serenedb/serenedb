@@ -102,7 +102,8 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     Col<"relation_id">([](const auto& row) { return row.info.relation; }),
     Col<"origin">(
       [](const auto& row) { return magic_enum::enum_name(row.info.origin); }),
-    Col<"outcome">([](const auto& row) { return magic_enum::enum_name(row.end); }),
+    Col<"outcome">(
+      [](const auto& row) { return magic_enum::enum_name(row.end); }),
     Col<"started">([](const auto& row) { return row.info.started; }),
     Col<"finished">(&FinishedMerge::finished),
     Col<"total_ms">(&FinishedMerge::total_ms),
@@ -126,9 +127,8 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     Col<"postings_ms">(&StepMs<irs::MergeStep::Postings>),
     Col<"commit_ms">(&StepMs<irs::MergeStep::Commit>),
     Col<"peak_memory_bytes">(&FinishedMerge::peak_memory),
-    Col<"error">([](const auto& row) {
-      return NonEmpty(std::string_view{row.error});
-    }));
+    Col<"error">(
+      [](const auto& row) { return NonEmpty(std::string_view{row.error}); }));
 
   void Row(const duckdb::IndexCatalogEntry& index) { Relation(index.oid); }
 

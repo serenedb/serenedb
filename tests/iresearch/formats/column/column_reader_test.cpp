@@ -9357,18 +9357,18 @@ TEST_F(ColumnReaderTest, BlocksAreCopiedOnlyIntoTheirTypeWithoutDistinctStats) {
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kId = 1;
   tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-  WriteColumn(Db(), dir, kId, duckdb::LogicalType::BIGINT, 3 * kRgSize,
-              kRgSize, [](uint64_t g) {
+  WriteColumn(Db(), dir, kId, duckdb::LogicalType::BIGINT, 3 * kRgSize, kRgSize,
+              [](uint64_t g) {
                 return duckdb::Value::BIGINT(static_cast<int64_t>(g % 300));
               });
   irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   const irs::ColumnWriterOptions plain{.row_group_size = kRgSize};
-  EXPECT_TRUE(irs::ColumnWriter::CopiesBlocks(
-    *col, duckdb::LogicalType::BIGINT, plain));
-  EXPECT_FALSE(irs::ColumnWriter::CopiesBlocks(
-    *col, duckdb::LogicalType::INTEGER, plain));
+  EXPECT_TRUE(
+    irs::ColumnWriter::CopiesBlocks(*col, duckdb::LogicalType::BIGINT, plain));
+  EXPECT_FALSE(
+    irs::ColumnWriter::CopiesBlocks(*col, duckdb::LogicalType::INTEGER, plain));
   EXPECT_FALSE(irs::ColumnWriter::CopiesBlocks(
     *col, duckdb::LogicalType::BIGINT,
     {.row_group_size = kRgSize, .distinct = irs::DistinctStats::Exact}));

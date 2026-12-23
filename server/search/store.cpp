@@ -675,8 +675,8 @@ bool Store::WriteOutLocked() {
   }
   bool rest = false;
   uint64_t docs = 0;
-  const auto inputs_max = _sort.empty() ? std::numeric_limits<size_t>::max()
-                                        : SortedMergeInputsMax();
+  const auto inputs_max =
+    _sort.empty() ? std::numeric_limits<size_t>::max() : SortedMergeInputsMax();
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
     if (docs > irs::doc_limits::kMaxDocs || i == inputs_max) {
@@ -693,9 +693,9 @@ bool Store::WriteOutLocked() {
   irs::MergeWriter merger{_writes,
                           MergeOptions(field_options.get(), /*to_disk=*/true)};
   merger.Reset(views);
-  auto written =
-    RunMerge(merger, DescribeMerge(id, _db_id, _id, MergeOrigin::WriteOut, views),
-             /*presorted=*/false);
+  auto written = RunMerge(
+    merger, DescribeMerge(id, _db_id, _id, MergeOrigin::WriteOut, views),
+    /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);
   }
@@ -946,11 +946,11 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     self._running = self._merger.Start(
       **self._lease, self._id, [&self] { return self.Progress(); },
       &self._workers);
-    self._entry.emplace(GetSearchEngine().Registry(),
-                        DescribeMerge(self._id, self._store->_db_id,
-                                      self._store->_id, self._origin,
-                                      self._views),
-                        *self._running);
+    self._entry.emplace(
+      GetSearchEngine().Registry(),
+      DescribeMerge(self._id, self._store->_db_id, self._store->_id,
+                    self._origin, self._views),
+      *self._running);
   } catch (const std::exception& e) {
     self._running.reset();
     self._error = absl::InternalError(

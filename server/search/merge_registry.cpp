@@ -141,8 +141,8 @@ std::vector<RunningMergeRow> MergeRegistry::Running(
 
 std::vector<FinishedMerge> MergeRegistry::History(duckdb::idx_t database) {
   auto rows = _history.Get(HistorySize());
-  std::erase_if(
-    rows, [&](const auto& row) { return row.info.database != database; });
+  std::erase_if(rows,
+                [&](const auto& row) { return row.info.database != database; });
   return rows;
 }
 

@@ -44,7 +44,7 @@ To read a table that was copied or moved after it was written, pass `allow_moved
 
 ### Save a scan plan for a copied table
 
-When you call `iceberg_scan_plan` with `allow_moved_paths = true`, the plan includes an extra `original_file_path` column. Keep it when passing tasks to `iceberg_scan_tasks`. The data and delete files open at their new locations, but position deletes still identify rows by the original data path. A plan can include snapshots from before an upgrade to Iceberg v3, when row IDs were absent.
+When you call `iceberg_scan_plan` with `allow_moved_paths = true`, the plan includes an extra `original_file_path` column. Keep it when passing tasks to `iceberg_scan_tasks`. The data and delete files open at their new locations, but position deletes still identify rows by the original data path. Without the column, a task fails if its delete file names the data file it belongs to. If the delete file names none, it is not applied: the rows it deletes are returned, without an error. A plan can include snapshots from before an upgrade to Iceberg v3, when row IDs were absent.
 
 ## Attach an Iceberg REST catalog
 

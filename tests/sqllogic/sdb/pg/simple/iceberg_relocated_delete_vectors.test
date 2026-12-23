@@ -41,5 +41,7 @@ SET VARIABLE renamed_tasks = (
     ) task
 );
 
-statement error pass the original_file_path of the plan
+statement error
 SELECT id, source FROM iceberg_scan_tasks(getvariable('renamed_tasks')) ORDER BY id;
+----
+db error: ERROR: iceberg_scan_tasks delete file "<slt:ignore>" belongs to data file "<slt:ignore>", not "<slt:ignore>": pass the original_file_path of the plan

@@ -79,13 +79,14 @@ inline auto KeyAttnums(const duckdb::ColumnList& columns,
 bool HasDefault(const duckdb::ColumnDefinition& column);
 
 inline bool HasAttrdef(const duckdb::ColumnDefinition& column) {
-  return (HasDefault(column) || column.IsComputed()) && column.CatalogOid() != 0;
+  return (HasDefault(column) || column.IsComputed()) &&
+         column.CatalogOid() != 0;
 }
 
 inline const duckdb::ParsedExpression& DefaultExpression(
   const duckdb::ColumnDefinition& column) {
   return column.IsComputed() ? column.GeneratedExpression()
-                            : column.DefaultValue();
+                             : column.DefaultValue();
 }
 
 inline bool IsPgConstraint(

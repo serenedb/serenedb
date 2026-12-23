@@ -53,6 +53,9 @@ public:
 	idx_t PhysicalColumnCount() const {
 		return physical_columns.size();
 	}
+	idx_t WritableColumnCount() const {
+		return absl::c_count_if(columns, [](const ColumnDefinition &column) { return !column.IsComputed(); });
+	}
 	bool empty() const { // NOLINT: match stl API
 		return columns.empty();
 	}

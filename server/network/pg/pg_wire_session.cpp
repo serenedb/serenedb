@@ -1339,7 +1339,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
   if (copy_columns == 0) {
     auto table = FindCopyTable(*_connection_ctx, copy_info.GetQualifiedName());
     if (table) {
-      copy_columns = std::ranges::distance(table->GetColumns().Writable());
+      copy_columns = table->GetColumns().WritableColumnCount();
     }
   }
   CheckCopyColumns(copy_columns);

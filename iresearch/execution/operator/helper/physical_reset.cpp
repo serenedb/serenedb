@@ -90,18 +90,10 @@ void PhysicalReset::ResetOption(ClientContext &context, DBConfig &config, const 
 			option.reset_local(context);
 			break;
 		}
-		// Custom-impl reset: no is_user_set signal available. Wrap with
-		// pre/post equality and fire the handler only if the reset actually
-		// changed the value.
-		Value pre_value;
-		const bool had_pre = context.TryGetCurrentSetting(option.name, pre_value);
+		Value previous;
+		context.TryGetCurrentSetting(option.name, previous);
+		context.OnSettingChange(name, variable_scope, previous);
 		option.reset_local(context);
-		Value post_value;
-		const bool had_post = context.TryGetCurrentSetting(option.name, post_value);
-		const bool changed = had_pre != had_post || !Value::NotDistinctFrom(pre_value, post_value);
-		if (changed) {
-			context.OnSettingChange(name, variable_scope, pre_value);
-		}
 		break;
 	}
 	default:

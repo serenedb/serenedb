@@ -112,6 +112,42 @@ prt_schema, public
 
 connection a
 statement ok
+USE prt_other;
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+RESET search_path;
+
+
+connection a
+query
+SELECT current_database() = 'prt_other' AS other;
+----
+other
+f
+
+
+connection a
+statement ok
+ROLLBACK;
+
+
+connection a
+query
+SELECT current_database() = 'prt_other' AS other;
+----
+other
+t
+
+
+connection a
+statement ok
 RESET search_path;
 
 

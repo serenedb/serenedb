@@ -80,7 +80,75 @@ set_schema_b
 
 
 statement ok
+SET search_path = set_schema_a, public;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
 RESET search_path;
+
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW search_path;
+----
+search_path
+set_schema_a, public
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+RESET ALL;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SHOW search_path;
+----
+search_path
+set_schema_a, public
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+SET LOCAL search_path = "$user", public;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+COMMIT;
+
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
 
 
 statement ok

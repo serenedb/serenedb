@@ -540,7 +540,7 @@ class LaneRun {
         } else {
           CollectColumns<kLayout>(from, to);
         }
-        RunRows({_rows.data(), _narrow}, 1);
+        RunRows({_rows.data(), _narrow}, 1, false);
         RunWideRows();
       }
     });
@@ -548,6 +548,7 @@ class LaneRun {
 
  private:
   static constexpr size_t kArenaUnits = size_t{1} << 16;
+  static constexpr size_t kMostUnfolded = 2 * kWordBits;
   static constexpr size_t kAloneStepCost = 8;
   static constexpr size_t kAloneRowCost = 128;
 
@@ -1050,8 +1051,9 @@ class LaneRun {
   }
 
   void SetLane(LaneGroup& group, LaneStrings& patterns, size_t lane,
-               size_t planes, const LaneRow& row) const noexcept {
-    if (planes == 1) {
+               size_t planes, bool in_arena,
+               const LaneRow& row) const noexcept {
+    if (!in_arena) {
       const auto units = [&](const StringArgument& side) {
         return side[row.at].GetData() + row.start;
       };
@@ -1063,29 +1065,64 @@ class LaneRun {
       }
       return;
     }
-    const auto readable = [](size_t units) {
-      return (units * sizeof(char16_t) + kBlock - 1) / kBlock * kBlock;
+    const auto readable = [&](size_t units) {
+      return (units * planes + kBlock - 1) / kBlock * kBlock;
     };
-    const char16_t* const first = _arena.data() + row.start;
+    const auto* const first =
+      reinterpret_cast<const uint8_t*>(_arena.data() + row.start);
     if (_shared) {
       group.texts.Set(lane, first, readable(row.text_size));
       return;
     }
-    const char16_t* const second =
-      first + (row.swapped ? row.text_size : row.pattern_size);
+    const auto* const second =
+      first + planes * (row.swapped ? row.text_size : row.pattern_size);
     group.texts.Set(lane, row.swapped ? first : second,
                     readable(row.text_size));
     patterns.Set(lane, row.swapped ? second : first,
                  readable(row.pattern_size));
   }
 
+  size_t FoldRows(std::span<LaneRow> rows) noexcept {
+    const auto units = [&](const LaneRow& row) {
+      return std::span<const char16_t>{
+        _arena.data() + row.start, size_t{row.pattern_size} + row.text_size};
+    };
+    const auto range = [](std::span<const char16_t> units) {
+      UnitRange range;
+      range.Add(units, kNonAscii, 0xFFFF);
+      return range;
+    };
+    const auto rest =
+      std::partition(rows.begin(), rows.end(), [&](const LaneRow& row) {
+        return row.pattern_size > kMostUnfolded &&
+               range(units(row).first(kWordBits)).FitsBytes() &&
+               range(units(row)).FitsBytes();
+      });
+    const auto groups = [](size_t count) {
+      return (count + kLanes - 1) / kLanes;
+    };
+    const auto folded = static_cast<size_t>(rest - rows.begin());
+    if (groups(folded) + 2 * groups(rows.size() - folded) >=
+        2 * groups(rows.size())) {
+      return 0;
+    }
+    for (const LaneRow& row : rows.first(folded)) {
+      const auto pair = units(row);
+      FoldToBytes(pair, range(pair).low, _arena.data() + row.start);
+    }
+    return folded;
+  }
+
   void RunWideRows() {
-    RunRows({_rows.data() + kWindowRows - _wide, _wide}, sizeof(char16_t));
+    const std::span<LaneRow> rows{_rows.data() + kWindowRows - _wide, _wide};
+    const size_t folded = _shared ? 0 : FoldRows(rows);
+    RunRows(rows.first(folded), 1, true);
+    RunRows(rows.subspan(folded), sizeof(char16_t), true);
     _wide = 0;
     _arena_used = 0;
   }
 
-  void RunRows(std::span<const LaneRow> rows, size_t planes) {
+  void RunRows(std::span<const LaneRow> rows, size_t planes, bool in_arena) {
     if (rows.empty()) {
       return;
     }
@@ -1102,7 +1139,7 @@ class LaneRun {
         group.pattern_size[lane] = row.pattern_size;
         group.text_size[lane] = row.text_size;
         group.at[lane] = row.at;
-        SetLane(group, patterns, lane, planes, row);
+        SetLane(group, patterns, lane, planes, in_arena, row);
         longest_pattern = std::max<size_t>(longest_pattern, row.pattern_size);
         longest_text = std::max<size_t>(longest_text, row.text_size);
         alone_cost +=

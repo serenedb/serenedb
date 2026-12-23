@@ -119,14 +119,17 @@ class ScanUnits {
 
   void Reserve(size_t segments) { _runs.reserve(segments); }
   void AddSegment(uint32_t seg, const SegmentRowGroups& groups,
-                  std::span<const uint32_t> live, bool whole) {
+                  std::span<const uint32_t> live, bool whole, uint32_t stride,
+                  uint32_t units) {
+    SDB_ASSERT(stride != 0 && (stride == 1 || live.empty()));
     const auto count = whole          ? 1U
-                       : live.empty() ? groups.Count()
+                       : live.empty() ? units
                                       : static_cast<uint32_t>(live.size());
     _runs.push_back({
       .seg = seg,
       .first = _size,
       .count = count,
+      .stride = stride,
       .whole = whole,
       .live = whole || live.empty() ? nullptr : live.data(),
       .groups = &groups,
@@ -160,7 +163,8 @@ class ScanUnits {
     }
     const auto run = RunOf(i);
     const auto& span = _runs[run];
-    return _run_groups[run] + (span.whole ? 0 : i - span.first);
+    return _run_groups[run] +
+           (span.whole ? 0 : uint64_t{i - span.first} * span.stride);
   }
   uint32_t UnitsCovering(uint64_t groups) const noexcept {
     if (groups == 0) {
@@ -174,7 +178,10 @@ class ScanUnits {
       absl::c_upper_bound(_run_groups, last) - _run_groups.begin() - 1);
     const auto& span = _runs[run];
     return span.first + 1 +
-           (span.whole ? 0 : static_cast<uint32_t>(last - _run_groups[run]));
+           (span.whole
+              ? 0
+              : static_cast<uint32_t>(std::min<uint64_t>(
+                  (last - _run_groups[run]) / span.stride, span.count - 1)));
   }
   uint32_t Claimed() const noexcept {
     return _slices[std::min<size_t>(_next.load(std::memory_order_relaxed),
@@ -259,6 +266,7 @@ class ScanUnits {
     uint32_t seg = 0;
     uint32_t first = 0;
     uint32_t count = 0;
+    uint32_t stride = 1;
     bool whole = false;
     const uint32_t* live = nullptr;
     const SegmentRowGroups* groups = nullptr;
@@ -286,12 +294,14 @@ class ScanUnits {
         .whole = true,
       };
     }
-    const auto rg = run.live ? run.live[offset] : offset;
+    const auto rg = run.live ? run.live[offset] : offset * run.stride;
+    const auto end = run.live || offset + 1 != run.count ? rg + run.stride
+                                                         : run.groups->Count();
     return {
       .seg = run.seg,
       .rg_begin = rg,
-      .rg_end = rg + 1,
-      .live = 1,
+      .rg_end = end,
+      .live = end - rg,
       .whole = false,
     };
   }
@@ -740,6 +750,7 @@ struct AnnLocalState final : public RankedLocalState {
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
+  irs::doc_id_t root_end = 0;
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
   std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;

@@ -47,7 +47,7 @@ struct Root {
 
   virtual ~Root() = default;
 
-  virtual void Run(Collector& collector) = 0;
+  virtual void Run(doc_id_t min, doc_id_t max, Collector& collector) = 0;
 };
 
 }  // namespace irs::ann

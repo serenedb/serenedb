@@ -384,55 +384,84 @@ class VectorCluster {
           errors[offset] = _err[_pos];
         }
       }
-      if (!Refill()) {
+      if (!Refill(min)) {
         return doc_limits::kEOF;
       }
     }
   }
 
-  bool NextRun() {
-    if (!Refill()) {
-      return false;
+  bool NextRun(doc_id_t min, doc_id_t max) {
+    static_assert(Gate::kAll);
+    for (;;) {
+      if (_pos == _len && !ReadLeaf(min)) {
+        return false;
+      }
+      const std::span<const doc_id_t> left{_docs.data() + _pos, _len - _pos};
+      _pos +=
+        static_cast<uint32_t>(absl::c_lower_bound(left, min) - left.begin());
+      if (_pos == _len) {
+        continue;
+      }
+      if (_docs[_pos] >= max) {
+        return false;
+      }
+      const std::span<const doc_id_t> run{_docs.data() + _pos, _len - _pos};
+      _from = _pos;
+      _pos +=
+        static_cast<uint32_t>(absl::c_lower_bound(run, max) - run.begin());
+      ComputeRange(_leaf + _from, _pos - _from, _dist.data() + _from,
+                   _err.data() + _from);
+      return true;
     }
-    _pos = _len;
-    return true;
   }
 
   std::span<const doc_id_t> RunDocs() const noexcept {
-    return {_docs.data(), _len};
+    return {_docs.data() + _from, _pos - _from};
   }
 
   std::span<const score_t> RunScores() const noexcept {
-    return {_dist.data(), _len};
+    return {_dist.data() + _from, _pos - _from};
   }
 
   std::span<const score_t> RunErrors() const noexcept {
-    return {_err.data(), _len};
+    return {_err.data() + _from, _pos - _from};
   }
 
  private:
-  bool Refill() {
+  bool ReadLeaf(doc_id_t min) {
     for (;;) {
-      const auto doc = _base == 0 ? _list.Next() : _list.NextLeaf();
       _pos = 0;
       _len = 0;
+      if (_base == _total) {
+        return false;
+      }
+      const auto doc = _base == 0 ? _list.Next() : _list.NextLeaf();
       if (doc_limits::eof(doc)) {
         return false;
       }
       const auto leaf = _list.Leaf();
       const auto len = static_cast<uint32_t>(leaf.size());
-      absl::c_copy(leaf, _docs.begin());
-      ComputeRange(_base, len, _dist.data(), _err.data());
+      _leaf = _base;
       _base += len;
-      if constexpr (Gate::kAll) {
+      if (leaf.back() >= min) {
+        absl::c_copy(leaf, _docs.begin());
         _len = len;
-      } else {
-        _len = Keep(len);
+        return true;
+      }
+    }
+  }
+
+  bool Refill(doc_id_t min) {
+    while (ReadLeaf(min)) {
+      ComputeRange(_leaf, _len, _dist.data(), _err.data());
+      if constexpr (!Gate::kAll) {
+        _len = Keep(_len);
       }
       if (_len != 0) {
         return true;
       }
     }
+    return false;
   }
 
   uint32_t Keep(uint32_t len) noexcept {
@@ -528,8 +557,10 @@ class VectorCluster {
   uint32_t _cached_first = 0;
   uint32_t _cached_end = 0;
   uint32_t _base = 0;
+  uint32_t _leaf = 0;
   uint32_t _len = 0;
   uint32_t _pos = 0;
+  uint32_t _from = 0;
 };
 
 template<typename Cluster>

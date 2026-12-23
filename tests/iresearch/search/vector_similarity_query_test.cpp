@@ -341,7 +341,7 @@ TEST_F(VectorSimilarityQueryTest, KnnScoresAreTheSameInHitsLeadAndTop) {
     ASSERT_NE(nullptr, ann);
     irs::ann::SharedFloor floor{k};
     irs::ann::Collector collector{floor, k};
-    ann->Run(collector);
+    ann->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     const auto hits = collector.Flush();
     ASSERT_EQ(_docs, hits.size());
     for (const auto& hit : hits) {
@@ -475,7 +475,7 @@ TEST_F(VectorSimilarityQueryTest, ExactRadius) {
     auto ranked = irs::ann::MakeRoot(
       *query, {.scorer = scorer, .fetcher = _fetcher, .k = k});
     ASSERT_NE(nullptr, ranked);
-    ranked->Run(collector);
+    ranked->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
     EXPECT_EQ(want.size(), collector.Flush().size());
   }
 }

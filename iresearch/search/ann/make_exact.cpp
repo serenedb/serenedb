@@ -81,9 +81,9 @@ class ExactChain : public Root {
       score, query.Segment(), irs::detail::NoField(), _provider, _block);
   }
 
-  void Run(Collector& collector) final {
+  void Run(doc_id_t min, doc_id_t max, Collector& collector) final {
     Batch batch;
-    _scanner.Reset(doc_limits::kMin, doc_limits::kEOF);
+    _scanner.Reset(min, max);
     for (;;) {
       auto n = _scanner.NextDocs(batch.docs);
       if (n == 0) {

@@ -28,7 +28,7 @@ namespace {
 
 class Empty : public Root {
  public:
-  void Run(Collector&) final {}
+  void Run(doc_id_t, doc_id_t, Collector&) final {}
 };
 
 }  // namespace

@@ -97,7 +97,7 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 
-An `ALTER TABLE` on an attached PostgreSQL table takes effect within the transaction. After `ROLLBACK`, the next query sees the original columns again.
+`CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 

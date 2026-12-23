@@ -1,0 +1,93 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg (TYPE postgres);
+
+statement ok
+CREATE SCHEMA pg.${__DATABASE__}_kept;
+
+statement ok
+CREATE TABLE pg.${__DATABASE__}_kept.parent(i INT PRIMARY KEY, j INT);
+
+statement ok
+INSERT INTO pg.${__DATABASE__}_kept.parent VALUES (1, 1);
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA pg.${__DATABASE__}_undone;
+
+statement ok
+CREATE TYPE pg.${__DATABASE__}_kept.undone_type AS ENUM ('a');
+
+statement ok
+CREATE VIEW pg.${__DATABASE__}_kept.undone_view AS SELECT i FROM pg.${__DATABASE__}_kept.parent;
+
+statement ok
+CREATE INDEX undone_index ON pg.${__DATABASE__}_kept.parent(j);
+
+statement ok
+ROLLBACK;
+
+query
+SELECT (SELECT count(*) FROM sdb_schemas() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_undone') AS schemas,
+       (SELECT count(*) FROM sdb_types() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND type_name = 'undone_type') AS types,
+       (SELECT count(*) FROM sdb_views() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept') AS views,
+       (SELECT count(*) FROM sdb_indexes() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND index_name = 'undone_index') AS indexes;
+----
+schemas	types	views	indexes
+0	0	0	0
+
+# IF NOT EXISTS has to find nothing here, and create both in PostgreSQL.
+statement ok
+CREATE SCHEMA IF NOT EXISTS pg.${__DATABASE__}_undone;
+
+statement ok
+CREATE INDEX IF NOT EXISTS undone_index ON pg.${__DATABASE__}_kept.parent(j);
+
+query
+SELECT * FROM postgres_query('pg', $$
+  SELECT (SELECT count(*) FROM pg_namespace WHERE nspname = '${__DATABASE__}_undone') AS schemas,
+         (SELECT count(*) FROM pg_indexes WHERE schemaname = '${__DATABASE__}_kept' AND indexname = 'undone_index') AS indexes
+$$);
+----
+schemas	indexes
+1	1
+
+# PostgreSQL checks the deferred constraint at COMMIT, and rolls back when it doesn't hold.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}_kept.child(i INT REFERENCES ${__DATABASE__}_kept.parent DEFERRABLE INITIALLY DEFERRED)');
+
+statement ok
+CALL pg_clear_cache();
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE pg.${__DATABASE__}_kept.child ADD COLUMN undone INT;
+
+statement ok
+INSERT INTO pg.${__DATABASE__}_kept.child VALUES (99, 1);
+
+query
+SELECT * FROM pg.${__DATABASE__}_kept.child;
+----
+i	undone
+99	1
+
+statement error violates foreign key constraint "child_i_fkey"
+COMMIT;
+
+statement ok
+INSERT INTO pg.${__DATABASE__}_kept.child VALUES (1);
+
+query
+SELECT * FROM pg.${__DATABASE__}_kept.child;
+----
+i
+1
+
+statement ok
+CALL postgres_execute('pg', 'DROP SCHEMA ${__DATABASE__}_kept, ${__DATABASE__}_undone CASCADE');

@@ -33,6 +33,9 @@ void PostgresTransaction::Start() {
 	transaction_state = PostgresTransactionState::TRANSACTION_NOT_YET_STARTED;
 }
 void PostgresTransaction::Commit() {
+	absl::Cleanup discard = [this] noexcept {
+		DiscardCatalogChanges();
+	};
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
 		auto &con = GetConnectionRaw();
@@ -44,6 +47,7 @@ void PostgresTransaction::Commit() {
 			}
 		}
 	}
+	std::move(discard).Cancel();
 	for (auto &change : TakeCatalogChanges()) {
 		if (change.signature) {
 			change.set.PromoteStalenessSignature(std::move(*change.signature));
@@ -51,12 +55,8 @@ void PostgresTransaction::Commit() {
 	}
 }
 void PostgresTransaction::Rollback() {
-	absl::Cleanup invalidate = [this] noexcept {
-		for (auto &change : TakeCatalogChanges()) {
-			if (!change.signature) {
-				change.set.ClearEntries();
-			}
-		}
+	absl::Cleanup discard = [this] noexcept {
+		DiscardCatalogChanges();
 	};
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
@@ -176,6 +176,14 @@ void PostgresTransaction::StageCatalogChange(PostgresCatalogSet &catalog_set, st
 std::vector<PostgresTransaction::CatalogChange> PostgresTransaction::TakeCatalogChanges() {
 	const absl::MutexLock lock(changes_lock);
 	return std::move(pending_changes);
+}
+
+void PostgresTransaction::DiscardCatalogChanges() {
+	for (auto &change : TakeCatalogChanges()) {
+		if (!change.signature) {
+			change.set.ClearEntries();
+		}
+	}
 }
 
 std::string PostgresTransaction::GetTemporarySchema() {

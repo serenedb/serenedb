@@ -77,16 +77,37 @@ i
 7
 7
 
-# A local struct column is still expanded locally.
+# A column of a nearer query comes before the outer table of the same name, for the star as for a field.
 query
-SELECT x.a FROM outer_rows o,
-LATERAL (SELECT o.* FROM (VALUES ({'a': 42})) t(o)) x ORDER BY ALL;
+SELECT x.* FROM outer_rows o,
+LATERAL (SELECT o.*, o.a AS field FROM (VALUES ({'a': 42})) t(o)) x ORDER BY ALL;
 ----
-a
-42
-42
-42
-42
+a	field
+42	42
+42	42
+42	42
+42	42
+
+statement error because it is not a struct
+SELECT x.* FROM outer_rows o, LATERAL (SELECT o.* FROM (VALUES (5)) t(o)) x;
+
+statement error because it is not a struct
+SELECT x.* FROM outer_rows o, LATERAL (SELECT o.i FROM (VALUES (5)) t(o)) x;
+
+# DuckDB numbers the repeated names of a subquery, PostgreSQL keeps them.
+onlyif duckdb
+query
+SELECT x.* FROM (SELECT 1 AS a, 2 AS a) o, LATERAL (SELECT o.*) x;
+----
+a	a_1
+1	2
+
+skipif duckdb
+query
+SELECT x.* FROM (SELECT 1 AS a, 2 AS a) o, LATERAL (SELECT o.*) x;
+----
+a	a
+1	2
 
 # Struct fields can also come from an enclosing query, including a NULL struct.
 query

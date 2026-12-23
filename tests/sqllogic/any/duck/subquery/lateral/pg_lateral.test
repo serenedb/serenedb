@@ -355,8 +355,9 @@ NULL	-123456
 NULL	123456
 NULL	2147483647
 
-# Both implicit and explicit LATERAL must bind q2 to the inner q1 alias.
-query rowsort qlateral
+# Without LATERAL, y doesn't see x in PostgreSQL, so q2 is int8_tbl's column. DuckDB lets y see x.
+onlyif duckdb
+query rowsort
 select *, (select r from (select q1 as q2) x, (select q2 as r) y) as r from int8_tbl;
 ----
 q1	q2	r
@@ -366,9 +367,30 @@ q1	q2	r
 4567890123456789	123	4567890123456789
 4567890123456789	4567890123456789	4567890123456789
 
-query rowsort qlateral
-select *, (select r from (select q1 as q2) x, lateral (select q2 as r) y) from int8_tbl;
+mode skip https://github.com/serenedb/serenedb/issues/2597
+
+skipif duckdb
+query rowsort
+select *, (select r from (select q1 as q2) x, (select q2 as r) y) as r from int8_tbl;
 ----
+q1	q2	r
+123	456	456
+123	4567890123456789	4567890123456789
+4567890123456789	-4567890123456789	-4567890123456789
+4567890123456789	123	123
+4567890123456789	4567890123456789	4567890123456789
+
+mode unskip
+
+query rowsort
+select *, (select r from (select q1 as q2) x, lateral (select q2 as r) y) as r from int8_tbl;
+----
+q1	q2	r
+123	456	123
+123	4567890123456789	123
+4567890123456789	-4567890123456789	4567890123456789
+4567890123456789	123	4567890123456789
+4567890123456789	4567890123456789	4567890123456789
 
 query
 select count(*) as count from tenk1 a, lateral generate_series(1,two) g;

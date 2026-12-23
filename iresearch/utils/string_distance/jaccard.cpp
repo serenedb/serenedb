@@ -154,7 +154,7 @@ class CharacterSets {
 
   struct Marks {
     size_t distinct = 0;
-    bool covers_supplementary = false;
+    size_t common = 0;
     UnitRange basic{.low = kNonAscii, .high = kSupplementary - 1};
     UnitRange supplementary;
     std::array<uint64_t, kCharacters / kWordBits> seen;
@@ -165,6 +165,7 @@ class CharacterSets {
       basic = {};
       supplementary = {};
       distinct = 0;
+      common = 0;
     }
   };
 
@@ -218,30 +219,38 @@ class CharacterSets {
                     : static_cast<double>(common) / static_cast<double>(all);
   }
 
-  template<typename Unit>
-  IRS_FORCE_INLINE void MarkWindow(std::string_view window,
-                                   Marks& marks) noexcept {
+  template<bool kSecond, typename Unit>
+  IRS_FORCE_INLINE void MarkWindow(std::string_view window) noexcept {
+    Marks& marks = kSecond ? _in_b : _in_a;
     std::array<Unit, kWindowBytes + kDecodeMargin> memory;
     auto units =
       LoadUnits(TextUnit::Character, window, memory.data(), UnitCodes<Unit>{});
     marks.basic.Add(units, kNonAscii, kSupplementary - 1);
     if constexpr (sizeof(Unit) == sizeof(char32_t)) {
       marks.supplementary.Add(units, kSupplementary, kCharacters - 1);
-      if (!marks.covers_supplementary) {
-        std::fill(marks.seen.begin() + kSupplementary / kWordBits,
-                  marks.seen.end(), 0);
-        marks.covers_supplementary = true;
+      if (!_covers_supplementary) {
+        for (auto* seen : {&_in_a.seen, &_in_b.seen}) {
+          std::fill(seen->begin() + kSupplementary / kWordBits, seen->end(), 0);
+        }
+        _covers_supplementary = true;
       }
     }
     const auto low = static_cast<size_t>(
       absl::c_count_if(units, [](Unit unit) { return unit < kLowCharacters; }));
-    size_t fresh = 0;
+    size_t distinct = 0;
+    size_t common = 0;
     if (2 * low > units.size()) {
       size_t left = 0;
-      for (const Unit unit : units) {
-        _low[std::min<uint32_t>(unit, kLowCharacters)] = 1;
-        memory[left] = unit;
-        left += unit >= kLowCharacters;
+      if (low == units.size()) {
+        for (const Unit unit : units) {
+          _low[unit] = 1;
+        }
+      } else {
+        for (const Unit unit : units) {
+          _low[std::min<uint32_t>(unit, kLowCharacters)] = 1;
+          memory[left] = unit;
+          left += unit >= kLowCharacters;
+        }
       }
       units = units.first(left);
       ForEachWord(
@@ -252,49 +261,54 @@ class CharacterSets {
           const uint64_t bits{
             simd::MoveMask(simd::Load<Bytes>(block) != uint8_t{0})};
           simd::Store(block, Bytes{});
-          fresh += static_cast<size_t>(std::popcount(bits & ~marks.seen[word]));
+          const uint64_t fresh = bits & ~marks.seen[word];
+          distinct += static_cast<size_t>(std::popcount(fresh));
+          if constexpr (kSecond) {
+            common +=
+              static_cast<size_t>(std::popcount(fresh & _in_a.seen[word]));
+          }
           marks.seen[word] |= bits;
         });
     }
     for (const uint32_t unit : units) {
       uint64_t& word = marks.seen[unit / kWordBits];
       const uint32_t bit = unit % kWordBits;
-      fresh += ~(word >> bit) & 1;
+      const uint64_t fresh = ~(word >> bit) & 1;
+      distinct += fresh;
+      if constexpr (kSecond) {
+        common += fresh & (_in_a.seen[unit / kWordBits] >> bit);
+      }
       word |= uint64_t{1} << bit;
     }
-    marks.distinct += fresh;
+    marks.distinct += distinct;
+    marks.common += common;
   }
 
-  void Mark(std::string_view text, Marks& marks) noexcept {
-    marks.Clear();
+  template<bool kSecond>
+  void Mark(std::string_view text) noexcept {
+    (kSecond ? _in_b : _in_a).Clear();
     while (!text.empty()) {
       const auto window = TakeWindow(TextUnit::Character, text, kWindowBytes);
       if (HasSupplementary(window)) {
-        MarkWindow<char32_t>(window, marks);
+        MarkWindow<kSecond, char32_t>(window);
       } else {
-        MarkWindow<char16_t>(window, marks);
+        MarkWindow<kSecond, char16_t>(window);
       }
     }
   }
 
   double OverlapLong(std::string_view a, std::string_view b) noexcept {
     if (!_marked) {
-      Mark(a, _in_a);
+      Mark<false>(a);
       _marked = true;
     }
-    Mark(b, _in_b);
-    size_t common = 0;
-    ForEachWord({kAscii, Intersect(_in_a.basic, _in_b.basic),
-                 Intersect(_in_a.supplementary, _in_b.supplementary)},
-                [&](size_t word) IRS_FORCE_INLINE {
-                  common += static_cast<size_t>(
-                    std::popcount(_in_a.seen[word] & _in_b.seen[word]));
-                });
-    return Ratio(common, _in_a.distinct + _in_b.distinct - common);
+    Mark<true>(b);
+    return Ratio(_in_b.common, _in_a.distinct + _in_b.distinct - _in_b.common);
   }
 
   bool _ready = false;
   bool _marked = false;
+  bool _covers_supplementary = false;
   size_t _a_codes = 0;
   size_t _a_distinct = 0;
   std::span<const char16_t> _a;

@@ -616,7 +616,7 @@ class LaneRun {
       const uint32_t at = _batch.RowAt(i);
       const auto& text = texts[at];
       if (!IsShort(text)) {
-        AddText(text.AsView(), at);
+        AddText({DataOf(text), text.GetSize()}, at);
         continue;
       }
       const auto units = LoadShort(text);
@@ -649,7 +649,8 @@ class LaneRun {
       const auto& pattern = patterns[at];
       const auto& text = texts[at];
       if (!IsShort(pattern) || !IsShort(text)) {
-        AddPair(pattern.AsView(), text.AsView(), at);
+        AddPair({DataOf(pattern), pattern.GetSize()},
+                {DataOf(text), text.GetSize()}, at);
         continue;
       }
       const auto pattern_units = LoadShort(pattern);

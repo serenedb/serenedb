@@ -127,6 +127,7 @@ struct Attempts {
   http::RetryBudget budget;
   std::shared_ptr<const void> prepared;
   std::shared_ptr<const void> credential;
+  const http::Options* options = nullptr;
   bool refreshed = false;
   bool redirected = false;
 };
@@ -299,13 +300,14 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
     Prepare(call, url, headers, attempts);
     failure = {};
     Capture<Sink> capture{sink, failure};
-    auto result = http::Send({.method = call.method,
-                              .url = url,
-                              .headers = headers.View(),
-                              .body = call.body,
-                              .expected_bytes = call.expected_bytes,
-                              .budget = &attempts.budget},
-                             _options, capture);
+    auto result =
+      http::Send({.method = call.method,
+                  .url = url,
+                  .headers = headers.View(),
+                  .body = call.body,
+                  .expected_bytes = call.expected_bytes,
+                  .budget = &attempts.budget},
+                 attempts.options ? *attempts.options : _options, capture);
     if (result.interrupted) {
       throw duckdb::InterruptException();
     }

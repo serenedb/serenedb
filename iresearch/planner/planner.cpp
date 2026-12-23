@@ -12,6 +12,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
@@ -55,13 +56,7 @@ void Planner::Optimize() {
 #ifdef DEBUG
 	plan->Verify(context);
 #endif
-	bool optimize = Settings::Get<EnableOptimizerSetting>(context);
-	if (Settings::Get<DebugDisableOptimizerSetting>(context)) {
-		// verify disable optimizer - disable EXCEPT for explain, otherwise every single EXPLAIN query breaks
-		if (plan->type != LogicalOperatorType::LOGICAL_EXPLAIN) {
-			optimize = false;
-		}
-	}
+	const bool optimize = Settings::Get<EnableOptimizerSetting>(context);
 	Optimizer::TrackDataVersions(*plan);
 	if (plan->RequireOptimizer()) {
 		{
@@ -333,8 +328,8 @@ void Planner::VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator
 		return;
 	}
 	// verify the column bindings of the plan
-	LogicalPlanVerifier::Verify(context, *op);
-	if (!Settings::Get<DebugVerifySerializerSetting>(context)) {
+	LogicalPlanVerifier::Verify(*op);
+	if (!SDB_FAILURE_ARMED("verify_serializer")) {
 		return;
 	}
 	//! SELECT only for now

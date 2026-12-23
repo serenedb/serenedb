@@ -1,0 +1,166 @@
+control substitution on
+
+# The source of several copies is dropped while its rows are still in memory,
+# so one of the copies writes them for all. A copy with a sort key gets them in
+# key order, whatever other tables were made from the same rows.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE TABLE live_src (k INT, v INT) SORTED BY (k) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO live_src SELECT (i * 7919) % 1000, i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE live_plain WITH (compaction_interval = 0) AS FROM live_src;
+
+
+statement ok
+CREATE TABLE live_keyed1 SORTED BY (k) WITH (compaction_interval = 0) AS FROM live_src;
+
+
+statement ok
+CREATE TABLE live_keyed2 SORTED BY (k) WITH (compaction_interval = 0) AS FROM live_src;
+
+
+statement ok
+DROP TABLE live_src;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) live_keyed1;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) live_keyed2;
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM live_keyed1);
+----
+units	misordered	n
+1	0	1000
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM live_keyed2);
+----
+units	misordered	n
+1	0	1000
+
+
+statement ok
+INSERT INTO live_keyed1 SELECT (i * 7919) % 1000, i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) live_keyed1;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) live_keyed1;
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM live_keyed1);
+----
+units	misordered	n
+1	0	2000
+
+
+# The same with a crash before the rows are written.
+statement ok
+CREATE TABLE crash_src (k INT, v INT) SORTED BY (k) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO crash_src SELECT (i * 7919) % 1000, i FROM range(0, 1000) t(i);
+
+
+statement ok
+CREATE TABLE crash_plain WITH (compaction_interval = 0) AS FROM crash_src;
+
+
+statement ok
+CREATE TABLE crash_keyed1 SORTED BY (k) WITH (compaction_interval = 0) AS FROM crash_src;
+
+
+statement ok
+CREATE TABLE crash_keyed2 SORTED BY (k) WITH (compaction_interval = 0) AS FROM crash_src;
+
+
+statement ok
+DROP TABLE crash_src;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) crash_keyed1;
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) crash_keyed2;
+
+
+connection after_crash
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM crash_keyed1);
+----
+units	misordered	n
+1	0	1000
+
+
+connection after_crash
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM crash_keyed2);
+----
+units	misordered	n
+1	0	1000
+
+
+connection after_crash
+statement ok
+INSERT INTO crash_keyed1 SELECT (i * 7919) % 1000, i FROM range(1000, 2000) t(i);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) crash_keyed1;
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) crash_keyed1;
+
+
+connection after_crash
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM crash_keyed1);
+----
+units	misordered	n
+1	0	2000

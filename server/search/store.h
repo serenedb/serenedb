@@ -353,6 +353,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::shared_ptr<const StoreVersion> PreloadState() const;
 
   bool OwnsFiles() const noexcept { return _on_disk && !_read_only; }
+  std::span<const irs::SortKey> Sort() const noexcept { return _sort; }
   std::shared_ptr<const StoreVersion> SnapshotState(
     Tick snapshot, catalog::WalkCounters& walks);
   StoreDelta CarryDelta(const StoreVersion& state,

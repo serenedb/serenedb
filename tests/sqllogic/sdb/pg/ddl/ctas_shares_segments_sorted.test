@@ -1,0 +1,276 @@
+# A table stores its segments in the order of its sort key, so CREATE TABLE AS
+# shares the source's segments only when both tables have the same key, or
+# neither has one. Otherwise it copies the rows and stores them in key order.
+
+statement ok
+CREATE TABLE plain_src (k INT, v INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO plain_src SELECT (i * 7919) % 1000, i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) plain_src;
+
+
+query
+EXPLAIN CREATE TABLE keyed SORTED BY (k) WITH (compaction_interval = 0) AS FROM plain_src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: plain_src  │
+│ Projections: k, v │
+│ ~1,000 rows       │
+╰───────────────────╯
+
+
+statement count 1000
+CREATE TABLE keyed SORTED BY (k) WITH (compaction_interval = 0) AS FROM plain_src;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) keyed;
+
+
+statement ok
+INSERT INTO keyed SELECT (i * 7919) % 1000, i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) keyed;
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM keyed);
+----
+units	misordered	n
+2	0	2000
+
+
+statement ok
+VACUUM (COMPACT_TABLE) keyed;
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM keyed);
+----
+units	misordered	n
+1	0	2000
+
+
+statement ok
+CREATE TABLE src (a INT, b INT, v INT) SORTED BY (a, b DESC) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT (i * 7919) % 1000, i % 10, i FROM range(0, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+# The same key shares, also under other column names and spelled out in full.
+query
+EXPLAIN CREATE TABLE same SORTED BY (a, b DESC) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE renamed SORTED BY (x, y DESC) AS SELECT v, b AS y, a AS x FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE spelled SORTED BY (a ASC NULLS LAST, b DESC) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+# Any other key copies.
+query
+EXPLAIN CREATE TABLE other AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (a) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (b DESC, a) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (a, b) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (a NULLS FIRST, b DESC) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (a, b DESC, v) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (v, b DESC) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+# A key without a direction takes the session's default.
+statement ok
+SET default_order = 'DESC';
+
+
+query
+EXPLAIN CREATE TABLE other SORTED BY (a, b DESC) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: src        │
+│ Projections: a,   │
+│              b, v │
+│ ~2,000 rows       │
+╰───────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE same SORTED BY (a ASC, b) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+statement ok
+RESET default_order;
+
+
+# A copy with the same key stays in key order through its own compaction.
+statement ok
+DELETE FROM src WHERE v % 10 = 0;
+
+
+statement ok
+INSERT INTO src SELECT (i * 7919) % 1000, i % 10, i FROM range(2000, 3000) t(i);
+
+
+query
+EXPLAIN CREATE TABLE same SORTED BY (a, b DESC) WITH (compaction_interval = 0) AS FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+statement count 2800
+CREATE TABLE same SORTED BY (a, b DESC) WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+DROP TABLE src;
+
+
+statement ok
+INSERT INTO same SELECT (i * 7919) % 1000, i % 10, i FROM range(3000, 4000) t(i);
+
+
+statement ok
+VACUUM (COMPACT_TABLE) same;
+
+
+query
+SELECT count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > a) AS misordered, count(*) AS n
+FROM (SELECT rowid >> 32 AS unit, a, lag(a) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM same);
+----
+units	misordered	n
+1	0	3800

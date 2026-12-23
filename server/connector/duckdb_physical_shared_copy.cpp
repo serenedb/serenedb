@@ -20,6 +20,8 @@
 
 #include "connector/duckdb_physical_shared_copy.h"
 
+#include <absl/algorithm/container.h>
+
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
@@ -40,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/sort_keys.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
 #include "connector/scan/scan_bind.h"
@@ -177,6 +180,12 @@ bool SharesStorage(duckdb::ClientContext& context,
   if (from.row_group_size != to.row_group_size ||
       from.block_size != to.block_size ||
       from.optimize_top_k != to.optimize_top_k) {
+    return false;
+  }
+  const auto sort = catalog::SortSpecOf(
+    catalog::ResolveSortKeys(context, info.columns, info.sort_keys),
+    info.columns);
+  if (!absl::c_equal(store.Sort(), sort)) {
     return false;
   }
   irs::containers::FlatHashMap<ColumnId, const duckdb::ColumnDefinition*>

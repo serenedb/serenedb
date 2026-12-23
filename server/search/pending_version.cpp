@@ -451,6 +451,7 @@ void PendingVersion::Retire() {
 
 void RegisterFork(Store& source, const std::shared_ptr<Store>& copy,
                   const std::shared_ptr<const StoreVersion>& state) {
+  SDB_ASSERT(absl::c_equal(source.Sort(), copy->Sort()));
   if (!HasInputs(*state)) {
     return;
   }

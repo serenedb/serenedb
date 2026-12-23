@@ -30,6 +30,8 @@ struct SortKey {
   field_id column;
   duckdb::OrderType order = duckdb::OrderType::ASCENDING;
   duckdb::OrderByNullType null_order = duckdb::OrderByNullType::NULLS_LAST;
+
+  bool operator==(const SortKey&) const = default;
 };
 
 }  // namespace irs

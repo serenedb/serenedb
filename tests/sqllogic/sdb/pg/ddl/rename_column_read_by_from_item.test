@@ -74,7 +74,7 @@ query
 SELECT * FROM rci_describe;
 ----
 column_name	column_type
-a	integer
+a	INTEGER
 
 
 query

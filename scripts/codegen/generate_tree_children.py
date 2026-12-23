@@ -49,6 +49,8 @@ CHILDREN = {
     'ResultModifier': 'EnumerateChildren(*{}, children);',
 }
 
+EXPRESSION = 'std::unique_ptr<ParsedExpression>'
+
 CONTAINERS = {
     'std::vector': (0, ''),
     'std::map': (1, '.second'),
@@ -135,7 +137,11 @@ class Generator:
         if container and container[1] in CONTAINERS:
             argument, element = CONTAINERS[container[1]]
             item = f'item{depth}'
-            body = self.value(split_arguments(container[2])[argument], item + element, depth + 1)
+            item_kind = split_arguments(container[2])[argument]
+            if item_kind == EXPRESSION:
+                body = [f'{indent}\t{CHILDREN["ParsedExpression"].format(item + element)}']
+            else:
+                body = self.value(item_kind, item + element, depth + 1)
             return [f'{indent}for (auto &{item} : {access}) {{', *body, f'{indent}}}'] if body else []
         return self.described(kind, f'{access}.', depth)
 

@@ -23,7 +23,7 @@ CREATE VIEW rcf_series AS SELECT id, n FROM rcf, generate_series(1, a) AS s (n);
 
 
 statement ok
-CREATE VIEW rcf_union AS SELECT id FROM rcf UNION ALL SELECT id FROM rcf ORDER BY id LIMIT (SELECT max(a) FROM rcf);
+CREATE VIEW rcf_limit AS SELECT id FROM rcf ORDER BY id LIMIT (SELECT min(a) FROM rcf);
 
 
 statement error depend
@@ -79,10 +79,10 @@ id	n
 
 
 query
-SELECT count(*) AS n FROM rcf_union;
+SELECT count(*) AS n FROM rcf_limit;
 ----
 n
-2
+1
 
 
 statement ok

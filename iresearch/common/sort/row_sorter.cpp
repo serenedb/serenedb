@@ -420,30 +420,13 @@ void RowSorter::Help(Local& local) {
   }
 }
 
-std::vector<SpilledPage> RowSorter::WritePages(Local& local,
-                                               const SpillPart& part) {
-  if (!local.file) {
-    local.file =
-      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
-        duckdb::MemoryTag::ORDER_BY);
-  }
-  PageWriter writer{_context, _format, local.file, part.job->page_bytes};
-  RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
-  std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-  while (const size_t count = scan.Next(rows)) {
-    _context.InterruptCheck();
-    writer.Add(std::span{rows}.first(count));
-    scan.Forget();
-  }
-  return writer.Finish();
-}
-
 void RowSorter::WritePart(Local& local, const SpillPart& part) {
   absl::Cleanup fail = [this] {
     const absl::MutexLock lock{&_mutex};
     _failed = true;
   };
-  auto pages = WritePages(local, part);
+  RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
+  auto pages = scan.WritePages(part.job->page_bytes, local.file);
   size_t stored = 0;
   for (const auto& page : pages) {
     stored += page.range.stored_size;

@@ -53,6 +53,24 @@ SortStrategy::SortStrategy(const Types &input_types) : payload_types(input_types
 	}
 }
 
+SortStrategy::Types SortStrategy::KeyTypes(const std::span<const BoundOrderByNode> orders) {
+	Types types;
+	types.reserve(orders.size());
+	for (const auto &order : orders) {
+		types.push_back(order.expression->GetReturnType());
+	}
+	return types;
+}
+
+std::vector<OrderModifiers> SortStrategy::KeyModifiers(const std::span<const BoundOrderByNode> orders) {
+	std::vector<OrderModifiers> modifiers;
+	modifiers.reserve(orders.size());
+	for (const auto &order : orders) {
+		modifiers.emplace_back(order.type, order.null_order);
+	}
+	return modifiers;
+}
+
 void SortStrategy::Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const {
 }
 

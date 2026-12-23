@@ -6,9 +6,9 @@
 #include "iresearch/common/sorting/partition_key_tracker.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -517,9 +517,9 @@ HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, co
 	std::vector<bool> is_hash(types.size());
 	is_hash.back() = true;
 	hashed_rows.Initialize(allocator, types, is_hash);
+	partition_keys.InitializeEmpty(hashed_sort.partition_key_types);
 
 	if (hashed_sort.can_bypass_single_key_sort) {
-		partition_keys.InitializeEmpty(hashed_sort.partition_key_types);
 		single_key_tracker = std::make_unique<PartitionKeyTracker>(allocator, hashed_sort.partition_key_types);
 	}
 }
@@ -564,11 +564,10 @@ SinkResultType HashedSort::SinkPayload(ExecutionContext &context, const DataChun
 	}
 
 	// OVER(PARTITION BY...)
+	auto &partition_keys = lstate.partition_keys;
 	auto &hash_vector = hashed_rows.data.back();
-	VectorOperations::Hash(payload.data[partition_key_ids[0]], hash_vector, count);
-	for (idx_t i = 1; i < partition_key_count; ++i) {
-		VectorOperations::CombineHash(hash_vector, payload.data[partition_key_ids[i]], count);
-	}
+	partition_keys.ReferenceColumns(payload, partition_key_ids);
+	partition_keys.Hash(hash_vector);
 	hashed_rows.SetChildCardinality(count);
 
 	// Update HLL state with hashes if necessary
@@ -584,8 +583,7 @@ SinkResultType HashedSort::SinkPayload(ExecutionContext &context, const DataChun
 		lstate.hash_bins.Update(hash_vector, count, local_grouping->GetRadixBits());
 	}
 	if (lstate.single_key_tracker) {
-		lstate.partition_keys.ReferenceColumns(hashed_rows, partition_key_ids);
-		lstate.single_key_tracker->Update(lstate.partition_keys, hash_vector, count);
+		lstate.single_key_tracker->Update(partition_keys, hash_vector, count);
 	}
 
 	return SinkResultType::NEED_MORE_INPUT;
@@ -740,7 +738,7 @@ HashedSortGlobalSourceState::HashedSortGlobalSourceState(HashedSortGlobalSinkSta
 		auto &hash_group = gsink.hash_groups[hash_bin];
 		if (hash_group) {
 			chunk_row.count = partitions[hash_bin]->Count();
-			chunk_row.chunks = (chunk_row.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
+			chunk_row.chunks = irs::math::DivCeil64(chunk_row.count, STANDARD_VECTOR_SIZE);
 		}
 
 		chunk_rows.emplace_back(chunk_row);

@@ -250,9 +250,7 @@ std::span<const WordRow> KeySorter<Values>::SortItems(
   for (size_t i = 0; i < n; ++i) {
     items[i].row = begin + i;
   }
-  const auto keys = _plan->SortKeys();
-  keys.Load(items, n, 0);
-  return buffer.Sort(n, keys);
+  return _plan->Sort(buffer, n);
 }
 
 template<typename Values>

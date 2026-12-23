@@ -19,6 +19,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -403,7 +404,7 @@ struct SortedAggregateFunction {
 		});
 
 		constexpr auto ROWS_AT_ONCE = SortedAggregateFinalizeState::ROWS_AT_ONCE;
-		const auto parts = (group.total_capacity + ROWS_AT_ONCE - 1) / ROWS_AT_ONCE;
+		const auto parts = irs::math::DivCeil64(group.total_capacity, ROWS_AT_ONCE);
 		std::vector<std::unique_ptr<ArenaAllocator>> arenas;
 		arenas.reserve(parts);
 		std::vector<data_t> states(parts * finalize_state.state_size);

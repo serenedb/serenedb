@@ -144,8 +144,6 @@ class RowUnit {
                    duckdb::data_ptr_t to);
   void AppendKeys(duckdb::DataChunk& rows);
   template<typename RowOf>
-  size_t HeapBytes(size_t count, const RowOf& row_of) const;
-  template<typename RowOf>
   duckdb::AllocatedData CopyRows(size_t count, size_t heap_bytes, bool streams,
                                  const RowOf& row_of);
 

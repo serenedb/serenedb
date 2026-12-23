@@ -128,8 +128,6 @@ private:
 	void ForEachRow(idx_t unit, Visit &&visit) const;
 	hash_t GetHash(idx_t row) const;
 	void Gather(TupleDataScanState &state, data_ptr_t *row_locations, idx_t count, DataChunk &chunk) const;
-	std::vector<LogicalType> KeyTypes(idx_t begin, idx_t end) const;
-	std::vector<OrderModifiers> KeyModifiers(idx_t begin, idx_t end) const;
 	template <typename Visit>
 	void GatherSortColumns(data_ptr_t *row_locations, idx_t count, Visit &&visit) const;
 	SortKeys CreateSortKeys(data_ptr_t *row_locations, idx_t count) const;

@@ -20,6 +20,10 @@ public:
 		idx_t batch;
 		idx_t ordinal;
 		std::unique_ptr<ColumnDataCollection> rows;
+
+		bool IsEarlier(const Run &other) const {
+			return batch != other.batch ? batch < other.batch : ordinal < other.ordinal;
+		}
 	};
 
 	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,

@@ -143,7 +143,6 @@ class RowSorter {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Help(Local& local);
-  std::vector<SpilledPage> WritePages(Local& local, const SpillPart& part);
   void WritePart(Local& local, const SpillPart& part);
   void FinishJob(const std::shared_ptr<SpillJob>& job);
   void CutRuns(std::vector<SpilledPage>& cut)

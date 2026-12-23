@@ -35,6 +35,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
+#include "iresearch/utils/ordering/merge_parts.hpp"
 #include "iresearch/utils/ordering/radix_sorter.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
@@ -504,21 +505,19 @@ class SortedMerge {
 
   void SampleBorders() {
     const size_t step = _round_rows / kSamplesPerRound;
-    std::vector<Border<Item>> samples;
+    std::vector<Sample<Item>> samples;
+    size_t rows = 0;
     for (const Cursor& cursor : _cursors) {
       const size_t size = SizeOf(cursor.input);
+      rows += size - cursor.row;
       for (size_t row = cursor.row + ScatteredRow(cursor.input, step);
            row < size; row += step) {
-        samples.push_back({ItemToKeep(cursor.input, row), Number(cursor.input),
-                           Place(cursor.input, row)});
+        samples.push_back({{ItemToKeep(cursor.input, row), Number(cursor.input),
+                            Place(cursor.input, row)},
+                           step});
       }
     }
-    UnstableSort(std::span{samples}, BorderOrder(_less));
-    _borders.reserve(samples.size() / kSamplesPerRound);
-    for (size_t i = kSamplesPerRound; i < samples.size();
-         i += kSamplesPerRound) {
-      _borders.push_back(samples[i]);
-    }
+    _borders = ChooseBorders(std::span{samples}, rows / _round_rows + 1, _less);
   }
 
   Item ItemToKeep(size_t input, size_t row) {

@@ -11,6 +11,8 @@
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 
+#include <span>
+
 namespace duckdb {
 
 class ParallelHyperLogLogLocalState;
@@ -46,6 +48,9 @@ public:
 	          const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	          const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
 	          const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality);
+
+	static Types KeyTypes(std::span<const BoundOrderByNode> orders);
+	static std::vector<OrderModifiers> KeyModifiers(std::span<const BoundOrderByNode> orders);
 
 	explicit SortStrategy(const Types &input_types);
 	virtual ~SortStrategy() = default;

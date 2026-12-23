@@ -217,7 +217,7 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
   const auto row_of = [&](size_t at) { return SortedRow(at); };
   const bool stay = _format.RowsStay() && 2 * count > _size;
   const size_t texts =
-    stay || count == _size ? _heap.Used() : HeapBytes(count, row_of);
+    stay || count == _size ? _heap.Used() : _format.HeapBytes(count, row_of);
   const bool moves_texts =
     !stay && texts <= std::max(count * kMostMoved, _heap.Used() / 2);
   const bool holds_words =
@@ -260,7 +260,7 @@ void RowUnit::Clear() {
 
 void RowUnit::Shorten(SortedPiece& piece, size_t count) {
   const auto row_of = [&](size_t at) { return piece.Row(at); };
-  auto rows = CopyRows(count, HeapBytes(count, row_of), false, row_of);
+  auto rows = CopyRows(count, _format.HeapBytes(count, row_of), false, row_of);
   piece.rows.clear();
   piece.rows.push_back(std::move(rows));
   piece.places.reset();
@@ -271,18 +271,6 @@ void RowUnit::Shorten(SortedPiece& piece, size_t count) {
     piece.words = std::move(words);
   }
   piece.size = count;
-}
-
-template<typename RowOf>
-size_t RowUnit::HeapBytes(size_t count, const RowOf& row_of) const {
-  if (_format.Layout().AllConstant()) {
-    return 0;
-  }
-  size_t bytes = 0;
-  for (size_t i = 0; i < count; ++i) {
-    bytes += _format.HeapBytes(row_of(i));
-  }
-  return bytes;
 }
 
 template<typename RowOf>

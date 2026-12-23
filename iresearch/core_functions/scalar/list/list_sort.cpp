@@ -22,6 +22,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 #include <absl/strings/ascii.h>
@@ -131,7 +132,7 @@ namespace {
 constexpr idx_t ELEMENTS_PER_TASK = idx_t(1) << 16;
 
 idx_t TasksFor(const idx_t elements) {
-	return (elements + ELEMENTS_PER_TASK - 1) / ELEMENTS_PER_TASK;
+	return irs::math::DivCeil64(elements, ELEMENTS_PER_TASK);
 }
 
 class ListSortKeys {

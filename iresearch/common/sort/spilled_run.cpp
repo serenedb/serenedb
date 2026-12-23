@@ -82,6 +82,9 @@ PageWriter::PageWriter(duckdb::ClientContext& context, const RowFormat& format,
 
 void PageWriter::Add(std::span<const ordering::WordRow> rows) {
   const size_t width = _format.Width();
+  const auto heap_of = [&](size_t count) {
+    return _format.HeapBytes(count, [&](size_t i) { return rows[i].row; });
+  };
   while (!rows.empty()) {
     size_t room = (_page_bytes - std::min(_page_bytes, _heap_bytes)) / width;
     room -= std::min(room, _rows);
@@ -90,11 +93,11 @@ void PageWriter::Add(std::span<const ordering::WordRow> rows) {
       continue;
     }
     size_t count = std::min<size_t>({room, rows.size(), STANDARD_VECTOR_SIZE});
-    size_t heap = _copier.HeapBytes(rows.first(count));
+    size_t heap = heap_of(count);
     while (count > 1 &&
            (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
       count /= 2;
-      heap = _copier.HeapBytes(rows.first(count));
+      heap = heap_of(count);
     }
     if (_rows != 0 &&
         (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
@@ -142,8 +145,8 @@ void PageWriter::Flush() {
 
 std::unique_ptr<duckdb::data_t[]> PageWriter::KeepFirstRow() {
   const size_t width = _format.Width();
-  const ordering::WordRow row{0, reinterpret_cast<uintptr_t>(_page.data())};
-  const size_t heap = _copier.HeapBytes({&row, 1});
+  const size_t heap = _format.HeapBytes(
+    1, [&](size_t) { return reinterpret_cast<uintptr_t>(_page.data()); });
   auto kept = std::make_unique_for_overwrite<duckdb::data_t[]>(width + heap);
   std::memcpy(kept.get(), _page.data(), width);
   if (heap != 0) {

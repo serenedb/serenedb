@@ -100,10 +100,7 @@ std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
     .source = {.texts = texts},
     .is_text = true,
   };
-  const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, {&text, 1}};
-  const auto keys = plan.SortKeys();
-  keys.Load(rows.Items(), n, 0);
-  return rows.Sort(n, keys);
+  return ordering::KeyPlan<KeyArrays>{KeyArrays{}, {&text, 1}}.Sort(rows, n);
 }
 
 void SortTextsInPlace(std::span<duckdb::string_t> texts) {

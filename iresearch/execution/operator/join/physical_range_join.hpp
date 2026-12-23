@@ -11,6 +11,7 @@
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/common/sorting/sorted_rows.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <span>
 
@@ -69,7 +70,7 @@ public:
 		}
 
 		inline idx_t BlockCount() const {
-			return (count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
+			return irs::math::DivCeil64(count, STANDARD_VECTOR_SIZE);
 		}
 
 		inline idx_t BlockStart(idx_t i) const {

@@ -25,6 +25,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
 #include <algorithm>
@@ -109,7 +110,7 @@ private:
 	static constexpr idx_t BITS = 64;
 
 	idx_t Words() const {
-		return (count + BITS - 1) / BITS;
+		return irs::math::DivCeil64(count, BITS);
 	}
 
 	const idx_t count;

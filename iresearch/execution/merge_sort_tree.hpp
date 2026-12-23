@@ -24,6 +24,7 @@
 
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
@@ -192,7 +193,7 @@ protected:
 	template <typename V>
 	void VisitRuns(const idx_t first_level, const idx_t most_rows, V &&visit) {
 		const auto levels = tree.size();
-		steps->Run(0, (count + SUBTREE_ROWS - 1) / SUBTREE_ROWS, [&](const idx_t subtree) {
+		steps->Run(0, irs::math::DivCeil64(count, SUBTREE_ROWS), [&](const idx_t subtree) {
 			const auto begin = subtree * SUBTREE_ROWS;
 			const auto end = std::min<idx_t>(begin + SUBTREE_ROWS, count);
 			idx_t run_length = first_level ? FANOUT : 1;
@@ -205,7 +206,7 @@ protected:
 		for (idx_t level = SUBTREE_LEVELS + 1; level < levels; ++level) {
 			run_length *= FANOUT;
 			const auto rows = std::min(run_length, most_rows);
-			steps->Run(level - SUBTREE_LEVELS, (count + rows - 1) / rows, [&](const idx_t part) {
+			steps->Run(level - SUBTREE_LEVELS, irs::math::DivCeil64(count, rows), [&](const idx_t part) {
 				const auto begin = part * rows;
 				visit(level, begin, std::min<idx_t>(begin + rows, count), run_length);
 			});
@@ -264,7 +265,7 @@ public:
 			}
 			// Print the pointers
 			if (!level.second.empty()) {
-				idx_t run_cnt = (level.first.size() + level_width - 1) / level_width;
+				idx_t run_cnt = irs::math::DivCeil64(level.first.size(), level_width);
 				idx_t cascading_idcs_cnt = run_cnt * (2 + level_width / CASCADING) * FANOUT;
 				for (idx_t child_nr = 0; child_nr < FANOUT; ++child_nr) {
 					out += " ";
@@ -295,7 +296,7 @@ irs::ScratchVector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
 
 	for (idx_t child_run_length = 1; child_run_length < count;) {
 		const auto run_length = child_run_length * fanout;
-		const auto num_runs = (count + run_length - 1) / run_length;
+		const auto num_runs = irs::math::DivCeil64(count, run_length);
 
 		Elements elements;
 		elements.resize(count);

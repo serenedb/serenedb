@@ -28,6 +28,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 
 namespace irs {
@@ -119,7 +120,7 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
   const auto add_quantile = [&](size_t row) {
     batch.quantiles.push_back({_columns.SortKeyOf(rows, batch.rows[row]), row});
   };
-  const size_t step = (count + parts - 1) / parts;
+  const size_t step = math::DivCeil64(count, parts);
   for (size_t row = 0; row < count - 1; row += step) {
     add_quantile(row);
   }

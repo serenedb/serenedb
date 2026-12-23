@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/utils/ordering/key_bits.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
 
@@ -171,6 +172,12 @@ class KeyPlan {
   using Keys = CachedWord<Rows>;
 
   Keys SortKeys() const { return Keys{Rows{*this}}; }
+
+  std::span<const WordRow> Sort(SortBuffer<WordRow>& rows, size_t n) const {
+    const Keys keys = SortKeys();
+    keys.Load(rows.Items(), n, 0);
+    return rows.Sort(n, keys);
+  }
 
   bool StartsPacked() const { return !_steps.front().is_text; }
   const Source& StartText() const { return _steps.front().text; }

@@ -21,6 +21,7 @@
 #include "iresearch/function/window/window_tree_states.hpp"
 
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ WindowTreeStates::~WindowTreeStates() {
 
 void WindowTreeStates::Initialize(SharedSteps &steps, const idx_t step) {
 	static constexpr idx_t UNIT_STATES = 16 * STANDARD_VECTOR_SIZE;
-	steps.Run(step, (Count() + UNIT_STATES - 1) / UNIT_STATES, [&](const idx_t unit) {
+	steps.Run(step, irs::math::DivCeil64(Count(), UNIT_STATES), [&](const idx_t unit) {
 		const auto begin = unit * UNIT_STATES;
 		AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
 		VisitBatches(begin, std::min<idx_t>(begin + UNIT_STATES, Count()), [&](Vector &batch, const idx_t count) {

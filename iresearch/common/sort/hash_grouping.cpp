@@ -28,6 +28,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -84,7 +85,7 @@ HashGrouping::HashGrouping(ClientContext &client, const HashedSort &hashed_sort,
       max_sort_rows(std::min<idx_t>(max_sort_rows, NumericLimits<int32_t>::Maximum())),
       has_single_hash(has_single_hash), count(rows.Count()),
       unit_rows(count <= SINGLE_UNIT_ROWS ? SINGLE_UNIT_ROWS : SHARED_UNIT_ROWS),
-      units((count + unit_rows - 1) / unit_rows),
+      units(irs::math::DivCeil64(count, unit_rows)),
       hash_offset(rows.GetLayout().GetOffsets()[hashed_sort.payload_types.size()]), steps(STEP_COUNT) {
 }
 
@@ -106,7 +107,7 @@ bool HashGrouping::TryGroup() {
 	if (needs_sort) {
 		return false;
 	}
-	const auto chunk_units = (rows.ChunkCount() * STANDARD_VECTOR_SIZE + unit_rows - 1) / unit_rows;
+	const auto chunk_units = irs::math::DivCeil64(rows.ChunkCount() * STANDARD_VECTOR_SIZE, unit_rows);
 	steps.Run(ALLOCATE, 1, [&](idx_t) { Allocate(); });
 	steps.Run(LOCATE, chunk_units, [&](const idx_t unit) { Locate(unit); });
 	steps.Run(ORDER_BATCHES, 1, [&](idx_t) { OrderBatches(); });
@@ -362,24 +363,6 @@ void HashGrouping::Gather(TupleDataScanState &state, data_ptr_t *row_locations, 
 	chunk.SetChildCardinality(count);
 }
 
-std::vector<LogicalType> HashGrouping::KeyTypes(const idx_t begin, const idx_t end) const {
-	std::vector<LogicalType> types;
-	types.reserve(end - begin);
-	for (auto i = begin; i < end; ++i) {
-		types.push_back(hashed_sort.payload_types[hashed_sort.sort_ids[i]]);
-	}
-	return types;
-}
-
-std::vector<OrderModifiers> HashGrouping::KeyModifiers(const idx_t begin, const idx_t end) const {
-	std::vector<OrderModifiers> modifiers;
-	modifiers.reserve(end - begin);
-	for (auto i = begin; i < end; ++i) {
-		modifiers.emplace_back(hashed_sort.orders[i].type, hashed_sort.orders[i].null_order);
-	}
-	return modifiers;
-}
-
 template <typename Visit>
 void HashGrouping::GatherSortColumns(data_ptr_t *row_locations, const idx_t count, Visit &&visit) const {
 	const auto &sort_ids = hashed_sort.sort_ids;
@@ -396,7 +379,8 @@ void HashGrouping::GatherSortColumns(data_ptr_t *row_locations, const idx_t coun
 }
 
 HashGrouping::SortKeys HashGrouping::CreateSortKeys(data_ptr_t *row_locations, const idx_t count) const {
-	const auto modifiers = KeyModifiers(hashed_sort.partition_key_count, hashed_sort.orders.size());
+	const auto modifiers =
+	    HashedSort::KeyModifiers(std::span(hashed_sort.orders).subspan(hashed_sort.partition_key_count));
 	SortKeys result;
 	result.keys.reserve(count);
 	GatherSortColumns(row_locations, count, [&](DataChunk &chunk) {
@@ -465,9 +449,8 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 	ColumnDataAppendState append_state;
 	collection->InitializeAppend(append_state);
 
-	const auto key_count = hashed_sort.orders.size();
-	RowOrderCheck order_check(KeyTypes(0, key_count), KeyModifiers(0, key_count), hashed_sort.sort_ids,
-	                          hashed_sort.partition_key_count);
+	RowOrderCheck order_check(HashedSort::KeyTypes(hashed_sort.orders), HashedSort::KeyModifiers(hashed_sort.orders),
+	                          hashed_sort.sort_ids, hashed_sort.partition_key_count);
 	const auto begins_before = [](const HashPartition &partition, const idx_t row) { return partition.begin < row; };
 	auto next = absl::c_lower_bound(partitions, begin, begins_before);
 	for (auto row = begin; row < end; row += chunk.size()) {
@@ -497,9 +480,8 @@ void HashGrouping::Sort(const idx_t unit) {
 	const auto begin = first->begin;
 	const auto end = std::prev(last)->begin + std::prev(last)->count;
 
-	const auto key_begin = hashed_sort.partition_key_count;
-	const auto key_end = hashed_sort.orders.size();
-	irs::KeyColumns keys(KeyTypes(key_begin, key_end), KeyModifiers(key_begin, key_end), end - begin,
+	const auto orders = std::span(hashed_sort.orders).subspan(hashed_sort.partition_key_count);
+	irs::KeyColumns keys(HashedSort::KeyTypes(orders), HashedSort::KeyModifiers(orders), end - begin,
 	                     irs::KeyColumns::TextOwner::Caller);
 	GatherSortColumns(ordered + begin, end - begin, [&](const DataChunk &chunk) { keys.Append(chunk); });
 	irs::KeyColumns::Sorter sorter(keys);

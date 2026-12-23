@@ -320,17 +320,6 @@ RowCopier::RowCopier(const RowFormat& format) : _format{format} {
                                                     format.Columns().Types());
 }
 
-size_t RowCopier::HeapBytes(std::span<const ordering::WordRow> rows) const {
-  if (_format.Layout().AllConstant()) {
-    return 0;
-  }
-  size_t bytes = 0;
-  for (const auto& row : rows) {
-    bytes += _format.HeapBytes(row.row);
-  }
-  return bytes;
-}
-
 size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
                        data_ptr_t heap, uint64_t heap_address) {
   SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);

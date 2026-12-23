@@ -78,31 +78,19 @@ bool SortedRows::Merge() {
 void SortedRows::MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
                            std::shared_ptr<duckdb::TemporaryRunFile>& file) {
   RowMerge::Scan scan{*_merging.merge, part, buffers};
-  if (!_on_disk) {
-    const auto keys = _plan.SortKeys();
-    Item* items = reinterpret_cast<Item*>(_items.get()) + scan.First();
-    const Item* const end = reinterpret_cast<Item*>(_items.get()) + _size;
-    while (const size_t count = scan.Next(
-             {items, std::min<size_t>(end - items, STANDARD_VECTOR_SIZE)})) {
-      _context.InterruptCheck();
-      keys.Load(items, count, 0);
-      items += count;
-    }
+  if (_on_disk) {
+    _pages[part] = scan.WritePages(_merging.page_bytes, file);
     return;
   }
-  if (!file) {
-    file =
-      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
-        duckdb::MemoryTag::ORDER_BY);
-  }
-  PageWriter writer{_context, _format, file, _merging.page_bytes};
-  std::array<Item, STANDARD_VECTOR_SIZE> items;
-  while (const size_t count = scan.Next(items)) {
+  const auto keys = _plan.SortKeys();
+  Item* items = reinterpret_cast<Item*>(_items.get()) + scan.First();
+  const Item* const end = reinterpret_cast<Item*>(_items.get()) + _size;
+  while (const size_t count = scan.Next(
+           {items, std::min<size_t>(end - items, STANDARD_VECTOR_SIZE)})) {
     _context.InterruptCheck();
-    writer.Add(std::span{items}.first(count));
-    scan.Forget();
+    keys.Load(items, count, 0);
+    items += count;
   }
-  _pages[part] = writer.Finish();
 }
 
 SortedRows::Item SortedRows::FirstOf(size_t page) const {

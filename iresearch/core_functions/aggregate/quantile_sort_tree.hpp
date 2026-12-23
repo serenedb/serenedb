@@ -22,6 +22,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
@@ -393,7 +394,7 @@ private:
 			const auto half = idx_t(1) << (levels - 1 - level);
 			wavelet.SetZeros(level, count / (2 * half) * half + std::min(count % (2 * half), half));
 		}
-		chunk_zeros.resize((count + kBuildChunk - 1) / kBuildChunk);
+		chunk_zeros.resize(irs::math::DivCeil64(count, kBuildChunk));
 		ResolveIndex([&]<typename E> {
 			auto &data = std::get<Ranks<E>>(ranks);
 			data.rows = std::make_unique_for_overwrite<E[]>(count);

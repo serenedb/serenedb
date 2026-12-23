@@ -189,9 +189,17 @@ class RowFormat {
                               STANDARD_VECTOR_SIZE);
   }
 
-  size_t HeapBytes(uint64_t row) const {
-    return duckdb::Load<duckdb::idx_t>(RowAt(row) +
-                                       Layout().GetHeapSizeOffset());
+  template<typename RowOf>
+  size_t HeapBytes(size_t count, const RowOf& row_of) const {
+    if (Layout().AllConstant()) {
+      return 0;
+    }
+    const size_t offset = Layout().GetHeapSizeOffset();
+    size_t bytes = 0;
+    for (size_t i = 0; i < count; ++i) {
+      bytes += duckdb::Load<duckdb::idx_t>(RowAt(row_of(i)) + offset);
+    }
+    return bytes;
   }
 
   void StoreTextWords(const duckdb::DataChunk& rows, size_t begin, size_t count,
@@ -252,8 +260,6 @@ class RowCopier {
  public:
   explicit RowCopier(const RowFormat& format);
 
-  size_t HeapBytes(std::span<const ordering::WordRow> rows) const;
-
   size_t Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
               duckdb::data_ptr_t heap, uint64_t heap_address);
 
@@ -274,7 +280,10 @@ class RowCopier {
       const size_t row_bytes = chunk.size() * width;
       const auto heap_address = reinterpret_cast<uintptr_t>(heap);
       if (streams) {
-        const size_t moved = heap ? HeapBytes(chunk) : 0;
+        const size_t moved =
+          heap ? _format.HeapBytes(chunk.size(),
+                                   [&](size_t i) { return chunk[i].row; })
+               : 0;
         auto* const stage = RoomFor(_stage, row_bytes + moved + slack);
         Copy(chunk, stage, moved == 0 ? nullptr : stage + row_bytes,
              heap_address);

@@ -5,12 +5,13 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <ranges>
@@ -21,17 +22,11 @@
 
 namespace duckdb {
 
-struct FullSortRun {
+struct FullSortRun : FullSort::Run {
 	const LocalSinkState *owner;
-	std::unique_ptr<ColumnDataCollection> rows;
 	std::string first;
 	std::string last;
-	idx_t batch;
-	idx_t ordinal;
 
-	bool IsEarlier(const FullSortRun &other) const {
-		return batch != other.batch ? batch < other.batch : ordinal < other.ordinal;
-	}
 	bool HasManyKeys() const {
 		return first < last;
 	}
@@ -230,9 +225,6 @@ private:
 		std::string_view last;
 	};
 
-	static std::vector<LogicalType> KeyTypes(const FullSort &full_sort);
-	static std::vector<OrderModifiers> KeyModifiers(const FullSort &full_sort);
-
 	void ChooseOrders(FullSortGlobalSinkState &gstate, const DataChunk &rows);
 	Boundary BoundaryOf(const DataChunk &rows);
 	std::unique_ptr<ColumnDataCollection> NewCollection() const {
@@ -262,6 +254,7 @@ private:
 	HashPartitionTable partition_table;
 	idx_t partitioned_rows = 0;
 	SelectionVector partition_rows {STANDARD_VECTOR_SIZE};
+	DataChunk partition_keys;
 	Vector partition_hashes {LogicalType::HASH};
 	SelectionVector backwards {STANDARD_VECTOR_SIZE};
 	idx_t batch;
@@ -282,30 +275,15 @@ FullSortRunCollector::FullSortRunCollector(ClientContext &client, const FullSort
     : client(client), full_sort(full_sort), owner(owner),
       allocator(std::make_shared<ColumnDataAllocator>(client, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR,
                                                       ColumnDataCollectionLifetime::REGULAR)),
-      batch(batch), key_modifiers(KeyModifiers(full_sort)),
-      order_check(KeyTypes(full_sort), key_modifiers, full_sort.sort_ids, full_sort.partition_key_count) {
+      batch(batch), key_modifiers(FullSort::KeyModifiers(full_sort.orders)),
+      order_check(FullSort::KeyTypes(full_sort.orders), key_modifiers, full_sort.sort_ids,
+                  full_sort.partition_key_count) {
 	run_rows.InitializeEmpty(full_sort.payload_types);
 	boundary_sel.set_index(0, 0);
-	boundary_rows.InitializeEmpty(KeyTypes(full_sort));
+	const auto key_types = FullSort::KeyTypes(full_sort.orders);
+	boundary_rows.InitializeEmpty(key_types);
+	partition_keys.InitializeEmpty(std::span(key_types).first(full_sort.partition_key_count));
 	boundary_keys.Initialize(client, {LogicalType::BLOB});
-}
-
-std::vector<LogicalType> FullSortRunCollector::KeyTypes(const FullSort &full_sort) {
-	std::vector<LogicalType> types;
-	types.reserve(full_sort.orders.size());
-	for (const auto &order : full_sort.orders) {
-		types.push_back(order.expression->GetReturnType());
-	}
-	return types;
-}
-
-std::vector<OrderModifiers> FullSortRunCollector::KeyModifiers(const FullSort &full_sort) {
-	std::vector<OrderModifiers> modifiers;
-	modifiers.reserve(full_sort.orders.size());
-	for (const auto &order : full_sort.orders) {
-		modifiers.emplace_back(order.type, order.null_order);
-	}
-	return modifiers;
 }
 
 void FullSortRunCollector::ChooseOrders(FullSortGlobalSinkState &gstate, const DataChunk &rows) {
@@ -375,10 +353,8 @@ bool FullSortRunCollector::Collect(FullSortGlobalSinkState &gstate, DataChunk &r
 bool FullSortRunCollector::CollectPartitions(FullSortGlobalSinkState &gstate, const DataChunk &rows) {
 	const auto count = rows.size();
 	const auto is_first = partitions.empty();
-	VectorOperations::Hash(rows.data[full_sort.sort_ids[0]], partition_hashes, count);
-	for (idx_t i = 1; i < full_sort.partition_key_count; ++i) {
-		VectorOperations::CombineHash(partition_hashes, rows.data[full_sort.sort_ids[i]], count);
-	}
+	partition_keys.ReferenceColumns(rows, std::span(full_sort.sort_ids).first(full_sort.partition_key_count));
+	partition_keys.Hash(partition_hashes);
 	UnifiedVectorFormat hashes;
 	partition_hashes.ToUnifiedFormat(hashes);
 	const auto hash_data = UnifiedVectorFormat::GetData<hash_t>(hashes);
@@ -509,8 +485,8 @@ void FullSortRunCollector::ExtendRun(FullSortGlobalSinkState &gstate, OpenRun &o
 		auto collection = NewCollection();
 		open.append = ColumnDataAppendState();
 		collection->InitializeAppend(open.append);
-		open.run = gstate.AddRun(std::make_unique<FullSortRun>(
-		    &owner, std::move(collection), std::string(boundary.first), open.last, batch, run_count));
+		open.run = gstate.AddRun(std::make_unique<FullSortRun>(FullSort::Run {batch, run_count, std::move(collection)},
+		                                                       &owner, std::string(boundary.first), open.last));
 		++run_count;
 	} else if (++open.unpublished_chunks == CHUNKS_PER_PUBLISH) {
 		PublishRun(gstate, open);
@@ -537,8 +513,8 @@ void FullSortRunCollector::ExtendRunBackwards(FullSortGlobalSinkState &gstate, O
 	}
 	open.first = boundary.first;
 	if (!open.run) {
-		open.run = gstate.AddRun(std::make_unique<FullSortRun>(&owner, NewCollection(), open.first,
-		                                                       std::string(boundary.last), batch, run_count));
+		open.run = gstate.AddRun(std::make_unique<FullSortRun>(FullSort::Run {batch, run_count, NewCollection()},
+		                                                       &owner, open.first, std::string(boundary.last)));
 		++run_count;
 	} else if (++open.unpublished_chunks == CHUNKS_PER_PUBLISH) {
 		PublishRun(gstate, open);
@@ -618,13 +594,11 @@ std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink, optional_pt
 			if (owner && run->owner != owner.get()) {
 				return false;
 			}
-			taken.emplace_back(run->batch, run->ordinal, std::move(run->rows));
+			taken.push_back(std::move(*run));
 			return true;
 		});
 	}
-	absl::c_sort(taken, [](const Run &lhs, const Run &rhs) {
-		return lhs.batch != rhs.batch ? lhs.batch < rhs.batch : lhs.ordinal < rhs.ordinal;
-	});
+	std::ranges::sort(taken, &Run::IsEarlier);
 	return taken;
 }
 
@@ -704,7 +678,7 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(FullSortGlobalSinkState &gs
 	FullSort::ChunkRow chunk_row;
 	chunk_row.count = gsink.count;
 	chunk_row.chunks = gsink.collected ? gsink.collected->ChunkCount()
-	                                   : (chunk_row.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
+	                                   : irs::math::DivCeil64(chunk_row.count, STANDARD_VECTOR_SIZE);
 	chunk_rows.emplace_back(chunk_row);
 }
 

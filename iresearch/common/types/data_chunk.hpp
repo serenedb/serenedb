@@ -125,7 +125,7 @@ public:
 	DUCKDB_API void Fuse(DataChunk &other);
 
 	//! Makes this DataChunk reference the specified columns in the other DataChunk
-	DUCKDB_API void ReferenceColumns(DataChunk &other, const std::vector<column_t> &column_ids);
+	DUCKDB_API void ReferenceColumns(const DataChunk &other, std::span<const column_t> column_ids);
 
 	//! Turn all the vectors from the chunk into flat vectors
 	DUCKDB_API void Flatten();

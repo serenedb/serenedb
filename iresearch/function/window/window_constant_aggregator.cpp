@@ -10,6 +10,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -108,7 +109,7 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientC
                                                                          const idx_t row_count,
                                                                          const ValidityMask &partition_mask)
     : WindowAggregatorGlobalState(client, aggregator, STANDARD_VECTOR_SIZE), partition_mask(partition_mask),
-      row_count(row_count), starts_before((row_count + UNIT_ROWS - 1) / UNIT_ROWS), states(client, aggr) {
+      row_count(row_count), starts_before(irs::math::DivCeil64(row_count, UNIT_ROWS)), states(client, aggr) {
 }
 
 idx_t WindowConstantAggregatorGlobalState::CountStarts(const idx_t begin, const idx_t end) const {

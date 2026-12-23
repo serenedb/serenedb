@@ -121,6 +121,7 @@ class RowMerge {
 
     PartSource(const RowMerge& merge, size_t part);
 
+    const RowMerge& Merge() const { return _merge; }
     Keys SortKeys() const { return _merge._plan.SortKeys(); }
     size_t Inputs() const { return _inputs.size(); }
     size_t Known(size_t input) const {
@@ -241,6 +242,8 @@ class RowMerge::Scan {
   size_t Next(RowGatherer& gatherer, duckdb::DataChunk& to,
               size_t most = STANDARD_VECTOR_SIZE);
   void Forget() { _source.Forget(); }
+  std::vector<SpilledPage> WritePages(
+    size_t page_bytes, std::shared_ptr<duckdb::TemporaryRunFile>& file);
 
  private:
   bool Fetch();

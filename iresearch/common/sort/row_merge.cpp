@@ -286,7 +286,8 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank) const {
   if (edge.border.input >= _pieces.size()) {
     RowCopier copier{_format};
     edge.kept = copier.Block(
-      _allocator, 1, copier.HeapBytes({&edge.border.item, 1}), false,
+      _allocator, 1,
+      _format.HeapBytes(1, [&](size_t) { return edge.border.item.row; }), false,
       [&](size_t, std::span<Item> row) { row[0] = edge.border.item; });
     edge.border.item.row = reinterpret_cast<uintptr_t>(edge.kept.get());
   }
@@ -748,6 +749,24 @@ size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to,
     gatherer.Gather(count, to, ahead.first(Peek(ahead)));
   }
   return count;
+}
+
+std::vector<SpilledPage> RowMerge::Scan::WritePages(
+  size_t page_bytes, std::shared_ptr<duckdb::TemporaryRunFile>& file) {
+  auto& context = _source.Merge()._context;
+  if (!file) {
+    file =
+      duckdb::BufferManager::GetBufferManager(context).CreateTemporaryRunFile(
+        duckdb::MemoryTag::ORDER_BY);
+  }
+  PageWriter writer{context, _source.Merge()._format, file, page_bytes};
+  std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
+  while (const size_t count = Next(rows)) {
+    context.InterruptCheck();
+    writer.Add(std::span{rows}.first(count));
+    Forget();
+  }
+  return writer.Finish();
 }
 
 bool RowMerge::Scan::Fetch() {

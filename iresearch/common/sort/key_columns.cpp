@@ -63,6 +63,33 @@ void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
   }
 }
 
+template<typename T>
+ordering::WordRange RangeOf(const duckdb::UnifiedVectorFormat& format,
+                            size_t count, uint64_t flip) {
+  const T* const data = duckdb::UnifiedVectorFormat::GetData<T>(format);
+  const auto& sel = *format.sel;
+  const T first = data[sel.get_index(0)];
+  T least = first;
+  T most = first;
+  T varying = 0;
+  const auto add = [&](auto value_at) {
+    for (size_t i = 0; i < count; ++i) {
+      const T value = value_at(i);
+      least = std::min(least, value);
+      most = std::max(most, value);
+      varying |= value ^ first;
+    }
+  };
+  if (sel.IsSet()) {
+    add([&](size_t i) { return data[sel.get_index(i)]; });
+  } else {
+    add([&](size_t i) { return data[i]; });
+  }
+  const auto [one, other] =
+    std::minmax({OrderedWord<0>(least) ^ flip, OrderedWord<0>(most) ^ flip});
+  return {one, other, OrderedWord<0>(varying) ^ OrderedWord<0>(T{0})};
+}
+
 }  // namespace
 
 template class ordering::KeySorter<KeyArrays>;
@@ -225,6 +252,12 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
       }
       FillWords<Part, T>(format, count, column.Flip(), column.null_words[Part],
                          words + _rows);
+      if constexpr (std::is_integral_v<T>) {
+        if (valid == count) {
+          range.Add(RangeOf<T>(format, count, column.Flip()));
+          return;
+        }
+      }
       if (column.has_value) {
         range.Add(ordering::WordRange::Of(words + _rows, count));
       }

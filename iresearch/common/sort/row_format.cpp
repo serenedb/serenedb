@@ -62,16 +62,25 @@ struct OverlapAxis : Axis<0u, 1u, 2u, 4u, 8u, 16u, 32u, 64u> {
 
 void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
                size_t width) {
-  Resolve<OverlapAxis>(width, [&]<uint32_t Half> {
+  const auto copy_each = [&](auto copy) {
     for (const auto& row : rows) {
-      const auto* const from = RowAt(row.row);
-      if constexpr (Half == 0) {
-        std::memcpy(to, from, width);
-      } else {
+      copy(to, RowAt(row.row));
+      to += width;
+    }
+  };
+  Resolve<OverlapAxis>(width, [&]<uint32_t Half> {
+    if constexpr (Half == 0) {
+      copy_each(
+        [&](data_ptr_t to, data_ptr_t from) { std::memcpy(to, from, width); });
+    } else if (width == 2 * Half) {
+      copy_each([](data_ptr_t to, data_ptr_t from) {
+        std::memcpy(to, from, 2 * Half);
+      });
+    } else {
+      copy_each([&](data_ptr_t to, data_ptr_t from) {
         std::memcpy(to, from, Half);
         std::memcpy(to + width - Half, from + width - Half, Half);
-      }
-      to += width;
+      });
     }
   });
 }
@@ -179,9 +188,15 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
     const auto* const words =
       duckdb::UnifiedVectorFormat::GetData<uint64_t>(column);
     const size_t offset = Layout().GetOffsets()[key.column];
-    for (size_t i = 0; i < count; ++i) {
-      absl::big_endian::Store64(to[i] + offset,
-                                words[column.sel->get_index(begin + i)]);
+    const auto store = [&](auto row_at) {
+      for (size_t i = 0; i < count; ++i) {
+        absl::big_endian::Store64(to[i] + offset, words[row_at(begin + i)]);
+      }
+    };
+    if (column.sel->IsSet()) {
+      store([&](size_t row) { return column.sel->get_index_unsafe(row); });
+    } else {
+      store([](size_t row) { return row; });
     }
     if (column.validity.CannotHaveNull()) {
       continue;

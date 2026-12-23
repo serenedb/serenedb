@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include "iresearch/common/enums/cache_validation_mode.hpp"
+#include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
@@ -63,8 +64,10 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
                                      const OpenFileInfo &path_p, FileOpenFlags flags_p,
                                      optional_ptr<FileOpener> opener_p)
     : context(context), file_system(caching_file_system_p.file_system), db(caching_file_system_p.db), path(path_p),
-      flags(std::move(flags_p)), opener(opener_p), validate(ExternalFileCacheUtil::GetCacheValidationMode(
-                                                       path_p, context.GetClientContext(), caching_file_system_p.db)),
+      flags(std::move(flags_p)), opener(opener_p),
+      validate(ExternalFileCacheUtil::GetCacheValidationMode(
+          path_p, context.Valid() ? context.GetClientContext() : FileOpener::TryGetClientContext(opener_p),
+          caching_file_system_p.db)),
       position(0) {
 	// If caching is disabled, or if we must validate cache entries, we always have to open the file
 	bool known = CacheAllowed() && !Validate() && ExternalFileCache::Get(db).TryGetFile(path.path, info);

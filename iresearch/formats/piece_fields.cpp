@@ -179,15 +179,16 @@ SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
   std::vector<byte_type> payloads;
   std::vector<typename A::State> states{a.Start()};
   const bytes_view prefix = a.LowerBound();
-  bytes_view previous;
+  bytes_view walked;
   size_t alive = 0;
   for (size_t i = field.LowerBound(prefix); i != field.size(); ++i) {
     const bytes_view term = field.TermOf(i);
-    const size_t shared = CommonPrefixLength(previous, term);
-    previous = term;
-    if (shared > alive) {
+    if (alive < walked.size() &&
+        term.starts_with(walked.substr(0, alive + 1))) {
       continue;
     }
+    const size_t shared = CommonPrefixLength(walked, term);
+    walked = term;
     states.resize(std::max(states.size(), term.size() + 1));
     auto state = states[shared];
     for (alive = shared; alive != term.size(); ++alive) {

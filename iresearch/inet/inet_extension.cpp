@@ -1032,7 +1032,7 @@ static void HtmlUnescapeFunction(DataChunk &args, ExpressionState &state, Vector
 		auto result_data = buffer.GetData();
 		inet_html_unescape(input_data, input_size, result_data, result_size);
 
-		return StringVector::AddString(result, string_t(result_data, result_size));
+		return StringVector::AddString(result, result_data, result_size);
 	});
 }
 

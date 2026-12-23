@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -83,7 +84,7 @@ TEST(string_type_test, arena_strings_survive_source_changes) {
     const auto value = heap.AddBlob(source.data(), source.size());
     const auto from_string = heap.AddString(source);
     const auto from_c_string = heap.AddString(source.c_str());
-    const auto from_value = heap.AddString(duckdb::string_t{source});
+    const auto from_value = heap.CopyString(duckdb::string_t{source});
     absl::c_fill(source, 'x');
     ExpectHolds(value, text);
     ExpectHolds(from_string, text);
@@ -94,18 +95,59 @@ TEST(string_type_test, arena_strings_survive_source_changes) {
 }
 
 TEST(string_type_test, inline_values_need_no_vector_heap) {
-  duckdb::Vector output{duckdb::LogicalType::VARCHAR, 1};
+  duckdb::Vector output{duckdb::LogicalType::VARCHAR, nullptr, 0};
   const auto text = kText.substr(0, kInlined);
   const duckdb::string_t value{text};
   ExpectHolds(duckdb::StringVector::AddString(output, text), text);
-  ExpectHolds(duckdb::StringVector::AddString(output, value), text);
+  ExpectHolds(duckdb::StringVector::CopyString(output, value), text);
   ExpectHolds(
     duckdb::StringVector::AddStringOrBlob(output, text.data(), text.size()),
     text);
   EXPECT_FALSE(output.Buffer().GetAuxiliaryData());
-  ExpectHolds(duckdb::StringVector::AddString(output, duckdb::string_t{kText}),
+  ExpectHolds(duckdb::StringVector::CopyString(output, duckdb::string_t{kText}),
               kText);
   EXPECT_TRUE(output.Buffer().GetAuxiliaryData());
+}
+
+TEST(string_type_test, empty_strings_reserve_only_long_values) {
+  duckdb::Vector output{duckdb::LogicalType::VARCHAR, 1};
+  for (const auto size : {kInlined, kInlined + 1}) {
+    auto value = duckdb::StringVector::EmptyString(output, size);
+    std::memcpy(value.GetDataWriteable(), kText.data(), size);
+    value.Finalize();
+    ExpectHolds(value, kText.substr(0, size));
+    EXPECT_EQ(bool(output.Buffer().GetAuxiliaryData()), size > kInlined);
+  }
+  duckdb::StringHeap heap;
+  ExpectHolds(heap.EmptyString(0), kText.substr(0, 0));
+  EXPECT_THROW(heap.EmptyString(duckdb::string_t::MAX_STRING_SIZE + 1),
+               duckdb::ObjectSizeException);
+}
+
+TEST(string_type_test, vector_copies_binary_data) {
+  duckdb::Vector output{duckdb::LogicalType::BLOB, 1};
+  std::string source{kText};
+  source[0] = '\xff';
+  source[1] = '\0';
+  const auto expected = source;
+  const auto bytes = duckdb::StringVector::AddStringOrBlob(output, source);
+  const auto copy =
+    duckdb::StringVector::CopyBlob(output, duckdb::string_t{source});
+  absl::c_fill(source, 'x');
+  ExpectHolds(bytes, expected);
+  ExpectHolds(copy, expected);
+}
+
+TEST(string_type_test, rejects_non_string_buffers) {
+  duckdb::Vector numbers{duckdb::LogicalType::INTEGER, 1};
+  EXPECT_THROW(duckdb::StringVector::AddStringOrBlob(numbers, "x"),
+               duckdb::InternalException);
+  duckdb::Vector strings{duckdb::LogicalType::VARCHAR, 2};
+  duckdb::FlatVector::SetSize(strings, 2);
+  duckdb::sel_t rows[] = {1, 0};
+  duckdb::Vector slice{strings, duckdb::SelectionVector{rows, 2}, 2};
+  EXPECT_THROW(duckdb::StringVector::CopyBlob(slice, duckdb::string_t{"x"}),
+               duckdb::InternalException);
 }
 
 TEST(string_type_test, vector_writers_copy_blobs) {

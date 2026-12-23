@@ -118,6 +118,22 @@ public:
 		return CopyLongString(string_t::Safe(data));
 	}
 
+	string_t EmptyString(idx_t len) {
+		if (len <= string_t::INLINE_LENGTH) {
+			return string_t{UnsafeNumericCast<uint32_t>(len)};
+		}
+		if (len > string_t::MAX_STRING_SIZE) {
+			string_t::ThrowTooLarge(len);
+		}
+		string_t result{UnsafeNumericCast<uint32_t>(len)};
+		result.SetPointer(char_ptr_cast(Allocate(len)));
+		return result;
+	}
+
+	string_t CopyString(string_t value) {
+		return value.IsInlined() ? value : CopyLongString(value);
+	}
+
 	IRS_NO_INLINE string_t CopyLongString(string_t value) {
 		const auto size = value.GetSize();
 		auto *copy = char_ptr_cast(Allocate(size));

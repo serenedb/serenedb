@@ -12,7 +12,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include <concepts>
 #include <string_view>
 
 namespace duckdb {
@@ -69,33 +68,24 @@ private:
 };
 
 struct StringVector {
-	static string_t AddString(Vector &vector, std::string_view data) {
-		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
-		auto result = AddStringOrBlob(vector, data);
-		D_ASSERT(Value::StringIsValid(result.GetData(), result.GetSize()));
-		return result;
-	}
-
 	static string_t AddString(Vector &vector, const char *data, idx_t len) {
-		return AddString(vector, std::string_view{data, len});
+		return AddString(vector, {data, len});
 	}
 
-	static string_t AddString(Vector &vector, std::same_as<string_t> auto data) {
-		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
-		D_ASSERT(Value::StringIsValid(data.GetData(), data.GetSize()));
-		return AddStringOrBlob(vector, data);
+	static string_t AddString(Vector &vector, std::string_view data) {
+		return CheckString(vector, AddStringOrBlob(vector, data));
+	}
+
+	static string_t CopyString(Vector &vector, string_t data) {
+		return CheckString(vector, CopyBlob(vector, data));
+	}
+
+	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
+		return AddStringOrBlob(vector, {data, len});
 	}
 
 	DUCKDB_API static string_t AddStringOrBlob(Vector &vector, std::string_view data);
-
-	static string_t AddStringOrBlob(Vector &vector, const char *data, idx_t len) {
-		return AddStringOrBlob(vector, std::string_view{data, len});
-	}
-
-	static string_t AddStringOrBlob(Vector &vector, std::same_as<string_t> auto data) {
-		auto &buffer = GetStringBuffer(vector);
-		return data.IsInlined() ? data : buffer.GetHeap().AddBlob(data);
-	}
+	DUCKDB_API static string_t CopyBlob(Vector &vector, string_t data);
 
 	//! Allocates an empty string of the specified size, and returns a writable pointer that can be used to store the
 	//! result of an operation
@@ -133,6 +123,13 @@ struct StringVector {
 		const auto buffer = AllocateShrinkableBuffer(allocator, max_len);
 		const idx_t len = write(char_ptr_cast(buffer));
 		return FinalizeShrinkableBuffer(allocator, buffer, max_len, len);
+	}
+
+private:
+	static string_t CheckString(const Vector &vector, string_t data) {
+		D_ASSERT(vector.GetType().id() == LogicalTypeId::VARCHAR || vector.GetType().id() == LogicalTypeId::BIT);
+		D_ASSERT(Value::StringIsValid(data.AsView()));
+		return data;
 	}
 };
 

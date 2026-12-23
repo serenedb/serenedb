@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/window_functions
-title: "SQL window functions: OVER, PARTITION BY and frames"
+title: "SQL window functions: OVER, PARTITION BY, frames"
 sidebar_label: Window Functions
 description: "SQL window functions in SereneDB: rank rows, compare with the previous row, compute running totals and moving averages, and filter with QUALIFY."
 split: headings
@@ -37,7 +37,7 @@ The examples on this page use the daily revenue of two stores:
 
 <SqlLogicTest id="reference/sql/functions/window/rank" />
 
-The two days with 150 tie for second place: `row_number` still tells them apart, `rank` continues at 4, `dense_rank` at 3.
+The two days with 150 tie for second place: `row_number` still tells them apart, `rank` continues at 4, `dense_rank` at 3. Rows that tie in the window's `ORDER BY` are numbered in no fixed order, so `row_number` also sorts by `day` here.
 
 `ntile(n)` splits the window into `n` buckets of nearly equal size, `percent_rank` gives the relative rank from 0 to 1, and `cume_dist` the share of rows that sort before the current row or are its peers:
 
@@ -57,7 +57,7 @@ To number the rows of a table, the [`rowid` pseudocolumn](../select/index.md#row
 
 ## Compare with the previous row (`lag`, `lead`)
 
-`lag(expr)` returns `expr` from the row before the current one in the window, `lead(expr)` from the row after it. A second argument sets how many rows back or ahead to look, and a third the value to return when there is no such row, instead of `NULL`. The change of revenue from one day to the next is `revenue - lag(revenue)`:
+`lag(expr)` returns `expr` from the row before the current one in the window, `lead(expr)` from the row after it. A second argument sets how many rows back or ahead to look, and a third the value to return when there is no such row, instead of `NULL`. The change of revenue from one row to the next is `revenue - lag(revenue)`. Porto has no row for March 5, so its March 6 is compared with March 4:
 
 <SqlLogicTest id="reference/sql/functions/window/lag_lead" />
 
@@ -295,7 +295,7 @@ Aggregate window functions accept an `ORDER BY` inside their parentheses, which 
 
 <SqlLogicTest id="reference/sql/functions/window/order_by_argument" />
 
-The SQL standard has no argument `ORDER BY` for the general-purpose window functions; SereneDB accepts it for all of them except `dense_rank`, and applies the ordering within the frame. With `first_value(day ORDER BY revenue DESC)`, each row gets the day with the highest revenue among the rows of its frame:
+The SQL standard has no argument `ORDER BY` for the general-purpose window functions; SereneDB accepts it for all of them except `dense_rank`, and applies the ordering within the frame. With `first_value(day ORDER BY revenue DESC, day)`, each row gets the day with the highest revenue among the rows of its frame, the earliest one when several tie:
 
 <SqlLogicTest id="reference/sql/functions/window/best_day" />
 
@@ -360,7 +360,7 @@ Without a frame clause, the frame is the whole partition when the window has no 
 
 #### `ROWS` Framing
 
-A `ROWS` frame counts rows. Sum each day's revenue with the day before and the day after it:
+A `ROWS` frame counts rows. Sum each day's revenue with the row before and the row after it:
 
 <SqlLogicTest id="reference/sql/functions/window/rows_frame" />
 

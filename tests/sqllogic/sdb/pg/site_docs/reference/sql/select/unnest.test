@@ -274,12 +274,14 @@ RIGHT JOIN LATERAL unnest(products) AS product ON true;
 ----
 db error: ERROR: The combining JOIN type must be INNER or LEFT for a LATERAL reference
 
+
 statement error
 SELECT id, product
 FROM orders
 FULL JOIN unnest(products) AS product ON true;
 ----
 db error: ERROR: The combining JOIN type must be INNER or LEFT for a LATERAL reference
+
 
 # DOCS_TEST: left_join
 

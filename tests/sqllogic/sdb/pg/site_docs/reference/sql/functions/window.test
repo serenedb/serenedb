@@ -44,7 +44,7 @@ Porto	2025-03-07	130	365
 
 query
 SELECT day, revenue,
-    row_number() OVER w AS row_number,
+    row_number() OVER (ORDER BY revenue DESC, day) AS row_number,
     rank() OVER w AS rank,
     dense_rank() OVER w AS dense_rank
 FROM store_sales
@@ -65,7 +65,7 @@ day	revenue	row_number	rank	dense_rank
 
 query
 SELECT day, revenue,
-    ntile(2) OVER w AS half,
+    ntile(2) OVER (ORDER BY revenue, day) AS half,
     round(percent_rank() OVER w, 2) AS percent_rank,
     round(cume_dist() OVER w, 2) AS cume_dist
 FROM store_sales
@@ -118,13 +118,13 @@ query
 SELECT store, day, revenue,
     lag(revenue) OVER w AS previous,
     revenue - lag(revenue) OVER w AS change,
-    lag(revenue, 2) OVER w AS two_days_before,
+    lag(revenue, 2) OVER w AS two_rows_before,
     lead(revenue, 1, 0) OVER w AS next_or_zero
 FROM store_sales
 WINDOW w AS (PARTITION BY store ORDER BY day)
 ORDER BY store, day;
 ----
-store	day	revenue	previous	change	two_days_before	next_or_zero
+store	day	revenue	previous	change	two_rows_before	next_or_zero
 Lisbon	2025-03-03	120	NULL	NULL	NULL	150
 Lisbon	2025-03-04	150	120	30	NULL	150
 Lisbon	2025-03-05	150	150	0	120	90
@@ -144,6 +144,7 @@ SELECT lag(revenue, 1, 'none') OVER (ORDER BY day)
 FROM store_sales;
 ----
 db error: ERROR: Could not convert string 'none' to INT32
+
 
 # DOCS_TEST: moving_average
 
@@ -289,6 +290,7 @@ WHERE row_number() OVER (PARTITION BY store ORDER BY day) = 1;
 ----
 db error: ERROR: WHERE clause cannot contain window functions!
 
+
 # DOCS_TEST: orders
 
 # DOCS_TEST_BODY
@@ -346,10 +348,10 @@ day	product	top_product
 
 query
 SELECT store, day, revenue,
-    first_value(day ORDER BY revenue DESC) OVER (
+    first_value(day ORDER BY revenue DESC, day) OVER (
         PARTITION BY store
         ORDER BY day) AS best_day_so_far,
-    first_value(day ORDER BY revenue DESC) OVER (
+    first_value(day ORDER BY revenue DESC, day) OVER (
         PARTITION BY store
         ORDER BY day
         ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS best_day
@@ -376,6 +378,7 @@ SELECT dense_rank(ORDER BY revenue) OVER ()
 FROM store_sales;
 ----
 db error: ERROR: ORDER BY is not supported for the window function "dense_rank"
+
 
 # DOCS_TEST: readings
 
@@ -422,6 +425,7 @@ FROM readings;
 ----
 db error: ERROR: RESPECT/IGNORE NULLS is not supported for windowed aggregates
 
+
 # DOCS_TEST: first_filter_error
 
 # DOCS_TEST_BODY
@@ -431,6 +435,7 @@ SELECT first(revenue) FILTER (WHERE revenue > 100) OVER ()
 FROM store_sales;
 ----
 db error: ERROR: FILTER is not implemented for the window function "first_value"
+
 
 # DOCS_TEST: list_filter
 
@@ -477,21 +482,21 @@ Porto	2025-03-07	4
 # DOCS_TEST_BODY
 
 query
-SELECT day, revenue,
+SELECT revenue,
     sum(revenue) OVER (ORDER BY revenue) AS range_default,
     sum(revenue) OVER (
         ORDER BY revenue
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS rows_frame
 FROM store_sales
 WHERE store = 'Lisbon'
-ORDER BY revenue, day;
+ORDER BY revenue, rows_frame;
 ----
-day	revenue	range_default	rows_frame
-2025-03-06	90	90	90
-2025-03-03	120	210	210
-2025-03-04	150	510	360
-2025-03-05	150	510	510
-2025-03-07	210	720	720
+revenue	range_default	rows_frame
+90	90	90
+120	210	210
+150	510	360
+150	510	510
+210	720	720
 
 # DOCS_TEST: frame_order_error
 
@@ -503,6 +508,7 @@ FROM store_sales;
 ----
 db error: ERROR: Frame starting from following row cannot have preceding rows
 
+
 # DOCS_TEST: range_keys_error
 
 # DOCS_TEST_BODY
@@ -513,6 +519,7 @@ FROM store_sales;
 ----
 db error: ERROR: RANGE frames must have only one ORDER BY expression
 
+
 # DOCS_TEST: rows_frame
 
 # DOCS_TEST_BODY
@@ -522,11 +529,11 @@ SELECT store, day, revenue,
     sum(revenue) OVER (
         PARTITION BY store
         ORDER BY day
-        ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS three_day_sum
+        ROWS BETWEEN 1 PRECEDING AND 1 FOLLOWING) AS sum_with_neighbours
 FROM store_sales
 ORDER BY store, day;
 ----
-store	day	revenue	three_day_sum
+store	day	revenue	sum_with_neighbours
 Lisbon	2025-03-03	120	270
 Lisbon	2025-03-04	150	420
 Lisbon	2025-03-05	150	390

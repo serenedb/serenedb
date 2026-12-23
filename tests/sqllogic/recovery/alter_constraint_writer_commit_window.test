@@ -1,0 +1,57 @@
+# A CHECK another transaction commits after a writer prepared its commit, and
+# before the writer passes the table's commit gate: the writer checks its rows
+# against it once it passes, and fails.
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+CREATE TABLE acww (a int, b int);
+
+statement ok
+INSERT INTO acww VALUES (1, 1);
+
+connection writer
+statement ok
+BEGIN;
+
+connection writer
+statement ok
+INSERT INTO acww VALUES (2, -2);
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_prepared';
+
+connection writer
+statement async error
+COMMIT;
+----
+db error: ERROR: CHECK constraint failed on table "acww" with expression CHECK((b > 0))
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_prepared:parked';
+
+connection other
+statement ok
+ALTER TABLE acww ADD CONSTRAINT acww_b_pos CHECK (b > 0);
+
+connection default
+statement ok
+SET sdb_faults = 'search_commit_prepared:release';
+
+wait
+
+query
+SELECT a, b FROM acww ORDER BY a;
+----
+a	b
+1	1
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+DROP TABLE acww;

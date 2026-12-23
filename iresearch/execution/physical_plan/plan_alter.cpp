@@ -5,7 +5,11 @@
 namespace duckdb {
 
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAlter &op) {
-	return Make<PhysicalAlter>(std::move(op.info), op.estimated_cardinality);
+	auto &alter = Make<PhysicalAlter>(std::move(op.info), op.estimated_cardinality);
+	for (auto &child : op.children) {
+		alter.children.emplace_back(CreatePlan(*child));
+	}
+	return alter;
 }
 
 } // namespace duckdb

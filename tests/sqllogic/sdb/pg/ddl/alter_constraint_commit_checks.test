@@ -1,0 +1,637 @@
+statement ok
+CREATE TABLE accc (a int, b int)
+
+
+statement ok
+INSERT INTO accc SELECT g, g FROM generate_series(1, 5000) g
+
+
+statement ok
+INSERT INTO accc VALUES (5001, NULL)
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_b_pos CHECK (b > 0)
+
+
+# A row committed while the ALTER's transaction is open is checked at its
+# commit: the writer is not refused, the ALTER's COMMIT fails.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_a_pos CHECK (a > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc VALUES (-1, 1)
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_a_pos" of relation "accc" is violated by some row
+
+
+statement ok
+DELETE FROM accc WHERE a = -1
+
+
+# The same with SET NOT NULL.
+statement ok
+BEGIN
+
+
+statement ok
+DELETE FROM accc WHERE b IS NULL
+
+
+statement ok
+ALTER TABLE accc ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement ok
+INSERT INTO accc VALUES (6000, NULL)
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: column "b" of relation "accc" contains null values
+
+
+query
+SELECT count(*) FROM accc WHERE b IS NULL
+----
+count
+2
+
+
+statement ok
+DELETE FROM accc WHERE b IS NULL
+
+
+# An in-place UPDATE committed meanwhile is checked too. A table without a
+# CHECK patches updated columns in place, and the writer's statement was
+# bound before the ALTER.
+statement ok
+CREATE TABLE accc_patch (a int, b int)
+
+
+statement ok
+INSERT INTO accc_patch SELECT g, g FROM generate_series(1, 3000) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_patch ADD CONSTRAINT accc_patch_b_pos CHECK (b > 0)
+
+
+connection writer
+statement count 1
+UPDATE accc_patch SET b = -7 WHERE a = 7
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_patch_b_pos" of relation "accc_patch" is violated by some row
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_patch ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement count 1
+UPDATE accc_patch SET b = NULL WHERE a = 8
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: column "b" of relation "accc_patch" contains null values
+
+
+query
+SELECT a, b FROM accc_patch WHERE a IN (7, 8) ORDER BY a
+----
+a	b
+7	-7
+8	NULL
+
+
+statement ok
+DROP TABLE accc_patch
+
+
+# Valid rows committed meanwhile: both transactions succeed, and no writer is
+# refused because of the ALTER.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_a_pos CHECK (a > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc VALUES (7000, 7000)
+
+
+connection writer
+statement count 1
+UPDATE accc SET b = b + 1 WHERE a = 8
+
+
+connection writer
+statement count 1
+DELETE FROM accc WHERE a = 9
+
+
+connection default
+statement ok
+COMMIT
+
+
+query
+SELECT count(*), min(a) FROM accc
+----
+count	min
+5000	1
+
+
+# Two constraints in one transaction, and a constraint dropped before the
+# commit is not checked there.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_a_big CHECK (a < 200000)
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_b_big CHECK (b < 7400)
+
+
+statement ok
+ALTER TABLE accc DROP CONSTRAINT accc_b_big
+
+
+connection writer
+statement ok
+INSERT INTO accc VALUES (9000, 7450)
+
+
+connection default
+statement ok
+COMMIT
+
+
+# A row violating the first of two constraints of one transaction fails its
+# commit as well.
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_a_ne CHECK (a <> 9001)
+
+
+statement ok
+ALTER TABLE accc ADD CONSTRAINT accc_b_ne CHECK (b <> 9999)
+
+
+connection writer
+statement ok
+INSERT INTO accc VALUES (9001, 7451)
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_a_ne" of relation "accc" is violated by some row
+
+
+statement ok
+DROP TABLE accc
+
+
+# A later ALTER of the transaction does not check a constraint the
+# transaction dropped either.
+statement ok
+CREATE TABLE accc_dropped (a int, b int)
+
+
+statement ok
+INSERT INTO accc_dropped SELECT g, g FROM generate_series(1, 2000) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_dropped ALTER COLUMN a SET NOT NULL
+
+
+statement ok
+ALTER TABLE accc_dropped ALTER COLUMN a DROP NOT NULL
+
+
+connection writer
+statement ok
+INSERT INTO accc_dropped VALUES (NULL, 5)
+
+
+connection default
+statement ok
+ALTER TABLE accc_dropped ADD CONSTRAINT accc_dropped_b_pos CHECK (b > 0)
+
+
+statement ok
+COMMIT
+
+
+statement ok
+DROP TABLE accc_dropped
+
+
+# COMMIT checks every table the transaction added constraints to, and skips a
+# constraint the transaction dropped again.
+statement ok
+CREATE TABLE accc_commit_a (a int)
+
+
+statement ok
+CREATE TABLE accc_commit_b (b int)
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_commit_a ADD CONSTRAINT accc_commit_a_pos CHECK (a > 0)
+
+
+statement ok
+ALTER TABLE accc_commit_b ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement ok
+INSERT INTO accc_commit_b VALUES (NULL)
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: column "b" of relation "accc_commit_b" contains null values
+
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid IN ('accc_commit_a'::regclass, 'accc_commit_b'::regclass)
+----
+count
+0
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_commit_a ADD CONSTRAINT accc_commit_a_pos CHECK (a > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc_commit_a VALUES (-1)
+
+
+connection default
+statement ok
+ALTER TABLE accc_commit_a DROP CONSTRAINT accc_commit_a_pos
+
+
+statement ok
+COMMIT
+
+
+statement ok
+DROP TABLE accc_commit_a
+
+
+statement ok
+DROP TABLE accc_commit_b
+
+
+# A COMMIT whose check fails with an error of its own, not a violation, still
+# ends the transaction: the table is not left closed to other commits.
+statement ok
+CREATE TABLE accc_commit_error (a int)
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_commit_error ADD CONSTRAINT accc_commit_error_div CHECK (10 / a > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc_commit_error VALUES (0)
+
+
+connection default
+statement error (22012)
+COMMIT
+
+
+query
+SELECT count(*) FROM pg_constraint WHERE conname = 'accc_commit_error_div'
+----
+count
+0
+
+
+connection writer
+statement ok
+INSERT INTO accc_commit_error VALUES (5)
+
+
+connection default
+statement ok
+DROP TABLE accc_commit_error
+
+
+# Compaction merges the segments the scan checked before the ALTER commits.
+# The COMMIT checks the merged segments again, and no row is skipped:
+# a row committed after the scan and a row changed in place after the scan.
+statement ok
+CREATE TABLE accc_merged (a int, b int)
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1, 1000) g
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1001, 2000) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_merged ADD CONSTRAINT accc_merged_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+VACUUM (COMPACT_TABLE) accc_merged
+
+
+connection writer
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('accc_merged') WHERE column_name = 'b' AND segment_type <> 'VALIDITY'
+----
+segments
+1
+
+
+connection default
+statement ok
+COMMIT
+
+
+statement ok
+DROP TABLE accc_merged
+
+
+statement ok
+CREATE TABLE accc_merged (a int, b int)
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1, 1000) g
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1001, 2000) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_merged ADD CONSTRAINT accc_merged_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc_merged VALUES (2001, -1)
+
+
+connection writer
+statement ok
+VACUUM (COMPACT_TABLE) accc_merged
+
+
+connection writer
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('accc_merged') WHERE column_name = 'b' AND segment_type <> 'VALIDITY'
+----
+segments
+1
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_merged_b_pos" of relation "accc_merged" is violated by some row
+
+
+statement ok
+DROP TABLE accc_merged
+
+
+statement ok
+CREATE TABLE accc_merged (a int, b int)
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1, 1000) g
+
+
+statement ok
+INSERT INTO accc_merged SELECT g, g FROM generate_series(1001, 2000) g
+
+
+statement ok
+BEGIN
+
+
+statement ok
+ALTER TABLE accc_merged ADD CONSTRAINT accc_merged_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+UPDATE accc_merged SET b = -1 WHERE a = 5
+
+
+connection writer
+statement ok
+VACUUM (COMPACT_TABLE) accc_merged
+
+
+connection writer
+query
+SELECT count(DISTINCT row_group_id) AS segments FROM pragma_storage_info('accc_merged') WHERE column_name = 'b' AND segment_type <> 'VALIDITY'
+----
+segments
+1
+
+
+connection default
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_merged_b_pos" of relation "accc_merged" is violated by some row
+
+
+statement ok
+DROP TABLE accc_merged
+
+
+connection default
+statement ok
+CREATE TABLE accc_rr (a int, b int)
+
+
+statement ok
+INSERT INTO accc_rr VALUES (1, 1)
+
+
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ
+
+
+query
+SELECT count(*) FROM accc_rr
+----
+count
+1
+
+
+statement ok
+ALTER TABLE accc_rr ADD CONSTRAINT accc_rr_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc_rr VALUES (2, -2)
+
+
+connection default
+statement ok
+ALTER TABLE accc_rr ADD COLUMN w int DEFAULT 5
+
+
+statement error
+COMMIT
+----
+db error: ERROR: check constraint "accc_rr_b_pos" of relation "accc_rr" is violated by some row
+
+
+query
+SELECT * FROM accc_rr ORDER BY a
+----
+a	b
+1	1
+2	-2
+
+
+statement ok
+DROP TABLE accc_rr
+
+
+connection default
+statement ok
+CREATE TABLE accc_rr (a int, b int)
+
+
+statement ok
+INSERT INTO accc_rr VALUES (1, 1)
+
+
+statement ok
+BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ
+
+
+query
+SELECT count(*) FROM accc_rr
+----
+count
+1
+
+
+statement ok
+ALTER TABLE accc_rr ADD CONSTRAINT accc_rr_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accc_rr VALUES (2, 2)
+
+
+connection default
+statement ok
+ALTER TABLE accc_rr ADD COLUMN w int DEFAULT 5
+
+
+statement ok
+COMMIT
+
+
+query
+SELECT * FROM accc_rr ORDER BY a
+----
+a	b	w
+1	1	5
+2	2	5
+
+
+statement error
+INSERT INTO accc_rr VALUES (3, -3, 5)
+----
+db error: ERROR: CHECK constraint failed on table "accc_rr" with expression CHECK((b > 0))
+
+
+statement ok
+DROP TABLE accc_rr

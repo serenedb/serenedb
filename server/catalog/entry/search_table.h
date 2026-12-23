@@ -35,6 +35,7 @@
 #include <iresearch/parser/parsed_data/comment_on_column_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
+#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/storage/table_storage_info.hpp>
@@ -217,8 +218,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
     std::unique_ptr<SearchTableEntry> altered,
     absl::FunctionRef<void(SearchTableEntry&)> change_rows);
   std::unique_ptr<duckdb::CatalogEntry> AddVerifiedConstraint(
-    duckdb::ClientContext& context, duckdb::AlterInfo& info,
-    const duckdb::Constraint& constraint);
+    duckdb::ClientContext& context, duckdb::AlterTableInfo& info);
 
   std::unique_ptr<duckdb::CatalogEntry> AlterColumnComment(
     duckdb::ClientContext& context, duckdb::SetColumnCommentInfo& info);
@@ -267,7 +267,7 @@ class SearchTableEntry final : public duckdb::TableCatalogEntry {
                 std::unique_ptr<duckdb::Expression> value) const;
   void ReplaceStoreColumnsAtCommit(duckdb::ClientContext& context) const;
   void VerifyExistingRows(duckdb::ClientContext& context,
-                          const duckdb::BoundConstraint& constraint) const;
+                          const duckdb::BoundNotNullConstraint& not_null) const;
   void AlterTriggers(duckdb::ClientContext& context,
                      duckdb::AlterTableInfo& info,
                      const duckdb::Identifier& name);

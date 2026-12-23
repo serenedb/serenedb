@@ -73,6 +73,7 @@
 #include "search/store_stats.h"
 #include "search/version_chain.h"
 #include "server/utils/metrics.h"
+#include "utils/drain_gate.h"
 
 namespace duckdb {
 
@@ -237,6 +238,10 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   absl::Mutex& CommitMutex() const noexcept ABSL_LOCK_RETURNED(_commit_mutex) {
     return _commit_mutex;
+  }
+
+  utils::DrainGate& ConstraintCheckGate() noexcept {
+    return _constraint_check_gate;
   }
 
   bool Unsettled() const;
@@ -433,6 +438,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<Tick> _last_write{0};
   std::atomic<Tick> _last_rewrite{0};
   mutable absl::Mutex _commit_mutex;
+  utils::DrainGate _constraint_check_gate;
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};

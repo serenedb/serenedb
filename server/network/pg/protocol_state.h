@@ -26,6 +26,7 @@
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -478,10 +479,10 @@ class ImplicitTxnState {
   bool Closed() const { return !_open && !_explicit; }
 
   // Commit the deferred block. Clears the open bit FIRST so a commit failure
-  // still leaves the block resolved, then drives TransactionContext::Commit
-  // (the SereneDB commit hook + autocommit restore). Returns the converted
-  // error rather than writing it, so the caller's single write site handles it
-  // and this stays socket-free / unit-testable.
+  // still leaves the block resolved, then commits it as a COMMIT statement
+  // would (the SereneDB commit hook + autocommit restore). Returns the
+  // converted error rather than writing it, so the caller's single write site
+  // handles it and this stays socket-free / unit-testable.
   std::optional<irs::pg::SqlErrorData> Commit() {
     _open = false;
     SDB_IF_FAILURE("implicit_block_commit") {
@@ -496,7 +497,7 @@ class ImplicitTxnState {
       };
     }
     try {
-      _txn.Commit();
+      _txn.GetContext().CommitAsStatement();
       return std::nullopt;
     } catch (const std::exception& exception) {
       return irs::pg::ToSqlError(exception);

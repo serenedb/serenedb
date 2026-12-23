@@ -83,8 +83,11 @@ explain DROP TABLE integers
 statement ok
 explain CHECKPOINT
 
-statement ok
+statement error syntax error at or near "BEGIN"
 explain BEGIN TRANSACTION
+
+statement error syntax error at or near "COMMIT"
+explain ANALYZE COMMIT
 
 statement ok
 explain SET memory_limit='1GB'

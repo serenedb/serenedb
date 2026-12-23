@@ -48,6 +48,7 @@ struct CreateTableInfo : public CreateInfo {
 
 public:
 	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;
+	DUCKDB_API void NameConstraints();
 
 	DUCKDB_API void Serialize(Serializer &serializer) const override;
 	DUCKDB_API static std::unique_ptr<CreateInfo> Deserialize(Deserializer &deserializer);

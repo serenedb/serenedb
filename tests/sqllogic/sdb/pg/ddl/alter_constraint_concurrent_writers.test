@@ -1,0 +1,338 @@
+statement ok
+CREATE TABLE accw (a int, b int)
+
+
+statement ok
+INSERT INTO accw SELECT g, g FROM generate_series(1, 5000) g
+
+
+statement ok
+ALTER TABLE accw ADD CONSTRAINT accw_b_pos CHECK (b > 0)
+
+
+# A writer whose statement was bound before the constraint committed checks
+# its own rows at its commit, with the error of a new row.
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw VALUES (8000, 9000)
+
+
+connection default
+statement ok
+ALTER TABLE accw ADD CONSTRAINT accw_b_lt CHECK (b < 8000)
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: CHECK constraint failed on table "accw" with expression CHECK((b < 8000))
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw VALUES (8001, NULL)
+
+
+connection default
+statement ok
+ALTER TABLE accw ALTER COLUMN b SET NOT NULL
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: NOT NULL constraint failed: accw.b
+
+
+# The same writer with valid rows commits.
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw VALUES (8002, 7002)
+
+
+connection default
+statement ok
+ALTER TABLE accw ADD CONSTRAINT accw_a_small CHECK (a < 100000)
+
+
+connection writer
+statement ok
+COMMIT
+
+
+query
+SELECT a, b FROM accw WHERE a = 8002
+----
+a	b
+8002	7002
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'accw'::regclass AND contype = 'c' ORDER BY conname
+----
+conname
+accw_a_small
+accw_b_lt
+accw_b_pos
+
+
+statement ok
+DROP TABLE accw
+
+
+# A constraint another transaction committed on a column this one updated in
+# place: its commit checks the patched rows.
+statement ok
+CREATE TABLE accw_patch (a int, b int)
+
+
+statement ok
+INSERT INTO accw_patch VALUES (1, 1), (2, 2)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+UPDATE accw_patch SET b = 5 WHERE a = 1
+
+
+connection default
+statement ok
+ALTER TABLE accw_patch ADD CONSTRAINT accw_patch_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+COMMIT
+
+
+query
+SELECT a, b FROM accw_patch ORDER BY a
+----
+a	b
+1	5
+2	2
+
+
+statement ok
+DROP TABLE accw_patch
+
+
+# A writer bound before a column with a NOT NULL was added fails its commit for
+# the changed table, which the client retries, not for the column's NULL.
+statement ok
+CREATE TABLE accw_column (a int)
+
+
+statement ok
+INSERT INTO accw_column VALUES (1)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw_column VALUES (2)
+
+
+connection default
+statement ok
+ALTER TABLE accw_column ADD COLUMN x int NOT NULL DEFAULT 0
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: table "accw_column" was altered by a concurrent transaction
+HINT: Retry the transaction.
+
+
+statement ok
+DROP TABLE accw_column
+
+
+# The same with a key column, which the writer's buffered rows lack.
+statement ok
+CREATE TABLE accw_key_column (a int)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw_key_column VALUES (1)
+
+
+connection default
+statement ok
+ALTER TABLE accw_key_column ADD COLUMN id int PRIMARY KEY
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: table "accw_key_column" was altered by a concurrent transaction
+HINT: Retry the transaction.
+
+
+statement ok
+DROP TABLE accw_key_column
+
+
+# A writer that writes again after the constraint committed still checks at
+# its commit the rows it wrote before it.
+statement ok
+CREATE TABLE accw_rewrite (a int, b int)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw_rewrite VALUES (1, -1)
+
+
+connection default
+statement ok
+ALTER TABLE accw_rewrite ADD CONSTRAINT accw_rewrite_b_pos CHECK (b > 0)
+
+
+connection writer
+statement ok
+INSERT INTO accw_rewrite VALUES (2, 2)
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: CHECK constraint failed on table "accw_rewrite" with expression CHECK((b > 0))
+
+
+statement ok
+DROP TABLE accw_rewrite
+
+
+connection default
+statement ok
+CREATE TABLE accw_renamed (a int, b int)
+
+
+statement ok
+INSERT INTO accw_renamed VALUES (1, 1)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw_renamed VALUES (2, -2)
+
+
+connection default
+statement ok
+ALTER TABLE accw_renamed RENAME COLUMN b TO c
+
+
+statement ok
+ALTER TABLE accw_renamed ADD CONSTRAINT accw_renamed_c_pos CHECK (c > 0)
+
+
+connection writer
+statement error
+COMMIT
+----
+db error: ERROR: CHECK constraint failed on table "accw_renamed" with expression CHECK((c > 0))
+
+
+connection default
+query
+SELECT * FROM accw_renamed ORDER BY a
+----
+a	c
+1	1
+
+
+statement ok
+DROP TABLE accw_renamed
+
+
+connection default
+statement ok
+CREATE TABLE accw_renamed (a int, b int)
+
+
+statement ok
+INSERT INTO accw_renamed VALUES (1, 1)
+
+
+connection writer
+statement ok
+BEGIN
+
+
+connection writer
+statement ok
+INSERT INTO accw_renamed VALUES (2, 2)
+
+
+connection default
+statement ok
+ALTER TABLE accw_renamed RENAME COLUMN b TO c
+
+
+statement ok
+ALTER TABLE accw_renamed ADD CONSTRAINT accw_renamed_c_pos CHECK (c > 0)
+
+
+connection writer
+statement ok
+COMMIT
+
+
+connection default
+query
+SELECT * FROM accw_renamed ORDER BY a
+----
+a	c
+1	1
+2	2
+
+
+statement ok
+DROP TABLE accw_renamed

@@ -37,6 +37,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_binder/index_binder.hpp"
+#include "iresearch/planner/operator/logical_alter.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -348,6 +349,11 @@ std::unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, Tabl
                                                        std::unique_ptr<CreateIndexInfo> create_info,
                                                        std::unique_ptr<AlterTableInfo> alter_info) {
 	throw NotImplementedException("BindAlterAddIndex not supported by this catalog");
+}
+
+std::unique_ptr<LogicalOperator> Catalog::BindAlterConstraint(Binder &binder, TableCatalogEntry &table,
+                                                              std::unique_ptr<AlterTableInfo> info) {
+	return std::make_unique<LogicalAlter>(std::unique_ptr<AlterInfo>(std::move(info)));
 }
 
 std::unique_ptr<TableRef> Catalog::RemoteExecute(ClientContext &context, std::unique_ptr<QueryNode> node) {

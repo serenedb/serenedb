@@ -544,7 +544,7 @@ search::Store& ScanBindData::Storage() const {
 }
 
 search::ReadView ScanBindData::Read(duckdb::ClientContext& context) const {
-  return ConnectionContext::Get(context).Transaction().SearchTxn().Read(
+  return ConnectionContext::Get(context).Transaction().ResolveReadVersion(
     context, Storage());
 }
 

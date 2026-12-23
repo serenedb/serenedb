@@ -34,7 +34,6 @@
 #include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
 #include <iresearch/catalog/dependency_list.hpp>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/compression_type.hpp>
 #include <iresearch/common/exception/binder_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -61,7 +60,6 @@
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/constraints/bound_check_constraint.hpp>
-#include <iresearch/planner/constraints/bound_not_null_constraint.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_binder/alter_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -90,7 +88,6 @@
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
 #include "connector/constraint_keys.h"
-#include "connector/full_scanner.h"
 #include "connector/primary_key.h"
 #include "connector/row_position_deduplicator.h"
 #include "connector/scan/scan_bind.h"
@@ -99,6 +96,7 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/row_constraints.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/store_version.h"
@@ -1190,58 +1188,6 @@ Constraints ConstraintsAfterDrop(
   return result;
 }
 
-std::vector<irs::ColumnstoreProjection> ConstrainedColumns(
-  const duckdb::ColumnList& columns,
-  const duckdb::BoundConstraint& constraint) {
-  std::vector<irs::ColumnstoreProjection> projections;
-  const auto read = [&](duckdb::PhysicalIndex index) {
-    projections.push_back(irs::ColumnstoreProjection{
-      .output_slot = index.index,
-      .column_id = connector::TableColumnId(columns.GetColumn(index))});
-  };
-  if (constraint.type == duckdb::ConstraintType::NOT_NULL) {
-    read(constraint.Cast<duckdb::BoundNotNullConstraint>().index);
-  } else {
-    absl::c_for_each(
-      constraint.Cast<duckdb::BoundCheckConstraint>().bound_columns, read);
-  }
-  return projections;
-}
-
-void VerifyExistingChunk(duckdb::ClientContext& context,
-                         const duckdb::TableCatalogEntry& table,
-                         const duckdb::BoundConstraint& constraint,
-                         duckdb::DataChunk& rows) {
-  if (constraint.type == duckdb::ConstraintType::NOT_NULL) {
-    const auto& not_null = constraint.Cast<duckdb::BoundNotNullConstraint>();
-    if (duckdb::VectorOperations::HasNull(rows.data[not_null.index.index])) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
-        ERR_MSG("column \"",
-                table.GetColumns()
-                  .GetColumn(not_null.index)
-                  .Name()
-                  .GetIdentifierName(),
-                "\" of relation \"", table.name.GetIdentifierName(),
-                "\" contains null values"));
-    }
-    return;
-  }
-  const auto& check = constraint.Cast<duckdb::BoundCheckConstraint>();
-  duckdb::ExpressionExecutor executor{context, *check.expression};
-  duckdb::Vector result{duckdb::LogicalType::INTEGER};
-  executor.ExecuteExpression(rows, result);
-  for (const auto entry : result.Values<int32_t>()) {
-    if (entry.IsValid() && entry.GetValue() == 0) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_CHECK_VIOLATION),
-        ERR_MSG("check constraint \"", check.source.constraint_name,
-                "\" of relation \"", table.name.GetIdentifierName(),
-                "\" is violated by some row"));
-    }
-  }
-}
-
 }  // namespace
 
 std::unique_ptr<duckdb::CreateTableInfo> SearchTableEntry::Definition() const {
@@ -1293,19 +1239,20 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
-  duckdb::ClientContext& context, duckdb::AlterInfo& info,
-  const duckdb::Constraint& constraint) {
+  duckdb::ClientContext& context, duckdb::AlterTableInfo& info) {
   auto definition = Definition();
-  definition->constraints.push_back(constraint.Copy());
+  auto added = search::RowConstraintAddedBy(*this, info);
+  if (!added) {
+    return Altered(context, info, std::move(definition));
+  }
+  definition->constraints.push_back(std::move(added));
   auto altered = Altered(context, info, std::move(definition));
   if (!IsReplay(info)) {
-    altered->BeginSchemaChange(context);
-    altered->VerifyExistingRows(
-      context,
-      *duckdb::Binder::CreateTableBinder(context, ParentSchema(context))
-         ->BindConstraint(*altered->GetConstraints().back(), name,
-                          altered->_columns));
-    altered->AdoptAsWritten(context);
+    // Writers are not blocked: rows they commit after the snapshot the ALTER's
+    // plan checked are checked by the COMMIT.
+    SessionOf(context, catalog)
+      .SearchTxn()
+      .AddPendingCheck(*altered, altered->GetConstraints().back()->oid);
   }
   return altered;
 }
@@ -1427,11 +1374,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterSetNotNull(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Unsupported constraint for generated column!"));
   }
-  if (HasNotNull(GetConstraints(), column)) {
-    return Altered(context, info, Definition());
-  }
-  return AddVerifiedConstraint(context, info,
-                               duckdb::NotNullConstraint{column});
+  return AddVerifiedConstraint(context, info);
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropNotNull(
@@ -1468,7 +1411,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddConstraint(
   }
   switch (constraint.type) {
     case duckdb::ConstraintType::CHECK:
-      return AddVerifiedConstraint(context, info, *info.constraint);
+      return AddVerifiedConstraint(context, info);
     case duckdb::ConstraintType::UNIQUE:
     case duckdb::ConstraintType::FOREIGN_KEY:
       return AddKeyConstraint(context, info);
@@ -1868,23 +1811,18 @@ void SearchTableEntry::ReplaceStoreColumnsAtCommit(
 
 void SearchTableEntry::VerifyExistingRows(
   duckdb::ClientContext& context,
-  const duckdb::BoundConstraint& constraint) const {
-  const auto projections = ConstrainedColumns(_columns, constraint);
-  duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
-  irs::ColFilterStateCache filter_states;
-  duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
-                                    irs::doc_limits::kDocsSlack};
+  const duckdb::BoundNotNullConstraint& not_null) const {
   const auto rows = RowsWithOwn(context);
   rows.Version().Open();
   for (const auto& segment : rows.Version().Segments()) {
-    connector::ScanLiveRows(
-      context, segment, 0, segment.Docs(), projections, filter_states,
-      live_rows, chunk,
-      [&](duckdb::DataChunk& rows, uint64_t, std::span<const duckdb::sel_t>) {
-        context.InterruptCheck();
-        VerifyExistingChunk(context, *this, constraint, rows);
-        return true;
+    search::ScanConstrainedRows(
+      context, *this, not_null, segment, [&](duckdb::DataChunk& chunk) {
+        if (duckdb::VectorOperations::HasNull(
+              chunk.data[not_null.index.index])) {
+          search::ThrowRowConstraintViolation(
+            *this, duckdb::NotNullConstraint{
+                     _columns.PhysicalToLogical(not_null.index)});
+        }
       });
   }
 }

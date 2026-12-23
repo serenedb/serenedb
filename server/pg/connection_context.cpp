@@ -45,6 +45,7 @@
 #include <iresearch/planner/operator/logical_create.hpp>
 #include <iresearch/planner/operator/logical_discard.hpp>
 #include <iresearch/planner/operator/logical_execute.hpp>
+#include <iresearch/planner/operator/logical_transaction.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -61,6 +62,7 @@
 #include "backup/commit_gate.h"
 #include "catalog/catalog.h"
 #include "catalog/cluster.h"
+#include "connector/constraint_checks.h"
 #include "connector/duckdb_copy_filesystem.h"
 #include "connector/iresearch_replacement_scan.h"
 #include "network/send_gate.h"
@@ -736,6 +738,12 @@ void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
       }
       break;
     }
+    case duckdb::LogicalOperatorType::LOGICAL_TRANSACTION:
+      if (plan.type != duckdb::LogicalOperatorType::LOGICAL_PREPARE) {
+        connector::AttachCommitChecks(binder,
+                                      root->Cast<duckdb::LogicalTransaction>());
+      }
+      break;
     default:
       break;
   }

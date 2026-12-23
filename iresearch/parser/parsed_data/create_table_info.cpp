@@ -4,8 +4,15 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/parser/constraints/check_constraint.hpp"
+#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/constraints/not_null_constraint.hpp"
+#include "iresearch/parser/constraints/unique_constraint.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -43,6 +50,74 @@ std::unique_ptr<CreateInfo> CreateTableInfo::Copy() const {
 		result->query = irs::utils::downCast<SelectStatement>(query->Copy());
 	}
 	return std::move(result);
+}
+
+static void CollectColumnNames(const ParsedExpression &expr, case_insensitive_set_t &names) {
+	if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
+		names.insert(expr.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+		return;
+	}
+	ParsedExpressionIterator::EnumerateChildren(
+	    expr, [&](const ParsedExpression &child) { CollectColumnNames(child, names); });
+}
+
+static std::string DefaultConstraintName(const CreateTableInfo &base, const Constraint &constraint) {
+	auto &table = base.GetTableName().GetIdentifierName();
+	switch (constraint.type) {
+	case ConstraintType::UNIQUE: {
+		auto &unique = constraint.Cast<UniqueConstraint>();
+		if (unique.IsPrimaryKey()) {
+			return absl::StrCat(table, "_pkey");
+		}
+		if (unique.HasIndex()) {
+			return absl::StrCat(table, "_", base.columns.GetColumn(unique.GetIndex()).Name().GetIdentifierName(),
+			                    "_key");
+		}
+		return absl::StrCat(table, "_", absl::StrJoin(unique.GetColumnNames(), "_", IdentifierNameFormatter()), "_key");
+	}
+	case ConstraintType::CHECK: {
+		case_insensitive_set_t columns;
+		CollectColumnNames(*constraint.Cast<CheckConstraint>().expression, columns);
+		return columns.size() == 1 ? absl::StrCat(table, "_", *columns.begin(), "_check")
+		                           : absl::StrCat(table, "_check");
+	}
+	case ConstraintType::FOREIGN_KEY:
+		return absl::StrCat(
+		    table, "_",
+		    absl::StrJoin(constraint.Cast<ForeignKeyConstraint>().fk_columns, "_", IdentifierNameFormatter()), "_fkey");
+	case ConstraintType::NOT_NULL:
+		return absl::StrCat(
+		    table, "_",
+		    base.columns.GetColumn(constraint.Cast<NotNullConstraint>().index).Name().GetIdentifierName(),
+		    "_not_null");
+	default:
+		throw InternalException("Unrecognized constraint type in DefaultConstraintName");
+	}
+}
+
+void CreateTableInfo::NameConstraints() {
+	irs::containers::NodeHashSet<std::string> names;
+	for (auto &constraint : constraints) {
+		const auto &name = constraint->constraint_name;
+		if (!name.empty() && !names.insert(name).second) {
+			auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", optional_idx());
+			extra_info["type"] = "Constraint";
+			throw CatalogException(extra_info, absl::StrCat("constraint \"", name, "\" for relation \"",
+			                                                GetTableName().GetIdentifierName(), "\" already exists"));
+		}
+	}
+	for (auto &constraint : constraints) {
+		if (!constraint->constraint_name.empty()) {
+			continue;
+		}
+		auto name = DefaultConstraintName(*this, *constraint);
+		auto candidate = name;
+		for (idx_t attempt = 1; names.contains(candidate); attempt++) {
+			candidate = absl::StrCat(name, attempt);
+		}
+		names.insert(candidate);
+		constraint->constraint_name = std::move(candidate);
+	}
 }
 
 std::string CreateTableInfo::ExtraOptionsToString() const {

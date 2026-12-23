@@ -978,9 +978,23 @@ void SessionTransaction::ClaimSearchLayout(std::shared_ptr<search::Store> table,
   }
 }
 
+search::ReadView SessionTransaction::ResolveReadVersion(
+  duckdb::ClientContext& context, search::Store& store) {
+  if (const auto read = _commit_check_reads.find(store.GetId());
+      read != _commit_check_reads.end()) {
+    const auto& state = read->second.state;
+    return {
+      .version = &read->second.Version(),
+      .state = state.get(),
+      .manifest = state->manifest.get(),
+    };
+  }
+  return _search.Read(context, store);
+}
+
 std::shared_ptr<const InvertedIndexConfig> SessionTransaction::ScanConfig(
   duckdb::ClientContext& context, search::Store& store) {
-  const auto view = _search.Read(context, store);
+  const auto view = ResolveReadVersion(context, store);
   if (absl::c_any_of(
         _layout_claims,
         [&](const auto& claimed) { return claimed.get() == &store; }) &&
@@ -1003,8 +1017,45 @@ void SessionTransaction::ReleaseVersions(
   _released_versions = true;
 }
 
+void SessionTransaction::AcquireTableGatesForChecks(
+  duckdb::ClientContext& context,
+  const irs::containers::FlatHashSet<search::Store*>& checked_tables) {
+  SDB_ASSERT(_table_gates.empty());
+  SDB_ASSERT(_commit_check_reads.empty());
+  auto gated_tables = _search.CommittingStores();
+  for (auto* store : checked_tables) {
+    gated_tables.emplace(store->GetId(), store);
+  }
+  for (const auto& [store_id, store] : gated_tables) {
+    if (checked_tables.contains(store)) {
+      _table_gates.emplace_back(store->ConstraintCheckGate().Close(context));
+    } else {
+      _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
+    }
+  }
+  for (auto* store : checked_tables) {
+    _commit_check_reads.emplace(
+      store->GetId(), _search.RowsChangedSinceAlterCheck(context, *store));
+  }
+}
+
+void SessionTransaction::AcquireTableGatesForWrites(
+  duckdb::ClientContext& context) {
+  // A COMMIT with constraint checks took all its gates before its plan ran.
+  if (!_table_gates.empty()) {
+    return;
+  }
+  for (const auto& [store_id, store] : _search.CommittingStores()) {
+    _table_gates.emplace_back(store->ConstraintCheckGate().Enter(context));
+  }
+}
+
 void SessionTransaction::PrepareCommit(duckdb::ClientContext& context) {
+  SDB_ASSERT(_search.PendingChecks().empty() ||
+             context.transaction.GetAutoRollback());
   _search.PrepareCommit(context);
+  AcquireTableGatesForWrites(context);
+  _search.CatchUpRows(context);
 }
 
 void SessionTransaction::Release() noexcept {
@@ -1015,6 +1066,8 @@ void SessionTransaction::Release() noexcept {
     table->ReleaseLayout(_id, _state == SessionState::Committed);
   }
   _layout_claims.clear();
+  _commit_check_reads.clear();
+  _table_gates.clear();
   _search.Abort();
   _held.reset();
   _on_commit.clear();

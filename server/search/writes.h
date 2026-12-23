@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
@@ -103,6 +104,7 @@ struct StoreWrites {
   // rows and of its own segments were checked, and the committed rows all of
   // them were checked against.
   std::vector<KeySpec> keys;
+  const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   HotKeys buffered_keys;
   duckdb::idx_t keyed_rows = 0;
   uint64_t keyed_generation = 0;
@@ -333,8 +335,25 @@ class Writes {
                        const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
+  struct PendingConstraintCheck {
+    duckdb::idx_t constraint_oid = 0;
+    const catalog::SearchTableEntry* table = nullptr;
+    std::shared_ptr<const StoreVersion> checked_version;
+  };
+
+  void AddPendingCheck(const catalog::SearchTableEntry& table,
+                       duckdb::idx_t constraint_oid);
+
+  std::span<const PendingConstraintCheck> PendingChecks() const noexcept {
+    return _pending_checks;
+  }
+  StoreRead RowsChangedSinceAlterCheck(duckdb::ClientContext& context,
+                                       const Store& store);
+
   void PrepareCommit(duckdb::ClientContext& context);
+  void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
+  absl::btree_map<duckdb::idx_t, Store*> CommittingStores() const;
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
@@ -351,6 +370,8 @@ class Writes {
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
+  const std::shared_ptr<const StoreVersion>& SnapshotState(
+    const StoreWrites& w);
   Tick Snapshot() const noexcept {
     return _snapshot.load(std::memory_order_acquire);
   }
@@ -397,6 +418,7 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::vector<ReferenceCheck> _reference_checks;
+  std::vector<PendingConstraintCheck> _pending_checks;
   Tick _conflict = 0;
   // Node-based: the entry is well past FlatHashMap's size cut-off, and the
   // buffer is held by reference across a statement, so the nodes must not

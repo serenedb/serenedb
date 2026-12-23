@@ -138,6 +138,9 @@ public:
 	}
 	virtual void OnTransactionPreCommit(MetaTransaction &transaction) {
 	}
+	virtual bool CommitRequiresStatement() {
+		return false;
+	}
 	virtual void OnTransactionPreRollback(MetaTransaction &transaction) {
 	}
 	virtual void OnTransactionCommit(MetaTransaction &transaction) {
@@ -220,6 +223,7 @@ public:
 	MetaTransaction &ActiveTransaction() {
 		return transaction.ActiveTransaction();
 	}
+	DUCKDB_API void CommitAsStatement();
 
 	DUCKDB_API optional_ptr<const StatementProperties> ActiveStatementProperties() const;
 	DUCKDB_API void WarnUser(const std::string &message, std::string_view subtype = {});
@@ -392,6 +396,8 @@ private:
 	void RunTransactionStatement(const TransactionInfo &info);
 	//! Same as RunTransactionStatement, but does not obtain a lock or route CONNECT statements.
 	void RunTransactionStatementInternal(const TransactionInfo &info);
+	//! Commits the active transaction with a COMMIT statement, which plans the checks the commit needs.
+	ErrorData CommitThroughStatement(ClientContextLock &lock);
 
 	//! Submits a query to the database and returns its handle
 	std::unique_ptr<QueryResult> SubmitInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,

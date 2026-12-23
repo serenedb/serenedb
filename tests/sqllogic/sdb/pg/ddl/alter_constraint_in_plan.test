@@ -1,0 +1,296 @@
+# ALTER TABLE ADD CHECK and SET NOT NULL check the rows in the statement's
+# plan.
+
+statement ok
+CREATE TABLE acip (a int, b int)
+
+
+statement ok
+INSERT INTO acip SELECT g, g FROM generate_series(1, 5000) g
+
+
+# A NULL passes a CHECK.
+statement ok
+INSERT INTO acip VALUES (5001, NULL)
+
+
+statement ok
+ALTER TABLE acip ADD CONSTRAINT acip_b_pos CHECK (b > 0)
+
+
+statement error
+ALTER TABLE acip ALTER COLUMN b SET NOT NULL
+----
+db error: ERROR: column "b" of relation "acip" contains null values
+
+
+statement error
+ALTER TABLE acip ADD CONSTRAINT acip_b_small CHECK (b < 4000)
+----
+db error: ERROR: check constraint "acip_b_small" of relation "acip" is violated by some row
+
+
+# An unnamed CHECK is named before the rows are checked.
+statement error
+ALTER TABLE acip ADD CHECK (b < 4000)
+----
+db error: ERROR: check constraint "acip_b_check" of relation "acip" is violated by some row
+
+
+# A CHECK is bound as a check constraint and its name refused when taken
+# before any row is read.
+statement error
+ALTER TABLE acip ADD CONSTRAINT acip_agg CHECK (sum(a) > 0)
+----
+db error: ERROR: aggregate functions are not allowed in check constraints
+
+
+statement error
+ALTER TABLE acip ADD CONSTRAINT acip_win CHECK (row_number() OVER () > 0)
+----
+db error: ERROR: window functions are not allowed in check constraints
+
+
+statement error
+ALTER TABLE acip ADD CONSTRAINT acip_b_pos CHECK (b < 4000)
+----
+db error: ERROR: constraint "acip_b_pos" for relation "acip" already exists
+
+
+# A CHECK that is not boolean holds where its value cast to INTEGER is not 0,
+# for the rows the ALTER reads as for the rows written later.
+statement ok
+CREATE TABLE acip_numeric (a numeric(4,1))
+
+
+statement ok
+INSERT INTO acip_numeric VALUES (0.4)
+
+
+statement error
+ALTER TABLE acip_numeric ADD CONSTRAINT acip_numeric_a CHECK (a)
+----
+db error: ERROR: check constraint "acip_numeric_a" of relation "acip_numeric" is violated by some row
+
+
+statement ok
+UPDATE acip_numeric SET a = 2.4
+
+
+statement ok
+ALTER TABLE acip_numeric ADD CONSTRAINT acip_numeric_a CHECK (a)
+
+
+statement error
+INSERT INTO acip_numeric VALUES (0.4)
+----
+db error: ERROR: CHECK constraint failed on table "acip_numeric" with expression CHECK(a)
+
+
+statement ok
+DROP TABLE acip_numeric
+
+
+# The transaction's own uncommitted row is checked.
+statement ok
+BEGIN
+
+
+statement ok
+INSERT INTO acip VALUES (0, 1)
+
+
+statement error
+ALTER TABLE acip ADD CONSTRAINT acip_a_pos CHECK (a > 0)
+----
+db error: ERROR: check constraint "acip_a_pos" of relation "acip" is violated by some row
+
+
+statement ok
+ROLLBACK
+
+
+# The transaction's own DELETE of the violating row lets the ALTER pass.
+statement ok
+BEGIN
+
+
+statement ok
+DELETE FROM acip WHERE b IS NULL
+
+
+statement ok
+ALTER TABLE acip ALTER COLUMN b SET NOT NULL
+
+
+statement ok
+ROLLBACK
+
+
+query
+SELECT count(*) FROM acip WHERE b IS NULL
+----
+count
+1
+
+
+# The ALTER's scan checks the transaction's own in-place UPDATE, so its commit
+# does not take its own constraint for one added meanwhile.
+statement ok
+CREATE TABLE acip_own (a int, b int)
+
+
+statement ok
+INSERT INTO acip_own VALUES (1, 1), (2, 2)
+
+
+statement ok
+BEGIN
+
+
+statement ok
+UPDATE acip_own SET b = 3 WHERE a = 1
+
+
+statement ok
+ALTER TABLE acip_own ADD CONSTRAINT acip_own_b_pos CHECK (b > 0)
+
+
+statement ok
+COMMIT
+
+
+query
+SELECT a, b FROM acip_own ORDER BY a
+----
+a	b
+1	3
+2	2
+
+
+statement ok
+DROP TABLE acip_own
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'acip'::regclass AND contype = 'c' ORDER BY conname
+----
+conname
+acip_b_pos
+
+
+statement ok
+DROP TABLE acip
+
+
+# A NOT NULL the column already has adds nothing, so the ALTER checks no rows.
+statement ok
+CREATE TABLE acip_nn (a int NOT NULL, b int)
+
+
+statement ok
+INSERT INTO acip_nn VALUES (1, 1)
+
+
+query
+EXPLAIN ALTER TABLE acip_nn ALTER COLUMN a SET NOT NULL
+----
+QUERY PLAN
+╭─ ALTER ─╮
+╰─────────╯
+
+
+statement ok
+ALTER TABLE acip_nn ALTER COLUMN a SET NOT NULL
+
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'acip_nn'::regclass AND contype = 'n'
+----
+count
+1
+
+
+statement ok
+DROP TABLE acip_nn
+
+
+# EXPLAIN shows the ALTER's scan and its filter, a filter no row can pass
+# folds into EMPTY_RESULT, and EXPLAIN adds no constraint.
+statement ok
+CREATE TABLE acip_explain (a int, b int)
+
+
+statement ok
+INSERT INTO acip_explain SELECT g, g FROM generate_series(1, 3000) g
+
+
+query
+EXPLAIN ALTER TABLE acip_explain ADD CONSTRAINT acip_explain_b_mod CHECK (b % 7 <> 3)
+----
+QUERY PLAN
+╭─ ALTER ────────────────────╮
+╰──────────────┬─────────────╯
+╭─ CONSTRAINT CHECKS ────────╮
+╰──────────────┬─────────────╯
+╭─ PROJECTION ─┴─────────────╮
+│ Projections: 0             │
+│ ~0 rows                    │
+╰──────────────┬─────────────╯
+╭─ STREAMING_LIMIT ──────────╮
+│ Limit: 1                   │
+│ ~0 rows                    │
+╰──────────────┬─────────────╯
+╭─ IRESEARCH_SCAN ───────────╮
+│ Table: acip_explain        │
+│ Output: row-count only     │
+│ Column Filter: (b % 7) = 3 │
+│ ~1 row                     │
+╰────────────────────────────╯
+
+
+query
+EXPLAIN ALTER TABLE acip_explain ADD CONSTRAINT acip_explain_b_pos CHECK (b > 0)
+----
+QUERY PLAN
+╭─ ALTER ─────────────╮
+╰──────────┬──────────╯
+╭─ CONSTRAINT CHECKS ─╮
+╰──────────┬──────────╯
+╭─ EMPTY_RESULT ──────╮
+╰─────────────────────╯
+
+
+query
+EXPLAIN ALTER TABLE acip_explain ALTER COLUMN b SET NOT NULL
+----
+QUERY PLAN
+╭─ ALTER ─────────────╮
+╰──────────┬──────────╯
+╭─ CONSTRAINT CHECKS ─╮
+╰──────────┬──────────╯
+╭─ EMPTY_RESULT ──────╮
+╰─────────────────────╯
+
+
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'acip_explain'::regclass AND contype IN ('c', 'n')
+----
+count
+0
+
+
+statement ok
+DROP TABLE acip_explain
+
+
+statement error
+ALTER TABLE pg_catalog.pg_class ALTER COLUMN relname SET NOT NULL
+----
+db error: ERROR: permission denied: "pg_class" is a system catalog
+
+
+statement error
+ALTER TABLE pg_catalog.pg_class ADD CONSTRAINT acip_system_check CHECK (true)
+----
+db error: ERROR: permission denied: "pg_class" is a system catalog

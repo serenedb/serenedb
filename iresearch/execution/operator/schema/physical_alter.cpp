@@ -99,4 +99,8 @@ SourceResultType PhysicalAlter::GetDataInternal(ExecutionContext &context, DataC
 	return SourceResultType::FINISHED;
 }
 
+SinkResultType PhysicalAlter::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
+	return SinkResultType::NEED_MORE_INPUT;
+}
+
 } // namespace duckdb

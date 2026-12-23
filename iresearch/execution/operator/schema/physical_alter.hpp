@@ -34,6 +34,12 @@ public:
 	bool IsSource() const override {
 		return true;
 	}
+
+	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
+
+	bool IsSink() const override {
+		return !children.empty();
+	}
 };
 
 } // namespace duckdb

@@ -1144,6 +1144,35 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	}
 }
 
+ErrorData ClientContext::CommitThroughStatement(ClientContextLock &lock) {
+	D_ASSERT(!transaction.IsAutoCommit());
+	auto statement = std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::COMMIT));
+	statement->query = statement->info->ToString();
+	QueryParameters parameters;
+	parameters.result_eagerness = ResultEagerness::FORCED;
+	auto result = RunStatementInternal(lock, std::move(statement), parameters, false);
+	ErrorData error;
+	if (result->HasError()) {
+		error = result->GetErrorObject();
+	}
+	if (transaction.HasActiveTransaction()) {
+		transaction.Rollback(&error);
+	}
+	return error;
+}
+
+void ClientContext::CommitAsStatement() {
+	if (!CommitRequiresStatement()) {
+		transaction.Commit();
+		return;
+	}
+	auto lock = LockContext();
+	auto error = CommitThroughStatement(*lock);
+	if (error.HasError()) {
+		error.Throw();
+	}
+}
+
 void ClientContext::RunTransactionStatement(const TransactionInfo &info) {
 	auto lock = LockContext();
 	InitialCleanup(*lock);

@@ -831,7 +831,7 @@ db error: ERROR: CREATE JOB body cannot be a statement that runs as several stat
 statement error
 CREATE JOB jd_invalid AFTER 1 HOUR AS EXPLAIN ANALYZE BEGIN TRANSACTION;
 ----
-db error: ERROR: CREATE JOB body cannot be a transaction statement
+db error: ERROR: syntax error at or near "BEGIN"
 
 
 statement ok

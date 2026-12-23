@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/container/btree_map.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -37,11 +38,13 @@
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "catalog/entry/replication_lsn.h"
@@ -150,18 +153,24 @@ class SessionTransaction final {
     const noexcept {
     return _layout_claims;
   }
+  search::ReadView ResolveReadVersion(duckdb::ClientContext& context,
+                                      search::Store& store);
   std::shared_ptr<const InvertedIndexConfig> ScanConfig(
     duckdb::ClientContext& context, search::Store& store);
   void ReleaseVersions(const std::shared_ptr<search::Store>& store);
 
   SessionState State() const noexcept { return _state; }
 
+  void AcquireTableGatesForChecks(
+    duckdb::ClientContext& context,
+    const irs::containers::FlatHashSet<search::Store*>& checked_tables);
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
   void Release() noexcept;
+  void AcquireTableGatesForWrites(duckdb::ClientContext& context);
 
   duckdb::transaction_t _id;
   SessionSlot* _slot;
@@ -178,6 +187,9 @@ class SessionTransaction final {
   search::Writes _search;
   std::vector<absl::AnyInvocable<void()>> _on_commit;
   std::vector<std::shared_ptr<search::Store>> _layout_claims;
+  std::vector<std::variant<utils::DrainGate::Closed, utils::DrainGate::Pass>>
+    _table_gates;
+  absl::btree_map<duckdb::idx_t, search::StoreRead> _commit_check_reads;
   bool _released_versions = false;
   SessionState _state = SessionState::Active;
 };

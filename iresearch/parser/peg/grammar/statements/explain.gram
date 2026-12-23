@@ -24,7 +24,6 @@ ExplainableStatements <-
     PragmaStatement /
     PrepareStatement /
     ExplainSelectStatement /
-    TransactionStatement /
     UpdateStatement /
     VacuumStatement /
     SetStatement /

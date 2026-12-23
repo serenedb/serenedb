@@ -489,6 +489,8 @@ public:
 	                                                      std::unique_ptr<LogicalOperator> plan,
 	                                                      std::unique_ptr<CreateIndexInfo> create_info,
 	                                                      std::unique_ptr<AlterTableInfo> alter_info);
+	virtual std::unique_ptr<LogicalOperator> BindAlterConstraint(Binder &binder, TableCatalogEntry &table,
+	                                                             std::unique_ptr<AlterTableInfo> info);
 
 	virtual DatabaseSize GetDatabaseSize(ClientContext &context) = 0;
 

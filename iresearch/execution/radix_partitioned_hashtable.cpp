@@ -176,6 +176,11 @@ struct GroupRank {
 
 	static std::unique_ptr<GroupRank> TryCreate(const RadixPartitionedHashTable &radix_ht);
 
+	bool DropsMost(const idx_t groups) const {
+		static constexpr idx_t LEAST_PER_KEPT_GROUP = 4;
+		return groups / LEAST_PER_KEPT_GROUP > limit;
+	}
+
 	idx_t limit;
 	std::vector<Column> columns;
 	std::vector<column_t> group_columns;
@@ -1629,8 +1634,8 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 	if (!bins) {
 		bins = std::make_unique<RowBins>(pruning, layout);
 	}
-	const auto ranks = sink.rank != nullptr;
 	const auto row_count = partition.data->Count();
+	const auto ranks = sink.rank && sink.rank->DropsMost(row_count);
 	const auto table_groups = sink.config.sink_capacity;
 	const auto mean_amount = pruning.MeanAmount(sink.sink_rows, sink.count_before_combining);
 	const auto may_pack = pruning.value.amount == PrunedAmount::COUNT && row_count > table_groups &&
@@ -1787,7 +1792,7 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 		}
 	}
 	partition.group_count = chunks.Finish();
-	if (ranks && partition.group_count <= sink.rank->limit) {
+	if (ranks && !sink.rank->DropsMost(partition.group_count)) {
 		partition.data->Unpin();
 	}
 }
@@ -1945,7 +1950,7 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 		scan_row_offset = 0;
 		gstate.started_rows.fetch_add(partition.group_count, std::memory_order_relaxed);
 		gstate.started_partitions.fetch_add(1, std::memory_order_relaxed);
-		ranked = sink.rank && partition.group_count > sink.rank->limit;
+		ranked = sink.rank && sink.rank->DropsMost(partition.group_count);
 		if (ranked) {
 			SelectRanked(sink, gstate, partition);
 		} else {

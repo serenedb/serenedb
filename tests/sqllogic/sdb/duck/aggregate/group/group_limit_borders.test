@@ -157,3 +157,27 @@ query
 SELECT count(*), count(k), min(k), max(k), sum(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k ORDER BY k NULLS FIRST LIMIT 200000) q
 ----
 200000	199999	0	199998	219999
+
+statement ok
+CREATE TABLE counted AS SELECT least(range % 100000, (range * 31) % 70001) * 1000003 AS k FROM range(400000)
+
+statement ok
+CREATE TABLE places AS SELECT k, c, row_number() OVER (ORDER BY c DESC, k) AS place FROM (SELECT k, count(*) AS c FROM counted GROUP BY k) q
+
+control substitution on
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads}
+
+foreach limit 100 400 1500 1600 6000 7000 30000
+
+query
+SELECT count(*) = ${limit}, max(p.place) = ${limit}, count(*) FILTER (WHERE q.c <> p.c) FROM (SELECT k, count(*) AS c FROM counted GROUP BY k ORDER BY c DESC, k LIMIT ${limit}) q JOIN places p ON p.k = q.k
+----
+t	t	0
+
+endloop
+
+endloop

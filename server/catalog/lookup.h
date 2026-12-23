@@ -110,4 +110,6 @@ class Lookup final {
   Acting _acting;
 };
 
+Lookup SessionLookup(duckdb::ClientContext& context);
+
 }  // namespace sdb::catalog

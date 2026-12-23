@@ -12,11 +12,15 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "fast_float/fast_float.h"
 #include "fmt/compile.h"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/charconv.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -128,121 +132,6 @@ private:
 	char *out;
 };
 
-class TextReader {
-public:
-	TextReader(const char *text, const uint32_t size) : beg(text), pos(text), end(text + size) {
-	}
-
-	bool TryMatch(const char *str) {
-		auto ptr = pos;
-		while (*str && pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(*str)) {
-			pos++;
-			str++;
-		}
-		if (*str == '\0') {
-			SkipWhitespace(); // remove trailing whitespace
-			return true;      // matched
-		}
-		pos = ptr;    // reset position
-		return false; // not matched
-	}
-
-	bool TryMatch(char c) {
-		if (pos < end && absl::ascii_tolower(*pos) == absl::ascii_tolower(c)) {
-			pos++;
-			SkipWhitespace(); // remove trailing whitespace
-			return true;      // matched
-		}
-		return false; // not matched
-	}
-
-	bool Match(const char *str) {
-		if (TryMatch(str)) {
-			return true;
-		}
-		// Check if this would go EOF
-		if (pos + strlen(str) >= end) {
-			return SetError("Expected '%s' but got end of input", str);
-		}
-		return SetError("Expected '%s' but got '%c'", str, *pos);
-	}
-
-	bool Match(char c) {
-		if (TryMatch(c)) {
-			return true;
-		}
-		if (pos >= end) {
-			return SetError("Expected '%c' but got end of input", c);
-		}
-		return SetError("Expected '%c' but got '%c'", c, *pos);
-	}
-
-	bool MatchNumber(double &num) {
-		// Now use fast_float to parse the number
-		const auto res = duckdb_fast_float::from_chars(pos, end, num);
-		if (res.ec != std::errc()) {
-			return SetError("Expected number");
-		}
-
-		pos = res.ptr; // update position to the end of the parsed number
-
-		SkipWhitespace(); // remove trailing whitespace
-		return true;
-	}
-
-	idx_t GetPosition() const {
-		return static_cast<idx_t>(pos - beg);
-	}
-
-	bool IsAtEnd() {
-		SkipWhitespace();
-		return pos >= end;
-	}
-
-	void Reset() {
-		pos = beg;
-	}
-
-	//! Records a parse error at the current position, always returns false
-	template <class... ARGS>
-	bool SetError(const char *raw_msg, ARGS... args) {
-		error_message = StringUtil::Format(raw_msg, args...);
-		error_offset = UnsafeNumericCast<idx_t>(pos - beg);
-		return false;
-	}
-
-	std::string GetErrorMessage() const {
-		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
-	}
-
-	InvalidInputException MakeError() const {
-		if (query_location.IsValid()) {
-			// point at the specific byte within the WKT literal where parsing failed
-			const QueryLocation expr_location(query_location.Start() + error_offset, 0);
-			return InvalidInputException(Exception::InitializeExtraInfo(expr_location), GetErrorMessage());
-		}
-		return InvalidInputException(GetErrorMessage());
-	}
-
-	void SetQueryLocation(QueryLocation location) {
-		query_location = location;
-	}
-
-	void SkipWhitespace() {
-		while (pos < end && absl::ascii_isspace(*pos)) {
-			pos++;
-		}
-	}
-
-private:
-	const char *beg;
-	const char *pos;
-	const char *end;
-	QueryLocation query_location;
-	std::string error_message;
-	idx_t error_offset = 0;
-};
-
 constexpr std::string_view kTypeNames[] = {"INVALID",    "POINT",           "LINESTRING",   "POLYGON",
                                            "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON", "GEOMETRYCOLLECTION"};
 
@@ -279,316 +168,364 @@ constexpr uint32_t GetDimensions(VertexType type) {
 	return 2 + HasZ(type) + HasM(type);
 }
 
-//! Returns false if the text is not valid WKT, the error is recorded in the reader
-bool FromStringRecursive(TextReader &reader, WKBWriter &writer, uint32_t depth, bool parent_has_z, bool parent_has_m) {
-	StackDepth::Check();
+class GeometryTextParser {
+public:
+	GeometryTextParser(const string_t &text, ArenaAllocator &arena, std::string &error_message)
+	    : beg(text.GetData()), pos(beg), end(beg + text.GetSize()), arena(arena), error_message(error_message) {
+	}
 
-	// Skip leading whitespace
-	reader.SkipWhitespace();
-
-	// EWKT dialect (ignore SRID if present)
-	if (reader.TryMatch("SRID")) {
-		if (!reader.Match('=')) {
+	bool Parse(string_t &result) {
+		capacity = end - beg + LIST_HEADER_SIZE + sizeof(VertexXYZM);
+		blob = arena.Allocate(capacity);
+		SkipWhitespace();
+		auto own_type = VertexType::XY;
+		if (!ReadGeometry(Enclosing(), own_type) || !ReadEnd()) {
+			arena.ShrinkHead(capacity);
 			return false;
 		}
+		if (size > string_t::MAX_STRING_SIZE) [[unlikely]] {
+			string_t::ThrowTooLarge(size);
+		}
+		result = StringVector::FinalizeShrinkableBuffer(arena, blob, capacity, size);
+		return true;
+	}
+
+	IRS_NO_INLINE bool SetError(std::string_view message) {
+		error_message = absl::StrCat("Failed to parse geometry: ", message, " at offset ", pos - beg);
+		return false;
+	}
+
+	bool HasTrailingText() const {
+		return has_trailing_text;
+	}
+
+	[[noreturn]] IRS_NO_INLINE void ThrowError(QueryLocation query_location) const {
+		if (!query_location.IsValid()) {
+			throw InvalidInputException(error_message);
+		}
+		const QueryLocation error_location(query_location.Start() + (pos - beg), 0);
+		throw InvalidInputException(Exception::InitializeExtraInfo(error_location), error_message);
+	}
+
+private:
+	static constexpr idx_t POINT_HEADER_SIZE = sizeof(uint8_t) + sizeof(uint32_t);
+	static constexpr idx_t LIST_HEADER_SIZE = POINT_HEADER_SIZE + sizeof(uint32_t);
+
+	struct Enclosing {
+		bool has_tag = false;
+		bool takes_vertices = true;
+	};
+
+	bool ReadGeometry(Enclosing enclosing, VertexType &own_type) {
+		StackDepth::Check();
+		if (TryMatch("SRID") && !ReadSRID()) {
+			return false;
+		}
+		const auto type = ReadType();
+		if (type == GeometryType::INVALID) {
+			return SetError("Unknown geometry type");
+		}
+		own_type = ReadTag();
+		if (own_type != VertexType::XY) {
+			if (enclosing.has_tag) {
+				enclosing.takes_vertices &= own_type == *vertex_type;
+			} else if (!MatchVertexType(own_type, pos)) {
+				return false;
+			}
+			enclosing.has_tag = true;
+		}
+		if (type == GeometryType::POINT) {
+			return ReadPoint(false, enclosing, own_type);
+		}
+		return ReadBody(type, enclosing, own_type);
+	}
+
+	bool ReadSRID() {
 		double srid;
-		if (!reader.MatchNumber(srid)) {
-			return false;
-		}
-		if (!reader.Match(';')) {
-			return false;
-		}
+		return Expect('=') && (ReadNumber(srid) || SetError("Expected number")) && Expect(';');
 	}
 
-	GeometryType type = GeometryType::INVALID;
-
-	if (reader.TryMatch("point")) {
-		type = GeometryType::POINT;
-	} else if (reader.TryMatch("linestring")) {
-		type = GeometryType::LINESTRING;
-	} else if (reader.TryMatch("polygon")) {
-		type = GeometryType::POLYGON;
-	} else if (reader.TryMatch("multipoint")) {
-		type = GeometryType::MULTIPOINT;
-	} else if (reader.TryMatch("multilinestring")) {
-		type = GeometryType::MULTILINESTRING;
-	} else if (reader.TryMatch("multipolygon")) {
-		type = GeometryType::MULTIPOLYGON;
-	} else if (reader.TryMatch("geometrycollection")) {
-		type = GeometryType::GEOMETRYCOLLECTION;
-	} else {
-		return reader.SetError("Unknown geometry type");
-	}
-
-	const auto has_z = reader.TryMatch("z");
-	const auto has_m = reader.TryMatch("m");
-
-	const auto is_empty = reader.TryMatch("empty");
-
-	if ((depth != 0) && ((parent_has_z != has_z) || (parent_has_m != has_m))) {
-		return reader.SetError("Geometry has inconsistent Z/M dimensions");
-	}
-
-	// How many dimensions does this geometry have?
-	const uint32_t dims = 2 + (has_z ? 1 : 0) + (has_m ? 1 : 0);
-
-	// WKB type
-	const auto meta = static_cast<uint32_t>(type) + (has_z ? 1000 : 0) + (has_m ? 2000 : 0);
-	// Write the geometry type and vertex type
-	writer.Write<uint8_t>(1); // LE Byte Order
-	writer.Write<uint32_t>(meta);
-
-	switch (type) {
-	case GeometryType::POINT: {
-		if (is_empty) {
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-				// Write NaN for each dimension, if point is empty
-				writer.Write<double>(std::numeric_limits<double>::quiet_NaN());
+	GeometryType ReadType() {
+		for (size_t type = 1; type < std::size(kTypeNames); type++) {
+			if (TryMatch(kTypeNames[type])) {
+				return static_cast<GeometryType>(type);
 			}
-		} else {
-			if (!reader.Match('(')) {
+		}
+		return GeometryType::INVALID;
+	}
+
+	VertexType ReadTag() {
+		const auto has_z = TryMatch("Z");
+		const auto has_m = TryMatch("M");
+		return static_cast<VertexType>((has_z ? 1 : 0) | (has_m ? 2 : 0));
+	}
+
+	bool ReadPoint(bool is_part, Enclosing enclosing, VertexType &own_type) {
+		const auto begin = pos;
+		const auto header = size;
+		Reserve(POINT_HEADER_SIZE);
+		const auto has_parenthesis = TryMatch('(');
+		if ((is_part || !has_parenthesis) && TryMatch("EMPTY")) {
+			if (!MatchEmpty(enclosing, begin)) {
 				return false;
 			}
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
+			const auto dimensions = GetDimensions(*vertex_type);
+			const auto vertex = Reserve(dimensions * sizeof(double));
+			for (uint32_t i = 0; i < dimensions; i++) {
+				Store(BSwapIfBE(std::numeric_limits<double>::quiet_NaN()), vertex + i * sizeof(double));
+			}
+		} else if (!is_part && !has_parenthesis) {
+			return Expect('(');
+		} else if (!ReadFirstVertex(begin, enclosing, own_type)) {
+			return false;
+		}
+		if (has_parenthesis && !Expect(')')) {
+			return false;
+		}
+		WriteHeader(header, GeometryType::POINT);
+		return true;
+	}
+
+	bool ReadBody(GeometryType type, Enclosing enclosing, VertexType &own_type) {
+		const auto begin = pos;
+		const auto header = size;
+		Reserve(LIST_HEADER_SIZE);
+		uint32_t count = 0;
+		if (TryMatch("EMPTY") ? !MatchEmpty(enclosing, begin) : !ReadItems(type, enclosing, own_type, count)) {
+			return false;
+		}
+		WriteHeader(header, type);
+		WriteCount(header + POINT_HEADER_SIZE, count);
+		return true;
+	}
+
+	bool ReadItems(GeometryType type, Enclosing enclosing, VertexType &own_type, uint32_t &count) {
+		if (type == GeometryType::LINESTRING) {
+			return ReadVertices(enclosing, own_type, count);
+		}
+		if (type == GeometryType::POLYGON) {
+			return ReadList(count, [&] { return ReadRing(enclosing, own_type); });
+		}
+		const auto tag = own_type;
+		return ReadList(count, [&] {
+			auto part_type = tag;
+			if (!ReadPart(type, enclosing, part_type)) {
+				return false;
+			}
+			if (count == 0 && tag == VertexType::XY) {
+				own_type = part_type;
+				enclosing.takes_vertices &= part_type == *vertex_type;
+			}
+			return true;
+		});
+	}
+
+	bool ReadPart(GeometryType multi_type, Enclosing enclosing, VertexType &own_type) {
+		switch (multi_type) {
+		case GeometryType::MULTIPOINT:
+			return ReadPoint(true, enclosing, own_type);
+		case GeometryType::GEOMETRYCOLLECTION:
+			return ReadGeometry(enclosing, own_type);
+		default:
+			return ReadBody(GetPartType(multi_type), enclosing, own_type);
+		}
+	}
+
+	bool ReadRing(Enclosing enclosing, VertexType &own_type) {
+		const auto header = size;
+		Reserve(sizeof(uint32_t));
+		uint32_t count = 0;
+		if (!ReadVertices(enclosing, own_type, count)) {
+			return false;
+		}
+		WriteCount(header, count);
+		return true;
+	}
+
+	bool ReadList(uint32_t &count, auto &&read_item) {
+		if (!Expect('(')) {
+			return false;
+		}
+		do {
+			if (!read_item()) {
+				return false;
+			}
+			count++;
+		} while (TryMatch(','));
+		return Expect(')');
+	}
+
+	bool ReadVertices(Enclosing enclosing, VertexType &own_type, uint32_t &count) {
+		const auto begin = pos;
+		if (!Expect('(') || !ReadFirstVertex(begin, enclosing, own_type)) {
+			return false;
+		}
+		const auto dimensions = GetDimensions(own_type);
+		count = 1;
+		while (TryMatch(',')) {
+			const auto vertex = Reserve(dimensions * sizeof(double));
+			for (uint32_t i = 0; i < dimensions; i++) {
 				double value;
-				if (!reader.MatchNumber(value)) {
-					return false;
+				if (!ReadNumber(value)) {
+					return SetError("Expected number");
 				}
-				writer.Write<double>(value);
+				Store(BSwapIfBE(value), vertex + i * sizeof(double));
 			}
-			if (!reader.Match(')')) {
-				return false;
-			}
+			count++;
 		}
-	} break;
-	case GeometryType::LINESTRING: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0); // No vertices in empty linestring
-			break;
-		}
-		auto vert_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-				double value;
-				if (!reader.MatchNumber(value)) {
-					return false;
-				}
-				writer.Write<double>(value);
-			}
-			vert_count.value++;
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(vert_count);
-	} break;
-	case GeometryType::POLYGON: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0);
-			break; // No rings in empty polygon
-		}
-		auto ring_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			auto vert_count = writer.Reserve<uint32_t>();
-			if (!reader.Match('(')) {
-				return false;
-			}
-			do {
-				for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-					double value;
-					if (!reader.MatchNumber(value)) {
-						return false;
-					}
-					writer.Write<double>(value);
-				}
-				vert_count.value++;
-			} while (reader.TryMatch(','));
-			if (!reader.Match(')')) {
-				return false;
-			}
-			writer.Write(vert_count);
-			ring_count.value++;
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(ring_count);
-	} break;
-	case GeometryType::MULTIPOINT: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0); // No points in empty multipoint
-			break;
-		}
-		auto part_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			bool has_paren = reader.TryMatch('(');
-
-			const auto part_meta = static_cast<uint32_t>(GeometryType::POINT) + (has_z ? 1000 : 0) + (has_m ? 2000 : 0);
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(part_meta);
-
-			if (reader.TryMatch("EMPTY")) {
-				for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-					// Write NaN for each dimension, if point is empty
-					writer.Write<double>(std::numeric_limits<double>::quiet_NaN());
-				}
-			} else {
-				for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-					double value;
-					if (!reader.MatchNumber(value)) {
-						return false;
-					}
-					writer.Write<double>(value);
-				}
-			}
-			if (has_paren) {
-				if (!reader.Match(')')) { // Match the closing parenthesis if it was opened
-					return false;
-				}
-			}
-			part_count.value++;
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(part_count);
-	} break;
-	case GeometryType::MULTILINESTRING: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0);
-			return true; // No linestrings in empty multilinestring
-		}
-		auto part_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			const auto part_meta =
-			    static_cast<uint32_t>(GeometryType::LINESTRING) + (has_z ? 1000 : 0) + (has_m ? 2000 : 0);
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(part_meta);
-
-			if (reader.TryMatch("EMPTY")) {
-				writer.Write<uint32_t>(0); // No vertices in empty linestring
-				part_count.value++;
-			} else {
-				auto vert_count = writer.Reserve<uint32_t>();
-				if (!reader.Match('(')) {
-					return false;
-				}
-				do {
-					for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-						double value;
-						if (!reader.MatchNumber(value)) {
-							return false;
-						}
-						writer.Write<double>(value);
-					}
-					vert_count.value++;
-				} while (reader.TryMatch(','));
-				if (!reader.Match(')')) {
-					return false;
-				}
-				writer.Write(vert_count);
-				part_count.value++;
-			}
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(part_count);
-	} break;
-	case GeometryType::MULTIPOLYGON: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0); // No polygons in empty multipolygon
-			break;
-		}
-		auto part_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			const auto part_meta =
-			    static_cast<uint32_t>(GeometryType::POLYGON) + (has_z ? 1000 : 0) + (has_m ? 2000 : 0);
-			writer.Write<uint8_t>(1);
-			writer.Write<uint32_t>(part_meta);
-
-			if (reader.TryMatch("EMPTY")) {
-				writer.Write<uint32_t>(0); // No rings in empty polygon
-				part_count.value++;
-			} else {
-				auto ring_count = writer.Reserve<uint32_t>();
-				if (!reader.Match('(')) {
-					return false;
-				}
-				do {
-					auto vert_count = writer.Reserve<uint32_t>();
-					if (!reader.Match('(')) {
-						return false;
-					}
-					do {
-						for (uint32_t d_idx = 0; d_idx < dims; d_idx++) {
-							double value;
-							if (!reader.MatchNumber(value)) {
-								return false;
-							}
-							writer.Write<double>(value);
-						}
-						vert_count.value++;
-					} while (reader.TryMatch(','));
-					if (!reader.Match(')')) {
-						return false;
-					}
-					writer.Write(vert_count);
-					ring_count.value++;
-				} while (reader.TryMatch(','));
-				if (!reader.Match(')')) {
-					return false;
-				}
-				writer.Write(ring_count);
-				part_count.value++;
-			}
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(part_count);
-	} break;
-	case GeometryType::GEOMETRYCOLLECTION: {
-		if (is_empty) {
-			writer.Write<uint32_t>(0); // No geometries in empty geometry collection
-			break;
-		}
-		auto part_count = writer.Reserve<uint32_t>();
-		if (!reader.Match('(')) {
-			return false;
-		}
-		do {
-			// Recursively parse the geometry inside the collection
-			if (!FromStringRecursive(reader, writer, depth + 1, has_z, has_m)) {
-				return false;
-			}
-			part_count.value++;
-		} while (reader.TryMatch(','));
-		if (!reader.Match(')')) {
-			return false;
-		}
-		writer.Write(part_count);
-	} break;
-	default:
-		return reader.SetError("Unknown geometry type %d", static_cast<int>(type));
+		return Expect(')');
 	}
-	return true;
-}
+
+	bool ReadFirstVertex(const char *begin, Enclosing enclosing, VertexType &own_type) {
+		const auto vertex = Reserve(sizeof(VertexXYZM));
+		uint32_t dimensions = 0;
+		double value;
+		while (dimensions < VertexXYZM::WIDTH && !IsAtVertexEnd() && ReadNumber(value)) {
+			Store(BSwapIfBE(value), vertex + dimensions * sizeof(double));
+			dimensions++;
+		}
+		size -= (VertexXYZM::WIDTH - dimensions) * sizeof(double);
+		if (dimensions < VertexXY::WIDTH || (dimensions < GetDimensions(own_type) && !IsAtVertexEnd())) {
+			return SetError("Expected number");
+		}
+		if (own_type == VertexType::XY) {
+			static constexpr VertexType kTypes[] = {VertexType::XY, VertexType::XYZ, VertexType::XYZM};
+			own_type = kTypes[dimensions - VertexXY::WIDTH];
+		}
+		if (!enclosing.takes_vertices || dimensions != GetDimensions(own_type)) {
+			return SetMismatch(begin);
+		}
+		return MatchVertexType(own_type, begin);
+	}
+
+	bool MatchEmpty(Enclosing enclosing, const char *begin) {
+		return enclosing.has_tag || MatchVertexType(VertexType::XY, begin);
+	}
+
+	bool MatchVertexType(VertexType type, const char *begin) {
+		if (!vertex_type) {
+			vertex_type = type;
+		}
+		return *vertex_type == type || SetMismatch(begin);
+	}
+
+	bool SetMismatch(const char *begin) {
+		pos = begin;
+		return SetError("Geometry has inconsistent Z/M dimensions");
+	}
+
+	bool ReadNumber(double &value) {
+		const auto parsed = duckdb_fast_float::from_chars(pos, end, value);
+		if (parsed.ec == std::errc::invalid_argument || !IsNumberEnd(parsed.ptr)) [[unlikely]] {
+			return ReadUncommonNumber(value);
+		}
+		pos = parsed.ptr;
+		SkipWhitespace();
+		return true;
+	}
+
+	IRS_NO_INLINE bool ReadUncommonNumber(double &value) {
+		const auto digits = pos != end && *pos == '+' ? pos + 1 : pos;
+		const auto number_end = absl::from_chars(digits, end, value).ptr;
+		if (!IsNumberEnd(number_end) || !absl::SimpleAtod(std::string_view(pos, number_end), &value)) {
+			return false;
+		}
+		pos = number_end;
+		SkipWhitespace();
+		return true;
+	}
+
+	bool IsNumberEnd(const char *ptr) const {
+		return ptr == end || !(absl::ascii_isalnum(*ptr) || *ptr == '.');
+	}
+
+	bool IsAtVertexEnd() const {
+		return pos == end || *pos == ',' || *pos == ')';
+	}
+
+	bool ReadEnd() {
+		has_trailing_text = pos != end;
+		return !has_trailing_text || SetError("Unexpected trailing text");
+	}
+
+	bool TryMatch(char c) {
+		if (pos == end || *pos != c) {
+			return false;
+		}
+		pos++;
+		SkipWhitespace();
+		return true;
+	}
+
+	bool TryMatch(std::string_view word) {
+		if (pos == end || absl::ascii_toupper(*pos) != word.front() ||
+		    !absl::StartsWithIgnoreCase(std::string_view(pos, end), word)) {
+			return false;
+		}
+		pos += word.size();
+		SkipWhitespace();
+		return true;
+	}
+
+	bool Expect(char c) {
+		return TryMatch(c) || SetUnexpected(c);
+	}
+
+	IRS_NO_INLINE bool SetUnexpected(char c) {
+		const std::string_view expected(&c, 1);
+		if (pos == end) {
+			return SetError(absl::StrCat("Expected '", expected, "' but got end of input"));
+		}
+		const auto text = const_data_ptr_cast(pos);
+		const auto next = irs::utf8_utils::Next(text, const_data_ptr_cast(end));
+		return SetError(absl::StrCat("Expected '", expected, "' but got '", std::string_view(pos, next - text), "'"));
+	}
+
+	void SkipWhitespace() {
+		while (pos != end && absl::ascii_isspace(*pos)) {
+			pos++;
+		}
+	}
+
+	data_ptr_t Reserve(idx_t bytes) {
+		if (capacity - size < bytes) [[unlikely]] {
+			Grow();
+		}
+		const auto reserved = blob + size;
+		size += bytes;
+		return reserved;
+	}
+
+	IRS_NO_INLINE void Grow() {
+		const auto old_blob = blob;
+		arena.ShrinkHead(capacity);
+		capacity *= 2;
+		blob = arena.Allocate(capacity);
+		if (blob != old_blob) {
+			memcpy(blob, old_blob, size);
+		}
+	}
+
+	void WriteHeader(idx_t offset, GeometryType type) {
+		blob[offset] = 1;
+		Store(BSwapIfBE(WKBTypeCode::Encode(type, *vertex_type)), blob + offset + 1);
+	}
+
+	void WriteCount(idx_t offset, uint32_t count) {
+		Store(BSwapIfBE(count), blob + offset);
+	}
+
+	const char *beg;
+	const char *pos;
+	const char *end;
+	ArenaAllocator &arena;
+	std::string &error_message;
+	data_ptr_t blob = nullptr;
+	idx_t size = 0;
+	idx_t capacity = 0;
+	std::optional<VertexType> vertex_type;
+	bool has_trailing_text = false;
+};
 
 class GeometryTextFormatter {
 public:
@@ -998,23 +935,6 @@ bool IsStoredPoint(const string_t &wkb) {
 	       memcmp(wkb.GetData(), kHeader.data(), kHeader.size()) == 0;
 }
 
-//! Returns false if the text is not valid WKT, the error is recorded in the reader
-bool TryParseWKT(TextReader &reader, string_t &result, StringHeap &heap, bool &trailing_text) {
-	WKBWriter writer;
-	trailing_text = false;
-	if (!FromStringRecursive(reader, writer, 0, false, false)) {
-		return false;
-	}
-	// Check whether reader has consumed over all meaningful characters.
-	if (!reader.IsAtEnd()) {
-		trailing_text = true;
-		return reader.SetError("Unexpected trailing text");
-	}
-	const auto &buffer = writer.GetBuffer();
-	result = heap.AddBlob(buffer.data(), buffer.size());
-	return true;
-}
-
 IRS_NO_INLINE bool TryRewriteBinary(const string_t &wkb, string_t &result, StringHeap &heap,
                                     MixedDimensions mixed_dimensions, std::string &error_message) {
 	WKBParser parser(wkb, mixed_dimensions);
@@ -1034,14 +954,13 @@ IRS_NO_INLINE bool TryRewriteBinary(const string_t &wkb, string_t &result, Strin
 	return true;
 }
 
-bool TryParseText(const string_t &text, TextReader &reader, string_t &result, StringHeap &heap, bool &trailing_text) {
+bool TryParseText(const string_t &text, GeometryTextParser &parser, string_t &result, StringHeap &heap) {
 	if (text.GetSize() > 0 && text.GetData()[0] == '0') {
-		trailing_text = false;
 		std::string error;
 		return Geometry::TryFromHexBinary(text, result, heap, MixedDimensions::REJECT, error) ||
-		       reader.SetError("Invalid hexadecimal WKB");
+		       parser.SetError("Invalid hexadecimal WKB");
 	}
-	return TryParseWKT(reader, result, heap, trailing_text);
+	return parser.Parse(result);
 }
 
 } // namespace
@@ -1129,32 +1048,26 @@ void Geometry::ToBinary(const Vector &source, Vector &result) {
 	result.Reinterpret(source);
 }
 
-bool Geometry::TryFromString(const string_t &wkt_text, string_t &result, StringHeap &heap, std::string &error_message) {
-	TextReader reader(wkt_text.GetData(), static_cast<uint32_t>(wkt_text.GetSize()));
-	bool trailing_text;
-	if (!TryParseText(wkt_text, reader, result, heap, trailing_text)) {
-		error_message = reader.GetErrorMessage();
-		return false;
-	}
-	return true;
+bool Geometry::TryFromWKT(const string_t &wkt, string_t &result, StringHeap &heap, std::string &error_message) {
+	return GeometryTextParser(wkt, heap.GetAllocator(), error_message).Parse(result);
 }
 
-bool Geometry::FromString(const string_t &wkt_text, string_t &result, StringHeap &heap, bool strict,
+bool Geometry::TryFromString(const string_t &text, string_t &result, StringHeap &heap, std::string &error_message) {
+	GeometryTextParser parser(text, heap.GetAllocator(), error_message);
+	return TryParseText(text, parser, result, heap);
+}
+
+bool Geometry::FromString(const string_t &text, string_t &result, StringHeap &heap, bool strict,
                           QueryLocation query_location) {
-	TextReader reader(wkt_text.GetData(), static_cast<uint32_t>(wkt_text.GetSize()));
-	reader.SetQueryLocation(query_location);
-	bool trailing_text;
-	if (TryParseText(wkt_text, reader, result, heap, trailing_text)) {
+	std::string error_message;
+	GeometryTextParser parser(text, heap.GetAllocator(), error_message);
+	if (TryParseText(text, parser, result, heap)) {
 		return true;
 	}
-	if (trailing_text && !strict) {
+	if (parser.HasTrailingText() && !strict) {
 		return false;
 	}
-	throw reader.MakeError();
-}
-
-bool Geometry::FromString(const string_t &wkt_text, string_t &result, Vector &result_vector, bool strict) {
-	return FromString(wkt_text, result, StringVector::GetStringHeap(result_vector), strict, optional_idx::Invalid());
+	parser.ThrowError(query_location);
 }
 
 idx_t Geometry::TextBound(const string_t &geom) {

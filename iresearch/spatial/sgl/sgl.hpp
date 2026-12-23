@@ -715,47 +715,6 @@ private:
 } // namespace sgl
 
 //======================================================================================================================
-// Conversion
-//======================================================================================================================
-
-namespace sgl {
-
-class wkt_reader {
-public:
-	explicit wkt_reader(allocator &alloc) : alloc(alloc), buf(nullptr), end(nullptr), pos(nullptr), error(nullptr) {
-	}
-
-	wkt_reader(const wkt_reader &other) = delete;
-	wkt_reader &operator=(const wkt_reader &other) = delete;
-	wkt_reader(wkt_reader &&other) = delete;
-	wkt_reader &operator=(wkt_reader &&other) = delete;
-
-	bool try_parse(geometry &out, const char *buf, const size_t size) {
-		return try_parse(out, buf, buf + size);
-	}
-	bool try_parse(geometry &out, const char *cstr) {
-		return try_parse(out, cstr, cstr + strlen(cstr));
-	}
-	bool try_parse(geometry &out, const char *buf, const char *end);
-
-	const char *get_error_message() const;
-
-private:
-	void match_ws();
-	bool match_str(const char *str);
-	bool match_char(char c);
-	bool match_number(double &val);
-
-	allocator &alloc;
-	const char *buf;
-	const char *end;
-	const char *pos;
-	const char *error;
-};
-
-} // namespace sgl
-
-//======================================================================================================================
 // Math
 //======================================================================================================================
 namespace sgl {

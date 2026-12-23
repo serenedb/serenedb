@@ -2868,34 +2868,27 @@ struct ST_GeomFromText {
 	//------------------------------------------------------------------------------------------------------------------
 	// Execute
 	//------------------------------------------------------------------------------------------------------------------
+	[[noreturn]] IRS_NO_INLINE static void ThrowError(const std::string &error) {
+		throw InvalidInputException(error);
+	}
+
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &lstate = LocalState::ResetAndGet(state);
-		auto &alloc = lstate.GetAllocator();
+		const auto ignore_invalid =
+		    state.expr.Cast<BoundFunctionExpression>().BindInfo()->Cast<BindData>().ignore_invalid;
+		auto &heap = StringVector::GetStringHeap(result);
 
-		const auto &func_expr = state.expr.Cast<BoundFunctionExpression>();
-		const auto &bind_data = func_expr.BindInfo()->Cast<BindData>();
-		const auto ignore_invalid = bind_data.ignore_invalid;
-
-		sgl::wkt_reader reader(alloc);
-
-		UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(),
-		                                           [&](const string_t &wkt) -> std::optional<string_t> {
-			                                           const auto wkt_ptr = wkt.GetDataUnsafe();
-			                                           const auto wkt_len = wkt.GetSize();
-
-			                                           sgl::geometry geom;
-
-			                                           if (!reader.try_parse(geom, wkt_ptr, wkt_len)) {
-
-				                                           if (ignore_invalid) {
-					                                           return std::nullopt;
-				                                           }
-				                                           const auto error = reader.get_error_message();
-				                                           throw InvalidInputException(error);
-			                                           }
-
-			                                           return lstate.Serialize(result, geom);
-		                                           });
+		std::string error;
+		const auto parse = [&](const string_t &wkt) -> std::optional<string_t> {
+			string_t geom;
+			if (Geometry::TryFromWKT(wkt, geom, heap, error)) [[likely]] {
+				return geom;
+			}
+			if (!ignore_invalid) {
+				ThrowError(error);
+			}
+			return std::nullopt;
+		};
+		UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), parse);
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -2917,7 +2910,6 @@ struct ST_GeomFromText {
 				variant.AddParameter("wkt", LogicalType::VARCHAR);
 				variant.SetReturnType(LogicalType::GEOMETRY());
 
-				variant.SetInit(LocalState::Init);
 				variant.SetBind(Bind);
 				variant.SetFunction(Execute);
 				variant.CanThrowErrors();
@@ -2929,7 +2921,6 @@ struct ST_GeomFromText {
 				variant.SetReturnType(LogicalType::GEOMETRY());
 
 				variant.SetBind(Bind);
-				variant.SetInit(LocalState::Init);
 				variant.SetFunction(Execute);
 				variant.CanThrowErrors();
 			});

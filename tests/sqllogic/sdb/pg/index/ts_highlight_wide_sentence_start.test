@@ -1,11 +1,11 @@
 query
 SELECT ts_highlight('Hi there. Élan vital.', array[10,15]) AS two_bytes,
        ts_highlight('Hi there. 日本 vital.', array[10,16]) AS three_bytes,
-       ts_highlight('Hi there. 🦆 vital.', array[10,14]) AS four_bytes,
+       ts_highlight('Hi there. 𐐀𐐨 vital.', array[10,18]) AS four_bytes,
        ts_highlight('Hi there. Mir vital.', array[10,13]) AS ascii;
 ----
 two_bytes	three_bytes	four_bytes	ascii
-<b>Élan</b> vital	<b>日本</b> vital	<b>🦆</b> vital	<b>Mir</b> vital
+<b>Élan</b> vital	<b>日本</b> vital	<b>𐐀𐐨</b> vital	<b>Mir</b> vital
 
 
 query

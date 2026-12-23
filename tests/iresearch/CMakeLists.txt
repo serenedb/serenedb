@@ -95,6 +95,7 @@ add_library(
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/adaptive_filter_tests.cpp
+    duckdb/async_write_queue_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp

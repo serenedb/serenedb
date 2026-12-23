@@ -126,3 +126,25 @@ DROP TABLE chwr_zstd.default.wr_bulk;
 
 statement ok
 DETACH chwr_zstd;
+
+# Uncompressed, the rows of one INSERT fill more than one request.
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default compression=none' AS chwr_none (TYPE clickhouse);
+
+statement ok
+CREATE TABLE chwr_none.default.wr_requests (id BIGINT PRIMARY KEY, payload VARCHAR);
+
+statement count 150000
+INSERT INTO chwr_none.default.wr_requests SELECT range, repeat('x', 1000) || range FROM range(150000);
+
+query
+SELECT count(*) AS n, sum(id) AS s, sum(length(payload)) AS l, max(payload[1001:]) AS m FROM chwr_none.default.wr_requests;
+----
+n	s	l	m
+150000	11249925000	150788890	99999
+
+statement ok
+DROP TABLE chwr_none.default.wr_requests;
+
+statement ok
+DETACH chwr_none;

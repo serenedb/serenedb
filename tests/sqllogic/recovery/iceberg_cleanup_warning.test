@@ -41,6 +41,42 @@ count
 1
 
 
+# Without the warning in the log, the COPY still reports its own error.
+statement ok
+SET logging_level = 'error';
+
+
+statement error an Iceberg table already exists at this location
+COPY (
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/errors_only/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  SELECT * FROM other
+) TO '${__TEST_DIR__}/errors_only' (FORMAT ICEBERG);
+
+statement ok
+RESET logging_level;
+
+
+statement ok
+SET enable_logging = false;
+
+
+statement error an Iceberg table already exists at this location
+COPY (
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/unlogged/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  SELECT * FROM other
+) TO '${__TEST_DIR__}/unlogged' (FORMAT ICEBERG);
+
+statement ok
+SET enable_logging = true;
+
+
+query
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg COPY cleanup%';
+----
+count
+1
+
+
 statement ok
 SET sdb_faults = '-iceberg_cleanup_delete_fails';
 

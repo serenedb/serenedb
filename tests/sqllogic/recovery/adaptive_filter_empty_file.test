@@ -32,6 +32,12 @@ COPY (SELECT CASE WHEN i < 2048 THEN i % 100 ELSE 200000 + i END AS a, i % 10 AS
 TO '${__TEST_DIR__}/pruned_without_c.parquet' (ROW_GROUP_SIZE 2048);
 
 statement ok
+COPY (SELECT i AS a, i % 10 AS b FROM range(100000) t(i)) TO '${__TEST_DIR__}/without_c_1.parquet';
+
+statement ok
+COPY (SELECT i AS a, i % 10 AS b FROM range(100000) t(i)) TO '${__TEST_DIR__}/without_c_2.parquet';
+
+statement ok
 CALL enable_logging('AdaptiveFilter', storage = 'memory');
 
 query
@@ -103,3 +109,24 @@ file	source
 full_1.parquet	INITIAL
 pruned_without_c.parquet	INITIAL
 full_2.parquet	SEEDED
+
+# An order learned for other filters replaces the one from before them.
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/full_1.parquet', '${__TEST_DIR__}/without_c_1.parquet', '${__TEST_DIR__}/without_c_2.parquet', '${__TEST_DIR__}/full_2.parquet'], union_by_name = true)
+WHERE a > 100 AND b > 3 AND (c < 50 OR c IS NULL);
+----
+count
+179820
+
+query
+SELECT parse_filename(file_path) AS file, info['source'] AS source FROM sdb_logs_parsed('AdaptiveFilter')
+WHERE event = 'INIT' AND file_path <> '' ORDER BY timestamp;
+----
+file	source
+full_1.parquet	INITIAL
+without_c_1.parquet	INITIAL
+without_c_2.parquet	SEEDED
+full_2.parquet	INITIAL

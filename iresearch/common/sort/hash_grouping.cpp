@@ -184,8 +184,7 @@ void HashGrouping::OrderBatches() {
 			batches[i].backwards = may_read_backwards && last < first;
 			keyed.push_back({batches[i].backwards ? last : first, batches[i]});
 		}
-		absl::c_stable_sort(keyed,
-		                    [](const KeyedBatch &lhs, const KeyedBatch &rhs) { return lhs.first < rhs.first; });
+		absl::c_stable_sort(keyed, [](const KeyedBatch &lhs, const KeyedBatch &rhs) { return lhs.first < rhs.first; });
 		absl::c_transform(keyed, batches.begin(), [](const KeyedBatch &keyed_batch) { return keyed_batch.batch; });
 	}
 

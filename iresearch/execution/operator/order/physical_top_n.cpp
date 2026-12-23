@@ -14,9 +14,10 @@
 
 namespace duckdb {
 
-PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders,
-                           idx_t limit, idx_t offset, std::shared_ptr<DynamicFilterData> dynamic_filter_p,
-                           idx_t estimated_cardinality, std::vector<idx_t> projections_p)
+PhysicalTopN::PhysicalTopN(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                           std::vector<BoundOrderByNode> orders, idx_t limit, idx_t offset,
+                           std::shared_ptr<DynamicFilterData> dynamic_filter_p, idx_t estimated_cardinality,
+                           std::vector<idx_t> projections_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::TOP_N, std::move(types), estimated_cardinality),
       orders(std::move(orders)), limit(limit), offset(offset), dynamic_filter(std::move(dynamic_filter_p)),
       projections(std::move(projections_p)) {

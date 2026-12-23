@@ -49,7 +49,8 @@ public:
 	void VisitPartitions(const idx_t row_idx, const idx_t count, OP &&op) const {
 		for (idx_t begin = 0; begin < count;) {
 			idx_t n = 1;
-			const auto end = WindowBoundariesState::FindNextStart(partition_mask, row_idx + begin + 1, row_idx + count, n);
+			const auto end =
+			    WindowBoundariesState::FindNextStart(partition_mask, row_idx + begin + 1, row_idx + count, n);
 			op(Starts(row_idx + begin), begin, end - row_idx);
 			begin = end - row_idx;
 		}
@@ -267,7 +268,8 @@ void WindowConstantAggregatorLocalState::Evaluate(const WindowConstantAggregator
 			}
 			++partition;
 		}
-		std::fill(matches.data() + begin, matches.data() + end, UnsafeNumericCast<sel_t>(gstate.ResultIndex(partition)));
+		std::fill(matches.data() + begin, matches.data() + end,
+		          UnsafeNumericCast<sel_t>(gstate.ResultIndex(partition)));
 		is_constant = end - begin == count;
 	});
 	// Optimize constant result

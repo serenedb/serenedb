@@ -129,10 +129,9 @@ struct SortedAggregateBindData : public FunctionData {
 
 	SortedAggregateBindData(const SortedAggregateBindData &other)
 	    : FunctionData(other), context(other.context), function(other.function), orders(other.orders),
-	      argument_count(other.argument_count),
-	      buffered_cols(other.buffered_cols), buffered_types(other.buffered_types),
-	      buffered_struct_type(other.buffered_struct_type), buffered_funcs(other.buffered_funcs),
-	      sorted_on_args(other.sorted_on_args), threshold(other.threshold) {
+	      argument_count(other.argument_count), buffered_cols(other.buffered_cols),
+	      buffered_types(other.buffered_types), buffered_struct_type(other.buffered_struct_type),
+	      buffered_funcs(other.buffered_funcs), sorted_on_args(other.sorted_on_args), threshold(other.threshold) {
 		if (other.bind_info) {
 			bind_info = other.bind_info->Copy();
 		}
@@ -154,7 +153,8 @@ struct SortedAggregateBindData : public FunctionData {
 		return function == other.function && buffered_types == other.buffered_types &&
 		       argument_count == other.argument_count &&
 		       absl::c_equal(orders, other.orders, [](const auto &lhs, const auto &rhs) {
-			       return lhs.column == rhs.column && lhs.order_type == rhs.order_type && lhs.null_order == rhs.null_order;
+			       return lhs.column == rhs.column && lhs.order_type == rhs.order_type &&
+			              lhs.null_order == rhs.null_order;
 		       });
 	}
 
@@ -488,7 +488,8 @@ struct SortedAggregateFunction {
 				row_count += groups[end++]->total_capacity;
 			} while (end < count && row_count + groups[end]->total_capacity <= most);
 			if (row_count != 0) {
-				Update(finalize_state, inner_input, std::span(groups).subspan(begin, end - begin), pointers[begin], row_count);
+				Update(finalize_state, inner_input, std::span(groups).subspan(begin, end - begin), pointers[begin],
+				       row_count);
 			}
 			begin = end;
 		}

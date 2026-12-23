@@ -285,11 +285,10 @@ struct QuantileScalarFallback : QuantileOperation {
 			finalize_data.ReturnNull();
 			return;
 		}
-		SelectQuantiles<string_t, true>(finalize_data, state.linked_list,
-		                                [&](idx_t, const auto &, const string_t *sort_key) {
-			                                DecodeQuantileSortKey<COLLATED>(
-			                                    finalize_data, *sort_key, finalize_data.result, finalize_data.result_idx);
-		                                });
+		SelectQuantiles<string_t, true>(
+		    finalize_data, state.linked_list, [&](idx_t, const auto &, const string_t *sort_key) {
+			    DecodeQuantileSortKey<COLLATED>(finalize_data, *sort_key, finalize_data.result, finalize_data.result_idx);
+		    });
 	}
 };
 

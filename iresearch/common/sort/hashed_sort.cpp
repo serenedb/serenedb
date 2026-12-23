@@ -44,7 +44,8 @@ ScanPlaces::ScanPlaces(std::vector<HashGrouping::Batch> batches) {
 }
 
 void ScanPlaces::Fill(idx_t row, const idx_t count, int64_t *places) const {
-	const auto after = absl::c_upper_bound(ranges, row, [](const idx_t lhs, const Range &rhs) { return lhs < rhs.begin; });
+	const auto after =
+	    absl::c_upper_bound(ranges, row, [](const idx_t lhs, const Range &rhs) { return lhs < rhs.begin; });
 	auto range = NumericCast<idx_t>(after - ranges.begin()) - 1;
 	const auto end = row + count;
 	while (row < end) {
@@ -701,8 +702,7 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 				for (idx_t column = 0; column < chunk.ColumnCount(); ++column) {
 					placed.data[column].Reference(chunk.data[column]);
 				}
-				hash_group.places->Fill(row, chunk.size(),
-				                        FlatVector::GetDataMutable<int64_t>(placed.data.back()));
+				hash_group.places->Fill(row, chunk.size(), FlatVector::GetDataMutable<int64_t>(placed.data.back()));
 				placed.SetChildCardinality(chunk.size());
 			}
 			sort->Sink(context, in_scan_order ? placed : chunk, sink);

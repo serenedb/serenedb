@@ -70,8 +70,7 @@ struct HistogramStringFunctor : HistogramStringFunctorBase {
 struct HistogramGenericFunctor : HistogramStringFunctorBase {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
-		CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
-		                                    OrderModifiers());
+		CreateSortKeyHelpers::DecodeSortKey(value, result, offset, OrderModifiers());
 	}
 
 	static Vector CreateExtraState() {

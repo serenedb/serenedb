@@ -139,8 +139,7 @@ void PhysicalRangeJoin::GlobalSortedTable::InitializeMatches() {
 }
 
 PhysicalRangeJoin::SortedTableReader::SortedTableReader(const GlobalSortedTable &table)
-    : rows(*table.sorted), gatherer(table.sorted->Format()),
-      repeated(STANDARD_VECTOR_SIZE) {
+    : rows(*table.sorted), gatherer(table.sorted->Format()), repeated(STANDARD_VECTOR_SIZE) {
 }
 
 void PhysicalRangeJoin::SortedTableReader::Gather(const idx_t begin, std::span<const idx_t> positions,

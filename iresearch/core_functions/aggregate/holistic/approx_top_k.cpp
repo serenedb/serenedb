@@ -351,7 +351,8 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 	auto states = state_vector.Values<ApproxTopKState *>();
 	for (idx_t i = 0; i < count; i++) {
 		if (input.IsValid(i)) {
-			ApproxTopKOperation::Operation(*states[i].GetValue(), input.Key(i), input.Value(i), aggr_input, inputs[1], i);
+			ApproxTopKOperation::Operation(*states[i].GetValue(), input.Key(i), input.Value(i), aggr_input, inputs[1],
+			                               i);
 		}
 	}
 }

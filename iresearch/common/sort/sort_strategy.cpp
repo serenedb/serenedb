@@ -113,12 +113,11 @@ std::unique_ptr<LocalSourceState> SortStrategy::GetLocalSourceState(ExecutionCon
 	return std::make_unique<LocalSourceState>();
 }
 
-std::unique_ptr<SortStrategy> SortStrategy::Factory(ClientContext &client,
-                                               const std::vector<std::unique_ptr<Expression>> &partition_bys,
-                                               const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
-                                               const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-                                               const OperatorPartitionInfo &partition_info,
-                                               idx_t estimated_cardinality) {
+std::unique_ptr<SortStrategy>
+SortStrategy::Factory(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
+                      const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
+                      const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
+                      const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality) {
 	if (partition_info.RequiresPartitionColumns()) {
 		return std::make_unique<PartitionedSort>(client, order_bys, payload_types, partition_info);
 	}
@@ -134,13 +133,11 @@ std::unique_ptr<SortStrategy> SortStrategy::Factory(ClientContext &client,
 	return std::make_unique<NaturalSort>(payload_types);
 }
 
-std::unique_ptr<SortStrategy> SortStrategy::ForWindow(ClientContext &client,
-                                                      const std::vector<std::unique_ptr<Expression>> &partition_bys,
-                                                      const std::vector<BoundOrderByNode> &order_bys,
-                                                      const Types &payload_types,
-                                                      const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-                                                      const OperatorPartitionInfo &partition_info,
-                                                      idx_t estimated_cardinality) {
+std::unique_ptr<SortStrategy>
+SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
+                        const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
+                        const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
+                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality) {
 	const bool may_be_ordered = partition_info.RequiresBatchIndex() || TaskScheduler::QueryThreads(client) == 1;
 	if (partition_info.RequiresPartitionColumns() || (partition_bys.empty() && order_bys.empty())) {
 		return Factory(client, partition_bys, order_bys, payload_types, partitions_stats, partition_info,

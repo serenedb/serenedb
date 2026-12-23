@@ -172,8 +172,7 @@ std::array<LogicalType, 2> ListSortKeyTypes(const ListSortBindData &info) {
 }
 
 std::array<OrderModifiers, 2> ListSortKeyModifiers(const ListSortBindData &info) {
-	return {OrderModifiers(info.order_type, info.null_order),
-	        OrderModifiers()};
+	return {OrderModifiers(info.order_type, info.null_order), OrderModifiers()};
 }
 
 struct ListToSort {
@@ -188,8 +187,8 @@ struct ListToSort {
 
 struct ListSortLocalState : public FunctionLocalState {
 	explicit ListSortLocalState(const ListSortBindData &info)
-	    : element_keys(info), keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0,
-	                               irs::KeyColumns::TextOwner::Caller) {
+	    : element_keys(info),
+	      keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0, irs::KeyColumns::TextOwner::Caller) {
 		key_chunk.Initialize(info.context, ListSortKeyTypes(info), {false, true});
 	}
 

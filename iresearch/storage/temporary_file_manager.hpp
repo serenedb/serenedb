@@ -393,7 +393,8 @@ public:
 		}
 	};
 
-	TemporaryRunFile(TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle, std::atomic<idx_t> &evicted_data);
+	TemporaryRunFile(TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle,
+	                 std::atomic<idx_t> &evicted_data);
 	~TemporaryRunFile();
 
 	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);

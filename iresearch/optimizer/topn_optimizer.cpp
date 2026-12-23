@@ -446,8 +446,7 @@ std::unique_ptr<LogicalOperator> TopN::Optimize(std::unique_ptr<LogicalOperator>
 		topn->unpruned_offset = limit.unpruned_offset;
 		topn->projection_map = std::move(order_by.projection_map);
 		topn->AddChild(std::move(order_by.children[0]));
-		topn->SetEstimatedCardinality(
-		    std::min<idx_t>(limit_val, topn->children[0]->EstimateCardinality(context)));
+		topn->SetEstimatedCardinality(std::min<idx_t>(limit_val, topn->children[0]->EstimateCardinality(context)));
 		op = std::move(topn);
 
 		// Lift the TopN's child projection above it so its computed expressions

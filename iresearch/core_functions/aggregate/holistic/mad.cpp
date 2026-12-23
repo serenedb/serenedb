@@ -266,7 +266,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				continue;
 			}
 
-			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, ranges, frames.size(), n, result, quantile)
+			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, ranges, frames.size(), n, result,
+			                                                             quantile)
 			           : window_state.template WindowScalar<MEDIAN_TYPE, false>(n, result, quantile, bind_data.desc);
 
 			QuantileInterpolator<false> interp(quantile, n);

@@ -196,8 +196,8 @@ void RowOperations::FinalizeStates(RowOperationsState &state, const TupleDataLay
 	}
 }
 
-void RowOperations::FinalizeState(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
-                                  Vector &result) {
+void RowOperations::FinalizeState(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses,
+                                  idx_t aggr_idx, Vector &result) {
 	if (!state.addresses) {
 		state.addresses = std::make_unique<Vector>(LogicalType::POINTER);
 	}

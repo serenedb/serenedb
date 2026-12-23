@@ -544,8 +544,7 @@ struct ModeFallbackFunction : BaseModeFunction<TYPE_OP> {
 		auto highest_frequency = state.Scan();
 		if (highest_frequency != state.frequency_map->end()) {
 			CreateSortKeyHelpers::DecodeSortKey(highest_frequency->first, finalize_data.result,
-			                                    finalize_data.result_idx,
-			                                    OrderModifiers());
+			                                    finalize_data.result_idx, OrderModifiers());
 		} else {
 			finalize_data.ReturnNull();
 		}

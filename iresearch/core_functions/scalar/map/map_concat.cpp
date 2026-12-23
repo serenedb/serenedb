@@ -23,8 +23,7 @@ struct MapConcatInput {
 		if (!sort_keys) {
 			auto &keys = MapVector::GetKeys(map);
 			sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-			CreateSortKeyHelpers::CreateSortKey(
-			    keys, OrderModifiers(), *sort_key_data);
+			CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(), *sort_key_data);
 			sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
 		}
 		return *sort_keys;

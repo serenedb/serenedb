@@ -911,8 +911,7 @@ void CreateSortKeyInternal(const Vector &input, idx_t count, OrderModifiers modi
 	CreateSortKeyInternal(sort_key_data, {modifiers}, false, result, count, exact);
 }
 
-void CreateSortKeyInternal(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result,
-                           bool exact) {
+void CreateSortKeyInternal(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result, bool exact) {
 	D_ASSERT(modifiers.size() == input.ColumnCount());
 	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	sort_key_data.reserve(modifiers.size());

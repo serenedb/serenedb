@@ -88,10 +88,10 @@ protected:
 	EvictionResult EvictBlocks(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
 	                                   std::unique_ptr<FileBuffer> *buffer = nullptr);
 	EvictionResult EvictBlocksExhaustively(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
-	                                               std::unique_ptr<FileBuffer> *buffer = nullptr);
+	                                       std::unique_ptr<FileBuffer> *buffer = nullptr);
 	EvictionResult TryReserve(MemoryTag tag, idx_t extra_memory, idx_t memory_limit, MemoryUsageCaches caches);
 	EvictionResult TryEvict(QueryContext context, MemoryTag tag, idx_t extra_memory, idx_t memory_limit,
-	                                std::unique_ptr<FileBuffer> *buffer);
+	                        std::unique_ptr<FileBuffer> *buffer);
 	EvictionResult EvictBlocksInternal(QueryContext context, EvictionQueue &queue, MemoryTag tag,
 	                                           idx_t extra_memory, idx_t memory_limit, idx_t keep,
 	                                           std::unique_ptr<FileBuffer> *buffer);

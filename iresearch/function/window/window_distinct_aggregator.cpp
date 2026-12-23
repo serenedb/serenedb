@@ -526,8 +526,8 @@ void WindowDistinctSortTree::Build(ClientContext &context, WindowDistinctAggrega
 	});
 }
 
-void WindowDistinctSortTree::BuildRuns(const idx_t level_nr, const idx_t begin, const idx_t end,
-                                       const idx_t run_length, WindowDistinctAggregatorLocalState &ldastate) {
+void WindowDistinctSortTree::BuildRuns(const idx_t level_nr, const idx_t begin, const idx_t end, const idx_t run_length,
+                                       WindowDistinctAggregatorLocalState &ldastate) {
 	auto &aggr = gdastate.aggr;
 	auto &cursor = *ldastate.cursor;
 	auto &levels_flat_native = gdastate.levels_flat_native;

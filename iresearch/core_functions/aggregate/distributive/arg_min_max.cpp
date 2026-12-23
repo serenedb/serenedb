@@ -763,12 +763,10 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunct
 		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<hugeint_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::UINT128:
-		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(
-		    function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::INTERVAL:
-		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
-		    function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	default:
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {

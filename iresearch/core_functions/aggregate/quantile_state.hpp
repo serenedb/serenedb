@@ -225,7 +225,8 @@ public:
 	}
 
 private:
-	bool IsCheaperThanUpdating(const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
+	bool IsCheaperThanUpdating(const SubFrames *frames, const idx_t count, const idx_t selects,
+	                           const SubFrames &prevs) {
 		auto updating = count * selects * Costs::kFrameSelect;
 		auto previous = &prevs;
 		for (idx_t i = 0; i < count; ++i) {

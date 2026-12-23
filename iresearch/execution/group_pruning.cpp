@@ -261,8 +261,8 @@ void TopCandidates::Compact() {
 	const auto begin = rows.get();
 	auto count = row_count;
 	if (!distinct) {
-		irs::ordering::RadixSortInPlace(
-		    std::span(begin, count), irs::ordering::OneWord {[](data_ptr_t row) { return cast_pointer_to_uint64(row); }});
+		const auto address = [](data_ptr_t row) { return cast_pointer_to_uint64(row); };
+		irs::ordering::RadixSortInPlace(std::span(begin, count), irs::ordering::OneWord {address});
 		count = NumericCast<idx_t>(std::ranges::unique(begin, begin + count).begin() - begin);
 		distinct = true;
 	}

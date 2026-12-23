@@ -156,7 +156,8 @@ static std::vector<std::unique_ptr<Expression>> ExtractFields(FunctionBinder &fu
 }
 
 //! Pushes collations into the fields of a STRUCT/TUPLE, or the tag and members of a UNION, using invoke with a lambda
-//! that rebuilds the value and preserves NULLs. Evaluates the source once. Returns false if no fields require collation.
+//! that rebuilds the value and preserves NULLs. Evaluates the source once. Returns false if no fields require
+//! collation.
 static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
                                 CollationType type) {
 	const Identifier lambda_parameter("x");

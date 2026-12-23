@@ -52,7 +52,8 @@ private:
 	optional_ptr<LogicalOrder> FindLogicalOrder(const LogicalLimit &logical_limit) const;
 	static optional_ptr<LogicalGet> FindOrderedScan(const std::vector<PushdownFilterTarget> &scans,
 	                                                ColumnIndex &column_index);
-	static optional_ptr<LogicalGet> FindGroupScan(LogicalAggregate &aggregate, idx_t group, StorageIndex &storage_index);
+	static optional_ptr<LogicalGet> FindGroupScan(LogicalAggregate &aggregate, idx_t group,
+	                                              StorageIndex &storage_index);
 	// row_limit, row_offset, primary_order, logical_get, logical_limit
 	std::unique_ptr<RowGroupOrderOptions>
 	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset,

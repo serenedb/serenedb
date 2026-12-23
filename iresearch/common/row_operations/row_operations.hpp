@@ -62,10 +62,10 @@ struct RowOperations {
 	static void CombineStates(RowOperationsState &state, TupleDataLayout &layout, Vector &sources, Vector &targets,
 	                          AggregateCombineType combine_type = AggregateCombineType::ALLOW_DESTRUCTIVE);
 	//! finalize - unaligned addresses, updated
-	static void FinalizeStates(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses, DataChunk &result,
-	                           idx_t aggr_idx);
-	static void FinalizeState(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses, idx_t aggr_idx,
-	                          Vector &result);
+	static void FinalizeStates(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses,
+	                           DataChunk &result, idx_t aggr_idx);
+	static void FinalizeState(RowOperationsState &state, const TupleDataLayout &layout, Vector &addresses,
+	                          idx_t aggr_idx, Vector &result);
 };
 
 } // namespace duckdb

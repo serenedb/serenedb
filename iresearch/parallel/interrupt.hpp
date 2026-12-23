@@ -134,10 +134,10 @@ public:
 			return SourceResultType::FINISHED;
 		}
 		if (produced) {
-			// The remaining tasks can only start once the other tasks of this stage have finished. This task has already
-			// handed rows to the sink, which may in turn be waiting for this task (e.g., a partitioned COPY cannot flush
-			// until every producer has combined), so blocking here could deadlock: let the tasks that are still running
-			// finish instead.
+			// The remaining tasks can only start once the other tasks of this stage have finished. This task has
+			// already handed rows to the sink, which may in turn be waiting for this task (e.g., a partitioned COPY
+			// cannot flush until every producer has combined), so blocking here could deadlock: let the tasks that are
+			// still running finish instead.
 			return SourceResultType::FINISHED;
 		}
 		return BlockSource(interrupt_state);

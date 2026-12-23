@@ -366,9 +366,8 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 		CreateFirstGroups();
 		rank = GroupRank::TryCreate(radix_ht);
 		if (group_limit.LeadsByGroup(radix_ht.op.GroupCount())) {
-			group_bound =
-			    std::make_unique<irs::GroupBound>(BufferAllocator::Get(context), radix_ht.group_types,
-			                                      radix_ht.op.group_stats, group_limit, number_of_threads);
+			group_bound = std::make_unique<irs::GroupBound>(BufferAllocator::Get(context), radix_ht.group_types,
+			                                                radix_ht.op.group_stats, group_limit, number_of_threads);
 		}
 		pruning = TryCreatePruning(radix_ht, rank.get());
 	}
@@ -1366,8 +1365,7 @@ idx_t RadixPartitionedHashTable::MaxThreads(GlobalSinkState &sink_p) const {
 			filled++;
 		}
 	}
-	const auto max_threads =
-	    std::min<idx_t>(TaskScheduler::QueryThreads(sink.context), std::max<idx_t>(filled, 1));
+	const auto max_threads = std::min<idx_t>(TaskScheduler::QueryThreads(sink.context), std::max<idx_t>(filled, 1));
 	sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
 	    sink.context, sink.stored_allocators_size + max_threads * sink.max_partition_size);
 
@@ -1870,8 +1868,8 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 				const auto kept = DropBeyondBound(sink, chunks, partition.alive);
 				if (kept != 0) {
 					ht->CombineRows(chunks.Collection(), chunks.RowLocations(),
-					                kept == chunks.Count() ? *FlatVector::IncrementalSelectionVector() : bound_sel, kept,
-					                partition.alive, chunks.Offset());
+					                kept == chunks.Count() ? *FlatVector::IncrementalSelectionVector() : bound_sel,
+					                kept, partition.alive, chunks.Offset());
 				}
 				partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
 			}

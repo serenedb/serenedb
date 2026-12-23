@@ -630,8 +630,9 @@ void IEJoinLocalSourceState::InitializeTask() {
 		left_base = 0;
 		right_base = 0;
 
-		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p, std::move(gsource.b[task->thread_idx]),
-		                                       gsource.op.conditions, task->range);
+		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p,
+		                                       std::move(gsource.b[task->thread_idx]), gsource.op.conditions,
+		                                       task->range);
 		inner_begin = joiner->i;
 		break;
 	case IEJoinSourceStage::OUTER:

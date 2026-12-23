@@ -19,34 +19,15 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <faiss/MetricType.h>
-#include <faiss/impl/ScalarQuantizer.h>
-#include <faiss/impl/scalar_quantizer/sq8_batch.h>
 
 #include <limits>
+#include <optional>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/quantizers/scalar_codec.hpp"
 
 namespace irs::quantizers {
 namespace {
-
-faiss::ScalarQuantizer::QuantizerType FaissScalarType(
-  VectorQuantization quant) {
-  switch (quant) {
-    case VectorQuantization::SQ4:
-      return faiss::ScalarQuantizer::QuantizerType::QT_4bit;
-    case VectorQuantization::USQ8:
-      return faiss::ScalarQuantizer::QuantizerType::QT_8bit_uniform;
-    case VectorQuantization::USQ4:
-      return faiss::ScalarQuantizer::QuantizerType::QT_4bit_uniform;
-    case VectorQuantization::FP16:
-      return faiss::ScalarQuantizer::QuantizerType::QT_fp16;
-    case VectorQuantization::BF16:
-      return faiss::ScalarQuantizer::QuantizerType::QT_bf16;
-    default:
-      return faiss::ScalarQuantizer::QuantizerType::QT_8bit;
-  }
-}
 
 constexpr size_t kEncodeTile = kFastScanBbs;
 
@@ -182,7 +163,7 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
   ScalarQuantizerWriter(uint32_t d, VectorQuantization quant)
     : _d{d},
       _quant{quant},
-      _sq{d, FaissScalarType(quant)},
+      _sq{d, quant},
       _vmin(d, std::numeric_limits<float>::max()),
       _vmax(d, std::numeric_limits<float>::lowest()) {
     _sq.trained.assign(TrainedSize(_quant, _d), 0.f);
@@ -234,13 +215,13 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
     }
     for (size_t off = 0; off < n; off += kEncodeTile) {
       const size_t count = std::min(kEncodeTile, n - off);
-      _sq.compute_codes(vecs + off * _d, _codes.data(), count);
+      EncodeScalar(_sq, vecs + off * _d, _codes.data(), count);
       out.WriteData(_codes.data(), count * _sq.code_size);
     }
   }
 
   bool EncodeInto(byte_type* dst, const float* vecs, size_t n) final {
-    _sq.compute_codes(vecs, dst, n);
+    EncodeScalar(_sq, vecs, dst, n);
     return true;
   }
 
@@ -259,7 +240,7 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
  private:
   uint32_t _d;
   VectorQuantization _quant;
-  faiss::ScalarQuantizer _sq;
+  ScalarCodec _sq;
   std::vector<float> _vmin;
   std::vector<float> _vmax;
   std::vector<uint8_t> _codes;
@@ -267,14 +248,12 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
 
 class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
  public:
-  ScalarQuantizerCodeBound(const faiss::ScalarQuantizer& sq,
-                           std::span<const float> query, VectorMetric metric)
+  ScalarQuantizerCodeBound(const ScalarCodec& sq, std::span<const float> query,
+                           VectorMetric metric)
     : _l2{metric == VectorMetric::L2Sqr} {
-    faiss::scalar_quantizer::sq8_batch_train(sq, query.data(), _l2,
-                                             /*integer=*/false, _weights);
+    TrainSq8(sq, query.data(), _l2, false, _weights);
     const size_t d = sq.d;
-    const bool uniform =
-      sq.qtype == faiss::ScalarQuantizer::QuantizerType::QT_8bit_uniform;
+    const bool uniform = sq.quant == VectorQuantization::USQ8;
     const float* vmin = sq.trained.data();
     const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
     const size_t stride = uniform ? 0 : 1;
@@ -310,12 +289,12 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
 
   void Score(const byte_type* base, uint32_t record_size,
              std::span<const uint32_t> ids, score_t* out) const final {
-    faiss::scalar_quantizer::sq8_batch_score_n(
+    ScoreSq8(
       _weights,
       [&](size_t j) {
         return base + static_cast<size_t>(ids[j]) * record_size;
       },
-      ids.size(), out, 0);
+      ids.size(), out);
   }
 
   void Bounds(std::span<const score_t> scores, score_t* lower,
@@ -358,7 +337,7 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
                           std::numeric_limits<score_t>::infinity());
   }
 
-  faiss::scalar_quantizer::SQ8BatchWeights _weights;
+  Sq8Weights _weights;
   double _margin = 0;
   double _round = 0;
   double _radius = 0;
@@ -371,7 +350,7 @@ class ScalarQuantizerStats final : public QuantizerStats {
  public:
   ScalarQuantizerStats(uint32_t d, VectorQuantization quant,
                        std::span<const byte_type> stats)
-    : _sq{d, FaissScalarType(quant)}, _quant{quant} {
+    : _sq{d, quant}, _quant{quant} {
     _sq.trained.assign(ScalarQuantizerWriter::TrainedSize(quant, d), 0.f);
     const size_t want = _sq.trained.size() * sizeof(float);
     SDB_ASSERT(stats.size() >= want);
@@ -387,9 +366,8 @@ class ScalarQuantizerStats final : public QuantizerStats {
 
   std::shared_ptr<const QuantizerCodeBound> MakeCodeBound(
     std::span<const float> query, VectorMetric metric) const final {
-    const auto qt = _sq.qtype;
-    if ((qt != faiss::ScalarQuantizer::QuantizerType::QT_8bit &&
-         qt != faiss::ScalarQuantizer::QuantizerType::QT_8bit_uniform) ||
+    if ((_quant != VectorQuantization::SQ8 &&
+         _quant != VectorQuantization::USQ8) ||
         _sq.code_size != _sq.d || query.size() != _sq.d ||
         (metric != VectorMetric::L2Sqr &&
          metric != VectorMetric::InnerProduct &&
@@ -399,10 +377,10 @@ class ScalarQuantizerStats final : public QuantizerStats {
     return std::make_shared<const ScalarQuantizerCodeBound>(_sq, query, metric);
   }
 
-  const faiss::ScalarQuantizer& Sq() const noexcept { return _sq; }
+  const ScalarCodec& Sq() const noexcept { return _sq; }
 
  private:
-  faiss::ScalarQuantizer _sq;
+  ScalarCodec _sq;
   VectorQuantization _quant;
 };
 
@@ -415,7 +393,7 @@ class ScalarQuantizerCodebook final : public QuantizerCodebook {
 
   std::unique_ptr<QuantizerReader> MakeReader() const final;
 
-  const faiss::ScalarQuantizer& Sq() const noexcept { return _stats->Sq(); }
+  const ScalarCodec& Sq() const noexcept { return _stats->Sq(); }
   std::span<const float> Query() const noexcept { return _query; }
 
  private:
@@ -428,12 +406,11 @@ class ScalarQuantizerReader final : public QuantizerReader {
  public:
   ScalarQuantizerReader(std::shared_ptr<const ScalarQuantizerCodebook<M>> cb)
     : _cb{std::move(cb)} {
-    _dc.reset(_cb->Sq().get_distance_computer(
-      M == VectorMetric::L2Sqr ? faiss::MetricType::METRIC_L2
-                               : faiss::MetricType::METRIC_INNER_PRODUCT));
-    _dc->code_size = _cb->Sq().code_size;
-    _dc->set_query(_cb->Query().data());
     PrepareFast(_cb->Query(), /*integer=*/true);
+    if (!_fast) {
+      _dc.emplace(_cb->Sq(), M == VectorMetric::L2Sqr);
+      _dc->SetQuery(_cb->Query().data());
+    }
     _query = _cb->Query();
     PrepareErrors();
   }
@@ -447,27 +424,18 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,
                     score_t* out) final {
-    SDB_ASSERT(_dc);
     const size_t cs = _cb->Sq().code_size;
     SDB_ASSERT(block.size() % cs == 0);
     const size_t n = block.size() / cs;
     const byte_type* c = block.data();
     if (_fast) {
-      faiss::scalar_quantizer::sq8_batch_score_n(
-        _weights, [&](size_t j) { return c + j * cs; }, n, out, 0);
+      ScoreSq8(_weights, [&](size_t j) { return c + j * cs; }, n, out);
       return;
     }
-    size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-      _dc->distance_to_code_batch_4(c + i * cs, c + (i + 1) * cs,
-                                    c + (i + 2) * cs, c + (i + 3) * cs, out[i],
-                                    out[i + 1], out[i + 2], out[i + 3]);
-    }
-    for (; i < n; ++i) {
-      out[i] = _dc->distance_to_code(c + i * cs);
-    }
+    SDB_ASSERT(_dc);
+    _dc->Score({.base = c, .stride = cs}, n, out);
     if constexpr (M == VectorMetric::L2Sqr) {
-      for (i = 0; i < n; ++i) {
+      for (size_t i = 0; i < n; ++i) {
         out[i] = -out[i];
       }
     }
@@ -476,29 +444,23 @@ class ScalarQuantizerReader final : public QuantizerReader {
   void ComputeGathered(const byte_type* base, uint32_t record_size,
                        std::span<const uint32_t> ids, score_t /*threshold*/,
                        score_t* out) final {
-    SDB_ASSERT(_dc);
     const auto row = [&](size_t j) {
       return base + static_cast<size_t>(ids[j]) * record_size;
     };
     const size_t n = ids.size();
     if (_fast) {
-      faiss::scalar_quantizer::sq8_batch_score_n(_weights, row, n, out, 0);
+      ScoreSq8(_weights, row, n, out);
       return;
     }
+    SDB_ASSERT(_dc);
     for (size_t j = 0; j < n; ++j) {
       __builtin_prefetch(row(j), 0, 3);
       __builtin_prefetch(row(j) + record_size - 1, 0, 3);
     }
-    size_t i = 0;
-    for (; i + 4 <= n; i += 4) {
-      _dc->distance_to_code_batch_4(row(i), row(i + 1), row(i + 2), row(i + 3),
-                                    out[i], out[i + 1], out[i + 2], out[i + 3]);
-    }
-    for (; i < n; ++i) {
-      out[i] = _dc->distance_to_code(row(i));
-    }
+    _dc->Score({.base = base, .stride = record_size, .ids = ids.data()}, n,
+               out);
     if constexpr (M == VectorMetric::L2Sqr) {
-      for (i = 0; i < n; ++i) {
+      for (size_t i = 0; i < n; ++i) {
         out[i] = -out[i];
       }
     }
@@ -512,7 +474,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
       return false;
     }
     const auto& sq = _cb->Sq();
-    if (!_fast || _weights.l2 || sq.qtype != faiss::ScalarQuantizer::QT_8bit ||
+    if (!_fast || _weights.l2 || sq.quant != VectorQuantization::SQ8 ||
         bound.width == 0 || bound.width % 32 != 0 || bound.query_step == 0 ||
         bound.width % bound.query_step != 0 || !bound.rows) {
       return false;
@@ -567,7 +529,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
   }
 
   bool Decode(const byte_type* code, float* out) const final {
-    _cb->Sq().decode(code, out, 1);
+    DecodeScalar(_cb->Sq(), code, out);
     return true;
   }
 
@@ -588,12 +550,13 @@ class ScalarQuantizerReader final : public QuantizerReader {
   }
 
   bool SetQuery(std::span<const float> query) final {
-    SDB_ASSERT(_dc);
     SDB_ASSERT(query.size() == _cb->Sq().d);
-    _dc->set_query(query.data());
-    PrepareFast(query, /*integer=*/false);
     _own_query.assign(query.begin(), query.end());
     _query = _own_query;
+    PrepareFast(_query, false);
+    if (_dc) {
+      _dc->SetQuery(_own_query.data());
+    }
     _level_bias.clear();
     PrepareErrors();
     return true;
@@ -602,15 +565,16 @@ class ScalarQuantizerReader final : public QuantizerReader {
  private:
   template<typename Row>
   void Errors(Row row, std::span<score_t> scores, score_t* errors) {
-    using QT = faiss::ScalarQuantizer::QuantizerType;
     const auto& sq = _cb->Sq();
     const size_t d = sq.d;
     const size_t n = scores.size();
-    if (sq.qtype == QT::QT_fp16 || sq.qtype == QT::QT_bf16) {
-      const double unit = sq.qtype == QT::QT_fp16 ? 0x1p-11 : 0x1p-8;
+    if (sq.quant == VectorQuantization::FP16 ||
+        sq.quant == VectorQuantization::BF16) {
+      const double unit =
+        sq.quant == VectorQuantization::FP16 ? 0x1p-11 : 0x1p-8;
       _decoded.resize(d);
       for (size_t i = 0; i < n; ++i) {
-        sq.decode(row(i), _decoded.data(), 1);
+        DecodeScalar(sq, row(i), _decoded.data());
         double var = 0;
         for (size_t j = 0; j < d; ++j) {
           const double x = _decoded[j];
@@ -632,16 +596,16 @@ class ScalarQuantizerReader final : public QuantizerReader {
   }
 
   void PrepareErrors() {
-    using QT = faiss::ScalarQuantizer::QuantizerType;
     const auto& sq = _cb->Sq();
-    if (sq.qtype == QT::QT_fp16 || sq.qtype == QT::QT_bf16) {
+    if (sq.quant == VectorQuantization::FP16 ||
+        sq.quant == VectorQuantization::BF16) {
       return;
     }
     const size_t d = sq.d;
-    const bool uniform =
-      sq.qtype == QT::QT_8bit_uniform || sq.qtype == QT::QT_4bit_uniform;
-    const bool wide =
-      sq.qtype == QT::QT_8bit || sq.qtype == QT::QT_8bit_uniform;
+    const bool uniform = sq.quant == VectorQuantization::USQ8 ||
+                         sq.quant == VectorQuantization::USQ4;
+    const bool wide = sq.quant == VectorQuantization::SQ8 ||
+                      sq.quant == VectorQuantization::USQ8;
     const double levels = wide ? 255.0 : 15.0;
     const float* vdiff = sq.trained.data() + (uniform ? 1 : d);
     double steps = 0;
@@ -657,7 +621,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     }
     double var = weighted / 12.0;
     if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
-        _fast && _weights.int_ip() && unit > 0) {
+        _fast && IntIp(_weights) && unit > 0) {
       const double t = _weights.int_dot_scale / unit;
       const double mid = _weights.int_sum_scale / unit;
       double rounding = 0;
@@ -672,19 +636,19 @@ class ScalarQuantizerReader final : public QuantizerReader {
   }
 
   void PrepareFast(std::span<const float> query, bool integer) {
-    const auto qt = _cb->Sq().qtype;
-    _fast = (qt == faiss::ScalarQuantizer::QT_8bit ||
-             qt == faiss::ScalarQuantizer::QT_8bit_uniform) &&
-            _cb->Sq().code_size == _cb->Sq().d;
+    const auto quant = _cb->Sq().quant;
+    _fast =
+      (quant == VectorQuantization::SQ8 || quant == VectorQuantization::USQ8) &&
+      _cb->Sq().code_size == _cb->Sq().d;
     if (_fast) {
-      faiss::scalar_quantizer::sq8_batch_train(
-        _cb->Sq(), query.data(), M == VectorMetric::L2Sqr, integer, _weights);
+      TrainSq8(_cb->Sq(), query.data(), M == VectorMetric::L2Sqr, integer,
+               _weights);
     }
   }
 
   std::shared_ptr<const ScalarQuantizerCodebook<M>> _cb;
-  std::unique_ptr<faiss::ScalarQuantizer::SQDistanceComputer> _dc;
-  faiss::scalar_quantizer::SQ8BatchWeights _weights;
+  std::optional<ScalarDistance> _dc;
+  Sq8Weights _weights;
   std::vector<float> _own_query;
   std::span<const float> _query;
   std::vector<float> _level_bias;

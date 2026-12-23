@@ -13,6 +13,9 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 
+#include <cstdint>
+#include <optional>
+
 namespace duckdb {
 class ClientContext;
 }
@@ -20,9 +23,12 @@ class ClientContext;
 namespace tpcds {
 
 struct DSDGenWrapper {
-	//! Create the TPC-DS tables in the given schema with the given suffix
+	//! Create the TPC-DS tables in the given schema with the given suffix; a partial generation keeps tables that exist
 	static void CreateTPCDSSchema(duckdb::ClientContext &context, const duckdb::Identifier &catalog,
-	                              const duckdb::Identifier &schema, std::string suffix, bool keys, bool overwrite);
+	                              const std::vector<duckdb::Identifier> &schema, std::string suffix, bool keys,
+	                              bool overwrite, bool partial);
+	//! Throws when children and step do not describe a part of the data
+	static void ValidateSteps(uint32_t children, std::optional<uint32_t> step);
 
 	static uint32_t QueriesCount();
 	//! Gets the specified TPC-DS Query number as a string
@@ -45,8 +51,11 @@ public:
 	virtual bool CanYield() const = 0;
 };
 
+//! Generates the data of a scale factor, or with step only the step-th of children parts of every table
 std::unique_ptr<DSDGenGenerator> CreateDSDGenGenerator(duckdb::ClientContext &context, double sf,
-                                                          const duckdb::Identifier &catalog,
-                                                          const duckdb::Identifier &schema, std::string suffix);
+                                                       const duckdb::Identifier &catalog,
+                                                       const std::vector<duckdb::Identifier> &schema,
+                                                       std::string suffix,
+                                                       uint32_t children, std::optional<uint32_t> step);
 
 } // namespace tpcds

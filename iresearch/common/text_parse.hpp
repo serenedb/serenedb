@@ -91,7 +91,7 @@ inline bool ScalarDigits(const char *value, idx_t count, uint64_t &out) {
 		const auto chunk = absl::little_endian::Load64(value + pos);
 		const uint64_t found = SwarWord::MaybeZeroBytes(chunk ^ pattern);
 		if (found) {
-			return MinValue<idx_t>(pos + (std::countr_zero(found) >> 3), size);
+			return std::min<idx_t>(pos + (std::countr_zero(found) >> 3), size);
 		}
 	}
 	return size;
@@ -1212,6 +1212,9 @@ private:
 					return Failed(TextFailure::SYNTAX, ptr - value);
 				}
 				ptr++;
+				if (ptr != end && (*ptr == '+' || *ptr == '-' || absl::ascii_isspace(*ptr))) {
+					return Failed(TextFailure::SYNTAX, ptr - value);
+				}
 			}
 			if (STRICT && LeadingZero(ptr, end - ptr)) {
 				return Failed(TextFailure::SYNTAX, ptr + 1 - value);

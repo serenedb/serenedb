@@ -116,7 +116,7 @@ void WindowSlidingGlobalState::BuildRows(WindowCursor &cursor, ArenaAllocator &a
 		while (row < stop) {
 			cursor.Seek(row);
 			const auto rows = Rows(cursor);
-			const auto next = MinValue(stop, rows.end);
+			const auto next = std::min(stop, rows.end);
 			kernels.update(aggr_input, rows, row, next, FANOUT, Node(0, row / FANOUT));
 			row = next;
 		}
@@ -146,9 +146,9 @@ void WindowSlidingGlobalState::Build(WindowCursor &cursor, ArenaAllocator &arena
 	constexpr idx_t SUBTREE_LEVELS = 3;
 	steps.Run(BUILD_SUBTREES, (count + BUILD_ROWS - 1) / BUILD_ROWS, [&](const idx_t unit) {
 		const auto begin = unit * BUILD_ROWS;
-		const auto end = MinValue(begin + BUILD_ROWS, count);
+		const auto end = std::min(begin + BUILD_ROWS, count);
 		BuildRows(cursor, arena, begin, end);
-		for (idx_t level = 1; level < MinValue<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
+		for (idx_t level = 1; level < std::min<idx_t>(SUBTREE_LEVELS, levels.size()); ++level) {
 			BuildLevel(arena, level, begin, end);
 		}
 	});
@@ -218,7 +218,7 @@ void WindowFrameSlider::AddRows(idx_t begin, const idx_t end) {
 	while (begin < end) {
 		SeekRest(begin);
 		const auto rows = gstate.Rows(*rest_cursor);
-		const auto stop = MinValue(end, rows.end);
+		const auto stop = std::min(end, rows.end);
 		kernels.update(borrower, rows, begin, stop, NumericLimits<idx_t>::Maximum(), slide.rest);
 		begin = stop;
 	}
@@ -267,11 +267,11 @@ void WindowFrameSlider::Restart(const idx_t begin, const idx_t end) {
 	}
 
 	const auto follows = begin >= slide.middle && begin - slide.middle < suffix_count;
-	suffix_count = follows ? MinValue(2 * suffix_count, MAX_SUFFIXES) : FANOUT;
+	suffix_count = follows ? std::min(2 * suffix_count, MAX_SUFFIXES) : FANOUT;
 
 	suffix_cursor->Seek(begin);
 	const auto rows = gstate.Rows(*suffix_cursor);
-	auto middle = MinValue(MinValue(begin + suffix_count, rows.end), end);
+	auto middle = std::min(std::min(begin + suffix_count, rows.end), end);
 	if (middle < end && begin < middle - middle % FANOUT) {
 		middle -= middle % FANOUT;
 	}
@@ -303,7 +303,7 @@ void WindowFrameSlider::Evaluate(const idx_t *begins, const idx_t *ends, const i
 		} else {
 			Restart(begin, end);
 		}
-		SeekRest(MinValue(end, rest_cursor->Count() - 1));
+		SeekRest(std::min(end, rest_cursor->Count() - 1));
 	}
 }
 
@@ -389,19 +389,19 @@ void WindowSlidingLocalState::EvaluateParts(const WindowSlidingGlobalState &gsta
 	};
 	for (idx_t i = 0; i < count; ++i) {
 		part_begins[i] = begins[i];
-		part_ends[i] = MinValue(ends[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i : peer_begins[i]);
+		part_ends[i] = std::min(ends[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i : peer_begins[i]);
 	}
 	evaluate(0);
 	if (exclude_mode == WindowExcludeMode::TIES) {
 		for (idx_t i = 0; i < count; ++i) {
-			part_begins[i] = MaxValue(begins[i], row_idx + i);
-			part_ends[i] = MinValue(ends[i], row_idx + i + 1);
+			part_begins[i] = std::max(begins[i], row_idx + i);
+			part_ends[i] = std::min(ends[i], row_idx + i + 1);
 		}
 		evaluate(1);
 	}
 	for (idx_t i = 0; i < count; ++i) {
 		part_begins[i] =
-		    MaxValue(begins[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i + 1 : peer_ends[i]);
+		    std::max(begins[i], exclude_mode == WindowExcludeMode::CURRENT_ROW ? row_idx + i + 1 : peer_ends[i]);
 		part_ends[i] = ends[i];
 	}
 	evaluate(2);
@@ -437,7 +437,7 @@ void WindowSlidingAggregator::Finalize(ExecutionContext &context, CollectionPtr 
 
 	auto &gstate = sink.global_state.Cast<WindowSlidingGlobalState>();
 	auto &lstate = sink.local_state.Cast<WindowSlidingLocalState>();
-	const auto widest = MinValue(stats[1].end - stats[0].begin + 1, NumericCast<int64_t>(collection->size()));
+	const auto widest = std::min(stats[1].end - stats[0].begin + 1, NumericCast<int64_t>(collection->size()));
 	if (widest > int64_t(WindowSlidingGlobalState::MAX_SUFFIXES)) {
 		gstate.Build(*lstate.cursor, lstate.allocator, idx_t(widest));
 	}

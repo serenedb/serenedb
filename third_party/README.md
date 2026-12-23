@@ -7,8 +7,9 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `cmocka` and `yaclib` are the
-exceptions -- they track their upstream remotes and carry no serenedb branches.
+`scripts/check_submodule_pointers.py` enforces it. `cmocka`, `postgres` and
+`yaclib` are the exceptions -- they track their upstream remotes and carry no
+serenedb branches.
 
 **2. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
 build system is unusable for us, the submodule stays pristine and our CMakeLists
@@ -22,18 +23,18 @@ fork introduces, on our version branch.
 
 # Layout
 
-32 submodules, all serenedb forks except `cmocka` and `yaclib`.
+29 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
 
-4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
-`openssl-cmake`. Three of them carry generated per-arch config headers:
-`jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
+5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
+`openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch
+config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
+`postgres-cmake` carries the code generated from PostgreSQL.
 
-3 directories in-tree rather than submodules -- historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`.
+2 directories in-tree rather than submodules -- historical, to be fixed:
+`llhttp`, `magic_enum`.
 
-11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
-`tdigest`, `utf8proc`, `vergesort`.
+6 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`parquet`, `pdqsort`, `ska_sort`, `tdigest`, `vergesort`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include
 spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
@@ -47,7 +48,7 @@ ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Three need more, and the
+Bump the submodule pointer onto a newer version branch. Four need more, and the
 directories kept as DuckDB keeps them are ported change by change.
 
 ## dbgen, dsdgen and linenoise
@@ -64,6 +65,12 @@ spellings, through a private include path.
 `linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
 `.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
 and so do we.
+
+## PostgreSQL
+
+Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
+
+`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
 
 ## OpenSSL
 

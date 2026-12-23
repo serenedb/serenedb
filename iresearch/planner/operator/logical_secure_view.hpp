@@ -57,6 +57,7 @@ public:
 	static void AnalyzeStatistics(LogicalOperator &plan);
 
 	std::vector<ColumnBinding> GetColumnBindings() override;
+	idx_t EstimateCardinality(ClientContext &context) override;
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
 	void Serialize(Serializer &serializer) const override;

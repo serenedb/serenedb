@@ -129,7 +129,9 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
       ::mmap(nullptr, Reserved(bytes), PROT_READ | PROT_WRITE,
              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     SDB_ENSURE(mapped != MAP_FAILED, "ScriptedMapping: mmap failed");
+#ifdef MADV_NOHUGEPAGE
     ::madvise(mapped, Reserved(bytes), MADV_NOHUGEPAGE);
+#endif
     return static_cast<duckdb::data_ptr_t>(mapped);
   }
   void Load(uint64_t first, uint64_t end) noexcept {

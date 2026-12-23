@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -36,6 +32,7 @@ DELETE FROM my_datalake.default_${__DATABASE__}.dv_puffin_container WHERE id IN 
 query
 SELECT count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.dv_puffin_container') WHERE content = 'POSITION_DELETES';
 ----
+count
 1
 
 # Start transaction to keep the credentials in scope
@@ -55,6 +52,7 @@ set variable dv_path = (
 # recover the deletion-vector blob via the footer's own offset/length -- confirming it is a
 # deletion-vector-v1 blob (magic 0xD1D33964, right after the blob's 4-byte length prefix).
 # A bare deletion-vector blob (the bug this guards against) has no footer to parse at all.
+# A bytea cast returns hex. Decode the three ASCII signatures before comparing them with PFA1.
 query
 WITH f AS (
     SELECT content AS b, size AS n FROM read_blob(getvariable('dv_path'))
@@ -64,20 +62,21 @@ WITH f AS (
 ), parsed AS (
     -- the footer payload JSON ends 12 bytes before EOF (FooterPayloadSize + Flags + trailing magic)
     SELECT b, n,
-           b[js_start - 4 : js_start - 1]::VARCHAR AS footer_magic,
+           decode(b[js_start - 4 : js_start - 1]) AS footer_magic,
            json_extract_string(decode(b[js_start : n - 12]), '$.blobs[0].type') AS blob_type,
            json_extract(decode(b[js_start : n - 12]), '$.blobs[0].offset')::BIGINT AS off
     FROM loc
 )
 SELECT
-    b[1:4]::VARCHAR,                                          -- leading magic
-    b[n - 3:n]::VARCHAR,                                      -- trailing magic
+    decode(b[1:4]),                                          -- leading magic
+    decode(b[n - 3:n]),                                      -- trailing magic
     footer_magic,                                             -- footer-start magic
     blob_type,                                                -- blob type from the parsed footer
     off,                                                      -- content_offset from the footer (blob at offset 4)
     CASE WHEN upper(hex(b[off + 5 : off + 8])) = 'D1D33964' THEN 1 ELSE 0 END  -- DV magic at recovered blob
 FROM parsed;
 ----
+decode	decode	footer_magic	blob_type	off	case
 PFA1	PFA1	PFA1	deletion-vector-v1	4	1
 
 statement ok

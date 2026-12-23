@@ -15,7 +15,7 @@ DUCK_ENGINE = "duckdb"
 THREADS = {"SLURM_CPUS_ON_NODE": str(min(os.cpu_count() or 16, 16))}
 PLANNED_EXITS = (0, 75)
 STATEFUL_SERVICES = ("minio", "azurite", "iceberg", "postgres", "clickhouse")
-INFERENCE_CPUS = {"svc:ollama": 8, "svc:kev": 8}
+INFERENCE_FIXTURES = ("svc:ollama", "svc:kev")
 INFERENCE_TIMEOUT = 900.0
 CORPUS = "any/sqlite/"
 CORPUS_DIR = "tests/sqllogic/any/pg/sqlite"
@@ -302,8 +302,8 @@ def sqllogic_units(ctx, args, skips):
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
             timeout = unit_timeout(ctx, args, timeout, path)
             if CORPUS not in rel:
-                inference = [f for f in fixtures if f in INFERENCE_CPUS]
-                cpus = 1 + sum(INFERENCE_CPUS[f] for f in inference)
+                inference = [f for f in fixtures if f in INFERENCE_FIXTURES]
+                cpus = 1 + services.INFERENCE_CPUS * len(inference)
                 if inference:
                     timeout = max(timeout, INFERENCE_TIMEOUT)
                 units.append(Unit(uid, suite_of(path, "sqllogic"),

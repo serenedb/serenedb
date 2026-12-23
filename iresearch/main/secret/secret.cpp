@@ -29,7 +29,7 @@ int64_t BaseSecret::MatchScore(const std::string &path) const {
 			continue;
 		}
 		if (absl::StartsWith(path, prefix)) {
-			longest_match = MaxValue<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
+			longest_match = std::max<int64_t>(NumericCast<int64_t>(prefix.length()), longest_match);
 		}
 	}
 	return longest_match;

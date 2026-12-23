@@ -76,7 +76,7 @@ static double DuckDBLogProgress(ClientContext &context, const FunctionData *bind
 		return 100.0;
 	}
 	// log entries that are added while scanning are not part of the total
-	return MinValue<double>(100.0 * static_cast<double>(data.scanned_rows) / static_cast<double>(total_rows), 100.0);
+	return std::min<double>(100.0, 100.0 * static_cast<double>(data.scanned_rows) / static_cast<double>(total_rows));
 }
 
 std::unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunctionBindInput &input) {

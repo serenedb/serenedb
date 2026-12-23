@@ -8,7 +8,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "utf8proc.hpp"
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
 
@@ -88,12 +88,12 @@ static bool SubstringASCIIBounds(int64_t input_size, int64_t offset, int64_t len
 		start += cast_input_size;
 		end += cast_input_size;
 	}
-	start = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, start));
-	end = MaxValue<int64_t>(0, MinValue<int64_t>(cast_input_size, end));
+	start = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, start));
+	end = std::max<int64_t>(0, std::min<int64_t>(cast_input_size, end));
 	return start < end;
 }
 
-string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -106,7 +106,7 @@ string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t 
 	return SubstringSlice(input_data, start, UnsafeNumericCast<int64_t>(end - start));
 }
 
-string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -116,8 +116,8 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 		// the result only depends on the first offset-1+max(length,0) code points; if those bytes are
 		// ASCII, code points and bytes coincide and we can slice directly
 		const auto needed =
-		    MinValue<int64_t>(UnsafeNumericCast<int64_t>(input_size), offset - 1 + MaxValue<int64_t>(length, 0));
-		if (Utf8Proc::IsAscii(input_data, UnsafeNumericCast<idx_t>(needed))) {
+		    std::min<int64_t>(UnsafeNumericCast<int64_t>(input_size), offset - 1 + std::max<int64_t>(length, 0));
+		if (irs::utf8_utils::IsAscii(input_data, UnsafeNumericCast<idx_t>(needed))) {
 			return SubstringASCII(result, input, offset, length);
 		}
 	}
@@ -145,7 +145,7 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 		}
 		int64_t current_character = 0;
 		for (idx_t i = input_size; i > 0; i--) {
-			if (!Utf8Proc::IsContinuation(input_data[i - 1])) {
+			if (!irs::utf8_utils::IsContinuation(input_data[i - 1])) {
 				current_character++;
 				if (current_character == start) {
 					start_pos = i;
@@ -155,10 +155,10 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 				}
 			}
 		}
-		while (start_pos < input_size && Utf8Proc::IsContinuation(input_data[start_pos])) {
+		while (start_pos < input_size && irs::utf8_utils::IsContinuation(input_data[start_pos])) {
 			start_pos++;
 		}
-		while (end_pos < input_size && Utf8Proc::IsContinuation(input_data[end_pos])) {
+		while (end_pos < input_size && irs::utf8_utils::IsContinuation(input_data[end_pos])) {
 			end_pos++;
 		}
 
@@ -170,11 +170,11 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 		end_pos = input_size;
 
 		// we express start and end as unicode codepoints from the front
-		start = MaxValue<int64_t>(0, start);
+		start = std::max<int64_t>(0, start);
 
 		int64_t current_character = 0;
 		for (idx_t i = 0; i < input_size; i++) {
-			if (!Utf8Proc::IsContinuation(input_data[i])) {
+			if (!irs::utf8_utils::IsContinuation(input_data[i])) {
 				if (current_character == start) {
 					start_pos = i;
 				} else if (current_character == end) {
@@ -194,7 +194,7 @@ string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_
 	                      UnsafeNumericCast<int64_t>(end_pos - start_pos));
 }
 
-string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length) {
+string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 	auto input_data = input.GetData();
 	auto input_size = input.GetSize();
 
@@ -209,16 +209,8 @@ string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64
 
 	// now check if all the characters between 0 and end are ascii characters
 	// note that we scan one further to check for a potential combining diacritics (e.g. i + diacritic is ï)
-	bool is_ascii = true;
-	idx_t ascii_end = MinValue<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
-	for (idx_t i = 0; i < ascii_end; i++) {
-		if (input_data[i] & 0x80) {
-			// found a non-ascii character: eek
-			is_ascii = false;
-			break;
-		}
-	}
-	if (is_ascii) {
+	idx_t ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
+	if (irs::utf8_utils::IsAscii(input_data, ascii_end)) {
 		// all characters are ascii, we can just slice the substring
 		return SubstringSlice(input_data, start, end - start);
 	}
@@ -228,7 +220,7 @@ string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64
 	if (offset < 0) {
 		// negative offset, this case is more difficult
 		// we first need to count the number of characters in the string
-		idx_t num_characters = Utf8Proc::GraphemeCount(input_data, input_size);
+		idx_t num_characters = irs::utf8_utils::CountGraphemes(input_data, input_size);
 		// now call substring start and end again, but with the number of unicode characters this time
 		if (!SubstringASCIIBounds(UnsafeNumericCast<int64_t>(num_characters), offset, length, start, end)) {
 			return SubstringEmptyString(result);
@@ -238,15 +230,16 @@ string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64
 	// now scan the graphemes of the string to find the positions of the start and end characters
 	int64_t current_character = 0;
 	idx_t start_pos = DConstants::INVALID_INDEX, end_pos = input_size;
-	for (auto cluster : Utf8Proc::GraphemeClusters(input_data, input_size)) {
+	irs::utf8_utils::ForEachGrapheme(input_data, input_size, [&](size_t begin, size_t) {
 		if (current_character == start) {
-			start_pos = cluster.start;
+			start_pos = begin;
 		} else if (current_character == end) {
-			end_pos = cluster.start;
-			break;
+			end_pos = begin;
+			return false;
 		}
 		current_character++;
-	}
+		return true;
+	});
 	if (start_pos == DConstants::INVALID_INDEX) {
 		return SubstringEmptyString(result);
 	}
@@ -258,13 +251,13 @@ string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64
 namespace {
 
 struct SubstringUnicodeOp {
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringUnicode(result, input, offset, length);
 	}
 };
 
 struct SubstringGraphemeOp {
-	static string_t Substring(Vector &result, string_t input, int64_t offset, int64_t length) {
+	static string_t Substring(Vector &result, const string_t &input, int64_t offset, int64_t length) {
 		return SubstringGrapheme(result, input, offset, length);
 	}
 };
@@ -278,12 +271,12 @@ void SubstringFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 
 		TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
 		    input_vector, offset_vector, length_vector, result,
-		    [&](string_t input_string, int64_t offset, int64_t length) {
+		    [&](const string_t &input_string, int64_t offset, int64_t length) {
 			    return OP::Substring(result, input_string, offset, length);
 		    });
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
-		    input_vector, offset_vector, result, [&](string_t input_string, int64_t offset) {
+		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
 			    return OP::Substring(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
 		    });
 	}
@@ -298,12 +291,12 @@ void SubstringFunctionASCII(DataChunk &args, ExpressionState &state, Vector &res
 
 		TernaryExecutor::Execute<string_t, int64_t, int64_t, string_t>(
 		    input_vector, offset_vector, length_vector, result,
-		    [&](string_t input_string, int64_t offset, int64_t length) {
+		    [&](const string_t &input_string, int64_t offset, int64_t length) {
 			    return SubstringASCII(result, input_string, offset, length);
 		    });
 	} else {
 		BinaryExecutor::Execute<string_t, int64_t, string_t>(
-		    input_vector, offset_vector, result, [&](string_t input_string, int64_t offset) {
+		    input_vector, offset_vector, result, [&](const string_t &input_string, int64_t offset) {
 			    return SubstringASCII(result, input_string, offset, NumericLimits<uint32_t>::Maximum());
 		    });
 	}
@@ -413,7 +406,7 @@ std::unique_ptr<BaseStatistics> SubstringStatsFromSharedPrefix(FunctionStatistic
 	}
 	if (StringStats::HasMaxStringLength(input.child_stats[0])) {
 		auto input_max = StringStats::MaxStringLength(input.child_stats[0]);
-		max_output_length = max_output_length.IsValid() ? MinValue<idx_t>(max_output_length.GetIndex(), input_max)
+		max_output_length = max_output_length.IsValid() ? std::min<idx_t>(max_output_length.GetIndex(), input_max)
 		                                                : optional_idx(input_max);
 	}
 	if (!result && max_output_length.IsValid()) {

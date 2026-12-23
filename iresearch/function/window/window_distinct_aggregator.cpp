@@ -136,7 +136,7 @@ public:
 	std::unique_ptr<idx_t[]> previous;
 	std::unique_ptr<idx_t[]> next;
 	const bool links_by_key;
-	const idx_t link_partitions;
+	idx_t link_partitions;
 	mutable std::vector<std::unique_ptr<LinkRun>> link_runs;
 	SharedSteps link_steps {LINK_STEPS};
 	bool is_linked = false;
@@ -205,7 +205,6 @@ WindowDistinctAggregatorGlobalState::LinkRun &
 WindowDistinctAggregatorGlobalState::AddRun(const idx_t begin) const {
 	auto run = std::make_unique<LinkRun>();
 	run->begin = begin;
-	run->partitions.resize(link_partitions);
 	absl::MutexLock guard(lock);
 	return *link_runs.emplace_back(std::move(run));
 }
@@ -227,6 +226,7 @@ void WindowDistinctAggregatorGlobalState::AddToPartition(LinkRun &run, const uin
 }
 
 void WindowDistinctAggregatorGlobalState::Split(LinkRun &run) const {
+	run.partitions.resize(link_partitions);
 	for (const auto &[key, rows] : run.linked) {
 		AddToPartition(run, key, rows);
 	}
@@ -254,8 +254,15 @@ void WindowDistinctAggregatorGlobalState::AddToRun(LinkRun &run, const uint64_t 
 void WindowDistinctAggregatorGlobalState::LinkByKey() {
 	link_steps.Run(ORDER_RUNS, 1, [&](idx_t) {
 		absl::c_sort(link_runs, [](const auto &lhs, const auto &rhs) { return lhs->begin < rhs->begin; });
-		is_linked = link_runs.size() == 1 &&
-		            absl::c_all_of(link_runs[0]->partitions, [](const auto &rows) { return rows.empty(); });
+		if (absl::c_any_of(link_runs, [](const auto &run) { return !run->partitions.empty(); })) {
+			return;
+		}
+		is_linked = link_runs.size() == 1;
+		idx_t keys = 0;
+		for (const auto &run : link_runs) {
+			keys += run->linked.size();
+		}
+		link_partitions = std::bit_ceil(std::min<idx_t>(keys / STANDARD_VECTOR_SIZE, link_runs.size()));
 	});
 	if (is_linked) {
 		return;

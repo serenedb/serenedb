@@ -17,9 +17,7 @@ namespace duckdb {
 
 struct ConvertToString {
 	template <class SRC>
-	static inline std::string Operation(SRC input) {
-		throw InternalException("Unrecognized type for ConvertToString %s", GetTypeId<SRC>());
-	}
+	static std::string Operation(SRC input) = delete;
 };
 
 template <>
@@ -54,6 +52,14 @@ template <>
 DUCKDB_API std::string ConvertToString::Operation(date_t input);
 template <>
 DUCKDB_API std::string ConvertToString::Operation(dtime_t input);
+template <>
+DUCKDB_API std::string ConvertToString::Operation(dtime_ns_t input);
+template <>
+DUCKDB_API std::string ConvertToString::Operation(dtime_tz_t input);
+template <>
+DUCKDB_API std::string ConvertToString::Operation(timestamp_sec_t input);
+template <>
+DUCKDB_API std::string ConvertToString::Operation(timestamp_ms_t input);
 template <>
 DUCKDB_API std::string ConvertToString::Operation(timestamp_t input);
 template <>

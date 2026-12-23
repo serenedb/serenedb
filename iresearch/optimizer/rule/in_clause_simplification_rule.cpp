@@ -31,10 +31,10 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(LogicalOperator &o
 	//! and apply a cast to the constant expressions. We can only do this
 	//! if the semantics do not change, which only happens when BOTH casts
 	//! are invertible.
-	auto target_type = BoundCastExpression::SourceType(cast_expression);
-	if (!BoundCastExpression::CastIsInvertible(target_type, cast_expression.GetReturnType())) {
+	if (!BoundCastExpression::CanCompareSource(cast_expression)) {
 		return nullptr;
 	}
+	const auto source_type = BoundCastExpression::SourceType(cast_expression);
 	std::vector<std::unique_ptr<BoundConstantExpression>> cast_list;
 	//! First check if we can cast all children
 	for (size_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
@@ -43,16 +43,11 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(LogicalOperator &o
 		}
 		D_ASSERT(expr.GetChildrenMutable()[i]->IsFoldable());
 		auto constant_value = ExpressionExecutor::EvaluateScalar(GetContext(), *expr.GetChildrenMutable()[i]);
-		if (!BoundCastExpression::CastIsInvertible(constant_value.type(), target_type)) {
-			return nullptr;
-		}
-		auto new_constant = constant_value.DefaultTryCastAs(target_type);
+		auto new_constant = BoundCastExpression::TryInvertConstant(source_type, constant_value);
 		if (!new_constant) {
 			return nullptr;
-		} else {
-			auto new_constant_expr = std::make_unique<BoundConstantExpression>(std::move(*new_constant));
-			cast_list.push_back(std::move(new_constant_expr));
 		}
+		cast_list.push_back(std::make_unique<BoundConstantExpression>(std::move(*new_constant)));
 	}
 	//! We can cast, so we move the new constant
 	for (size_t i = 1; i < expr.GetChildrenMutable().size(); i++) {

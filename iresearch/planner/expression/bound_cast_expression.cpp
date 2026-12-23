@@ -126,173 +126,261 @@ std::unique_ptr<Expression> BoundCastExpression::AddArrayCastToList(ClientContex
 	return BoundCastExpression::AddCastToType(context, std::move(expr), LogicalType::LIST(child_type));
 }
 
-//! Whether a cast between nested types is invertible: the structure has to stay the same, and all child casts have to
-//! be invertible
-static bool NestedCastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
-	if (source_type.id() != target_type.id()) {
+namespace {
+
+bool HoldsEveryInteger(const LogicalType &source_type, const LogicalType &target_type) {
+	const auto source_size = GetTypeIdSize(source_type.InternalType());
+	const auto target_size = GetTypeIdSize(target_type.InternalType());
+	if (source_type.IsSigned() == target_type.IsSigned()) {
+		return source_size <= target_size;
+	}
+	return target_type.IsSigned() && source_size < target_size;
+}
+
+bool HoldsEveryDecimal(const LogicalType &source_type, const LogicalType &target_type) {
+	if (target_type.IsUnsigned()) {
 		return false;
 	}
-	switch (source_type.id()) {
-	case LogicalTypeId::LIST:
-		return BoundCastExpression::CastIsInvertible(ListType::GetChildType(source_type),
-		                                             ListType::GetChildType(target_type));
-	case LogicalTypeId::ARRAY:
-		if (ArrayType::IsAnySize(source_type) || ArrayType::IsAnySize(target_type) ||
-		    ArrayType::GetSize(source_type) != ArrayType::GetSize(target_type)) {
-			return false;
-		}
-		return BoundCastExpression::CastIsInvertible(ArrayType::GetChildType(source_type),
-		                                             ArrayType::GetChildType(target_type));
-	case LogicalTypeId::MAP:
-		return BoundCastExpression::CastIsInvertible(MapType::KeyType(source_type), MapType::KeyType(target_type)) &&
-		       BoundCastExpression::CastIsInvertible(MapType::ValueType(source_type), MapType::ValueType(target_type));
-	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		// adding or removing fields is not invertible
-		auto &source_children = StructType::GetChildTypes(source_type);
-		auto &target_children = StructType::GetChildTypes(target_type);
-		if (source_children.size() != target_children.size()) {
-			return false;
-		}
-		for (idx_t child_idx = 0; child_idx < source_children.size(); child_idx++) {
-			if (source_children[child_idx].first != target_children[child_idx].first ||
-			    !BoundCastExpression::CastIsInvertible(source_children[child_idx].second,
-			                                           target_children[child_idx].second)) {
-				return false;
-			}
-		}
-		return true;
+	uint8_t source_width, source_scale, target_width, target_scale;
+	source_type.GetDecimalProperties(source_width, source_scale);
+	target_type.GetDecimalProperties(target_width, target_scale);
+	const bool is_huge = source_type.id() == LogicalTypeId::HUGEINT || source_type.id() == LogicalTypeId::UHUGEINT;
+	const auto source_digits = source_width - source_scale + int(is_huge);
+	const auto target_digits = target_width - target_scale - int(target_type.IsIntegral());
+	return source_digits <= target_digits;
+}
+
+CastFidelity ExactNumericCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
+	if (target_type.IsFloating()) {
+		const auto mantissa = target_type.id() == LogicalTypeId::DOUBLE ? std::numeric_limits<double>::digits
+		                                                                : std::numeric_limits<float>::digits;
+		const bool is_exact =
+		    source_type.IsIntegral() && GetTypeIdSize(source_type.InternalType()) * 8 <= idx_t(mantissa);
+		return is_exact ? CastFidelity::VALUE : CastFidelity::ORDER;
 	}
+	if (target_type.id() == LogicalTypeId::BIGNUM) {
+		return source_type.IsIntegral() ? CastFidelity::VALUE : CastFidelity::NOTHING;
+	}
+	if (target_type.id() == LogicalTypeId::UUID) {
+		return source_type.id() == LogicalTypeId::UHUGEINT ? CastFidelity::VALUE : CastFidelity::NOTHING;
+	}
+	if (!target_type.IsNumeric()) {
+		return CastFidelity::NOTHING;
+	}
+	if (source_type.IsIntegral() && target_type.IsIntegral()) {
+		return HoldsEveryInteger(source_type, target_type) ? CastFidelity::VALUE : CastFidelity::VALUE_OR_ERROR;
+	}
+	uint8_t width, source_scale, target_scale;
+	source_type.GetDecimalProperties(width, source_scale);
+	target_type.GetDecimalProperties(width, target_scale);
+	if (target_scale < source_scale) {
+		return CastFidelity::ORDER;
+	}
+	return HoldsEveryDecimal(source_type, target_type) ? CastFidelity::VALUE : CastFidelity::VALUE_OR_ERROR;
+}
+
+struct TimestampPrecision {
+	uint8_t digits;
+	bool has_zone;
+};
+
+std::optional<TimestampPrecision> GetTimestampPrecision(LogicalTypeId type) {
+	switch (type) {
+	case LogicalTypeId::TIMESTAMP_SEC:
+		return TimestampPrecision {.digits = 0, .has_zone = false};
+	case LogicalTypeId::TIMESTAMP_MS:
+		return TimestampPrecision {.digits = 3, .has_zone = false};
+	case LogicalTypeId::TIMESTAMP:
+		return TimestampPrecision {.digits = 6, .has_zone = false};
+	case LogicalTypeId::TIMESTAMP_NS:
+		return TimestampPrecision {.digits = 9, .has_zone = false};
+	case LogicalTypeId::TIMESTAMP_TZ:
+		return TimestampPrecision {.digits = 6, .has_zone = true};
+	case LogicalTypeId::TIMESTAMP_TZ_NS:
+		return TimestampPrecision {.digits = 9, .has_zone = true};
 	default:
-		return false;
+		return std::nullopt;
 	}
 }
 
-bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
-	D_ASSERT(source_type.IsValid() && target_type.IsValid());
-	if (TypeCatalogEntry::IsDomain(source_type) || TypeCatalogEntry::IsDomain(target_type)) {
-		return false;
+CastFidelity TimestampCastFidelity(LogicalTypeId source, LogicalTypeId target) {
+	const auto from = *GetTimestampPrecision(source);
+	if (target == LogicalTypeId::VARCHAR) {
+		return CastFidelity::DISTINCTNESS;
 	}
-	if (source_type.id() == LogicalTypeId::BOOLEAN || target_type.id() == LogicalTypeId::BOOLEAN) {
-		return false;
+	if (target == LogicalTypeId::DATE) {
+		return from.has_zone ? CastFidelity::NOTHING : CastFidelity::ORDER;
 	}
-	if (source_type.id() == LogicalTypeId::FLOAT || target_type.id() == LogicalTypeId::FLOAT) {
-		return false;
+	const auto to = GetTimestampPrecision(target);
+	if (!to || to->has_zone != from.has_zone) {
+		return CastFidelity::NOTHING;
 	}
-	if (source_type.id() == LogicalTypeId::DOUBLE || target_type.id() == LogicalTypeId::DOUBLE) {
-		return false;
-	}
-	if (source_type.id() == LogicalTypeId::VARIANT || target_type.id() == LogicalTypeId::VARIANT) {
-		return false;
-	}
-	if (source_type.id() == LogicalTypeId::STRUCT && target_type.id() == LogicalTypeId::STRUCT &&
-	    source_type.GetAlias() != target_type.GetAlias()) {
-		return false;
-	}
-	if (source_type.IsNested() || target_type.IsNested()) {
-		return NestedCastIsInvertible(source_type, target_type);
-	}
-	if (source_type.id() == LogicalTypeId::DECIMAL || target_type.id() == LogicalTypeId::DECIMAL) {
-		uint8_t source_width, target_width;
-		uint8_t source_scale, target_scale;
-		// cast to or from decimal
-		// cast is only invertible if the cast is strictly widening
-		if (!source_type.GetDecimalProperties(source_width, source_scale)) {
-			return false;
-		}
-		if (!target_type.GetDecimalProperties(target_width, target_scale)) {
-			return false;
-		}
-		if (target_scale < source_scale) {
-			return false;
-		}
-		if (target_type.IsUnsigned()) {
-			// decimals can be negative
-			return false;
-		}
-		// the target needs to fit all digits before the decimal point
-		// integral types do not fit all numbers of their decimal width, e.g. SMALLINT (width 5) does not fit 99999
-		auto source_digits = source_width - source_scale;
-		auto target_digits = target_width - target_scale;
-		if (source_type.id() == LogicalTypeId::HUGEINT || source_type.id() == LogicalTypeId::UHUGEINT) {
-			// (u)hugeint values can have up to 39 digits
-			source_digits++;
-		}
-		if (target_type.id() != LogicalTypeId::DECIMAL) {
-			target_digits--;
-		}
-		return source_digits <= target_digits;
+	return to->digits >= from.digits ? CastFidelity::VALUE : CastFidelity::ORDER;
+}
+
+CastFidelity ElementCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
+	const auto kept = BoundCastExpression::GetCastFidelity(source_type, target_type);
+	return kept == CastFidelity::ORDER ? CastFidelity::NOTHING : kept;
+}
+
+CastFidelity NestedCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
+	if (source_type.id() != target_type.id()) {
+		return CastFidelity::NOTHING;
 	}
 	switch (source_type.id()) {
-	case LogicalTypeId::TIMESTAMP:
-	case LogicalTypeId::TIMESTAMP_TZ:
-	case LogicalTypeId::TIMESTAMP_TZ_NS:
+	case LogicalTypeId::LIST:
+		return ElementCastFidelity(ListType::GetChildType(source_type), ListType::GetChildType(target_type));
+	case LogicalTypeId::ARRAY:
+		if (ArrayType::IsAnySize(source_type) || ArrayType::IsAnySize(target_type) ||
+		    ArrayType::GetSize(source_type) != ArrayType::GetSize(target_type)) {
+			return CastFidelity::NOTHING;
+		}
+		return ElementCastFidelity(ArrayType::GetChildType(source_type), ArrayType::GetChildType(target_type));
+	case LogicalTypeId::MAP:
+		return std::min(ElementCastFidelity(MapType::KeyType(source_type), MapType::KeyType(target_type)),
+		                ElementCastFidelity(MapType::ValueType(source_type), MapType::ValueType(target_type)));
+	default: {
+		auto &source_children = StructType::GetChildTypes(source_type);
+		auto &target_children = StructType::GetChildTypes(target_type);
+		if (source_type.GetAlias() != target_type.GetAlias() || source_children.size() != target_children.size()) {
+			return CastFidelity::NOTHING;
+		}
+		auto kept = CastFidelity::VALUE;
+		for (idx_t i = 0; i < source_children.size(); i++) {
+			if (source_children[i].first != target_children[i].first) {
+				return CastFidelity::NOTHING;
+			}
+			kept = std::min(kept, ElementCastFidelity(source_children[i].second, target_children[i].second));
+		}
+		return kept;
+	}
+	}
+}
+
+} // namespace
+
+CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
+	D_ASSERT(source_type.IsValid() && target_type.IsValid());
+	if (TypeCatalogEntry::IsDomain(source_type) || TypeCatalogEntry::IsDomain(target_type)) {
+		return CastFidelity::NOTHING;
+	}
+	if (source_type == target_type) {
+		return CastFidelity::VALUE;
+	}
+	const auto target = target_type.id();
+	switch (source_type.id()) {
+	case LogicalTypeId::TINYINT:
+	case LogicalTypeId::SMALLINT:
+	case LogicalTypeId::INTEGER:
+	case LogicalTypeId::BIGINT:
+	case LogicalTypeId::HUGEINT:
+	case LogicalTypeId::UTINYINT:
+	case LogicalTypeId::USMALLINT:
+	case LogicalTypeId::UINTEGER:
+	case LogicalTypeId::UBIGINT:
+	case LogicalTypeId::UHUGEINT:
+	case LogicalTypeId::DECIMAL:
+		return ExactNumericCastFidelity(source_type, target_type);
+	case LogicalTypeId::FLOAT:
+		if (target == LogicalTypeId::DOUBLE) {
+			return CastFidelity::VALUE;
+		}
+		[[fallthrough]];
+	case LogicalTypeId::DOUBLE:
+		return target_type.IsNumeric() ? CastFidelity::ORDER : CastFidelity::NOTHING;
+	case LogicalTypeId::BIGNUM:
+		return target_type.IsIntegral() ? CastFidelity::VALUE : CastFidelity::NOTHING;
+	case LogicalTypeId::DATE: {
+		const auto to = GetTimestampPrecision(target);
+		if (to && !to->has_zone) {
+			return CastFidelity::VALUE;
+		}
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
+	}
+	case LogicalTypeId::TIME:
+		if (target == LogicalTypeId::TIME_NS || target == LogicalTypeId::INTERVAL) {
+			return CastFidelity::VALUE;
+		}
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
+	case LogicalTypeId::TIME_NS:
+		if (target == LogicalTypeId::TIME) {
+			return CastFidelity::ORDER;
+		}
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
 	case LogicalTypeId::TIMESTAMP_SEC:
 	case LogicalTypeId::TIMESTAMP_MS:
+	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_NS:
-		switch (target_type.id()) {
-			// see types.hpp to see timestamp ranking
-		case LogicalTypeId::TIMESTAMP:
-			return source_type.id() <= LogicalTypeId::TIMESTAMP;
-		case LogicalTypeId::TIMESTAMP_SEC:
-			return source_type.id() <= LogicalTypeId::TIMESTAMP_SEC;
-		case LogicalTypeId::TIMESTAMP_MS:
-			return source_type.id() <= LogicalTypeId::TIMESTAMP_MS;
-		case LogicalTypeId::TIMESTAMP_NS:
-			return source_type.id() <= LogicalTypeId::TIMESTAMP_NS;
-		case LogicalTypeId::DATE:
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIME_NS:
-		case LogicalTypeId::TIME_TZ:
-			return false;
-		case LogicalTypeId::TIMESTAMP_TZ:
-			return source_type.id() == LogicalTypeId::TIMESTAMP_TZ;
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
-			return LogicalTypeId::TIMESTAMP_TZ <= source_type.id() &&
-			       source_type.id() <= LogicalTypeId::TIMESTAMP_TZ_NS;
-		default:
-			break;
-		}
-		break;
+	case LogicalTypeId::TIMESTAMP_TZ:
+	case LogicalTypeId::TIMESTAMP_TZ_NS:
+		return TimestampCastFidelity(source_type.id(), target);
+	case LogicalTypeId::UUID:
+		return target == LogicalTypeId::UHUGEINT || target == LogicalTypeId::BLOB ? CastFidelity::VALUE
+		                                                                         : CastFidelity::NOTHING;
+	case LogicalTypeId::BLOB:
+		return target == LogicalTypeId::UUID ? CastFidelity::VALUE : CastFidelity::NOTHING;
+	case LogicalTypeId::GEOMETRY:
+		return target == LogicalTypeId::GEOMETRY ? CastFidelity::VALUE : CastFidelity::NOTHING;
+	case LogicalTypeId::LIST:
+	case LogicalTypeId::ARRAY:
+	case LogicalTypeId::MAP:
+	case LogicalTypeId::STRUCT:
+	case LogicalTypeId::TUPLE:
+		return NestedCastFidelity(source_type, target_type);
+	case LogicalTypeId::INVALID:
+	case LogicalTypeId::SQLNULL:
+	case LogicalTypeId::UNKNOWN:
+	case LogicalTypeId::ANY:
+	case LogicalTypeId::UNBOUND:
+	case LogicalTypeId::TEMPLATE:
+	case LogicalTypeId::TYPE:
+	case LogicalTypeId::BOOLEAN:
+	case LogicalTypeId::CHAR:
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::BIT:
+	case LogicalTypeId::STRING_LITERAL:
+	case LogicalTypeId::INTEGER_LITERAL:
+	case LogicalTypeId::INTERVAL:
 	case LogicalTypeId::TIME_TZ:
-		return false;
-	default:
-		break;
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::UNION:
+	case LogicalTypeId::VARIANT:
+	case LogicalTypeId::POINTER:
+	case LogicalTypeId::VALIDITY:
+	case LogicalTypeId::TABLE:
+	case LogicalTypeId::LAMBDA:
+		return CastFidelity::NOTHING;
 	}
-	if (target_type.id() == LogicalTypeId::VARCHAR) {
-		switch (source_type.id()) {
-		case LogicalTypeId::DATE:
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIME_NS:
-		case LogicalTypeId::TIMESTAMP:
-		case LogicalTypeId::TIMESTAMP_NS:
-		case LogicalTypeId::TIMESTAMP_MS:
-		case LogicalTypeId::TIMESTAMP_SEC:
-		case LogicalTypeId::TIME_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
-			return true;
-		default:
-			return false;
-		}
+	return CastFidelity::NOTHING;
+}
+
+bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
+	const auto kept = GetCastFidelity(source_type, target_type);
+	return kept == CastFidelity::DISTINCTNESS || kept == CastFidelity::VALUE;
+}
+
+bool BoundCastExpression::CastKeepsOrder(const LogicalType &source_type, const LogicalType &target_type) {
+	const auto kept = GetCastFidelity(source_type, target_type);
+	return kept != CastFidelity::NOTHING && kept != CastFidelity::DISTINCTNESS;
+}
+
+bool BoundCastExpression::CanCompareSource(const BoundFunctionExpression &cast_expr) {
+	const auto source_type = SourceType(cast_expr);
+	auto &target_type = TargetType(cast_expr);
+	return GetCastFidelity(source_type, target_type) == CastFidelity::VALUE &&
+	       (!IsTryCast(cast_expr) || !CastCanThrow(source_type, target_type, false));
+}
+
+std::optional<Value> BoundCastExpression::TryInvertConstant(const LogicalType &source_type, const Value &constant) {
+	auto source_constant = constant.DefaultTryCastAs(source_type, nullptr, true);
+	if (!source_constant) {
+		return std::nullopt;
 	}
-	if (source_type.IsSigned() && target_type.IsUnsigned()) {
-		return false;
+	const auto roundtrip = source_constant->DefaultTryCastAs(constant.type(), nullptr, true);
+	if (!roundtrip || !Value::NotDistinctFrom(*roundtrip, constant)) {
+		return std::nullopt;
 	}
-	if (source_type.IsIntegral() && target_type.IsIntegral()) {
-		// a narrowing integer cast is not invertible: a source value outside the target's range does not
-		// survive the cast, so comparing in the target type is not the same as comparing in the source type
-		auto source_size = GetTypeIdSize(source_type.InternalType());
-		auto target_size = GetTypeIdSize(target_type.InternalType());
-		if (source_type.IsUnsigned() && target_type.IsSigned()) {
-			// the sign bit costs a byte of range, so equal widths are not enough
-			return target_size > source_size;
-		}
-		return target_size >= source_size;
-	}
-	return true;
+	return source_constant;
 }
 
 //! The child type of a LIST or ARRAY

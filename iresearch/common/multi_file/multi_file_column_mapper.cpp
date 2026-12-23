@@ -917,17 +917,16 @@ static std::unique_ptr<Expression> CreateStructExtractExpression(std::unique_ptr
 	                                          StructExtractAtFun::GetBindData(child_idx));
 }
 
-static bool TryCastConstant(Value &constant, const LogicalType &target_type) {
-	// this filter replaces the global one in the reader, so a constant that does not survive the cast
-	// exactly would silently change which rows match
-	if (!BoundCastExpression::CastIsInvertible(constant.type(), target_type)) {
+static bool TryCastConstant(Value &constant, const LogicalType &local_type) {
+	const auto kept = BoundCastExpression::GetCastFidelity(local_type, constant.type());
+	if (kept != CastFidelity::VALUE && kept != CastFidelity::VALUE_OR_ERROR) {
 		return false;
 	}
-	auto cast = constant.DefaultTryCastAs(target_type);
-	if (!cast) {
+	auto local_constant = BoundCastExpression::TryInvertConstant(local_type, constant);
+	if (!local_constant) {
 		return false;
 	}
-	constant = std::move(*cast);
+	constant = std::move(*local_constant);
 	return true;
 }
 

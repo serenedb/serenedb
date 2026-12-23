@@ -14,6 +14,14 @@
 
 namespace duckdb {
 
+enum class CastFidelity : uint8_t {
+	NOTHING,
+	ORDER,
+	DISTINCTNESS,
+	VALUE_OR_ERROR,
+	VALUE,
+};
+
 //! The BoundCastExpression has been moved to a function expression (the __cast scalar function).
 //! This class exists only as a set of helper methods.
 struct BoundCastExpression {
@@ -60,6 +68,10 @@ struct BoundCastExpression {
 	//! If the expression returns an array, cast it to return a list with the same child type. Otherwise do nothing.
 	DUCKDB_API static std::unique_ptr<Expression> AddArrayCastToList(ClientContext &context, std::unique_ptr<Expression> expr);
 
+	static CastFidelity GetCastFidelity(const LogicalType &source_type, const LogicalType &target_type);
+	static bool CastKeepsOrder(const LogicalType &source_type, const LogicalType &target_type);
+	static bool CanCompareSource(const BoundFunctionExpression &cast_expr);
+	static std::optional<Value> TryInvertConstant(const LogicalType &source_type, const Value &constant);
 	//! Returns true if a cast is invertible (i.e. CAST(s -> t -> s) = s for all values of s). This is not true for e.g.
 	//! boolean casts, because that can be e.g. -1 -> TRUE -> 1. This is necessary to prevent some optimizer bugs.
 	static bool CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type);

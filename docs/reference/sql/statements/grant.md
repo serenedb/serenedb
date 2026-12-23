@@ -89,7 +89,7 @@ Granting to a role that does not exist is an error:
 - A role that is not the owner grants as the role holding the grant options: itself, or a role whose privileges it inherits, taking the first that holds every option the grant needs, or else the one holding the most. That role is recorded as the grantor, and each column of a column grant picks its own.
 - The object's owner holds all privileges on it unless it revokes some from itself, and may always grant them; a granted role's privileges flow to its members automatically.
 - A database, tablespace, foreign server or foreign-data wrapper is named without qualification: `GRANT CONNECT ON DATABASE other.db TO r` is a syntax error. A schema can be qualified with its database, and a nested schema is named by its path, as in `GRANT USAGE ON SCHEMA outer.inner TO r`.
-- Several objects, grantees, granted roles and members can be listed, separated by commas: `GRANT SELECT ON t1, t2 TO r1, r2` grants on every pair, and if any part fails, such as a missing table, nothing is granted. `ALTER DEFAULT PRIVILEGES FOR ROLE` and `IN SCHEMA` take lists the same way.
+- Several objects, grantees, granted roles and members can be listed, separated by commas: `GRANT SELECT ON t1, t2 TO r1, r2` grants on every pair, and if any part fails, such as a missing table, nothing is granted. `ALTER DEFAULT PRIVILEGES FOR ROLE` and `IN SCHEMA` take lists the same way, and `IN SCHEMA` names a nested schema by its path too.
 - Unlike PostgreSQL, an unknown privilege keyword (e.g. `GRANT FLY ON t TO r`) is a syntax error rather than a semantic one.
 - Settings, languages and large objects take no grants: `ON PARAMETER`, `ON LANGUAGE` and `ON LARGE OBJECT` are syntax errors.
 

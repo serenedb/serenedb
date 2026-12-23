@@ -116,7 +116,7 @@ SELECT k, length(t) FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__
 statement ok
 COPY (SELECT 'zz' AS k, 'v' AS t) TO '${__TEST_DIR__}/letters.avro' (FORMAT avro);
 
-query
+statement error
 COPY as_bigint FROM '${__TEST_DIR__}/letters.avro' (FORMAT avro) WHERE k > 0
 ----
 db error: ERROR: Could not convert string 'zz' to INT64

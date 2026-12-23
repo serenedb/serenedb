@@ -27,7 +27,9 @@
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
 #include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/column/column_data_allocator.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/column/column_data_scan_states.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -122,6 +124,18 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
+}
+
+TEST(vector_test, copied_column_allocator_keeps_the_result_database) {
+  auto& db = tests::Database();
+  duckdb::ColumnDataAllocator original{
+    duckdb::BufferManager::GetBufferManager(db),
+    duckdb::ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES};
+  ASSERT_EQ(original.GetDatabase().get(), &db);
+  duckdb::ColumnDataAllocator copy{original};
+  EXPECT_EQ(copy.GetDatabase().get(), &db);
+  EXPECT_EQ(copy.GetType(),
+            duckdb::ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
 }
 
 TEST(vector_test, collected_array_slices_serialize_every_child_value) {

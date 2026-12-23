@@ -142,6 +142,7 @@ TableFunctionMultiFileSettings ReadArrowMultiFileSettings() {
 	TableFunctionMultiFileSettings settings;
 	settings.reader_type = "ARROW";
 	settings.claim_batch = ReadArrowFileClaim;
+	settings.supports_expression_map = true;
 	settings.schedule_io = ReadArrowFileScheduleIO;
 	settings.supports_read_ahead = [](optional_ptr<const FunctionData>) {
 		return true;

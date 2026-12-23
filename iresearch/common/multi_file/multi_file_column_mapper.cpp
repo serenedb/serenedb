@@ -768,17 +768,16 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(const Col
 			}
 			MultiFileLocalColumnId local_id(entry.GetIndex());
 			auto local_index = global_id.RemapRootIndex(local_id.GetId());
-			auto &local_type = local_columns[local_id.GetId()].type;
 			auto &global_type = global_column.type;
 			auto expr = std::make_unique<BoundReferenceExpression>(global_type, local_idx.GetIndex());
-			if (global_type != local_type) {
+			if (global_type != local_columns[local_id.GetId()].type) {
 				reader.cast_map[local_id.GetId()] = global_type;
 				// if types are not equivalent we need to remove the child indexes
 				local_index.GetChildIndexesMutable().clear();
 			}
 			reader_data.expressions.push_back(std::move(expr));
 
-			MultiFileColumnMap index_mapping(local_idx, local_type, global_type);
+			MultiFileColumnMap index_mapping(local_idx, global_type, global_type);
 			result.global_to_local.insert(std::make_pair(global_idx, std::move(index_mapping)));
 			reader.column_ids.push_back(local_id);
 			reader.column_indexes.push_back(std::move(local_index));
@@ -1137,6 +1136,7 @@ MultiFileColumnMapper::CreateFilters(std::map<MultiFileGlobalIndex, std::referen
 	auto &global_to_local = mapping.global_to_local;
 	auto result = std::make_unique<TableFilterSet>();
 	std::map<idx_t, MultiFileGlobalIndex> local_to_global;
+	std::vector<std::unique_ptr<Expression>> remaining_filters;
 
 	for (auto &it : filters) {
 		auto &global_index = it.first;
@@ -1168,6 +1168,9 @@ MultiFileColumnMapper::CreateFilters(std::map<MultiFileGlobalIndex, std::referen
 		if (local_filter) {
 			// succeeded in casting - push the local filter
 			result->SetFilterByColumnIndex(local_id, std::move(local_filter));
+		} else if (!reader.UseExpressionMap()) {
+			remaining_filters.push_back(global_filter.ToExpression(*reader_data.expressions[global_index.GetIndex()]));
+			continue;
 		} else {
 			// failed to cast - copy the global filter and evaluate the conversion expression in the reader
 			result->SetFilterByColumnIndex(local_id, global_filter.Copy());
@@ -1196,7 +1199,11 @@ MultiFileColumnMapper::CreateFilters(std::map<MultiFileGlobalIndex, std::referen
 	for (auto &p : local_to_global) {
 		reader.filter_global_indices.push_back(p.second);
 	}
-	return result;
+	if (!remaining_filters.empty()) {
+		reader_data.remaining_filter =
+		    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND, std::move(remaining_filters));
+	}
+	return result->HasFilters() ? std::move(result) : nullptr;
 }
 
 ReaderInitializeType MultiFileColumnMapper::CreateMapping(MultiFileColumnMappingMode mapping_mode) {

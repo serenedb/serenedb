@@ -83,6 +83,10 @@ bool TableFunctionFileReader::UseCastMap() const {
 	return settings.supports_cast_map;
 }
 
+bool TableFunctionFileReader::UseExpressionMap() const {
+	return settings.supports_expression_map;
+}
+
 void TableFunctionFileReader::Reopen(ClientContext &context, OpenFileInfo next, idx_t file_idx) {
 	D_ASSERT(global_state);
 	file = std::move(next);

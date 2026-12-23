@@ -574,14 +574,6 @@ public:
 		}
 	}
 
-	static void InitializeDecodeChunk(ClientContext &context, MultiFileLocalState &lstate, MultiFileGlobalState &gstate,
-	                                  idx_t output_columns) {
-		auto &job = *lstate.job;
-		lstate.scans_into_output = InitializeDecodeChunk(context, *job.reader, *job.reader_data, gstate,
-		                                                 lstate.scan_chunk, lstate.executor, output_columns);
-		lstate.scan_chunk_file_index = job.file_index;
-	}
-
 	static bool ScansIntoOutput(const BaseFileReader &reader, const MultiFileReaderData &reader_data,
 	                            const MultiFileGlobalState &gstate, idx_t output_columns) {
 		auto &expressions = reader_data.expressions;
@@ -599,10 +591,12 @@ public:
 		return true;
 	}
 
-	static bool InitializeDecodeChunk(ClientContext &context, BaseFileReader &reader, MultiFileReaderData &reader_data,
-	                                  MultiFileGlobalState &gstate, DataChunk &scan_chunk, ExpressionExecutor &executor,
+	static void InitializeDecodeChunk(ClientContext &context, BaseFileReader &reader, MultiFileReaderData &reader_data,
+	                                  MultiFileGlobalState &gstate, MultiFileDecodeState &state, idx_t file_index,
 	                                  idx_t output_columns) {
 		auto &projection_ids = gstate.projection_ids;
+		auto &scan_chunk = state.scan_chunk;
+		auto &executor = state.executor;
 
 		if (!reader_data.extra_columns.empty()) {
 			if (!gstate.multi_file_reader_state || !gstate.multi_file_reader_state->supports_local_extra_columns) {
@@ -637,10 +631,16 @@ public:
 				}
 			}
 		}
+		state.scan_chunk_file_index = file_index;
+		state.filter_executor.ClearExpressions();
+		if (reader_data.remaining_filter) {
+			state.filter_executor.AddExpression(*reader_data.remaining_filter);
+		}
 		executor.ClearExpressions();
-		if (ScansIntoOutput(reader, reader_data, gstate, output_columns)) {
+		state.scans_into_output = ScansIntoOutput(reader, reader_data, gstate, output_columns);
+		if (state.scans_into_output) {
 			scan_chunk.Destroy();
-			return true;
+			return;
 		}
 		//! Initialize the intermediate chunk to be used by the underlying reader before being finalized
 		std::vector<LogicalType> intermediate_chunk_types;
@@ -684,7 +684,23 @@ public:
 				executor.AddExpression(*expr);
 			}
 		}
-		return false;
+	}
+
+	static void ApplyRemainingFilter(MultiFileDecodeState &state, DataChunk &chunk, std::span<idx_t> survivors) {
+		if (state.filter_executor.expressions.empty() || chunk.size() == 0) {
+			return;
+		}
+		SelectionVector selected(chunk.size());
+		const auto count = state.filter_executor.SelectExpression(chunk, selected);
+		if (count == chunk.size()) {
+			return;
+		}
+		chunk.Slice(selected, count);
+		if (!survivors.empty()) {
+			for (idx_t i = 0; i < count; i++) {
+				survivors[i] = survivors[selected.get_index(i)];
+			}
+		}
 	}
 
 	//! Whether the plan pins the partitions the scan reads (rather than only ordering them) - they are then numbered
@@ -1640,10 +1656,8 @@ public:
 		}
 		auto &reader = *reader_data.reader;
 		if (workspace.scan_chunk_file_index != group.file_index) {
-			workspace.scans_into_output =
-			    InitializeDecodeChunk(context, reader, reader_data, gstate, workspace.scan_chunk, workspace.executor,
-				                      workspace.file_output.ColumnCount());
-			workspace.scan_chunk_file_index = group.file_index;
+			InitializeDecodeChunk(context, reader, reader_data, gstate, workspace, group.file_index,
+			                      workspace.file_output.ColumnCount());
 		}
 		auto &scan_chunk = workspace.scans_into_output ? workspace.file_output : workspace.scan_chunk;
 		const auto count = group.end - group.begin;
@@ -1652,6 +1666,7 @@ public:
 		reader.Lookup(context, *gstate.global_state, *lstate.scan_states.at(group.file_index),
 		              std::span<const int64_t>(lstate.rows.data() + group.begin, count), workspace.survivors,
 		              scan_chunk);
+		ApplyRemainingFilter(workspace, scan_chunk, workspace.survivors);
 		const auto read = scan_chunk.size();
 		if (read == 0) {
 			return;
@@ -1755,7 +1770,8 @@ public:
 		auto &job = *data.job;
 		if (data.scan_chunk_file_index != job.file_index) {
 			// if the file changes we need to initialize the chunk again
-			InitializeDecodeChunk(context, data, gstate, output.ColumnCount());
+			InitializeDecodeChunk(context, *job.reader, *job.reader_data, gstate, data, job.file_index,
+			                      output.ColumnCount());
 		}
 		auto &scan_chunk = data.scans_into_output ? output : data.scan_chunk;
 		if (!data.resuming_blocked_scan && !data.scans_into_output) {
@@ -1774,6 +1790,7 @@ public:
 			                                 : MultiFileDecodeResult::CONTINUE;
 		}
 
+		ApplyRemainingFilter(data, scan_chunk, {});
 		if (!data.scans_into_output) {
 			output.SetChildCardinality(scan_chunk.size());
 		}

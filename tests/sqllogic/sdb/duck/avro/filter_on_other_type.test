@@ -1,0 +1,126 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+COPY (SELECT (i * 7 + 1)::INT AS k, 't' || i AS t, {'a': i::INT, 'b': 'b' || i} AS r FROM range(4) s(i)) TO '${__TEST_DIR__}/int.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT (i * 7 + 2)::TEXT AS k, 'u' || i AS t, {'a': i::INT, 'b': 'c' || i} AS r FROM range(4) s(i)) TO '${__TEST_DIR__}/text.avro' (FORMAT avro);
+
+statement ok
+COPY (SELECT k, t FROM read_avro('${__TEST_DIR__}/int.avro')) TO '${__TEST_DIR__}/two_columns.avro' (FORMAT avro);
+
+statement ok
+CREATE TABLE as_bigint (k BIGINT, t TEXT);
+
+statement ok
+COPY as_bigint FROM '${__TEST_DIR__}/two_columns.avro' (FORMAT avro) WHERE k >= 8;
+
+query
+SELECT k, t FROM as_bigint ORDER BY k
+----
+8	t1
+15	t2
+22	t3
+
+statement ok
+CREATE TABLE as_text (k TEXT, t TEXT);
+
+statement ok
+COPY as_text FROM '${__TEST_DIR__}/two_columns.avro' (FORMAT avro) WHERE k <> '15';
+
+query
+SELECT k, t FROM as_text ORDER BY t
+----
+1	t0
+8	t1
+22	t3
+
+statement ok
+CREATE TABLE as_boolean (k BOOLEAN, t TEXT);
+
+statement ok
+COPY as_boolean FROM '${__TEST_DIR__}/two_columns.avro' (FORMAT avro) WHERE k AND t <> 't2';
+
+query
+SELECT k, t FROM as_boolean ORDER BY t
+----
+true	t0
+true	t1
+true	t3
+
+query
+SELECT k, t FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) WHERE k <> '16' AND t <> 't1' ORDER BY t
+----
+1	t0
+15	t2
+22	t3
+2	u0
+9	u1
+23	u3
+
+query
+SELECT k, t FROM read_avro(['${__TEST_DIR__}/int.avro', '${__TEST_DIR__}/text.avro']) WHERE k BETWEEN 9 AND 16 ORDER BY t
+----
+15	t2
+9	u1
+16	u2
+
+query
+SELECT t FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) WHERE k LIKE '2%' ORDER BY t
+----
+t3
+u0
+u3
+
+query
+SELECT count(*) FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) WHERE k > '2'
+----
+4
+
+query
+SELECT count(*) FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) WHERE k = 'x'
+----
+0
+
+query
+SELECT k, r FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) WHERE k <> '1' ORDER BY t LIMIT 3
+----
+8	(1,b1)
+15	(2,b2)
+22	(3,b3)
+
+query
+SELECT f.k, f.t FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/int.avro']) f JOIN (VALUES ('8'), ('9')) v(k) ON f.k = v.k ORDER BY f.t
+----
+8	t1
+9	u1
+
+statement ok
+COPY (SELECT i::INT AS k, repeat('x', 100) || i AS t FROM range(100000) s(i)) TO '${__TEST_DIR__}/many.avro' (FORMAT avro);
+
+query
+SELECT count(*), min(t), max(t) = repeat('x', 100) || '99999' FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/many.avro'], union_by_name = true) WHERE k LIKE '%9'
+----
+10001	u1	true
+
+query
+SELECT k, length(t) FROM read_avro(['${__TEST_DIR__}/text.avro', '${__TEST_DIR__}/many.avro'], union_by_name = true) WHERE k LIKE '%9' ORDER BY k DESC LIMIT 3
+----
+99999	105
+9999	104
+99989	105
+
+statement ok
+COPY (SELECT 'zz' AS k, 'v' AS t) TO '${__TEST_DIR__}/letters.avro' (FORMAT avro);
+
+query
+COPY as_bigint FROM '${__TEST_DIR__}/letters.avro' (FORMAT avro) WHERE k > 0
+----
+db error: ERROR: Could not convert string 'zz' to INT64
+
+
+statement ok
+DROP TABLE as_bigint, as_text, as_boolean;

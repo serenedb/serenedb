@@ -162,6 +162,7 @@ struct MultiFileReaderData {
 	MultiFileConstantMap constant_map;
 	//! The set of expressions that should be evaluated to obtain the final result
 	std::vector<std::unique_ptr<Expression>> expressions;
+	std::unique_ptr<Expression> remaining_filter;
 	//! Extra columns required by FinalizeChunk for this file, appended after any global extra columns
 	//! Is only allowed to be populated when MultiFileReaderGlobalState::supports_local_extra_columns is set
 	std::vector<LogicalType> extra_columns;
@@ -297,9 +298,23 @@ struct MultiFileScanJobState {
 	std::unique_ptr<LocalTableFunctionState> scan_state;
 };
 
-struct MultiFileLocalState : public LocalTableFunctionState {
+struct MultiFileDecodeState {
+	explicit MultiFileDecodeState(ClientContext &context) : executor(context), filter_executor(context) {
+	}
+
+	//! The chunk written to by the reader, handed to FinalizeChunk to transform to the global schema
+	DataChunk scan_chunk;
+	//! The file index that scan_chunk is initialized for.
+	idx_t scan_chunk_file_index = DConstants::INVALID_INDEX;
+	bool scans_into_output = false;
+	//! The executor to transform scan_chunk into the final result with FinalizeChunk
+	ExpressionExecutor executor;
+	ExpressionExecutor filter_executor;
+};
+
+struct MultiFileLocalState : public LocalTableFunctionState, public MultiFileDecodeState {
 public:
-	explicit MultiFileLocalState(ClientContext &context) : executor(context) {
+	explicit MultiFileLocalState(ClientContext &context) : MultiFileDecodeState(context) {
 	}
 
 public:
@@ -307,30 +322,20 @@ public:
 	std::unique_ptr<ScanReadAheadJobWrapper<MultiFileScanJobState>> job;
 	//! Job's state
 	MultiFileJobState job_state = MultiFileJobState::NONE;
-	//! The chunk written to by the reader, handed to FinalizeChunk to transform to the global schema
-	DataChunk scan_chunk;
 	//! Set when the previous Scan() returned BLOCKED, so the next Scan() preserves the partial chunk
 	bool resuming_blocked_scan = false;
-	//! The file index that scan_chunk is initialized for.
-	idx_t scan_chunk_file_index = DConstants::INVALID_INDEX;
-	bool scans_into_output = false;
-	//! The executor to transform scan_chunk into the final result with FinalizeChunk
-	ExpressionExecutor executor;
 	//! Number of rows scanned by this thread (for profiling)
 	idx_t rows_scanned = 0;
 	idx_t rows_before_job = 0;
 	std::unique_ptr<LocalTableFunctionState> spare_state;
 };
 
-struct MultiFileLookupWorkspace {
-	MultiFileLookupWorkspace(ClientContext &context, const std::vector<LogicalType> &output_types) : executor(context) {
+struct MultiFileLookupWorkspace : public MultiFileDecodeState {
+	MultiFileLookupWorkspace(ClientContext &context, const std::vector<LogicalType> &output_types)
+	    : MultiFileDecodeState(context) {
 		file_output.Initialize(context, output_types);
 	}
 
-	DataChunk scan_chunk;
-	idx_t scan_chunk_file_index = DConstants::INVALID_INDEX;
-	bool scans_into_output = false;
-	ExpressionExecutor executor;
 	DataChunk file_output;
 	std::vector<idx_t> survivors;
 };

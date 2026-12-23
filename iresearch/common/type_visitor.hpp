@@ -10,6 +10,8 @@
 
 #include "iresearch/common/types.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 struct TypeVisitor {
@@ -20,66 +22,61 @@ struct TypeVisitor {
 
 	template <class F>
 	static LogicalType VisitReplace(const LogicalType &type, F &&func);
+
+	template <class F>
+	static LogicalType Replace(const LogicalType &type, F &&func);
+
+private:
+	template <class F>
+	static LogicalType ReplaceChildren(const LogicalType &type, F &&func);
 };
 
 template <class F>
-inline LogicalType TypeVisitor::VisitReplace(const LogicalType &type, F &&func) {
+inline LogicalType TypeVisitor::ReplaceChildren(const LogicalType &type, F &&func) {
+	if (!type.HasParameters()) {
+		return type;
+	}
+	const auto replace = [&](child_list_t<LogicalType> children) {
+		for (auto &child : children) {
+			child.second = func(child.second);
+		}
+		return children;
+	};
 	switch (type.id()) {
-	case LogicalTypeId::STRUCT: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		auto children = StructType::GetChildTypes(type);
-		for (auto &child : children) {
-			child.second = VisitReplace(child.second, func);
-		}
-		return func(LogicalType::STRUCT(children));
-	}
-	case LogicalTypeId::TUPLE: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		auto children = StructType::GetChildTypes(type);
-		for (auto &child : children) {
-			child.second = VisitReplace(child.second, func);
-		}
-		return func(LogicalType::TUPLE(children));
-	}
-	case LogicalTypeId::UNION: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		auto children = UnionType::CopyMemberTypes(type);
-		for (auto &child : children) {
-			child.second = VisitReplace(child.second, func);
-		}
-		return func(LogicalType::UNION(children));
-	}
-	case LogicalTypeId::LIST: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		const auto &child = ListType::GetChildType(type);
-		return func(LogicalType::LIST(VisitReplace(child, func)));
-	}
-	case LogicalTypeId::ARRAY: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		const auto &child = ArrayType::GetChildType(type);
-		return func(LogicalType::ARRAY(VisitReplace(child, func), ArrayType::GetSize(type)));
-	}
-	case LogicalTypeId::MAP: {
-		if (!type.HasParameters()) {
-			return func(type);
-		}
-		const auto &key = MapType::KeyType(type);
-		const auto &value = MapType::ValueType(type);
-		return func(LogicalType::MAP(VisitReplace(key, func), VisitReplace(value, func)));
-	}
+	case LogicalTypeId::STRUCT:
+		return LogicalType::STRUCT(replace(StructType::GetChildTypes(type)));
+	case LogicalTypeId::TUPLE:
+		return LogicalType::TUPLE(replace(StructType::GetChildTypes(type)));
+	case LogicalTypeId::UNION:
+		return LogicalType::UNION(replace(UnionType::CopyMemberTypes(type)));
+	case LogicalTypeId::LIST:
+		return LogicalType::LIST(func(ListType::GetChildType(type)));
+	case LogicalTypeId::ARRAY:
+		return LogicalType::ARRAY(func(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
+	case LogicalTypeId::MAP:
+		return LogicalType::MAP(func(MapType::KeyType(type)), func(MapType::ValueType(type)));
 	default:
-		return func(type);
+		return type;
 	}
+}
+
+template <class F>
+inline LogicalType TypeVisitor::VisitReplace(const LogicalType &type, F &&func) {
+	return func(ReplaceChildren(type, [&](const LogicalType &child) { return VisitReplace(child, func); }));
+}
+
+template <class F>
+inline LogicalType TypeVisitor::Replace(const LogicalType &type, F &&func) {
+	if (std::optional<LogicalType> replacement = func(type)) {
+		return std::move(*replacement);
+	}
+	bool changed = false;
+	auto result = ReplaceChildren(type, [&](const LogicalType &child) {
+		auto replaced = Replace(child, func);
+		changed = changed || replaced != child;
+		return replaced;
+	});
+	return changed ? result : type;
 }
 
 template <class F>

@@ -2,6 +2,7 @@
 #include "iresearch/arrow/write_arrow_stream.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
 #include "iresearch/formats/copy_options.hpp"
@@ -295,11 +296,25 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 	global_state.writer->Flush(*batch.serializer);
 }
 
+std::optional<LogicalType> ArrowWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	switch (type.id()) {
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::TIME_TZ:
+		return LogicalType(LogicalTypeId::VARCHAR);
+	case LogicalTypeId::UHUGEINT:
+		return copy_to_type == CopyToType::EXPORT_DATABASE ? LogicalType(LogicalTypeId::VARCHAR)
+		                                                   : LogicalType::DECIMAL(Decimal::MAX_WIDTH_INT128, 0);
+	default:
+		return std::nullopt;
+	}
+}
+
 } // namespace
 
 void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader) {
 	CopyFunction function("arrows");
-	function.writes_typed_columns = true;
+	function.written_type = ArrowWrittenType;
 	function.copy_to_bind = ArrowWriteBind;
 	function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
 	function.copy_to_initialize_local = ArrowWriteInitializeLocal;

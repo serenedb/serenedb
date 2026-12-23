@@ -28,6 +28,7 @@
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <optional>
 #include <span>
 
 namespace irs::pg {
@@ -113,7 +114,8 @@ duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type);
 
 bool IsAliasedListDimension(const duckdb::LogicalType& type);
 
-duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type);
+std::optional<duckdb::LogicalType> ColumnarWrittenType(
+  const duckdb::LogicalType& type);
 
 inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   const auto id = type.id();

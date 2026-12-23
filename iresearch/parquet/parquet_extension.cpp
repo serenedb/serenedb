@@ -621,36 +621,14 @@ static bool IsLossyAliasedType(const LogicalType &type) {
 	return type.HasAlias() && TypeVisitor::Contains(type, IsTypeLossy);
 }
 
-static LogicalType ReplaceLossyAliasedTypes(const LogicalType &type) {
-	if (IsLossyAliasedType(type)) {
-		return LogicalType::VARCHAR;
-	}
-	if (!type.HasParameters() || !TypeVisitor::Contains(type, IsLossyAliasedType)) {
-		return type;
-	}
-	auto replace_children = [](child_list_t<LogicalType> children) {
-		for (auto &child : children) {
-			child.second = ReplaceLossyAliasedTypes(child.second);
-		}
-		return children;
-	};
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		return LogicalType::STRUCT(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::TUPLE:
-		return LogicalType::TUPLE(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::UNION:
-		return LogicalType::UNION(replace_children(UnionType::CopyMemberTypes(type)));
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ReplaceLossyAliasedTypes(ListType::GetChildType(type)));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ReplaceLossyAliasedTypes(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ReplaceLossyAliasedTypes(MapType::KeyType(type)),
-		                        ReplaceLossyAliasedTypes(MapType::ValueType(type)));
-	default:
-		return type;
-	}
+static bool IsLossyInExport(const LogicalType &type) {
+	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
+}
+
+static std::optional<LogicalType> ParquetWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	const bool is_text = IsTypeNotSupported(type) || IsLossyAliasedType(type) ||
+	                     (copy_to_type == CopyToType::EXPORT_DATABASE && IsLossyInExport(type));
+	return is_text ? std::optional(LogicalType(LogicalTypeId::VARCHAR)) : std::nullopt;
 }
 
 static bool IsExtensionGeometryType(const LogicalType &type, ClientContext &context) {
@@ -686,40 +664,7 @@ static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectI
 			cast_expr->SetAlias(name);
 			result.push_back(std::move(cast_expr));
 			any_change = true;
-		} else if (TypeVisitor::Contains(type, IsLossyAliasedType)) {
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyAliasedTypes(type), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// If this is an EXPORT DATABASE statement, we dont want to write "lossy" types, instead cast them to VARCHAR
-		else if (input.copy_to_type == CopyToType::EXPORT_DATABASE && TypeVisitor::Contains(type, IsTypeLossy)) {
-			// Replace all lossy types with VARCHAR
-			auto new_type = TypeVisitor::VisitReplace(
-			    type, [](const LogicalType &ty) -> LogicalType { return IsTypeLossy(ty) ? LogicalType::VARCHAR : ty; });
-
-			// Cast the column to the new type
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Else look if there is any unsupported type
-		else if (TypeVisitor::Contains(type, IsTypeNotSupported)) {
-			// If there is at least one unsupported type, replace all unsupported types with varchar
-			// and perform a CAST
-			auto new_type = TypeVisitor::VisitReplace(type, [](const LogicalType &ty) -> LogicalType {
-				return IsTypeNotSupported(ty) ? LogicalType::VARCHAR : ty;
-			});
-
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Otherwise, just reference the input column
-		else {
+		} else {
 			result.push_back(std::move(expr));
 		}
 	}
@@ -791,7 +736,7 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	loader.AddFunction(VariantColumnWriter::GetBytesToVariantFunction());
 
 	CopyFunction function("parquet");
-	function.writes_typed_columns = true;
+	function.written_type = ParquetWrittenType;
 	function.copy_to_select = ParquetWriteSelect;
 	function.copy_to_bind = ParquetWriteBind;
 	function.copy_to_propagate_statistics = ParquetCopyToPropagateStatistics;

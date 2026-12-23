@@ -21,6 +21,7 @@
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/common/file_system.hpp"
+#include <optional>
 #include <set>
 #include "iresearch/common/types/value.hpp"
 #include <vector>
@@ -68,7 +69,7 @@ typedef std::function<InternalCatalog(AttachedDatabase &db)> create_internal_cat
 typedef std::shared_ptr<ClientContext> (*create_client_context_t)(DatabaseInstance &db);
 
 typedef std::unique_ptr<SecretStorage> (*create_secret_storage_t)(DatabaseInstance &db, const std::string &name, bool persistent);
-typedef LogicalType (*copy_to_written_type_t)(const LogicalType &type);
+typedef std::optional<LogicalType> (*copy_to_written_type_t)(const LogicalType &type);
 class ValueDecoder;
 typedef std::unique_ptr<ValueDecoder> (*create_postgres_decoder_t)(ClientContext &context, const LogicalType &type);
 

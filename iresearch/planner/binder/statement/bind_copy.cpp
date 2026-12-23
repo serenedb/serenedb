@@ -9,6 +9,7 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/table/read_csv.hpp"
@@ -613,13 +614,17 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 	ValidateCopyToOptionCombinations(parsed_options, function, stmt.info->format);
 	auto resolved_options = ResolveCopyToOptions(context, stmt.info->file_path, std::move(parsed_options));
 
-	auto written_type = DBConfig::GetConfig(context).copy_to_written_type;
-	if (function.writes_typed_columns && written_type) {
+	if (function.written_type) {
+		const auto server_type = DBConfig::GetConfig(context).copy_to_written_type;
+		const auto written_type = [&](const LogicalType &type) {
+			auto written = server_type ? server_type(type) : std::nullopt;
+			return written ? written : function.written_type(type, copy_to_type);
+		};
 		auto select_list = CopySelectColumns(select_node);
 		bool changed = false;
 		for (idx_t i = 0; i < select_list.size(); i++) {
 			auto &type = select_node.types[i];
-			auto target = written_type(type);
+			auto target = TypeVisitor::Replace(type, written_type);
 			if (target != type) {
 				select_list[i] = BoundCastExpression::AddCastToType(context, std::move(select_list[i]), target, false);
 				select_list[i]->SetAlias(select_node.names[i]);

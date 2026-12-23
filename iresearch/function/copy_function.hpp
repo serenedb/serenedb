@@ -17,6 +17,8 @@
 #include "iresearch/common/insertion_order_preserving_map.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 
+#include <optional>
+
 namespace duckdb {
 
 struct BoundStatement;
@@ -180,6 +182,8 @@ typedef void (*copy_to_get_written_statistics_t)(ClientContext &context, Functio
 
 typedef std::vector<std::unique_ptr<Expression>> (*copy_to_select_t)(CopyToSelectInput &input);
 
+typedef std::optional<LogicalType> (*copy_written_type_t)(const LogicalType &type, CopyToType copy_to_type);
+
 typedef void (*copy_to_initialize_operator_t)(GlobalFunctionData &gstate, const PhysicalOperator &op);
 
 typedef void (*copy_to_propagate_statistics_t)(CopyToPropagateStatsInput &input);
@@ -273,7 +277,7 @@ public:
 	TableFunction copy_from_function;
 
 	std::string extension;
-	bool writes_typed_columns = false;
+	copy_written_type_t written_type = nullptr;
 	bool parallel_sink = false;
 
 	//! Additional function info, passed to the bind

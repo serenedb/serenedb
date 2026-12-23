@@ -65,6 +65,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	}
 
 	auto &all_columns = table.GetColumns();
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
 
 	// Bind one column assignment and add it to the UPDATE projection. Shared by
 	// the explicit SET list and the stored-generated recompute below so the two
@@ -72,7 +73,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	auto append_assignment = [&](const ColumnDefinition &column, std::unique_ptr<ParsedExpression> &expr) {
 		columns.push_back(column.Physical());
 		if (expr->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-			if (table.RemoteDefaults()) {
+			if (remote_defaults) {
 				update_expressions.push_back(std::make_unique<BoundDefaultExpression>(column.Type()));
 				return;
 			}
@@ -98,7 +99,7 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 	// Stored generated columns are recomputed below when an UPDATE assigns a
 	// column they derive from; with none present, skip all of that work.
 	const bool has_stored_generated =
-	    !table.RemoteDefaults() && absl::c_any_of(all_columns.Logical(), [](const ColumnDefinition &col) {
+	    !remote_defaults && absl::c_any_of(all_columns.Logical(), [](const ColumnDefinition &col) {
 		    return col.Category() == TableColumnType::GENERATED_STORED;
 	    });
 

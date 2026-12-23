@@ -174,16 +174,17 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// Fill the non-generated columns' value expressions, then inline the stored generated ones against them
 		// (same single-projection model as INSERT/COPY -- no BoundReferenceExpression in the plan).
 		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
+		const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
 		idx_t phys_idx = 0;
 		for (auto &col : table.GetColumns().Physical()) {
-			if (table.RemoteDefaults() || col.Category() != TableColumnType::GENERATED_STORED) {
+			if (remote_defaults || col.Category() != TableColumnType::GENERATED_STORED) {
 				auto storage_idx = col.StorageOid();
 				auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
 				if (mapped_index != DConstants::INVALID_INDEX) {
 					result->expressions[phys_idx] = table.GetDefaultExpressionForColumn(
 					    context, insert_types[mapped_index], col.Type(), insert_bindings[mapped_index],
 					    *merge_into.bound_defaults[storage_idx]);
-				} else if (table.RemoteDefaults()) {
+				} else if (remote_defaults) {
 					result->expressions[phys_idx] = std::make_unique<BoundDefaultExpression>(col.Type());
 				} else {
 					result->expressions[phys_idx] = merge_into.bound_defaults[storage_idx]->Copy();

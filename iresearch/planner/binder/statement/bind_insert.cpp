@@ -81,7 +81,7 @@ void Binder::TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr
 		return;
 	}
 	expr = Binder::QualifiedDefaultValue(context, table, column);
-	if (table.RemoteDefaults()) {
+	if (table.catalog.Supports(RemoteCapability::DEFAULTS)) {
 		OmitColumn(table, column, column_index_map);
 	}
 }
@@ -133,7 +133,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 			value = default_value->Copy();
 			default_count++;
 		}
-		if (default_count == 0 || !table.RemoteDefaults()) {
+		if (default_count == 0 || !table.catalog.Supports(RemoteCapability::DEFAULTS)) {
 			continue;
 		}
 		if (default_count != expr_list.values.size()) {
@@ -147,7 +147,8 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 
 void Binder::ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &column_values) {
 	auto &columns = table.GetColumns();
-	if (table.RemoteDefaults() || !absl::c_any_of(columns.Logical(), [](const ColumnDefinition &col) {
+	if (table.catalog.Supports(RemoteCapability::DEFAULTS) ||
+	    !absl::c_any_of(columns.Logical(), [](const ColumnDefinition &col) {
 		    return col.Category() == TableColumnType::GENERATED_STORED;
 	    })) {
 		return;
@@ -192,6 +193,7 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
                                                            std::unique_ptr<LogicalOperator> root,
                                                            const std::vector<LogicalType> &source_types) {
 	auto &table = insert.table;
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
 	auto source_bindings = root->GetColumnBindings();
 
 	// Compute one non-generated physical column: the user value (reordered from the source) or, when unmapped,
@@ -201,7 +203,7 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 		auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
 		if (mapped_index == DConstants::INVALID_INDEX) {
 			auto &bound_default = insert.bound_defaults[storage_idx];
-			if (!table.RemoteDefaults()) {
+			if (!remote_defaults) {
 				return std::move(bound_default);
 			}
 			bound_default = std::make_unique<BoundDefaultExpression>(col.Type());
@@ -222,7 +224,7 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 	std::vector<std::unique_ptr<Expression>> select_list(table.GetColumns().PhysicalColumnCount());
 	idx_t idx = 0;
 	for (auto &col : table.GetColumns().Physical()) {
-		if (table.RemoteDefaults() || col.Category() != TableColumnType::GENERATED_STORED) {
+		if (remote_defaults || col.Category() != TableColumnType::GENERATED_STORED) {
 			select_list[idx] = bind_base_column(col);
 		}
 		idx++;
@@ -620,8 +622,9 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	auto &columns = table.GetColumns();
 	auto arbiters = ConflictArbiters(on_conflict_info, table, storage_info);
 	const auto per_row = table.catalog.SupportsInsertOnConflict();
+	const bool remote_defaults = table.catalog.Supports(RemoteCapability::DEFAULTS);
 	const auto remote_default = [&](const ColumnDefinition &column) {
-		return table.RemoteDefaults() &&
+		return remote_defaults &&
 		       (column.Category() == TableColumnType::GENERATED_VIRTUAL ||
 		        (!column_index_map.empty() && column_index_map[column.Physical()] == DConstants::INVALID_INDEX));
 	};
@@ -764,7 +767,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	insert_action->action_type = MergeActionType::MERGE_INSERT;
 	insert_action->column_order = node.column_order;
 	insert_action->on_conflict_update = per_row;
-	if (table.RemoteDefaults() && node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
+	if (remote_defaults && node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
 		for (auto &column : columns.Physical()) {
 			if (!remote_default(column)) {
 				insert_action->insert_columns.push_back(column.Name());

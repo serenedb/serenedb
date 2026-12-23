@@ -9,6 +9,7 @@ namespace duckdb {
 AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientContext &context,
                                                                        const BaseFileReader &reader) {
 	identities.clear();
+	identities.reserve(reader.filter_global_indices.size());
 	for (const auto &global_index : reader.filter_global_indices) {
 		identities.push_back(global_index.GetIndex());
 	}

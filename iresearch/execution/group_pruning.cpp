@@ -325,9 +325,10 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 	const auto chunk_count = data.ChunkCount();
 	const auto whole = row_count <= PIECES * PIECE_ROWS;
 	const auto pieces = whole ? chunk_count : std::min(PIECES, chunk_count);
-	sampled_hashes.fill(0);
-	idx_t sampled_bits = 0;
+	sampled_hashes.assign(NextPowerOfTwo(2 * std::min(row_count, PIECES * PIECE_ROWS)), 0);
+	const auto mask = sampled_hashes.size() - 1;
 	idx_t sample_rows = 0;
+	idx_t sample_groups = 0;
 	random.SetSeed(row_count);
 	for (idx_t piece = 0; piece < pieces; piece++) {
 		const auto first_chunk = piece * chunk_count / pieces;
@@ -341,19 +342,21 @@ double RowBins::RowsPerGroup(TupleDataCollection &data) {
 			const auto begin = random.NextRandomInteger(0, NumericCast<uint32_t>(chunk_rows - count + 1));
 			for (idx_t i = begin; i < begin + count; i++) {
 				const auto hash = Load<hash_t>(rows[i] + hash_offset);
-				auto &word = sampled_hashes[(hash >> 6) % sampled_hashes.size()];
-				const auto bit = uint64_t(1) << (hash & 63);
-				sampled_bits += (word & bit) == 0;
-				word |= bit;
+				const auto key = hash | 1;
+				auto slot = hash & mask;
+				while (sampled_hashes[slot] != 0 && sampled_hashes[slot] != key) {
+					slot = (slot + 1) & mask;
+				}
+				sample_groups += sampled_hashes[slot] == 0;
+				sampled_hashes[slot] = key;
 			}
 			sample_rows += count;
 		} while (iterator.Next());
 	}
-	if (sampled_bits == 0) {
+	if (sample_groups == 0) {
 		return 1;
 	}
-	const auto sample_groups = irs::DrawsForDistinct(double(sampled_bits), double(64 * sampled_hashes.size()));
-	auto groups = std::min(sample_groups, double(sample_rows));
+	auto groups = double(sample_groups);
 	if (!whole) {
 		const auto draws = irs::DrawsForDistinct(double(sample_rows), double(row_count));
 		groups = irs::ValuesForDistinct(groups, draws, double(row_count));

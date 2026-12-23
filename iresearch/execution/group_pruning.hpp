@@ -17,7 +17,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 
-#include <array>
 #include <atomic>
 #include <optional>
 
@@ -315,7 +314,7 @@ private:
 	std::unique_ptr<uint32_t[]> row_bins;
 	idx_t row_bins_capacity = 0;
 	uint64_t chunk_amounts[STANDARD_VECTOR_SIZE];
-	std::array<uint64_t, 2048> sampled_hashes;
+	std::vector<hash_t> sampled_hashes;
 	RandomEngine random;
 };
 

@@ -32,6 +32,7 @@
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -153,6 +154,7 @@ class ColumnReader {
     std::unique_ptr<VariantScanState> variant;
     size_t opened_block = std::numeric_limits<size_t>::max();
     size_t advised_end = 0;
+    std::optional<ColumnOutput> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;

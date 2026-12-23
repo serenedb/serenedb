@@ -70,6 +70,7 @@ void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
   c.scan.st.column = c.column;
+  c.scan.projected = c.projected;
 }
 
 }  // namespace
@@ -239,13 +240,16 @@ const irs::ColumnReader* ColFilterChain::WindowColumn() const noexcept {
 bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                                       const irs::ScanColumn& output) {
   for (auto& c : _cols) {
-    if (c.field == field && c.extract_path.empty() &&
-        (!output.Derived() || (c.split && c.split->AnsweredBy(output)))) {
+    if (c.field != field || !c.extract_path.empty()) {
+      continue;
+    }
+    if (!output.Derived() || (c.split && c.split->AnsweredBy(output))) {
       SDB_ASSERT(c.output_slots.empty() || c.column == output);
       c.output_slots.push_back(slot);
       c.column = output;
       return true;
     }
+    c.projected = output.Output();
   }
   return false;
 }

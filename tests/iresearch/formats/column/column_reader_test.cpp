@@ -74,6 +74,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/table_filter_iterator.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
@@ -90,6 +91,7 @@
 #include <latch>
 #include <limits>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <set>
 #include <span>
@@ -3106,12 +3108,18 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
 
     ScriptedFileSystem fs{mem.Fs()};
     auto meta = mem.ReadMeta("seg");
-    irs::SegmentReader r{Db(),
-                         irs::format_utils::OpenInput(
-                           fs, mem.Root(), irs::FileName("seg", irs::kColFile),
-                           mem.Written("seg").Size(irs::kColFile), {},
-                           duckdb::MappedFileAccess::SEQUENTIAL),
-                         std::move(meta)};
+    const auto written = tests::MakeSegment(
+      1, kRows, kRows, 0,
+      std::make_unique<irs::SegmentReader>(
+        Db(),
+        irs::format_utils::OpenInput(fs, mem.Root(),
+                                     irs::FileName("seg", irs::kColFile),
+                                     mem.Written("seg").Size(irs::kColFile), {},
+                                     duckdb::MappedFileAccess::SEQUENTIAL),
+        std::move(meta)));
+    const auto segment = written.View();
+    const auto& r = written.segment->Reader();
+    irs::ReadContext ctx{r};
     ASSERT_NE(fs.mapped, nullptr);
     auto& mapping = *fs.mapped;
     const auto& col = *r.Column(kS);
@@ -3157,7 +3165,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     const auto resident = [&] { return resident_in(1, blocks.size()); };
     const auto scan = [&](const ScanColumn& column) {
       const auto output = column.Output();
-      auto state = col.InitScan(r.Ctx());
+      auto state = col.InitScan(ctx);
       state.st.column = column;
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::Vector result{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
@@ -3173,7 +3181,8 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         }
       }
     };
-    const auto nonempty = [&](uint64_t rows) {
+    const auto nonempty = [&](uint64_t rows,
+                              std::optional<ScanColumn> projected = {}) {
       duckdb::Connection con{Db()};
       const duckdb::ExpressionFilter filter{
         duckdb::BoundComparisonExpression::Create(
@@ -3183,22 +3192,23 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
           std::make_unique<duckdb::BoundConstantExpression>(
             duckdb::Value{""}))};
       const auto split = irs::ScanFilter::Of(*filter.expr);
-      auto split_state =
-        duckdb::TableFilterState::Initialize(*con.context, *split->filter);
-      auto state = col.InitScan(r.Ctx());
-      state.st.column = split->input;
-      state.st.filter_only = true;
+      const irs::ColFilterSpec spec{
+        .field = kS, .filter = &filter, .split = &*split};
+      irs::ColFilterStateCache states;
+      irs::ColFilterChain chain;
+      chain.Bind(segment, ctx, {&spec, 1}, *con.context, states);
+      if (projected) {
+        EXPECT_FALSE(chain.AttachOutputSlot(kS, 0, *projected));
+      }
+      chain.FinishBind();
       uint64_t kept = 0;
       for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           sel.set_index(k, k);
         }
-        duckdb::Vector scratch{split->input.Type(col.Type()),
-                               STANDARD_VECTOR_SIZE};
-        kept += col.GatherFilter(
-          state, pos, STANDARD_VECTOR_SIZE, sel, STANDARD_VECTOR_SIZE,
-          *split->filter, *split_state, irs::NullCheckKind::None, scratch);
+        kept += chain.FilterWindow(pos, STANDARD_VECTOR_SIZE, sel,
+                                   STANDARD_VECTOR_SIZE, nullptr);
       }
       return kept;
     };
@@ -3211,9 +3221,17 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     EXPECT_EQ(nonempty(kRows), kRows - (kRows + 12) / 13);
     EXPECT_LT(resident() * 4, strings);
     EXPECT_LT(resident_in(0, 1) * 4, first_strings);
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
+    const ScanColumn start{ColumnOutput::Substring, {.skip = 0, .take = 30}};
+    EXPECT_EQ(nonempty(kRows, start), kRows - (kRows + 12) / 13);
+    EXPECT_GE(resident() * 4, strings * 3);
     if (!stored) {
       continue;
     }
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
+    EXPECT_EQ(nonempty(kRows, ScanColumn{ColumnOutput::CharLength}),
+              kRows - (kRows + 12) / 13);
+    EXPECT_LT(resident() * 4, strings);
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     ASSERT_NO_FATAL_FAILURE(scan(octets));
     EXPECT_LT(resident() * 4, strings);

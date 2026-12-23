@@ -502,8 +502,12 @@ bool ColumnReader::ReadsPrefix(size_t block,
                                const ScanState& s) const noexcept {
   const auto& m = _segments[block];
   const auto& fn = m.codec->decompression;
+  const auto from_prefix = [&](ColumnOutput output) {
+    return fn.reads_prefix(m.statistics, output);
+  };
   return s.st.column.Derived() && fn.reads_prefix &&
-         fn.reads_prefix(m.statistics, s.st.column.Output());
+         from_prefix(s.st.column.Output()) &&
+         (!s.projected || from_prefix(*s.projected));
 }
 
 uint64_t ColumnReader::AheadBytes(size_t block,

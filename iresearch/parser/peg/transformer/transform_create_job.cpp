@@ -6,8 +6,9 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 
 namespace duckdb {
+namespace {
 
-static void CheckOnlyStatement(const SQLStatement &body) {
+void CheckOnlyStatement(const SQLStatement &body) {
 	const bool explained = body.type == StatementType::EXPLAIN_STATEMENT;
 	auto &statement = explained ? *body.Cast<ExplainStatement>().stmt : body;
 	if (statement.type == StatementType::TRANSACTION_STATEMENT) {
@@ -17,6 +18,8 @@ static void CheckOnlyStatement(const SQLStatement &body) {
 		throw ParserException("CREATE JOB body cannot be a statement that runs as several statements");
 	}
 }
+
+} // namespace
 
 std::unique_ptr<CreateStatement>
 PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const std::optional<bool> &if_not_exists,

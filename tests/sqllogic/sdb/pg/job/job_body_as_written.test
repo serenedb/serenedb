@@ -206,6 +206,29 @@ a	b
 
 
 statement ok
+CREATE DATABASE "jbw-${__DATABASE__}";
+
+
+statement ok
+CREATE JOB jbw_export AFTER 1 HOUR SUSPENDED AS EXPORT DATABASE "jbw-${__DATABASE__}" TO '${__TEST_DIR__}/jbw_it''s';
+
+
+statement ok
+EXECUTE JOB jbw_export;
+
+
+query
+SELECT count(*) AS n FROM glob('${__TEST_DIR__}/jbw_it''s/schema.sql');
+----
+n
+1
+
+
+statement ok
+DROP DATABASE "jbw-${__DATABASE__}";
+
+
+statement ok
 CREATE JOB jbw_server AFTER 1 HOUR SUSPENDED AS CREATE SERVER jbw_remote FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '127.0.0.1', port '1', dbname 'jbw');
 
 
@@ -253,6 +276,10 @@ DROP JOB jbw_several;
 
 statement ok
 DROP JOB jbw_pivot;
+
+
+statement ok
+DROP JOB jbw_export;
 
 
 statement ok

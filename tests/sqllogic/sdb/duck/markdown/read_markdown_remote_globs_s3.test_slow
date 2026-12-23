@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: A glob over HTTP lists its path as it is, without a file type: a file it names that does not exist is refused, or skipped with a warning under ignore_errors
@@ -55,6 +52,7 @@ db error: ERROR: File does not exist: <slt:ignore>missing_*.md
 query
 SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/missing_*.md', ignore_errors = true);
 ----
+count
 0
 
 statement error
@@ -66,6 +64,7 @@ db error: ERROR: Remote file does not exist or is not accessible: <slt:ignore>mi
 query
 SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/missing.md', ignore_errors = true);
 ----
+count
 0
 
 # ignore_errors can skip missing files. It must still report a denied read.

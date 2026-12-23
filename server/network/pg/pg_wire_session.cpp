@@ -492,6 +492,7 @@ bool PgWireSession::SetupConnection() {
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
   _connection_ctx->ProgressSource()->network = this->Network(_host.name);
   _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
+  absl::Cleanup unregister = [this] { _progress = {}; };
   SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   sdb::pg::CheckConnectionLimits(login, DatabaseName());
   auto& client_config = duckdb::ClientConfig::GetConfig(*_conn->context);
@@ -577,6 +578,9 @@ bool PgWireSession::SetupConnection() {
       }
     }
   });
+  if (applied) {
+    std::move(unregister).Cancel();
+  }
   return applied;
 }
 
@@ -2562,6 +2566,7 @@ yaclib::Future<> PgWireSession::Run(std::shared_ptr<PgWireSession> session) {
     co_await Serve();
   }
   co_await this->Flush();
+  SDB_PARK_ONCE_ON_FAILURE("pause_session_end");
   co_await this->Quiesce();
   co_return {};
 }
@@ -2632,6 +2637,7 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
 
     if (_max_conn != 0 && _active &&
         _active->load(std::memory_order_relaxed) > _max_conn) {
+      std::exchange(_active, nullptr)->fetch_sub(1, std::memory_order_relaxed);
       WriteFatalResponse(this->_send,
                          SQL_ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
                                         ERR_MSG("too many connections")));

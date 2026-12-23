@@ -1,0 +1,120 @@
+control substitution on
+
+statement ok
+CREATE ROLE clf_role LOGIN PASSWORD 'clf_pw' CONNECTION LIMIT 1;
+
+
+statement ok
+CREATE ROLE clf_guest LOGIN PASSWORD 'clf_pw';
+
+
+statement ok
+CREATE ROLE clf_retry LOGIN PASSWORD 'clf_pw' CONNECTION LIMIT 1;
+
+
+statement ok
+CREATE DATABASE clf_db CONNECTION LIMIT 1;
+
+
+connection c_role user=clf_role password=clf_pw
+query
+SELECT current_user;
+----
+current_user
+clf_role
+
+
+statement ok
+SET sdb_faults = 'pause_session_end';
+
+
+connection c_role_refused user=clf_role password=clf_pw
+statement error
+SELECT 1;
+----
+db error: FATAL: too many connections for role "clf_role"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_session_end:parked';
+
+
+statement ok
+ALTER ROLE clf_role CONNECTION LIMIT 2;
+
+
+connection c_role_next user=clf_role password=clf_pw
+query
+SELECT current_user;
+----
+current_user
+clf_role
+
+
+statement ok
+RESET sdb_faults;
+
+
+connection c_db user=clf_guest password=clf_pw database=clf_db
+query
+SELECT current_database();
+----
+current_database
+clf_db
+
+
+statement ok
+SET sdb_faults = 'pause_session_end';
+
+
+connection c_db_refused user=clf_guest password=clf_pw database=clf_db
+statement error
+SELECT 1;
+----
+db error: FATAL: too many connections for database "clf_db"
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_session_end:parked';
+
+
+statement ok
+ALTER DATABASE clf_db CONNECTION LIMIT 2;
+
+
+connection c_db_next user=clf_guest password=clf_pw database=clf_db
+query
+SELECT current_database();
+----
+current_database
+clf_db
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'pause_session_end';
+
+
+system ok
+pid=$(for p in $(pgrep -x serened); do if tr '\0' ' ' < /proc/$p/cmdline | grep -q -- "$SDB_DATADIR"; then echo $p; fi; done | head -1); port=$(tr '\0' '\n' < /proc/$pid/cmdline | grep -o 'postgres://[^,?/]*' | head -1 | sed 's/.*://'); PGPASSWORD=clf_pw psql "host=127.0.0.1 port=$port user=clf_retry dbname=$__DATABASE__ options='-c statement_timeout=nan'" -XAtq -c 'SELECT 1' 2>&1 | grep -c 'invalid value for parameter "statement_timeout"'
+----
+1
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_session_end:parked';
+
+
+connection c_retry user=clf_retry password=clf_pw
+query
+SELECT current_user;
+----
+current_user
+clf_retry
+
+
+statement ok
+RESET sdb_faults;

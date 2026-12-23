@@ -63,7 +63,6 @@ TableFunction PostgresTableEntry::GetScanFunction(ClientContext &context, std::u
 
 	result->schema_name = ParentSchemaName().GetIdentifierName();
 	result->table_name = name.GetIdentifierName();
-	result->dsn = transaction.GetDSN();
 	result->attach_path = pg_catalog.attach_path;
 	result->catalog_name = pg_catalog.GetName();
 	result->qualified_table_name = QualifiedName(ParentCatalog().GetName(), ParentSchemaName(), name);

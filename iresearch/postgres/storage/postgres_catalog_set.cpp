@@ -42,6 +42,7 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 		if (loading_thread == ThreadUtil::GetThreadId()) {
 			return nullptr;
 		}
+		transaction.AcquireConnection();
 		absl::MutexLock lock(load_lock);
 		// try loading entries again - maybe there has been a change remotely
 		auto entry = ReloadEntry(transaction, name);
@@ -72,9 +73,9 @@ static std::string ComputeStalenessSignature(PostgresResult &result) {
 //! Runs the staleness query on a short-lived pooled connection, not the caller's own.
 //! Avoids pinning the caller's connection (and, under PgBouncer transaction-mode pooling,
 //! a backend slot) for the round-trip.
-static std::unique_ptr<PostgresResult> RunStalenessQuery(Catalog &catalog, ClientContext &context,
+static std::unique_ptr<PostgresResult> RunStalenessQuery(PostgresTransaction &transaction, ClientContext &context,
                                                     const std::string &staleness_query) {
-	auto connection = catalog.Cast<PostgresCatalog>().GetConnectionPool().Acquire();
+	auto connection = transaction.TakeConnection();
 	return connection.GetConnection().Query(context, staleness_query);
 }
 
@@ -85,7 +86,7 @@ void PostgresCatalogSet::RefreshStalenessSignature(PostgresTransaction &transact
 		return;
 	}
 	auto result = use_transaction_connection ? transaction.Query(staleness_query)
-	                                         : RunStalenessQuery(catalog, context, staleness_query);
+	                                         : RunStalenessQuery(transaction, context, staleness_query);
 	auto signature = ComputeStalenessSignature(*result);
 	if (transaction.GetTransactionState() == PostgresTransactionState::TRANSACTION_STARTED) {
 		// transaction still open - only valid on commit, since xmin reverts on rollback
@@ -136,7 +137,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 			return;
 		}
 		// runs outside load_lock - avoids blocking other threads on this thread's network round-trip
-		auto result = RunStalenessQuery(catalog, context, staleness_query);
+		auto result = RunStalenessQuery(transaction, context, staleness_query);
 		auto signature = ComputeStalenessSignature(*result);
 
 		absl::MutexLock lock(load_lock);
@@ -152,6 +153,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 		return;
 	}
 
+	transaction.AcquireConnection();
 	absl::MutexLock lock(load_lock);
 	if (is_loaded) {
 		// someone else already loaded while we were waiting for the lock.

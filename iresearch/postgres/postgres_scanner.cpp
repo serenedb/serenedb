@@ -594,24 +594,20 @@ PostgresTableLookupInitLocal(ExecutionContext &context, TableFunctionInitInput &
 	result->decoder = std::make_unique<PostgresRowDecoder>(context.client, gstate.types, irs::pg::VarFormat::Binary,
 	                                                  bind_data.type_config);
 	result->padding = std::make_unique<PostgresPadding>(gstate.postgres_types);
-	optional_ptr<PostgresTransaction> transaction;
+	auto &transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
 	if (gstate.shares_snapshot) {
-		transaction = Transaction::Get(context.client, pg_catalog).Cast<PostgresTransaction>();
 		absl::MutexLock guard(gstate.lock);
 		if (!gstate.used_main_connection) {
 			gstate.used_main_connection = true;
-			result->connection = PostgresConnection(transaction->GetConnection().GetConnection());
+			result->connection = PostgresConnection(transaction.GetConnection().GetConnection());
 			return std::move(result);
 		}
 	}
-	{
-		auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(context.client);
-		result->pool_connection = pg_catalog.GetConnectionPool().ForceAcquire();
-	}
+	result->pool_connection = transaction.TakeConnection();
 	result->connection = PostgresConnection(result->pool_connection.GetConnection().GetConnection());
-	if (transaction) {
-		PostgresScanConnect(context.client, result->connection, transaction->GetExportedSnapshot(),
-		                    AccessMode::READ_ONLY, transaction->GetIsolationLevel());
+	if (gstate.shares_snapshot) {
+		PostgresScanConnect(context.client, result->connection, transaction.GetExportedSnapshot(),
+		                    AccessMode::READ_ONLY, transaction.GetIsolationLevel());
 	}
 	return std::move(result);
 }

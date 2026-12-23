@@ -12,6 +12,7 @@
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pool_exception.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -195,6 +196,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 	while (true) {
 		CachedConnection<ConnectionT> cached_conn;
 		{
+			const duckdb::TaskScheduler::BlockingScope blocking;
 			const absl::MutexLock lock(pool_lock);
 			const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
 				return shutdown_flag.load(std::memory_order_relaxed) || !available.empty() ||

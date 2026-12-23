@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/postgres/postgres_connection.hpp"
 #include "iresearch/postgres/storage/postgres_connection_pool.hpp"
+#include "iresearch/utils/blocking_once.hpp"
 
 namespace duckdb {
 class PostgresCatalog;
@@ -34,9 +35,10 @@ public:
 
 	PostgresConnection &GetConnectionWithoutTransaction();
 	PostgresConnection &GetConnection();
+	void AcquireConnection();
+	PostgresPoolConnection TakeConnection();
 	optional_ptr<ClientContext> GetContext();
 
-	std::string GetDSN();
 	std::unique_ptr<PostgresResult> Query(const std::string &query, const PostgresParameters &params = PostgresParameters());
 	std::unique_ptr<PostgresResult> QueryWithoutTransaction(const std::string &query,
 	                                                   const PostgresParameters &params = PostgresParameters());
@@ -61,6 +63,8 @@ public:
 	void StageStalenessSignature(PostgresCatalogSet &catalog_set, std::string signature);
 
 private:
+	PostgresCatalog &postgres_catalog;
+	irs::BlockingOnce acquired;
 	PostgresPoolConnection connection;
 	PostgresTransactionState transaction_state;
 	AccessMode access_mode;

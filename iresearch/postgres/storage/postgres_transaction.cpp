@@ -16,10 +16,8 @@ namespace duckdb {
 
 PostgresTransaction::PostgresTransaction(PostgresCatalog &postgres_catalog, TransactionManager &manager,
                                          ClientContext &context)
-    : Transaction(manager, context), access_mode(postgres_catalog.access_mode),
+    : Transaction(manager, context), postgres_catalog(postgres_catalog), access_mode(postgres_catalog.access_mode),
       isolation_level(postgres_catalog.isolation_level) {
-	auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(context);
-	connection = postgres_catalog.GetConnectionPool().Acquire();
 }
 
 PostgresTransaction::~PostgresTransaction() = default;
@@ -96,7 +94,7 @@ PostgresConnection &PostgresTransaction::GetConnectionWithoutTransaction() {
 	if (access_mode == AccessMode::READ_ONLY) {
 		throw std::runtime_error("Execution without a Transaction is not possible in Read Only Mode");
 	}
-	return connection.GetConnection();
+	return GetConnectionRaw();
 }
 
 PostgresConnection &PostgresTransaction::GetConnection() {
@@ -109,12 +107,27 @@ PostgresConnection &PostgresTransaction::GetConnection() {
 	return con;
 }
 
+void PostgresTransaction::AcquireConnection() {
+	acquired.Call([&] {
+		auto &client = *GetContext();
+		client.InterruptCheck();
+		auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(client);
+		connection = postgres_catalog.GetConnectionPool().Acquire();
+	});
+}
+
 PostgresConnection &PostgresTransaction::GetConnectionRaw() {
+	AcquireConnection();
 	return connection.GetConnection();
 }
 
-std::string PostgresTransaction::GetDSN() {
-	return GetConnectionRaw().GetDSN();
+PostgresPoolConnection PostgresTransaction::TakeConnection() {
+	auto &pool = postgres_catalog.GetConnectionPool();
+	if (pool.GetAcquireMode() != dbconnector::pool::AcquireMode::FORCE) {
+		GetConnectionRaw();
+	}
+	auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(*GetContext());
+	return pool.ForceAcquire();
 }
 
 const std::string &PostgresTransaction::GetExportedSnapshot() {

@@ -1,0 +1,76 @@
+control substitution on
+
+# pg_staleness_query_enabled asks over a connection of its own, while the statement holds the only one that the pool allows.
+
+statement ok
+SET GLOBAL pg_staleness_query_enabled = true;
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgsq_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgsq_${__DATABASE__}.s${__DATABASE__}_sq;
+
+
+statement ok
+CALL postgres_execute('pgsq_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_sq.docs (id int PRIMARY KEY, note text)');
+
+
+statement ok
+CALL postgres_execute('pgsq_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_sq.docs VALUES (1, ''one''), (2, ''two'')');
+
+
+query
+SELECT max_connections, acquire_mode FROM postgres_configure_pool(catalog_name := 'pgsq_${__DATABASE__}', acquire_mode := 'wait', max_connections := 1, wait_timeout_millis := 2000);
+----
+max_connections	acquire_mode
+1	wait
+
+
+query
+SELECT id, note FROM pgsq_${__DATABASE__}.s${__DATABASE__}_sq.docs ORDER BY id;
+----
+id	note
+1	one
+2	two
+
+
+statement ok
+CALL postgres_execute('pgsq_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_sq.docs ADD COLUMN price int DEFAULT 7');
+
+
+query
+SELECT * FROM pgsq_${__DATABASE__}.s${__DATABASE__}_sq.docs ORDER BY id;
+----
+id	note	price
+1	one	7
+2	two	7
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO pgsq_${__DATABASE__}.s${__DATABASE__}_sq.docs VALUES (3, 'three', 9);
+
+
+query
+SELECT count(*) AS rows, sum(price) AS price FROM pgsq_${__DATABASE__}.s${__DATABASE__}_sq.docs;
+----
+rows	price
+3	23
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+DROP SCHEMA pgsq_${__DATABASE__}.s${__DATABASE__}_sq CASCADE;
+
+
+statement ok
+DETACH pgsq_${__DATABASE__};

@@ -1,0 +1,213 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgsc_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgsc_${__DATABASE__}.s${__DATABASE__}_sc;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgsc_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_sc.docs (id int PRIMARY KEY, body text, note text)');
+
+
+statement ok
+CALL postgres_execute('pgsc_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_sc.docs VALUES (1, ''red fox'', ''one''), (2, ''blue dog'', ''two''), (3, ''red cat'', ''three'')');
+
+
+statement ok
+CREATE VIEW pgsc_docs AS SELECT * FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+
+
+statement ok
+CREATE INDEX pgsc_docs_idx ON pgsc_docs USING inverted(id, body pgsc_en_${__DATABASE__}) INCLUDE (id);
+
+
+# A transaction holds the only connection of the pool: a search waits for one only when it reads rows of the table.
+
+query
+SELECT max_connections, acquire_mode FROM postgres_configure_pool(catalog_name := 'pgsc_${__DATABASE__}', acquire_mode := 'wait', max_connections := 1, wait_timeout_millis := 2000);
+----
+max_connections	acquire_mode
+1	wait
+
+
+connection holder
+statement ok
+BEGIN;
+
+
+connection holder
+query
+SELECT count(note) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+----
+count
+3
+
+
+statement error
+SELECT count(note) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+----
+db error: ERROR: Connection pool timeout: all 1 connections in use, waited 2000ms
+
+
+query
+SELECT count(*) FROM pgsc_docs_idx WHERE body @@ ts_phrase('red');
+----
+count
+2
+
+
+query
+SELECT id FROM pgsc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id
+1
+3
+
+
+statement error
+SELECT id, note FROM pgsc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+db error: ERROR: Connection pool timeout: all 1 connections in use, waited 2000ms
+
+
+connection holder
+statement ok
+COMMIT;
+
+
+query
+SELECT id, note FROM pgsc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+id	note
+1	one
+3	three
+
+
+# A search takes the connection for its transaction, which keeps it until its end.
+
+connection holder
+statement ok
+BEGIN;
+
+
+connection holder
+query
+SELECT note FROM pgsc_docs_idx WHERE body @@ ts_phrase('dog');
+----
+note
+two
+
+
+statement error
+SELECT id, note FROM pgsc_docs_idx WHERE body @@ ts_phrase('red') ORDER BY id;
+----
+db error: ERROR: Connection pool timeout: all 1 connections in use, waited 2000ms
+
+
+connection holder
+statement ok
+COMMIT;
+
+
+# A statement never waits for a connection while it holds one.
+
+query
+SELECT s.id, s.note, t.note AS scanned
+FROM (SELECT id, note FROM pgsc_docs_idx WHERE body @@ ts_phrase('red')) s
+JOIN pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs t USING (id)
+ORDER BY s.id;
+----
+id	note	scanned
+1	one	one
+3	three	three
+
+
+query
+SELECT note FROM pgsc_docs_idx WHERE body @@ ts_phrase('red')
+UNION ALL
+SELECT note FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs WHERE id = 2
+ORDER BY note;
+----
+note
+one
+three
+two
+
+
+# Whoever waits for a connection doesn't keep the catalog from the one who holds it.
+
+query
+SELECT wait_timeout_millis FROM postgres_configure_pool(catalog_name := 'pgsc_${__DATABASE__}', wait_timeout_millis := 60000);
+----
+wait_timeout_millis
+60000
+
+
+connection holder
+statement ok
+BEGIN;
+
+
+connection holder
+query
+SELECT count(note) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+----
+count
+3
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+connection waiting
+query async
+SELECT count(id) AS pgsc_waits FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+----
+pgsc_waits
+3
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS waiting FROM pg_stat_activity WHERE state = 'active' AND datname = current_database() AND query LIKE 'SELECT count(id) AS pgsc_waits%';
+----
+waiting
+1
+
+
+connection holder
+query
+SELECT count(body) FROM pgsc_${__DATABASE__}.s${__DATABASE__}_sc.docs;
+----
+count
+3
+
+
+connection holder
+statement ok
+COMMIT;
+
+
+connection waiting
+wait
+
+
+statement ok
+DROP VIEW pgsc_docs CASCADE;
+
+
+statement ok
+DROP SCHEMA pgsc_${__DATABASE__}.s${__DATABASE__}_sc CASCADE;
+
+
+statement ok
+DETACH pgsc_${__DATABASE__};

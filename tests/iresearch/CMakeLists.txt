@@ -132,11 +132,14 @@ add_library(
     formats/ivf/quantizer_test.cpp
     formats/ivf/random_test.cpp
     formats/ivf/scalar_codec_test.cpp
+    formats/json_document_tests.cpp
+    formats/json_ranges_tests.cpp
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
     formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp
+    formats/variant_tests.cpp
     index/assert_format.cpp
     index/compaction_policy_tests.cpp
     index/doc_generator.cpp

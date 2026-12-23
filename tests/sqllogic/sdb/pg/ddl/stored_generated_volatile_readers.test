@@ -1,0 +1,92 @@
+statement ok
+CREATE SEQUENCE sgvr_odd_seq;
+
+
+statement ok
+CREATE TABLE sgvr_odd (id INT, n BIGINT GENERATED ALWAYS AS (nextval('sgvr_odd_seq')) STORED, CHECK (n % 2 = 1));
+
+
+statement ok
+INSERT INTO sgvr_odd (id) VALUES (1);
+
+
+query
+SELECT id, n, currval('sgvr_odd_seq') AS last_value FROM sgvr_odd;
+----
+id	n	last_value
+1	1	1
+
+
+statement error
+INSERT INTO sgvr_odd (id) VALUES (2);
+----
+<REGEX>:.*sgvr_odd.*
+
+
+statement ok
+CREATE SEQUENCE sgvr_even_seq;
+
+
+statement ok
+CREATE TABLE sgvr_even (id INT, n BIGINT GENERATED ALWAYS AS (nextval('sgvr_even_seq')) STORED, CHECK (n % 2 = 0));
+
+
+statement error
+INSERT INTO sgvr_even (id) VALUES (1);
+----
+<REGEX>:.*sgvr_even.*
+
+
+statement ok
+CREATE SEQUENCE sgvr_double_seq;
+
+
+statement ok
+CREATE TABLE sgvr_double (id INT, s BIGINT GENERATED ALWAYS AS (nextval('sgvr_double_seq')) STORED, v BIGINT GENERATED ALWAYS AS (s * 2));
+
+
+statement ok
+INSERT INTO sgvr_double (id) VALUES (1), (2), (3);
+
+
+query
+SELECT currval('sgvr_double_seq') AS last_value;
+----
+last_value
+3
+
+
+statement ok
+UPDATE sgvr_double SET id = id + 10;
+
+
+query
+SELECT id, s, v FROM sgvr_double ORDER BY id;
+----
+id	s	v
+11	1	2
+12	2	4
+13	3	6
+
+
+query
+SELECT currval('sgvr_double_seq') AS last_value;
+----
+last_value
+3
+
+
+statement ok
+DROP TABLE sgvr_odd, sgvr_even, sgvr_double;
+
+
+statement ok
+DROP SEQUENCE sgvr_odd_seq;
+
+
+statement ok
+DROP SEQUENCE sgvr_even_seq;
+
+
+statement ok
+DROP SEQUENCE sgvr_double_seq;

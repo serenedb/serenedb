@@ -1,0 +1,266 @@
+statement ok
+CREATE TABLE gcw_b (a INT, v INT GENERATED ALWAYS AS (a * 2) VIRTUAL, s INT GENERATED ALWAYS AS (a * 3) STORED);
+
+
+statement count 1
+INSERT INTO gcw_b VALUES (1);
+
+
+statement count 1
+INSERT INTO gcw_b VALUES (2, DEFAULT);
+
+
+statement count 1
+INSERT INTO gcw_b VALUES (3, DEFAULT, DEFAULT);
+
+
+statement count 1
+INSERT INTO gcw_b SELECT 4;
+
+
+statement error (cannot insert a non-DEFAULT value into column "v"|Cannot insert into a generated column "v")
+INSERT INTO gcw_b SELECT 5, 10, 15;
+
+
+statement error (cannot insert a non-DEFAULT value into column "v"|Cannot insert a non-DEFAULT value into generated column "v")
+INSERT INTO gcw_b VALUES (5, 10, 15);
+
+
+query
+SELECT * FROM gcw_b ORDER BY a;
+----
+a	v	s
+1	2	3
+2	4	6
+3	6	9
+4	8	12
+
+
+statement count 1
+UPDATE gcw_b SET s = DEFAULT WHERE a = 1;
+
+
+statement count 1
+UPDATE gcw_b SET v = DEFAULT WHERE a = 1;
+
+
+statement count 1
+UPDATE gcw_b SET a = 10, v = DEFAULT, s = DEFAULT WHERE a = 1;
+
+
+statement error (column "s" can only be updated to DEFAULT|Cant update column "s" because it is a generated column!)
+UPDATE gcw_b SET s = 5;
+
+
+statement error (multiple assignments to same column "s"|Multiple assignments to same column "s")
+UPDATE gcw_b SET s = DEFAULT, s = DEFAULT;
+
+
+statement count 2
+MERGE INTO gcw_b t USING (VALUES (2), (20)) AS x (a) ON t.a = x.a
+WHEN MATCHED THEN UPDATE SET a = 22, v = DEFAULT, s = DEFAULT
+WHEN NOT MATCHED THEN INSERT VALUES (x.a);
+
+
+query
+SELECT * FROM gcw_b ORDER BY a;
+----
+a	v	s
+3	6	9
+4	8	12
+10	20	30
+20	40	60
+22	44	66
+
+
+statement ok
+CREATE TABLE gcw_k (k INT PRIMARY KEY, a INT, g INT GENERATED ALWAYS AS (a * 2) STORED, v INT GENERATED ALWAYS AS (a + 1) VIRTUAL, seen_g INT, seen_v INT);
+
+
+statement count 1
+INSERT INTO gcw_k (k, a) VALUES (1, 1);
+
+
+query
+INSERT INTO gcw_k (k, a) VALUES (1, 6) ON CONFLICT (k) DO UPDATE SET seen_g = excluded.g, seen_v = excluded.v RETURNING *;
+----
+k	a	g	v	seen_g	seen_v
+1	1	2	2	12	7
+
+
+query
+INSERT INTO gcw_k (k, a) VALUES (1, 6) ON CONFLICT (k) DO UPDATE SET a = excluded.a, g = DEFAULT, v = DEFAULT RETURNING k, a, g, v;
+----
+k	a	g	v
+1	6	12	7
+
+
+statement count 0
+INSERT INTO gcw_k (k, a) VALUES (1, 9) ON CONFLICT (k) DO UPDATE SET a = excluded.a WHERE excluded.g > 100;
+
+
+statement count 1
+INSERT INTO gcw_k (k, a) VALUES (1, 60) ON CONFLICT (k) DO UPDATE SET a = excluded.a WHERE excluded.g > 100;
+
+
+query
+SELECT k, a, g, v FROM gcw_k;
+----
+k	a	g	v
+1	60	120	61
+
+
+statement ok
+CREATE TABLE gcw_t (
+  k INT PRIMARY KEY,
+  i INT DEFAULT 2.5, g INT GENERATED ALWAYS AS (i * 2) STORED,
+  e NUMERIC(4,1), x NUMERIC(10,1) GENERATED ALWAYS AS (e * 10) STORED,
+  d DATE, y INT GENERATED ALWAYS AS (extract(year FROM d)::INT) STORED,
+  a INT[], f INT GENERATED ALWAYS AS (a[1]) STORED
+);
+
+
+statement count 1
+INSERT INTO gcw_t (k, i, e, d, a) VALUES (1, 1, 1, '2024-01-01', '{1}');
+
+
+query
+UPDATE gcw_t SET i = 4.5 WHERE k = 1 RETURNING i, g;
+----
+i	g
+5	10
+
+
+query
+UPDATE gcw_t SET i = DEFAULT WHERE k = 1 RETURNING i, g;
+----
+i	g
+3	6
+
+
+query
+UPDATE gcw_t SET e = '2.26' WHERE k = 1 RETURNING e, x;
+----
+e	x
+2.3	23.0
+
+
+query
+UPDATE gcw_t SET d = '2025-03-04' WHERE k = 1 RETURNING d, y;
+----
+d	y
+2025-03-04	2025
+
+
+query
+UPDATE gcw_t SET a = '{9,8}' WHERE k = 1 RETURNING f;
+----
+f
+9
+
+
+query
+UPDATE gcw_t SET d = NULL, a = NULL WHERE k = 1 RETURNING y, f;
+----
+y	f
+NULL	NULL
+
+
+query
+INSERT INTO gcw_t (k) VALUES (1) ON CONFLICT (k) DO UPDATE SET i = 6.5 RETURNING i, g;
+----
+i	g
+7	14
+
+
+query
+MERGE INTO gcw_t t USING (VALUES (1, 8.5)) AS x (k, i) ON t.k = x.k WHEN MATCHED THEN UPDATE SET i = x.i RETURNING t.i, t.g;
+----
+i	g
+9	18
+
+
+statement ok
+CREATE TABLE gcw_u (k INT, a INT, b INT, g INT GENERATED ALWAYS AS (a + b) STORED);
+
+
+statement ok
+CREATE TABLE gcw_from (k INT, b INT, x INT);
+
+
+statement count 1
+INSERT INTO gcw_u (k, a, b) VALUES (1, 1, 1);
+
+
+statement count 1
+INSERT INTO gcw_from VALUES (1, 100, 5);
+
+
+query
+UPDATE gcw_u SET a = gcw_from.x FROM gcw_from WHERE gcw_u.k = gcw_from.k RETURNING gcw_u.a, gcw_u.b, gcw_u.g;
+----
+a	b	g
+5	1	6
+
+
+query
+MERGE INTO gcw_u USING gcw_from ON gcw_u.k = gcw_from.k WHEN MATCHED THEN UPDATE SET a = 7 RETURNING gcw_u.a, gcw_u.b, gcw_u.g;
+----
+a	b	g
+7	1	8
+
+
+query
+UPDATE gcw_u SET a = b, b = 20 RETURNING a, b, g;
+----
+a	b	g
+1	20	21
+
+
+statement ok
+CREATE SEQUENCE gcw_seq;
+
+
+statement ok
+CREATE TABLE gcw_n (id INT DEFAULT nextval('gcw_seq'), twice INT GENERATED ALWAYS AS (id * 2) STORED, v TEXT);
+
+
+statement count 2
+INSERT INTO gcw_n (v) VALUES ('a'), ('b');
+
+
+query
+SELECT id, twice, v FROM gcw_n ORDER BY id;
+----
+id	twice	v
+1	2	a
+2	4	b
+
+
+query
+UPDATE gcw_n SET id = DEFAULT WHERE v = 'a' RETURNING id, twice;
+----
+id	twice
+3	6
+
+
+query
+MERGE INTO gcw_n t USING (VALUES ('c')) AS x (v) ON t.v = x.v WHEN NOT MATCHED THEN INSERT (v) VALUES (x.v) RETURNING t.id, t.twice, t.v;
+----
+id	twice	v
+4	8	c
+
+
+query
+SELECT nextval('gcw_seq') AS next;
+----
+next
+5
+
+
+statement ok
+DROP TABLE gcw_b, gcw_k, gcw_t, gcw_u, gcw_from, gcw_n;
+
+
+statement ok
+DROP SEQUENCE gcw_seq;

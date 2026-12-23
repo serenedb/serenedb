@@ -194,9 +194,13 @@ SereneDB can infer the type of the generated column based on the expression's re
 
 Generated columns come in two varieties: `VIRTUAL` and `STORED`. The data of virtual generated columns is not stored on disk, instead it is computed from the expression every time the column is referenced (through a select statement).
 
-The data of stored generated columns is stored on disk and is computed every time the data of their dependencies change (through `INSERT`, `UPDATE`, `MERGE` or `COPY`).
+The data of stored generated columns is stored on disk and is computed every time the data of their dependencies change (through `INSERT`, `UPDATE`, `MERGE` or `COPY`). It is computed once per row, from the values the row gets: a column computed from `id INTEGER DEFAULT nextval('ids')` sees the number the row was given.
 
 Both `VIRTUAL` and `STORED` are accepted; `VIRTUAL` is the default when the last field is left blank.
+
+A statement that writes rows without naming their columns, such as `INSERT INTO t SELECT ...` or `COPY t FROM ...`, gives values for the other columns only. Where a statement does name a generated column, or gives a `VALUES` row a value for it, that value has to be `DEFAULT`; `UPDATE t SET g = DEFAULT` is accepted too.
+
+A stored generated column can be `NOT NULL`, part of a `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` constraint and the target of `ON CONFLICT`. A virtual one can't.
 
 The simplest syntax for a generated column:
 

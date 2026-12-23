@@ -1055,8 +1055,7 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 		return true;
 	}
 
-	// Copy the WKB as-is
-	result = wkb_in_heap ? wkb : heap.AddBlob(wkb.GetData(), wkb.GetSize());
+	result = wkb_in_heap ? wkb : heap.AddBlob(wkb);
 	return true;
 }
 

@@ -23,8 +23,11 @@
 #include <algorithm>
 #include <cstring>
 #include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/string_heap.hpp>
 #include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <string>
 #include <string_view>
 
@@ -69,13 +72,36 @@ TEST(string_type_test, reads_nothing_past_its_bytes) {
 }
 
 TEST(string_type_test, arena_strings_survive_source_changes) {
-  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  duckdb::StringHeap heap;
   for (uint32_t size = 0; size <= kMaxSize; ++size) {
     const auto text = kText.substr(0, size);
     std::string source{text};
-    const auto value = arena.MakeString(source);
+    const auto value = heap.AddBlob(source.data(), source.size());
     absl::c_fill(source, 'x');
     ExpectHolds(value, text);
+    ASSERT_FALSE(HasFatalFailure()) << size;
+  }
+}
+
+TEST(string_type_test, vector_writers_copy_blobs) {
+  constexpr auto kCount = kMaxSize + 1;
+  duckdb::Vector output{duckdb::LogicalType::BLOB, 2 * kCount};
+  duckdb::VectorWriter<duckdb::string_t> writer{output, kCount, 0};
+  duckdb::VectorScatterWriter<duckdb::string_t> scatter{output};
+  std::string source{kText};
+  source[1] = '\0';
+  const auto expected = source;
+  for (uint32_t size = 0; size < kCount; ++size) {
+    const duckdb::string_t value{source.data(), size};
+    writer.WriteValue(value);
+    scatter[2 * kCount - 1 - size] = value;
+  }
+  absl::c_fill(source, 'x');
+  const auto* values = duckdb::FlatVector::GetData<duckdb::string_t>(output);
+  for (uint32_t size = 0; size < kCount; ++size) {
+    const auto text = std::string_view{expected}.substr(0, size);
+    ExpectHolds(values[size], text);
+    ExpectHolds(values[2 * kCount - 1 - size], text);
     ASSERT_FALSE(HasFatalFailure()) << size;
   }
 }

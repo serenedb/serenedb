@@ -12,7 +12,9 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/arena_containers/arena_ptr.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/shared.hpp"
 
+#include <cstring>
 #include <string_view>
 
 namespace duckdb {
@@ -110,13 +112,18 @@ public:
 	}
 
 	string_t MakeString(std::string_view data) {
-		auto result = string_t::Safe(data);
-		if (!result.IsInlined()) {
-			auto *copy = char_ptr_cast(Allocate(data.size()));
-			data.copy(copy, data.size());
-			result.SetPointer(copy);
+		if (data.size() <= string_t::INLINE_LENGTH) {
+			return string_t{data};
 		}
-		return result;
+		return CopyLongString(string_t::Safe(data));
+	}
+
+	IRS_NO_INLINE string_t CopyLongString(string_t value) {
+		const auto size = value.GetSize();
+		auto *copy = char_ptr_cast(Allocate(size));
+		std::memcpy(copy, value.GetPointer(), size);
+		value.SetPointer(copy);
+		return value;
 	}
 
 private:

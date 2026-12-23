@@ -42,19 +42,12 @@ public:
 		return AddBlob(data);
 	}
 
-	inline string_t AddBlob(const char *data, idx_t len) {
-		if (len <= string_t::INLINE_LENGTH) {
-			return string_t(data, UnsafeNumericCast<uint32_t>(len));
-		}
-		return AddBlobToHeap(data, len);
+	string_t AddBlob(const char *data, idx_t len) {
+		return allocator.MakeString({data, len});
 	}
 
-	inline string_t AddBlob(const string_t &data) {
-		auto len = data.GetSize();
-		if (len <= string_t::INLINE_LENGTH) {
-			return data;
-		}
-		return AddBlobToHeap(data.GetData(), len);
+	string_t AddBlob(string_t data) {
+		return data.IsInlined() ? data : allocator.CopyLongString(data);
 	}
 
 	inline string_t EmptyString(idx_t len) {
@@ -69,17 +62,9 @@ public:
 		if (len > string_t::MAX_STRING_SIZE) {
 			string_t::ThrowTooLarge(len);
 		}
-		auto insert_pos = const_char_ptr_cast(allocator.Allocate(len));
-		return string_t(insert_pos, UnsafeNumericCast<uint32_t>(len));
-	}
-
-	inline string_t AddBlobToHeap(const char *data, idx_t len) {
-		D_ASSERT(len > string_t::INLINE_LENGTH);
-		auto insert_string = CreateEmptyStringInHeap(len);
-		auto insert_pos = insert_string.GetDataWriteable();
-		memcpy(insert_pos, data, len);
-		insert_string.Finalize();
-		return insert_string;
+		string_t result{UnsafeNumericCast<uint32_t>(len)};
+		result.SetPointer(char_ptr_cast(allocator.Allocate(len)));
+		return result;
 	}
 
 	//! Size of strings
@@ -91,7 +76,6 @@ public:
 		return allocator;
 	}
 
-private:
 private:
 	ArenaAllocator allocator;
 };

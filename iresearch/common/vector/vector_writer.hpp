@@ -91,10 +91,8 @@ struct VectorWriter<string_t> {
 		D_ASSERT(Exception::UncaughtException() || current_idx == count);
 	}
 
-	inline const string_t &WriteValue(string_t val) {
-		D_ASSERT(current_idx < count);
-		AssignString(current_idx, val);
-		current_idx++;
+	const string_t &WriteValue(string_t val) {
+		WriteStringRef(val.IsInlined() ? val : GetHeap().AddBlob(val));
 		return data[current_idx - 1];
 	}
 
@@ -135,16 +133,6 @@ struct VectorWriter<string_t> {
 private:
 	void InitializeHeap();
 
-	inline void AssignString(idx_t idx, string_t val) {
-		if (val.IsInlined()) {
-			data[idx] = val;
-		} else {
-			auto &string_heap = GetHeap();
-			data[idx] = string_heap.AddBlobToHeap(val.GetData(), val.GetSize());
-		}
-	}
-
-private:
 	Vector &vector;
 	string_t *data;
 	ValidityMask &validity;
@@ -587,14 +575,8 @@ struct VectorScatterWriter<string_t> {
 			}
 			return data[idx];
 		}
-		inline string_t &operator=(string_t val) {
-			if (val.IsInlined()) {
-				data[idx] = val;
-			} else {
-				auto &heap = writer.GetHeap();
-				data[idx] = heap.AddBlobToHeap(val.GetData(), val.GetSize());
-			}
-			return data[idx];
+		string_t &operator=(string_t val) {
+			return data[idx] = val.IsInlined() ? val : writer.GetHeap().AddBlob(val);
 		}
 		inline char *GetDataWriteable() {
 			return data[idx].GetDataWriteable();

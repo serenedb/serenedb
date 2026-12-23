@@ -34,7 +34,7 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
 		SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
 
 		void Update(idx_t accepted, idx_t processed);
-		void CheckNextVector();
+		void FilterChanged();
 		bool IsActive() const;
 		double GetSelectivity() const;
 

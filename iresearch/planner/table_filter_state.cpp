@@ -952,7 +952,7 @@ public:
 			return approved_tuple_count;
 		}
 		if (!stats.IsActive() && child->HasChanged()) {
-			stats.CheckNextVector();
+			stats.FilterChanged();
 		}
 		FilterOptional(stats, sel, approved_tuple_count,
 		               [&] { child->FilterSelection(sel, vector, scan_count, approved_tuple_count); });

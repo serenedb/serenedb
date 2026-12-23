@@ -14,6 +14,8 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 
+#include <algorithm>
+
 namespace duckdb {
 
 SelectivityOptionalFilterState::SelectivityStats::SelectivityStats(const idx_t n_vectors_to_check,
@@ -45,7 +47,13 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted, id
 	}
 }
 
-void SelectivityOptionalFilterState::SelectivityStats::CheckNextVector() {
+void SelectivityOptionalFilterState::SelectivityStats::FilterChanged() {
+	static constexpr idx_t FREE_TRIALS = 4;
+	static constexpr idx_t MAXIMUM_WAIT = 4;
+	const auto wait = std::clamp<idx_t>(pause_multiplier, FREE_TRIALS, FREE_TRIALS + MAXIMUM_WAIT) - FREE_TRIALS;
+	if (vectors_processed < n_vectors_to_check + wait) {
+		return;
+	}
 	vectors_processed = n_vectors_to_check - 1;
 	tuples_accepted = 0;
 	tuples_processed = 0;

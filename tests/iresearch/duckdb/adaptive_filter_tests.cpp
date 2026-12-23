@@ -21,6 +21,7 @@
 #include <iresearch/execution/adaptive_filter.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <memory>
 
 #include "tests_shared.hpp"
@@ -80,4 +81,30 @@ TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
   }
   _filter.AdaptRuntimeStatistics(1);
   EXPECT_EQ(0, First());
+}
+
+TEST(OptionalFilterTest, AFilterThatChangesButDropsNothingIsTriedLessAndLess) {
+  constexpr duckdb::idx_t kRows = 2048;
+  duckdb::SelectivityOptionalFilterState::SelectivityStats stats{1, 0.5F};
+  const auto count_trials = [&](size_t vectors, duckdb::idx_t accepted) {
+    size_t trials = 0;
+    for (size_t i = 0; i != vectors; ++i) {
+      if (!stats.IsActive()) {
+        stats.FilterChanged();
+      }
+      if (stats.IsActive()) {
+        ++trials;
+        stats.Update(accepted, kRows);
+      } else {
+        stats.Update(0, 0);
+      }
+    }
+    return trials;
+  };
+  EXPECT_EQ(4, count_trials(4, kRows));
+  const size_t useless = count_trials(100, kRows);
+  EXPECT_GE(useless, 10);
+  EXPECT_LE(useless, 30);
+  count_trials(5, kRows / 10);
+  EXPECT_EQ(50, count_trials(50, kRows / 10));
 }

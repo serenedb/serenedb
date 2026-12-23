@@ -3422,10 +3422,18 @@ int64_t AdjustTimestampPrecision(int64_t instant, int32_t precision) {
   }
   const auto scale = kTimestampScales[precision];
   const auto offset = kTimestampOffsets[precision];
-  const auto relative = instant - kPostgresEpochUsecs;
-  const auto rounded = relative >= 0 ? (relative + offset) / scale * scale
-                                     : -((-relative + offset) / scale * scale);
-  return rounded + kPostgresEpochUsecs;
+  static_assert(kPostgresEpochUsecs % kUsecsPerSec == 0);
+  auto rest = instant % scale;
+  if (rest < 0) {
+    rest += scale;
+  }
+  const bool up =
+    instant >= kPostgresEpochUsecs ? rest >= offset : rest > offset;
+  int64_t rounded = 0;
+  if (__builtin_add_overflow(instant - rest, up ? scale : 0, &rounded)) {
+    ThrowTimestampOutOfRange();
+  }
+  return rounded;
 }
 
 void ToTimestampFunction(duckdb::DataChunk& args,
@@ -3842,18 +3850,17 @@ std::optional<Extracted> ExtractFromTime(FormattingState&,
 std::optional<Extracted> ExtractFromTimeTz(FormattingState&,
                                            std::string_view text, DateUnit unit,
                                            duckdb::dtime_tz_t value) {
-  const auto micros = value.time().value;
-  const auto offset = value.offset();
   if (unit == DateUnit::kEpoch) {
-    return SubSecond(micros - int64_t{offset} * kUsecsPerSec, kSecondScale);
+    return SubSecond(value.utc_micros(), kSecondScale);
   }
   if (unit == DateUnit::kReserved || unit == DateUnit::kUnrecognized) {
     ThrowUnitNotRecognized(text, ExtractSource::kTimeTz);
   }
-  if (auto field = ZoneField(unit, offset)) {
+  if (auto field = ZoneField(unit, value.offset())) {
     return field;
   }
-  const auto tm = IntervalToTm({.months = 0, .days = 0, .micros = micros});
+  const auto tm =
+    IntervalToTm({.months = 0, .days = 0, .micros = value.time().value});
   if (auto field =
         ClockField(unit, tm.tm_hour, tm.tm_min, tm.tm_sec, tm.fsec)) {
     return field;

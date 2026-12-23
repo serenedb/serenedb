@@ -128,7 +128,7 @@ protected:
 class PsqlAlignedRenderer : public PsqlRenderer {
 public:
 	explicit PsqlAlignedRenderer(ShellState &state)
-	    : PsqlRenderer(state), border(duckdb::MinValue<int64_t>(duckdb::MaxValue<int64_t>(state.psql_border, 0), 2)),
+	    : PsqlRenderer(state), border(std::min<int64_t>(std::max<int64_t>(state.psql_border, 0), 2)),
 	      expanded_mode(state.psql_expanded) {
 	}
 
@@ -153,10 +153,10 @@ public:
 			idx_t line_count = 0;
 			while (cell.Next(line)) {
 				line_count++;
-				column_widths[c] = duckdb::MaxValue(column_widths[c], line.width);
+				column_widths[c] = std::max(column_widths[c], line.width);
 			}
 			header_multiline = header_multiline || line_count > 1;
-			header_width = duckdb::MaxValue(header_width, column_widths[c]);
+			header_width = std::max(header_width, column_widths[c]);
 			right_align[c] = result.metadata.types[c].IsNumeric();
 		}
 		for (auto &chunk : result.chunks) {
@@ -168,8 +168,8 @@ public:
 					idx_t line_count = 0;
 					while (cell.Next(line)) {
 						line_count++;
-						column_widths[c] = duckdb::MaxValue(column_widths[c], line.width);
-						data_width = duckdb::MaxValue(data_width, line.width);
+						column_widths[c] = std::max(column_widths[c], line.width);
+						data_width = std::max(data_width, line.width);
 					}
 					data_multiline = data_multiline || line_count > 1;
 				}
@@ -421,7 +421,7 @@ private:
 		} else if (label-- <= 0) {
 			buffer += ' ';
 		}
-		label = duckdb::MaxValue<int64_t>(label, 0);
+		label = std::max<int64_t>(label, 0);
 		auto data = static_cast<int64_t>(data_width);
 		if (label < data) {
 			buffer.append(static_cast<size_t>(data - label), fill);
@@ -460,7 +460,7 @@ private:
 				if (border == 0 && header_multiline) {
 					spaces++;
 				}
-				buffer.append(duckdb::MaxValue<idx_t>(spaces, 1), ' ');
+				buffer.append(std::max<idx_t>(spaces, 1), ' ');
 			}
 			if (border > 0) {
 				buffer += '|';
@@ -507,7 +507,7 @@ private:
 		if (border == 2 && show_header) {
 			const idx_t label = absl::StrCat(row_count).size() + 11;
 			if (label > header_width + 3) {
-				data_width = duckdb::MaxValue(data_width, label - header_width - 3);
+				data_width = std::max(data_width, label - header_width - 3);
 			}
 		}
 		auto &names = result.metadata.column_names;

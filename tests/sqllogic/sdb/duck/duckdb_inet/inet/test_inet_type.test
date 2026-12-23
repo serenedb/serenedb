@@ -1,6 +1,12 @@
 # description: Test inet type
 
 query
+SELECT '127.0.0.1'::INET::VARCHAR
+----
+text
+127.0.0.1/32
+
+query
 SELECT '127.0.0.1/17'::INET::VARCHAR
 ----
 text

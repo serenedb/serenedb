@@ -84,7 +84,7 @@ private:
 		const auto delta = static_cast<int64_t>(static_cast<uint64_t>(value) - static_cast<uint64_t>(previous_value));
 		previous_value = value;
 		// Compute the frame of reference (the minimum of the deltas in the block).
-		min_delta = MinValue(min_delta, delta);
+		min_delta = std::min(min_delta, delta);
 		// append. if block is full, write it out
 		data[block_count++] = delta;
 		if (block_count == BLOCK_SIZE_IN_VALUES) {

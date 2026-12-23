@@ -1,0 +1,30 @@
+query
+SELECT INET '0.0.0.0' + 4294967295 AS last_v4, INET '255.255.255.255' - 4294967295 AS first_v4,
+       INET '::' + 18446744073709551616 AS v6;
+----
+last_v4	first_v4	v6
+255.255.255.255	0.0.0.0	0:0:0:1::
+
+
+statement error
+SELECT INET '255.255.255.255' + 1;
+----
+db error: ERROR: Cannot add to IPv4 Address: result out of range
+
+
+statement error
+SELECT INET '1.2.3.4' + 18446744073709551616;
+----
+db error: ERROR: Cannot add to IPv4 Address: result out of range
+
+
+statement error
+SELECT INET '1.2.3.4' + 18446744073709551615::UBIGINT;
+----
+db error: ERROR: Cannot add to IPv4 Address: result out of range
+
+
+statement error
+SELECT 170141183460469231731687303715884105727 + INET '1.2.3.4';
+----
+db error: ERROR: Cannot add to IPv4 Address: result out of range

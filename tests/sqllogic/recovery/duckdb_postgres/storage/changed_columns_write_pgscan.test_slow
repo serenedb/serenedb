@@ -182,7 +182,7 @@ CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cw.b DROP COLUMN id, A
 
 
 statement error
-INSERT INTO pg.s${__DATABASE__}_cw.b (id, price) VALUES (4, 400.5);
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (4, 400.5, 1);
 ----
 db error: ERROR: the columns of "b" changed
 HINT: Repeat the query.
@@ -192,14 +192,32 @@ statement ok
 INSERT INTO pg.s${__DATABASE__}_cw.b (late, price) VALUES (4, 400.5);
 
 
+# PostgreSQL itself refuses a column that the INSERT names and that is gone.
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_cw.b RENAME COLUMN late TO arrived');
+
+
+statement error
+INSERT INTO pg.s${__DATABASE__}_cw.b (late, price) VALUES (5, 500.5);
+----
+db error: ERROR: Failed to prepare COPY "COPY "s<slt:ignore>_cw"."b" ("price", "late") FROM STDIN (FORMAT BINARY)": ERROR:  column "late" does not exist
+LINE 1: SELECT "price", "late" FROM "s<slt:ignore>...
+                        ^
+
+
+statement ok
+INSERT INTO pg.s${__DATABASE__}_cw.b (arrived, price) VALUES (5, 500.5);
+
+
 query
 SELECT * FROM postgres_query('pg', 'SELECT * FROM s${__DATABASE__}_cw.b ORDER BY price');
 ----
-price	extra	late
+price	extra	arrived
 100	NULL	NULL
 100.7	NULL	NULL
 300.5	NULL	NULL
 400.5	NULL	4
+500.5	NULL	5
 
 
 # The rows of a transaction before the change stay out as well.
@@ -216,7 +234,7 @@ INSERT INTO pg.s${__DATABASE__}_cw.w VALUES (6, 600, 'six', 1, 1);
 
 
 statement error
-INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (500.5, 1, 1);
+INSERT INTO pg.s${__DATABASE__}_cw.b VALUES (600.5, 1, 1);
 ----
 db error: ERROR: the type of column "price" of "b" changed
 HINT: Repeat the query.
@@ -230,7 +248,7 @@ query
 SELECT (SELECT count(*) FROM pg.s${__DATABASE__}_cw.w) AS w, (SELECT count(*) FROM pg.s${__DATABASE__}_cw.b) AS b;
 ----
 w	b
-5	4
+5	5
 
 
 # A table that is gone.

@@ -100,7 +100,7 @@ SereneDB reads the definition of an attached table once. After an `ALTER TABLE` 
 - **An added column:** `SELECT *` leaves it out until `CALL pg_clear_cache()`, which makes SereneDB read the definitions of all attached PostgreSQL tables again.
 - **A new primary key:** an inverted index finds its rows by [the key it was built with](../../search/files-and-data-lakes.md#the-default-key) until a `REINDEX INDEX` moves it to the new key. When the key is an added column, run `CALL pg_clear_cache()` first.
 
-An `INSERT` that meets such a change writes nothing and fails with SQLSTATE `40001`; repeat it. The same goes for an `UPDATE` of a column that has another type. An added column stops only an `INSERT` that leaves no column out.
+An `INSERT` that gives every column a value writes nothing and fails with SQLSTATE `40001` after a column was added, dropped, renamed or got a type that maps to another SereneDB type; repeat it. An `INSERT` that leaves a column out and an `UPDATE` notice only changes of the columns they write: a changed type fails the same way, a dropped or renamed column with the error of PostgreSQL.
 
 With [`pg_staleness_query_enabled`](../../reference/settings.md#database-connectors) on, SereneDB asks PostgreSQL for changed types and added columns before every query.
 

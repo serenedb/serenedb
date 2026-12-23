@@ -799,20 +799,12 @@ class LaneRun {
 
   bool HeadExceedsLimit(std::string_view a, size_t a_units, std::string_view b,
                         size_t b_units, size_t head, uint32_t at) {
-    constexpr size_t kUsualBytes = 3;
     const auto [shorter, longer] = std::minmax(a_units, b_units);
     const size_t gap = longer - shorter;
     const auto window = [&](std::string_view text,
                             size_t units) IRS_FORCE_INLINE {
       const size_t most = head + units - shorter;
-      const size_t usual =
-        most * (text.size() > kUsualBytes * units ? utf8_utils::kMaxCharSize
-                                                  : kUsualBytes);
-      return TakeWindow(
-        _batch.unit, text,
-        head <= kWordBits
-          ? usual
-          : std::min(usual, text.size() * most / units + kBlock));
+      return TakeWindow(_batch.unit, text, text.size() * most / units + kBlock);
     };
     const auto a_window = _shared ? std::string_view{} : window(a, a_units);
     const auto b_window = window(b, b_units);

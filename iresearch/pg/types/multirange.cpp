@@ -30,6 +30,7 @@
 #include <iresearch/pg/types/range.hpp>
 #include <iresearch/pg/types/range_ops.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <ranges>
 #include <vector>
 
 namespace irs::pg {

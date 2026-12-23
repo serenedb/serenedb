@@ -1,7 +1,6 @@
 analytics/performance/file-formats.md copied
 https://github.com/serenedb/serenedb/issues/205 dropped
 https://unicode-org.github.io/icu-docs/apidoc/released/icu4c/classicu_1_1Calendar.html#aa6e19a88ca2225eddcbbe82313c9c095 dropped
-operate/logging.md copied
 reference/postgresql-compatibility/serenedb-extensions.md copied
 reference/sql/constraints.md copied
 reference/sql/expressions/subqueries.md copied

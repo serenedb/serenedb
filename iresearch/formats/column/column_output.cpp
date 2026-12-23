@@ -41,20 +41,18 @@ std::optional<ScanColumn> ScanColumn::Of(const duckdb::Expression& expr) {
   if (!function) {
     return std::nullopt;
   }
-  const auto& type = expr.GetReturnType();
   using Kind = duckdb::ExpressionFilter::ColumnFunction::Kind;
   if (function->kind != Kind::SUBSTRING) {
-    return ScanColumn{LengthOutput(function->kind), type};
+    return ScanColumn{LengthOutput(function->kind)};
   }
   constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
   const auto first = function->first;
   const auto count = function->count;
-  if (type.id() != duckdb::LogicalTypeId::VARCHAR || first < 1 ||
-      first > kMax || count < 0 || first - 1 > kMax - count) {
+  if (expr.GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR ||
+      first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
     return std::nullopt;
   }
   return ScanColumn{ColumnOutput::Substring,
-                    type,
                     {.skip = static_cast<uint32_t>(first - 1),
                      .take = static_cast<uint32_t>(count)}};
 }
@@ -71,9 +69,9 @@ std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {
     return std::nullopt;
   }
   return ScanFilter{
-    .input = {length->IsEmptiness() ? ColumnOutput::NonZeroLength
-                                    : LengthOutput(length->function.kind),
-              duckdb::LogicalType::BIGINT},
+    .input =
+      ScanColumn{length->IsEmptiness() ? ColumnOutput::NonZeroLength
+                                       : LengthOutput(length->function.kind)},
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),
   };

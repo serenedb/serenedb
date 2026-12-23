@@ -233,8 +233,7 @@ struct ScanColumns {
 
   irs::ScanColumn Output(duckdb::idx_t column) const {
     const auto it = pushed.find(column);
-    return it != pushed.end() ? it->second.output
-                              : irs::ScanColumn::Values(types[column]);
+    return it != pushed.end() ? it->second.output : irs::ScanColumn{};
   }
 };
 

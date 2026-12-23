@@ -730,10 +730,8 @@ duckdb::idx_t ColumnReader::DeriveRows(ScanState& s, Derivation from, bool flat,
                                        duckdb::Vector& out, duckdb::idx_t at,
                                        Read&& read) const {
   SDB_ASSERT(from != Derivation::None);
-  auto column = std::exchange(s.st.column, ScanColumn{});
-  const absl::Cleanup restore = [&]() noexcept {
-    s.st.column = std::move(column);
-  };
+  const auto column = std::exchange(s.st.column, {});
+  const absl::Cleanup restore = [&]() noexcept { s.st.column = column; };
   if (at == 0) {
     out.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   }

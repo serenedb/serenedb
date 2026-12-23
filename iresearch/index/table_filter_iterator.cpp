@@ -262,10 +262,9 @@ void ColFilterChain::FinishBind() {
     c.column_state =
       derived ? &_states->State(*_context, *c.column_filter) : c.state;
     if (c.output_slots.empty()) {
-      c.scratch =
-        &_states->Scratch(*c.column_filter, derived     ? c.column.Type()
-                                            : c.extract ? *c.extract_type
-                                                        : c.reader->Type());
+      c.scratch = &_states->Scratch(
+        *c.column_filter,
+        c.column.Type(c.extract ? *c.extract_type : c.reader->Type()));
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }

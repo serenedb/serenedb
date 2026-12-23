@@ -36,7 +36,6 @@
 #include <memory>
 #include <optional>
 #include <string_view>
-#include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -103,14 +102,10 @@ IRS_FORCE_INLINE auto OutputOf(const duckdb::string_t& value,
 
 class ScanColumn {
  public:
-  ScanColumn() = default;
-  ScanColumn(ColumnOutput output, duckdb::LogicalType type,
-             OutputArgs args = {})
-    : _type{std::move(type)}, _args{args}, _output{output} {}
-
-  static ScanColumn Values(duckdb::LogicalType type) {
-    return {ColumnOutput::Values, std::move(type)};
-  }
+  constexpr ScanColumn() = default;
+  constexpr explicit ScanColumn(ColumnOutput output,
+                                OutputArgs args = {}) noexcept
+    : _args{args}, _output{output} {}
 
   static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
 
@@ -122,9 +117,13 @@ class ScanColumn {
   }
 
   ColumnOutput Output() const noexcept { return _output; }
-  const duckdb::LogicalType& Type() const noexcept { return _type; }
   OutputArgs Args() const noexcept { return _args; }
   bool Derived() const noexcept { return _output != ColumnOutput::Values; }
+  duckdb::LogicalType Type(const duckdb::LogicalType& column) const {
+    return Derived() && _output != ColumnOutput::Substring
+             ? duckdb::LogicalType{duckdb::LogicalType::BIGINT}
+             : column;
+  }
 
   void Derive(const duckdb::Vector& values, duckdb::idx_t from,
               duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
@@ -187,7 +186,6 @@ class ScanColumn {
     }
   }
 
-  duckdb::LogicalType _type;
   OutputArgs _args;
   ColumnOutput _output = ColumnOutput::Values;
 };

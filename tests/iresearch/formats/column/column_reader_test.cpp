@@ -3047,7 +3047,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
     for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
       sel.set_index(k, k);
     }
-    duckdb::Vector scratch{split->input.Type(), STANDARD_VECTOR_SIZE};
+    duckdb::Vector scratch{split->input.Type(col.Type()), STANDARD_VECTOR_SIZE};
     kept += col.GatherFilter(sizes, pos, STANDARD_VECTOR_SIZE, sel,
                              STANDARD_VECTOR_SIZE, *split->filter, *split_state,
                              irs::NullCheckKind::None, scratch);
@@ -3115,9 +3115,8 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
     ASSERT_NE(fs.mapped, nullptr);
     auto& mapping = *fs.mapped;
     const auto& col = *r.Column(kS);
-    const ScanColumn octets{ColumnOutput::ByteLength,
-                            duckdb::LogicalType::BIGINT};
-    const auto values = ScanColumn::Values(col.Type());
+    const ScanColumn octets{ColumnOutput::ByteLength};
+    const ScanColumn values;
     const auto blocks = col.DataBlocks();
     ASSERT_GT(blocks.size(), 4);
     constexpr uint64_t kPage = duckdb::PageResidency::PAGE_SIZE;
@@ -3161,7 +3160,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
       auto state = col.InitScan(r.Ctx());
       state.st.column = column;
       for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
-        duckdb::Vector result{column.Type(), STANDARD_VECTOR_SIZE};
+        duckdb::Vector result{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
         col.Scan(state, result, STANDARD_VECTOR_SIZE);
         result.Flatten();
         if (output != ColumnOutput::ByteLength) {
@@ -3195,7 +3194,8 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
           sel.set_index(k, k);
         }
-        duckdb::Vector scratch{split->input.Type(), STANDARD_VECTOR_SIZE};
+        duckdb::Vector scratch{split->input.Type(col.Type()),
+                               STANDARD_VECTOR_SIZE};
         kept += col.GatherFilter(
           state, pos, STANDARD_VECTOR_SIZE, sel, STANDARD_VECTOR_SIZE,
           *split->filter, *split_state, irs::NullCheckKind::None, scratch);

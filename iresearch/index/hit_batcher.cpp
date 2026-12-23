@@ -101,11 +101,13 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
   _rg_col = _filters.WindowColumn();
 
-  const auto bind = [&](Column& c, const irs::ColumnReader& r) {
+  const auto bind = [&](Column& c, const irs::ColumnReader& r,
+                        irs::ScanColumn output) {
     c.reader = &r;
-    c.out_type = r.Type();
+    c.out_type = output.Type(r.Type());
     c.list_like = IsListLike(r.Type());
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    c.state->st.column = output;
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -116,7 +118,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     SDB_ASSERT(pk != nullptr);
     auto& c = _columns.emplace_back();
     c.is_pk = true;
-    bind(c, *pk);
+    bind(c, *pk, {});
     if (!_pk_out) {
       _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
@@ -152,11 +154,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
         _rg_col = r;
       }
     } else {
-      bind(c, *r);
-      if (p.output.Derived()) {
-        c.out_type = p.output.Type();
-        c.state->st.column = p.output;
-      }
+      bind(c, *r, p.output);
     }
   }
 

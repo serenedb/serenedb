@@ -54,7 +54,7 @@ inline bool FetchSparse(std::unique_ptr<ColumnReader::PointReader>& point,
   if (!point) {
     point = std::make_unique<ColumnReader::PointReader>(col_reader, column);
   }
-  point->FetchRows(docs, doc_limits::min(), out, at);
+  point->FetchRows(docs, out, at);
   return true;
 }
 

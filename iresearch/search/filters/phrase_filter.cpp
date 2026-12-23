@@ -54,6 +54,7 @@
 #include "iresearch/search/queries/token_phrase_query.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
@@ -317,6 +318,7 @@ class PhraseTermVisitor final : public FilterVisitor,
       _visited_terms->emplace_back(term.data(), term.size());
     }
     _state.metas.emplace_back(meta);
+    _state.positions.emplace_back(_terms->positions());
     if (_boosted) {
       _state.boosts.emplace_back(boost);
     }
@@ -549,6 +551,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   state.metas.reserve(counts.terms);
+  state.positions.reserve(counts.terms);
   const bool boosted = counts.boosted && !is_ord_empty && !column;
   if (boosted) {
     state.boosts.reserve(counts.terms);
@@ -572,6 +575,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
             collector->Term(ctx.thread, counter_idx).Collect(meta);
           }
           state.metas.emplace_back(meta);
+          state.positions.emplace_back(terms->positions());
           if (boosted) {
             state.boosts.emplace_back(kNoBoost);
           }
@@ -588,6 +592,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
             }
             state.metas.emplace_back(meta);
+            state.positions.emplace_back(terms->positions());
             if (boosted) {
               state.boosts.emplace_back(kNoBoost);
             }
@@ -628,7 +633,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   if (phrase_size == 1 && state.metas.size() == 1) {
     return MakeTermQuery(segment, state.reader, state.metas.front(), ctx.boost,
-                         ctx.Record());
+                         ctx.Record(), false, state.positions.front());
   }
 
   auto positions = MakePositions(options);
@@ -719,6 +724,8 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         terms.push_back(ByPhraseOptions::TermOf(word.part));
         break;
       case SlotKind::Set:
+        irs::containers::ReserveMore(
+          terms, std::get<TermSetOptions>(word.part).terms.size());
         for (const auto& term : std::get<TermSetOptions>(word.part).terms) {
           terms.push_back(term);
         }

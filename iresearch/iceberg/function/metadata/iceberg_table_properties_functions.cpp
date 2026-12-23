@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -152,6 +153,7 @@ static std::unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientCont
 
 	auto &remove_values = input.inputs[1];
 	auto &list_children = ListValue::GetChildren(remove_values);
+	irs::containers::ReserveMore(ret->remove_properties, list_children.size());
 	for (idx_t col_idx = 0; col_idx < list_children.size(); col_idx++) {
 		auto &remove_property = StringValue::Get(list_children[col_idx]);
 		VerifyNotReservedProperty(remove_property, "remove_iceberg_table_properties");
@@ -186,7 +188,7 @@ static std::unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void SetIcebergTablePropertiesFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -269,6 +271,7 @@ static void GetIcebergTablePropertiesFunction(ClientContext &context, TableFunct
 		return;
 	}
 	if (!global_state.all_properties_initialized) {
+		irs::containers::ReserveMore(global_state.all_properties, properties.size());
 		for (auto &property : properties) {
 			global_state.all_properties.push_back(std::make_pair(property.first, property.second));
 		}

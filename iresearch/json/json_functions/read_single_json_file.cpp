@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
@@ -187,6 +188,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(Cl
 	}
 	gstate.filter_set = input.filters.get();
 	if (input.filters) {
+		irs::containers::ReserveMore(gstate.filters, input.filters->FilterCount());
 		for (auto &entry : *input.filters) {
 			JsonScanFilter filter {entry.GetIndex(), optional_idx(), entry.Filter()};
 			for (idx_t i = 0; i < gstate.column_ids.size(); i++) {
@@ -333,7 +335,7 @@ static std::unique_ptr<NodeStatistics> ReadSingleJSONFileCardinality(ClientConte
 		return std::make_unique<NodeStatistics>(json_data.estimated_cardinality_per_file.GetIndex());
 	}
 	if (json_data.file_size) {
-		return EstimateRows(json_data.file_size, MaxValue<idx_t>(json_data.types.size(), 1) * 5);
+		return EstimateRows(json_data.file_size, std::max<idx_t>(json_data.types.size(), 1) * 5);
 	}
 	return std::make_unique<NodeStatistics>(42);
 }

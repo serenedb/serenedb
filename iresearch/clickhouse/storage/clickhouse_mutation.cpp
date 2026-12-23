@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_delete.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -84,6 +85,7 @@ SinkResultType ClickHouseMutation::Sink(ExecutionContext&, DataChunk& chunk,
     }
     auto& values =
       chunk.data[_expressions[i]->Cast<BoundReferenceExpression>().Index()];
+    irs::containers::ReserveMore(state.values[i], count);
     for (idx_t row = 0; row < count; ++row) {
       state.values[i].push_back(ClickHouseValueLiteral(values.GetValue(row)));
     }
@@ -92,6 +94,7 @@ SinkResultType ClickHouseMutation::Sink(ExecutionContext&, DataChunk& chunk,
   UnifiedVectorFormat format;
   ids.ToUnifiedFormat(format);
   const auto* data = UnifiedVectorFormat::GetData<int64_t>(format);
+  irs::containers::ReserveMore(state.ids, count);
   for (idx_t row = 0; row < count; ++row) {
     state.ids.push_back(data[format.sel->get_index(row)]);
   }

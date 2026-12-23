@@ -122,9 +122,9 @@ It is not possible to create tables using CTAS statements with constraints (prim
 | :--- | :--- | :--- |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
-| `segment_memory_max` | `268435456` (256 MB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `segment_memory_max` | `268435456` (256 MiB) | Committed rows, deletes and in-place updates the table holds in memory before writing them to disk; below 4 GiB |
 | `row_group_size` | `122880` | Rows in a row group of the table's columns; a multiple of 2048 |
 | `block_size` | `262144` | Sets the size of the segments the table's text columns are compressed in, about twice this many bytes; a power of two from 16384 to 262144 |
 | `optimize_top_k` | — | Scorer expression enabling top-K (WAND) pruning, e.g. `'bm25(1.2, 0.75)'` |
@@ -224,6 +224,27 @@ Two expressions that PostgreSQL rejects are accepted by SereneDB:
 ## Functions in Column Expressions
 
 A user-defined function called in a `DEFAULT` value, a `CHECK` constraint or a generated column is looked up through the `search_path` of the statement that defines it, `CREATE TABLE` or `ALTER TABLE`. A function from a schema other than the table's own is kept with its schema: `CHECK (is_positive(v))` on a table in `public`, written while the function's schema `app` is on the `search_path`, is kept and shown as `CHECK (app.is_positive(v))`; a function from another database is kept with its database too, and so is a function of a nested schema, with its full schema path: `CHECK (n1.n2.is_positive(v))` is kept as `CHECK (<database>.n1.n2.is_positive(v))`. Writes, later `ALTER TABLE` statements of the table and a restart call that function whatever the session's `search_path` is. A built-in function or a function of the table's own schema stays the one the expression was written with: a temporary function or a function of a schema on the session's `search_path` with the same name doesn't replace it in writes, generated columns or indexes, and neither does a function with a built-in's name created later in the table's schema. A function of the table's schema named like a built-in is kept with its schema, since built-ins are looked up first. The `USING` expression of `ALTER COLUMN TYPE` and the `DEFAULT` of a field added to a struct column (`ADD COLUMN s.f ... DEFAULT ...`) are looked up the same way. A temporary function, such as one created with `CREATE TEMPORARY MACRO`, cannot be used in these expressions or in an index of a non-temporary table: the statement fails with `Cannot use temporary function "<name>" in a non-temporary relation`. A sequence named in `nextval`, `currval` or `setval`, also as `'<name>'::regclass`, is looked up the same way and kept with its schema when it isn't the one the table's schema holds: `DEFAULT nextval('ids')`, written while the sequence's schema `app` is on the `search_path`, is kept and shown as `nextval('app.ids')`. A temporary sequence can't be used in the expressions of a non-temporary table: the statement fails with `Cannot use temporary sequence "<name>" in a non-temporary relation`. A user-defined type named in such an expression, as in `DEFAULT 'a'::mood`, is not looked up through the `search_path`: it has to be in the table's schema or in `public`, or be written with its schema, as in `'a'::app.mood`; otherwise the statement fails with `Type with name mood does not exist!`. Column types are looked up through the `search_path` as usual.
+
+## Sort Keys
+
+A table can declare a sort key after the column list as `SORTED BY (column [ASC | DESC] [NULLS FIRST | NULLS LAST], ...)`:
+
+<SqlLogicTest id="reference/sql/statements/create-table/example_031" />
+
+-   Each key is a column of the table, listed in key order. A key that leaves out its direction or its NULL order gets the one an `ORDER BY` in the same session would use, from the `default_order` and `default_null_order` settings (see [`NULL` Order Modifier](../select/index.md#null-order-modifier)): ascending with NULLs last unless they are changed. The key keeps what it gets at `CREATE TABLE`; changing these settings later doesn't change it. The table's definition always shows both, as in `SORTED BY (service ASC NULLS LAST, ts DESC NULLS LAST)`.
+-   Rows are stored on disk in key order: when the table writes its recent rows to disk, by itself or with `VACUUM (FLUSH_TABLE)`, when a large write stores its rows as segments of their own, and when segments are merged. The most recent rows, which the table still holds in memory, are in the order they were written. Rows with equal keys are stored in no particular order.
+-   Rows close in key order are stored together, so key columns compress better, and a filter on a numeric, date or timestamp key column skips the groups of rows it cannot match (see [How `auto` chooses](../../../data/compression.md#how-auto-chooses)).
+-   A [window function](../functions/window.md) that partitions and then orders by the first key columns is fastest when the table is a single segment, as after `VACUUM (COMPACT_TABLE)`, because its rows need no sorting: with `SORTED BY (service, ts)`, such a window is `OVER (PARTITION BY service ORDER BY ts)`.
+-   A merge in key order takes at most 1024 segments: background compaction merges at most 1024 at a time. `VACUUM (COMPACT_TABLE)` still merges a table of more segments into one, in rounds: it splits the segments into groups of at most 1024, merges up to `threads` groups at once and then merges their results. Each round rewrites every row once; up to 1,048,576 segments take two rounds.
+-   An `UPDATE` that sets a key column writes the changed rows anew, as an `INSERT` does, rather than updating them in place.
+-   The key is set when the table is created, also by `CREATE TABLE ... AS SELECT`. `ALTER TABLE ... SET SORTED BY` and `RESET SORTED BY` are not supported. Renaming a key column keeps it in the key. A key column cannot be dropped or change its type: `ALTER TABLE ... DROP COLUMN` fails with `cannot drop column "<column>" because it is part of the sort key of relation "<table>"`, and `ALTER COLUMN ... TYPE` with `cannot alter column "<column>" because it is part of the sort key of relation "<table>"`.
+-   A key is a stored column: an expression, a `COLLATE` clause or a generated column is rejected.
+-   Text keys are stored in byte order, the order `ORDER BY` gives text with the `C`, `POSIX`, `binary` or `default` collation or with none. A text column declared with another collation is rejected as a key, and so is a text column without a collation while `default_collation` names another collation in the session that creates the table.
+-   A column of type `VARIANT`, `INTERVAL`, `TIMETZ` or `BIT`, or a struct, list or array holding one, is rejected as a key, because `ORDER BY` orders these values by a normalized form rather than as stored; a `MAP` or `UNION` holding one is accepted.
+
+## Partition Keys
+
+The syntax below includes `PARTITIONED BY (...)`, which is not supported. `CREATE TABLE` rejects a definition that uses it, including `CREATE TABLE ... AS SELECT`.
 
 ## Syntax
 

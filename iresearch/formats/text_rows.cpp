@@ -3,6 +3,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <cstring>
 
 namespace duckdb {
@@ -102,8 +103,8 @@ void TextListColumn::SizeLists(const TextColumn &column, idx_t begin, idx_t coun
 		}
 		const auto entry = self.Entry(idx);
 		if (entry.length > 0) {
-			lo = MinValue<idx_t>(lo, entry.offset);
-			hi = MaxValue<idx_t>(hi, entry.offset + entry.length);
+			lo = std::min<idx_t>(lo, entry.offset);
+			hi = std::max<idx_t>(hi, entry.offset + entry.length);
 		}
 	}
 	self.child_first = hi > lo ? lo : 0;
@@ -260,7 +261,7 @@ void TextRows::Measure(const std::vector<TextColumn> &columns, idx_t begin_p, id
 				null_rows.resize(count, false);
 			}
 			null_rows[row] = true;
-			scratch = MaxValue(scratch, row_sizes[row]);
+			scratch = std::max(scratch, row_sizes[row]);
 			row_sizes[row] = shape.null_row.size();
 		}
 		null_scratch.resize_and_overwrite(scratch, [](char *, size_t size) { return size; });
@@ -299,14 +300,12 @@ void WriteAffix(char **cursors, idx_t rows, std::string_view text) {
 
 void WriteTag(char *&cursor, char tag, idx_t row_size) {
 	cursor[0] = tag;
-	const auto length = __builtin_bswap32(NumericCast<uint32_t>(row_size - 1));
-	memcpy(cursor + 1, &length, sizeof(length));
+	absl::big_endian::Store32(cursor + 1, NumericCast<uint32_t>(row_size - 1));
 	cursor += TextRows::ROW_TAG_BYTES;
 }
 
 void WriteFieldCount(char *&cursor, uint16_t fields) {
-	cursor[0] = static_cast<char>(fields >> 8);
-	cursor[1] = static_cast<char>(fields);
+	absl::big_endian::Store16(cursor, fields);
 	cursor += 2;
 }
 
@@ -314,9 +313,8 @@ void WriteFieldLengths(char **cursors, idx_t rows, const uint32_t *sizes, const 
                        idx_t begin) {
 	const VectorRows validity(framed);
 	for (idx_t i = 0; i < rows; i++) {
-		const uint32_t length = validity.Valid(validity.Index(begin + i)) ? __builtin_bswap32(sizes[i])
-		                                                                  : NumericLimits<uint32_t>::Maximum();
-		memcpy(cursors[i], &length, TextRows::FIELD_LENGTH_BYTES);
+		const auto length = validity.Valid(validity.Index(begin + i)) ? sizes[i] : NumericLimits<uint32_t>::Maximum();
+		absl::big_endian::Store32(cursors[i], length);
 		cursors[i] += TextRows::FIELD_LENGTH_BYTES;
 	}
 }

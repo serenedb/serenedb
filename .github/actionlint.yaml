@@ -5,3 +5,5 @@ self-hosted-runner:
     - lan
     - build
     - test
+    - test-s3
+    - bench

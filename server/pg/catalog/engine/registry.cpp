@@ -43,6 +43,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <ranges>
 
@@ -247,6 +248,7 @@ void InitSystemFunctions(duckdb::DatabaseInstance& db, duckdb::Parser& parser) {
         inserted) {
       it->second->oid = oids.NextSystemOid();
     } else {
+      irs::containers::ReserveMore(it->second->macros, info->macros.size());
       for (auto& m : info->macros) {
         it->second->macros.emplace_back(std::move(m));
       }

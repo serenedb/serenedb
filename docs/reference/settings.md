@@ -3,7 +3,7 @@ redirect_from:
 - /docs/configuration/overview
 - /docs/configuration/pragmas
 title: "Settings: SET, SHOW and every SereneDB setting"
-description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up the type, scope and default of every setting."
+description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up each setting's type, scope and default."
 sidebar_position: 1
 split: headings
 ---
@@ -482,7 +482,7 @@ Background maintenance of tables and of inverted indexes on views, and the setti
 | `compaction_interval` | How often background compaction runs, in milliseconds, for tables and inverted indexes on views created afterwards. `0` turns background compaction off, and `VACUUM (COMPACT_*)` still merges on request. `WITH (compaction_interval = ...)` overrides it, and `ALTER TABLE` or `ALTER INDEX ... SET` changes it later. | `UINTEGER` | `SESSION` | `user` | `1000` |
 | `compaction_max_segments` | The most segments one background compaction merges. `WITH (compaction_max_segments = ...)` overrides it. | `UINTEGER` | `SESSION` | `user` | `10` |
 | `compaction_max_segments_bytes` | The most bytes one background compaction merges. `WITH (compaction_max_segments_bytes = ...)` overrides it. | `UBIGINT` | `SESSION` | `user` | `5368709120` |
-| `compaction_threads` | How many background compactions run at once on the server. `0` uses a quarter of the CPU cores minus one, at least 1. A higher value finishes compaction sooner after a bulk load, and a lower one leaves more of the machine to queries. At most 1024. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
+| `compaction_threads` | The most threads each background merge of a table or of an inverted index on a view runs on: background compaction and the writes of rows held in memory to disk, their vector index builds included, and the snapshots of background checkpoints. `0` uses half of `threads`, at least 1. A higher value finishes a merge sooner, and a lower one leaves more of the machine to queries. `VACUUM` runs on the `threads` of its session. At most 1024. | `UINTEGER` | `GLOBAL` | `superuser` | `0` |
 | `reindex_interval` | For inverted indexes on views created afterwards: the time in milliseconds from the end of one reindex pass to the start of the next. A value above `0` creates a [job](../search/views.md#automatic-refresh) named after the index, and `0` creates none. `WITH (reindex_interval = ...)` overrides it, and `ALTER INDEX ... SET` and `RESET` change it later. The job reads an Iceberg table without a version hint only after `SET GLOBAL unsafe_enable_version_guessing = true`, since it does not see the setting of a session. | `UINTEGER` | `SESSION` | `user` | `0` |
 | `sdb_ann_force_exact` | When on, a vector search (`ORDER BY <distance> LIMIT k`, or a distance range) compares every row that has a vector and returns the exact answer, with the work split across the scan's threads. Off, the planner may use a vector index. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `sdb_ann_rescore_width` | How many candidates a search on a quantized vector index checks again at full precision. A larger value checks more candidates and misses fewer neighbors. `0` answers from the quantized codes, which is faster and limits recall. `-1` picks a width that suits the index's quantization. Indexes with `quant = 'none'` are never checked again. | `DOUBLE` | `SESSION` | `user` | `-1` |
@@ -541,7 +541,6 @@ How much memory and how many threads the server uses.
 | `memory_limit` | Alias of `max_memory`. | `VARCHAR` | `GLOBAL` | `superuser` | 80% of RAM |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
-| `worker_threads` | Alias of `threads`. | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 
 ### Storage and checkpointing
 
@@ -578,7 +577,6 @@ Planning, join methods and the order of query results.
 | `max_streaming_buffer_size` | The most bytes a streaming query result buffers, such as `1GB`. | `VARCHAR` | `SESSION` | `user` | `10.0 MiB` |
 | `merge_join_threshold` | A join where either side has at most this many rows may run as a merge join. | `UBIGINT` | `SESSION` | `user` | `1000` |
 | `nested_loop_join_threshold` | A join where either side has at most this many rows runs as a nested loop join. | `UBIGINT` | `SESSION` | `user` | `5` |
-| `null_order` | Alias of `default_null_order`. | `VARCHAR` | `GLOBAL` | `user` | `NULLS_LAST` |
 | `order_by_non_integer_literal` | Allows `ORDER BY` with a literal that is not an integer, such as `ORDER BY 'name'`. Such a literal does not change the order. Off, the query fails. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `ordered_aggregate_threshold` | How many rows an ordered aggregate collects before it sorts them. | `UBIGINT` | `SESSION` | `user` | `262144` |
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
@@ -673,7 +671,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. Off, the server neither loads nor creates persistent secrets. It can change only before the server first uses a secret after a start. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `allow_unredacted_secrets` | Allows secrets to be shown without redaction. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_external_access` | Whether queries may reach files and other state outside the server, such as with `COPY` or `read_csv`. Off, the server's own databases, tables, indexes and existing tablespaces keep working, and `CREATE TABLESPACE` is refused for a location outside `allowed_directories`. Once it is off, it cannot be turned on again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `enable_macro_dependencies` | Whether a macro depends on the objects it uses, such as tables, so that they cannot be dropped while the macro exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `createrole_self_grant` | When a role with `CREATEROLE` creates a role, also grant the created role to its creator with these options: `set`, `inherit` or both, separated by commas. Empty grants only the `ADMIN OPTION` every creator gets. See [Grantors](../operate/security/role-membership.md#grantors). | `VARCHAR` | `SESSION` | `user` |  |
 | `hba` | The host-based authentication rules, in `pg_hba.conf` syntax, as one string with one rule per line; the first rule that matches applies. A change applies to connections opened afterwards. A rule that lets the `postgres` superuser in over local and loopback connections always comes first, so a bad rule set cannot lock it out. Empty restores the default, SCRAM authentication for every role. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `password_encryption` | How `CREATE ROLE` and `ALTER ROLE` store a password given in clear text: `scram-sha-256` stores a SCRAM-SHA-256 verifier, and `md5` stores an MD5 hash, which only `md5` authentication accepts. A password given already hashed is stored as it is. | `VARCHAR` | `SESSION` | `user` | `scram-sha-256` |
@@ -694,7 +691,6 @@ What the server records about its queries and about itself. [Logging](../operate
 | `logging_level` | The lowest level of messages the logger records: `TRACE`, `DEBUG`, `INFO`, `WARNING`, `ERROR` or `FATAL`. | `VARCHAR` | `GLOBAL` | `superuser` | `INFO` |
 | `logging_mode` | Which messages the logger records: `LEVEL_ONLY` by level, `ENABLE_SELECTED` only the types in `enabled_log_types`, `DISABLE_SELECTED` all except the types in `disabled_log_types`. | `VARCHAR` | `GLOBAL` | `superuser` | `LEVEL_ONLY` |
 | `logging_storage` | Where the logger writes messages: `stdout`, `memory` or `file`. | `VARCHAR` | `GLOBAL` | `superuser` | `stdout` |
-| `profile_output` | Alias of `profiling_output`. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `profiling_coverage` | Which statements are profiled: `SELECT` for `SELECT` statements only, `ALL` for every statement. | `VARCHAR` | `SESSION` | `user` | `SELECT` |
 | `profiling_output` | A file on the server the profile is written to; each query overwrites it. Empty writes the profile to the standard error of the `serened` process, and the client receives nothing. The name ends in `.txt` or in the extension of the format. A file the server creates for it gets the mode `0666` less the umask of `serened`, such as `0644`, so other users of the machine may read it. | `VARCHAR` | `SESSION` | `superuser` |  |
 | `profiling_renderer_settings` | Options for the renderer of the profile, as a map such as `{'max_extra_lines': 100}`. Options the renderer does not know are ignored. | `MAP(VARCHAR, VARCHAR)` | `SESSION` | `user` | `{}` |
@@ -817,7 +813,6 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 | `arrow_output_list_view` | Exports `LIST` columns to Arrow in the `ListView` layout. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_version` | The Arrow format version of exports, from `1.0` to `1.5`. | `VARCHAR` | `GLOBAL` | `user` | `1.0` |
 | `binary_as_string` | Reads binary columns of Parquet files as strings. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `copy_csv_header_default` | Whether `COPY ... TO` a CSV file writes a header line when `HEADER` is not given. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `csv_sniff_rows_per_file` | How many rows of each CSV file after the first one of a scan are read to check the file against the scan's schema and find its header, from 1 to 2048. Fewer rows make a scan of many small files faster; a row further down that does not fit is then reported while the file is read. | `UBIGINT` | `SESSION` | `superuser` | `2048` |
 | `iceberg_default_format_version` | The Iceberg format version of a table created without a `format-version` property: `2` or `3`. | `UBIGINT` | `SESSION` | `superuser` | `2` |
 | `iceberg_equality_delete_fast_filter` | Uses a faster method for Iceberg equality deletes on columns of byte-comparable types. Other types, and all types when it is off, use the general method. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
@@ -841,7 +836,6 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `enable_view_dependencies` | Whether a view depends on the objects it uses, such as tables, so that they cannot be dropped while the view exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
@@ -884,7 +878,6 @@ Settings that fit none of the groups above.
 | `pivot_limit` | The most columns one `PIVOT` may produce. | `UBIGINT` | `SESSION` | `user` | `100000` |
 | `preserve_identifier_case` | How unquoted names are folded. `lowercase` lowercases them, `preserve_case` keeps them as written, and `uppercase` uppercases them. See [Identifiers and keywords](sql/identifiers-and-keywords.md#keep-the-case-of-unquoted-names). | `VARCHAR` | `SESSION` | `user` | `lowercase` |
 | `schema` | The schema for names written without one, the same as setting `search_path` to that schema alone. | `VARCHAR` | `SESSION` | `user` | `public` |
-| `streaming_buffer_size` | Alias of `max_streaming_buffer_size`. | `VARCHAR` | `SESSION` | `user` | `10.0 MiB` |
 | `validate_external_file_cache` | How the external file cache checks that cached data is still current. `VALIDATE_ALL` checks every entry, `VALIDATE_REMOTE` only those of remote files, and `NO_VALIDATION` none. | `VARCHAR` | `GLOBAL` | `superuser` | `VALIDATE_ALL` |
 | `variant_minimum_shredding_size` | The row group size from which `VARIANT` columns are shredded. `-1` turns shredding off. The default is about a quarter of the default `row_group_size`. | `BIGINT` | `GLOBAL` | `superuser` | `30000` |
 | `warnings_as_errors` | Turns every warning into an error. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |

@@ -12,6 +12,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/value_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/database.hpp"
@@ -82,13 +83,11 @@ ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> 
 ColumnDataCollection::ColumnDataCollection(ClientContext &context, std::vector<LogicalType> types_p,
                                            ColumnDataAllocatorType type, ColumnDataCollectionLifetime lifetime)
     : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type, lifetime), std::move(types_p)) {
-	D_ASSERT(!types.empty());
 }
 
 ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
     : ColumnDataCollection(other.allocator, other.types) {
 	other.finished_append = true;
-	D_ASSERT(!types.empty());
 }
 
 ColumnDataCollection::~ColumnDataCollection() {
@@ -98,7 +97,6 @@ void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
 	this->count = 0;
 	this->finished_append = false;
-	D_ASSERT(!types.empty());
 	copy_functions.reserve(types.size());
 	for (auto &type : types) {
 		copy_functions.push_back(GetCopyFunction(type));
@@ -295,7 +293,7 @@ struct StandardValueCopy : public BaseValueCopy<T> {
 
 struct StringValueCopy : public BaseValueCopy<string_t> {
 	static string_t Operation(ColumnDataMetaData &meta_data, string_t input) {
-		return meta_data.segment.heap->AddBlob(input);
+		return meta_data.segment.heap->CopyBlob(input);
 	}
 };
 
@@ -339,7 +337,7 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 	idx_t remaining = count;
 	while (remaining > 0) {
 		auto &current_segment = segment.GetVectorData(current_index);
-		idx_t append_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
+		idx_t append_count = std::min<idx_t>(STANDARD_VECTOR_SIZE - current_segment.count, remaining);
 
 		auto base_ptr = segment.allocator->GetDataPointer(append_state.current_chunk_state, current_segment.block_id,
 		                                                  current_segment.offset);
@@ -642,7 +640,7 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 	while (remaining > 0) {
 		// how many values fit in the current string vector
 		const auto vector_remaining =
-		    MinValue<idx_t>(STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count, remaining);
+		    std::min<idx_t>(STANDARD_VECTOR_SIZE - segment.GetVectorData(current_index).count, remaining);
 
 		idx_t append_count = 0;
 		idx_t heap_size = 0;
@@ -974,7 +972,7 @@ void ColumnDataCollection::Append(ColumnDataAppendState &state, DataChunk &input
 	idx_t remaining = input.size();
 	while (remaining > 0) {
 		auto &chunk_data = segment.chunk_data.back();
-		idx_t append_amount = MinValue<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
+		idx_t append_amount = std::min<idx_t>(remaining, STANDARD_VECTOR_SIZE - chunk_data.count);
 		if (append_amount > 0) {
 			idx_t offset = input.size() - remaining;
 			for (idx_t vector_idx = 0; vector_idx < types.size(); vector_idx++) {
@@ -1072,7 +1070,6 @@ void ColumnDataCollection::InitializeScanChunk(Allocator &allocator, DataChunk &
 }
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState &state, DataChunk &chunk) const {
-	D_ASSERT(!state.column_ids.empty());
 	std::vector<LogicalType> chunk_types;
 	chunk_types.reserve(state.column_ids.size());
 	for (idx_t i = 0; i < state.column_ids.size(); i++) {
@@ -1224,7 +1221,7 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 		throw InternalException("Attempting to combine ColumnDataCollections with mismatching types");
 	}
 	this->count += other.count;
-	this->segments.reserve(segments.size() + other.segments.size());
+	irs::containers::ReserveMore(segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		segments.push_back(std::move(other_seg));
 	}

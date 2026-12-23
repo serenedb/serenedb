@@ -34,6 +34,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -187,6 +188,7 @@ void Server::StartListeners() {
     .tls = _config.tls,
     .max_connections = _config.max_connections,
   };
+  irs::containers::ReserveMore(_listeners, _config.listeners.size());
   for (const auto& spec : _config.listeners) {
     _listeners.push_back(spec.protocol->listen(context, spec));
   }

@@ -2,6 +2,7 @@
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_pending_manifest.hpp"
 
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_avro_codec.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -738,7 +739,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 	auto local_state = copy.copy_to_initialize_local(execution_context, *bind_data);
 
 	for (idx_t offset = 0; offset < manifest_files.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
 		if (offset > 0) {
 			data.Reset();
 		}
@@ -764,7 +765,7 @@ void IcebergManifestList::LoadManifestFiles(const IcebergSnapshotScanInfo &snaps
                                             std::vector<IcebergManifestListEntry> &result) {
 	auto &snapshot = *snapshot_info.snapshot;
 	if (!snapshot.manifests.empty()) {
-		result.reserve(result.size() + snapshot.manifests.size());
+		irs::containers::ReserveMore(result, snapshot.manifests.size());
 		for (auto &manifest_path : snapshot.manifests) {
 			IcebergManifestFile manifest_file(manifest_path);
 			manifest_file.manifest_length = 0;

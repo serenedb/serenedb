@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from . import report
+from . import gitlinks, report
 from .config import CONFIGS, Build, cpu_count, memory_gb
 from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, Unit, install_signal_handlers
 from .suites import load_skips
@@ -113,7 +113,19 @@ def parse_args(argv):
                                  "with origin/main)")
     bench_args.add_argument("--bench-scale", action="append", default=[], metavar="SCALE|NAME=SCALE",
                             help="dataset size of every benchmark or of one (repeatable; default: each "
-                                 "benchmark's ci scale)")
+                                 "benchmark's ci scale; with --bench-published, the dataset its driver takes)")
+    bench_args.add_argument("--bench-published", action="store_true",
+                            help="run each benchmark's published driver (its repository of serenedb) on "
+                                 "--build-dir alone instead of comparing builds, and keep its result in "
+                                 "<out>/bench/<benchmark>/result.json")
+    bench_args.add_argument("--bench-entry", default="",
+                            help="with --bench-published: the entry of the driver, such as clickbench's "
+                                 "serenedb-parquet (default: its table)")
+    bench_args.add_argument("--bench-ref", default="",
+                            help="with --bench-published: the branch of the driver's repository (default: its "
+                                 "default branch)")
+    bench_args.add_argument("--bench-machine", default="",
+                            help="with --bench-published: the machine to name in the result")
     bench_args.add_argument("--bench-pairs", type=int, default=5,
                             help="rounds every case runs on each side before the changes are confirmed")
     bench_args.add_argument("--bench-max-pairs", type=int, default=30,
@@ -211,31 +223,14 @@ def build_units(ctx, args, suites, skips):
     return units
 
 
-def _git(repo, *args, check=True):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=check)
-
-
 def changed_files(base):
-    merge_base = _git(ROOT, "merge-base", base, "HEAD").stdout.strip()
-    names = _git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base,
-                 "HEAD").stdout.splitlines()
-    raw = _git(ROOT, "diff", "--raw", "--no-abbrev", merge_base, "HEAD", "--", "third_party")
-    for line in raw.stdout.splitlines():
-        meta, _, path = line.partition("\t")
-        fields = meta.split()
-        if len(fields) < 4 or fields[0] != ":160000" or fields[1] != "160000":
-            continue
-        old, new = fields[2], fields[3]
-        sub = ROOT / path
-        if _git(sub, "cat-file", "-e", f"{old}^{{commit}}", check=False).returncode != 0:
-            _git(sub, "fetch", "-q", "--no-tags", "--depth=1", "origin", old, check=False)
-        diff = _git(sub, "diff", "--name-only", "--diff-filter=AMR", old, new, check=False)
-        if diff.returncode != 0:
-            print(f"cannot diff {path} {old[:12]}..{new[:12]}; its changed tests are not picked",
-                  file=sys.stderr)
-            continue
-        names += [f"{path}/{n}" for n in diff.stdout.splitlines()]
+    merge_base = gitlinks.git(ROOT, "merge-base", base, "HEAD", check=True).stdout.strip()
+    names = gitlinks.git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base, "HEAD",
+                         check=True).stdout.splitlines()
+    for path, old, new in gitlinks.changed(ROOT, merge_base):
+        diff = gitlinks.diff(ROOT, path, old, new, "--name-only", "--diff-filter=AMR")
+        if diff is not None:
+            names += [f"{path}/{n}" for n in diff.splitlines()]
     return names
 
 
@@ -403,7 +398,8 @@ def main(argv):
     if args.server and "pg-regress" in suites:
         raise SystemExit("pg-regress units start a server per file: run them without --server, or "
                          "tests/pg_regress/regress.py against your server")
-    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
+    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse",
+                                                                 "bench_published")):
         raise SystemExit("the --bench-* options apply to --suite bench")
     needs_build = [s for s in suites if s not in REFERENCE_SUITES and not (s == "sqllogic" and args.server)]
     if args.build_dir:

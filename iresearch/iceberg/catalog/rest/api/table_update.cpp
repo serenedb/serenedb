@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/api/table_update.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
 
@@ -146,6 +147,7 @@ void AddPartitionSpec::CreateUpdate(DatabaseInstance &db, ClientContext &context
 	req.add_partition_spec_update->base_update.action = "add-spec";
 	// need to get the spec id from table_info() so we can also check updated tables.
 	req.add_partition_spec_update->spec.spec_id = partition_spec.spec_id;
+	irs::containers::ReserveMore(req.add_partition_spec_update->spec.fields, partition_spec.fields.size());
 	for (auto &field : partition_spec.fields) {
 		req.add_partition_spec_update->spec.fields.push_back(rest_api_objects::PartitionField());
 		auto &updated_field = req.add_partition_spec_update->spec.fields.back();
@@ -166,6 +168,7 @@ void AddSortOrder::CreateUpdate(DatabaseInstance &db, ClientContext &context, Ic
 	req.add_sort_order_update = rest_api_objects::AddSortOrderUpdate();
 	req.add_sort_order_update->base_update.action = "add-sort-order";
 	req.add_sort_order_update->sort_order.order_id = sort_order.sort_order_id;
+	irs::containers::ReserveMore(req.add_sort_order_update->sort_order.fields, sort_order.fields.size());
 	for (auto &field : sort_order.fields) {
 		req.add_sort_order_update->sort_order.fields.push_back(rest_api_objects::SortField());
 		auto &updated_field = req.add_sort_order_update->sort_order.fields.back();

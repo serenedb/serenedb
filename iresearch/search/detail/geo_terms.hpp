@@ -20,13 +20,13 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
 #include <s2/s2cell_id.h>
 #include <s2/s2cell_union.h>
 #include <s2/s2region.h>
 #include <s2/s2region_coverer.h>
 #include <s2/s2region_term_indexer.h>
 
-#include <bit>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -40,7 +40,7 @@ inline std::string Term(std::string_view prefix, S2CellId id, bool covering,
   if (covering) {
     out.push_back(marker);
   }
-  const uint64_t be = std::byteswap(id.id());
+  const uint64_t be = absl::big_endian::FromHost64(id.id());
   out.append(reinterpret_cast<const char*>(&be), sizeof be);
   return out;
 }

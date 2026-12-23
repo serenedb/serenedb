@@ -46,8 +46,8 @@ template<typename Result, typename P = NoPins, typename Make>
 Result ResolvePostingDocs(const detail::PostingClause& posting, Make&& make) {
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
-  if (meta.docs_count == 1) {
-    return make.template operator()<SinglePostingDocs>(meta);
+  if (IsInline(meta)) {
+    return make.template operator()<InlinePostingDocs>(meta);
   }
   const auto& own = *posting.state.reader;
   return Resolve<P>(detail::DocOf(own), [&]<typename Input> -> Result {
@@ -84,7 +84,7 @@ Node::ptr MakeSparseDisjunction(
     terms, filters, field, segment, interrogations, detail::ProbeOrder::Densest,
     scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return Resolve<detail::ArityAxis<detail::kRunArity, detail::kRunFloor>>(
+      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return MakeSparse<utils::Empty,
                             OrLeaves<Leaf, N, detail::kScores<Scoring>>,
@@ -200,7 +200,7 @@ Node::ptr MakeSparseThreshold(std::span<const detail::PostingClause> terms,
     terms, filters, nullptr, segment, interrogations,
     detail::ProbeOrder::Densest, scoring, ClauseFor(segment, ctx, scoring),
     [&]<typename Leaf>(size_t size, auto&& init) -> Node::ptr {
-      return Resolve<detail::ArityAxis<detail::kRunArity, detail::kRunFloor>>(
+      return Resolve<ArityAxis<detail::kRunArity, detail::kRunFloor>>(
         size, [&]<size_t N> -> Node::ptr {
           return MakeSparse<utils::Empty,
                             ThresholdLeaves<Leaf, N, detail::kScores<Scoring>>,

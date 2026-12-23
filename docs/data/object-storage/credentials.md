@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/configuration/aws_credentials
     - /docs/configuration/secrets_manager
-title: Credentials and secrets
+title: "Secrets manager: CREATE SECRET and S3 keys"
+sidebar_label: Credentials and secrets
 description: "Store credentials for object stores, databases and AI providers with CREATE SECRET, tie them to paths, and choose the right AWS credential."
 sidebar_position: 4
 split: headings

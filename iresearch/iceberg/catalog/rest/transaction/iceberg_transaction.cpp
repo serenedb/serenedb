@@ -40,6 +40,7 @@
 #include "iresearch/iceberg/catalog/rest/api/table_update.hpp"
 #include "iresearch/iceberg/catalog/rest/transaction/iceberg_transaction_update.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -919,6 +920,7 @@ void IcebergTransaction::CleanupFiles() {
 
 				auto &add_snapshot = update->Cast<IcebergAddSnapshot>();
 				for (const auto &manifest : add_snapshot.GetPendingManifests()) {
+					irs::containers::ReserveMore(data_files, manifest.GetEntries().size());
 					for (const auto &manifest_entry : manifest.GetEntries()) {
 						data_files.push_back(manifest_entry.data_file.file_path);
 					}

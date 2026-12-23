@@ -45,6 +45,8 @@ public:
 	DUCKDB_API DatabaseInstance();
 	DUCKDB_API ~DatabaseInstance();
 
+	DUCKDB_API void Stop();
+
 	DBConfig config;
 
 public:
@@ -71,9 +73,6 @@ public:
 	DUCKDB_API static DatabaseInstance &GetDatabase(ClientContext &context);
 
 	DUCKDB_API SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
-
-	DUCKDB_API std::shared_ptr<EncryptionUtil> GetEncryptionUtil(bool read_only = false);
-	std::shared_ptr<EncryptionUtil> GetMbedTLSUtil(bool force_mbedtls) const;
 
 	std::shared_ptr<AttachedDatabase> CreateAttachedDatabase(ClientContext &context, AttachInfo &info,
 	                                                    AttachOptions &options);

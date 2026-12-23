@@ -6,6 +6,7 @@
 
 #include <cstring>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -145,7 +146,7 @@ void GeometryToEwkb(Vector &input, Vector &result, idx_t count, int32_t srid) {
 	UnaryExecutor::Execute<string_t, string_t>(input, result, count, [&](string_t wkb) {
 		const auto size = wkb.GetSize();
 		if (size < 5) {
-			return StringVector::AddStringOrBlob(result, wkb);
+			return StringVector::CopyBlob(result, wkb);
 		}
 		const auto *data = wkb.GetData();
 		auto ewkb = StringVector::EmptyString(result, size + sizeof(int32_t));
@@ -174,6 +175,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 		const bool binary = state.format == PostgresCopyFormat::BINARY;
 		auto types = chunk.GetTypes();
 		bool ewkb = false;
+		irs::containers::ReserveMore(state.srids, types.size());
 		for (auto &type : types) {
 			state.srids.push_back(binary ? GeometrySrid(type) : 0);
 			if (state.srids.back() != 0) {

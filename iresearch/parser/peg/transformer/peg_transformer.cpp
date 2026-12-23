@@ -11,7 +11,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -77,7 +77,7 @@ static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string 
 	}
 	char utf8[4];
 	int size = 0;
-	Utf8Proc::CodepointToUtf8(static_cast<int>(code_point), size, utf8);
+	irs::utf8_utils::CodepointToUtf8(static_cast<int>(code_point), size, utf8);
 	out.append(utf8, static_cast<size_t>(size));
 }
 
@@ -177,12 +177,12 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		if (escaped_result.find('\0') != std::string::npos) {
 			throw ParserException("Null character not permitted in escape string literal");
 		}
-		UnicodeInvalidReason reason;
+		irs::utf8_utils::UnicodeInvalidReason reason;
 		size_t pos;
-		auto utf_validity = Utf8Proc::Analyze(escaped_result.c_str(), escaped_result.size(), &reason, &pos);
-		if (utf_validity == UnicodeType::INVALID) {
+		auto utf_validity = irs::utf8_utils::Analyze(escaped_result.c_str(), escaped_result.size(), &reason, &pos);
+		if (utf_validity == irs::utf8_utils::UnicodeType::Invalid) {
 			const char *reason_str =
-			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
+			    reason == irs::utf8_utils::UnicodeInvalidReason::ByteMismatch ? "byte mismatch" : "invalid unicode codepoint";
 			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
 		}
 		return ConstantExpression::String(std::move(escaped_result));
@@ -378,7 +378,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, Tra
 		}
 		idx_t child_height;
 		child_result = ExecuteRecursive(*child, depth + 1, child_height);
-		frame.height = MaxValue(frame.height, child_height);
+		frame.height = std::max(frame.height, child_height);
 	}
 }
 
@@ -390,7 +390,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformPro
 			auto child = process.PopPendingChild(slot);
 			idx_t child_height;
 			auto child_result = ExecuteRecursive(child, depth + 1, child_height);
-			frame.height = MaxValue(frame.height, child_height);
+			frame.height = std::max(frame.height, child_height);
 			process.SetChildResult(slot, std::move(child_result));
 		}
 		transformer.running_frame = frame;
@@ -450,7 +450,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput inp
 		auto &parent = frames.back();
 		D_ASSERT(!parent.child_result);
 		parent.child_result = std::move(result);
-		parent.height = MaxValue(parent.height, frame_height);
+		parent.height = std::max(parent.height, frame_height);
 	}
 	throw InternalException("Transformer stack completed without a result");
 }
@@ -474,9 +474,9 @@ arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &p
 	auto result = stack.Execute(input);
 	running_frame = caller;
 	if (caller) {
-		caller->height = MaxValue(caller->height, stack.Height());
+		caller->height = std::max(caller->height, stack.Height());
 	} else {
-		statement_height = MaxValue(statement_height, stack.Height());
+		statement_height = std::max(statement_height, stack.Height());
 	}
 	return result;
 }
@@ -707,7 +707,7 @@ std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifi
 		throw ParserException("window %s does not exist", window_name);
 	}
 	if (running_frame) {
-		running_frame->height = MaxValue(running_frame->height, it->second.height);
+		running_frame->height = std::max(running_frame->height, it->second.height);
 	}
 	return irs::utils::downCast<WindowExpression>(it->second.window->Copy());
 }

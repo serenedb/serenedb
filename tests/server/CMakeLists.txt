@@ -16,6 +16,9 @@ add_library(
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
     frame_stream_test.cpp
+    loser_tree_test.cpp
+    presorted_merge_test.cpp
+    row_sort_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
@@ -41,6 +44,7 @@ add_library(
     network_router_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
+    query_result_on_finished_test.cpp
     scorer_bounds_test.cpp
     search_compaction_claims_test.cpp
     search_engine_test.cpp
@@ -52,6 +56,8 @@ add_library(
     sql_functions_test.cpp
     stack_trace_test.cpp
     striped_counters_test.cpp
+    text_tree_renderer_test.cpp
+    variant_cast_test.cpp
     catalog/log_test.cpp
     catalog/pins_test.cpp
     catalog/entry/tokenizer_test.cpp
@@ -77,6 +83,7 @@ add_library(
     connector/subscription_lsn_test.cpp
     connector/ts_query_codec_test.cpp
     connector/vector_explain_test.cpp
+    search/compaction/merge_executor_test.cpp
 )
 
 target_link_libraries(
@@ -86,6 +93,7 @@ target_link_libraries(
         serene_listeners
         gtest
         serene_docs_corpus
+        iresearch-merge-support
         serene_docs_shell
         iresearch-test-object-store
         iresearch-test-writer

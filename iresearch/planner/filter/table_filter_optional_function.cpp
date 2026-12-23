@@ -47,7 +47,8 @@ static std::unique_ptr<FunctionData> OptionalFilterDeserialize(Deserializer &des
 }
 
 static void OptionalFilterFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	SetAllTrue(args, result);
+	result.SetVectorType(VectorType::CONSTANT_VECTOR);
+	ConstantVector::GetData<bool>(result)[0] = true;
 }
 
 static idx_t OptionalFilterSelect(DataChunk &args, ExpressionState &state, optional_ptr<const SelectionVector> sel,

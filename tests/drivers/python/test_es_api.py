@@ -15,6 +15,7 @@ import struct
 
 import psycopg
 import pytest
+from elasticsearch import Elasticsearch, helpers
 from spec_loader import conn_kwargs
 
 HOST = os.environ.get("SDB_DRV_HOST", "localhost")
@@ -92,6 +93,40 @@ def _request(conn, method, path, body=None):
     raw = response.read()
     parsed = json.loads(raw) if raw else None
     return response.status, parsed
+
+
+@pytest.fixture()
+def client():
+    with Elasticsearch(f"http://{HOST}:{PORT}", basic_auth=(USER, PASSWORD),
+                       max_retries=0, request_timeout=30) as es:
+        yield es
+
+
+def test_es9_client(client):
+    assert client.ping()
+    assert client.info()["version"]["number"] == "9.6.0"
+    name = "drv_es_client"
+    assert not client.indices.exists(index=name)
+    assert client.indices.create(index=name, **MAPPINGS)["acknowledged"]
+    try:
+        assert client.indices.exists(index=name)
+        assert client.indices.get_mapping(index=name)[name] == MAPPINGS
+        actions = ({"_index": name, "_id": str(i),
+                    "_source": {"title": "blue sky", "year": 2000 + i}}
+                   for i in range(24))
+        items = list(helpers.parallel_bulk(client, actions, thread_count=3,
+                                          chunk_size=4, refresh=True))
+        assert [item["index"]["_id"] for ok, item in items if ok] == [
+            str(i) for i in range(24)]
+        assert client.get(index=name, id="4")["_source"]["year"] == 2004
+        assert client.count(index=name)["count"] == 24
+        hits = client.search(index=name, query={"match": {"title": "blue"}},
+                             sort=[{"year": "desc"}], size=3)["hits"]
+        assert hits["total"] == {"value": 24, "relation": "eq"}
+        assert [hit["_id"] for hit in hits["hits"]] == ["23", "22", "21"]
+    finally:
+        client.indices.delete(index=name)
+    assert not client.indices.exists(index=name)
 
 
 def test_create_index(conn):

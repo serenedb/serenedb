@@ -60,6 +60,7 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 	}
 
 	child_list_t<Value> struct_fields;
+	struct_fields.reserve(MapValue::GetChildren(refresh_info).size());
 	for (const auto &kv_child : MapValue::GetChildren(refresh_info)) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {

@@ -1,10 +1,17 @@
+import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "check_submodule_pointers.py"
+sys.path[:0] = [str(SCRIPT.parent)]
+
+import check_submodule_pointers as pointers  # noqa: E402
+
 IDENTITY = ["-c", "user.name=test", "-c", "user.email=test@example.com"]
 
 
@@ -51,6 +58,53 @@ def superproject(tmp_path, url, gitlinks, entries=None):
 def reachable(root):
     return subprocess.run([sys.executable, str(SCRIPT), "--reachable", "--rev", "HEAD", "--base", "HEAD"],
                           cwd=root, capture_output=True, text=True)
+
+
+@pytest.fixture()
+def fetches(tmp_path, monkeypatch):
+    real = shutil.which("git")
+    work = tmp_path / "fetch"
+    git("init", "-q", str(work), cwd=tmp_path)
+    log = tmp_path / "fetches.log"
+    log.touch()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+
+    def install(body):
+        wrapper = bin_dir / "git"
+        wrapper.write_text(f'#!/bin/bash\nif [[ " $* " == *" fetch "* ]]; then\n  echo fetch >> "{log}"\n'
+                           f'  n=$(wc -l < "{log}")\n  {body}\nfi\nexec "{real}" "$@"\n')
+        wrapper.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+        monkeypatch.setattr(pointers.time, "sleep", lambda _: None)
+        return str(work), lambda: len(log.read_text().splitlines())
+
+    return install
+
+
+def test_a_fetch_that_hangs_is_killed_and_tried_again(remote, fetches, monkeypatch):
+    url, served, _ = remote
+    work, count = fetches('if [[ $n == 1 ]]; then sleep 120; fi')
+    monkeypatch.setattr(pointers, "FETCH_SECONDS", 5)
+    started = time.monotonic()
+    assert pointers.fetch(work, url, served) is None
+    assert count() == 2 and time.monotonic() - started < 100
+
+
+def test_a_remote_that_keeps_failing_is_reported_with_gits_error(remote, fetches, monkeypatch):
+    url, served, _ = remote
+    work, count = fetches('echo "fatal: unable to access: Failed to connect" >&2; exit 128')
+    monkeypatch.setattr(pointers, "submodule_url", lambda path, rev: url)
+    error = pointers.unreachable(work, "dep", served, None)
+    assert error == f"dep: cannot fetch {served} from {url}: fatal: unable to access: Failed to connect"
+    assert count() == pointers.FETCH_ATTEMPTS
+
+
+def test_a_commit_the_remote_does_not_have_is_not_tried_again(remote, fetches):
+    url, _, unserved = remote
+    work, count = fetches(":")
+    assert pointers.NOT_SERVED in pointers.fetch(work, url, unserved)
+    assert count() == 1
 
 
 def test_a_gitlink_its_remote_serves_passes(tmp_path, remote):

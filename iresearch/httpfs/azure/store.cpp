@@ -255,6 +255,7 @@ void AzureStore::Sign(const Config& config, const Call& call,
   }
   absl::StrAppend(&text, "/", config.account, path);
   std::vector<std::pair<std::string, std::string_view>> parameters;
+  parameters.reserve(call.query.size());
   for (const auto& [name, value] : call.query) {
     parameters.emplace_back(absl::AsciiStrToLower(name), value);
   }

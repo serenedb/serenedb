@@ -57,6 +57,7 @@
 #include <iresearch/pg/input_error.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/settings.hpp>
@@ -274,8 +275,6 @@ inline CopyKind ClassifyCopy(duckdb::SQLStatement& statement) {
   }
   // The CSV header default is not decided here: this runs before binding, so it
   // cannot see the format of a target that only resolves later (COPY TO $1).
-  // The `copy_csv_header_default` setting, which serened pins off, covers every
-  // target shape from the binder instead.
   if (info.is_from) {
     return {info.file_path == "/dev/stdin" ? CopyDir::FromStdin : CopyDir::None,
             format};
@@ -395,6 +394,8 @@ inline std::unique_ptr<duckdb::SQLStatement> ExtractCopyToQuery(
   if (copy.info->select_list.empty()) {
     node->select_list.push_back(std::make_unique<duckdb::StarExpression>());
   } else {
+    irs::containers::ReserveMore(node->select_list,
+                                 copy.info->select_list.size());
     for (auto& name : copy.info->select_list) {
       node->select_list.push_back(
         std::make_unique<duckdb::ColumnRefExpression>(name));
@@ -2052,6 +2053,7 @@ void PgWireSession::RegisterUnprepared(
     return;
   }
   auto unbound = std::make_unique<duckdb::MultiStatement>();
+  irs::containers::ReserveMore(unbound->statements, body.size());
   for (const auto& part : body) {
     unbound->statements.push_back(part->Copy());
   }

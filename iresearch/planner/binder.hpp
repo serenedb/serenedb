@@ -25,6 +25,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
@@ -363,6 +364,8 @@ public:
 	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
@@ -592,7 +595,7 @@ public:
 	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 
@@ -780,8 +783,7 @@ private:
 
 	std::unique_ptr<SelectNode> BindPivot(PivotRef &expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	std::unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
-	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-	                                   std::unique_ptr<ParsedExpression> &where_clause);
+	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	BoundStatement BindBoundPivot(PivotRef &expr);
 	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
 	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);

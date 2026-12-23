@@ -39,6 +39,7 @@
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
@@ -110,6 +111,9 @@ void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
       if (ref.type == duckdb::TableReferenceType::BASE_TABLE) {
         scopes[scope].tables.emplace_back(&ref.Cast<duckdb::BaseTableRef>());
       } else if (ref.type == duckdb::TableReferenceType::JOIN) {
+        irs::containers::ReserveMore(
+          scopes[scope].joined,
+          ref.Cast<duckdb::JoinRef>().using_columns.size());
         for (const auto& column : ref.Cast<duckdb::JoinRef>().using_columns) {
           scopes[scope].joined.emplace_back(&column);
         }
@@ -272,6 +276,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
           collect(*index.where_clause);
         }
       } else {
+        irs::containers::ReserveMore(attnums, index.column_ids.size());
         for (const auto column : index.column_ids) {
           attnums.push_back(static_cast<int32_t>(column + 1));
         }

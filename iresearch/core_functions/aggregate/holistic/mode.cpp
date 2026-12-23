@@ -5,7 +5,6 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/uhugeint.hpp"
@@ -142,7 +141,7 @@ struct ModeString {
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Assign(Vector &result, INPUT_TYPE input) {
-		return StringVector::AddStringOrBlob(result, input);
+		return StringVector::CopyBlob(result, input);
 	}
 
 	static bool IsEqual(const string_t &left, const string_t &right) {
@@ -378,7 +377,7 @@ struct BaseModeFunction {
 		}
 		auto &i = (*state.frequency_map)[key];
 		++i.count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		++state.count;
 	}
 
@@ -398,7 +397,7 @@ struct BaseModeFunction {
 		for (auto &val : *source.frequency_map) {
 			auto &i = (*target.frequency_map)[val.first];
 			i.count += val.second.count;
-			i.first_row = MinValue(i.first_row, val.second.first_row);
+			i.first_row = std::min(i.first_row, val.second.first_row);
 		}
 		target.count += source.count;
 	}
@@ -422,7 +421,7 @@ struct TypedModeFunction : BaseModeFunction<TYPE_OP> {
 		}
 		auto &i = (*state.frequency_map)[key];
 		i.count += count;
-		i.first_row = MinValue<idx_t>(i.first_row, state.count);
+		i.first_row = std::min<idx_t>(i.first_row, state.count);
 		state.count += count;
 	}
 };
@@ -579,7 +578,6 @@ AggregateFunction GetTypedModeFunction(const LogicalType &type) {
 
 AggregateFunction GetModeAggregate(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(mode_types)
 	case PhysicalType::INT8:
 		return GetTypedModeFunction<int8_t>(type);
 	case PhysicalType::UINT8:
@@ -608,7 +606,6 @@ AggregateFunction GetModeAggregate(const LogicalType &type) {
 		return GetTypedModeFunction<interval_t>(type);
 	case PhysicalType::VARCHAR:
 		return GetTypedModeFunction<string_t, ModeString>(type);
-#endif
 	default:
 		return GetFallbackModeFunction(type);
 	}
@@ -735,7 +732,6 @@ AggregateFunction GetFallbackEntropyFunction(const LogicalType &type) {
 
 AggregateFunction GetEntropyFunction(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(entropy_types)
 	case PhysicalType::UINT16:
 		return GetTypedEntropyFunction<uint16_t>(type);
 	case PhysicalType::UINT32:
@@ -754,7 +750,6 @@ AggregateFunction GetEntropyFunction(const LogicalType &type) {
 		return GetTypedEntropyFunction<double>(type);
 	case PhysicalType::VARCHAR:
 		return GetTypedEntropyFunction<string_t, ModeString>(type);
-#endif
 	default:
 		return GetFallbackEntropyFunction(type);
 	}

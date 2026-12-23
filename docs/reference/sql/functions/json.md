@@ -3,7 +3,8 @@ redirect_from:
     - /docs/data_import_and_export/json/creating_json
     - /docs/data_import_and_export/json/json_functions
     - /docs/data_import_and_export/json/sql_to_and_from_json
-title: JSON functions
+title: "JSON functions: extract, build, export JSON"
+sidebar_label: JSON functions
 description: Read values out of JSON, build JSON from SQL values and rows, turn JSON into rows or nested types, and write query results as JSON files.
 sidebar_position: 14
 split: headings
@@ -86,6 +87,8 @@ A `LIST` of keys reads all of them in one call, which is faster and takes less m
 ## JSON Scalar Functions
 
 These scalar functions describe a JSON value. Every function except `json_valid(json)` fails on invalid JSON.
+
+When a comparison in `json_contains` or `json_merge_patch_diff` exceeds the available stack, the query fails with `stack depth limit exceeded`. You can continue using the same session.
 
 A function that takes a path reads only the keys along that path. It returns the value found there as written, minus the white space outside strings: a number keeps its text, so `1.50` stays `1.50`. An error elsewhere in the document, or inside the returned value, is not reported. Wildcards and `..` return their matches in the order of the document. After `SET json_strict_paths = true`, the function checks the whole document first:
 

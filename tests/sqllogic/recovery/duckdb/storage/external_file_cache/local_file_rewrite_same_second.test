@@ -14,9 +14,11 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET parquet_metadata_cache = true;
 
-# each round rewrites the file after a pause longer than the timestamp granularity of file systems, and the rounds
-# make it unlikely that every rewrite falls into another second than the write before it
+# every write follows a pause longer than the granularity of file timestamps (a kernel tick, up to 10ms), and the
+# rounds make it unlikely that every rewrite falls into another second than the write before it
 loop i 0 3
+
+sleep 20ms
 
 statement ok
 COPY (SELECT ${i}::INTEGER AS x) TO '${__TEST_DIR__}/rewrite_metadata.parquet' (USE_TMP_FILE false);
@@ -51,6 +53,8 @@ statement ok
 SET cache_local_files = true;
 
 loop i 0 3
+
+sleep 20ms
 
 statement ok
 COPY (SELECT ${i}::INTEGER AS x) TO '${__TEST_DIR__}/rewrite_contents.parquet' (USE_TMP_FILE false);

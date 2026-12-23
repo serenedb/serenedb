@@ -34,6 +34,8 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 
+#include "index/merge/support/parallel_merge.hpp"
+
 namespace tests {
 namespace {
 
@@ -61,7 +63,7 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
 }
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns) {
   SDB_ASSERT(live <= docs);
   if (!columns) {
@@ -75,15 +77,14 @@ irs::WrittenSegment MakeSegment(
   };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
-    deleted.AddRange(irs::doc_limits::min(),
-                     irs::doc_limits::min() + (docs - live));
+    deleted.AddRange(irs::doc_limits::kMin, (docs - live));
     written.deleted =
       std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
   }
   return written;
 }
 
-EmptySegment::EmptySegment(irs::doc_id_t docs)
+EmptySegment::EmptySegment(uint32_t docs)
   : irs::WrittenSegment{MakeSegment(0, docs, docs, 0)},
     irs::SegmentView{*segment, nullptr, nullptr, 0} {}
 
@@ -172,8 +173,9 @@ size_t Reader::Merge(
   }
   irs::MergeWriter merger{directory, options};
   merger.Reset(sources);
-  auto merged = merger.Flush(id, progress);
-  if (!merged.segment) {
+  const tests::merge::MergeSession session{1};
+  auto merged = merger.Flush(session.Context(), id, progress);
+  if (!merged || !merged->segment) {
     return 0;
   }
   std::erase_if(_segments, [&](const irs::WrittenSegment& segment) {
@@ -181,7 +183,7 @@ size_t Reader::Merge(
       return source.Id() == segment.segment->Id();
     });
   });
-  _segments.push_back(std::move(merged));
+  _segments.push_back(std::move(*merged));
   Rebuild();
   return candidates.size();
 }
@@ -190,12 +192,13 @@ Reader Reader::Reopen(
   const std::shared_ptr<const irs::SegmentDirectory>& directory) const {
   Reader reopened;
   reopened._segments.reserve(_segments.size());
-  for (const auto& [segment, deleted] : _segments) {
+  for (const auto& written : _segments) {
+    const auto& segment = written.segment;
     SDB_ASSERT(!segment->InMemory());
     reopened._segments.push_back({
       .segment =
         std::make_shared<const irs::Segment>(directory, segment->Entry()),
-      .deleted = deleted,
+      .deleted = written.deleted,
     });
   }
   reopened.Rebuild();
@@ -262,6 +265,7 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
   std::vector<std::string> paths;
+  paths.reserve(names.size());
   for (const auto name : names) {
     paths.push_back(Fs().JoinPath(Root(), name));
   }
@@ -386,11 +390,10 @@ size_t IndexDir::RemoveReleased() const {
 }
 
 irs::SegmentSession IndexDir::Session(const IndexOptions& options) const {
-  irs::SegmentSession session{
-    Directory(),
-    {.scorer = options.scorer, .workers = options.workers},
-    SegmentIds(),
-    options.limits};
+  auto writer = options.Writer();
+  writer.field_options = nullptr;
+  irs::SegmentSession session{Directory(), writer, SegmentIds(),
+                              options.limits};
   session.SetFieldOptions(options.fields);
   return session;
 }
@@ -464,8 +467,11 @@ IndexDir IndexDir::Reopen() const {
 }
 
 WriteScratch::WriteScratch(duckdb::DatabaseInstance& db, std::string_view root)
-  : _dir{db, root}, _ctx{db.GetBufferManager(), _out} {
-  _out.Prepare(_dir.Tracker("scratch"));
-}
+  : _dir{db, root},
+    _file{[this] {
+      return irs::format_utils::PrepareOutput(_dir.Tracker("scratch"),
+                                              irs::kColFile);
+    }},
+    _ctx{db.GetBufferManager(), _file} {}
 
 }  // namespace tests

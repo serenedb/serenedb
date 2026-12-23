@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_merge_into.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -41,6 +42,7 @@ std::unique_ptr<MergeIntoOperator> PlanAction(ClickHouseCatalog& catalog,
   result->action_type = action.action_type;
   result->condition = std::move(action.condition);
   std::vector<std::unique_ptr<BoundConstraint>> constraints;
+  constraints.reserve(op.bound_constraints.size());
   for (const auto& constraint : op.bound_constraints) {
     constraints.push_back(constraint->Copy());
   }
@@ -51,6 +53,8 @@ std::unique_ptr<MergeIntoOperator> PlanAction(ClickHouseCatalog& catalog,
         break;
       }
       LogicalUpdate update{op.table};
+      irs::containers::ReserveMore(update.bound_defaults,
+                                   op.bound_defaults.size());
       for (const auto& value : op.bound_defaults) {
         update.bound_defaults.push_back(value->Copy());
       }
@@ -73,6 +77,8 @@ std::unique_ptr<MergeIntoOperator> PlanAction(ClickHouseCatalog& catalog,
     case MergeActionType::MERGE_INSERT: {
       LogicalInsert insert{op.table, TableIndex{0}};
       insert.bound_constraints = std::move(constraints);
+      irs::containers::ReserveMore(insert.bound_defaults,
+                                   op.bound_defaults.size());
       for (const auto& value : op.bound_defaults) {
         insert.bound_defaults.push_back(value->Copy());
       }
@@ -106,6 +112,7 @@ PhysicalOperator& ClickHouseCatalog::PlanMergeInto(
   idx_t writes = 0;
   for (auto& [condition, entries] : op.actions) {
     std::vector<std::unique_ptr<MergeIntoOperator>> planned;
+    planned.reserve(entries.size());
     for (auto& action : entries) {
       if (action->action_type == MergeActionType::MERGE_INSERT ||
           action->action_type == MergeActionType::MERGE_UPDATE ||

@@ -130,6 +130,7 @@ static void WriteIcebergMetadata(ClientContext &context, CopyIcebergBindData &bi
 
 	// Everything this COPY writes, so it can be removed again if another COPY commits a table here first
 	std::vector<std::string> files_written;
+	files_written.reserve(written_files.size());
 	for (auto &entry : written_files) {
 		files_written.push_back(entry.data_file.file_path);
 	}

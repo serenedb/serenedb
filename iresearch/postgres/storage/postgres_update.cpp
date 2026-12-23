@@ -85,6 +85,7 @@ std::unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContex
 	result->update_sql = GetUpdateSQL(result->update_table_name, postgres_table, columns);
 	// initialize the insertion chunk
 	std::vector<LogicalType> insert_types;
+	insert_types.reserve(columns.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
 		auto &col = table.GetColumn(LogicalIndex(columns[i].index));
 		insert_types.push_back(col.GetType());

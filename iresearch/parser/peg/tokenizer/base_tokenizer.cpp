@@ -7,6 +7,7 @@
 #include "iresearch/parser/peg/special_string_utils.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 
 namespace duckdb {
 
@@ -184,7 +185,8 @@ idx_t Tokenizer::PrefixedIntegerLength(std::string_view text) {
 		if (text[digit] == '_') {
 			digit++;
 		}
-		if (digit == text.size() || static_cast<uint32_t>(Blob::HexValue(text[digit])) >= base) {
+		if (digit == text.size() || !absl::IsHexDigit(text[digit]) ||
+		    static_cast<uint32_t>(absl::HexDigitValue(text[digit])) >= base) {
 			break;
 		}
 		length = digit + 1;
@@ -387,7 +389,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 		case TokenizeState::NUMERIC:
 			if (i == last_pos + 1 && sql[last_pos] == '0' && CharacterIsIntegerPrefix(c)) {
 				const auto length = PrefixedIntegerLength(sql.substr(last_pos));
-				i = last_pos + MaxValue<idx_t>(length, 2);
+				i = last_pos + std::max<idx_t>(length, 2);
 				if (length == 0 || (i < sql.size() && CharacterIsIdentifierPart(sql[i]))) {
 					while (i < sql.size() && CharacterIsIdentifierPart(sql[i])) {
 						i++;

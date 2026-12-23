@@ -26,6 +26,7 @@
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
@@ -412,6 +413,7 @@ duckdb::ExplainNode TableFilterNode(std::span<const DeferredCheck> checks,
     return node_of(checks.front());
   }
   duckdb::ExplainNode node{"And"};
+  irs::containers::ReserveMore(node.children, checks.size());
   for (const auto& check : checks) {
     node.children.push_back(node_of(check));
   }
@@ -672,9 +674,11 @@ ScanChecks ColumnChecks(const ScanGlobalState& g) {
                   bind.DisplayColumnName(cf.field), *cf.filter);
   };
   ScanChecks checks;
+  irs::containers::ReserveMore(checks.nodes, g.col_filters.size());
   for (const auto& cf : g.col_filters) {
     checks.nodes.push_back(check_of(cf));
   }
+  irs::containers::ReserveMore(checks.duals, g.dual_filters.size());
   for (const auto& cf : g.dual_filters) {
     checks.duals.push_back(check_of(cf));
   }

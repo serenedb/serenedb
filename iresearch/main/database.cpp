@@ -36,7 +36,6 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
-#include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -65,17 +64,11 @@ DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::D
 }
 
 DatabaseInstance::~DatabaseInstance() {
-	// destroy all attached databases
-	if (db_manager) {
-		db_manager->ResetDatabases();
-	}
+	Stop();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.reset();
 	shared_object_cache.reset();
-	if (external_file_cache) {
-		external_file_cache->StopFetching();
-	}
 	scheduler.reset();
 	db_manager.reset();
 
@@ -93,6 +86,19 @@ DatabaseInstance::~DatabaseInstance() {
 	// flush allocations and disable the background thread
 	config.block_allocator->FlushAll();
 	Allocator::SetBackgroundThreads(false);
+}
+
+void DatabaseInstance::Stop() {
+	// destroy all attached databases
+	if (db_manager) {
+		db_manager->ResetDatabases();
+	}
+	if (external_file_cache) {
+		external_file_cache->StopFetching();
+	}
+	if (scheduler) {
+		scheduler->Join();
+	}
 }
 
 DatabaseInstance &DatabaseInstance::GetDatabase(ClientContext &context) {
@@ -672,7 +678,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
-		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+		    std::min<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
 	}
 	config.allocator = std::move(new_config.allocator);
 	if (!config.allocator) {
@@ -721,38 +727,6 @@ SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key
 	// check the session values
 	auto &db_config = DBConfig::GetConfig(*this);
 	return db_config.TryGetCurrentSetting(key, result);
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetMbedTLSUtil(bool force_mbedtls) const {
-	auto encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
-
-	if (force_mbedtls) {
-		encryption_util->ForceMbedTLSUnsafe();
-	}
-
-	return encryption_util;
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
-	auto force_mbedtls = config.options.force_mbedtls;
-
-	if (force_mbedtls) {
-		// return mbedtls if setting is enabled
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	if (config.encryption_util) {
-		return config.encryption_util;
-	}
-
-	if (read_only) {
-		// return mbedtls if only reading and OpenSSL is not set
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET debug_force_mbedtls_unsafe = 'true'.");
 }
 
 ValidChecker &DatabaseInstance::GetValidChecker() {

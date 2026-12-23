@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/httpfs/crypto.hpp>
 #include <iresearch/httpfs/http_file_system.hpp>
 #include <iresearch/httpfs/s3/file_system.hpp>
 #include <iresearch/httpfs/secrets.hpp>
@@ -34,7 +33,6 @@ void RegisterHttpfs(BuiltinFunctions& loader) {
   auto& config = DBConfig::GetConfig(instance);
   irs::httpfs::ApplyEnvironment(config);
   irs::httpfs::RegisterSecrets(loader);
-  config.encryption_util = std::make_shared<AESStateSSLFactory>();
   auto& fs = instance.GetFileSystem();
   fs.RegisterSubSystem(std::make_unique<irs::httpfs::HttpFileSystem>());
   fs.RegisterSubSystem(std::make_unique<irs::httpfs::HfFileSystem>());

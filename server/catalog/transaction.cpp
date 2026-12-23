@@ -35,6 +35,7 @@
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
@@ -421,6 +422,7 @@ void Transactions::ReleaseVersions(
   duckdb::idx_t store, const SessionSlot& slot,
   std::span<const duckdb::transaction_t> snapshots) {
   absl::MutexLock lock{&_walk_mutex};
+  irs::containers::ReserveMore(_released, snapshots.size());
   for (const auto snapshot : snapshots) {
     _released.push_back({.store = store, .slot = &slot, .snapshot = snapshot});
   }

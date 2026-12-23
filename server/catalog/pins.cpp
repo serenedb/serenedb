@@ -136,6 +136,7 @@ std::vector<std::string> Pins::Names() const {
   std::vector<std::string> names;
   {
     absl::ReaderMutexLock lock{&_mutex};
+    names.reserve(_pins.size());
     for (const auto& [name, segments] : _pins) {
       names.push_back(name);
     }

@@ -74,6 +74,17 @@ class _Server:
 
 
 @pytest.fixture
+def tmp_path() -> Iterator[Path]:
+    # Each server here zero-fills and syncs a 16 MiB WAL chunk when it starts,
+    # and a busy CI disk stalled that past the unit's time limit. No test here
+    # needs the disk, so the servers' directories live in memory.
+    root = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
+    path = Path(tempfile.mkdtemp(prefix="sdb-startup-", dir=root))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
+
+
+@pytest.fixture
 def socket_dir() -> Iterator[Path]:
     path = Path(tempfile.mkdtemp(prefix="sdb-", dir="/tmp"))
     yield path

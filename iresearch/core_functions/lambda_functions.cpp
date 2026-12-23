@@ -368,6 +368,7 @@ LambdaCaptures::LambdaCaptures(ExpressionState &state_p, const BoundFunctionExpr
                                idx_t first_child_p)
     : state(state_p), first_column(first_column_p), first_child(first_child_p) {
 	std::vector<LogicalType> types;
+	types.reserve(expr.GetChildren().size() - first_child);
 	for (idx_t child = first_child; child < expr.GetChildren().size(); child++) {
 		types.push_back(expr.GetChildren()[child]->GetReturnType());
 	}

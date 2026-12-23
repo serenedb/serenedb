@@ -980,7 +980,7 @@ static std::unique_ptr<Expression> RewriteDynamicFilterExpression(const std::sha
 	if (!filter_data || filter_data->version.load(std::memory_order_acquire) == 0) {
 		return nullptr;
 	}
-	absl::MutexLock lock(filter_data->lock);
+	absl::ReaderMutexLock lock(filter_data->lock);
 	auto new_constant = filter_data->constant;
 	if (!TryCastConstant(new_constant, target_type)) {
 		return nullptr;

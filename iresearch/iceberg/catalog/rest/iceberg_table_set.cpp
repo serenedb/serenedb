@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/iceberg/catalog/rest/iceberg_view_entry.hpp"
 
@@ -124,7 +125,7 @@ void IcebergTableSet::ScanEagerEntries(ClientContext &context, const std::functi
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	auto &transaction = IcebergTransaction::Get(context, catalog);
 	const auto window_size =
-	    MinValue<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
+	    std::min<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
 	std::deque<std::unique_ptr<PendingTableLoad>> pending;
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto entry = entries.begin();
@@ -684,6 +685,7 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 	if (current_version) {
 		for (auto &view_schema : metadata.schemas) {
 			if (view_schema.object_1.schema_id && *view_schema.object_1.schema_id == current_version->schema_id) {
+				irs::containers::ReserveMore(view_info->aliases, view_schema.struct_type.fields.size());
 				for (auto &field : view_schema.struct_type.fields) {
 					view_info->aliases.emplace_back(field->name);
 				}
@@ -720,7 +722,7 @@ void IcebergTableSet::ScanViews(ClientContext &context, const std::function<void
 	};
 	auto &ic_catalog = catalog.Cast<IcebergCatalog>();
 	const auto window_size =
-	    MinValue<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
+	    std::min<idx_t>(8, TaskScheduler::QueryThreads(context) + TaskScheduler::QueryAsyncThreads(context));
 	std::deque<PendingViewLoad> pending;
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto name = names.begin();

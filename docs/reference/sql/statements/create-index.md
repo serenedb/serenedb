@@ -2,6 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_index
     - /docs/sql/statements/create_index/inverted
+    - /docs/sql/indexes/art
 title: CREATE INDEX
 description: "Build, replace and drop indexes with CREATE INDEX, CREATE OR REPLACE INDEX and DROP INDEX, and pick dictionaries, INCLUDE columns and options."
 sidebar_position: 11
@@ -121,9 +122,9 @@ The trailing `WITH (...)` clause sets index-level options.
 | `reindex_interval` | `0` | Interval in milliseconds of the background [refresh](../../../search/views.md#automatic-refresh); `0` disables it |
 | `compaction_interval` | `1000` | Background compaction interval in milliseconds; `0` disables it |
 | `compaction_max_segments` | `10` | Segments merged by one background compaction |
-| `compaction_max_segments_bytes` | `5368709120` (5 GB) | Size budget of one background compaction |
-| `compaction_floor_segment_bytes` | `2097152` (2 MB) | Segments smaller than this count as equal-sized when choosing what to merge |
-| `segment_memory_max` | `268435456` (256 MB) | Bytes a build or refresh fills before it starts a new segment |
+| `compaction_max_segments_bytes` | `5368709120` (5 GiB) | Size budget of one background compaction |
+| `compaction_floor_segment_bytes` | `2097152` (2 MiB) | Segments smaller than this count as equal-sized when choosing what to merge |
+| `segment_memory_max` | `268435456` (256 MiB) | Bytes a build or refresh fills before it starts a new segment |
 | `segment_docs_max` | `0` | Rows a build or refresh writes to one segment before it starts a new one; `0` leaves it to `segment_memory_max` |
 | `key_columns` | — | Row key of an attached PostgreSQL or ClickHouse table; see [Row identity](../../../search/views.md#row-identity) |
 | `row_group_size` | `122880` | Row-group size for stored (`INCLUDE`d) columns and for norm columns; there is no separate norm setting. Must be a multiple of the vector size (2048). A scan claims one row group per worker, so a smaller value spreads one segment over more threads at the cost of more per-unit setup |
@@ -182,7 +183,7 @@ Other transactions write as if a `UNIQUE` index did not exist until it commits: 
 
 `CREATE INDEX` and `CREATE OR REPLACE INDEX` on a table also wait for the compactions already merging the table's segments to finish, and no other compaction of the table starts meanwhile. Until the statement returns, compaction, background or `VACUUM (COMPACT_TABLE)`, leaves the segments it rebuilds alone and merges only the segments written during it.
 
-The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../settings.md#search-and-indexing) (1 GB by default) at a time, and needs extra disk of at most about twice one group while it runs.
+The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../settings.md#search-and-indexing) (1 GiB by default) at a time, and needs extra disk of at most about twice one group while it runs.
 
 The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
 

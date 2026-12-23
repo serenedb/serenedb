@@ -307,7 +307,7 @@ void IcebergManifestStore::ReadDeleteManifests(const std::vector<idx_t> &manifes
 
 			auto &executor = new_load->scan_state->executor;
 			auto num_threads =
-			    MinValue<idx_t>(TaskScheduler::QueryThreads(context.context), new_load->manifest_indexes.size());
+			    std::min<idx_t>(TaskScheduler::QueryThreads(context.context), new_load->manifest_indexes.size());
 			new_load->scan_state->in_progress_tasks = num_threads;
 			for (idx_t i = 0; i < num_threads; i++) {
 				executor.ScheduleTask(std::make_unique<ManifestReadTask>(*new_load->scan_state));
@@ -453,7 +453,7 @@ void IcebergManifestStore::FinishScanTasks() {
 }
 
 idx_t IcebergManifestStore::ReadTaskCount() const {
-	return MaxValue<idx_t>(MinValue<idx_t>(TaskScheduler::QueryThreads(context.context), data_manifest_scan_files), 1);
+	return std::max<idx_t>(std::min<idx_t>(TaskScheduler::QueryThreads(context.context), data_manifest_scan_files), 1);
 }
 
 void IcebergManifestStore::ScheduleReadTasks(idx_t count) {
@@ -511,6 +511,7 @@ IcebergManifestStore::~IcebergManifestStore() {
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManifestStore::TransactionDataManifests() const {
 	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+	result.reserve(transaction_data_manifests.size());
 	for (const auto &manifest : transaction_data_manifests) {
 		result.push_back(manifest);
 	}
@@ -519,6 +520,7 @@ std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManif
 
 std::vector<std::reference_wrapper<const IcebergManifestListEntry>> IcebergManifestStore::TransactionDeleteManifests() const {
 	std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+	result.reserve(transaction_delete_manifests.size());
 	for (const auto &manifest : transaction_delete_manifests) {
 		result.push_back(manifest);
 	}

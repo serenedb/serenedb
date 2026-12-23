@@ -205,7 +205,7 @@ void Optimizer::RunOptimizer(OptimizerType type, const std::function<void()> &ca
 }
 
 void Optimizer::Verify(LogicalOperator &op) {
-	LogicalPlanVerifier::Verify(context, op);
+	LogicalPlanVerifier::Verify(op);
 }
 
 // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a stale binding to a
@@ -507,8 +507,12 @@ void Optimizer::RunBuiltInOptimizers() {
 	});
 
 	RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&]() {
-		JoinElimination join_elimination;
-		plan = join_elimination.Optimize(std::move(plan));
+		bool removed_join;
+		do {
+			JoinElimination join_elimination;
+			plan = join_elimination.Optimize(std::move(plan));
+			removed_join = join_elimination.RemovedJoin();
+		} while (removed_join);
 	});
 
 	RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&]() {
@@ -661,15 +665,15 @@ void Optimizer::RunBuiltInOptimizers() {
 		partitioned_execution.Optimize(plan);
 	});
 
-	// perform join filter pushdown after the dust has settled
+	// Generate join filters before row-number and scan-expression rewrites.
 	RunOptimizer(OptimizerType::JOIN_FILTER_PUSHDOWN, [&]() {
 		JoinFilterPushdownOptimizer join_filter_pushdown(*this);
-		join_filter_pushdown.VisitOperator(*plan);
+		join_filter_pushdown.Optimize(*plan);
 	});
 
 	// Rewrite ROW_NUMBER() OVER() window functions to use the row_number virtual column
 	RunOptimizer(OptimizerType::ROW_NUMBER_REWRITER, [&]() {
-		RowNumberRewriter window_rewriter;
+		RowNumberRewriter window_rewriter(context);
 		plan = window_rewriter.Optimize(std::move(plan));
 	});
 

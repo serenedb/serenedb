@@ -357,6 +357,7 @@ class HeaderMap {
 
   auto begin() const noexcept { return _entries.begin(); }
   auto end() const noexcept { return _entries.end(); }
+  size_t size() const noexcept { return _entries.size(); }
 
  private:
   std::vector<std::pair<std::string, std::string>> _entries;

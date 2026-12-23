@@ -80,6 +80,7 @@ duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {
     case duckdb::LogicalTypeId::TUPLE:
     case duckdb::LogicalTypeId::STRUCT: {
       duckdb::child_list_t<duckdb::LogicalType> children;
+      children.reserve(duckdb::StructType::GetChildTypes(type).size());
       for (const auto& [name, field] :
            duckdb::StructType::GetChildTypes(type)) {
         children.emplace_back(name, ClientCastTarget(field));

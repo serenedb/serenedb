@@ -57,6 +57,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -459,6 +460,7 @@ bool PgReplicationClient::SyncParallel(size_t workers) {
     if (_stopped) {
       return false;
     }
+    irs::containers::ReserveMore(_workers, sessions.size());
     for (auto& session : sessions) {
       _workers.push_back(session.get());
     }
@@ -1364,12 +1366,15 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
         add(referencing, referencing.get().permissions.owner);
       }
     }
+    irs::containers::ReserveMore(names, tables.size());
     for (auto& table : tables) {
       names.emplace_back(table.get().ParentSchemaName().GetIdentifierName(),
                          table.get().name.GetIdentifierName());
       if (message.restart_identity) {
-        for (auto& sequence :
-             duckdb::Binder::TruncateIdentitySequences(context, table)) {
+        auto truncated =
+          duckdb::Binder::TruncateIdentitySequences(context, table);
+        irs::containers::ReserveMore(sequences, truncated.size());
+        for (auto& sequence : truncated) {
           sequences.push_back(std::move(sequence));
         }
       }

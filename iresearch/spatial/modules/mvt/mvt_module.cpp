@@ -13,6 +13,7 @@
 
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -545,6 +546,7 @@ public:
 			int32_t cursor_x = 0;
 			int32_t cursor_y = 0;
 
+			irs::containers::ReserveMore(geometry, 1 + 2 * static_cast<size_t>(part_count));
 			geometry.push_back((1 & 0x7) | (part_count << 3)); // MoveTo, part count
 
 			// Read the parts

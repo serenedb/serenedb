@@ -23,7 +23,7 @@ on:
         required: false
         default: false
       TESTS:
-        description: "Test the build: this job runs a single shard itself, more go to test jobs"
+        description: "Test the build: test jobs run its shards, except a single one off amd64, which this job runs itself"
         type: boolean
         required: false
         default: false
@@ -37,11 +37,6 @@ on:
         type: string
         required: false
         default: ""
-      COVERAGE:
-        description: "Report the coverage of the change here when this job runs the tests itself"
-        type: boolean
-        required: false
-        default: false
       PR_SHA:
         description: "Commit SHA to check out (empty = workflow ref)"
         type: string
@@ -74,6 +69,7 @@ on:
 
 env:
   SDB_STORE_HOST: ${{ secrets.SDB_STORE_HOST }}
+  SDB_STORE_S3: ${{ secrets.SDB_STORE_S3 }}
   SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}
   SDB_SHA: ${{ inputs.PR_SHA || github.sha }}
   SDB_PR: ${{ inputs.PR_NUMBER }}
@@ -94,6 +90,15 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       runs: ${{ steps.plan.outputs.runs }}
     steps:
+      - name: AWS credentials for the store
+        if: env.SDB_STORE_S3 != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ secrets.SDB_STORE_S3_ROLE }}
+          aws-region: eu-central-1
+          role-duration-seconds: 43200
+          mask-aws-account-id: true
+
       - name: Reap the containers and git locks left on this runner
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
@@ -117,7 +122,7 @@ jobs:
         run: |
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
 
       - name: Build and push the images this architecture lacks
         working-directory: ./scripts/ci
@@ -176,14 +181,15 @@ jobs:
             docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
               -v "$PWD:$PWD" -w "$PWD" -v "$bundle:$bundle" "$BUILD_IMAGE" \
               python3 scripts/ci/ci.py shards --build-dir "$bundle" --config "$CONFIG" \
-                --timing out/timing.json --cpus "$(nproc)" "$@"
+                --timing out/timing.json "$@"
           }
           lists=("$(plan -- ${{ inputs.TEST_ARGS }})")
           if [[ -n "$BIGLAKE_TEST_ARGS" ]]; then
             read -ra biglake_args <<< "$BIGLAKE_TEST_ARGS"
             lists+=("$(plan --check biglake -- "${biglake_args[@]}")")
           fi
-          python3 scripts/ci/ci.py runs "${lists[@]}" --tsv out/runs.tsv | tee -a "$GITHUB_OUTPUT" out/runs.env
+          python3 scripts/ci/ci.py runs "${lists[@]}" ${{ inputs.LOCATION == 'linux-amd64' && '--remote' || '' }} \
+            --tsv out/runs.tsv | tee -a "$GITHUB_OUTPUT" out/runs.env
           if grep -qx remote=true out/runs.env; then
             python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
             python3 scripts/ci/ci.py upload out/timing.json "artifacts/timing-$CONFIG-$LOCATION/$SDB_RUN_ID/timing.json"
@@ -193,10 +199,7 @@ jobs:
         id: tests
         if: steps.plan.outputs.remote == 'false'
         env:
-          COVERAGE: ${{ inputs.COVERAGE }}
           BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
-          SEARCHBENCH_S3_KEY_ID: ${{ secrets.SEARCHBENCH_S3_KEY_ID }}
-          SEARCHBENCH_S3_SECRET: ${{ secrets.SEARCHBENCH_S3_SECRET }}
           BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
           BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
           BIGLAKE_CLIENT_EMAIL: ${{ secrets.BIGLAKE_CLIENT_EMAIL }}
@@ -217,11 +220,6 @@ jobs:
               "$spec" out/timing.json --budget 19800 --plan "$plan" "${args[@]}" || rc=1
             echo "::endgroup::"
           done < out/runs.tsv
-          if [[ "$COVERAGE" == true ]]; then
-            python3 scripts/ci/ci.py coverage-report --config "${{ inputs.CONFIG }}" \
-              --digest "${{ steps.build.outputs.digest }}" --run "$SDB_RUN_ID" --base origin/main --shards 1 || rc=1
-            cat out/coverage-*/summary.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          fi
           cat out/test-*/summary.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           exit $rc
 
@@ -235,8 +233,6 @@ jobs:
             out/test-*/summary.txt
             out/test-*/meta.json
             out/test-*/pg-regress/
-            out/coverage-*/summary.txt
-            out/coverage-*/coverage.json
           if-no-files-found: ignore
           retention-days: 14
 

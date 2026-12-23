@@ -57,6 +57,7 @@ struct InsertState final : GlobalSinkState {
     }
     sql = absl::StrCat("INSERT INTO ", table.QualifiedName(), " (", columns,
                        ") FORMAT ArrowStream");
+    targets.reserve(table.Columns().parsed.size());
     for (const auto& parsed : table.Columns().parsed) {
       targets.push_back(parsed && HasTime(*parsed) ? &*parsed : nullptr);
     }
@@ -111,6 +112,7 @@ std::unique_ptr<GlobalSinkState> ClickHouseInsert::GetGlobalSinkState(
   }
   auto& entry = table->Cast<ClickHouseTableEntry>();
   std::vector<LogicalType> sent;
+  sent.reserve(entry.Columns().types.size());
   for (const auto& type : entry.Columns().types) {
     sent.push_back(ClickHouseSendType(type));
   }

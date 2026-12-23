@@ -30,18 +30,19 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/function/aggregate_function.hpp>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -205,7 +206,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return duckdb::Utf8Proc::IsContinuation(text[i]);
+    return irs::utf8_utils::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {
@@ -288,6 +289,7 @@ class AggWork final : public AIWork {
       }
       auto parts = Pack(group.values, _bind.max_context);
       const bool final = parts.size() <= 1;
+      irs::containers::ReserveMore(_tasks, parts.size());
       for (auto& part : parts) {
         _tasks.push_back({
           .group = g,

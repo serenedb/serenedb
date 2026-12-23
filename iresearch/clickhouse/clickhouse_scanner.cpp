@@ -37,6 +37,7 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 namespace {
@@ -58,7 +59,7 @@ struct ClickHouseGlobalState final : GlobalTableFunctionState {
   DataChunk found;
   std::vector<bool> seen;
 
-  idx_t MaxThreads() const final { return MaxValue<idx_t>(tasks.size(), 1); }
+  idx_t MaxThreads() const final { return std::max<idx_t>(tasks.size(), 1); }
 };
 
 struct ClickHouseLocalState final : LocalTableFunctionState {
@@ -85,6 +86,7 @@ std::string_view TrimStatement(std::string_view sql) {
 void Output(const ClickHouseColumns& columns, std::vector<LogicalType>& types,
             std::vector<Identifier>& names) {
   types = columns.types;
+  irs::containers::ReserveMore(names, columns.names.size());
   for (const auto& name : columns.names) {
     names.emplace_back(name);
   }
@@ -161,6 +163,7 @@ std::pair<std::string, std::vector<std::string>> SplitScan(
                    ClickHouseStringLiteral(bind.table), ") ORDER BY ", quoted),
       [&](DataChunk& chunk) {
         const auto* values = FlatVector::GetData<string_t>(chunk.data[0]);
+        irs::containers::ReserveMore(marks, chunk.size());
         for (idx_t row = 0; row < chunk.size(); ++row) {
           marks.emplace_back(values[row].AsView());
         }
@@ -185,7 +188,7 @@ std::vector<std::string> ScanTasks(ClientContext& context,
   const auto rows =
     bind.cardinality.IsValid() ? bind.cardinality.GetIndex() : idx_t{0};
   const auto parts =
-    MinValue<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
+    std::min<idx_t>(TaskScheduler::QueryThreads(context), rows / kSplitRows);
   const auto [key, bounds] =
     bind.table.empty() || parts < 2 ||
         !bind.order_by_and_limit.order_by_clause.empty() ||
@@ -196,6 +199,7 @@ std::vector<std::string> ScanTasks(ClientContext& context,
     return {state.sql};
   }
   std::vector<std::string> tasks;
+  tasks.reserve(bounds.size() + 1);
   for (idx_t i = 0; i <= bounds.size(); ++i) {
     std::string range;
     if (i != 0) {
@@ -225,6 +229,8 @@ std::unique_ptr<ClickHouseGlobalState> InitState(ClientContext& context,
       ClickHouseWhere(input.column_ids, *input.filters, bind.columns, inexact);
   }
   state->sql = ScanSql(bind, input.column_ids, state->where);
+  irs::containers::ReserveMore(state->sources, input.column_ids.size());
+  irs::containers::ReserveMore(state->types, input.column_ids.size());
   for (const auto column : input.column_ids) {
     const bool row_id = column == COLUMN_IDENTIFIER_ROW_ID;
     state->types.push_back(row_id ? LogicalType::BIGINT
@@ -320,6 +326,8 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
   if (!state.keys) {
     std::vector<LogicalType> sent;
     std::vector<Identifier> names;
+    names.reserve(keys.ColumnCount());
+    sent.reserve(keys.ColumnCount());
     for (idx_t i = 0; i < keys.ColumnCount(); ++i) {
       const auto& type = keys.data[i].GetType();
       auto name = absl::StrCat("k", i);
@@ -350,8 +358,10 @@ OperatorResultType Lookup(ExecutionContext& context, TableFunctionInput& data,
     .content_type = "",
     .timed = true,
     .bulk = true};
+  const auto pieces = state.keys->Body();
+  request.body.reserve(pieces.size() + 2);
   request.body.emplace_back(head);
-  for (const auto piece : state.keys->Body()) {
+  for (const auto piece : pieces) {
     request.body.push_back(piece);
   }
   request.body.emplace_back(tail);
@@ -493,9 +503,9 @@ double ScanProgress(ClientContext&, const FunctionData* bind_data,
   }
   const auto rows =
     state->Cast<ClickHouseGlobalState>().rows.load(std::memory_order_relaxed);
-  return MinValue<double>(100,
-                          100.0 * static_cast<double>(rows) /
-                            static_cast<double>(bind.cardinality.GetIndex()));
+  return std::min<double>(100.0 * static_cast<double>(rows) /
+                            static_cast<double>(bind.cardinality.GetIndex()),
+                          100);
 }
 
 InsertionOrderPreservingMap<std::string> ScanToString(

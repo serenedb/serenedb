@@ -52,16 +52,26 @@ SELECT (SELECT count(*) > 1 FROM glob('${__TEST_DIR__}/rotate/*.arrow')), count(
 ----
 t	100000	0
 
-# ENUM output requires dictionary messages
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error Arrow IPC output does not support ENUM values in column "m"
+statement ok
 COPY (SELECT 'happy'::mood AS m WHERE false) TO '${__TEST_DIR__}/enum.arrow';
 
-statement error column "nested"
+query
+SELECT count(m) FROM read_arrow('${__TEST_DIR__}/enum.arrow');
+----
+0
+
+statement ok
 COPY (SELECT [{'m': 'happy'::mood}] AS nested) TO '${__TEST_DIR__}/enum.arrow';
 
+query
+SELECT nested, typeof(nested) FROM read_arrow('${__TEST_DIR__}/enum.arrow');
+----
+[{'m': happy}]	STRUCT(m VARCHAR)[]
+
+# ENUM output requires dictionary messages
 statement error Arrow IPC output does not support ENUM values in column "m"
 FROM to_arrow_ipc((SELECT 'happy'::mood AS m));
 

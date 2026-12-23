@@ -1,0 +1,68 @@
+control substitution on
+
+
+statement ok
+COPY (SELECT 5::UHUGEINT AS u, [99999999999999999999999999999999999999::UHUGEINT] AS l) TO '${__TEST_DIR__}/auh.arrow';
+
+
+query
+SELECT u, l, typeof(u) AS type FROM '${__TEST_DIR__}/auh.arrow';
+----
+u	l	type
+5	{99999999999999999999999999999999999999}	DECIMAL(38,0)
+
+
+statement error Could not cast value 170141183460469231731687303715884105728 to DECIMAL(38,0)
+COPY (SELECT 170141183460469231731687303715884105728::UHUGEINT AS u) TO '${__TEST_DIR__}/auh_large.arrow';
+
+
+statement ok
+CREATE DATABASE auh_src_${__DATABASE__};
+
+
+statement ok
+USE auh_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE auh (u UHUGEINT, s STRUCT(u UHUGEINT, b BIT));
+
+
+statement ok
+INSERT INTO auh VALUES (340282366920938463463374607431768211455, {'u': 340282366920938463463374607431768211455, 'b': '101'}), (0, NULL);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/auh' (FORMAT arrow);
+
+
+statement ok
+CREATE DATABASE auh_dst_${__DATABASE__};
+
+
+statement ok
+USE auh_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/auh';
+
+
+query
+SELECT u, s FROM auh ORDER BY u;
+----
+u	s
+0	NULL
+340282366920938463463374607431768211455	(340282366920938463463374607431768211455,101)
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE auh_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE auh_dst_${__DATABASE__};

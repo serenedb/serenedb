@@ -6,41 +6,68 @@
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bound_parameter_map_t> parameter_data)
     : binder(binder), parameter_data(parameter_data) {
 }
 
-static bool CopyReturnsSameRows(LogicalOperator &op) {
+namespace {
+
+enum class RowsOfCopy : uint8_t { None, Same, MayDiffer };
+
+RowsOfCopy ClassifyCopy(LogicalOperator &op) {
 	StackDepth::Check();
+	bool no_input = !op.children.empty();
+	for (auto &child : op.children) {
+		const auto rows = ClassifyCopy(*child);
+		if (rows == RowsOfCopy::MayDiffer) {
+			return rows;
+		}
+		no_input = no_input && rows == RowsOfCopy::None;
+	}
 	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+		return RowsOfCopy::None;
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+	case LogicalOperatorType::LOGICAL_FILTER:
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
+	case LogicalOperatorType::LOGICAL_LIMIT:
+	case LogicalOperatorType::LOGICAL_TOP_N:
+		if (no_input) {
+			return RowsOfCopy::None;
+		}
+		break;
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		return no_input ? RowsOfCopy::Same : RowsOfCopy::MayDiffer;
 	case LogicalOperatorType::LOGICAL_WINDOW:
-		return false;
+		return no_input ? RowsOfCopy::None : RowsOfCopy::MayDiffer;
 	case LogicalOperatorType::LOGICAL_DISTINCT:
+		if (no_input) {
+			return RowsOfCopy::None;
+		}
 		if (op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT_ON) {
-			return false;
+			return RowsOfCopy::MayDiffer;
 		}
 		break;
 	case LogicalOperatorType::LOGICAL_GET: {
 		auto &get = op.Cast<LogicalGet>();
 		if (!get.function.HasSerializationCallbacks() && !get.extra_info.file_filters.empty()) {
-			return false;
+			return RowsOfCopy::MayDiffer;
 		}
 		break;
 	}
 	default:
 		break;
 	}
-	return ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE &&
-	       absl::c_all_of(op.children, [](auto &child) { return CopyReturnsSameRows(*child); });
+	return ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE ? RowsOfCopy::Same
+	                                                                                           : RowsOfCopy::MayDiffer;
 }
 
+} // namespace
+
 std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::TryDeepCopy(LogicalOperator &op, PlanCopyRows rows) {
-	if (rows == PlanCopyRows::MUST_MATCH && !CopyReturnsSameRows(op)) {
+	if (rows == PlanCopyRows::MUST_MATCH && ClassifyCopy(op) == RowsOfCopy::MayDiffer) {
 		return nullptr;
 	}
 	std::unique_ptr<LogicalOperator> copy;

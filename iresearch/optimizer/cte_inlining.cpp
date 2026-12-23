@@ -180,7 +180,9 @@ static bool HasCTEReferenceBelowDelimJoin(const LogicalOperator &op, TableIndex 
 	return false;
 }
 
-static bool ExpressionIsVolatile(const Expression &expr) {
+namespace {
+
+bool ExpressionIsVolatile(const Expression &expr) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
 	    expr.Cast<BoundFunctionExpression>().Function().GetName() == ErrorFun::Name) {
 		return false;
@@ -188,13 +190,15 @@ static bool ExpressionIsVolatile(const Expression &expr) {
 	return expr.IsVolatile(ExpressionIsVolatile);
 }
 
-static bool SubtreeIsVolatile(LogicalOperator &op) {
+bool SubtreeIsVolatile(LogicalOperator &op) {
 	bool is_volatile = false;
 	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expression) {
 		is_volatile = is_volatile || ExpressionIsVolatile(**expression);
 	});
 	return is_volatile || absl::c_any_of(op.children, [](auto &child) { return SubtreeIsVolatile(*child); });
 }
+
+} // namespace
 
 CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {

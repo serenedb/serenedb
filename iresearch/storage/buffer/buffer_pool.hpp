@@ -25,6 +25,7 @@
 
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
+#include <absl/functional/function_ref.h>
 
 #include <array>
 #include <exception>
@@ -71,13 +72,42 @@ public:
 	}
 	[[nodiscard]] SharedBudget::Failure TryCharge(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	void Charge(SharedBudget &account, MemoryTag tag, idx_t bytes);
-	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes);
+	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
+	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {});
+	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator() {
 		return buffer_allocator;
 	}
-	bool ReclaimMemory(idx_t bytes, const GlobalObjectCache::Handle &requester = {});
+
+	class ABSL_CACHELINE_ALIGNED EvictionProgress {
+	public:
+		class Scope {
+		public:
+			explicit Scope(EvictionProgress &progress_p) : progress(progress_p) {
+				progress.state.fetch_add(1, std::memory_order_relaxed);
+			}
+			~Scope();
+			Scope(const Scope &) = delete;
+			Scope &operator=(const Scope &) = delete;
+
+			bool reclaimed = false;
+
+		private:
+			EvictionProgress &progress;
+		};
+
+		uint64_t Generation() const;
+		bool Await(uint64_t generation) const;
+
+	private:
+		static constexpr uint64_t kGeneration = uint64_t(1) << 32;
+		std::atomic<uint64_t> state {0};
+	};
+	EvictionProgress &GetCacheProgress() {
+		return cache_progress;
+	}
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -93,7 +123,14 @@ private:
 	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
 	                                                MemoryTag tag, idx_t extra_memory,
 	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
-	bool EvictAny(QueryContext context, idx_t bytes, const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
+	struct EvictionGenerations {
+		uint64_t blocks;
+		uint64_t cache;
+	};
+	SharedBudget::Failure EvictUntil(TryChargeFunction charge,
+	                                 absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
+	bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+	              const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
 	              std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionRequest {
 		QueryContext context;
@@ -155,18 +192,8 @@ private:
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evicted_data_per_tag {};
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
-	class ABSL_CACHELINE_ALIGNED EvictionProgress {
-	public:
-		uint64_t Generation() const;
-		void Begin();
-		void Finish(bool reclaimed);
-		bool Await(uint64_t generation) const;
-
-	private:
-		static constexpr uint64_t kGeneration = uint64_t(1) << 32;
-		std::atomic<uint64_t> state {0};
-	};
-	EvictionProgress eviction_progress;
+	EvictionProgress block_progress;
+	EvictionProgress cache_progress;
 };
 
 } // namespace duckdb

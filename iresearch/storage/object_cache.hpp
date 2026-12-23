@@ -11,6 +11,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/type_id.hpp"
 
@@ -69,7 +70,7 @@ private:
 	virtual idx_t UnaccountedMemory() const {
 		return GetEstimatedCacheMemory();
 	}
-	idx_t TryReserve();
+	SharedBudget::Failure TryReserve();
 	std::atomic<idx_t> reserved {0};
 };
 

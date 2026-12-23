@@ -27,23 +27,23 @@ ObjectCacheEntry::~ObjectCacheEntry() {
 	}
 }
 
-idx_t ObjectCacheEntry::TryReserve() {
+SharedBudget::Failure ObjectCacheEntry::TryReserve() {
 	if (reserved.load(std::memory_order_relaxed)) {
-		return 0;
+		return {};
 	}
 	const auto bytes = UnaccountedMemory();
 	if (!bytes) {
-		return 0;
+		return {};
 	}
 	auto &pool = BufferPool::Get();
 	if (const auto failure = pool.TryCharge(pool.Root(), MemoryTag::OBJECT_CACHE, bytes)) {
-		return failure.missing;
+		return failure;
 	}
 	idx_t expected = 0;
 	if (!reserved.compare_exchange_strong(expected, bytes, std::memory_order_relaxed)) {
 		pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
 	}
-	return 0;
+	return {};
 }
 
 class PersistentObjects {
@@ -145,22 +145,30 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const Gl
 		Delete(key);
 		return;
 	}
-	while (const auto missing = value->TryReserve()) {
-		const auto reclaimed = [&] {
+	{
+		std::optional<BufferPool::EvictionProgress::Scope> scope;
+		const auto charge = [&] {
+			scope.emplace(pool.GetCacheProgress());
+			const auto failure = value->TryReserve();
+			if (failure) {
+				scope.reset();
+			}
+			return failure;
+		};
+		const auto reserved = [&] {
 			try {
-				return pool.ReclaimMemory(missing, self);
+				return !pool.Reclaim(charge, self);
 			} catch (const OutOfMemoryException &) {
 				return false;
 			}
 		}();
-		if (!reclaimed) {
+		if (!reserved) {
 			Delete(key);
 			return;
 		}
-	}
-
-	{
+		scope->reclaimed = true;
 		auto pending = Lru::Prepare(std::move(key), std::move(value), bytes);
+		SDB_PARK_ONCE_ON_FAILURE("object_cache_before_insert");
 		const absl::MutexLock lock(mutex);
 		if (closed) {
 			return;
@@ -182,6 +190,8 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 	D_ASSERT(!target_bytes || *target_bytes > freed);
 	const auto bytes = target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
 	if (const auto evicted = lru.EvictOldest(bytes, removed, keep, static_cast<bool>(target_bytes))) {
+		BufferPool::EvictionProgress::Scope scope(BufferPool::Get().GetCacheProgress());
+		scope.reclaimed = true;
 		Resize(Occupancy() - evicted);
 		freed += evicted;
 		++evicting;
@@ -195,9 +205,11 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 }
 
 void ObjectCache::Delete(KeyView key) {
+	std::optional<BufferPool::EvictionProgress::Scope> scope;
 	Lru::Entries removed;
 	const absl::MutexLock lock(mutex);
 	if (const auto bytes = lru.Delete(key, removed)) {
+		scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
 		Resize(Occupancy() - bytes);
 	}
 }

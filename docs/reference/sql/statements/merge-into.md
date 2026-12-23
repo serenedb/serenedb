@@ -3,7 +3,7 @@ redirect_from:
     - /docs/sql/statements/merge_into
 title: "MERGE INTO: upsert rows in SQL"
 sidebar_label: MERGE INTO
-description: "Upsert with MERGE INTO: match source rows to a table on any condition, then update, insert or delete them in one statement. Examples, and when to use INSERT ... ON CONFLICT."
+description: "Upsert with MERGE INTO: match source rows on any condition, then update, insert or delete them in one statement. Examples, and when to use ON CONFLICT."
 split: headings
 sidebar_position: 33
 ---

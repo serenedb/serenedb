@@ -12,7 +12,7 @@ split: page
 
 SereneDB works with the standard [PostgreSQL JDBC driver](https://jdbc.postgresql.org/). The driver speaks the PostgreSQL protocol, so it connects to SereneDB as it does to a PostgreSQL server, on SereneDB's port `7890`.
 
-The example on this page runs with driver 42.7.15 on Java 21 against SereneDB 26.12.1. Support is partial: savepoints fail, and a result read a page at a time closes when another statement runs on its connection. [Differences from PostgreSQL](#differences-from-postgresql) has the details.
+The example on this page runs with driver 42.7.15 on Java 21 against SereneDB 26.12.1. Savepoints fail, and a result read a page at a time closes when another statement runs on its connection: [Differences from PostgreSQL](#differences-from-postgresql) has the details.
 
 ## Install
 
@@ -103,6 +103,7 @@ cm.copyIn("COPY articles FROM STDIN WITH (FORMAT CSV, HEADER TRUE)", reader);
 
 - `conn.setSavepoint()` fails, because SereneDB has no `SAVEPOINT`.
 - `setFetchSize` works inside a transaction, as with PostgreSQL, until another statement runs on the same connection: that closes the open result set, and its next fetch fails with SQLSTATE `22023`.
+- `LISTEN` and `NOTIFY` are not supported.
 
 ## Cleanup
 

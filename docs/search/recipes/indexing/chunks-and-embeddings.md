@@ -4,7 +4,7 @@ redirect_from:
 title: "RAG chunking strategies in SQL"
 sidebar_label: Chunks and Embeddings
 sidebar_position: 4
-description: "Chunking strategies for RAG compared on 2,114 questions: paragraphs, sentences, word windows, overlap and semantic chunking. Run each in SQL, embed the chunks and search them."
+description: "Chunking strategies for RAG compared on 2,114 questions: paragraphs, sentences, word windows, overlap and semantic chunking. Run each in SQL and embed it."
 split: page
 ---
 

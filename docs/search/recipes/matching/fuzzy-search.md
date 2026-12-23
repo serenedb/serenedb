@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/cookbook/search/fuzzy-search
-title: "Fuzzy search in SQL: typo-tolerant matching with examples"
+title: "Fuzzy search in SQL: typo-tolerant matching"
 sidebar_label: Fuzzy Search
 description: "Fuzzy search in SQL that tolerates typos: match terms within a Levenshtein edit distance with ts_levenshtein, or by n-gram similarity with ts_ngram."
 sidebar_position: 8
@@ -10,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Fuzzy search in SQL: typo-tolerant matching with examples
+# Fuzzy search in SQL: typo-tolerant matching
 
 Fuzzy search finds approximate matches despite typos, spelling variations or alternative forms. In SereneDB it is a predicate on an indexed column, so a misspelled search still finds its rows:
 

@@ -1,7 +1,7 @@
 ---
 title: Elasticsearch bool query in SQL
 sidebar_label: Bool query
-description: "Run an Elasticsearch bool query on SereneDB: must, filter, must_not, should and minimum_should_match through the Elasticsearch API's _search, and the same query in SQL."
+description: "Run an Elasticsearch bool query on SereneDB: must, filter, must_not, should and minimum_should_match through the _search API, and the same query in SQL."
 sidebar_position: 1
 split: headings
 ---
@@ -20,6 +20,8 @@ Each group of a `bool` query maps onto a condition on the inverted index. In SQL
 | `filter` | every clause matches, without scoring | `AND (condition)::score(NULL)` ([per-node score control](../../../reference/sql/functions/search/scoring.md#score-modifier)) |
 | `must_not` | no clause matches | `AND NOT condition`, or [`!!`](../../../reference/sql/functions/search/full-text.md#-a-not) inside one `@@` |
 | `should` | at least `minimum_should_match` clauses match | `(a OR b)`, with [`::min_match(K)`](../../../reference/sql/functions/search/full-text.md#min-match) for a count above one |
+
+SereneDB's Elasticsearch API differs from Elasticsearch on `filter`: a full-text clause there adds to `_score` as it does in `must`. In SQL, `::score(NULL)` keeps it out of the score.
 
 On one column, [`ts_compound(must, must_not, should[, min_should_match])`](../../../reference/sql/functions/search/full-text.md#ts_compound) packs the `must`, `must_not` and `should` groups into a single `@@` match.
 
@@ -128,10 +130,10 @@ In SQL, the `should` group is an `OR`, and the date range is a `filter` under `:
 
 On the Elasticsearch API, `should` clauses follow these rules:
 
-- Without `must` or `filter`, at least one `should` clause has to match.
+- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches, where Elasticsearch still requires one of them.
 - With `must` or `filter`, `should` clauses are ignored unless `minimum_should_match` is `1`.
 - `minimum_should_match` takes the integers `0` and `1`.
-- A `should` group holds either full-text clauses or other clauses, not both.
+- A `should` group holds either full-text clauses or other clauses, not both, unless it is ignored.
 
 A `bool` query with only `should` clauses, such as `tag` is `vector` or `views` is at least 200, is a plain `OR` in SQL:
 
@@ -170,7 +172,7 @@ The Elasticsearch API answers `400` to the `bool` options below. SQL expresses e
 |---|---|
 | `minimum_should_match` above `1` | `(a OR b OR c)::min_match(K)` |
 | `minimum_should_match` as a percentage | an integer count in `::min_match(K)` |
-| a `should` group that mixes full-text and other clauses | an `OR` of `@@` matches and other conditions |
+| a `should` group that has to match and mixes full-text and other clauses | an `OR` of `@@` matches and other conditions |
 | `boost` | [`^`](../../../reference/sql/functions/search/full-text.md#a--factor-boost) or `::boost(factor)` on a clause |
 
 At least two of three conditions, across the `title` and `views` columns:

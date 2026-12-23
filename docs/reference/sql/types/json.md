@@ -3,7 +3,7 @@ redirect_from:
     - /docs/data_import_and_export/json/json_type
 title: "JSON and JSONB types: casts, comparison"
 sidebar_label: JSON Type
-description: "JSON vs JSONB: PostgreSQL's jsonb stores a parsed binary form, while in SereneDB JSON and JSONB are one type that validates values and keeps their text. Casts and comparison."
+description: "JSON vs JSONB: PostgreSQL's jsonb stores a parsed binary form; in SereneDB both are one type that validates values and keeps their text. Casts, comparison."
 sidebar_position: 11
 split: headings
 ---

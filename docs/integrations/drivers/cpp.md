@@ -12,11 +12,11 @@ split: page
 
 SereneDB works with [libpqxx](https://pqxx.org/), the official C++ client for PostgreSQL. libpqxx is built on libpq and speaks the PostgreSQL protocol, so it connects to SereneDB as it does to a PostgreSQL server, on SereneDB's port `7890`.
 
-The program on this page runs with libpqxx 7.10.0 from Debian 13, built with g++ in C++17 mode, against SereneDB 26.12.1. It uses `exec` with `pqxx::params`, which libpqxx 7.8 and older lack.
+The program on this page runs with libpqxx 7.10.0 from Debian 13, built with g++ in C++17 mode, against SereneDB 26.12.1. It passes parameters to `exec` in `pqxx::params`, which needs libpqxx 7.10 or later. With an older version, such as the 6.4.5 of Debian 12, call `txn.exec_params` with the query and the values instead.
 
 ## Install
 
-On Debian:
+On Debian 13:
 
 ```sh
 sudo apt install g++ libpqxx-dev

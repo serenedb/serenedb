@@ -203,7 +203,7 @@ The argument decides what happens:
 | a call             | `.docs date_trunc('day', ts)`  | The same as its name                                       |
 | a number           | `.docs 2`                      | Open that item of the last numbered list                   |
 | a page path        | `.docs search/inverted-index.md` | Render the page                                            |
-| a heading path     | `.docs search/inverted-index.md#Indexes#Index_Types` | Render that section                       |
+| a heading path     | `.docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types` | Render that section  |
 | a docs link        | `.docs https://serenedb.com/docs/search/inverted-index` | Render the page it points at                |
 | anything else      | `.docs how do I highlight matches` | Search every page and list the best matches            |
 | `--all NAME`       | `.docs --all date_trunc`       | Render every match in one pass                             |
@@ -271,19 +271,19 @@ serenedb shell -c ".docs search/inverted-index.md"
 ```
 
 ```text
-path: search/inverted-index.md#Indexes
+path: search/inverted-index.md#Index_types_and_CREATE_INDEX
 
-# Indexes
+# Index types and CREATE INDEX
 ...
 
 Sections
 
-1. Index Types
-   .docs search/inverted-index.md#Indexes#Index_Types
-2. Persistence
-   .docs search/inverted-index.md#Indexes#Persistence
-3. CREATE INDEX and DROP INDEX
-   .docs search/inverted-index.md#Indexes#CREATE_INDEX_and_DROP_INDEX
+1. CREATE INDEX and DROP INDEX
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX
+2. Index Types
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types
+3. Persistence
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Persistence
 ```
 
 Links are numbered the same way. A link's label carries its number and a `Links` footer

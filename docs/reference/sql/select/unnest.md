@@ -3,7 +3,7 @@ redirect_from:
     - /docs/sql/query_syntax/unnest
 title: "SQL unnest function: turn an array into rows"
 sidebar_label: Unnesting
-description: "unnest turns an array into one row per element: an array literal, or a column with CROSS JOIN UNNEST. Number the elements, unnest several arrays side by side and turn structs into columns."
+description: "unnest turns an array into rows: an array literal, or an array column with CROSS JOIN UNNEST. Number elements, unnest arrays side by side, unpack structs."
 sidebar_position: 6
 split: headings
 ---

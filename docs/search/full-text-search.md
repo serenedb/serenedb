@@ -13,9 +13,9 @@ import DocCallout from "@site/src/components/DocCallout";
 
 **Full-text search** in SereneDB finds the rows of a table or view whose text contains given words, phrases, word patterns or near spellings, and answers from an [inverted index](./index.md) in plain SQL.
 
-Once a column is covered by an inverted index, you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
-
 If you are evaluating SereneDB as a [full-text search database with BM25 ranking](https://serenedb.com/use-cases/full-text-search-database), start there; this page is the reference for the `@@` operator and its query types.
+
+Once a column is covered by an inverted index, you search it with the `@@` **match operator**. The left side is the indexed column; the right side is a query expression of type [`TSQUERY`](../reference/sql/types/tsquery.md). Queries select **from the index by name**:
 
 ```sql
 SELECT ... FROM index_name WHERE column @@ query;

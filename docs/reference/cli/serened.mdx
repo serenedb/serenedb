@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/configuration/cli
 title: serened and serenedb command-line options
-description: "serened starts the SereneDB server: start it with a data directory, list every server flag with serened --help, and run the serenedb shell and psql clients."
+description: "serened starts the SereneDB server: run it with a data directory, list every server flag with serened --help, and use the serenedb shell and psql clients."
 sidebar_position: 1
 split: page
 ---
@@ -18,7 +18,7 @@ serened ./data
 Connect to it with [`serenedb psql`](./serenedb-psql.md) or any PostgreSQL client:
 
 ```sh
-serenedb psql -h localhost -p 7890 -d postgres
+serenedb psql -h localhost -p 7890 -U postgres -d postgres
 ```
 
 The `serenedb` executable runs SereneDB's commands: `serenedb server` starts the SereneDB pg-wire server, and [`serenedb shell`](./serenedb-shell.md) and [`serenedb psql`](./serenedb-psql.md) are the command-line clients, which run without starting the server. `serened`, installed next to it, is `serenedb server`.

@@ -3,7 +3,7 @@ redirect_from:
     - /docs/clients/csharp
 title: "Connect to SereneDB from C# (Npgsql)"
 sidebar_label: "C#"
-description: "Connect to SereneDB from C# and .NET with Npgsql: the connection string, a first query and its output, the tested versions, and what differs from PostgreSQL."
+description: "Connect to SereneDB from C# and .NET with Npgsql: the connection string, a first query and its output, tested versions and differences from PostgreSQL."
 sidebar_position: 6
 split: page
 ---
@@ -76,5 +76,5 @@ Introduction to Vector Search -- 4200 views
 
 ## Differences from PostgreSQL
 
-- SereneDB has no `SAVEPOINT`, so savepoints fail. `transaction.Save(name)` returns, because Npgsql sends the `SAVEPOINT` together with the next command, and that command fails with SQLSTATE `42601`. Keep one transaction per unit of work.
+- SereneDB has no `SAVEPOINT`, so savepoints fail. `transaction.Save(name)` returns, because Npgsql sends the `SAVEPOINT` together with the next command, and that command fails with SQLSTATE `42601` and breaks the connection, so the open transaction is lost. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.

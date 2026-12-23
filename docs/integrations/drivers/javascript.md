@@ -90,4 +90,3 @@ await client.end();
 
 - `SAVEPOINT` is not supported, so nested transactions fail, in plain SQL and in libraries that build them on savepoints. Keep one transaction per unit of work.
 - `LISTEN` and `NOTIFY` are not supported.
-- A result read a page at a time, as `pg-cursor` and `pg-query-stream` read it, is closed by any other statement run on the same connection: read it to its end first, or run the other statements on another connection.

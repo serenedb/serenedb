@@ -14,11 +14,14 @@ The example on this page runs with pg 1.7.1 on Ruby 3.4 and SereneDB 26.12.1.
 
 ## Install
 
-The gem builds against libpq, so install its headers first. On Debian and Ubuntu:
+```sh
+gem install pg
+```
+
+pg 1.7.1 comes precompiled, with its own libpq, for Ruby 3.1 to 4.0 on Linux and macOS (x86-64 and ARM64) and on x86-64 Windows. On another platform or Ruby version, the gem builds from source and needs the libpq headers and a compiler. On Debian and Ubuntu, install them first:
 
 ```sh
 sudo apt install libpq-dev build-essential
-gem install pg
 ```
 
 ## Connect

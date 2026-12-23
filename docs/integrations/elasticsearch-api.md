@@ -334,10 +334,10 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 
 - `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
 - `must_not` excludes the documents that match any of its clauses.
-- Without `must` or `filter`, at least one `should` clause has to match.
+- Without `must` or `filter`, at least one `should` clause has to match, unless `minimum_should_match` is `0`: the `should` clauses are then ignored and every document matches.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
 - Each group takes one clause or an array of clauses.
 
 ```bash

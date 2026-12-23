@@ -3,7 +3,7 @@ redirect_from:
     - /docs/clients/r
 title: "Connect to SereneDB from R (RPostgres)"
 sidebar_label: R
-description: "Connect to SereneDB from R with RPostgres and DBI: the connection settings, a first query and its data.frame, the tested version, bulk loads with dbAppendTable, and the known limits."
+description: "Connect to SereneDB from R with RPostgres and DBI: connect, query into a data.frame, bulk-load with dbAppendTable and see the known limits."
 sidebar_position: 10
 split: page
 ---

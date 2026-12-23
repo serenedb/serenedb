@@ -3,7 +3,7 @@ redirect_from:
     - /docs/clients/datagrip
 title: "Connect DataGrip to SereneDB (PostgreSQL)"
 sidebar_label: DataGrip
-description: "Add SereneDB to JetBrains DataGrip as a PostgreSQL data source: the connection details, a first query and its output, the tested version, and the known limits."
+description: "Add SereneDB to JetBrains DataGrip as a PostgreSQL data source: the connection details, a first query and its output, and the known limits."
 sidebar_position: 3
 split: page
 ---
@@ -12,7 +12,7 @@ split: page
 
 [DataGrip](https://www.jetbrains.com/datagrip/) is a JetBrains IDE for databases. It connects to SereneDB using the PostgreSQL driver, the PostgreSQL JDBC driver that DataGrip downloads for its PostgreSQL data sources, so SereneDB is added as a PostgreSQL data source on SereneDB's port `7890`.
 
-SereneDB is tested with DataGrip 2024.2.2. Support is partial: SQL that SereneDB does not support fails in the console as it does in any client, as [Known limits](#known-limits) lists.
+SQL that SereneDB does not support fails in the console with an error: [Known limits](#known-limits) lists it.
 
 ## Setup
 
@@ -43,7 +43,7 @@ Right-click the data source, choose **New > Query Console**, and run:
 SELECT version();
 ```
 
-The result grid shows one row:
+It returns one row:
 
 ```text
 PostgreSQL 18.6 (SereneDB 26.12.1)
@@ -57,9 +57,7 @@ The version string names the PostgreSQL version SereneDB reports to clients, and
 - View and modify table data directly
 - Write and run SQL in the Database Console with auto-complete and refactoring
 
-The Database Explorer lists objects through the JDBC driver's metadata calls, which return SereneDB's tables, columns, primary keys and indexes.
-
 ## Known limits
 
 - Statements that SereneDB does not support fail in the console with an error: `SAVEPOINT`, `DECLARE ... CURSOR`, `SELECT ... FOR UPDATE`, `GENERATED ... AS IDENTITY` columns, `LISTEN` and `NOTIFY`.
-- With auto-commit off, a result that the console reads a page at a time is closed by any other statement run on the same connection, and its next page fails with SQLSTATE `22023`. Scroll to the end of the result first, or open another console for the other statement.
+- SereneDB keeps one paged result open per connection. With auto-commit off, a result read a page at a time is closed by any other statement run on the same connection, and fetching its next page fails with SQLSTATE `22023`. Read the result to its end first, or run the other statement on another connection.

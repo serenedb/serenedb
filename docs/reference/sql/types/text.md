@@ -22,7 +22,7 @@ The field allows storage of Unicode characters. Internally, the data is encoded 
 
 Specifying the length for the `VARCHAR`, `STRING` and `TEXT` types is not required and has no effect on the system. Specifying the length will not improve performance or reduce storage space of the strings in the database. These variants are supported for compatibility with other systems that do require a length to be specified for strings.
 
-`CHAR(n)` and `BPCHAR(n)` differ from PostgreSQL. PostgreSQL pads a `character(n)` value with spaces to `n` characters, rejects a longer value, and ignores trailing spaces when it compares two of them. In SereneDB they are `VARCHAR`: a value is stored as written, `'abcdef'::CHAR(3)` keeps all six characters, and `'ab'::CHAR(3) = 'ab  '::CHAR(3)` is `false`. Use a `CHECK` constraint, as below, to enforce a length, and `rpad` or `rtrim` where a query relies on padding.
+`CHAR(n)` and `BPCHAR(n)` differ from PostgreSQL. PostgreSQL pads a `character(n)` value with spaces to `n` characters, truncates a longer value in a cast and rejects it on insert, and ignores trailing spaces when it compares two of them. In SereneDB they are `VARCHAR`: a value is stored as written, `'abcdef'::CHAR(3)` keeps all six characters, and `'ab'::CHAR(3) = 'ab  '::CHAR(3)` is `false`. Use a `CHECK` constraint, as below, to enforce a length, and `rpad` or `rtrim` where a query relies on padding.
 
 If you wish to restrict the number of characters in a `VARCHAR` column for data integrity reasons the `CHECK` constraint should be used, for example:
 

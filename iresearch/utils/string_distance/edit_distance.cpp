@@ -1257,12 +1257,18 @@ class EditKernel {
     return true;
   }
 
-  bool AllowsFewEdits(std::string_view a, std::string_view b, size_t shorter,
-                      uint32_t at) const noexcept {
+  bool AllowsFewEdits(std::string_view a, std::string_view b, size_t a_units,
+                      size_t b_units, bool shared, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
-    return std::min(a.size(), b.size()) >= kLeastWaveBytes &&
-           (limit <= kFewEdits ||
-            (limit < kWordBits && 4 * limit * limit <= shorter));
+    const bool lanes_are_cheap = shared
+                                   ? a_units <= kWordBits
+                                   : Core::kSwaps == Swaps::Apart &&
+                                       std::max(a_units, b_units) <= kWordBits;
+    const size_t shorter = std::min(a_units, b_units);
+    return !lanes_are_cheap &&
+           std::min(a.size(), b.size()) >= kLeastWaveBytes &&
+           (limit <= kFewEdits || (shorter >= kLeastLong && limit < kWordBits &&
+                                   limit * limit <= shorter));
   }
 
   bool SettlesFewEdits(std::string_view a, std::string_view b, size_t a_units,
@@ -1272,7 +1278,7 @@ class EditKernel {
     const uint64_t limit = LimitAt(at);
     const uint64_t distance = _pair.template TryWaves<true>(
       AsBytes(a), AsBytes(b), gap, limit,
-      limit <= kFewEdits ? kNoLimit : std::max(4 * limit, kLeastHopeless));
+      limit <= kFewEdits ? kNoLimit : std::max(2 * limit, kLeastHopeless));
     if (distance > limit + 1) {
       return false;
     }
@@ -1289,9 +1295,10 @@ class EditKernel {
       const size_t first = PairRun<Core>::HeadUnits(limit);
       return (limit <= kFewEdits ? 8 : 4) * first <= shorter ? first : 0;
     }
-    const bool longer_helps =
-      limit > kFewEdits && 8 * limit <= kLongHead && 4 * kLongHead <= shorter;
-    return longer_helps && head < kLongHead ? kLongHead : 0;
+    const size_t longer = std::max(kLongHead, 12 * limit);
+    const bool pays =
+      limit > kFewEdits && limit < kWordBits && 2 * longer <= shorter;
+    return pays && head < longer ? longer : 0;
   }
 
   template<typename Unit>
@@ -1317,8 +1324,7 @@ class EditKernel {
 
   template<typename Unit>
   IRS_FORCE_INLINE bool Settles(std::span<const Unit> a,
-                                std::span<const Unit> b, bool shared,
-                                uint32_t at) {
+                                std::span<const Unit> b, uint32_t at) {
     const size_t longer = std::max(a.size(), b.size());
     const bool is_short = longer <= kWordBits;
     if (is_short && _credit <= 0) {
@@ -1333,8 +1339,8 @@ class EditKernel {
     if (limit > kFewEdits && (is_short || limit >= longer / 4)) {
       return false;
     }
-    return a.size() <= b.size() ? SettlesEarly(a, b, shared, at)
-                                : SettlesEarly(b, a, shared, at);
+    return a.size() <= b.size() ? SettlesEarly(a, b, at)
+                                : SettlesEarly(b, a, at);
   }
 
   void OneEmpty(uint32_t at, size_t units) noexcept { Store(at, units); }
@@ -1371,6 +1377,7 @@ class EditKernel {
   }
 
  private:
+  static constexpr size_t kLeastLong = 256;
   static constexpr size_t kLongHead = 128;
   static constexpr int32_t kFirstCredit = 128;
   static constexpr int32_t kLengthCost = 1;
@@ -1379,8 +1386,7 @@ class EditKernel {
 
   template<typename Unit>
   IRS_NO_INLINE bool SettlesEarly(std::span<const Unit> pattern,
-                                  std::span<const Unit> text, bool shared,
-                                  uint32_t at) {
+                                  std::span<const Unit> text, uint32_t at) {
     const uint64_t limit = LimitAt(at);
     const bool few = limit <= kFewEdits;
     if (few && _credit > 0 && ExceedsLimit(pattern, text, at)) {
@@ -1395,8 +1401,7 @@ class EditKernel {
                                                kNoLimit));
       return true;
     }
-    if (shared && text.size() <= 2 * kWordBits &&
-        !LookUnrelated(pattern, text)) {
+    if (text.size() <= 2 * kWordBits && !LookUnrelated(pattern, text)) {
       return false;
     }
     Store(at, _pair.RunUnits(pattern, text, limit));

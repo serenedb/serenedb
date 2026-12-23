@@ -758,7 +758,7 @@ class LaneRun {
                                 std::span<const Unit> text, uint32_t at) {
     if constexpr (Kernel::kHasLimits) {
       return _lower ? _kernel.AreCloseAnyway(pattern.size(), text.size(), at)
-                    : _kernel.Settles(pattern, text, bool{_shared}, at);
+                    : _kernel.Settles(pattern, text, at);
     } else {
       return false;
     }
@@ -859,8 +859,7 @@ class LaneRun {
           HeadsExceedLimit(a, a_units, b, b_units, at)) {
         return true;
       }
-      const bool fits_a_word = _shared && _pattern.size() <= kWordBits;
-      if (!fits_a_word && _kernel.AllowsFewEdits(a, b, shorter, at) &&
+      if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&
           AreValid(a, b) &&
           _kernel.SettlesFewEdits(a, b, a_units, b_units, at)) {
         return true;

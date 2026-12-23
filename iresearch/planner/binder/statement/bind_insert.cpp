@@ -792,7 +792,9 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		value_count = values_list->values[0].size();
 	} else if (node.select_statement && node.columns.empty()) {
 		bind_select();
-		value_count = root_select.types.size();
+		if (root_select.types.size() == table.GetColumns().PhysicalColumnCount()) {
+			value_count = root_select.types.size();
+		}
 	}
 	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 		D_ASSERT(select_binder);

@@ -162,7 +162,11 @@ id	words
 
 
 statement ok
-DROP TABLE gcs_mid, gcs_chain, gcs_volatile, gcs_log, gcs_text;
+DROP TABLE gcs_mid, gcs_chain, gcs_volatile, gcs_text;
+
+
+statement ok
+DROP TABLE gcs_log;
 
 
 statement ok

@@ -490,7 +490,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	// the no-trigger path (rejects aggregates/subqueries/windows, resolves qualified columns, virtual
 	// vs real rowid).  bound_columns is the identity over all logical columns (generated included)
 	// because our RETURNING * child materialises every logical column in order.
-	auto returning_binder_owner = Binder::CreateBinder(context);
+	auto returning_binder_owner = CreateRowBinder();
 	std::vector<Identifier> col_names;
 	std::vector<LogicalType> col_types;
 	std::vector<ColumnIndex> bound_columns;
@@ -501,7 +501,6 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 		bound_columns.emplace_back(logical_count);
 		logical_count++;
 	}
-	returning_binder_owner->acting = acting;
 	returning_binder_owner->bind_context
 	    .AddBaseTable(base_index, GetReturningAlias(node), col_names, col_types, bound_columns, table,
 	                  std::move(virtual_columns))
@@ -553,8 +552,6 @@ BoundStatement Binder::ExpandTriggers(QueryNode &node, TableCatalogEntry &table,
 	auto &properties = GetStatementProperties();
 	properties.result_eagerness = ResultEagerness::FORCED;
 	properties.return_type = StatementReturnType::QUERY_RESULT;
-	AdoptPrivilegeChecks(*returning_binder_owner);
-	AdoptStatementProperties(*returning_binder_owner);
 	return result;
 }
 

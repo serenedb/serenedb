@@ -270,13 +270,6 @@ void Binder::CheckColumnRead(Binding &binding, const Identifier &column) {
 	     binding.checks);
 }
 
-void Binder::AdoptPrivilegeChecks(Binder &other) {
-	auto &source = *other.global_binder_state;
-	D_ASSERT(&source != global_binder_state.get());
-	Deny(source.relation_check, {nullptr, source.denied_reference});
-	source.relation_check = PrivilegeCheck();
-}
-
 void Binder::CheckPrivileges() {
 	global_binder_state->relation_check.Require();
 }

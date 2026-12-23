@@ -1,0 +1,135 @@
+statement ok
+CREATE TABLE sps (a INT, b INT);
+
+
+statement ok
+CREATE TABLE sps_log (a INT);
+
+
+statement ok
+CREATE TRIGGER sps_logged AFTER INSERT ON sps REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT INSERT INTO sps_log SELECT a FROM inserted;
+
+
+statement ok
+CREATE FUNCTION sps_plus(x INT) RETURNS INT AS $$ SELECT x + 100 $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION sps_insert(p INT) RETURNS INT AS $$ INSERT INTO sps VALUES (p, 2) RETURNING sps_plus(a) + p $$ LANGUAGE sql;
+
+
+query
+SELECT sps_insert(7);
+----
+sps_insert
+114
+
+
+statement ok
+PREPARE sps_insert_row (INT, INT) AS INSERT INTO sps VALUES ($1, 1) RETURNING a + $2 AS sum;
+
+
+query
+EXECUTE sps_insert_row(1, 10);
+----
+sum
+11
+
+
+query
+SELECT a FROM sps_log ORDER BY a;
+----
+a
+1
+7
+
+
+statement error depend
+DROP FUNCTION sps_plus;
+
+
+statement ok
+DROP FUNCTION sps_insert;
+
+
+statement ok
+CREATE VIEW sps_view AS WITH RECURSIVE r (n, m) USING KEY (n, max(sps_plus(m)) AS m) AS (SELECT a, b FROM sps UNION SELECT n, m FROM r WHERE false) SELECT * FROM r;
+
+
+query
+SELECT * FROM sps_view ORDER BY n;
+----
+n	m
+1	101
+7	102
+
+
+statement error depend
+DROP FUNCTION sps_plus;
+
+
+statement ok
+CREATE SCHEMA sps_path;
+
+
+statement ok
+CREATE FUNCTION sps_path.sps_twice(x INT) RETURNS INT AS $$ SELECT x * 2 $$ LANGUAGE sql;
+
+
+statement ok
+CREATE FUNCTION sps_with_path() RETURNS BIGINT AS $$ WITH RECURSIVE r (n, m) USING KEY (n, max(sps_twice(m)) AS m) AS (SELECT a, b FROM public.sps UNION SELECT n, m FROM r WHERE false) SELECT sum(m) FROM r $$ LANGUAGE sql SET search_path = sps_path;
+
+
+query
+SELECT sps_with_path();
+----
+sps_with_path
+6
+
+
+statement ok
+PREPARE sps_key (INT) AS WITH RECURSIVE r (n, m) USING KEY (n, max(m + $1) AS m) AS (SELECT a, b FROM sps UNION SELECT n, m FROM r WHERE false) SELECT * FROM r ORDER BY n;
+
+
+query
+EXECUTE sps_key(5);
+----
+n	m
+1	6
+7	7
+
+
+statement error Referenced table "o" not found
+SELECT (WITH RECURSIVE r (n, m) USING KEY (n, max(m + o.a) AS m) AS (SELECT a, b FROM sps UNION SELECT n, m FROM r WHERE false) SELECT sum(m) FROM r) FROM sps o;
+
+
+statement ok
+DROP VIEW sps_view;
+
+
+statement ok
+DROP FUNCTION sps_with_path;
+
+
+statement ok
+DROP SCHEMA sps_path CASCADE;
+
+
+statement ok
+DROP FUNCTION sps_plus;
+
+
+statement ok
+DEALLOCATE sps_insert_row;
+
+
+statement ok
+DEALLOCATE sps_key;
+
+
+statement ok
+DROP TABLE sps;
+
+
+statement ok
+DROP TABLE sps_log;

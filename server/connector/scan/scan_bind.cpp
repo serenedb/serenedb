@@ -58,6 +58,7 @@
 #include "connector/scan/deferred_check.h"
 #include "connector/scan/scan_function.h"
 #include "connector/search_filter_builder.hpp"
+#include "connector/term_dict.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
@@ -321,9 +322,11 @@ std::unique_ptr<ScanBindData> MakeViewScanBindData(
   spec.id = view.oid;
   spec.name = view.name.GetIdentifierName();
   data->relation.kind = ScanEntryKind::InvertedIndex;
-  spec.fast_path = ResolveViewFastPath(context, view.ParentCatalog(), view_base,
-                                       view.BindsAsOwner(),
-                                       catalog::ParseKeyColumns(index.options));
+  data->relation.inverted_index = &index;
+  spec.fast_path = ResolveViewFastPath(
+    context, view.ParentCatalog(), view_base, view.BindsAsOwner(),
+    catalog::ParseKeyColumns(index.options),
+    StoredKeyType(data->Read(context).version->Segments()));
   data->lookup.supports_filters = false;
   if (spec.fast_path) {
     data->lookup.label = FormatLookupLabel(*spec.fast_path);
@@ -774,6 +777,12 @@ bool LooksUpByPk(const ScanBindData& bind) {
   return bind.relation.kind == ScanEntryKind::InvertedIndex &&
          bind.relation.ScannedIndex().pk == catalog::PkColumnKind::Has &&
          (!bind.view || bind.view->fast_path);
+}
+
+duckdb::LogicalType StoredKeyType(std::span<const irs::SegmentView> segments) {
+  const auto* key =
+    segments.empty() ? nullptr : segments.front().Column(term_dict::kPKFieldId);
+  return key ? key->Type() : duckdb::LogicalType::INVALID;
 }
 
 std::optional<duckdb::LogicalType> GeneratedPkTypeOf(const ScanBindData& bind) {

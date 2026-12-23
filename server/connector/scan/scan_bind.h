@@ -38,6 +38,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -347,6 +348,8 @@ std::unique_ptr<ScanBindData> RebindScan(duckdb::ClientContext& context,
                                          duckdb::idx_t oid, ScanEntryKind kind);
 
 bool LooksUpByPk(const ScanBindData& bind);
+
+duckdb::LogicalType StoredKeyType(std::span<const irs::SegmentView> segments);
 
 duckdb::idx_t ScanColumnOfStorage(const ScanBindData& bind,
                                   duckdb::idx_t storage_index);

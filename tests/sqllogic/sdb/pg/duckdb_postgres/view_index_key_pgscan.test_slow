@@ -172,18 +172,11 @@ CALL pg_clear_cache();
 
 
 query
-SELECT count(*) FROM pgvk_parts_idx WHERE body @@ ts_phrase('red');
-----
-count
-2
-
-
-statement error
 SELECT id, body FROM pgvk_parts_idx WHERE body @@ ts_phrase('red') ORDER BY id;
 ----
-db error: ERROR: "parts" has no known primary key to find its rows by
-DETAIL: The ctid identifies a row only in a table without partitions and child tables.
-HINT: Name the columns of a unique key in CREATE INDEX ... WITH (key_columns = '...').
+id	body
+1	red fox
+102	red cat
 
 
 statement error

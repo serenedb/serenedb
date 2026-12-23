@@ -162,7 +162,8 @@ struct ViewFastPath {
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
   duckdb::CreateViewInfo& view, bool as_owner,
-  std::span<const std::string> key_columns);
+  std::span<const std::string> key_columns,
+  const duckdb::LogicalType& stored_key = {});
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 

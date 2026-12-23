@@ -60,6 +60,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
+#include <ranges>
 
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/postgres/storage/postgres_table_entry.hpp"
@@ -367,7 +368,22 @@ std::optional<ViewFastPath> ExternalColumnKeyFastPath(
 
 std::optional<ViewFastPath> ExternalFastPath(
   duckdb::TableCatalogEntry& table, ViewFastPath out,
-  std::span<const std::string> key_columns) {
+  std::span<const std::string> key_columns,
+  const duckdb::LogicalType& stored_key) {
+  const bool postgres = table.ParentCatalog().GetCatalogType() == "postgres";
+  const bool unique_ctid =
+    postgres && table.Cast<duckdb::PostgresTableEntry>().unique_ctid;
+  if (unique_ctid && stored_key == irs::pg::TID()) {
+    out.pk_spec = PkSpec::ExternalPostgresCtid;
+    return out;
+  }
+  if (stored_key.id() == duckdb::LogicalTypeId::STRUCT) {
+    auto keys = FindKeyColumns(
+      table, std::views::keys(duckdb::StructType::GetChildTypes(stored_key)));
+    if (!keys.empty() && ExternalKeyStructType(keys) == stored_key) {
+      return ExternalColumnKeyFastPath(std::move(out), std::move(keys));
+    }
+  }
   if (!key_columns.empty()) {
     // WITH (key_columns = '...') takes precedence over the connector default.
     // Unknown column -> no fast path.
@@ -380,18 +396,18 @@ std::optional<ViewFastPath> ExternalFastPath(
       FindKeyColumns(table,
                      pk->Cast<duckdb::UniqueConstraint>().GetColumnNames()));
   }
-  if (table.ParentCatalog().GetCatalogType() != "postgres") {
+  if (!postgres) {
     return std::nullopt;
   }
-  out.pk_spec = table.Cast<duckdb::PostgresTableEntry>().unique_ctid
-                  ? PkSpec::ExternalPostgresCtid
-                  : PkSpec::ExternalColumnKey;
+  out.pk_spec =
+    unique_ctid ? PkSpec::ExternalPostgresCtid : PkSpec::ExternalColumnKey;
   return out;
 }
 
 std::optional<ViewFastPath> ResolveTableSource(
   duckdb::Binder& binder, duckdb::CreateViewInfo& view, ViewBody body,
-  std::span<const std::string> key_columns) {
+  std::span<const std::string> key_columns,
+  const duckdb::LogicalType& stored_key) {
   auto& retriever = binder.EntryRetriever();
   auto name = body.source.Cast<duckdb::BaseTableRef>().GetQualifiedName();
   duckdb::Binder::BindSchemaOrCatalog(binder.context, name);
@@ -420,7 +436,8 @@ std::optional<ViewFastPath> ResolveTableSource(
   const auto cat_type = catalog.GetCatalogType();
   const bool attached = cat_type == "postgres" || cat_type == "clickhouse";
   if (attached && FollowTable(table.GetColumns(), view)) {
-    return ResolveTableSource(binder, view, *GetViewBody(view), key_columns);
+    return ResolveTableSource(binder, view, *GetViewBody(view), key_columns,
+                              stored_key);
   }
   auto out = CatalogFastPath(catalog, table.ParentSchema(binder.context).name,
                              table.name, body);
@@ -430,7 +447,7 @@ std::optional<ViewFastPath> ResolveTableSource(
   if (attached) {
     view.types =
       CurrentTypes(table.GetColumns(), view, out.projection_columns, out.casts);
-    return ExternalFastPath(table, std::move(out), key_columns);
+    return ExternalFastPath(table, std::move(out), key_columns, stored_key);
   }
   return std::nullopt;
 }
@@ -520,7 +537,8 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
   duckdb::CreateViewInfo& view, bool as_owner,
-  std::span<const std::string> key_columns) {
+  std::span<const std::string> key_columns,
+  const duckdb::LogicalType& stored_key) {
   auto body = GetViewBody(view);
   if (!body) {
     return std::nullopt;
@@ -529,7 +547,8 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
                             as_owner);
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
-    return ResolveTableSource(*binder, view, std::move(*body), key_columns);
+    return ResolveTableSource(*binder, view, std::move(*body), key_columns,
+                              stored_key);
   }
   if (body->source.type == duckdb::TableReferenceType::TABLE_FUNCTION) {
     return ResolveFunctionSource(*binder, std::move(*body));

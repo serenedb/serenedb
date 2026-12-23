@@ -1,0 +1,250 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pg.s${__DATABASE__}_ik;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY words AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+# The ids run against the places of the rows.
+statement ok
+CREATE TABLE pg.s${__DATABASE__}_ik.early AS SELECT 51 - i AS id, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
+
+
+statement ok
+CREATE TABLE pg.s${__DATABASE__}_ik.late AS SELECT 51 - i AS id, 'red fox ' || (51 - i) AS body FROM generate_series(1, 50) t(i);
+
+
+statement ok
+CREATE VIEW early AS SELECT id, body FROM pg.s${__DATABASE__}_ik.early;
+
+
+statement ok
+CREATE VIEW late AS SELECT id, body FROM pg.s${__DATABASE__}_ik.late;
+
+
+# One table gets its primary key before CREATE INDEX, after SereneDB read its definition, the other one after CREATE INDEX.
+statement ok
+CREATE INDEX late_idx ON late USING inverted(body words) INCLUDE (id);
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.early ADD PRIMARY KEY (id)');
+
+
+statement ok
+CALL postgres_execute('pg', 'ALTER TABLE s${__DATABASE__}_ik.late ADD PRIMARY KEY (id)');
+
+
+statement ok
+CREATE INDEX early_idx ON early USING inverted(body words) INCLUDE (id);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: ctid
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: early_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: early_idx; Projections: id, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+statement ok
+PREPARE early_search AS SELECT id, body FROM early_idx WHERE body @@ ts_phrase($1) ORDER BY id;
+
+
+query
+EXECUTE early_search('fox 7');
+----
+id	body
+7	red fox 7
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+EXECUTE early_search('fox 7');
+----
+id	body
+7	red fox 7
+
+
+query
+SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+----
+id	body
+7	red fox 7
+9	red fox 9
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || id) FROM (SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
+----
+count	count
+5	5
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: ctid
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: id, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pg (TYPE postgres);
+
+
+connection after_crash
+query
+SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+----
+id	body
+7	red fox 7
+9	red fox 9
+
+
+connection after_crash
+query
+SELECT count(*), count(*) FILTER (WHERE body = 'red fox ' || id) FROM (SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5);
+----
+count	count
+5	5
+
+
+# REINDEX moves an index to the primary key, also under a prepared search and beside a transaction that goes on reading the old rows.
+connection after_crash
+statement ok
+PREPARE late_search AS SELECT id, body FROM late_idx WHERE body @@ ts_phrase($1) ORDER BY id;
+
+
+connection after_crash
+query
+EXECUTE late_search('fox 9');
+----
+id	body
+9	red fox 9
+
+
+connection reader
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection reader
+query
+SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+----
+id	body
+9	red fox 9
+
+
+connection after_crash
+statement ok
+REINDEX INDEX early_idx;
+
+
+connection after_crash
+statement ok
+REINDEX INDEX late_idx;
+
+
+connection reader
+query
+SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+----
+id	body
+9	red fox 9
+
+
+connection reader
+statement ok
+COMMIT;
+
+
+connection after_crash
+query
+EXECUTE late_search('fox 9');
+----
+id	body
+9	red fox 9
+
+
+connection after_crash
+query
+SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox 7') UNION ALL SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox 9');
+----
+id	body
+7	red fox 7
+9	red fox 9
+
+
+connection after_crash
+query
+EXPLAIN (FORMAT compact) SELECT id, body FROM early_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: id
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: early_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: early_idx; Projections: id, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+connection after_crash
+query
+EXPLAIN (FORMAT compact) SELECT id, body FROM late_idx WHERE body @@ ts_phrase('fox') LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: id
+  LOOKUP_JOIN (est=5) Key: iresearch_pk
+    STREAMING_LIMIT (est=0) Limit: 5
+      IRESEARCH_SCAN (est=10) Index: late_idx; Projections: iresearch_pk
+        Index Filter:
+          Term {Field: body(string); Value: fox}
+    IRESEARCH_SCAN (est=5) Index: late_idx; Projections: id, pk
+  INDEX_SOURCE (est=5) Projections: body
+
+
+connection after_crash
+statement ok
+DROP SCHEMA pg.s${__DATABASE__}_ik CASCADE;

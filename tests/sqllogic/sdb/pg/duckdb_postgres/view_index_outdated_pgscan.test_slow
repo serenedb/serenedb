@@ -123,20 +123,21 @@ id	v
 2	20.5
 
 
-# Another primary key of the same type.
+# Another primary key: the index goes on with its own until REINDEX.
 statement ok
-CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs ALTER id TYPE int, DROP CONSTRAINT docs_pkey, ADD PRIMARY KEY (code)');
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs ALTER code TYPE bigint, DROP CONSTRAINT docs_pkey, ADD PRIMARY KEY (code)');
 
 
 statement ok
 CALL pg_clear_cache();
 
 
-statement error
-SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+query
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
 ----
-db error: ERROR: index "pgod_docs_idx" is out of date: the key of the rows changed
-HINT: Run REINDEX INDEX "pgod_docs_idx".
+id	code	body
+1	5	doc 1
+2	4	doc 2
 
 
 statement ok
@@ -151,7 +152,7 @@ id	code	body
 2	4	doc 2
 
 
-# No primary key any more.
+# No primary key any more: the old one serves as long as it names a single row.
 statement ok
 CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.docs DROP CONSTRAINT docs_pkey');
 
@@ -161,17 +162,22 @@ CALL pg_clear_cache();
 
 
 query
-SELECT count(*), sum(v) FROM pgod_docs_idx WHERE body @@ ts_phrase('doc');
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
 ----
-count	sum
-5	152.5
+id	code	body
+1	5	doc 1
+2	4	doc 2
+
+
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_od.docs VALUES (6, 5, ''doc 6'', 60)');
 
 
 statement error
-SELECT id, v FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
 ----
-db error: ERROR: index "pgod_docs_idx" is out of date: the key of the rows changed
-HINT: Run REINDEX INDEX "pgod_docs_idx".
+db error: ERROR: several rows of "docs" have the same key (code)
+HINT: Name columns that identify a single row in CREATE INDEX ... WITH (key_columns = '...').
 
 
 statement ok
@@ -179,11 +185,65 @@ REINDEX INDEX pgod_docs_idx;
 
 
 query
-SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id LIMIT 2;
+SELECT id, code, body FROM pgod_docs_idx WHERE body @@ ts_phrase('doc') ORDER BY id DESC LIMIT 2;
 ----
 id	code	body
-1	5	doc 1
-2	4	doc 2
+6	5	doc 6
+5	1	doc 5
+
+
+# The column of the key is gone.
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_od.notes (id int PRIMARY KEY, body text, v int)');
+
+
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_od.notes SELECT g, ''note '' || g, g * 10 FROM generate_series(1, 5) g');
+
+
+statement ok
+CREATE VIEW pgod_notes AS SELECT body, v FROM pgod_${__DATABASE__}.s${__DATABASE__}_od.notes;
+
+
+statement ok
+CREATE INDEX pgod_notes_idx ON pgod_notes USING inverted(body pgod_en_${__DATABASE__});
+
+
+statement ok
+CALL postgres_execute('pgod_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_od.notes RENAME id TO number');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+query
+SELECT count(*) FROM pgod_notes_idx WHERE body @@ ts_phrase('note');
+----
+count
+5
+
+
+statement error
+SELECT body, v FROM pgod_notes_idx WHERE body @@ ts_phrase('note 3');
+----
+db error: ERROR: index "pgod_notes_idx" is out of date: the key of the rows changed
+HINT: Run REINDEX INDEX "pgod_notes_idx".
+
+
+statement ok
+REINDEX INDEX pgod_notes_idx;
+
+
+query
+SELECT body, v FROM pgod_notes_idx WHERE body @@ ts_phrase('note 3');
+----
+body	v
+note 3	30
+
+
+statement ok
+DROP VIEW pgod_notes CASCADE;
 
 
 statement ok

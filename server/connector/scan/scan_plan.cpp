@@ -397,11 +397,9 @@ void CheckExternalKey(const ScanGlobalState& state, const ScanBindData& bind) {
   }
   const auto& fast_path = *bind.view->fast_path;
   fast_path.RequireKey();
-  if (state.reader.empty()) {
-    return;
-  }
-  const auto* key = state.reader.front().Column(term_dict::kPKFieldId);
-  if (key && key->Type() != fast_path.GeneratedPkType()) {
+  const auto stored = StoredKeyType(state.reader);
+  if (stored.id() != duckdb::LogicalTypeId::INVALID &&
+      stored != fast_path.GeneratedPkType()) {
     const auto& index = bind.relation.inverted_index->name;
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),

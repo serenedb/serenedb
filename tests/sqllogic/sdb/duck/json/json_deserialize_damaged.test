@@ -6,6 +6,18 @@ statement error SetOperationNode children cannot be NULL
 SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT 1 UNION SELECT 2'), '$.statements[0].node.children[0]', 'null'));
 
 
+statement error SetOperationNode must have at least two children
+SELECT json_deserialize_sql(json_remove(json_serialize_sql('SELECT 1 UNION SELECT 2'), '$.statements[0].node.children[0]'));
+
+
+statement error Required part 'query_node' is missing
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[{"key":"c","value":{"query":{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}},"materialized":"CTE_MATERIALIZE_DEFAULT"}}]},"select_list":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]}],"from_table":{"type":"BASE_TABLE","table_name":"c"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+
+
+statement error Required part 'type_expr' is missing
+PRAGMA json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","child":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["x"]},"cast_type":{"id":"VARCHAR"}}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+
+
 statement error A grouping set names a group that doesn't exist
 SELECT json_deserialize_sql(json_set(json_serialize_sql('SELECT a GROUP BY a'), '$.statements[0].node.group_sets[0][0]', '7'));
 

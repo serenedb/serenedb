@@ -162,7 +162,7 @@ std::unique_ptr<ParsedExpression> FunctionExpression::Deserialize(Deserializer &
 	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
 	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(203, "filter", result->filter);
 	auto order_bys = deserializer.ReadPropertyWithDefault<std::unique_ptr<ResultModifier>>(204, "order_bys");
-	result->order_bys = order_bys ? Deserializer::CastProperty<OrderModifier>("order_bys", std::move(order_bys))
+	result->order_bys = order_bys ? deserializer.CastProperty<OrderModifier>("order_bys", std::move(order_bys))
 	                              : std::make_unique<OrderModifier>();
 	deserializer.ReadPropertyWithDefault<bool>(205, "distinct", result->distinct);
 	deserializer.ReadPropertyWithDefault<bool>(206, "is_operator", result->is_operator);

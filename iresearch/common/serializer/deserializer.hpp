@@ -21,6 +21,7 @@
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 
@@ -83,6 +84,10 @@ public:
 	};
 
 public:
+	[[noreturn]] virtual void ThrowInvalid(const std::string &error) const {
+		throw SerializationException(error);
+	}
+
 	virtual bool CanDeserializeProperty(const field_id_t field_id, const char *tag) = 0;
 
 	// Read into an existing value
@@ -117,9 +122,7 @@ public:
 	template <typename T>
 	inline T ReadRequiredProperty(this auto &self, const field_id_t field_id, const char *tag) {
 		auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
-		if (!IsComplete(ret)) {
-			throw SerializationException("Required part '%s' is missing", tag);
-		}
+		self.RequirePart(tag, IsComplete(ret));
 		return ret;
 	}
 
@@ -128,18 +131,17 @@ public:
 		ret = self.template ReadRequiredProperty<T>(field_id, tag);
 	}
 
-	template <typename T>
-	static void VerifyNotEmpty(const char *tag, const std::vector<T> &list) {
-		if (list.empty()) {
-			throw SerializationException("Required part '%s' is missing", tag);
+	void RequirePart(const char *tag, bool present) const {
+		if (!present) {
+			ThrowInvalid(absl::StrCat("Required part '", tag, "' is missing"));
 		}
 	}
 
 	template <typename DERIVED, typename BASE>
-	static std::unique_ptr<DERIVED> CastProperty(const char *tag, std::unique_ptr<BASE> value) {
+	std::unique_ptr<DERIVED> CastProperty(const char *tag, std::unique_ptr<BASE> value) const {
 		auto *derived = dynamic_cast<DERIVED *>(value.get());
 		if (value && !derived) {
-			throw SerializationException("Property '%s' has an unexpected type", tag);
+			ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
 		}
 		value.release();
 		return std::unique_ptr<DERIVED>(derived);

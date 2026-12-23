@@ -82,7 +82,7 @@
     ],
     "finalize_deserialization": [
       "if (!result->groups.SetsNameGroups()) {",
-      "\tthrow SerializationException(\"A grouping set names a group that doesn't exist\");",
+      "\tdeserializer.ThrowInvalid(\"A grouping set names a group that doesn't exist\");",
       "}"
     ]
   },
@@ -109,10 +109,8 @@
         "nullable": true
       }
     ],
-    "constructor": [
-      "setop_type",
-      "children",
-      "setop_all"
+    "finalize_deserialization": [
+      "result->VerifyChildren(deserializer);"
     ]
   },
   {

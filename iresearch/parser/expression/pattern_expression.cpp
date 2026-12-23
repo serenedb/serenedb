@@ -21,7 +21,7 @@ std::unique_ptr<ParsedExpression> PatternExpression::Deserialize(Deserializer &d
 	case ExpressionType::ANCHOR:
 		return AnchorExpression::Deserialize(deserializer);
 	default:
-		throw SerializationException("Unsupported pattern expression type %s", ExpressionTypeToString(type));
+		deserializer.ThrowInvalid(absl::StrCat("Unsupported pattern expression type ", ExpressionTypeToString(type)));
 	}
 }
 

@@ -90,7 +90,7 @@ DESERIALIZE_BASE_FORMAT = """
 
 SWITCH_CODE_FORMAT = """\tswitch ({switch_variable}) {{
 {case_statements}\tdefault:
-\t\tthrow SerializationException("Unsupported type for deserialization of {base_class}!");
+\t\tdeserializer.ThrowInvalid("Unsupported type for deserialization of {base_class}!");
 \t}}
 """
 
@@ -111,7 +111,7 @@ SWITCH_STATEMENT_FORMAT = (
 DESERIALIZE_ELEMENT_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<{property_type}>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_CLASS_FORMAT = '\tdeserializer.ReadProperty<{property_type}>({property_id}, "{property_key}", result{assignment}{property_name}{property_default});\n'
-DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = Deserializer::CastProperty<{derived_property}>("{property_key}", std::move({property_name}));\n'
+DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = deserializer.CastProperty<{derived_property}>("{property_key}", std::move({property_name}));\n'
 
 MOVE_LIST = [
     "std::string",

@@ -517,6 +517,29 @@ def test_custom_parameter_and_object_sqlstates():
         c.close()
 
 
+def test_damaged_serialized_statement_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for sql, part, value in (
+                ("SELECT a::INT", "select_list[0].type_expr", "null"),
+                ("SELECT a::INT", "select_list[0].type_expr", '{"class":"STAR","type":"STAR"}'),
+                ("SELECT a::INT", "select_list[0].query_location_length", "1099511627776"),
+                ("SELECT a IS NULL", "select_list[0].children", "[]"),
+                ("SELECT a", "select_list[0].class", '"INVALID"'),
+                ("SELECT 1 UNION SELECT 2", "children[0]", "null"),
+                ("SELECT 1 UNION SELECT 2", "children", "[]"),
+                ("WITH q AS (SELECT 1) SELECT * FROM q", "cte_map.map[0].value.query_node", "null"),
+            ):
+                with pytest.raises(psycopg.Error) as ei:
+                    cur.execute(
+                        "SELECT json_deserialize_sql(json_set(json_serialize_sql(%s::text), "
+                        "'$.statements[0].node.' || %s::text, %s::json))", (sql, part, value))
+                assert ei.value.sqlstate == "42601", f"{sql}, {part}: {ei.value}"
+    finally:
+        c.close()
+
+
 def test_role_settings_apply_at_login():
     login = f"drv_role_settings_{os.getpid()}"
     admin = psycopg.connect(**conn_kwargs(), autocommit=True)

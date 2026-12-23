@@ -264,7 +264,7 @@
       }
     ],
     "finalize_deserialization": [
-      "Deserializer::VerifyNotEmpty(\"values\", result->values);"
+      "deserializer.RequirePart(\"values\", !result->values.empty());"
     ]
   },
   {
@@ -330,7 +330,7 @@
       }
     ],
     "finalize_deserialization": [
-      "Deserializer::VerifyNotEmpty(\"pivots\", result->pivots);"
+      "deserializer.RequirePart(\"pivots\", !result->pivots.empty());"
     ]
   },
   {

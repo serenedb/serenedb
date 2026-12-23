@@ -2252,7 +2252,8 @@ Value Value::Deserialize(Deserializer &deserializer) {
 	}
 	new_value.is_null = false;
 	if (type.IsNested() && !type.HasParameters()) {
-		throw SerializationException("Failed to deserialize value: type %s is missing its type info", type.ToString());
+		deserializer.ThrowInvalid(
+		    absl::StrCat("Failed to deserialize value: type ", type.ToString(), " is missing its type info"));
 	}
 
 	if (type.id() == LogicalTypeId::TYPE) {

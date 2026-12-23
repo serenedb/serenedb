@@ -13,6 +13,8 @@ public:
 		stack.emplace_back(val);
 	}
 
+	[[noreturn]] void ThrowInvalid(const std::string &error) const final;
+
 private:
 	friend class Deserializer;
 

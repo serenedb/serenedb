@@ -42,8 +42,8 @@ public:
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<QueryNode> Deserialize(Deserializer &source);
 
-public:
-	SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children, bool setop_all);
+private:
+	void VerifyChildren(const Deserializer &deserializer) const;
 };
 
 } // namespace duckdb

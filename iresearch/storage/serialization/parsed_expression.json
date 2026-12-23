@@ -386,7 +386,7 @@
       "type"
     ],
     "finalize_deserialization": [
-      "result->VerifyChildCount();"
+      "result->VerifyChildCount(deserializer);"
     ]
   },
   {
@@ -501,9 +501,7 @@
       }
     ],
     "finalize_deserialization": [
-      "if (result->subquery_type == SubqueryType::ANY && !result->child) {",
-      "\tthrow SerializationException(\"Required part 'child' is missing\");",
-      "}"
+      "deserializer.RequirePart(\"child\", result->subquery_type != SubqueryType::ANY || result->child);"
     ]
   },
   {

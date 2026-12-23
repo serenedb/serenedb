@@ -2,6 +2,7 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ std::string OperatorExpression::ToString() const {
 	return ToString<OperatorExpression>(*this);
 }
 
-void OperatorExpression::VerifyChildCount() const {
+void OperatorExpression::VerifyChildCount(const Deserializer &deserializer) const {
 	const auto type = GetExpressionType();
 	const auto count = children.size();
 	const auto expected = [&] {
@@ -51,7 +52,8 @@ void OperatorExpression::VerifyChildCount() const {
 		}
 	}();
 	if (!expected) {
-		throw SerializationException("Operator %s can't have %llu operands", ExpressionTypeToString(type), count);
+		deserializer.ThrowInvalid(
+		    absl::StrCat("Operator ", ExpressionTypeToString(type), " can't have ", count, " operands"));
 	}
 }
 

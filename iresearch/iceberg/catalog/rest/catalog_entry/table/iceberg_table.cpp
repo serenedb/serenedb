@@ -849,7 +849,7 @@ void IcebergTable::InitializeFromLoadTableResult(
 	table_metadata =
 	    IcebergTableMetadata::FromTableMetadata(metadata_override ? *metadata_override : load_table_result.metadata);
 	SetLoadTableResult(load_table_result);
-	D_ASSERT(!table_metadata.GetSchemas().IsEmpty());
+	table_metadata.GetLatestSchema();
 	InitSchemaVersions();
 }
 

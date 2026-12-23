@@ -24,7 +24,8 @@ public:
 	static LogicalType ParsePrimitiveTypeString(const std::string &type_str);
 	static LogicalType ParseDecimalType(std::string_view type_str);
 	static Value ParsePrimitiveValue(const LogicalType &type,
-	                                 const rest_api_objects::PrimitiveTypeValue &primitive_value);
+	                                 const rest_api_objects::PrimitiveTypeValue &primitive_value,
+	                                 std::string_view field_name);
 	bool IsIcebergPrimitiveType() const;
 
 	ColumnDefinition GetColumnDefinition() const;

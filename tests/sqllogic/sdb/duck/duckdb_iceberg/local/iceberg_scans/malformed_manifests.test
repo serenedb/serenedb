@@ -1,0 +1,92 @@
+control substitution on
+
+# Three tables with one row, partitioned by x. In bounds the manifest list has bounds of 16 bytes for a DECIMAL(4, 2), in spec the
+# manifest names a partition spec the table does not have, in deletes the second of two equality deletes does not name its columns.
+
+statement ok
+COPY (SELECT -5::DECIMAL(4, 2) AS x, 1 AS id) TO '${__TEST_DIR__}/row.parquet' (FORMAT parquet, FIELD_IDS {x: 1, id: 2});
+
+foreach table,spec bounds,0 spec,3 deletes,0
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+         {content: 0::INTEGER, file_path: '${__TEST_DIR__}/row.parquet', file_format: 'PARQUET', partition: {x: -5::DECIMAL(4, 2)},
+          record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT} AS data_file
+) TO '${__TEST_DIR__}/${table}_data.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '${spec}', 'format-version': '2', 'content': 'data'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104}}
+);
+
+endloop
+
+statement ok
+COPY (
+  SELECT 1::INTEGER AS status, 1::BIGINT AS snapshot_id, 2::BIGINT AS sequence_number, 2::BIGINT AS file_sequence_number,
+         {content: 2::INTEGER, file_path: '${__TEST_DIR__}/row.parquet', file_format: 'PARQUET', partition: {x: -5::DECIMAL(4, 2)},
+          record_count: 1::BIGINT, file_size_in_bytes: 1000::BIGINT, equality_ids: equality_ids} AS data_file
+  FROM (VALUES ([2]), (NULL)) AS deletes(equality_ids)
+) TO '${__TEST_DIR__}/deletes_deletes.avro' (
+  FORMAT avro,
+  METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '2', 'content': 'deletes'},
+  FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+             data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101,
+                         partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104,
+                         equality_ids: {__duckdb_field_id: 135, list: 136}}}
+);
+
+foreach table,bound bounds,FFFFFFFFFFFFFFFFFFFFFFFFFFFFFE0C spec,FE0C deletes,FE0C
+
+statement ok
+COPY (
+  SELECT file AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id,
+         (file LIKE '%_deletes.avro')::INTEGER AS content, 2::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number,
+         1::BIGINT AS added_snapshot_id,
+         [{contains_null: false, lower_bound: unhex('${bound}'), upper_bound: unhex('${bound}')}] AS partitions
+  FROM glob('${__TEST_DIR__}/${table}_*.avro')
+) TO '${__TEST_DIR__}/list_${table}.avro' (
+  FORMAT avro,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515,
+             min_sequence_number: 516, added_snapshot_id: 503,
+             partitions: {__duckdb_field_id: 507,
+                          list: {__duckdb_field_id: 508, contains_null: 509, lower_bound: 510, upper_bound: 511}}}
+);
+
+statement ok
+COPY (
+  SELECT to_json({
+    'format-version': 2, 'table-uuid': 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'location': '${__TEST_DIR__}',
+    'last-sequence-number': 2, 'last-updated-ms': 1700000000000, 'last-column-id': 2, 'current-schema-id': 0,
+    'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [
+      {'id': 1, 'name': 'x', 'required': false, 'type': 'decimal(4, 2)'},
+      {'id': 2, 'name': 'id', 'required': false, 'type': 'int'}]}],
+    'default-spec-id': 0,
+    'partition-specs': [{'spec-id': 0, 'fields': [{'source-id': 1, 'field-id': 1000, 'name': 'x', 'transform': 'identity'}]}],
+    'last-partition-id': 1000, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}],
+    'current-snapshot-id': 1,
+    'snapshots': [{'snapshot-id': 1, 'sequence-number': 2, 'timestamp-ms': 1700000000000, 'schema-id': 0,
+                   'manifest-list': '${__TEST_DIR__}/list_${table}.avro', 'summary': {'operation': 'overwrite'}}]
+  })::TEXT::BLOB
+) TO '${__TEST_DIR__}/${table}.metadata.json' (FORMAT blob);
+
+endloop
+
+query
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/bounds.metadata.json') WHERE x = -5;
+----
+id	x
+1	-5.00
+
+statement error
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/spec.metadata.json');
+----
+db error: ERROR: Manifest file '<slt:ignore>/spec_data.avro' key-value metadata references partition-spec-id: 3, but no spec with that ID exists in the metadata
+
+
+statement error
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/deletes.metadata.json');
+----
+db error: ERROR: Equality-delete file '<slt:ignore>/row.parquet' has no 'equality_ids'

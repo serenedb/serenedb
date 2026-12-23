@@ -205,11 +205,13 @@ static IcebergDataFile ConvertContentFile(const rest_api_objects::ContentFile &s
 		if (transform.Type() == IcebergTransformType::DAY && partition.date_type_value) {
 			//! NOTE: this is the same fix as FixSamePhysicalTypeCasts in 'iceberg_avro_multi_file_reader.cpp' is doing
 			//! Compensating for Spark's DAY transform bug
-			partition_value = Value::INTEGER(
-			    IcebergColumnDefinition::ParsePrimitiveValue(LogicalType::DATE, partition).GetValue<date_t>().days);
+			auto date = IcebergColumnDefinition::ParsePrimitiveValue(LogicalType::DATE, partition,
+			                                                         field.GetPartitionSpecFieldName());
+			partition_value = Value::INTEGER(date.GetValue<date_t>().days);
 		} else {
 			auto serialized_type = transform.GetSerializedType(column->type);
-			partition_value = IcebergColumnDefinition::ParsePrimitiveValue(serialized_type, partition);
+			partition_value = IcebergColumnDefinition::ParsePrimitiveValue(serialized_type, partition,
+			                                                               field.GetPartitionSpecFieldName());
 		}
 		result.partition_info.push_back(IcebergPartitionInfo {field.partition_field_id, partition_value});
 	}

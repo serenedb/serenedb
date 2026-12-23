@@ -227,6 +227,9 @@ BuildEqualityDeleteSchema(const IcebergTableMetadataSchemas &schemas,
 	irs::containers::NodeHashSet<int32_t> field_ids;
 	for (auto &scan_entry_ref : scan_entries) {
 		auto &data_file = scan_entry_ref.get().file;
+		if (data_file.equality_ids.empty()) {
+			throw InvalidConfigurationException("Equality-delete file '%s' has no 'equality_ids'", data_file.file_path);
+		}
 		for (auto field_id : data_file.equality_ids) {
 			if (!field_ids.insert(field_id).second) {
 				continue;

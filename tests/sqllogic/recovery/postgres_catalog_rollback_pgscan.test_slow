@@ -16,9 +16,6 @@ statement ok
 BEGIN;
 
 statement ok
-CREATE SCHEMA pg.${__DATABASE__}_undone;
-
-statement ok
 CREATE TYPE pg.${__DATABASE__}_kept.undone_type AS ENUM ('a');
 
 statement ok
@@ -30,14 +27,29 @@ CREATE INDEX undone_index ON pg.${__DATABASE__}_kept.parent(j);
 statement ok
 ROLLBACK;
 
+# sdb_tables() lists the views of an attached PostgreSQL database.
 query
-SELECT (SELECT count(*) FROM sdb_schemas() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_undone') AS schemas,
-       (SELECT count(*) FROM sdb_types() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND type_name = 'undone_type') AS types,
-       (SELECT count(*) FROM sdb_views() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept') AS views,
+SELECT (SELECT count(*) FROM sdb_types() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND type_name = 'undone_type') AS types,
+       (SELECT count(*) FROM sdb_tables() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND table_name = 'undone_view') AS views,
        (SELECT count(*) FROM sdb_indexes() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_kept' AND index_name = 'undone_index') AS indexes;
 ----
-schemas	types	views	indexes
-0	0	0	0
+types	views	indexes
+0	0	0
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE SCHEMA pg.${__DATABASE__}_undone;
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM sdb_schemas() WHERE database_name = 'pg' AND schema_name = '${__DATABASE__}_undone';
+----
+count
+0
 
 # IF NOT EXISTS has to find nothing here, and create both in PostgreSQL.
 statement ok

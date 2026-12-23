@@ -293,7 +293,7 @@ struct StandardValueCopy : public BaseValueCopy<T> {
 
 struct StringValueCopy : public BaseValueCopy<string_t> {
 	static string_t Operation(ColumnDataMetaData &meta_data, string_t input) {
-		return meta_data.segment.heap->AddBlob(input);
+		return meta_data.segment.heap->CopyBlob(input);
 	}
 };
 

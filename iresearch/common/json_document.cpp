@@ -19,6 +19,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "simdutf.h"
 
 #include <absl/base/internal/endian.h>
@@ -1507,18 +1508,10 @@ bool JSONPathTree::Add(const std::vector<JSONPathStep> &steps, idx_t path) {
 	return true;
 }
 
-DUCKDB_NOINLINE static string_t CopyJSONText(ArenaAllocator &arena, std::string_view text) {
+static IRS_FORCE_INLINE string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
 	const auto size = UnsafeNumericCast<uint32_t>(text.size());
-	auto copy = char_ptr_cast(arena.Allocate(size));
-	memcpy(copy, text.data(), size);
-	return string_t(copy, size);
-}
-
-static inline string_t KeepJSONText(ArenaAllocator &arena, std::string_view text, bool borrow) {
-	if (borrow || text.size() <= string_t::INLINE_LENGTH) {
-		return string_t(text.data(), UnsafeNumericCast<uint32_t>(text.size()));
-	}
-	return CopyJSONText(arena, text);
+	const string_t value{text.data(), size};
+	return size <= string_t::INLINE_LENGTH || borrow ? value : arena.CopyLongString(value);
 }
 
 static simdjson::error_code KeepMinifiedJSON(ArenaAllocator &arena, std::string_view text, string_t &result,

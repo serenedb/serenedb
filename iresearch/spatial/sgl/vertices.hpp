@@ -413,6 +413,30 @@ double get_polygon_perimeter(const POLYGON &polygon, double perimeter = 0) {
 }
 
 template <typename VERTEX>
+class point_centroid {
+public:
+	template <typename VERTICES>
+	void add_point(const VERTICES &vertices) {
+		if (vertices.size() != 0) {
+			sum = sum + vertices[0];
+			count++;
+		}
+	}
+
+	bool is_empty() const {
+		return count == 0;
+	}
+
+	VERTEX get() const {
+		return sum / count;
+	}
+
+private:
+	VERTEX sum = {};
+	uint32_t count = 0;
+};
+
+template <typename VERTEX>
 class line_centroid {
 public:
 	template <typename VERTICES>

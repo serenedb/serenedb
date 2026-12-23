@@ -543,7 +543,7 @@ Removes vertices that fall within `tolerance`, using the Douglas-Peucker algorit
 
 #### `ST_Centroid(geom)` {#st_centroid-function}
 
-Returns the centre of mass of the geometry, which is not necessarily on the geometry itself. For a point that is, use `ST_PointOnSurface`.
+Returns the centre of mass of the geometry, which is not necessarily on the geometry itself. For a point that is, use `ST_PointOnSurface`. A geometry without area is weighed by the length of its lines and rings, and one without length by its points: the centroid of `LINESTRING(3 3, 3 3)` is `POINT (3 3)`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_centroid" />
 

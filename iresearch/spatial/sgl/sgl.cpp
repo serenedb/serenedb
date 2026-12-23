@@ -58,36 +58,28 @@ int32_t ops::get_max_surface_dimension(const geometry &geom, const bool ignore_e
 }
 
 bool ops::get_centroid(const geometry &geom, vertex_xyzm &centroid) {
-	switch (get_max_surface_dimension(geom, true)) {
-	case 0: {
-		vertex_xyzm sum = {};
-		uint32_t count = 0;
-		visit_parts_of<geometry_type::POINT>(geom, [&](const geometry &point) {
-			if (!point.is_empty()) {
-				sum = sum + point.get_vertex_xyzm(0);
-				count++;
-			}
-		});
-		centroid = sum / count;
-		return count != 0;
-	}
-	case 1: {
-		line_centroid<vertex_xyzm> lines;
-		visit_parts_of<geometry_type::LINESTRING>(
-		    geom, [&](const geometry &line) { lines.add_line(vertex_rows<vertex_xyzm>(line)); });
-		centroid = lines.get();
-		return !lines.is_empty();
-	}
-	case 2: {
+	const auto dimension = get_max_surface_dimension(geom, true);
+	if (dimension == 2) {
 		polygon_centroid<vertex_xyzm> polygons;
 		visit_parts_of<geometry_type::POLYGON>(
 		    geom, [&](const geometry &polygon) { polygons.add_polygon(polygon_rows<vertex_xyzm>(polygon)); });
-		centroid = polygons.get();
-		return !polygons.is_empty();
+		if (!polygons.is_empty()) {
+			centroid = polygons.get();
+			return true;
+		}
 	}
-	default:
-		return false;
+	if (dimension >= 1) {
+		line_centroid<vertex_xyzm> lines;
+		visit_vertex_arrays(geom, [&](const geometry &part) { lines.add_line(vertex_rows<vertex_xyzm>(part)); });
+		if (!lines.is_empty()) {
+			centroid = lines.get();
+			return true;
+		}
 	}
+	point_centroid<vertex_xyzm> points;
+	visit_vertex_arrays(geom, [&](const geometry &part) { points.add_point(vertex_rows<vertex_xyzm>(part)); });
+	centroid = points.get();
+	return !points.is_empty();
 }
 
 } // namespace sgl

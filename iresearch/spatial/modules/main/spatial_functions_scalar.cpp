@@ -886,7 +886,7 @@ struct ST_Centroid {
 		    args.data[0], result, args.size(), [](const LineStringType<2> &line) {
 			    sgl::line_centroid<sgl::vertex_xy> centroid;
 			    centroid.add_line(line);
-			    return centroid.get();
+			    return centroid.is_empty() && line.size() != 0 ? line[0] : centroid.get();
 		    });
 	}
 
@@ -898,7 +898,16 @@ struct ST_Centroid {
 		    args.data[0], result, args.size(), [](const PolygonType<2> &polygon) {
 			    sgl::polygon_centroid<sgl::vertex_xy> centroid;
 			    centroid.add_polygon(polygon);
-			    return centroid.get();
+			    if (!centroid.is_empty()) {
+				    return centroid.get();
+			    }
+			    sgl::line_centroid<sgl::vertex_xy> rings;
+			    sgl::point_centroid<sgl::vertex_xy> points;
+			    polygon.visit_rings([&](const auto &ring, bool) {
+				    rings.add_line(ring);
+				    points.add_point(ring);
+			    });
+			    return rings.is_empty() ? points.get() : rings.get();
 		    });
 	}
 

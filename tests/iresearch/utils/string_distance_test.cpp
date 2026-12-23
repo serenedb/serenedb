@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -33,6 +34,7 @@
 #include <vector>
 
 #include "tests_shared.hpp"
+#include "utils/thread_allocated_bytes.hpp"
 
 namespace {
 
@@ -48,7 +50,8 @@ constexpr EditMetric kEditMetrics[] = {
 };
 constexpr JaroMetric kJaroMetrics[] = {JaroMetric::Jaro,
                                        JaroMetric::JaroWinkler};
-constexpr TextUnit kUnits[] = {TextUnit::Byte, TextUnit::Character};
+constexpr TextUnit kUnits[] = {TextUnit::Byte, TextUnit::ByteToLower,
+                               TextUnit::Character};
 
 bool IsContinuation(char c) { return (static_cast<uint8_t>(c) & 0xC0) == 0x80; }
 
@@ -81,6 +84,8 @@ std::u32string Units(TextUnit unit, std::string_view text) {
     size_t length = 1;
     if (unit == TextUnit::Byte) {
       out.push_back(static_cast<uint8_t>(text[at]));
+    } else if (unit == TextUnit::ByteToLower) {
+      out.push_back(static_cast<uint8_t>(absl::ascii_tolower(text[at])));
     } else {
       while (at + length < text.size() && IsContinuation(text[at + length])) {
         ++length;
@@ -237,8 +242,18 @@ double ReferenceJaccard(std::u32string_view a, std::u32string_view b) {
          static_cast<double>(x.size() + y.size() - common);
 }
 
+const std::vector<std::string> kIdeographs = [] {
+  std::vector<std::string> ideographs;
+  for (int i = 0; i < 200; ++i) {
+    ideographs.push_back({'\xF0', '\xA0', static_cast<char>(0x80 | i >> 6),
+                          static_cast<char>(0x80 | (i & 0x3F))});
+  }
+  return ideographs;
+}();
 const std::vector<std::vector<std::string>> kAlphabets = {
+  kIdeographs,
   {"a", "b"},
+  {"a", "A", "b", "B", "@", "[", "z", "Z", "\xC3\x9A"},
   {"a", "b", "c", "d", "e", "f", "g", " "},
   {"a", "b", "\xC3\xA9", "\xC3\xBC"},
   {"\xD0\xB4", "\xD0\xB0", "\xD0\xBE", " "},
@@ -384,6 +399,13 @@ struct Batch {
   }
 };
 
+irs::DistanceBatch WithRows(irs::DistanceBatch batch,
+                            const std::vector<uint32_t>& rows) {
+  batch.rows = rows.data();
+  batch.count = rows.size();
+  return batch;
+}
+
 class StringDistanceTest : public ::testing::TestWithParam<bool> {
  protected:
   void SetUp() final {
@@ -471,6 +493,18 @@ TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
     });
 }
 
+TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
+  Draws draws{.rng = std::mt19937_64{40'000}};
+  const std::string a = draws.String(kIdeographs, 40'000);
+  const std::string b = draws.String(kIdeographs, 70);
+  for (const auto metric : kEditMetrics) {
+    EXPECT_EQ(ReferenceEdits(metric, Units(TextUnit::Character, a),
+                             Units(TextUnit::Character, b)),
+              static_cast<int64_t>(
+                irs::EditDistance(metric, TextUnit::Character, a, b)));
+  }
+}
+
 TEST_P(StringDistanceTest, weighted_distances_match_a_reference) {
   ForEachBatch(
     150, {.most = 150},
@@ -549,36 +583,104 @@ TEST_P(StringDistanceTest, a_cutoff_equal_to_the_similarity_keeps_it) {
 }
 
 TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
+  const auto matches = [](Draws&, const Batch& strings,
+                          const irs::DistanceBatch& batch) {
+    std::vector<int64_t> different(strings.a.size(), -2);
+    std::vector<double> overlap(strings.a.size(), -2);
+    std::vector<uint32_t> filled;
+    for (const uint32_t row : strings.rows) {
+      if (!Units(batch.unit, batch.a[row].AsView()).empty() &&
+          !Units(batch.unit, batch.b[row].AsView()).empty()) {
+        filled.push_back(row);
+      }
+    }
+    irs::HammingDistances(WithRows(batch, filled), different.data());
+    irs::JaccardSimilarities(WithRows(batch, filled), overlap.data());
+    for (const uint32_t row : filled) {
+      const auto a = Units(batch.unit, batch.a[row].AsView());
+      const auto b = Units(batch.unit, batch.b[row].AsView());
+      ASSERT_EQ(ReferenceHamming(a, b), different[row])
+        << strings.Describe(row);
+      ASSERT_EQ(ReferenceJaccard(a, b), overlap[row]) << strings.Describe(row);
+    }
+  };
+  ForEachBatch(250, {.most = 300}, matches);
+  ForEachBatch(40, {.least = 500, .most = 5000, .rows = 10}, matches);
+}
+
+TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
+  if constexpr (!tests::kHaveCounter) {
+    GTEST_SKIP() << "needs a jemalloc build to count allocations";
+  }
+  const auto allocates_nothing = [](std::string_view what, auto&& run) {
+    const uint64_t before = tests::ThreadAllocatedBytes();
+    run();
+    EXPECT_EQ(before, tests::ThreadAllocatedBytes()) << what;
+  };
   ForEachBatch(
-    250, {.most = 300},
-    [](Draws&, const Batch& strings, const irs::DistanceBatch& batch) {
-      std::vector<int64_t> different(strings.a.size(), -2);
-      std::vector<double> overlap(strings.a.size(), -2);
-      std::vector<uint32_t> filled;
+    80, {.most = 64, .rows = 2048},
+    [&](Draws& draws, const Batch& strings, const irs::DistanceBatch& all) {
+      std::vector<uint32_t> rows;
       for (const uint32_t row : strings.rows) {
-        if (!Units(batch.unit, batch.a[row].AsView()).empty() &&
-            !Units(batch.unit, batch.b[row].AsView()).empty()) {
-          filled.push_back(row);
+        if (Units(all.unit, all.a[row].AsView()).size() <= 64 &&
+            Units(all.unit, all.b[row].AsView()).size() <= 64) {
+          rows.push_back(row);
         }
       }
-      const irs::DistanceBatch rows{
-        .unit = batch.unit,
-        .a = batch.a,
-        .b = batch.b,
-        .rows = filled.data(),
-        .count = filled.size(),
-        .context = batch.context,
+      const auto batch = WithRows(all, rows);
+      const size_t size = strings.a.size();
+      const auto limits = draws.Limits(size, 10);
+      const std::vector<double> cutoffs(size, 0.8);
+      std::vector<int64_t> distances(size);
+      std::vector<double> similarities(size);
+      const auto for_each_pair = [&](auto&& f) {
+        for (const uint32_t row : rows) {
+          f(row, batch.a[row].AsView(), batch.b[row].AsView());
+        }
       };
-      irs::HammingDistances(rows, different.data());
-      irs::JaccardSimilarities(rows, overlap.data());
-      for (const uint32_t row : filled) {
-        const auto a = Units(batch.unit, batch.a[row].AsView());
-        const auto b = Units(batch.unit, batch.b[row].AsView());
-        ASSERT_EQ(ReferenceHamming(a, b), different[row])
-          << strings.Describe(row);
-        ASSERT_EQ(ReferenceJaccard(a, b), overlap[row])
-          << strings.Describe(row);
+      for (const auto metric : kEditMetrics) {
+        allocates_nothing("EditDistances", [&] {
+          irs::EditDistances(metric, batch, nullptr, distances.data());
+          irs::EditDistances(metric, batch, limits.data(), distances.data());
+        });
+        allocates_nothing("EditDistance", [&] {
+          for_each_pair(
+            [&](uint32_t row, std::string_view a, std::string_view b) {
+              distances[row] = static_cast<int64_t>(
+                irs::EditDistance(metric, batch.unit, a, b) +
+                irs::EditDistance(metric, batch.unit, a, b, limits[row]));
+            });
+        });
       }
+      for (const auto metric : kJaroMetrics) {
+        allocates_nothing("JaroSimilarities", [&] {
+          irs::JaroSimilarities(metric, batch, nullptr, similarities.data());
+          irs::JaroSimilarities(metric, batch, cutoffs.data(),
+                                similarities.data());
+        });
+        allocates_nothing("JaroSimilarity", [&] {
+          for_each_pair(
+            [&](uint32_t row, std::string_view a, std::string_view b) {
+              similarities[row] =
+                irs::JaroSimilarity(metric, batch.unit, a, b) +
+                irs::JaroSimilarity(metric, batch.unit, a, b, cutoffs[row]);
+            });
+        });
+      }
+      for (const int64_t scale : {1, 100'000}) {
+        allocates_nothing("WeightedEditDistances", [&] {
+          irs::WeightedEditDistances({.insertion = 2 * scale,
+                                      .deletion = 2 * scale,
+                                      .substitution = 3 * scale},
+                                     batch, distances.data());
+        });
+      }
+      allocates_nothing("HammingDistances", [&] {
+        irs::HammingDistances(batch, distances.data());
+      });
+      allocates_nothing("JaccardSimilarities", [&] {
+        irs::JaccardSimilarities(batch, similarities.data());
+      });
     });
 }
 

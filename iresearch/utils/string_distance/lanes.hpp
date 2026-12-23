@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 
 #include <algorithm>
 #include <array>
@@ -28,21 +29,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <optional>
+#include <memory>
 #include <span>
 #include <string_view>
-#include <type_traits>
 #include <utility>
-#include <vector>
 
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::string_distance {
 
@@ -53,6 +52,7 @@ inline constexpr size_t kLanes = 64;
 inline constexpr size_t kChunkUnits = 8;
 inline constexpr size_t kWordChunks = kWordBits / kChunkUnits;
 inline constexpr size_t kMaxPlanes = sizeof(char16_t);
+inline constexpr size_t kWindowRows = 2048;
 
 inline DistanceBatch ConstantFirst(DistanceBatch batch) noexcept {
   if (!batch.a.constant) {
@@ -60,28 +60,6 @@ inline DistanceBatch ConstantFirst(DistanceBatch batch) noexcept {
   }
   return batch;
 }
-
-class InterruptBudget {
- public:
-  explicit InterruptBudget(duckdb::ClientContext* context) noexcept
-    : _context{context} {}
-
-  IRS_FORCE_INLINE void Spend(size_t words) {
-    _spent += words;
-    if (_spent >= kWordsPerCheck) [[unlikely]] {
-      _spent = 0;
-      if (_context) {
-        _context->InterruptCheck();
-      }
-    }
-  }
-
- private:
-  static constexpr size_t kWordsPerCheck = size_t{1} << 21;
-
-  duckdb::ClientContext* _context;
-  size_t _spent = 0;
-};
 
 using Bytes = simd::Vec<uint8_t, kLanes>;
 
@@ -190,19 +168,29 @@ IRS_FORCE_INLINE std::array<Bytes, kBlock> Transpose(
   return rows;
 }
 
-struct LaneStrings {
-  std::array<const uint8_t*, kLanes> data;
-  std::array<size_t, kLanes> bytes;
-};
-
 IRS_FORCE_INLINE inline Bytes LowerLanes(const Bytes& units) noexcept {
   const auto halves = simd::Halves(units);
   return simd::Join(ToLower(halves[0]), ToLower(halves[1]));
 }
 
-IRS_FORCE_INLINE inline void LoadUnits(const LaneStrings& strings, size_t from,
-                                       size_t planes, bool lower,
-                                       Bytes* units) {
+struct LaneStrings {
+  std::array<const uint8_t*, kLanes> data;
+  std::array<size_t, kLanes> bytes;
+
+  void Set(size_t lane, const void* from, size_t size) noexcept {
+    data[lane] = static_cast<const uint8_t*>(from);
+    bytes[lane] = size;
+  }
+
+  void Close(size_t used) noexcept {
+    std::fill(data.begin() + used, data.end(), data[0]);
+    std::fill(bytes.begin() + used, bytes.end(), bytes[0]);
+  }
+};
+
+IRS_FORCE_INLINE inline void LoadUnitBlock(const LaneStrings& strings,
+                                           size_t from, size_t planes,
+                                           bool lower, Bytes* units) {
   for (size_t part = 0; part < planes; ++part) {
     const size_t offset = from * planes + part * kBlock;
     auto rows = Transpose([&](size_t lane) IRS_FORCE_INLINE {
@@ -232,28 +220,41 @@ class SharedPattern {
   static constexpr size_t kMaxUnits = 32 * kWordBits;
   static constexpr size_t kChunkCost = 14;
 
+  struct Tables {
+    simd::U8x16 low;
+    simd::U8x16 high;
+  };
+
   template<typename Unit>
-  explicit SharedPattern(std::span<const Unit> units)
-    : _planes{sizeof(Unit)},
+  static constexpr size_t kTables = sizeof(Unit) * kMaxUnits / kChunkUnits;
+
+  SharedPattern() = default;
+
+  template<typename Unit>
+  SharedPattern(std::span<const Unit> units, Tables* tables) noexcept
+    : _tables{tables},
+      _planes{sizeof(Unit)},
       _chunks{(units.size() + kWordBits - 1) / kWordBits * kWordChunks} {
-    _tables.resize(_planes * _chunks);
+    std::fill_n(tables, _planes * _chunks, Tables{});
     for (size_t i = 0; i < units.size(); ++i) {
       const auto bit = static_cast<uint8_t>(1U << (i % kChunkUnits));
       for (size_t plane = 0; plane < _planes; ++plane) {
         const auto byte = static_cast<uint8_t>(units[i] >> (8 * plane));
-        auto& tables = _tables[plane * _chunks + i / kChunkUnits];
-        tables.low[byte & 0x0F] |= bit;
-        tables.high[byte >> 4] |= bit;
+        auto& table = tables[plane * _chunks + i / kChunkUnits];
+        table.low[byte & 0x0F] |= bit;
+        table.high[byte >> 4] |= bit;
       }
     }
   }
+
+  explicit operator bool() const noexcept { return _chunks != 0; }
 
   template<typename Word>
   IRS_FORCE_INLINE static void Match(const SharedPattern& pattern,
                                      const Bytes* unit, size_t word,
                                      LaneWords<Word>& out) {
     std::array<Bytes, sizeof(Word)> match;
-    const Tables* tables = pattern._tables.data() + word * kWordChunks;
+    const Tables* tables = pattern._tables + word * kWordChunks;
     for (size_t plane = 0; plane < pattern._planes; ++plane) {
       const Bytes low = unit[plane] & uint8_t{0x0F};
       const Bytes high = unit[plane] >> 4;
@@ -268,14 +269,9 @@ class SharedPattern {
   }
 
  private:
-  struct Tables {
-    simd::U8x16 low{};
-    simd::U8x16 high{};
-  };
-
-  std::vector<Tables> _tables;
-  size_t _planes;
-  size_t _chunks;
+  const Tables* _tables = nullptr;
+  size_t _planes = 0;
+  size_t _chunks = 0;
 };
 
 class LanePatterns {
@@ -285,13 +281,18 @@ class LanePatterns {
 
   size_t planes = 1;
   size_t longest = 0;
-  ScratchVector<Bytes> units;
+  Bytes* units = nullptr;
 
   void Prepare(size_t unit_planes, size_t longest_pattern) {
     planes = unit_planes;
     longest = longest_pattern;
-    const size_t blocks = (longest + kBlock - 1) / kBlock * planes;
-    units.resize(std::max(units.size(), blocks * kBlock));
+    units = _inline.data();
+    if (longest > kWordBits) {
+      if (!_heap) {
+        _heap = std::make_unique_for_overwrite<Bytes[]>(kMaxUnits * kMaxPlanes);
+      }
+      units = _heap.get();
+    }
   }
 
   template<typename Word>
@@ -303,7 +304,7 @@ class LanePatterns {
     for (size_t i = 0;
          i < match.size() && first + i * kChunkUnits < patterns.longest; ++i) {
       const Bytes* pattern =
-        patterns.units.data() + (first + i * kChunkUnits) * patterns.planes;
+        patterns.units + (first + i * kChunkUnits) * patterns.planes;
       const auto collect = [&]<size_t kPlanes> IRS_FORCE_INLINE {
         for (size_t bit = 0; bit < kChunkUnits; ++bit) {
           Bytes different = unit[0] ^ pattern[bit * kPlanes];
@@ -322,6 +323,10 @@ class LanePatterns {
     }
     out = Widen<Word>(match.data());
   }
+
+ private:
+  std::array<Bytes, kWordBits * kMaxPlanes> _inline;
+  std::unique_ptr<Bytes[]> _heap;
 };
 
 struct LaneGroup {
@@ -334,7 +339,6 @@ struct LaneGroup {
   std::array<uint32_t, kLanes> pattern_size;
   std::array<uint32_t, kLanes> text_size;
   std::array<uint32_t, kLanes> at;
-  LaneStrings patterns;
   LaneStrings texts;
   std::array<Bytes, kBlock * kMaxPlanes> units;
 
@@ -392,8 +396,8 @@ IRS_FORCE_INLINE void ForEachUnit(LaneGroup& group, size_t words,
                                   InterruptBudget& budget, Step&& step) {
   for (size_t at = 0; at < group.longest_text; at += kBlock) {
     if (at != 0) {
-      Compiled<kIsa, LoadUnits>::Run(group.texts, at, group.planes, group.lower,
-                                     group.units.data());
+      Compiled<kIsa, LoadUnitBlock>::Run(group.texts, at, group.planes,
+                                         group.lower, group.units.data());
     }
     budget.Spend(words * kBlock * kLanes);
     const size_t end = std::min(kBlock, group.longest_text - at);
@@ -425,96 +429,103 @@ struct LaneShapeAxis
   }
 };
 
+struct UnitLanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
+  static constexpr size_t Of(size_t size) noexcept {
+    return std::bit_ceil(std::max(size, size_t{8}));
+  }
+};
+
 struct LaneRow {
-  const uint8_t* pattern;
-  const uint8_t* text;
+  uint32_t at : 31;
+  uint32_t swapped : 1;
+  uint32_t start;
   uint32_t pattern_size;
   uint32_t text_size;
-  uint32_t at;
 };
+
+inline constexpr size_t kExactTextBits = 6;
+inline constexpr size_t kTextOctaveBits = 3;
+inline constexpr size_t kTextBuckets =
+  (size_t{1} << kExactTextBits) + ((32 - kExactTextBits) << kTextOctaveBits);
+
+constexpr size_t TextBucket(size_t size) noexcept {
+  const auto width = static_cast<size_t>(std::bit_width(size));
+  if (width <= kExactTextBits) {
+    return size;
+  }
+  const size_t octave = width - kExactTextBits - 1;
+  return (size_t{1} << kExactTextBits) + (octave << kTextOctaveBits) +
+         ((size >> (width - kTextOctaveBits - 1)) &
+          ((size_t{1} << kTextOctaveBits) - 1));
+}
+
+constexpr size_t PatternBucket(size_t size) noexcept {
+  const size_t chunks = (size + kChunkUnits - 1) / kChunkUnits;
+  return chunks <= kWordChunks ? static_cast<size_t>(std::bit_width(chunks - 1))
+                               : 2 + (chunks + kWordChunks - 1) / kWordChunks;
+}
 
 class RowOrder {
  public:
-  std::span<const uint32_t> Sort(std::span<const LaneRow> rows) {
+  std::span<const uint16_t> Sort(std::span<const LaneRow> rows) noexcept {
+    SDB_ASSERT(rows.size() <= kWindowRows);
     size_t least = std::numeric_limits<size_t>::max();
     size_t most = 0;
-    _keys.resize(rows.size());
     for (size_t i = 0; i < rows.size(); ++i) {
       const size_t key = PatternBucket(rows[i].pattern_size) * kTextBuckets +
                          TextBucket(rows[i].text_size);
-      _keys[i] = static_cast<uint32_t>(key);
+      _keys[i] = static_cast<uint16_t>(key);
       least = std::min(least, key);
       most = std::max(most, key);
     }
-    _starts.assign(most - least + 2, 0);
-    for (const uint32_t key : _keys) {
-      ++_starts[key - least + 1];
+    const size_t buckets = most - least + 2;
+    SDB_ASSERT(buckets <= _starts.size());
+    std::fill_n(_starts.begin(), buckets, 0);
+    for (size_t i = 0; i < rows.size(); ++i) {
+      ++_starts[_keys[i] - least + 1];
     }
-    for (size_t i = 1; i < _starts.size(); ++i) {
+    for (size_t i = 1; i < buckets; ++i) {
       _starts[i] += _starts[i - 1];
     }
-    _order.resize(rows.size());
     for (size_t i = 0; i < rows.size(); ++i) {
-      _order[_starts[_keys[i] - least]++] = static_cast<uint32_t>(i);
+      _order[_starts[_keys[i] - least]++] = static_cast<uint16_t>(i);
     }
-    return _order;
+    return {_order.data(), rows.size()};
   }
 
  private:
-  static constexpr size_t kExactBits = 6;
-  static constexpr size_t kOctaveBits = 3;
-  static constexpr size_t kTextBuckets =
-    (size_t{1} << kExactBits) + ((32 - kExactBits) << kOctaveBits);
+  static constexpr size_t kPatternBuckets =
+    PatternBucket(LanePatterns::kMaxUnits) + 1;
 
-  static constexpr size_t TextBucket(size_t size) noexcept {
-    const auto width = static_cast<size_t>(std::bit_width(size));
-    if (width <= kExactBits) {
-      return size;
-    }
-    const size_t octave = width - kExactBits - 1;
-    return (size_t{1} << kExactBits) + (octave << kOctaveBits) +
-           ((size >> (width - kOctaveBits - 1)) &
-            ((size_t{1} << kOctaveBits) - 1));
-  }
-
-  static constexpr size_t PatternBucket(size_t size) noexcept {
-    const size_t chunks = (size + kChunkUnits - 1) / kChunkUnits;
-    return chunks <= kWordChunks
-             ? static_cast<size_t>(std::bit_width(chunks - 1))
-             : 2 + (chunks + kWordChunks - 1) / kWordChunks;
-  }
-
-  ScratchVector<uint32_t> _keys;
-  std::vector<uint32_t> _starts;
-  ScratchVector<uint32_t> _order;
+  std::array<uint16_t, kWindowRows> _keys;
+  std::array<uint16_t, kPatternBuckets * kTextBuckets + 1> _starts;
+  std::array<uint16_t, kWindowRows> _order;
 };
 
 template<typename Kernel>
 class LaneRun {
  public:
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
-    : _kernel{kernel}, _batch{ConstantFirst(batch)}, _heads{batch.context} {
-    _group.lower = _batch.unit == TextUnit::ByteToLower;
+    : _kernel{kernel},
+      _batch{ConstantFirst(batch)},
+      _lower{_batch.unit == TextUnit::ByteToLower} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
-    }
-    if (!_shared) {
-      _own.emplace();
     }
   }
 
   void Run() {
-    if (_shared) {
-      CollectConstant();
-    } else {
-      CollectColumns();
+    for (size_t from = 0; from < _batch.count; from += kWindowRows) {
+      const size_t to = std::min(_batch.count, from + kWindowRows);
+      _narrow = 0;
+      if (_shared) {
+        CollectConstant(from, to);
+      } else {
+        CollectColumns(from, to);
+      }
+      RunRows({_rows.data(), _narrow}, 1);
+      RunWideRows();
     }
-    RunRows(_narrow_rows, 1);
-    _wide_rows.reserve(_deferred.size());
-    for (const uint32_t at : _deferred) {
-      RunDeferred(at);
-    }
-    RunRows(_wide_rows, sizeof(char16_t));
   }
 
  private:
@@ -522,44 +533,45 @@ class LaneRun {
   static constexpr size_t kAloneStepCost = 8;
   static constexpr size_t kAloneRowCost = 128;
 
+  using Tables = SharedPattern::Tables;
+
   void PrepareConstant(std::string_view pattern) {
     constexpr size_t kMost =
       std::min(Kernel::kMaxUnits, SharedPattern::kMaxUnits);
-    if (pattern.size() / sizeof(char32_t) > kMost) {
+    const size_t size = CountUnits(_batch.unit, pattern);
+    if (size == 0 || size > kMost) {
       return;
     }
     _constant = pattern;
-    _pattern_bytes = AsBytes(pattern);
-    if (_batch.unit == TextUnit::Character) {
-      _folded.resize(pattern.size() + kDecodeMargin);
-      _pattern_bytes = {_folded.data(),
-                        DecodeCharacters(pattern, _folded.data()).size};
-      _pattern_units.resize(pattern.size() + kDecodeMargin);
-      _pattern = DecodeCharacters(pattern, _pattern_units.data());
-    } else if (_batch.unit == TextUnit::ByteToLower) {
-      _folded.resize(pattern.size() + kBlock);
-      _pattern_bytes = LowerInto(pattern, _folded.data());
-    }
-    _pattern.size = _pattern_bytes.size();
-    if (_pattern.size != 0 && _pattern.size <= kMost) {
-      _shared.emplace(_pattern_bytes);
+    _pattern =
+      _batch.unit == TextUnit::Byte
+        ? AsBytes(pattern)
+        : LoadUnits(_batch.unit, pattern, _folded.data(), UnitCodes<uint8_t>{});
+    _shared = {_pattern, _tables.data()};
+  }
+
+  void ShareCharacters() {
+    _codes.count = 0;
+    const auto decoded = Decode(_constant, Side::Pattern, _characters.data());
+    _exact = decoded.exact;
+    _shared_wide = {std::span<const char16_t>{_characters.data(), decoded.size},
+                    _wide_tables.data()};
+  }
+
+  uint32_t RowAt(size_t i) const noexcept {
+    return _batch.rows ? _batch.rows[i] : static_cast<uint32_t>(i);
+  }
+
+  bool IsLimited() const noexcept {
+    if constexpr (Kernel::kHasLimits) {
+      return _kernel.IsLimited();
+    } else {
+      return false;
     }
   }
 
   bool NeedsDecoding(std::string_view text) const noexcept {
     return text.size() > Kernel::kMaxUnits || !IsNarrow(_batch.unit, text);
-  }
-
-  bool IsLonger(std::string_view text, size_t most) const noexcept {
-    return text.size() > most && (text.size() / sizeof(char32_t) > most ||
-                                  CountUnits(_batch.unit, text) > most);
-  }
-
-  bool IsTooLong(std::string_view a, std::string_view b) const noexcept {
-    return a.size() + b.size() + 2 * kDecodeMargin > kArenaUnits ||
-           IsLonger(a, Kernel::kMaxUnits) || IsLonger(b, Kernel::kMaxUnits) ||
-           (IsLonger(a, LanePatterns::kMaxUnits) &&
-            IsLonger(b, LanePatterns::kMaxUnits));
   }
 
   bool AreEqual(std::string_view a, std::string_view b) const noexcept {
@@ -594,20 +606,18 @@ class LaneRun {
       absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
   }
 
-  void CollectConstant() {
+  void CollectConstant(size_t from, size_t to) {
     const StringArgument texts = _batch.b;
-    const uint32_t* const rows = _batch.rows;
-    const size_t count = _batch.count;
     const size_t constant_size = _constant.size();
     const auto constant =
       LoadBlock(AsBytes(_constant).data(), constant_size, 0);
-    _group.pattern_size.fill(static_cast<uint32_t>(_pattern.size));
+    _short.pattern_size.fill(static_cast<uint32_t>(_pattern.size()));
     size_t lane = 0;
-    for (size_t i = 0; i < count; ++i) {
-      const uint32_t at = rows ? rows[i] : static_cast<uint32_t>(i);
+    for (size_t i = from; i < to; ++i) {
+      const uint32_t at = RowAt(i);
       const auto& text = texts[at];
       if (!IsShort(text)) {
-        AddLongText(text.AsView(), at);
+        AddText(text.AsView(), at);
         continue;
       }
       const auto units = LoadShort(text);
@@ -615,8 +625,8 @@ class LaneRun {
         continue;
       }
       _short_texts[lane] = units;
-      _group.text_size[lane] = static_cast<uint32_t>(text.GetSize());
-      _group.at[lane] = at;
+      _short.text_size[lane] = static_cast<uint32_t>(text.GetSize());
+      _short.at[lane] = at;
       if (++lane == kLanes) {
         RunShort(lane);
         lane = 0;
@@ -627,18 +637,16 @@ class LaneRun {
     }
   }
 
-  void CollectColumns() {
+  void CollectColumns(size_t from, size_t to) {
     const StringArgument patterns = _batch.a;
     const StringArgument texts = _batch.b;
-    const uint32_t* const rows = _batch.rows;
-    const size_t count = _batch.count;
     size_t lane = 0;
-    for (size_t i = 0; i < count; ++i) {
-      const uint32_t at = rows ? rows[i] : static_cast<uint32_t>(i);
+    for (size_t i = from; i < to; ++i) {
+      const uint32_t at = RowAt(i);
       const auto& pattern = patterns[at];
       const auto& text = texts[at];
       if (!IsShort(pattern) || !IsShort(text)) {
-        AddLongPair(pattern.AsView(), text.AsView(), at);
+        AddPair(pattern.AsView(), text.AsView(), at);
         continue;
       }
       const auto pattern_units = LoadShort(pattern);
@@ -649,9 +657,9 @@ class LaneRun {
       }
       _short_patterns[lane] = pattern_units;
       _short_texts[lane] = text_units;
-      _group.pattern_size[lane] = static_cast<uint32_t>(pattern.GetSize());
-      _group.text_size[lane] = static_cast<uint32_t>(text.GetSize());
-      _group.at[lane] = at;
+      _short.pattern_size[lane] = static_cast<uint32_t>(pattern.GetSize());
+      _short.text_size[lane] = static_cast<uint32_t>(text.GetSize());
+      _short.at[lane] = at;
       if (++lane == kLanes) {
         RunShort(lane);
         lane = 0;
@@ -662,9 +670,9 @@ class LaneRun {
     }
   }
 
-  void AddLongText(std::string_view text, uint32_t at) {
+  void AddText(std::string_view text, uint32_t at) {
     if (text.empty()) {
-      _kernel.OneEmpty(at, _pattern.size);
+      _kernel.OneEmpty(at, _pattern.size());
       return;
     }
     if (AreEqual(text, _constant)) {
@@ -672,81 +680,29 @@ class LaneRun {
       return;
     }
     if (NeedsDecoding(text)) {
-      _deferred.push_back(at);
+      AddWide(_constant, text, at);
       return;
     }
-    if (!Settles(_pattern_bytes, AsBytes(text), at)) {
-      AddNarrow(_pattern_bytes, AsBytes(text), at);
+    if (Settles(_pattern, AsBytes(text), at)) {
+      return;
     }
+    _rows[_narrow++] = {.at = at,
+                        .pattern_size = static_cast<uint32_t>(_pattern.size()),
+                        .text_size = static_cast<uint32_t>(text.size())};
   }
 
-  template<typename Unit>
-  bool Settles(std::span<const Unit> pattern, std::span<const Unit> text,
-               uint32_t at) {
-    if constexpr (Kernel::kHasLimits) {
-      return _kernel.IsLimited() &&
-             (_group.lower
-                ? _kernel.ExceedsLimit(pattern.size(), text.size(), at)
-                : _kernel.Settles(pattern, text, !_own, at));
-    } else {
-      return false;
-    }
-  }
-
-  std::span<const char16_t> DecodeHead(std::string_view text, size_t most,
-                                       TrackedBuffer& buffer) {
-    constexpr size_t kUsualBytes = 3;
-    size_t size = std::min(text.size(), kUsualBytes * most);
-    while (size != 0 && Splits(_batch.unit, text, size)) {
-      --size;
-    }
-    const auto units = DecodeInto<char16_t>(buffer, text.substr(0, size)).units;
-    return units.first(std::min(units.size(), most));
-  }
-
-  bool HeadsExceedLimit(std::string_view a, size_t a_units, std::string_view b,
-                        size_t b_units, uint32_t at) {
-    const auto [shorter, longer] = std::minmax(a_units, b_units);
-    const size_t head = _kernel.HeadUnits(shorter, at);
-    if (head == 0) {
-      return false;
-    }
-    const size_t gap = longer - shorter;
-    const auto wanted = [&](size_t units) {
-      return units == shorter ? head : head + gap;
-    };
-    auto a_head = _shared ? std::span<const char16_t>{_pattern_units.data(),
-                                                      wanted(a_units)}
-                          : DecodeHead(a, wanted(a_units), _heads.a);
-    auto b_head = DecodeHead(b, wanted(b_units), _heads.b);
-    if (a_units > b_units) {
-      std::swap(a_head, b_head);
-    }
-    const size_t reached = std::min(a_head.size() + gap, b_head.size());
-    return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
-                                                 b_head.first(reached), at);
-  }
-
-  void AddNarrow(std::span<const uint8_t> pattern,
-                 std::span<const uint8_t> text, uint32_t at) {
-    if (_narrow_rows.empty()) {
-      _narrow_rows.reserve(_batch.count);
-    }
-    _narrow_rows.emplace_back(pattern.data(), text.data(),
-                              static_cast<uint32_t>(pattern.size()),
-                              static_cast<uint32_t>(text.size()), at);
-  }
-
-  void AddLongPair(std::string_view a, std::string_view b, uint32_t at) {
-    if (a.size() > b.size()) {
+  void AddPair(std::string_view a, std::string_view b, uint32_t at) {
+    const bool swapped = a.size() > b.size();
+    if (swapped) {
       std::swap(a, b);
     }
     if constexpr (Kernel::kHasLimits) {
-      if (_kernel.IsLimited() && _kernel.ExceedsLimit(a.size(), b.size(), at) &&
+      if (IsLimited() && _kernel.ExceedsLimit(a.size(), b.size(), at) &&
           !NeedsDecoding(a) && !NeedsDecoding(b)) {
         return;
       }
     }
+    const char* const begin = a.data();
     if constexpr (Kernel::kStripsAffixes) {
       if (!a.empty()) {
         StripAffixes(_batch.unit, a, b);
@@ -760,7 +716,7 @@ class LaneRun {
       return;
     }
     if (NeedsDecoding(a) || NeedsDecoding(b)) {
-      _deferred.push_back(at);
+      AddWide(a, b, at);
       return;
     }
     if (Settles(AsBytes(a), AsBytes(b), at)) {
@@ -770,164 +726,271 @@ class LaneRun {
       _kernel.Pair(a, b, at);
       return;
     }
-    AddNarrow(AsBytes(a), AsBytes(b), at);
+    _rows[_narrow++] = {.at = at,
+                        .swapped = swapped,
+                        .start = static_cast<uint32_t>(a.data() - begin),
+                        .pattern_size = static_cast<uint32_t>(a.size()),
+                        .text_size = static_cast<uint32_t>(b.size())};
   }
 
-  void RunAlone(uint32_t at) {
-    _kernel.Pair(_batch.a[at].AsView(), _batch.b[at].AsView(), at);
+  template<typename Unit>
+  bool Settles(std::span<const Unit> pattern, std::span<const Unit> text,
+               uint32_t at) {
+    if constexpr (Kernel::kHasLimits) {
+      return IsLimited() &&
+             (_lower ? _kernel.ExceedsLimit(pattern.size(), text.size(), at)
+                     : _kernel.Settles(pattern, text, bool{_shared}, at));
+    } else {
+      return false;
+    }
   }
 
-  void RunDeferred(uint32_t at) {
-    std::string_view a = _shared ? std::string_view{} : _batch.a[at].AsView();
+  Decoded Decode(std::string_view text, Side side, char16_t* out) noexcept {
+    return DecodeCharacters<char16_t>(text, out,
+                                      {.codes = &_codes, .side = side});
+  }
+
+  bool HeadsExceedLimit(std::string_view a, size_t a_units, std::string_view b,
+                        size_t b_units, uint32_t at) {
+    constexpr size_t kUsualBytes = 3;
+    constexpr size_t kMostUnits = 1024;
+    const auto [shorter, longer] = std::minmax(a_units, b_units);
+    const size_t gap = longer - shorter;
+    const size_t head = _kernel.HeadUnits(shorter, at);
+    if (head == 0 || head + gap > kMostUnits) {
+      return false;
+    }
+    std::array<char16_t, 2 * (kUsualBytes * kMostUnits + kDecodeMargin)> heads;
+    const auto decode = [&](std::string_view text, size_t units, Side side) {
+      char16_t* const out =
+        heads.data() + (side == Side::Pattern ? 0 : heads.size() / 2);
+      const size_t most = head + units - shorter;
+      const size_t size =
+        Decode(TakeWindow(_batch.unit, text, kUsualBytes * most), side, out)
+          .size;
+      return std::span<const char16_t>{out, std::min(size, most)};
+    };
+    auto a_head = _shared ? std::span<const char16_t>{_characters.data(),
+                                                      head + a_units - shorter}
+                          : decode(a, a_units, Side::Pattern);
+    auto b_head = decode(b, b_units, Side::Text);
+    if (a_units > b_units) {
+      std::swap(a_head, b_head);
+    }
+    const size_t reached = std::min(a_head.size() + gap, b_head.size());
+    return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
+                                                 b_head.first(reached), at);
+  }
+
+  size_t RoomFor(std::string_view a, std::string_view b) const noexcept {
+    return (_shared ? 0 : a.size()) + b.size() + kDecodeMargin;
+  }
+
+  bool SettlesLong(std::string_view a, std::string_view b, uint32_t at) {
+    const size_t a_units =
+      _shared ? _pattern.size() : CountUnits(_batch.unit, a);
+    const size_t b_units = CountUnits(_batch.unit, b);
+    if constexpr (Kernel::kHasLimits) {
+      if (IsLimited() && (_kernel.ExceedsLimit(a_units, b_units, at) ||
+                          HeadsExceedLimit(a, a_units, b, b_units, at))) {
+        return true;
+      }
+    }
+    const auto [shorter, longer] = std::minmax(a_units, b_units);
+    if (longer <= Kernel::kMaxUnits && RoomFor(a, b) <= kArenaUnits &&
+        (_shared || shorter <= LanePatterns::kMaxUnits)) {
+      return false;
+    }
+    _kernel.Pair(a, b, at);
+    return true;
+  }
+
+  void AddWide(std::string_view a, std::string_view b, uint32_t at) {
+    constexpr size_t kShortBytes =
+      std::min(Kernel::kMaxUnits, LanePatterns::kMaxUnits);
+    if (_batch.unit != TextUnit::Character) {
+      _kernel.Pair(a, b, at);
+      return;
+    }
+    if (!_shared) {
+      _codes.count = 0;
+    } else if (!_shared_wide) {
+      ShareCharacters();
+    }
+    if ((IsLimited() || std::max(a.size(), b.size()) > kShortBytes) &&
+        SettlesLong(a, b, at)) {
+      return;
+    }
+    if (RoomFor(a, b) > kArenaUnits - _arena_used) {
+      RunWideRows();
+    }
+    char16_t* const units = _arena.data() + _arena_used;
+    const Decoded first = _shared
+                            ? Decoded{.size = _pattern.size(), .exact = _exact}
+                            : Decode(a, Side::Pattern, units);
+    if (!first.exact) {
+      _kernel.Pair(a, b, at);
+      return;
+    }
+    char16_t* const text = _shared ? units : units + first.size;
+    const size_t second = Decode(b, Side::Text, text).size;
+    if (first.size == 0 || second == 0) {
+      _kernel.OneEmpty(at, first.size + second);
+      return;
+    }
+    if (Settles(std::span<const char16_t>{_shared ? _characters.data() : units,
+                                          first.size},
+                std::span<const char16_t>{text, second}, at)) {
+      return;
+    }
+    const bool swapped = !_shared && first.size > second;
+    const auto [shorter, longer] = std::minmax(first.size, second);
+    _rows[kWindowRows - ++_wide] = {
+      .at = at,
+      .swapped = swapped,
+      .start = static_cast<uint32_t>(_arena_used),
+      .pattern_size = static_cast<uint32_t>(_shared ? first.size : shorter),
+      .text_size = static_cast<uint32_t>(_shared ? second : longer)};
+    _arena_used += static_cast<size_t>(text - units) + second;
+    if (_wide % kLanes == 0 &&
+        kArenaUnits - _arena_used < _arena_used / _wide * kLanes) {
+      RunWideRows();
+    }
+  }
+
+  void AddShortWide(uint32_t at) {
+    std::string_view a = _batch.a[at].AsView();
     std::string_view b = _batch.b[at].AsView();
     if constexpr (Kernel::kStripsAffixes) {
       if (!_shared) {
         StripAffixes(_batch.unit, a, b);
       }
     }
-    if constexpr (Kernel::kHasLimits) {
-      if (_kernel.IsLimited()) {
-        const size_t a_units =
-          _shared ? _pattern.size : CountUnits(_batch.unit, a);
-        const size_t b_units = CountUnits(_batch.unit, b);
-        if (_kernel.ExceedsLimit(a_units, b_units, at) ||
-            HeadsExceedLimit(a, a_units, b, b_units, at)) {
-          return;
-        }
-      }
-    }
-    if (IsTooLong(a, b)) {
-      RunAlone(at);
-      return;
-    }
-    if (_arena.size() - _arena_used < a.size() + b.size() + 2 * kDecodeMargin) {
-      RunRows(_wide_rows, sizeof(char16_t));
-      _wide_rows.clear();
-      _arena_used = 0;
-      _arena.resize(kArenaUnits);
-    }
-    const size_t arena_used = _arena_used;
-    const char16_t* pattern_units = _pattern_units.data();
-    Decoded pattern = _pattern;
-    if (!_shared) {
-      char16_t* units = _arena.data() + _arena_used;
-      pattern_units = units;
-      pattern = DecodeCharacters(a, units);
-      _arena_used += pattern.size + kDecodeWindow;
-    }
-    char16_t* text_units = _arena.data() + _arena_used;
-    const Decoded text = DecodeCharacters(b, text_units);
-    _arena_used += text.size + kDecodeWindow;
-    if (pattern.size == 0 || text.size == 0) {
-      _kernel.OneEmpty(at, pattern.size + text.size);
-      return;
-    }
-    LaneRow row{reinterpret_cast<const uint8_t*>(pattern_units),
-                reinterpret_cast<const uint8_t*>(text_units),
-                static_cast<uint32_t>(pattern.size),
-                static_cast<uint32_t>(text.size), at};
-    if (!_shared && row.pattern_size > row.text_size) {
-      std::swap(row.pattern, row.text);
-      std::swap(row.pattern_size, row.text_size);
-    }
-    if (!pattern.exact && !text.exact) {
-      RunAlone(at);
-      return;
-    }
-    if (Settles(std::span{pattern_units, pattern.size},
-                std::span<const char16_t>{text_units, text.size}, at)) {
-      _arena_used = arena_used;
-      return;
-    }
-    _wide_rows.push_back(row);
+    AddWide(a, b, at);
   }
 
   void RunShort(size_t count) {
     std::fill(_short_texts.begin() + count, _short_texts.end(),
               _short_texts[0]);
-    _group.Close(count, 1);
-    if (_own) {
+    _short.Close(count, 1);
+    if (!_shared) {
       std::fill(_short_patterns.begin() + count, _short_patterns.end(),
                 _short_patterns[0]);
-      _own->Prepare(1, _group.longest_pattern);
+      _own.Prepare(1, _short.longest_pattern);
     }
     Bytes seen{};
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
       using Load = Compiled<kIsa, LoadShortTexts>;
-      Load::Run(_short_texts, _group.lower, _group.units.data(), seen);
-      if (_own) {
-        Load::Run(_short_patterns, _group.lower, _own->units.data(), seen);
+      Load::Run(_short_texts, _lower, _short.units.data(), seen);
+      if (!_shared) {
+        Load::Run(_short_patterns, _lower, _own.units, seen);
       }
     });
-    const uint64_t wide =
+    uint64_t wide =
       _batch.unit == TextUnit::Character
         ? simd::MoveMask(seen >= kNonAscii) & (~uint64_t{0} >> (kLanes - count))
         : 0;
     if (2 * static_cast<size_t>(std::popcount(wide)) > count) {
       RunDecoded(count);
-    } else {
-      RunGroup();
-      Defer(wide);
+      return;
     }
-  }
-
-  void Defer(uint64_t lanes) {
-    for (; lanes != 0; lanes &= lanes - 1) {
-      _deferred.push_back(
-        _group.at[static_cast<size_t>(std::countr_zero(lanes))]);
+    RunGroup(_short);
+    for (; wide != 0; wide &= wide - 1) {
+      AddShortWide(_short.at[static_cast<size_t>(std::countr_zero(wide))]);
     }
   }
 
   void RunDecoded(size_t count) {
-    constexpr size_t kSlotUnits = 24;
-    if (_arena.empty()) {
-      _arena.resize(kArenaUnits);
-      std::fill_n(_arena.data(), 2 * kLanes * kSlotUnits, u'\0');
+    constexpr size_t kSlotUnits = kBlock + kDecodeWindow;
+    std::array<char16_t, 2 * kLanes * kSlotUnits> units;
+    LaneStrings patterns;
+    if (_shared && !_shared_wide) {
+      ShareCharacters();
     }
-    const auto decode = [&](const ShortTexts& texts, char16_t* slots,
-                            LaneStrings& units,
-                            std::array<uint32_t, kLanes>& sizes) {
-      uint64_t folded = 0;
-      for (size_t lane = 0; lane < kLanes; ++lane) {
-        char16_t* slot = slots + (lane < count ? lane : 0) * kSlotUnits;
-        units.data[lane] = reinterpret_cast<const uint8_t*>(slot);
-        units.bytes[lane] = kSlotUnits * sizeof(char16_t);
-        if (lane < count) {
-          const Decoded decoded = DecodeShort(texts[lane], sizes[lane], slot);
-          sizes[lane] = static_cast<uint32_t>(decoded.size);
-          folded |= uint64_t{!decoded.exact} << lane;
-        }
+    if (!_exact) {
+      for (size_t lane = 0; lane < count; ++lane) {
+        RunAlone(_short.at[lane]);
       }
-      return folded;
-    };
-    uint64_t alone =
-      decode(_short_texts, _arena.data(), _group.texts, _group.text_size);
-    if (_own) {
-      alone &= decode(_short_patterns, _arena.data() + kLanes * kSlotUnits,
-                      _group.patterns, _group.pattern_size);
-    } else if (_pattern.exact) {
-      alone = 0;
+      return;
     }
-    _group.Close(count, sizeof(char16_t));
-    LoadGroup();
-    RunGroup();
-    Defer(alone);
+    char16_t* slot = units.data();
+    const auto decode = [&](size_t lane, const ShortTexts& texts, Side side,
+                            std::array<uint32_t, kLanes>& sizes,
+                            LaneStrings& strings) {
+      const auto decoded = DecodeShort(texts[lane], sizes[lane], slot,
+                                       {.codes = &_codes, .side = side});
+      sizes[lane] = static_cast<uint32_t>(decoded.size);
+      strings.Set(lane, slot, kSlotUnits * sizeof(char16_t));
+      slot += kSlotUnits;
+    };
+    for (size_t lane = 0; lane < count; ++lane) {
+      if (!_shared) {
+        _codes.count = 0;
+        decode(lane, _short_patterns, Side::Pattern, _short.pattern_size,
+               patterns);
+      }
+      decode(lane, _short_texts, Side::Text, _short.text_size, _short.texts);
+    }
+    LoadGroup(_short, patterns, count, sizeof(char16_t));
+    RunGroup(_short);
   }
 
-  void LoadGroup() {
-    const size_t planes = _group.planes;
-    const bool lower = _group.lower;
-    if (_own) {
-      _own->Prepare(planes, _group.longest_pattern);
+  void LoadGroup(LaneGroup& group, LaneStrings& patterns, size_t count,
+                 size_t planes) {
+    group.Close(count, planes);
+    group.texts.Close(count);
+    if (!_shared) {
+      patterns.Close(count);
+      _own.Prepare(planes, group.longest_pattern);
     }
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
-      using Load = Compiled<kIsa, LoadUnits>;
-      Load::Run(_group.texts, 0, planes, lower, _group.units.data());
-      for (size_t at = 0; _own && at < _group.longest_pattern; at += kBlock) {
-        Load::Run(_group.patterns, at, planes, lower,
-                  _own->units.data() + at * planes);
+      using Load = Compiled<kIsa, LoadUnitBlock>;
+      Load::Run(group.texts, 0, planes, _lower, group.units.data());
+      for (size_t at = 0; !_shared && at < group.longest_pattern;
+           at += kBlock) {
+        Load::Run(patterns, at, planes, _lower, _own.units + at * planes);
       }
     });
+  }
+
+  void RunAlone(uint32_t at) {
+    _kernel.Pair(_batch.a[at].AsView(), _batch.b[at].AsView(), at);
+  }
+
+  void SetLane(LaneGroup& group, LaneStrings& patterns, size_t lane,
+               size_t planes, const LaneRow& row) const noexcept {
+    if (planes == 1) {
+      const auto units = [&](const StringArgument& side) {
+        return side[row.at].GetData() + row.start;
+      };
+      group.texts.Set(lane, units(row.swapped ? _batch.a : _batch.b),
+                      row.text_size);
+      if (!_shared) {
+        patterns.Set(lane, units(row.swapped ? _batch.b : _batch.a),
+                     row.pattern_size);
+      }
+      return;
+    }
+    const auto readable = [](size_t units) {
+      return (units * sizeof(char16_t) + kBlock - 1) / kBlock * kBlock;
+    };
+    const char16_t* const first = _arena.data() + row.start;
+    if (_shared) {
+      group.texts.Set(lane, first, readable(row.text_size));
+      return;
+    }
+    const char16_t* const second =
+      first + (row.swapped ? row.text_size : row.pattern_size);
+    group.texts.Set(lane, row.swapped ? first : second,
+                    readable(row.text_size));
+    patterns.Set(lane, row.swapped ? second : first,
+                 readable(row.pattern_size));
+  }
+
+  void RunWideRows() {
+    RunRows({_rows.data() + kWindowRows - _wide, _wide}, sizeof(char16_t));
+    _wide = 0;
+    _arena_used = 0;
   }
 
   void RunRows(std::span<const LaneRow> rows, size_t planes) {
@@ -935,85 +998,82 @@ class LaneRun {
       return;
     }
     const auto order = _order.Sort(rows);
-    const auto readable = [&](uint32_t size) -> size_t {
-      return planes == 1 ? size
-                         : (size * planes + kBlock - 1) / kBlock * kBlock;
-    };
+    LaneGroup group;
+    LaneStrings patterns;
     for (size_t from = 0; from < order.size(); from += kLanes) {
       const size_t count = std::min(kLanes, order.size() - from);
       size_t alone_cost = 0;
-      for (size_t lane = 0; lane < kLanes; ++lane) {
-        const LaneRow& row = rows[order[from + (lane < count ? lane : 0)]];
-        _group.pattern_size[lane] = row.pattern_size;
-        _group.text_size[lane] = row.text_size;
-        _group.at[lane] = row.at;
-        _group.texts.data[lane] = row.text;
-        _group.texts.bytes[lane] = readable(row.text_size);
-        _group.patterns.data[lane] = row.pattern;
-        _group.patterns.bytes[lane] = readable(row.pattern_size);
+      size_t longest_pattern = 0;
+      size_t longest_text = 0;
+      for (size_t lane = 0; lane < count; ++lane) {
+        const LaneRow& row = rows[order[from + lane]];
+        group.pattern_size[lane] = row.pattern_size;
+        group.text_size[lane] = row.text_size;
+        group.at[lane] = row.at;
+        SetLane(group, patterns, lane, planes, row);
+        longest_pattern = std::max<size_t>(longest_pattern, row.pattern_size);
+        longest_text = std::max<size_t>(longest_text, row.text_size);
         alone_cost +=
-          lane < count
-            ? row.text_size * ((row.pattern_size + kWordBits - 1) / kWordBits)
-            : 0;
+          row.text_size * ((row.pattern_size + kWordBits - 1) / kWordBits);
       }
-      _group.Close(count, planes);
-      const size_t shape = LaneShapeAxis::Of(_group.longest_pattern);
+      const size_t shape = LaneShapeAxis::Of(longest_pattern);
       const size_t chunks =
         shape != kManyWords
           ? shape
-          : (_group.longest_pattern + kWordBits - 1) / kWordBits * kWordChunks;
-      if (alone_cost * kAloneStepCost + _group.count * kAloneRowCost <
-          _group.longest_text * chunks *
+          : (longest_pattern + kWordBits - 1) / kWordBits * kWordChunks;
+      if (alone_cost * kAloneStepCost + count * kAloneRowCost <
+          longest_text * chunks *
             (_shared ? SharedPattern::kChunkCost : LanePatterns::kChunkCost)) {
-        for (size_t lane = 0; lane < _group.count; ++lane) {
-          RunAlone(_group.at[lane]);
+        for (size_t lane = 0; lane < count; ++lane) {
+          RunAlone(group.at[lane]);
         }
         continue;
       }
-      LoadGroup();
-      RunGroup();
+      LoadGroup(group, patterns, count, planes);
+      RunGroup(group);
     }
   }
 
-  void RunGroup() {
-    if (_own) {
-      _kernel.Group(*_own, _group);
-      return;
-    }
+  void RunGroup(LaneGroup& group) {
+    group.lower = _lower;
     if constexpr (Kernel::kSharesPattern) {
-      if (_group.planes == 1) {
-        _kernel.Group(*_shared, _group);
+      if (_shared) {
+        _kernel.Group(group.planes == 1 ? _shared : _shared_wide, group);
         return;
       }
-      if (!_shared_wide) {
-        _shared_wide.emplace(
-          std::span<const char16_t>{_pattern_units.data(), _pattern.size});
-      }
-      _kernel.Group(*_shared_wide, _group);
     }
+    _kernel.Group(_own, group);
   }
 
   Kernel& _kernel;
   const DistanceBatch _batch;
-  std::optional<SharedPattern> _shared;
-  std::optional<SharedPattern> _shared_wide;
-  std::optional<LanePatterns> _own;
+  const bool _lower;
+  bool _exact = true;
+  SharedPattern _shared;
+  SharedPattern _shared_wide;
   std::string_view _constant;
-  Decoded _pattern{.size = 0, .exact = true};
-  std::span<const uint8_t> _pattern_bytes;
-  ScratchVector<uint8_t> _folded;
-  ScratchVector<char16_t> _pattern_units;
-  std::vector<LaneRow> _narrow_rows;
-  std::vector<uint32_t> _deferred;
-  std::vector<LaneRow> _wide_rows;
-  ScratchVector<char16_t> _arena;
+  std::span<const uint8_t> _pattern;
+  size_t _narrow = 0;
+  size_t _wide = 0;
   size_t _arena_used = 0;
-  UnitBuffers _heads;
+  LanePatterns _own;
   RowOrder _order;
-  LaneGroup _group;
+  LaneGroup _short;
   ShortTexts _short_patterns;
   ShortTexts _short_texts;
+  SupplementaryCodes _codes;
+  std::array<LaneRow, kWindowRows> _rows;
+  std::array<uint8_t, SharedPattern::kMaxUnits + kDecodeMargin> _folded;
+  std::array<char16_t, SharedPattern::kMaxUnits + kDecodeMargin> _characters;
+  std::array<Tables, SharedPattern::kTables<uint8_t>> _tables;
+  std::array<Tables, SharedPattern::kTables<char16_t>> _wide_tables;
+  std::array<char16_t, kArenaUnits> _arena;
 };
+
+template<typename Kernel>
+IRS_NO_INLINE void RunLanes(Kernel& kernel, const DistanceBatch& batch) {
+  LaneRun{kernel, batch}.Run();
+}
 
 #pragma clang diagnostic pop
 

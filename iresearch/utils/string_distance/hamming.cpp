@@ -18,13 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 namespace irs {
@@ -92,36 +98,72 @@ IRS_FORCE_INLINE Comparison Compare(const Unit* IRS_RESTRICT a,
   return result;
 }
 
-template<typename Unit>
-class DecodedPairs {
- public:
-  explicit DecodedPairs(duckdb::ClientContext* context) noexcept
-    : _buffers{context} {}
+constexpr size_t kLongBytes = 32 * kBlock;
+constexpr size_t kPairWindow = 4 * kWindowBytes;
+constexpr size_t kConstantUnits = 12 * kWindowBytes;
 
-  IRS_FORCE_INLINE bool Count(std::string_view a, bool constant,
-                              std::string_view b, int64_t& different) {
-    const auto first =
-      _constant.units.empty() ? DecodeInto<Unit>(_buffers.a, a) : _constant;
-    if (constant) {
-      _constant = first;
+class CharacterPairs {
+ public:
+  IRS_FORCE_INLINE int64_t Count(std::string_view a, bool constant,
+                                 std::string_view b) {
+    if (!_ready) {
+      _ready = constant;
+      _wide = HasSupplementary(a) ||
+              (a.size() > kLongBytes && AsBytes(a)[0] >= kThreeByteLead);
+      if (constant && CountUnits(TextUnit::Character, a) <= kConstantUnits) {
+        _constant_size =
+          _wide ? Load<char32_t>(a, _a).size() : Load<char16_t>(a, _a).size();
+      }
     }
-    const auto second = DecodeInto<Unit>(_buffers.b, b);
-    if (first.units.size() != second.units.size()) {
-      different = kDifferentLengths;
-      return true;
-    }
-    if (!first.exact && !second.exact) {
-      return false;
-    }
-    different =
-      Compare(first.units.data(), second.units.data(), second.units.size())
-        .different;
-    return true;
+    return _wide ? CountAs<char32_t>(a, b) : CountAs<char16_t>(a, b);
   }
 
  private:
-  UnitBuffers _buffers;
-  DecodedText<Unit> _constant{};
+  template<typename Unit, size_t kSize>
+  static std::span<const Unit> Load(
+    std::string_view text, std::array<char32_t, kSize>& memory) noexcept {
+    return LoadUnits(TextUnit::Character, text,
+                     reinterpret_cast<Unit*>(memory.data()), UnitCodes<Unit>{});
+  }
+
+  template<typename Unit, size_t kSize>
+  IRS_FORCE_INLINE static void Refill(
+    std::string_view& text, std::span<const Unit>& ready,
+    std::array<char32_t, kSize>& memory) noexcept {
+    if (ready.empty() && !text.empty()) {
+      ready = Load<Unit>(text.size() <= kPairWindow
+                           ? std::exchange(text, {})
+                           : TakeWindow(TextUnit::Character, text, kPairWindow),
+                         memory);
+    }
+  }
+
+  template<typename Unit>
+  IRS_FORCE_INLINE int64_t CountAs(std::string_view a, std::string_view b) {
+    std::span<const Unit> x{reinterpret_cast<const Unit*>(_a.data()),
+                            _constant_size};
+    std::span<const Unit> y;
+    if (_constant_size != 0) {
+      a = {};
+    }
+    int64_t different = 0;
+    do {
+      Refill(a, x, _a);
+      Refill(b, y, _b);
+      const size_t size = std::min(x.size(), y.size());
+      different += Compare(x.data(), y.data(), size).different;
+      x = x.subspan(size);
+      y = y.subspan(size);
+    } while ((!x.empty() || !a.empty()) && (!y.empty() || !b.empty()));
+    return x.empty() && a.empty() && y.empty() && b.empty() ? different
+                                                            : kDifferentLengths;
+  }
+
+  bool _ready = false;
+  bool _wide = false;
+  size_t _constant_size = 0;
+  std::array<char32_t, kConstantUnits + kDecodeMargin> _a;
+  std::array<char32_t, kPairWindow + kDecodeMargin> _b;
 };
 
 template<TextUnit kUnit>
@@ -129,8 +171,7 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
   constexpr bool kLower = kUnit == TextUnit::ByteToLower;
   constexpr bool kBytes = kUnit != TextUnit::Character;
   const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
-  DecodedPairs<char16_t> short_units{context};
-  DecodedPairs<char32_t> long_units{context};
+  CharacterPairs characters;
   InterruptBudget budget{context};
   for (size_t i = 0; i < count; ++i) {
     const size_t at = rows ? rows[i] : i;
@@ -163,11 +204,8 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
         }
       }
     }
-    const bool long_characters =
-      y.GetSize() > 32 * kBlock && AsBytes(y.AsView())[0] >= kThreeByteLead;
-    if (long_characters ||
-        !short_units.Count(x.AsView(), a.constant, y.AsView(), out[at])) {
-      long_units.Count(x.AsView(), a.constant, y.AsView(), out[at]);
+    if constexpr (!kBytes) {
+      out[at] = characters.Count(x.AsView(), a.constant, y.AsView());
     }
   }
 }

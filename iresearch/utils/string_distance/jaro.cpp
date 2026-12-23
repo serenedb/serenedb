@@ -18,19 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <limits>
 #include <span>
 #include <string_view>
-#include <tuple>
+#include <type_traits>
 
-#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
 #include "iresearch/utils/string_distance/pattern_index.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -43,6 +48,7 @@ constexpr size_t kMaxPrefix = 4;
 constexpr double kPrefixWeight = 0.1;
 constexpr double kBoostThreshold = 0.7;
 constexpr double kBoundSlack = 1e-12;
+constexpr size_t kInlineTextBytes = 256;
 
 template<JaroMetric kMetric>
 IRS_FORCE_INLINE double Similarity(double a_size, double b_size, double common,
@@ -83,12 +89,11 @@ struct LaneMatches {
 
 template<Isa kIsa, size_t kBytes, typename Pattern>
 IRS_FORCE_INLINE void MatchLanes(const Pattern& pattern, LaneGroup& group,
-                                 Bytes* buffer, LaneMatches& found,
-                                 InterruptBudget& budget) {
+                                 LaneMatches& found, InterruptBudget& budget) {
   using Word = WordOf<kBytes>;
   using V = LaneVec<Word>;
   constexpr size_t kParts = sizeof(Word);
-  auto* const matches = reinterpret_cast<LaneWords<Word>*>(buffer);
+  std::array<LaneWords<Word>, kWordBits> matches;
   std::array<uint8_t, kLanes> bounds;
   for (size_t lane = 0; lane < kLanes; ++lane) {
     bounds[lane] = static_cast<uint8_t>(
@@ -158,14 +163,97 @@ IRS_FORCE_INLINE void ScoreLanes(const LaneGroup& group,
   }
 }
 
+struct Matches {
+  size_t common;
+  size_t crossed;
+};
+
+template<typename Unit>
+Matches MatchWord(std::span<const Unit> pattern, std::span<const Unit> text,
+                  size_t bound) noexcept {
+  std::array<Unit, kWordBits> padded{};
+  absl::c_copy(pattern, padded.begin());
+  const uint64_t rows = ~uint64_t{0} >> (kWordBits - pattern.size());
+  std::array<Unit, kWordBits + 1> matched;
+  uint64_t taken = 0;
+  size_t common = 0;
+  Resolve<UnitLanesAxis>(pattern.size(), [&]<size_t kUnits> {
+    using Lane = WordOf<sizeof(Unit)>;
+    const auto units = simd::Load<simd::Vec<Lane, kUnits>>(padded.data());
+    for (size_t i = 0; i < text.size(); ++i) {
+      const size_t low = std::max(i, bound) - bound;
+      const size_t high = std::min(i + bound, kWordBits - 1);
+      const uint64_t window =
+        (rows << low) & (~uint64_t{0} >> (kWordBits - 1 - high));
+      const uint64_t free =
+        uint64_t{simd::MoveMask(units == static_cast<Lane>(text[i]))} & rows &
+        window & ~taken;
+      taken |= LowestBit(free);
+      matched[common] = text[i];
+      common += free != 0;
+    }
+  });
+  size_t crossed = 0;
+  for (size_t seen = 0; taken != 0; taken = PopBit(taken), ++seen) {
+    crossed +=
+      pattern[static_cast<size_t>(std::countr_zero(taken))] != matched[seen];
+  }
+  return {.common = common, .crossed = crossed};
+}
+
+template<typename Unit, typename Index>
+constexpr size_t LongMatchWords(size_t pattern, size_t text) noexcept {
+  return WordsFor<Index>(UnitTable<Unit, Index>::Values(pattern)) +
+         WordsFor<Index>(pattern + 1) + WordsFor<Unit>(text + 1) +
+         WordsFor<uint8_t>(pattern + 1);
+}
+
+template<typename Unit, typename Index>
+Matches MatchLong(std::span<const Unit> pattern, std::span<const Unit> text,
+                  size_t bound, uint64_t* memory) noexcept {
+  UnitTable<Unit, Index> firsts{reinterpret_cast<Index*>(memory)};
+  memory += WordsFor<Index>(UnitTable<Unit, Index>::Values(pattern.size()));
+  auto* const next = reinterpret_cast<Index*>(memory);
+  memory += WordsFor<Index>(pattern.size() + 1);
+  auto* const matched = reinterpret_cast<Unit*>(memory);
+  memory += WordsFor<Unit>(text.size() + 1);
+  auto* const taken = reinterpret_cast<uint8_t*>(memory);
+  next[0] = 0;
+  for (size_t at = pattern.size(); at != 0; --at) {
+    Index& first = firsts[pattern[at - 1]];
+    next[at] = first;
+    first = static_cast<Index>(at);
+  }
+  std::fill_n(taken, pattern.size() + 1, 0);
+  size_t common = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    Index& first = firsts.Find(text[i]);
+    const size_t low = std::max(i, bound) - bound;
+    size_t at = first;
+    while (at - 1 < low) {
+      at = next[at];
+    }
+    const bool hit = at - 1 <= i + bound;
+    taken[at] = hit;
+    const size_t following = next[at];
+    first = static_cast<Index>(IRS_UNPREDICTABLE(hit) ? following : at);
+    matched[common] = text[i];
+    common += hit;
+  }
+  size_t crossed = 0;
+  size_t seen = 0;
+  for (size_t i = 0; i < pattern.size(); ++i) {
+    crossed += taken[i + 1] & (matched[seen] != pattern[i]);
+    seen += taken[i + 1];
+  }
+  return {.common = common, .crossed = crossed};
+}
+
 template<JaroMetric kMetric>
 class JaroPair {
  public:
-  explicit JaroPair(duckdb::ClientContext* context)
-    : _budget{context},
-      _positions{context, context, context},
-      _units{context},
-      _matches{context} {}
+  explicit JaroPair(duckdb::ClientContext* context) noexcept
+    : _budget{context}, _units{context, _inline}, _index{context, {}} {}
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
@@ -174,23 +262,32 @@ class JaroPair {
     const size_t prefix = CountUnits(unit, StripPrefix(unit, a, b));
     return WithUnits(
       unit, a, b, _units,
-      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y) {
-        return RunUnits(x, y, prefix, cutoff);
+      [](size_t x, size_t y) {
+        return LongMatchWords<char16_t, uint32_t>(std::min(x, y),
+                                                  std::max(x, y));
+      },
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
+                         std::span<uint64_t> spare) {
+        return x.size() <= y.size() ? RunUnits(x, y, prefix, cutoff, spare)
+                                    : RunUnits(y, x, prefix, cutoff, spare);
       });
   }
 
  private:
+  static constexpr size_t kInlineMatchWords =
+    WordsFor<char16_t>(2 * (kInlineTextBytes + kDecodeMargin)) +
+    LongMatchWords<char16_t, uint16_t>(kInlineTextBytes, kInlineTextBytes);
+
   template<typename Unit>
   double RunUnits(std::span<const Unit> pattern, std::span<const Unit> text,
-                  size_t prefix, double cutoff) {
+                  size_t prefix, double cutoff, std::span<uint64_t> spare) {
     const size_t pattern_size = prefix + pattern.size();
     const size_t text_size = prefix + text.size();
-    const size_t shorter = std::min(pattern_size, text_size);
-    if (shorter == 0) {
+    if (pattern_size == 0) {
       return 0;
     }
     size_t same = prefix;
-    while (same < std::min(kMaxPrefix, shorter) &&
+    while (same < std::min(kMaxPrefix, pattern_size) &&
            pattern[same - prefix] == text[same - prefix]) {
       ++same;
     }
@@ -200,13 +297,11 @@ class JaroPair {
         static_cast<double>(common), static_cast<double>(transpositions),
         static_cast<double>(std::min(same, kMaxPrefix)));
     };
-    if (score(shorter, 0) + kBoundSlack < cutoff) {
+    if (score(pattern_size, 0) + kBoundSlack < cutoff) {
       return 0;
     }
     const auto [found, crossed] =
-      Match(pattern, text,
-            MatchBound(static_cast<uint32_t>(pattern_size),
-                       static_cast<uint32_t>(text_size)));
+      Match(pattern, text, std::max(text_size / 2, size_t{1}) - 1, spare);
     const size_t common = prefix + found;
     if (common == 0) {
       return 0;
@@ -215,58 +310,32 @@ class JaroPair {
     return similarity < cutoff ? 0 : similarity;
   }
 
-  struct Matches {
-    size_t common;
-    size_t crossed;
-  };
-
   template<typename Unit>
   Matches Match(std::span<const Unit> pattern, std::span<const Unit> text,
-                uint32_t bound) {
-    text = text.first(std::min<size_t>(text.size(), pattern.size() + bound));
-    pattern =
-      pattern.first(std::min<size_t>(pattern.size(), text.size() + bound));
-    if (pattern.empty() || text.empty()) {
+                size_t bound, std::span<uint64_t> spare) {
+    text = text.first(std::min(text.size(), pattern.size() + bound));
+    if (pattern.empty()) {
       return {.common = 0, .crossed = 0};
     }
-    auto& positions = std::get<UnitPositions<Unit>>(_positions);
-    positions.Build(pattern);
-    uint32_t* firsts = positions.First();
-    const uint32_t* next = positions.Next();
-    auto* matched = _matches.Reserve<Unit>(text.size() + pattern.size() + 2);
-    auto* taken = reinterpret_cast<uint8_t*>(matched + text.size() + 1);
-    std::fill_n(taken, pattern.size() + 1, 0);
-    size_t common = 0;
-    for (uint32_t i = 0; i < text.size(); ++i) {
-      uint32_t& first = firsts[positions.Slot(text[i])];
-      const uint32_t low = std::max(i, bound) - bound;
-      uint32_t at = first;
-      while (at - 1 < low) {
-        at = next[at];
-      }
-      const bool hit = at - 1 <= i + bound;
-      taken[at] = hit;
-      first = hit ? next[at] : at;
-      matched[common] = text[i];
-      common += hit;
-    }
-    positions.Clear(pattern);
     _budget.Spend((text.size() + pattern.size()) / kWordChunks);
-    size_t crossed = 0;
-    size_t seen = 0;
-    for (size_t i = 0; i < pattern.size(); ++i) {
-      crossed += taken[i + 1] & (matched[seen] != pattern[i]);
-      seen += taken[i + 1];
+    if (pattern.size() <= kWordBits) {
+      return MatchWord(pattern, text, bound);
     }
-    return {.common = common, .crossed = crossed};
+    return Resolve(
+      pattern.size() < std::numeric_limits<uint16_t>::max(), [&]<bool kShort> {
+        using Index = std::conditional_t<kShort, uint16_t, uint32_t>;
+        const size_t words =
+          LongMatchWords<Unit, Index>(pattern.size(), text.size());
+        return MatchLong<Unit, Index>(
+          pattern, text, bound,
+          (words <= spare.size() ? spare : _index.Reserve(words)).data());
+      });
   }
 
   InterruptBudget _budget;
-  std::tuple<UnitPositions<uint8_t>, UnitPositions<char16_t>,
-             UnitPositions<char32_t>>
-    _positions;
-  UnitBuffers _units;
-  TrackedBuffer _matches;
+  std::array<uint64_t, std::max(kInlineWords, kInlineMatchWords)> _inline;
+  Scratch _units;
+  Scratch _index;
 };
 
 template<JaroMetric kMetric>
@@ -280,11 +349,7 @@ class JaroKernel {
 
   JaroKernel(TextUnit unit, const double* cutoffs, double* out,
              duckdb::ClientContext* context)
-    : _unit{unit},
-      _cutoffs{cutoffs},
-      _out{out},
-      _pair{context},
-      _buffer(kMaxUnits * kWordChunks) {}
+    : _unit{unit}, _cutoffs{cutoffs}, _out{out}, _pair{context} {}
 
   void OneEmpty(uint32_t at, size_t) noexcept { _out[at] = 0; }
 
@@ -306,7 +371,7 @@ class JaroKernel {
           SDB_UNREACHABLE();
         } else {
           Compiled<kIsa, MatchLanes<kIsa, kBytes, Pattern>>::Run(
-            pattern, group, _buffer.data(), found, _pair.Budget());
+            pattern, group, found, _pair.Budget());
         }
       });
       Compiled<kIsa, ScoreLanes<kMetric>>::Run(group, found,
@@ -324,7 +389,6 @@ class JaroKernel {
   const double* _cutoffs;
   double* _out;
   JaroPair<kMetric> _pair;
-  ScratchVector<Bytes> _buffer;
 };
 
 }  // namespace
@@ -342,7 +406,7 @@ void JaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
   Resolve(metric, [&]<JaroMetric kMetric> {
     string_distance::JaroKernel<kMetric> kernel{batch.unit, cutoffs, out,
                                                 batch.context};
-    string_distance::LaneRun{kernel, batch}.Run();
+    string_distance::RunLanes(kernel, batch);
   });
 }
 

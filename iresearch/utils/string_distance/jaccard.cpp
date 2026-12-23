@@ -18,21 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
-#include "iresearch/utils/string_distance/pattern_index.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -45,7 +46,8 @@ template<TextUnit kUnit>
 using ByteSet = std::array<uint64_t, kUnit == TextUnit::Character ? 2 : 4>;
 
 template<TextUnit kUnit>
-IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(std::string_view text) noexcept {
+IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(
+  std::span<const uint8_t> text) noexcept {
   constexpr size_t kStep = sizeof(uint64_t);
   using Lanes = simd::Vec<uint64_t, kStep>;
   ByteSet<kUnit> set;
@@ -60,8 +62,11 @@ IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(std::string_view text) noexcept {
       words[word] |= bits & std::bit_cast<Lanes>(index == uint64_t{word});
     }
   };
-  const uint8_t* data = AsBytes(text).data();
+  const uint8_t* data = text.data();
   const size_t size = text.size();
+  if (size == 0) {
+    return {};
+  }
   if (size < kStep) {
     const uint64_t repeated = data[0] * uint64_t{0x0101010101010101};
     add(LoadPartial64(data, size) | (repeated << (8 * size)));
@@ -90,83 +95,240 @@ IRS_FORCE_INLINE double Overlap(const Set& a, const Set& b) noexcept {
 
 class CharacterSets {
  public:
-  explicit CharacterSets(duckdb::ClientContext* context) : _buffer{context} {}
+  IRS_FORCE_INLINE double Overlap(std::string_view a, bool constant,
+                                  std::string_view b) {
+    if (!_ready) {
+      _codes.count = 0;
+      _a = Load(a, _a_units);
+      _a_distinct = 0;
+      _marked = false;
+      _ready = constant;
+      _a_codes = _codes.count;
+    }
+    _codes.count = _a_codes;
+    const auto short_b = _a.empty() ? _a : Load(b, _b_units);
+    if (short_b.empty()) {
+      return OverlapLong(a, b);
+    }
+    if (std::max(_a.size(), short_b.size()) <= kBlock) {
+      return OverlapShort(short_b);
+    }
+    std::array<char16_t, kWordBits / sizeof(char16_t)> a_memory;
+    std::array<char16_t, kWordBits / sizeof(char16_t)> b_memory;
+    return WithFolded(
+      _a, short_b, a_memory.data(), b_memory.data(),
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y)
+        IRS_FORCE_INLINE {
+          if constexpr (sizeof(Unit) == 1) {
+            return string_distance::Overlap(CollectBytes<TextUnit::Byte>(x),
+                                            CollectBytes<TextUnit::Byte>(y));
+          } else {
+            return OverlapShort(y);
+          }
+        });
+  }
 
-  void SetFirst(std::string_view text) {
-    ++_first;
-    _distinct = 0;
-    for (const char32_t unit : Decode(text)) {
-      Mark& mark = _marks[_slots.Slot(unit)];
-      _distinct += mark.first != _first;
-      mark.first = _first;
+ private:
+  static constexpr uint32_t kLowCharacters = 0x1000;
+  static constexpr uint32_t kSupplementary = 0x10000;
+  static constexpr uint32_t kCharacters = 0x110000;
+  static constexpr size_t kShortBytes = kWordBits * sizeof(char32_t);
+
+  using Units = std::array<char16_t, kShortBytes + kDecodeMargin>;
+
+  static constexpr UnitRange kAscii{.low = 0, .high = kNonAscii - 1};
+
+  template<typename F>
+  IRS_FORCE_INLINE static void ForEachWord(
+    const std::array<UnitRange, 3>& ranges, F&& f) noexcept {
+    for (const auto [low, high] : ranges) {
+      for (size_t word = low / kWordBits; word <= high / kWordBits; ++word) {
+        f(word);
+      }
     }
   }
 
-  double CompareWith(std::string_view text) {
-    ++_second;
-    uint64_t common = 0;
-    uint64_t all = _distinct;
-    for (const char32_t unit : Decode(text)) {
-      Mark& mark = _marks[_slots.Slot(unit)];
-      const bool fresh = mark.second != _second;
-      const bool shared = mark.first == _first;
-      common += fresh && shared;
-      all += fresh && !shared;
-      mark.second = _second;
+  static UnitRange Intersect(const UnitRange& a, const UnitRange& b) noexcept {
+    return {.low = std::max(a.low, b.low), .high = std::min(a.high, b.high)};
+  }
+
+  struct Marks {
+    size_t distinct = 0;
+    bool covers_supplementary = false;
+    UnitRange basic{.low = kNonAscii, .high = kSupplementary - 1};
+    UnitRange supplementary;
+    std::array<uint64_t, kCharacters / kWordBits> seen;
+
+    IRS_FORCE_INLINE void Clear() noexcept {
+      ForEachWord({kAscii, basic, supplementary},
+                  [&](size_t word) IRS_FORCE_INLINE { seen[word] = 0; });
+      basic = {};
+      supplementary = {};
+      distinct = 0;
     }
+  };
+
+  std::span<const char16_t> Load(std::string_view text, Units& units) noexcept {
+    if (text.size() > kWordBits &&
+        (text.size() > kShortBytes ||
+         CountUnits(TextUnit::Character, text) > kWordBits)) {
+      return {};
+    }
+    return LoadUnits<char16_t>(TextUnit::Character, text, units.data(),
+                               {.codes = &_codes, .side = Side::Pattern});
+  }
+
+  template<typename F>
+  IRS_FORCE_INLINE static size_t ForEachDistinct(
+    std::span<const char16_t> units, F&& f) noexcept {
+    size_t distinct = 0;
+    Resolve<UnitLanesAxis>(units.size(), [&]<size_t kUnits> IRS_FORCE_INLINE {
+      const auto all = simd::Load<simd::Vec<uint16_t, kUnits>>(units.data());
+      for (size_t i = 0; i < units.size(); ++i) {
+        const uint64_t same{simd::MoveMask(all == uint16_t{units[i]})};
+        const bool fresh = std::countr_zero(same) == static_cast<int>(i);
+        distinct += fresh;
+        f(units[i], fresh);
+      }
+    });
+    return distinct;
+  }
+
+  IRS_FORCE_INLINE double OverlapShort(
+    std::span<const char16_t> units) noexcept {
+    if (_a_distinct == 0) {
+      _a_distinct = ForEachDistinct(_a, [](char16_t, bool) IRS_FORCE_INLINE {});
+    }
+    const uint64_t rows = ~uint64_t{0} >> (kWordBits - _a.size());
+    size_t common = 0;
+    const size_t distinct =
+      Resolve<UnitLanesAxis>(_a.size(), [&]<size_t kUnits> IRS_FORCE_INLINE {
+        const auto all = simd::Load<simd::Vec<uint16_t, kUnits>>(_a.data());
+        return ForEachDistinct(
+          units, [&](char16_t unit, bool fresh) IRS_FORCE_INLINE {
+            const uint64_t same{simd::MoveMask(all == uint16_t{unit})};
+            common += fresh & ((same & rows) != 0);
+          });
+      });
+    return Ratio(common, _a_distinct + distinct - common);
+  }
+
+  static double Ratio(size_t common, size_t all) noexcept {
     return all == 0 ? 0
                     : static_cast<double>(common) / static_cast<double>(all);
   }
 
- private:
-  struct Mark {
-    uint32_t first;
-    uint32_t second;
-  };
-
-  std::span<const char32_t> Decode(std::string_view text) {
-    const auto units = DecodeInto<char32_t>(_buffer, text).units;
-    _slots.Cover(units);
-    _marks.resize(_slots.Count());
-    return units;
+  template<typename Unit>
+  IRS_FORCE_INLINE void MarkWindow(std::string_view window,
+                                   Marks& marks) noexcept {
+    std::array<Unit, kWindowBytes + kDecodeMargin> memory;
+    auto units =
+      LoadUnits(TextUnit::Character, window, memory.data(), UnitCodes<Unit>{});
+    marks.basic.Add(units, kNonAscii, kSupplementary - 1);
+    if constexpr (sizeof(Unit) == sizeof(char32_t)) {
+      marks.supplementary.Add(units, kSupplementary, kCharacters - 1);
+      if (!marks.covers_supplementary) {
+        std::fill(marks.seen.begin() + kSupplementary / kWordBits,
+                  marks.seen.end(), 0);
+        marks.covers_supplementary = true;
+      }
+    }
+    const auto low = static_cast<size_t>(
+      absl::c_count_if(units, [](Unit unit) { return unit < kLowCharacters; }));
+    size_t fresh = 0;
+    if (2 * low > units.size()) {
+      size_t left = 0;
+      for (const Unit unit : units) {
+        _low[std::min<uint32_t>(unit, kLowCharacters)] = 1;
+        memory[left] = unit;
+        left += unit >= kLowCharacters;
+      }
+      units = units.first(left);
+      ForEachWord(
+        {kAscii,
+         Intersect(marks.basic, {.low = 0, .high = kLowCharacters - 1})},
+        [&](size_t word) IRS_FORCE_INLINE {
+          uint8_t* const block = _low.data() + word * kWordBits;
+          const uint64_t bits{
+            simd::MoveMask(simd::Load<Bytes>(block) != uint8_t{0})};
+          simd::Store(block, Bytes{});
+          fresh += static_cast<size_t>(std::popcount(bits & ~marks.seen[word]));
+          marks.seen[word] |= bits;
+        });
+    }
+    for (const uint32_t unit : units) {
+      uint64_t& word = marks.seen[unit / kWordBits];
+      const uint32_t bit = unit % kWordBits;
+      fresh += ~(word >> bit) & 1;
+      word |= uint64_t{1} << bit;
+    }
+    marks.distinct += fresh;
   }
 
-  TrackedBuffer _buffer;
-  UnitSlots<char32_t> _slots;
-  std::vector<Mark> _marks;
-  uint64_t _distinct = 0;
-  uint32_t _first = 0;
-  uint32_t _second = 0;
+  void Mark(std::string_view text, Marks& marks) noexcept {
+    marks.Clear();
+    while (!text.empty()) {
+      const auto window = TakeWindow(TextUnit::Character, text, kWindowBytes);
+      if (HasSupplementary(window)) {
+        MarkWindow<char32_t>(window, marks);
+      } else {
+        MarkWindow<char16_t>(window, marks);
+      }
+    }
+  }
+
+  double OverlapLong(std::string_view a, std::string_view b) noexcept {
+    if (!_marked) {
+      Mark(a, _in_a);
+      _marked = true;
+    }
+    Mark(b, _in_b);
+    size_t common = 0;
+    ForEachWord({kAscii, Intersect(_in_a.basic, _in_b.basic),
+                 Intersect(_in_a.supplementary, _in_b.supplementary)},
+                [&](size_t word) IRS_FORCE_INLINE {
+                  common += static_cast<size_t>(
+                    std::popcount(_in_a.seen[word] & _in_b.seen[word]));
+                });
+    return Ratio(common, _in_a.distinct + _in_b.distinct - common);
+  }
+
+  bool _ready = false;
+  bool _marked = false;
+  size_t _a_codes = 0;
+  size_t _a_distinct = 0;
+  std::span<const char16_t> _a;
+  SupplementaryCodes _codes;
+  Units _a_units;
+  Units _b_units;
+  std::array<uint8_t, kLowCharacters + 1> _low{};
+  Marks _in_a;
+  Marks _in_b;
 };
 
 template<TextUnit kUnit>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
   const auto [unit, a, b, rows, count, context] = ConstantFirst(batch);
-  CharacterSets characters{context};
+  CharacterSets characters;
   InterruptBudget budget{context};
   ByteSet<kUnit> bytes;
   bool narrow = false;
-  bool bytes_ready = false;
-  bool characters_ready = false;
+  bool ready = false;
   for (size_t i = 0; i < count; ++i) {
     const size_t at = rows ? rows[i] : i;
     const auto x = a[at].AsView();
     const auto y = b[at].AsView();
-    if (!bytes_ready) {
+    if (!ready) {
       narrow = IsNarrow(kUnit, x);
       if (narrow) {
-        bytes = CollectBytes<kUnit>(x);
+        bytes = CollectBytes<kUnit>(AsBytes(x));
       }
-      bytes_ready = a.constant;
+      ready = a.constant;
     }
-    if (narrow && IsNarrow(kUnit, y)) {
-      out[at] = Overlap(bytes, CollectBytes<kUnit>(y));
+    if (kUnit != TextUnit::Character || (narrow && IsNarrow(kUnit, y))) {
+      out[at] = Overlap(bytes, CollectBytes<kUnit>(AsBytes(y)));
     } else {
-      if (!characters_ready) {
-        characters.SetFirst(x);
-        characters_ready = a.constant;
-      }
-      out[at] = characters.CompareWith(y);
+      out[at] = characters.Overlap(x, a.constant, y);
     }
     budget.Spend((x.size() + y.size()) / kWordChunks);
   }

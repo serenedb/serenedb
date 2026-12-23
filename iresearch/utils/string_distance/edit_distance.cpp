@@ -25,20 +25,19 @@
 #include <bit>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <limits>
 #include <span>
-#include <tuple>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
 #include "iresearch/utils/string_distance/pattern_index.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -345,8 +344,7 @@ decltype(auto) WithCore(EditMetric metric, F&& f) {
 
 template<typename Core, Isa kIsa, size_t kBytes, typename Pattern>
 IRS_FORCE_INLINE void StepLanes(const Pattern& pattern, LaneGroup& group,
-                                Bytes* buffer, uint32_t* counts,
-                                InterruptBudget& budget) {
+                                uint32_t* counts, InterruptBudget& budget) {
   constexpr bool kMany = kBytes == kManyWords;
   using Word = WordOf<kMany ? kWordChunks : kBytes>;
   using V = LaneVec<Word>;
@@ -354,13 +352,12 @@ IRS_FORCE_INLINE void StepLanes(const Pattern& pattern, LaneGroup& group,
   using Members = std::array<V, sizeof(State) / sizeof(V)>;
   constexpr size_t kParts = sizeof(Word);
   using States = std::array<State, kParts>;
+  constexpr size_t kMostWords = kMany ? Pattern::kMaxUnits / kWordBits : 1;
   const size_t words =
     kMany ? (group.longest_pattern + kWordBits - 1) / kWordBits : 1;
-  States single;
-  States* states = &single;
-  if constexpr (kMany) {
-    states = reinterpret_cast<States*>(buffer);
-  }
+  SDB_ASSERT(words <= kMostWords);
+  std::array<Bytes, kMostWords * sizeof(States) / sizeof(Bytes)> memory;
+  auto* const states = reinterpret_cast<States*>(memory.data());
   std::fill_n(states, words, States{});
   using Match = Compiled<kIsa, Pattern::template Match<Word>>;
   ForEachUnit<kIsa>(
@@ -514,21 +511,15 @@ IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
   }
 }
 
-struct UnitLanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
-  static constexpr size_t Of(size_t size) noexcept {
-    return std::bit_ceil(std::max(size, size_t{8}));
-  }
-};
-
 template<typename Core>
 class PairRun {
  public:
-  explicit PairRun(duckdb::ClientContext* context)
+  explicit PairRun(duckdb::ClientContext* context) noexcept
     : _budget{context},
-      _states_buffer{context},
-      _reached{context},
-      _rows{context, context, context},
-      _units{context} {}
+      _units{context, _inline},
+      _table{context, {}},
+      _index{context, {}},
+      _spare{_inline} {}
 
   static size_t HeadUnits(uint64_t limit) noexcept {
     return kBlock + 2 * limit;
@@ -557,14 +548,61 @@ class PairRun {
     }
     return WithUnits(
       unit, a, b, _units,
-      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y) {
-        return RunUnits(x, y, limit);
+      [](size_t x, size_t y) { return PlannedWords<char16_t>(std::max(x, y)); },
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
+                         std::span<uint64_t> spare) {
+        return RunUnits(x, y, limit, spare);
       });
   }
 
   template<typename Unit>
   uint64_t RunUnits(std::span<const Unit> pattern, std::span<const Unit> text,
                     uint64_t limit) {
+    if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+      if (limit >= kWordBits) {
+        const size_t room = std::max(pattern.size(), text.size()) + kBlock;
+        const size_t words = WordsFor<uint8_t>(2 * room);
+        const auto block = _units.Reserve(words);
+        auto* const memory = reinterpret_cast<char16_t*>(block.data());
+        return WithFolded(pattern, text, memory, memory + room / 2,
+                          [&](const auto& x, const auto& y) {
+                            return RunUnits(x, y, limit, block.subspan(words));
+                          });
+      }
+    }
+    return RunUnits(pattern, text, limit, _units.Reserve(0));
+  }
+
+ private:
+  static constexpr uint64_t kFirstBand = 4 * kWordBits;
+  static constexpr size_t kProbeColumns = 64;
+  static constexpr size_t kCheckedColumns = 4;
+  static constexpr size_t kWordColumns = size_t{1} << 16;
+  static constexpr double kWavesPerRoot = 1.5;
+  static constexpr int64_t kProbeWaves = 8;
+  static constexpr size_t kWindowColumns = 128;
+  static constexpr size_t kMostPlanned = size_t{1} << 15;
+
+  template<typename Unit>
+  static size_t PlannedWords(size_t units) noexcept {
+    using Rows = MatchRows<Unit>;
+    return Rows::TableWords(units) + (units <= kMostPlanned
+                                        ? Rows::MostIndexWords(units) +
+                                            kMembers<Core> * Rows::Stride(units)
+                                        : 0);
+  }
+
+  template<typename Unit>
+  std::span<uint64_t> Memory(size_t words, size_t units) {
+    return words <= _spare.size()
+             ? _spare
+             : _table.Reserve(std::max(words, PlannedWords<Unit>(units)));
+  }
+
+  template<typename Unit>
+  uint64_t RunUnits(std::span<const Unit> pattern, std::span<const Unit> text,
+                    uint64_t limit, std::span<uint64_t> spare) {
+    _spare = spare;
     if (pattern.size() > text.size()) {
       std::swap(pattern, text);
     }
@@ -585,15 +623,6 @@ class PairRun {
       return RunBlocks(pattern, text, most, most);
     }
   }
-
- private:
-  static constexpr uint64_t kFirstBand = 4 * kWordBits;
-  static constexpr size_t kProbeColumns = 64;
-  static constexpr size_t kCheckedColumns = 4;
-  static constexpr size_t kWordColumns = size_t{1} << 16;
-  static constexpr double kWavesPerRoot = 1.5;
-  static constexpr int64_t kProbeWaves = 8;
-  static constexpr size_t kWindowColumns = 128;
 
   template<typename Unit>
   uint64_t RunBounded(std::span<const Unit> pattern, std::span<const Unit> text,
@@ -653,7 +682,8 @@ class PairRun {
     const int64_t gap = std::ssize(text) - std::ssize(pattern);
     const auto last = static_cast<int64_t>(most - (most - gap) % kStep);
     const auto entries = static_cast<size_t>(2 * last + 3);
-    auto* reached = _reached.Reserve<int64_t>(entries);
+    auto* reached =
+      reinterpret_cast<int64_t*>(Memory<Unit>(entries, text.size()).data());
     std::fill_n(reached, entries, std::numeric_limits<int32_t>::min());
     reached += last + 1;
     reached[0] = -(kStep % 2);
@@ -697,25 +727,33 @@ class PairRun {
   template<typename Unit>
   uint64_t RunBlocks(std::span<const Unit> pattern, std::span<const Unit> text,
                      uint64_t bound, uint64_t most) {
-    auto& rows = std::get<MatchRows<Unit>>(_rows);
-    rows.Build(text);
-    const uint64_t distance = [&] {
-      if constexpr (Bounded<Core>) {
-        while (true) {
-          const uint64_t found = TryBand(rows, pattern, bound);
-          if (found <= bound || bound == most) {
-            return found;
-          }
-          bound = std::min(most, std::max(2 * bound, found));
+    using Rows = MatchRows<Unit>;
+    const size_t table = Rows::TableWords(text.size());
+    const auto front = Memory<Unit>(table, text.size());
+    Rows rows{text, front.data()};
+    const size_t index = rows.IndexWords();
+    const size_t stride = Rows::Stride(text.size());
+    const size_t rest = index + kMembers<Core> * stride;
+    uint64_t* const memory = table + rest <= front.size()
+                               ? front.data() + table
+                               : _index.Reserve(rest).data();
+    rows.Fill(memory);
+    for (size_t i = 0; i < _states.size(); ++i) {
+      _states[i] = memory + index + i * stride;
+    }
+    if constexpr (Bounded<Core>) {
+      while (true) {
+        const uint64_t found = TryBand(rows, pattern, bound);
+        if (found <= bound || bound == most) {
+          return found;
         }
-      } else {
-        ResetStates(rows.Words());
-        RunColumns(rows, pattern, 0, rows.Words() - 1);
-        return Total(rows, pattern.size(), 0, 0);
+        bound = std::min(most, std::max(2 * bound, found));
       }
-    }();
-    rows.Clear();
-    return distance;
+    } else {
+      ResetStates(stride);
+      RunColumns(rows, pattern, 0, rows.Words() - 1);
+      return Total(rows, pattern.size(), 0, 0);
+    }
   }
 
   template<typename Unit>
@@ -796,13 +834,9 @@ class PairRun {
     });
   }
 
-  void ResetStates(size_t words) {
-    const size_t stride = words + MatchRows<uint8_t>::kPadWords;
-    auto* data = _states_buffer.Reserve<uint64_t>(_states.size() * stride);
-    std::fill_n(data, _states.size() * stride, 0);
-    for (auto& member : _states) {
-      member = data;
-      data += stride;
+  void ResetStates(size_t stride) noexcept {
+    for (uint64_t* const member : _states) {
+      std::fill_n(member, stride, 0);
     }
   }
 
@@ -860,7 +894,7 @@ class PairRun {
     const auto at_once = static_cast<int64_t>(Resolve<IsaAxis>(
       HasAvx512(),
       [&]<Isa kIsa> -> size_t { return ColumnsAxis<kIsa>::Of(words); }));
-    ResetStates(rows.Words());
+    ResetStates(MatchRows<Unit>::Stride(rows.Size()));
     size_t first = 0;
     uint64_t above = 0;
     int64_t probe = bound < Core::Largest(rows.Size(), text.size())
@@ -908,12 +942,12 @@ class PairRun {
   }
 
   InterruptBudget _budget;
-  TrackedBuffer _states_buffer;
-  TrackedBuffer _reached;
+  std::array<uint64_t, kInlineWords> _inline;
+  Scratch _units;
+  Scratch _table;
+  Scratch _index;
+  std::span<uint64_t> _spare;
   BlockStates<Core> _states;
-  std::tuple<MatchRows<uint8_t>, MatchRows<char16_t>, MatchRows<char32_t>>
-    _rows;
-  UnitBuffers _units;
 };
 
 template<typename Core>
@@ -926,7 +960,7 @@ class EditKernel {
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
 
   EditKernel(TextUnit unit, const uint64_t* limits, int64_t* out,
-             duckdb::ClientContext* context)
+             duckdb::ClientContext* context) noexcept
     : _unit{unit}, _limits{limits}, _out{out}, _pair{context} {}
 
   bool IsLimited() const noexcept { return _limits; }
@@ -989,16 +1023,12 @@ class EditKernel {
 
   template<typename Pattern>
   void Group(const Pattern& pattern, LaneGroup& group) {
-    using State = typename Core::template State<LaneVec<uint64_t>>;
     const size_t words = (group.longest_pattern + kWordBits - 1) / kWordBits;
-    if (words > 1) {
-      _buffer.resize(words * kWordChunks * sizeof(State) / sizeof(Bytes));
-    }
     std::array<uint32_t, kLanes> counts;
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
       Resolve<LaneShapeAxis>(group.longest_pattern, [&]<size_t kBytes> {
         Compiled<kIsa, StepLanes<Core, kIsa, kBytes, Pattern>>::Run(
-          pattern, group, _buffer.data(), counts.data(), _pair.Budget());
+          pattern, group, counts.data(), _pair.Budget());
       });
     });
     std::array<uint64_t, kLanes> distances;
@@ -1040,7 +1070,6 @@ class EditKernel {
   const uint64_t* _limits;
   int64_t* _out;
   PairRun<Core> _pair;
-  ScratchVector<Bytes> _buffer;
 };
 
 }  // namespace
@@ -1048,6 +1077,10 @@ class EditKernel {
 
 uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
                       std::string_view b, uint64_t limit) {
+  if (unit != TextUnit::Character &&
+      std::max(a.size(), b.size()) - std::min(a.size(), b.size()) > limit) {
+    return limit + 1;
+  }
   return string_distance::WithCore(metric, [&]<typename Core> {
     const uint64_t distance =
       string_distance::PairRun<Core>{nullptr}.Run(unit, a, b, limit);
@@ -1060,7 +1093,7 @@ void EditDistances(EditMetric metric, const DistanceBatch& batch,
   string_distance::WithCore(metric, [&]<typename Core> {
     string_distance::EditKernel<Core> kernel{batch.unit, limits, out,
                                              batch.context};
-    string_distance::LaneRun{kernel, batch}.Run();
+    string_distance::RunLanes(kernel, batch);
   });
 }
 

@@ -30,11 +30,11 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 #pragma clang diagnostic ignored "-Wpsabi"
@@ -67,9 +67,10 @@ inline std::array<uint8_t, kLanes> PositionsOfLanes() noexcept {
 
 template<Isa kIsa>
 IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
-                                const SymmetricCosts& costs, Cells* cells,
-                                Cell* distances, InterruptBudget& budget) {
+                                const SymmetricCosts& costs, Cell* distances,
+                                InterruptBudget& budget) {
   using V = LaneVec<Cell>;
+  std::array<Cells, kWordBits + 1> cells;
   const auto gap = static_cast<Cell>(costs.gap);
   const auto substitution = static_cast<Cell>(costs.substitution);
   const size_t rows = group.longest_pattern;
@@ -80,7 +81,7 @@ IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
     distances[lane] = static_cast<Cell>(group.pattern_size[lane] * gap);
   }
   const auto positions = PositionsOfLanes();
-  const auto* values = reinterpret_cast<const Cell*>(cells);
+  const auto* values = reinterpret_cast<const Cell*>(cells.data());
   const Bytes text_sizes = Remaining(group.text_size, 0, uint32_t{kWordBits});
   size_t column = 0;
   ForEachUnit<kIsa>(
@@ -92,7 +93,7 @@ IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
         above[part] = diagonal[part] + gap;
       }
       cells[0] = above;
-      const Bytes* pattern_unit = pattern.units.data();
+      const Bytes* pattern_unit = pattern.units;
       for (size_t row = 1; row <= rows; ++row, pattern_unit += pattern.planes) {
         Bytes different = unit[0] ^ pattern_unit[0];
         if (pattern.planes == kMaxPlanes) {
@@ -124,12 +125,12 @@ IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
 
 class WeightedPair {
  public:
-  WeightedPair(const SymmetricCosts& costs, duckdb::ClientContext* context)
+  WeightedPair(const SymmetricCosts& costs,
+               duckdb::ClientContext* context) noexcept
     : _costs{costs},
       _budget{context},
-      _units{context},
-      _cells{context},
-      _reversed{context} {}
+      _units{context, _inline},
+      _cells{context, {}} {}
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
@@ -137,32 +138,47 @@ class WeightedPair {
     StripAffixes(unit, a, b);
     return WithUnits(
       unit, a, b, _units,
-      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y) {
-        return x.size() <= y.size() ? RunUnits(x, y) : RunUnits(y, x);
+      [](size_t x, size_t y) {
+        return CellWords<int64_t, char32_t>(std::min(x, y), std::max(x, y));
+      },
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
+                         std::span<uint64_t> spare) {
+        return x.size() <= y.size() ? RunUnits(x, y, spare)
+                                    : RunUnits(y, x, spare);
       });
   }
 
  private:
+  template<typename Value, typename Unit>
+  static size_t CellWords(size_t shorter, size_t longer) noexcept {
+    return WordsFor<Value>(3 * (shorter + 1)) + WordsFor<Unit>(longer);
+  }
+
   template<typename Unit>
-  int64_t RunUnits(std::span<const Unit> shorter,
-                   std::span<const Unit> longer) {
+  int64_t RunUnits(std::span<const Unit> shorter, std::span<const Unit> longer,
+                   std::span<uint64_t> spare) {
     const auto units = static_cast<int64_t>(shorter.size() + longer.size());
     return units * std::max(_costs.gap, _costs.substitution) <=
                std::numeric_limits<int32_t>::max()
-             ? RunDiagonals<int32_t>(shorter, longer)
-             : RunDiagonals<int64_t>(shorter, longer);
+             ? RunDiagonals<int32_t>(shorter, longer, spare)
+             : RunDiagonals<int64_t>(shorter, longer, spare);
   }
 
   template<typename Value, typename Unit>
   int64_t RunDiagonals(std::span<const Unit> shorter,
-                       std::span<const Unit> longer) {
+                       std::span<const Unit> longer,
+                       std::span<uint64_t> spare) {
     const size_t rows = shorter.size();
     const size_t columns = longer.size();
     const auto gap = static_cast<Value>(_costs.gap);
     const auto substitution = static_cast<Value>(_costs.substitution);
-    auto* reversed = _reversed.Reserve<Unit>(columns);
+    const size_t words = CellWords<Value, Unit>(rows, columns);
+    uint64_t* const memory =
+      (words <= spare.size() ? spare : _cells.Reserve(words)).data();
+    auto* const reversed =
+      reinterpret_cast<Unit*>(memory + WordsFor<Value>(3 * (rows + 1)));
     absl::c_reverse_copy(longer, reversed);
-    auto* current = _cells.Reserve<Value>(3 * (rows + 1));
+    auto* current = reinterpret_cast<Value*>(memory);
     Value* previous = current + rows + 1;
     Value* older = previous + rows + 1;
     current[0] = 0;
@@ -204,9 +220,9 @@ class WeightedPair {
 
   SymmetricCosts _costs;
   InterruptBudget _budget;
-  UnitBuffers _units;
-  TrackedBuffer _cells;
-  TrackedBuffer _reversed;
+  std::array<uint64_t, kInlineWords> _inline;
+  Scratch _units;
+  Scratch _cells;
 };
 
 class WeightedKernel {
@@ -219,11 +235,7 @@ class WeightedKernel {
 
   WeightedKernel(TextUnit unit, const SymmetricCosts& costs, int64_t* out,
                  duckdb::ClientContext* context)
-    : _unit{unit},
-      _costs{costs},
-      _out{out},
-      _pair{costs, context},
-      _cells(kMaxUnits + 1) {}
+    : _unit{unit}, _costs{costs}, _out{out}, _pair{costs, context} {}
 
   void OneEmpty(uint32_t at, size_t units) noexcept {
     _out[at] = static_cast<int64_t>(units) * _costs.gap;
@@ -239,8 +251,7 @@ class WeightedKernel {
     std::array<Cell, kLanes> distances;
     Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
       Compiled<kIsa, FillLanes<kIsa>>::Run(pattern, group, _costs,
-                                           _cells.data(), distances.data(),
-                                           _pair.Budget());
+                                           distances.data(), _pair.Budget());
     });
     for (size_t lane = 0; lane < group.count; ++lane) {
       _out[group.at[lane]] = distances[lane];
@@ -252,7 +263,6 @@ class WeightedKernel {
   SymmetricCosts _costs;
   int64_t* _out;
   WeightedPair _pair;
-  ScratchVector<Cells> _cells;
 };
 
 }  // namespace
@@ -283,7 +293,7 @@ void WeightedEditDistances(const EditCosts& costs, const DistanceBatch& batch,
              string_distance::kMostLaneCost) {
     string_distance::WeightedKernel kernel{batch.unit, doubled, out,
                                            batch.context};
-    string_distance::LaneRun{kernel, batch}.Run();
+    string_distance::RunLanes(kernel, batch);
   } else {
     string_distance::WeightedPair pair{doubled, batch.context};
     for_each_row([&](size_t at, std::string_view a, std::string_view b) {

@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <simdutf.h>
 
@@ -29,18 +28,16 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <type_traits>
 
 #include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/bit_utils.hpp"
-#include "iresearch/main/client_context.hpp"
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -50,39 +47,10 @@ namespace irs::string_distance {
 inline constexpr size_t kBlock = sizeof(simd::U8x16);
 inline constexpr size_t kWordBits = 64;
 inline constexpr uint8_t kNonAscii = 0x80;
+inline constexpr uint8_t kFourByteLead = 0xF0;
 inline constexpr size_t kDecodeWindow = 8;
 inline constexpr size_t kDecodeMargin = 32;
-
-class TrackedBuffer {
- public:
-  explicit TrackedBuffer(duckdb::ClientContext* context) noexcept
-    : _context{context} {}
-
-  template<typename T>
-  T* Reserve(size_t count) {
-    const size_t bytes = count * sizeof(T);
-    if (bytes <= kUntrackedBytes) {
-      const size_t words = (bytes + sizeof(uint64_t) - 1) / sizeof(uint64_t);
-      if (_small.size() < words) {
-        _small.resize(words);
-      }
-      return reinterpret_cast<T*>(_small.data());
-    }
-    if (_large.GetSize() < bytes) {
-      auto& allocator = _context ? duckdb::BufferAllocator::Get(*_context)
-                                 : duckdb::Allocator::DefaultAllocator();
-      _large = allocator.Allocate(bytes);
-    }
-    return reinterpret_cast<T*>(_large.get());
-  }
-
- private:
-  static constexpr size_t kUntrackedBytes = size_t{64} << 10;
-
-  duckdb::ClientContext* _context;
-  ScratchVector<uint64_t> _small;
-  duckdb::AllocatedData _large;
-};
+inline constexpr size_t kWindowBytes = 1024;
 
 IRS_FORCE_INLINE inline std::span<const uint8_t> AsBytes(
   std::string_view text) noexcept {
@@ -92,6 +60,11 @@ IRS_FORCE_INLINE inline std::span<const uint8_t> AsBytes(
 inline bool IsNarrow(TextUnit unit, std::string_view text) noexcept {
   return unit != TextUnit::Character ||
          utf8_utils::IsAscii(text.data(), text.size());
+}
+
+template<typename V>
+IRS_FORCE_INLINE V ToLower(const V& bytes) noexcept {
+  return analysis::casing::CaseConvertAscii<true>(bytes);
 }
 
 inline constexpr auto kShiftDown = [] {
@@ -128,22 +101,123 @@ IRS_FORCE_INLINE inline simd::U8x16 LoadBlock(const uint8_t* data, size_t size,
 }
 
 inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
-  if (unit != TextUnit::Character || text.empty()) {
-    return text.size();
+  constexpr size_t kMostBlocks = 16;
+  const size_t size = text.size();
+  if (unit != TextUnit::Character || size == 0) {
+    return size;
   }
-  if (text.size() > kBlock) {
-    return simdutf::count_utf8(text.data(), text.size());
+  if (size > kMostBlocks * kBlock) {
+    return simdutf::count_utf8(text.data(), size);
   }
-  const auto block = LoadBlock(AsBytes(text).data(), text.size(), 0);
-  return text.size() - static_cast<size_t>(std::popcount(
-                         simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)));
+  const uint8_t* data = AsBytes(text).data();
+  const auto continuations = [](const simd::U8x16& block) IRS_FORCE_INLINE {
+    return uint32_t{simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)};
+  };
+  if (size < kBlock) {
+    return size - static_cast<size_t>(
+                    std::popcount(continuations(LoadBlock(data, size, 0))));
+  }
+  size_t skipped = 0;
+  size_t at = 0;
+  for (; at + kBlock <= size; at += kBlock) {
+    skipped += static_cast<size_t>(
+      std::popcount(continuations(simd::Load<simd::U8x16>(data + at))));
+  }
+  const uint32_t last =
+    continuations(simd::Load<simd::U8x16>(data + size - kBlock));
+  return size - skipped -
+         static_cast<size_t>(std::popcount(last >> (at + kBlock - size)));
 }
 
-template<typename Unit>
-inline constexpr uint16_t kFolded = sizeof(Unit) == 1 ? kNonAscii : 0xD800;
+IRS_FORCE_INLINE inline bool Splits(TextUnit unit, std::string_view text,
+                                    size_t at) noexcept {
+  return unit == TextUnit::Character && at < text.size() &&
+         utf8_utils::IsContinuation(static_cast<uint8_t>(text[at]));
+}
+
+inline std::string_view TakeWindow(TextUnit unit, std::string_view& text,
+                                   size_t most) noexcept {
+  size_t size = std::min(text.size(), most);
+  while (size != 0 && Splits(unit, text, size)) {
+    --size;
+  }
+  if (size == 0) {
+    size = std::min(text.size(), most);
+    while (Splits(unit, text, size)) {
+      ++size;
+    }
+  }
+  const std::string_view window = text.substr(0, size);
+  text.remove_prefix(size);
+  return window;
+}
+
+struct SupplementaryCodes {
+  static constexpr size_t kMost = 128;
+  static constexpr char16_t kUnknown = 0xD800;
+  static constexpr char16_t kFirst = kUnknown + 1;
+
+  std::array<char32_t, kMost> characters;
+  size_t count = 0;
+
+  char16_t Find(char32_t character) const noexcept {
+    using Characters = simd::Vec<uint32_t, kBlock>;
+    for (size_t at = 0; at < count; at += kBlock) {
+      const uint32_t same =
+        simd::MoveMask(simd::Load<Characters>(characters.data() + at) ==
+                       static_cast<uint32_t>(character));
+      if (same != 0) {
+        const size_t index = at + static_cast<size_t>(std::countr_zero(same));
+        return index < count ? static_cast<char16_t>(kFirst + index) : kUnknown;
+      }
+    }
+    return kUnknown;
+  }
+
+  char16_t Add(char32_t character) noexcept {
+    const char16_t code = Find(character);
+    if (code != kUnknown || count == kMost) {
+      return code;
+    }
+    characters[count] = character;
+    return static_cast<char16_t>(kFirst + count++);
+  }
+};
+
+enum class Side : uint8_t {
+  Pattern,
+  Text,
+};
 
 template<typename Unit>
-inline constexpr uint32_t kLargestExact = sizeof(Unit) == 1 ? 0x7F : 0xFFFF;
+struct UnitCodes {
+  static constexpr Unit kFolded = kNonAscii;
+
+  IRS_FORCE_INLINE Unit Of(uint32_t character) const noexcept {
+    if constexpr (sizeof(Unit) == 1) {
+      return static_cast<Unit>(std::min<uint32_t>(character, kFolded));
+    } else {
+      return static_cast<Unit>(character);
+    }
+  }
+};
+
+template<>
+struct UnitCodes<char16_t> {
+  SupplementaryCodes* codes = nullptr;
+  Side side = Side::Text;
+
+  IRS_FORCE_INLINE char16_t Of(uint32_t character) const noexcept {
+    if (character <= 0xFFFF) [[likely]] {
+      return static_cast<char16_t>(character);
+    }
+    if (!codes) {
+      return SupplementaryCodes::kUnknown;
+    }
+    return side == Side::Pattern ? codes->Add(character)
+                                 : codes->Find(character);
+  }
+};
 
 struct Decoded {
   size_t size;
@@ -151,7 +225,8 @@ struct Decoded {
 };
 
 template<typename Unit>
-Decoded DecodeOneByOne(std::string_view text, Unit* out) noexcept {
+Decoded DecodeOneByOne(std::string_view text, Unit* out,
+                       const UnitCodes<Unit>& codes) noexcept {
   Decoded decoded{.size = 0, .exact = true};
   for (size_t at = 0; at < text.size();) {
     const auto lead = static_cast<uint8_t>(text[at]);
@@ -167,13 +242,11 @@ Decoded DecodeOneByOne(std::string_view text, Unit* out) noexcept {
           (lead < kNonAscii ? 1 : length)) {
         character = utf8_utils::kReplacementChar32;
       }
-      if constexpr (sizeof(Unit) < sizeof(char32_t)) {
-        if (character > kLargestExact<Unit>) {
-          character = kFolded<Unit>;
-          decoded.exact = false;
-        }
+      const Unit code = codes.Of(character);
+      if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+        decoded.exact &= code != SupplementaryCodes::kUnknown;
       }
-      out[decoded.size++] = static_cast<Unit>(character);
+      out[decoded.size++] = code;
     }
     at += length;
   }
@@ -187,7 +260,6 @@ struct BlockDecoder {
 
   Unit* out;
   size_t size = 0;
-  uint32_t seen = 0;
   uint32_t misplaced = 0;
   uint32_t open = 0;
   Lanes malformed{};
@@ -200,10 +272,9 @@ struct BlockDecoder {
     const uint32_t high = simd::MoveMask(bytes >= kNonAscii);
     const uint32_t two = simd::MoveMask(bytes >= uint8_t{0xC0});
     const uint32_t three = simd::MoveMask(bytes >= uint8_t{0xE0});
-    const uint32_t four = simd::MoveMask(bytes >= uint8_t{0xF0});
+    const uint32_t four = simd::MoveMask(bytes >= kFourByteLead);
     const uint32_t continuation = high & ~two;
     const uint32_t expected = open | (two << 1) | (three << 2);
-    seen |= high;
     misplaced |= ((expected ^ continuation) & kReachBits) | (four & kBlockBits);
     open = expected >> kBlock;
     const uint32_t starts = ~continuation & inside;
@@ -235,7 +306,8 @@ struct BlockDecoder {
       std::bit_cast<Lanes>((characters & uint16_t{0xF800}) == uint16_t{0xD800});
     const auto units = [&] IRS_FORCE_INLINE {
       if constexpr (sizeof(Unit) == 1) {
-        return __builtin_elementwise_min(characters, Lanes{} + kFolded<Unit>);
+        return __builtin_elementwise_min(characters,
+                                         Lanes{} + uint16_t{kNonAscii});
       } else {
         return characters;
       }
@@ -248,56 +320,120 @@ struct BlockDecoder {
     size += static_cast<size_t>(std::popcount(starts >> 8));
   }
 
-  IRS_FORCE_INLINE Decoded Finish(std::string_view text) const noexcept {
+  IRS_FORCE_INLINE Decoded Finish(std::string_view text,
+                                  const UnitCodes<Unit>& codes) const noexcept {
     if (misplaced != 0 || simd::AnyLane(malformed)) [[unlikely]] {
-      return DecodeOneByOne(text, out);
+      return DecodeOneByOne(text, out, codes);
     }
-    return {.size = size, .exact = sizeof(Unit) != 1 || seen == 0};
+    return {.size = size, .exact = true};
   }
 };
 
-inline Decoded FoldSurrogates(char16_t* units, size_t size) noexcept {
-  constexpr char16_t kKind = 0xFC00;
-  constexpr char16_t kLow = 0xDC00;
-  size_t kept = 0;
-  for (size_t i = 0; i < size; ++i) {
-    const char16_t unit = units[i];
-    const bool high = (unit & kKind) == kFolded<char16_t>;
-    units[kept] = high ? char16_t{kFolded<char16_t>} : unit;
-    kept += (unit & kKind) != kLow;
+inline bool HasSupplementary(std::string_view text) noexcept {
+  const uint8_t* data = AsBytes(text).data();
+  const size_t size = text.size();
+  if (size < kBlock) {
+    return simd::AnyLane(LoadBlock(data, size, 0) >= kFourByteLead);
   }
-  return {.size = kept, .exact = kept == size};
+  const auto most_of = [&]<typename Block>(Block most) IRS_FORCE_INLINE {
+    const size_t last = size - sizeof(Block);
+    for (size_t at = 0; at < last; at += sizeof(Block)) {
+      most = __builtin_elementwise_max(most, simd::Load<Block>(data + at));
+    }
+    return simd::AnyLane(
+      __builtin_elementwise_max(most, simd::Load<Block>(data + last)) >=
+      kFourByteLead);
+  };
+  return size < sizeof(simd::U8x32) ? most_of(simd::U8x16{})
+                                    : most_of(simd::U8x32{});
 }
 
-IRS_FORCE_INLINE inline void TouchPageBehind(char16_t* end) noexcept {
+inline void TouchPageBehind(char16_t* end) noexcept {
   end[kDecodeMargin - 1] = 0;
 }
 
-template<typename Unit>
-Decoded DecodeLong(std::string_view text, Unit* out) noexcept {
-  const char* data = text.data();
-  if constexpr (sizeof(Unit) == sizeof(char32_t)) {
-    const size_t size = simdutf::convert_utf8_to_utf32(data, text.size(), out);
-    return size != 0 ? Decoded{.size = size, .exact = true}
-                     : DecodeOneByOne(text, out);
-  } else {
-    const size_t characters = simdutf::count_utf8(data, text.size());
-    TouchPageBehind(out + characters);
-    const size_t size = simdutf::convert_utf8_to_utf16(data, text.size(), out);
-    if (size == 0) {
-      return DecodeOneByOne(text, out);
-    }
-    return size == characters ? Decoded{.size = size, .exact = true}
-                              : FoldSurrogates(out, size);
+inline constexpr size_t kConvertStep = 64;
+inline constexpr size_t kConvertAhead = 4;
+inline constexpr size_t kPaddedWindow =
+  kWindowBytes + kConvertStep + kConvertAhead;
+
+inline size_t ConvertWindow(std::string_view window, char32_t* out) noexcept {
+  if (window.size() > kWindowBytes) {
+    return 0;
   }
+  const size_t size =
+    (window.size() + kConvertStep - 1) / kConvertStep * kConvertStep +
+    kConvertAhead;
+  const size_t padding = size - window.size();
+  std::array<char, kPaddedWindow> bytes;
+  std::memcpy(bytes.data(), window.data(), window.size());
+  std::memset(bytes.data() + window.size(), 0, padding);
+  const size_t converted =
+    simdutf::convert_utf8_to_utf32(bytes.data(), size, out);
+  return converted == 0 ? 0 : converted - padding;
+}
+
+inline Decoded DecodeSupplementary(std::string_view text, char16_t* out,
+                                   const UnitCodes<char16_t>& codes) noexcept {
+  using Characters = simd::Vec<uint32_t, kBlock>;
+  std::array<char32_t, kPaddedWindow> characters;
+  Decoded decoded{.size = 0, .exact = true};
+  for (auto rest = text; !rest.empty();) {
+    const size_t size = ConvertWindow(
+      TakeWindow(TextUnit::Character, rest, kWindowBytes), characters.data());
+    if (size == 0) {
+      return DecodeOneByOne(text, out, codes);
+    }
+    char16_t* const units = out + decoded.size;
+    for (size_t at = 0; at < size; at += kBlock) {
+      const auto block = simd::Load<Characters>(characters.data() + at);
+      simd::Store(units + at,
+                  __builtin_convertvector(block, simd::Vec<uint16_t, kBlock>));
+      const uint32_t inside = 0xFFFFU >> (kBlock - std::min(kBlock, size - at));
+      for (uint32_t above = simd::MoveMask(block > uint32_t{0xFFFF}) & inside;
+           above != 0; above &= above - 1) {
+        const size_t i = at + static_cast<size_t>(std::countr_zero(above));
+        units[i] = codes.Of(characters[i]);
+        decoded.exact &= units[i] != SupplementaryCodes::kUnknown;
+      }
+    }
+    decoded.size += size;
+  }
+  return decoded;
 }
 
 template<typename Unit>
-Decoded DecodeCharacters(std::string_view text, Unit* out) noexcept {
+Decoded DecodeLong(std::string_view text, Unit* out,
+                   const UnitCodes<Unit>& codes) noexcept {
+  const bool supplementary = HasSupplementary(text);
+  if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+    if (supplementary) {
+      return DecodeSupplementary(text, out, codes);
+    }
+  }
+  const size_t size = [&] {
+    if constexpr (sizeof(Unit) == sizeof(char32_t)) {
+      return simdutf::convert_utf8_to_utf32(text.data(), text.size(), out);
+    } else {
+      return simdutf::convert_utf8_to_utf16(text.data(), text.size(), out);
+    }
+  }();
+  if (size == 0) {
+    return DecodeOneByOne(text, out, codes);
+  }
+  if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+    TouchPageBehind(out + size);
+  }
+  return {.size = size, .exact = true};
+}
+
+template<typename Unit>
+Decoded DecodeCharacters(std::string_view text, Unit* out,
+                         const UnitCodes<Unit>& codes) noexcept {
   if constexpr (sizeof(Unit) != 1) {
     constexpr size_t kFastBlocks = sizeof(Unit) == sizeof(char16_t) ? 1 : 4;
     if (text.size() > (HasAvx512() ? kFastBlocks : 32) * kBlock) {
-      return DecodeLong(text, out);
+      return DecodeLong(text, out, codes);
     }
   }
   const uint8_t* data = AsBytes(text).data();
@@ -309,71 +445,38 @@ Decoded DecodeCharacters(std::string_view text, Unit* out) noexcept {
     decoder.Step(block, next, (1U << inside) - 1);
     block = next;
   }
-  return decoder.Finish(text);
+  return decoder.Finish(text, codes);
 }
 
-template<typename Unit>
-struct DecodedText {
-  std::span<const Unit> units;
-  bool exact;
-};
-
-template<typename Unit>
-DecodedText<Unit> DecodeInto(TrackedBuffer& buffer, std::string_view text) {
-  auto* units = buffer.Reserve<Unit>(text.size() + kDecodeMargin);
-  const Decoded decoded = DecodeCharacters(text, units);
-  return {.units = {units, decoded.size}, .exact = decoded.exact};
+inline Decoded DecodeShort(const simd::U8x16& text, size_t size, char16_t* out,
+                           const UnitCodes<char16_t>& codes) noexcept {
+  BlockDecoder<char16_t> decoder{.out = out};
+  decoder.Step(text, simd::U8x16{}, (1U << size) - 1);
+  return decoder.Finish({reinterpret_cast<const char*>(&text), size}, codes);
 }
 
-template<typename V>
-IRS_FORCE_INLINE V ToLower(const V& bytes) noexcept {
-  return analysis::casing::CaseConvertAscii<true>(bytes);
-}
-
-inline std::span<const uint8_t> LowerInto(std::string_view text,
-                                          uint8_t* out) noexcept {
+inline void LowerInto(std::string_view text, uint8_t* out) noexcept {
   const uint8_t* data = AsBytes(text).data();
   for (size_t at = 0; at < text.size(); at += kBlock) {
     simd::Store(out + at, ToLower(LoadBlock(data, text.size(), at)));
   }
-  return {out, text.size()};
 }
 
-struct UnitBuffers {
-  TrackedBuffer a;
-  TrackedBuffer b;
-
-  explicit UnitBuffers(duckdb::ClientContext* context) noexcept
-    : a{context}, b{context} {}
-};
-
-template<typename F>
-decltype(auto) WithUnits(TextUnit unit, std::string_view a, std::string_view b,
-                         UnitBuffers& buffers, F&& f) {
-  if (unit == TextUnit::ByteToLower) {
-    return f(LowerInto(a, buffers.a.Reserve<uint8_t>(a.size() + kBlock)),
-             LowerInto(b, buffers.b.Reserve<uint8_t>(b.size() + kBlock)));
+template<typename Unit>
+std::span<const Unit> LoadUnits(TextUnit unit, std::string_view text, Unit* out,
+                                const UnitCodes<Unit>& codes,
+                                bool* exact = nullptr) noexcept {
+  if constexpr (sizeof(Unit) == 1) {
+    if (unit == TextUnit::ByteToLower) {
+      LowerInto(text, out);
+      return {out, text.size()};
+    }
   }
-  const bool a_narrow = IsNarrow(unit, a);
-  const bool b_narrow = IsNarrow(unit, b);
-  if (a_narrow || b_narrow) {
-    return f(a_narrow ? AsBytes(a) : DecodeInto<uint8_t>(buffers.a, a).units,
-             b_narrow ? AsBytes(b) : DecodeInto<uint8_t>(buffers.b, b).units);
+  const Decoded decoded = DecodeCharacters(text, out, codes);
+  if (exact) {
+    *exact = decoded.exact;
   }
-  const auto x = DecodeInto<char16_t>(buffers.a, a);
-  const auto y = DecodeInto<char16_t>(buffers.b, b);
-  if (x.exact || y.exact) {
-    return f(x.units, y.units);
-  }
-  return f(DecodeInto<char32_t>(buffers.a, a).units,
-           DecodeInto<char32_t>(buffers.b, b).units);
-}
-
-inline Decoded DecodeShort(const simd::U8x16& text, size_t size,
-                           char16_t* out) noexcept {
-  BlockDecoder<char16_t> decoder{.out = out};
-  decoder.Step(text, simd::U8x16{}, (1U << size) - 1);
-  return decoder.Finish({reinterpret_cast<const char*>(&text), size});
+  return {out, decoded.size};
 }
 
 template<size_t kBytes>
@@ -381,6 +484,31 @@ using WordOf = std::conditional_t<
   kBytes == 1, uint8_t,
   std::conditional_t<kBytes == 2, uint16_t,
                      std::conditional_t<kBytes == 4, uint32_t, uint64_t>>>;
+
+struct UnitRange {
+  uint32_t low = std::numeric_limits<uint32_t>::max();
+  uint32_t high = 0;
+
+  template<typename Unit>
+  void Add(std::span<const Unit> units, uint32_t from, uint32_t to) noexcept {
+    using Lane = WordOf<sizeof(Unit)>;
+    const auto first = static_cast<Lane>(from);
+    const auto span = static_cast<Lane>(to - from);
+    Lane least = std::numeric_limits<Lane>::max();
+    Lane most = 0;
+    for (const Lane unit : units) {
+      const bool inside = static_cast<Lane>(unit - first) <= span;
+      least = std::min(least, inside ? unit : std::numeric_limits<Lane>::max());
+      most = std::max(most, inside ? unit : Lane{0});
+    }
+    if (most != 0) {
+      low = std::min<uint32_t>(low, least);
+      high = std::max<uint32_t>(high, most);
+    }
+  }
+
+  bool FitsBytes() const noexcept { return high - low < kNonAscii; }
+};
 
 template<typename Unit>
 using UnitBlock = simd::Vec<WordOf<sizeof(Unit)>, kBlock>;
@@ -433,12 +561,6 @@ inline size_t CommonSuffix(std::string_view a, std::string_view b) noexcept {
   const uint32_t different = differences(left, left);
   return size + static_cast<size_t>(
                   std::countl_zero((different << 1 | 1) << (31 - left)));
-}
-
-IRS_FORCE_INLINE inline bool Splits(TextUnit unit, std::string_view text,
-                                    size_t at) noexcept {
-  return unit == TextUnit::Character && at < text.size() &&
-         utf8_utils::IsContinuation(static_cast<uint8_t>(text[at]));
 }
 
 inline std::string_view StripPrefix(TextUnit unit, std::string_view& a,

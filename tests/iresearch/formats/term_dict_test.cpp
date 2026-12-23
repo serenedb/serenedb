@@ -55,12 +55,12 @@
 #include "index_dir.hpp"
 #include "tests_param.hpp"
 #include "tests_shared.hpp"
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-#include <jemalloc/jemalloc.h>
-#endif
+#include "utils/thread_allocated_bytes.hpp"
 
 namespace {
+
+using tests::kHaveCounter;
+using tests::ThreadAllocatedBytes;
 
 using Docs = std::vector<std::pair<irs::doc_id_t, uint32_t>>;
 
@@ -115,24 +115,6 @@ uint64_t CacheMisses() {
     .GetStatistics()
     .misses;
 }
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-uint64_t ThreadAllocatedBytes() {
-  uint64_t epoch = 1;
-  size_t epoch_size = sizeof(epoch);
-  mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
-  uint64_t allocated = 0;
-  size_t size = sizeof(allocated);
-  if (mallctl("thread.allocated", &allocated, &size, nullptr, 0) != 0) {
-    return 0;
-  }
-  return allocated;
-}
-constexpr bool kHaveCounter = true;
-#else
-uint64_t ThreadAllocatedBytes() { return 0; }
-constexpr bool kHaveCounter = false;
-#endif
 
 constexpr std::string_view kSegment = "term_dict_segment";
 

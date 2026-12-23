@@ -622,6 +622,35 @@ class PairRun {
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
+  struct WavePlan {
+    uint64_t last;
+    uint64_t hopeless;
+  };
+
+  static WavePlan PlanWaves(uint64_t most, size_t units) noexcept {
+    struct Reach {
+      double all;
+      double some;
+    };
+    using Reaches = std::array<Reach, 3>;
+    constexpr Reaches kReaches =
+      Core::kSwaps == Swaps::Apart
+        ? Reaches{{{1.0, 0.75}, {1.5, 0.6}, {1.2, 1.2}}}
+      : Core::kReplaces ? Reaches{{{1.4, 1.2}, {2.0, 1.4}, {1.5, 1.5}}}
+                        : Reaches{{{2.0, 1.7}, {2.8, 2.0}, {1.8, 1.8}}};
+    const Reach reach = kReaches[most <= kMostNarrow<uint64_t>   ? 0
+                                 : most <= kMostNarrow<WideWord> ? 1
+                                                                 : 2];
+    const double root = std::sqrt(static_cast<double>(units));
+    const double all = reach.all * root;
+    const bool alone = static_cast<double>(most) <= all;
+    const uint64_t last =
+      alone ? most : static_cast<uint64_t>(reach.some * root);
+    const uint64_t hopeless =
+      alone ? static_cast<uint64_t>(all * all) / most : 2 * last;
+    return {.last = last, .hopeless = std::max(hopeless, kLeastHopeless)};
+  }
+
   template<typename Unit>
   static bool BlockExceeds(std::span<const Unit> pattern,
                            std::span<const Unit> text,
@@ -670,6 +699,11 @@ class PairRun {
   template<bool kCharacters, typename Unit>
   uint64_t TryWaves(std::span<const Unit> a, std::span<const Unit> b,
                     int64_t gap, uint64_t most, uint64_t hopeless) {
+    if constexpr (!kCharacters && Core::kSwaps != Swaps::Apart) {
+      if (most > kFewEdits && std::max(a.size(), b.size()) <= kMostWaveUnits) {
+        return RunWaves(a, b, most, hopeless);
+      }
+    }
     constexpr int64_t kStep = Core::kReplaces ? 1 : 2;
     const Unit* const x = a.data();
     const Unit* const y = b.data();
@@ -858,34 +892,12 @@ class PairRun {
   static constexpr size_t kCheckedColumns = 4;
   static constexpr size_t kWordColumns = size_t{1} << 16;
   static constexpr int64_t kProbeWaves = 4;
+  static constexpr size_t kMostWaveUnits = size_t{1} << 30;
   static constexpr size_t kWindowColumns = 128;
   using WideWord = unsigned __int128;
   template<typename Word>
   static constexpr uint64_t kMostNarrow = 8 * sizeof(Word) - 2;
   static constexpr size_t kMostPlanned = size_t{1} << 15;
-
-  struct WavePlan {
-    uint64_t last;
-    uint64_t hopeless;
-  };
-
-  IRS_FORCE_INLINE static WavePlan PlanWaves(uint64_t most,
-                                             size_t size) noexcept {
-    const bool narrow = most <= kMostNarrow<uint64_t>;
-    const bool wide = !narrow && most <= kMostNarrow<WideWord>;
-    const double all = Core::kReplaces ? (narrow ? 0.75
-                                          : wide ? 1.1
-                                                 : 1.5)
-                                       : (narrow ? 1.0 : 1.5);
-    const double some = wide && Core::kReplaces ? 0.6 : all;
-    const auto units = static_cast<double>(size);
-    const double root = std::sqrt(units);
-    const bool alone = static_cast<double>(most) <= all * root;
-    const uint64_t last = alone ? most : static_cast<uint64_t>(some * root);
-    const uint64_t hopeless =
-      alone ? static_cast<uint64_t>(2 * all * all * units) / most : 2 * last;
-    return {.last = last, .hopeless = std::max(hopeless, kLeastHopeless)};
-  }
 
   IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
                                      std::string_view b, uint64_t limit) {
@@ -978,6 +990,84 @@ class PairRun {
       return most + 1;
     }
     return RunBanded(pattern, text, bound, most);
+  }
+
+  template<typename Unit>
+  IRS_NO_INLINE uint64_t RunWaves(std::span<const Unit> a,
+                                  std::span<const Unit> b, uint64_t most,
+                                  uint64_t hopeless) {
+    using Lanes = simd::I32x8;
+    constexpr auto kAtOnce = static_cast<int32_t>(simd::kLanes<Lanes>);
+    constexpr Lanes kCount = {0, 1, 2, 3, 4, 5, 6, 7};
+    constexpr int32_t kUnreached = std::numeric_limits<int32_t>::min() / 2;
+    constexpr int32_t kStep = Core::kReplaces ? 1 : 2;
+    const Unit* const x = a.data();
+    const Unit* const y = b.data();
+    const auto x_size = static_cast<int32_t>(a.size());
+    const auto y_size = static_cast<int32_t>(b.size());
+    const int32_t gap = y_size - x_size;
+    const int32_t last = static_cast<int32_t>(most) -
+                         ((static_cast<int32_t>(most) ^ gap) & (kStep - 1));
+    SDB_ASSERT(std::min(x_size, y_size) >=
+               last + static_cast<int32_t>(sizeof(simd::U8x32)));
+    const size_t length = static_cast<size_t>(2 * (last + kAtOnce) + 3);
+    auto* const memory = reinterpret_cast<int32_t*>(
+      Memory<Unit>(WordsFor<int32_t>(2 * length), b.size()).data());
+    std::fill_n(memory, 2 * length, kUnreached);
+    int32_t* now = memory + last + 1;
+    int32_t* before = now + length;
+    now[0] = static_cast<int32_t>(CountEqual(x, y, std::min(x_size, y_size)));
+    if (gap == 0 && now[0] == x_size) {
+      return 0;
+    }
+    int32_t probe = std::max(static_cast<int32_t>(kProbeWaves), last / 6);
+    for (int32_t edits = 1; edits <= last; ++edits) {
+      std::swap(now, before);
+      const int32_t low = std::max(-edits, gap - (last - edits));
+      const int32_t high = std::min(edits, gap + (last - edits));
+      for (int32_t diagonal = low; diagonal <= high; diagonal += kAtOnce) {
+        const auto left = simd::Load<Lanes>(before + diagonal - 1);
+        const auto same = simd::Load<Lanes>(before + diagonal);
+        const auto right = simd::Load<Lanes>(before + diagonal + 1);
+        const Lanes ends = __builtin_elementwise_min(
+          Lanes{} + x_size, (Lanes{} + (y_size - diagonal)) - kCount);
+        const Lanes best =
+          __builtin_elementwise_max(__builtin_elementwise_max(left, right + 1),
+                                    same + (Core::kReplaces ? 1 : 0));
+        simd::Store(now + diagonal, __builtin_elementwise_min(best, ends));
+      }
+      for (int32_t diagonal = low; diagonal <= high; diagonal += kStep) {
+        const Unit* const other = y + diagonal;
+        const int32_t end = std::min(x_size, y_size - diagonal);
+        if constexpr (Core::kSwaps == Swaps::Neighbours) {
+          const int32_t from = before[diagonal];
+          if (from >= 0 && from + 1 < end && x[from] == other[from + 1] &&
+              x[from + 1] == other[from]) {
+            now[diagonal] = std::max(now[diagonal], from + 2);
+          }
+        }
+        const int32_t at = now[diagonal];
+        if (at < end && x[at] == other[at]) {
+          now[diagonal] =
+            at + static_cast<int32_t>(CountEqual(x + at, other + at, end - at));
+        }
+      }
+      if (now[gap] == x_size) {
+        return static_cast<uint64_t>(edits);
+      }
+      _budget.Spend(static_cast<size_t>(last) + b.size() / kBlock);
+      if (edits == probe) {
+        probe += probe / 2;
+        const int32_t furthest = *std::max_element(now + low, now + high + 1);
+        const uint64_t estimate =
+          Estimate(static_cast<uint64_t>(edits), 0,
+                   static_cast<size_t>(std::max(furthest, 1)), a.size());
+        if (estimate > hopeless) {
+          return estimate;
+        }
+      }
+    }
+    return most + 1;
   }
 
   template<typename Unit>
@@ -1300,9 +1390,8 @@ class EditKernel {
     const size_t shorter = std::min(a_units, b_units);
     return !lanes_are_cheap &&
            std::min(a.size(), b.size()) >= kLeastWaveBytes &&
-           (limit <= kFewEdits ||
-            (shorter >= kLeastLong && limit < kWordBits &&
-             (shared ? 4 : 1) * limit * limit <= shorter));
+           (limit <= kFewEdits || (shorter >= kLeastLong && limit < kWordBits &&
+                                   4 * limit * limit <= shorter));
   }
 
   size_t TryFewEdits(std::string_view a, std::string_view b, size_t a_units,
@@ -1389,13 +1478,11 @@ class EditKernel {
       return false;
     }
     const size_t gap = std::max(a.size(), b.size()) - shorter;
-    const auto most =
-      static_cast<uint64_t>(std::sqrt(static_cast<double>(shorter)));
-    if (gap <= most && !LookUnrelated(a, b)) {
+    const auto plan = PairRun<Core>::PlanWaves(kNoLimit, shorter);
+    if (gap <= plan.last && !LookUnrelated(a, b)) {
       const uint64_t distance = _pair.template TryWaves<false>(
-        a, b, std::ssize(b) - std::ssize(a), most,
-        std::max(2 * most, kLeastHopeless));
-      if (distance <= most) {
+        a, b, std::ssize(b) - std::ssize(a), plan.last, plan.hopeless);
+      if (distance <= plan.last) {
         _credit += kSettledGain;
         Store(at, distance);
         return true;

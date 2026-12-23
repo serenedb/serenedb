@@ -280,7 +280,7 @@ COPY (SELECT concat_ws(chr(10), '# Remove', 'red owl', '')::BLOB) TO '${__TEST_D
 statement error
 SELECT title FROM replaced_notes_i WHERE content @@ 'fox';
 ----
-db error: ERROR: index "replaced_notes_i" is out of date: file "<slt:ignore>/replaced_notes_a.md" changed
+db error: ERROR: Error reading Markdown file <slt:ignore>/replaced_notes_a.md: index "replaced_notes_i" is out of date: file "<slt:ignore>/replaced_notes_a.md" changed
 HINT: Run REINDEX INDEX "replaced_notes_i".
 
 

@@ -401,21 +401,6 @@ bool HasLabels(const ClickHouseType& type) {
   return type.labels || absl::c_any_of(type.children, HasLabels);
 }
 
-std::string TypeCheck(std::string_view column, std::string_view name,
-                      const ClickHouseType& type, size_t index) {
-  auto actual = absl::StrCat("toTypeName(", column, ")");
-  auto expected = ClickHouseStringLiteral(name);
-  if (Contains(name, "Tuple(")) {
-    expected =
-      absl::StrCat("toTypeName(defaultValueOfTypeName(", expected, "))");
-  } else if (HasLabels(type)) {
-    actual = absl::StrCat("xxHash64(", actual, ")");
-    expected = absl::StrCat(duckdb_zstd::XXH64(name.data(), name.size(), 0));
-  }
-  return absl::StrCat(actual, " != ", expected, ", '", kChangedColumn, index,
-                      "', ");
-}
-
 template<typename T>
 void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
                idx_t count) {
@@ -466,30 +451,46 @@ void ClickHouseColumns::Add(std::string name, std::string type,
                             bool binary_as_blob) {
   auto quoted = ClickHouseQuoteIdentifier(name);
   auto source = ParseClickHouseType(type);
-  std::string check;
+  bool hidden = false;
   if (source) {
     types.push_back(binary_as_blob &&
                         (type == "String" || type.starts_with("FixedString("))
                       ? LogicalType::BLOB
                       : source->type);
     auto select = Select(quoted, *source);
-    if (select != quoted || HasLabels(*source)) {
-      check = TypeCheck(quoted, type, *source, names.size());
-    }
+    hidden = select != quoted || HasLabels(*source);
     selects.push_back(std::move(select));
   } else {
     types.push_back(LogicalType::VARCHAR);
     selects.push_back(absl::StrCat("toString(", quoted, ")"));
   }
-  type_checks.push_back(std::move(check));
   parsed.push_back(std::move(source));
   names.push_back(std::move(name));
   clickhouse_types.push_back(std::move(type));
+  const auto column = type_checks.size();
+  type_checks.push_back(hidden ? absl::StrCat(TypeDiffers(column), ", '",
+                                              kChangedColumn, column, "', ")
+                               : std::string{});
 }
 
 bool ClickHouseColumns::PushdownUnsafe(idx_t column) const {
   return !parsed[column] ||
          ClickHouseComparisonUnsafe(types[column], clickhouse_types[column]);
+}
+
+std::string ClickHouseColumns::TypeDiffers(idx_t column) const {
+  const std::string_view name = clickhouse_types[column];
+  auto actual =
+    absl::StrCat("toTypeName(", ClickHouseQuoteIdentifier(names[column]), ")");
+  auto expected = ClickHouseStringLiteral(name);
+  if (Contains(name, "Tuple(")) {
+    expected =
+      absl::StrCat("toTypeName(defaultValueOfTypeName(", expected, "))");
+  } else if (parsed[column] && HasLabels(*parsed[column])) {
+    actual = absl::StrCat("xxHash64(", actual, ")");
+    expected = absl::StrCat(duckdb_zstd::XXH64(name.data(), name.size(), 0));
+  }
+  return absl::StrCat(actual, " != ", expected);
 }
 
 bool ClickHouseTypeChanged(std::string_view error, idx_t column) {

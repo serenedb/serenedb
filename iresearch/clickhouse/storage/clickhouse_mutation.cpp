@@ -152,7 +152,7 @@ SinkFinalizeType ClickHouseMutation::Finalize(
   absl::StrAppend(&sql, " WHERE ", key, " IN (", ids,
                   ") SETTINGS mutations_sync = 1");
   const std::string_view op = update ? "UPDATE" : "DELETE";
-  table.CheckUniqueKeys(context, _key, ids, rows.size(), op);
+  table.CheckRows(context, _key, ids, rows.size(), _columns, op);
   ClickHouseExecute(&context, table.Params(),
                     {.op = update ? "updating" : "deleting", .sql = sql});
   return SinkFinalizeType::READY;

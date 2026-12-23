@@ -148,20 +148,35 @@ TableStorageInfo ClickHouseTableEntry::GetStorageInfo(ClientContext&) {
   return result;
 }
 
-void ClickHouseTableEntry::CheckUniqueKeys(ClientContext& context,
-                                           std::string_view key,
-                                           std::string_view ids, idx_t distinct,
-                                           std::string_view op) const {
+void ClickHouseTableEntry::CheckRows(ClientContext& context,
+                                     std::string_view key, std::string_view ids,
+                                     idx_t distinct,
+                                     std::span<const PhysicalIndex> written,
+                                     std::string_view op) const {
+  std::string sql = "SELECT count()";
+  for (const auto column : written) {
+    absl::StrAppend(&sql, ", any(", _clickhouse.TypeDiffers(column.index), ")");
+  }
+  absl::StrAppend(&sql, " FROM ", QualifiedName(), " WHERE ",
+                  ClickHouseQuoteIdentifier(key), " IN (", ids, ")");
+  ClickHouseResult result{
+    context,
+    Params(),
+    {.op = "verifying row identity", .sql = sql, .cached_columns = true}};
+  DataChunk chunk;
+  chunk.Initialize(context, result.Types());
   uint64_t rows = 0;
-  ReadClickHouse(
-    context, Params(), "verifying row identity",
-    absl::StrCat("SELECT count() FROM ", QualifiedName(), " WHERE ",
-                 ClickHouseQuoteIdentifier(key), " IN (", ids, ")"),
-    [&](DataChunk& chunk) {
-      if (chunk.size() != 0) {
-        rows = FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+  while (result.Next(chunk)) {
+    chunk.Flatten();
+    rows = FlatVector::GetData<uint64_t>(chunk.data[0])[0];
+    for (idx_t i = 0; i < written.size(); ++i) {
+      if (FlatVector::GetData<uint8_t>(chunk.data[i + 1])[0] != 0) {
+        ThrowClickHouseTypeChanged(context, _clickhouse.names[written[i].index],
+                                   Table());
       }
-    });
+    }
+    chunk.Reset();
+  }
   if (rows > distinct) {
     throw InvalidInputException(
       "Refusing to %s ClickHouse table \"%s\": the key \"%s\" used as the row "

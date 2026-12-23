@@ -50,9 +50,10 @@ class ClickHouseTableEntry final : public TableCatalogEntry {
   const ClickHouseColumns& Columns() const noexcept { return _clickhouse; }
   std::string RowIdColumn() const;
   std::string QualifiedName() const;
-  void CheckUniqueKeys(ClientContext& context, std::string_view key,
-                       std::string_view ids, idx_t distinct,
-                       std::string_view op) const;
+  void CheckRows(ClientContext& context, std::string_view key,
+                 std::string_view ids, idx_t distinct,
+                 std::span<const PhysicalIndex> written,
+                 std::string_view op) const;
 
  private:
   std::string _database;

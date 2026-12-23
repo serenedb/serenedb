@@ -70,6 +70,7 @@ struct ClickHouseColumns {
 
   void Add(std::string name, std::string type, bool binary_as_blob);
   bool PushdownUnsafe(idx_t column) const;
+  std::string TypeDiffers(idx_t column) const;
 };
 
 bool ClickHouseTypeChanged(std::string_view error, idx_t column);

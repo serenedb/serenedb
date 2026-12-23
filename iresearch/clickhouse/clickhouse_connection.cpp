@@ -40,7 +40,6 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -311,17 +310,6 @@ std::span<const char> Bytes(const ext_arrow::ArrowIpcBytes& bytes) {
   return {reinterpret_cast<const char*>(bytes.data.get()), bytes.size};
 }
 
-[[noreturn]] void ThrowTypeChanged(ClientContext& context,
-                                   const ClickHouseBindData& bind,
-                                   column_t column) {
-  ClearClickHouseCaches(context);
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
-    ERR_MSG("the type of column \"", bind.columns.names[column],
-            bind.table.empty() ? "" : "\" of \"", bind.table, "\" changed"),
-    ERR_HINT("Repeat the query."));
-}
-
 void CheckRefusal(ClientContext& context, const ClickHouseRead& read,
                   std::string_view error) {
   const auto& checks = read.bind.columns.type_checks;
@@ -330,7 +318,8 @@ void CheckRefusal(ClientContext& context, const ClickHouseRead& read,
            ClickHouseTypeChanged(error, id);
   });
   if (changed != read.ids.end()) {
-    ThrowTypeChanged(context, read.bind, *changed);
+    ThrowClickHouseTypeChanged(context, read.bind.columns.names[*changed],
+                               read.bind.table);
   }
   int code = 0;
   if (!absl::ConsumePrefix(&error, "Code: ") ||
@@ -438,6 +427,8 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
     text.resize(ReadUpTo(text));
     if (request.read) {
       CheckRefusal(*context, *request.read, text);
+    } else if (request.cached_columns) {
+      ClearClickHouseCaches(*context);
     }
     Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }
@@ -541,7 +532,8 @@ ClickHouseResult::ClickHouseResult(ClientContext& context,
       continue;
     }
     if (_sources[i] && read->bind.columns.type_checks[read->ids[i]].empty()) {
-      ThrowTypeChanged(_context, read->bind, read->ids[i]);
+      ThrowClickHouseTypeChanged(
+        _context, read->bind.columns.names[read->ids[i]], read->bind.table);
     }
     _cast = true;
   }

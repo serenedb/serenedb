@@ -72,6 +72,7 @@ struct ClickHouseRequest {
   std::string_view content_type;
   bool timed = false;
   bool bulk = false;
+  bool cached_columns = false;
   optional_ptr<const ClickHouseRead> read;
 };
 

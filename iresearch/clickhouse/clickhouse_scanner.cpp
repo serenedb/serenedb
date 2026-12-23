@@ -835,4 +835,13 @@ void ClearClickHouseCaches(ClientContext& context) {
   context.BumpBindingGeneration();
 }
 
+void ThrowClickHouseTypeChanged(ClientContext& context, std::string_view column,
+                                std::string_view table) {
+  ClearClickHouseCaches(context);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                  ERR_MSG("the type of column \"", column,
+                          table.empty() ? "" : "\" of \"", table, "\" changed"),
+                  ERR_HINT("Repeat the query."));
+}
+
 }  // namespace duckdb

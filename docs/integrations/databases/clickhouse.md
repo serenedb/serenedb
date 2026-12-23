@@ -84,11 +84,13 @@ A query can join ClickHouse tables with SereneDB tables:
 
 SereneDB keeps the columns of a ClickHouse table from the first query that uses it. After an `ALTER TABLE` on the ClickHouse server:
 
-- **A column with another type:** the first query that reads the column fails with SQLSTATE `40001` and the message `the type of column "price" of "orders" changed`. Repeat the query to get the values in the new type. This includes another scale of a `Decimal`, a new label of an `Enum` and a changed type inside an `Array`, `Tuple` or `Map`. The same goes for the result columns of `clickhouse_query`.
-- **A dropped or renamed column:** the first query that names the column fails with the error of ClickHouse. The next query knows the columns the table has.
+- **A column with another type:** the first query that reads the column fails with SQLSTATE `40001` and the message `the type of column "price" of "orders" changed`. Repeat the query to get the values in the new type. This includes another scale of a `Decimal`, a new label of an `Enum` and a changed type inside an `Array`, `Tuple` or `Map`. The same goes for the result columns of `clickhouse_query`. An `UPDATE` that sets the column fails in the same way and changes nothing.
+- **A dropped or renamed column:** the first statement that names the column fails with the error of ClickHouse. The next one knows the columns the table has.
 - **An added column:** a query that names it finds it. `SELECT *` leaves it out until `CALL clickhouse_clear_cache()`, which makes SereneDB read the columns of all ClickHouse tables again. Only superusers can call it.
 
-A query cannot tell a number column from one that was turned into a `Date`, `DateTime`, `IPv4` or `Enum` of the same size: it goes on showing the number until `CALL clickhouse_clear_cache()`. An `INSERT` converts its values to the types SereneDB knows. Call `clickhouse_clear_cache()` as well before you insert into a table whose columns have changed their types.
+A query cannot tell a number column from one that was turned into a `Date`, `DateTime`, `IPv4` or `Enum` of the same size: it goes on showing the number until `CALL clickhouse_clear_cache()`.
+
+An `INSERT` does not notice a changed type: it sends its values in the types SereneDB knows, and ClickHouse converts them. A `DATE` ends up as a number of days in a column that is now a `String`, and as a time on January 1, 1970 in one that is now a `DateTime`. Call `clickhouse_clear_cache()` before you insert into a table whose columns have changed their types. When ClickHouse refuses a value, the `INSERT` fails and the next one knows the new types.
 
 ## What runs in ClickHouse
 

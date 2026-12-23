@@ -73,7 +73,8 @@ struct InsertState final : GlobalSinkState {
       {.op = "inserting",
        .sql = sql,
        .params = absl::StrCat("&query=", StringUtil::URLEncode(sql)),
-       .body = writer.Body()});
+       .body = writer.Body(),
+       .cached_columns = true});
     writer.Clear();
   }
 

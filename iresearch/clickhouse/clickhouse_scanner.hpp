@@ -88,4 +88,8 @@ TableFunction ClickHouseClearCacheFunction();
 
 void ClearClickHouseCaches(ClientContext& context);
 
+[[noreturn]] void ThrowClickHouseTypeChanged(ClientContext& context,
+                                             std::string_view column,
+                                             std::string_view table);
+
 }  // namespace duckdb

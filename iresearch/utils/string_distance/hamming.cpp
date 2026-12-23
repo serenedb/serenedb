@@ -196,7 +196,7 @@ struct Planes {
   }
 
   size_t count = 0;
-  std::array<uint8_t, kMostPlanes * kStride> bytes;
+  alignas(char32_t) std::array<uint8_t, kMostPlanes * kStride> bytes;
 };
 
 struct Compared {
@@ -436,10 +436,13 @@ class CharacterPairs {
 
   IRS_NO_INLINE int64_t Count(std::string_view a, bool constant,
                               std::string_view b) noexcept {
-    const bool converts_faster = !constant && !HasAvx512Vbmi2() &&
-                                 a.size() > 32 * kBlock && HasSupplementary(a);
+    const bool converts_faster = a.size() > 32 * kBlock && !HasAvx512Vbmi2();
     if (converts_faster || !Trusts(a, constant)) {
-      return CountDecoded(a, b);
+      return Resolve(
+        AsBytes(a)[0] >= 0xE0 || HasSupplementary(a), [&]<bool kWide> {
+          using Unit = std::conditional_t<kWide, char32_t, char16_t>;
+          return CountDecoded<Unit>(a, constant, b);
+        });
     }
     return Resolve<PlanesAxis>(_largest, [&]<size_t kPlanes> {
       return HasAvx512Vbmi2()
@@ -484,29 +487,48 @@ class CharacterPairs {
     }
   }
 
-  IRS_NO_INLINE int64_t CountDecoded(std::string_view a,
+  template<typename Unit>
+  IRS_NO_INLINE int64_t CountDecoded(std::string_view a, bool constant,
                                      std::string_view b) noexcept {
     constexpr size_t kMostBytes = 4 * kWindowBytes;
-    std::array<char32_t, kMostBytes + kDecodeMargin> a_memory;
-    std::array<char32_t, kMostBytes + kDecodeMargin> b_memory;
-    std::span<const char32_t> x;
-    std::span<const char32_t> y;
-    const auto refill = [](std::string_view& text,
-                           std::span<const char32_t>& ready, auto& memory) {
-      if (ready.empty() && !text.empty()) {
-        ready = LoadUnits(TextUnit::Character,
-                          TakeWindow(TextUnit::Character, text, kMostBytes),
-                          memory.data(), UnitCodes<char32_t>{});
+    constexpr size_t kRoom = kMostBytes + kDecodeMargin;
+    static_assert(kRoom <= Planes::kStride);
+    using Count = WordOf<sizeof(Unit)>;
+    static_assert(kRoom <= std::numeric_limits<Count>::max());
+    auto* const a_memory = reinterpret_cast<Unit*>(_planes.bytes.data());
+    std::array<Unit, kRoom> b_memory;
+    SupplementaryCodes unknown;
+    const auto load = [&](std::string_view text, Unit* memory) {
+      if constexpr (sizeof(Unit) == sizeof(char16_t)) {
+        return LoadUnits(TextUnit::Character, text, memory,
+                         UnitCodes<Unit>{.codes = &unknown});
+      } else {
+        return LoadUnits(TextUnit::Character, text, memory, UnitCodes<Unit>{});
       }
     };
+    const auto refill = [&](std::string_view& text,
+                            std::span<const Unit>& ready, Unit* memory) {
+      if (ready.empty() && !text.empty()) {
+        ready = load(TakeWindow(TextUnit::Character, text, kMostBytes), memory);
+      }
+    };
+    if (constant && _decoded == 0 &&
+        CountUnits(TextUnit::Character, a) + kDecodeMargin <= Planes::kStride) {
+      _decoded = load(a, a_memory).size();
+    }
+    std::span<const Unit> x{a_memory, _decoded};
+    std::span<const Unit> y;
+    if (_decoded != 0) {
+      a = {};
+    }
     int64_t different = 0;
     do {
       refill(a, x, a_memory);
-      refill(b, y, b_memory);
+      refill(b, y, b_memory.data());
       const size_t size = std::min(x.size(), y.size());
-      uint32_t found = 0;
+      Count found = 0;
       for (size_t i = 0; i < size; ++i) {
-        found += x[i] != y[i];
+        found += static_cast<Count>(x[i] != y[i]);
       }
       different += found;
       x = x.subspan(size);
@@ -519,6 +541,7 @@ class CharacterPairs {
   bool _checked = false;
   bool _trusted = false;
   bool _split = false;
+  size_t _decoded = 0;
   uint8_t _largest = 0;
   std::span<const uint8_t> _rest;
   Planes _planes;

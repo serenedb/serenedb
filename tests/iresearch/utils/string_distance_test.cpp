@@ -805,11 +805,13 @@ TEST_P(StringDistanceTest, hamming_compares_characters_of_any_length) {
                                                "\xE4\xB8\xAD",
                                                "\xF0\x9F\x98\x80",
                                                "\xF0\x9F\x98\x81"};
+  const std::vector<std::string> two_bytes = {"a", "\xC3\xA9", "\xD0\xB4"};
   const std::vector<std::string> damaged = {
     "a", "\xFF", "\xC3", "\xE4\xB8", "\xE4\xB8\xAD", "\xF0\x9F\x98"};
   Draws draws{.rng = std::mt19937_64{12}};
   for (const size_t size : {15, 100, 1'000, 12'300, 30'000}) {
-    for (const auto* alphabet : {&same_length, &any_length, &damaged}) {
+    for (const auto* alphabet :
+         {&same_length, &any_length, &two_bytes, &damaged}) {
       const auto draw = [&](const std::vector<std::string>& from) {
         return from[draws.Below(from.size())];
       };
@@ -820,8 +822,11 @@ TEST_P(StringDistanceTest, hamming_compares_characters_of_any_length) {
       std::vector<duckdb::string_t> b;
       for (size_t row = 0; row < 8; ++row) {
         auto edited = characters;
+        const auto& other = row % 3 == 0   ? *alphabet
+                            : row % 3 == 1 ? any_length
+                                           : damaged;
         for (size_t edits = draws.Below(6); edits != 0; --edits) {
-          edited[draws.Below(size)] = draw(row % 2 == 0 ? *alphabet : damaged);
+          edited[draws.Below(size)] = draw(other);
         }
         if (row == 7) {
           edited.push_back("a");

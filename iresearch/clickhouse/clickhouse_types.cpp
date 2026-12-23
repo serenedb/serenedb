@@ -24,7 +24,6 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_replace.h>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -141,15 +140,14 @@ class TypeParser {
     return _text.substr(start, _pos - start);
   }
 
-  std::string Unquoted() {
-    const auto literal = Literal();
+  static std::string Unescape(std::string_view quoted) {
     std::string result;
-    for (size_t i = 1; i + 1 < literal.size(); ++i) {
-      if (literal[i] != '\\') {
-        result += literal[i];
+    for (size_t i = 1; i + 1 < quoted.size(); ++i) {
+      if (quoted[i] != '\\') {
+        result += quoted[i];
         continue;
       }
-      switch (const char c = literal[++i]) {
+      switch (const char c = quoted[++i]) {
         case 'b':
           result += '\b';
           break;
@@ -229,12 +227,9 @@ class TypeParser {
       changed |= !child.wire.empty();
       absl::StrAppend(&wire, fields.empty() ? "" : ", ", name,
                       name.empty() ? "" : " ", Wire(child, source));
-      auto field = name.empty()
-                     ? std::to_string(fields.size() + 1)
-                     : (name.starts_with('`')
-                          ? absl::StrReplaceAll(name.substr(1, name.size() - 2),
-                                                {{"\\`", "`"}, {"\\\\", "\\"}})
-                          : std::string{name});
+      auto field = name.empty()            ? std::to_string(fields.size() + 1)
+                   : name.starts_with('`') ? Unescape(name)
+                                           : std::string{name};
       fields.emplace_back(Identifier{std::move(field)}, child.type);
       result.children.push_back(std::move(child));
     } while (Consume(','));
@@ -313,7 +308,7 @@ class TypeParser {
     } else if (name == "Enum8" || name == "Enum16") {
       std::vector<std::pair<int16_t, std::string>> entries;
       do {
-        auto label = Unquoted();
+        auto label = Unescape(Literal());
         Expect('=');
         entries.emplace_back(static_cast<int16_t>(Number()), std::move(label));
       } while (Consume(','));

@@ -128,6 +128,14 @@ inline constexpr size_t kCountedBytes = 8 * kBlock;
   return count;
 }
 
+struct CountStepAxis : Axis<kBlock, 2 * kBlock, 4 * kBlock> {
+  static constexpr size_t Of(size_t size) noexcept {
+    return size <= 2 * kBlock   ? kBlock
+           : size <= 4 * kBlock ? 2 * kBlock
+                                : 4 * kBlock;
+  }
+};
+
 inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
   const size_t size = text.size();
   if (unit != TextUnit::Character || size == 0) {
@@ -135,18 +143,17 @@ inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
   }
   const uint8_t* data = AsBytes(text).data();
   const auto continuations = [](const auto& block) IRS_FORCE_INLINE {
-    return uint32_t{simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)};
+    return uint64_t{simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)};
   };
   if (size < kBlock) {
     return size - static_cast<size_t>(
                     std::popcount(continuations(LoadBlock(data, size, 0))));
   }
-  return Resolve(size > 2 * kBlock, [&]<bool kWide> IRS_FORCE_INLINE {
-    constexpr size_t kStep = kWide ? 2 * kBlock : kBlock;
+  return Resolve<CountStepAxis>(size, [&]<size_t kStep> IRS_FORCE_INLINE {
     using Block = simd::Vec<uint8_t, kStep>;
     size_t skipped = 0;
     size_t at = 0;
-    if (kWide && size > 4 * kCountedBytes) {
+    if (kStep == 4 * kBlock && size > 4 * kCountedBytes) {
       const size_t blocks = (size - 1) / kCountedBytes;
       skipped = CountContinuations(data, blocks);
       at = blocks * kCountedBytes;
@@ -155,7 +162,7 @@ inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
       skipped += static_cast<size_t>(
         std::popcount(continuations(simd::Load<Block>(data + at))));
     }
-    const uint32_t last = continuations(simd::Load<Block>(data + size - kStep));
+    const uint64_t last = continuations(simd::Load<Block>(data + size - kStep));
     return size - skipped -
            static_cast<size_t>(std::popcount(last >> (at + kStep - size)));
   });

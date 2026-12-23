@@ -1,0 +1,101 @@
+show-column-names false
+
+# description: Functions whose results are not monotonic in their arguments must not be annotated as such
+
+# round with a negative precision returns the input when the rounded value overflows
+query
+SELECT round('inf'::DOUBLE, -1), round('-inf'::DOUBLE, -1), round(1.7976931348623157e308, -20) = 1.7976931348623157e308, round_even(1.7976931348623157e308, -20) = 1.7976931348623157e308
+----
+<REGEX>:(?i)inf(inity)?	-inf(inity)?	t(rue)?	t(rue)?
+
+query
+SELECT round(42::DOUBLE, -1000) = 0, round('inf'::DOUBLE, -1000) = 'inf'::DOUBLE, round('-inf'::DOUBLE, -1000) = '-inf'::DOUBLE, round(42::FLOAT, -1000) = 0
+----
+<REGEX>:t(rue)?	t(rue)?	t(rue)?	t(rue)?
+
+statement ok
+CREATE TABLE r AS SELECT * FROM (VALUES (1e300::DOUBLE), (1.7976931348623157e308)) t(x);
+
+query
+SELECT count(*) FROM r WHERE round(x, -20) > 1e299;
+----
+2
+
+statement ok
+CREATE TABLE r2 AS SELECT * FROM (VALUES (1.0::DOUBLE), (1e300), (1.7976931348623157e308)) t(x);
+
+query
+SELECT count(*) FROM r2 WHERE round(x, -20) > 1;
+----
+2
+
+# adding or subtracting months clamps the day, but keeps the time
+statement ok
+CREATE TABLE ts AS SELECT * FROM (VALUES (TIMESTAMP '2000-01-30 23:00:00'), (TIMESTAMP '2000-01-31 01:00:00')) t(x);
+
+query
+SELECT x + INTERVAL 1 MONTH FROM ts ORDER BY ALL;
+----
+2000-02-29 01:00:00
+2000-02-29 23:00:00
+
+query
+SELECT INTERVAL 1 MONTH + x FROM ts ORDER BY ALL;
+----
+2000-02-29 01:00:00
+2000-02-29 23:00:00
+
+statement ok
+CREATE TABLE ts2 AS SELECT * FROM (VALUES (TIMESTAMP '2000-01-30 12:00:00'), (TIMESTAMP '2000-01-31 01:00:00'), (TIMESTAMP '2000-02-01 00:00:00')) t(x);
+
+query
+SELECT count(*) FROM ts2 WHERE x + INTERVAL 1 MONTH < TIMESTAMP '2000-02-29 06:00:00';
+----
+1
+
+statement ok
+CREATE TABLE ts3 AS SELECT * FROM (VALUES (TIMESTAMP '2000-03-30 23:00:00'), (TIMESTAMP '2000-03-31 01:00:00')) t(x);
+
+query
+SELECT x - INTERVAL 1 MONTH FROM ts3 ORDER BY ALL;
+----
+2000-02-29 01:00:00
+2000-02-29 23:00:00
+
+query
+SELECT count(*) FROM ts3 WHERE x - INTERVAL 1 MONTH < TIMESTAMP '2000-02-29 06:00:00';
+----
+1
+
+# DATE +/- INTERVAL is non-decreasing in the DATE
+statement ok
+CREATE TABLE d AS SELECT * FROM (VALUES (DATE '2000-01-30'), (DATE '2000-01-31'), (DATE '2000-02-01')) t(x);
+
+query
+SELECT count(*) FROM d WHERE x + INTERVAL 1 MONTH = TIMESTAMP '2000-02-29';
+----
+2
+
+query
+SELECT count(*) FROM d WHERE INTERVAL 1 MONTH + x = TIMESTAMP '2000-02-29';
+----
+2
+
+# truncating years before the common era rounds towards zero
+statement ok
+CREATE TABLE b AS SELECT * FROM (VALUES (TIMESTAMP '0151-06-01 (BC)'), (TIMESTAMP '0050-01-01')) t(x);
+
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x) >= TIMESTAMP '0101-01-01 (BC)';
+----
+2
+
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x) = TIMESTAMP '0101-01-01 (BC)';
+----
+1
+
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x::DATE) < DATE '0001-01-01';
+----
+2

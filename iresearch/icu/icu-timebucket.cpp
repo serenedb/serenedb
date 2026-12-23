@@ -9,6 +9,7 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-bucket.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -645,6 +646,11 @@ struct ICUTimeBucket : public ICUDateFunc {
 		    });
 	}
 
+	static std::unique_ptr<FunctionData> BindOffset(BindScalarFunctionInput &input) {
+		SetOrderUnderShift(input, 1, 2, DayLength::Fixed, ArgProperties().NonDecreasing());
+		return Bind(input);
+	}
+
 	static void AddTimeBucketFunction(BuiltinFunctions &loader) {
 		ScalarFunctionSet set("time_bucket");
 		ScalarFunction base_fun({}, LogicalType::TIMESTAMP_TZ, ICUTimeBucketFunction, Bind);
@@ -652,7 +658,7 @@ struct ICUTimeBucket : public ICUDateFunc {
 		    .AddParameter("bucket_width", LogicalType::INTERVAL)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ);
 		set.AddFunction(base_fun);
-		ScalarFunction offset_fun({}, LogicalType::TIMESTAMP_TZ, ICUTimeBucketOffsetFunction, Bind);
+		ScalarFunction offset_fun({}, LogicalType::TIMESTAMP_TZ, ICUTimeBucketOffsetFunction, BindOffset);
 		offset_fun.GetSignature()
 		    .AddParameter("bucket_width", LogicalType::INTERVAL)
 		    .AddParameter("timestamp", LogicalType::TIMESTAMP_TZ)
@@ -680,7 +686,10 @@ struct ICUTimeBucket : public ICUDateFunc {
 		set.ApplyToFunctions([](ScalarFunction &func) {
 			func.SetFallible();
 			func.SetInitStateCallback(InitCalendarCache);
-			func.SetArgProperties(1, ArgProperties().NonDecreasing());
+			const auto &signature = func.GetSignature();
+			if (signature.GetParameterCount() != 3 || signature.GetParameter(2).GetType() != LogicalType::INTERVAL) {
+				func.SetArgProperties(1, ArgProperties().NonDecreasing());
+			}
 			func.SetBucketRewriteCallback(ICUTimeBucketBucketRewrite);
 		});
 		loader.AddFunction(set);

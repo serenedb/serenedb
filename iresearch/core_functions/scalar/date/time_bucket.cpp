@@ -9,6 +9,7 @@
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
+#include "iresearch/function/scalar/interval_shift.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 
 namespace duckdb {
@@ -384,6 +385,11 @@ void TimeBucketOriginFunction(DataChunk &args, ExpressionState &state, Vector &r
 	}
 }
 
+std::unique_ptr<FunctionData> BindTimeBucketOffset(BindScalarFunctionInput &input) {
+	SetOrderUnderShift(input, 1, 2, DayLength::Fixed, ArgProperties().NonDecreasing());
+	return nullptr;
+}
+
 } // namespace
 
 // Names the bucket_width/timestamp/[offset|origin] arguments shared by time_bucket's per-type overloads.
@@ -425,7 +431,12 @@ ScalarFunctionSet TimeBucketFun::GetFunctions() {
 	    ScalarFunction({}, LogicalType::TIMESTAMP, TimeBucketOriginFunction<timestamp_t>), LogicalType::TIMESTAMP));
 
 	time_bucket.ApplyToFunctions([](ScalarFunction &func) {
-		func.SetArgProperties(1, ArgProperties().NonDecreasing());
+		const auto &signature = func.GetSignature();
+		if (signature.GetParameterCount() == 3 && signature.GetParameter(2).GetType() == LogicalType::INTERVAL) {
+			func.SetBindCallback(BindTimeBucketOffset);
+		} else {
+			func.SetArgProperties(1, ArgProperties().NonDecreasing());
+		}
 		func.SetBucketRewriteCallback(TimeBucketBucketRewrite);
 	});
 

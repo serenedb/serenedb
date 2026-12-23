@@ -1,3 +1,5 @@
+control substitution on
+
 show-column-names false
 control comparemode duckdb
 
@@ -62,3 +64,66 @@ query
 explain analyze select * from test where date_trunc('day', d) is distinct from '2025-01-08';
 ----
 analyzed_plan	<REGEX>:.*Column Filter.*Check:[: \t\n│─]*\(d >= '2025.*OR.*\(d <[: \t\n│─]*'2025.*$
+
+statement ok
+create table test2(d DATE);
+
+statement ok
+insert into test2 values ('2025-01-06'), ('2025-01-10');
+
+# sub-day parts must not truncate TIMESTAMP bounds to DATE
+foreach datepart hour minute second millisecond microsecond
+
+query
+select count(*) filter (where date_trunc('${datepart}', d) = TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('${datepart}', d) > TIMESTAMP '2025-01-06 05:00:00')
+from test2;
+----
+1	1
+
+query
+select d from test2 where date_trunc('${datepart}', d) is not distinct from TIMESTAMP '2025-01-06 00:00:00';
+----
+2025-01-06
+
+query
+select d from test2 where date_trunc('${datepart}', d) is distinct from TIMESTAMP '2025-01-06 00:00:00';
+----
+2025-01-10
+
+endloop
+
+query
+select date_trunc('hour', d) = TIMESTAMP '2025-01-06 00:00:00',
+       date_trunc('hour', d) > TIMESTAMP '2025-01-06 05:00:00'
+from test2
+order by d;
+----
+true	false
+false	true
+
+query
+select count(*) filter (where date_trunc('hour', d) = TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) <> TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) < TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) <= TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) > TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) >= TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) is distinct from TIMESTAMP '2025-01-06 00:00:00'),
+       count(*) filter (where date_trunc('hour', d) is not distinct from TIMESTAMP '2025-01-06 00:00:00')
+from test2;
+----
+1	1	0	1	1	2	1	1
+
+query
+select count(*) filter (where date_trunc('hour', d) = TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) <> TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) < TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) <= TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) > TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) >= TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) is distinct from TIMESTAMP '2025-01-06 05:00:00'),
+       count(*) filter (where date_trunc('hour', d) is not distinct from TIMESTAMP '2025-01-06 05:00:00')
+from test2;
+----
+0	2	1	1	1	1	2	0

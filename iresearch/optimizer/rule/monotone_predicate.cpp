@@ -135,13 +135,18 @@ struct MonotoneFunction {
 	idx_t min_arguments;
 	idx_t max_arguments;
 	InfinityRule infinity;
+	bool depends_on_call = false;
 };
+
+bool KeepsOrder(const BoundFunctionExpression &func, idx_t argument) {
+	return IsMonotonicIncreasing(func.Function().GetArgProperties(argument).monotonicity);
+}
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
     {"date_trunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
     {"datetrunc", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
     {"date_bin", 1, 2, NumericLimits<idx_t>::Maximum(), InfinityRule::PRESERVED},
-    {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED},
+    {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED, true},
     {"last_day", 0, 1, 1, InfinityRule::NULLED},
     {"epoch", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_ms", 0, 1, 1, InfinityRule::NULLED},
@@ -179,8 +184,9 @@ bool MonotoneDatePart(const Expression &part) {
 	}
 }
 
-optional_idx ArithmeticInput(const std::vector<std::unique_ptr<Expression>> &children, bool allow_constant_left, bool positive,
+optional_idx ArithmeticInput(const BoundFunctionExpression &func, bool allow_constant_left, bool positive,
                              bool integral_handled_elsewhere) {
+	auto &children = func.GetChildren();
 	if (children.size() != 2) {
 		return optional_idx();
 	}
@@ -203,9 +209,7 @@ optional_idx ArithmeticInput(const std::vector<std::unique_ptr<Expression>> &chi
 		return positive_constant ? optional_idx(input) : optional_idx();
 	}
 	if (value.type().id() == LogicalTypeId::INTERVAL) {
-		const auto interval = value.GetValueUnsafe<interval_t>();
-		const bool zoned = input_type.id() == LogicalTypeId::TIMESTAMP_TZ;
-		return !zoned || (interval.months == 0 && interval.days == 0) ? optional_idx(input) : optional_idx();
+		return KeepsOrder(func, input) ? optional_idx(input) : optional_idx();
 	}
 	return value.type().IsNumeric() ? optional_idx(input) : optional_idx();
 }
@@ -266,7 +270,8 @@ optional_idx StepInput(const Expression &expr, InfinityRule &infinity, bool &fol
 	    absl::c_find_if(MONOTONE_FUNCTIONS, [&](const MonotoneFunction &entry) { return name == entry.name; });
 	if (monotone != std::end(MONOTONE_FUNCTIONS)) {
 		if (children.size() < monotone->min_arguments || children.size() > monotone->max_arguments ||
-		    !OthersFoldable(children, monotone->input_index)) {
+		    !OthersFoldable(children, monotone->input_index) ||
+		    (monotone->depends_on_call && !KeepsOrder(func, monotone->input_index))) {
 			return optional_idx();
 		}
 		infinity = monotone->infinity;
@@ -289,16 +294,16 @@ optional_idx StepInput(const Expression &expr, InfinityRule &infinity, bool &fol
 		return function_step(optional_idx(0));
 	}
 	if (name == "+") {
-		return function_step(ArithmeticInput(children, true, false, true));
+		return function_step(ArithmeticInput(func, true, false, true));
 	}
 	if (name == "-") {
-		return function_step(ArithmeticInput(children, false, false, true));
+		return function_step(ArithmeticInput(func, false, false, true));
 	}
 	if (name == "*") {
-		return function_step(ArithmeticInput(children, true, true, true));
+		return function_step(ArithmeticInput(func, true, true, true));
 	}
 	if (NameIn(name, {"/", "//"})) {
-		return function_step(ArithmeticInput(children, false, true, false));
+		return function_step(ArithmeticInput(func, false, true, false));
 	}
 	return optional_idx();
 }

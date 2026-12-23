@@ -139,7 +139,9 @@ ScalarFunctionSet DateTruncFun::GetFunctions() {
 	    ScalarFunction({}, LogicalType::INTERVAL, DateTruncFunction<interval_t, interval_t>), LogicalType::INTERVAL));
 	date_trunc.ApplyToFunctions([](ScalarFunction &func) {
 		func.SetFallible();
-		func.SetArgProperties(1, ArgProperties().NonDecreasing());
+		if (func.GetSignature().GetParameter(1).GetType() != LogicalType::INTERVAL) {
+			func.SetArgProperties(1, ArgProperties().NonDecreasing());
+		}
 		func.SetBucketRewriteCallback(DateTruncBucketRewrite);
 	});
 	return date_trunc;

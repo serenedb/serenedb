@@ -1360,6 +1360,7 @@ public:
 	                                 InterruptState &interrupt_state);
 	void Finalize(Pipeline &pipeline, Event &event, InterruptState &interrupt_state);
 	void Flush(ExecutionContext &execution_context, InterruptState &interrupt_state);
+	bool TryFinishFlush(ExecutionContext &execution_context, InterruptState &interrupt_state);
 	void NotifyFlushProgress();
 
 public:
@@ -1373,7 +1374,7 @@ public:
 	                                                           PartitionedCopyCollection data, bool force = false);
 	std::optional<DelayedPartitionFlush> TakeNextDelayedPartition();
 	std::optional<DelayedPartitionFlush> CompleteDelayedPartition(const std::vector<Value> &values, bool take_ready);
-	bool DrainDelayedPartitions(ExecutionContext &execution_context, InterruptState &interrupt_state);
+	void DrainDelayedPartitions(ExecutionContext &execution_context, InterruptState &interrupt_state);
 	std::unique_ptr<ColumnDataCollection> SortPartitionCollection(ExecutionContext &execution_context,
 	                                                         InterruptState &interrupt_state,
 	                                                         std::unique_ptr<ColumnDataCollection> collection);
@@ -2056,7 +2057,7 @@ bool PartitionedCopyHashGroup::TryPrepareNextStage() {
 		return false;
 	case PartitionedCopyStage::DONE:
 	default:
-		return true;
+		return false;
 	}
 }
 
@@ -2441,9 +2442,12 @@ void PartitionedCopyHashGroup::Prepare(ExecutionContext &execution_context, Inte
 
 	if (prepare_action.type == PartitionedCopyPrepareActionType::ACQUIRE_WRITE_INFO) {
 		auto write_lease = partitioned_copy.partition_writes.Acquire(prepare_action.values);
-		absl::MutexLock guard(lock);
-		auto &batch_state = *batch_states[task.thread_idx];
-		batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
+		{
+			absl::MutexLock guard(lock);
+			auto &batch_state = *batch_states[task.thread_idx];
+			batch_state.CompleteWriteInfoAcquisition(std::move(write_lease));
+		}
+		partitioned_copy.NotifyFlushProgress();
 		return;
 	}
 	D_ASSERT(prepare_action.type == PartitionedCopyPrepareActionType::PREPARE_BATCH);
@@ -2599,33 +2603,29 @@ bool PartitionedCopyState::HasCompleted() const {
 }
 
 std::optional<PartitionedCopyTask> PartitionedCopyState::TryAssignTask() {
-	absl::MutexLock global_guard(lock);
-	for (const auto &group_idx : active_groups) {
-		auto &hash_group = hash_groups[group_idx];
-		absl::MutexLock group_guard(hash_group->lock);
-		hash_group->TryPrepareNextStage();
-		auto task = hash_group->TryNextTask();
-		if (!task) {
-			continue;
+	std::optional<PartitionedCopyTask> task;
+	bool has_new_stage = false;
+	{
+		absl::MutexLock global_guard(lock);
+		const auto assign = [&](const idx_t group_idx) {
+			auto &hash_group = *hash_groups[group_idx];
+			absl::MutexLock group_guard(hash_group.lock);
+			has_new_stage |= hash_group.TryPrepareNextStage();
+			task = hash_group.TryNextTask();
+			return task.has_value();
+		};
+		if (absl::c_none_of(active_groups, assign)) {
+			while (!task && next_group < partition_blocks.size()) {
+				const auto group_idx = partition_blocks[next_group++].second;
+				active_groups.emplace_back(group_idx);
+				assign(group_idx);
+			}
 		}
-		return task;
 	}
-
-	while (next_group < partition_blocks.size()) {
-		const auto group_idx = partition_blocks[next_group++].second;
-		active_groups.emplace_back(group_idx);
-		auto &hash_group = hash_groups[group_idx];
-		absl::MutexLock guard(hash_group->lock);
-		hash_group->TryPrepareNextStage();
-		auto task = hash_group->TryNextTask();
-		if (!task) {
-			continue;
-		}
-
-		return task;
+	if (has_new_stage) {
+		partitioned_copy.NotifyFlushProgress();
 	}
-
-	return std::nullopt;
+	return task;
 }
 
 void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, const PartitionedCopyTask &task,
@@ -2653,9 +2653,7 @@ void PartitionedCopyState::ExecuteTask(ExecutionContext &execution_context, cons
 	default:
 		throw InternalException("Invalid PartitionedCopyStage in PartitionedCopyState::ExecuteTask");
 	}
-	auto partitions_to_finalize = FinishTask(task);
-	partitioned_copy.NotifyFlushProgress();
-	for (const auto &values : partitions_to_finalize) {
+	for (const auto &values : FinishTask(task)) {
 		partitioned_copy.TryFinalizePartitionWrite(values);
 	}
 }
@@ -2873,27 +2871,28 @@ void PartitionedCopy::Combine(ExecutionContext &execution_context, PartitionedCo
 	                                                      *lstate.sort_strategy_local_state, interrupt_state};
 	sort_strategy->Combine(execution_context, sort_strategy_combine_input);
 
+	bool is_last;
 	{
 		absl::MutexLock guard(lstate.current_state->lock);
 		++lstate.current_state->combined;
+		is_last = lstate.current_state->IsCombineComplete();
 	}
 
 	// Reset local state
 	lstate.sort_strategy_local_state.reset();
 	lstate.current_state.reset();
-	NotifyFlushProgress();
+	if (is_last) {
+		NotifyFlushProgress();
+	}
 }
 
-SinkCombineResultType PartitionedCopy::FinishSink(ExecutionContext &execution_context,
-                                                  PartitionedCopyLocalState &lstate, InterruptState &interrupt_state) {
-	Combine(execution_context, lstate, interrupt_state, PartitionedCopyCombineType::DURING_PIPELINE_COMBINE);
-	// Exhausted producers keep helping until the active flush finishes.
+bool PartitionedCopy::TryFinishFlush(ExecutionContext &execution_context, InterruptState &interrupt_state) {
 	while (true) {
 		idx_t observed_progress;
 		{
 			absl::MutexLock guard(lock);
 			if (!flushing) {
-				return SinkCombineResultType::FINISHED;
+				return true;
 			}
 			observed_progress = flush_progress;
 		}
@@ -2901,9 +2900,17 @@ SinkCombineResultType PartitionedCopy::FinishSink(ExecutionContext &execution_co
 			return !flushing;
 		};
 		if (TryBlockOnFlush(execution_context, interrupt_state, observed_progress, can_finish)) {
-			return SinkCombineResultType::BLOCKED;
+			return false;
 		}
 	}
+}
+
+SinkCombineResultType PartitionedCopy::FinishSink(ExecutionContext &execution_context,
+                                                  PartitionedCopyLocalState &lstate, InterruptState &interrupt_state) {
+	Combine(execution_context, lstate, interrupt_state, PartitionedCopyCombineType::DURING_PIPELINE_COMBINE);
+	// Exhausted producers keep helping until the active flush finishes.
+	return TryFinishFlush(execution_context, interrupt_state) ? SinkCombineResultType::FINISHED
+	                                                          : SinkCombineResultType::BLOCKED;
 }
 
 class PartitionedCopyFinalizeTask : public ExecutorTask {
@@ -2916,16 +2923,10 @@ public:
 		ExecutionContext execution_context(event->GetClientContext(), *thread_context,
 		                                   event->Cast<BasePipelineEvent>().pipeline);
 		InterruptState interrupt_state(shared_from_this());
-		while (partitioned_copy.flushing.load(std::memory_order_relaxed) || partitioned_copy.HasDelayedPartitions()) {
-			event->GetClientContext().InterruptCheck();
-			if (partitioned_copy.flushing.load(std::memory_order_relaxed)) {
-				partitioned_copy.Flush(execution_context, interrupt_state);
-			} else {
-				if (!partitioned_copy.DrainDelayedPartitions(execution_context, interrupt_state)) {
-					partitioned_copy.copy_gstate.lifecycle_executor.WorkOnTaskOrYield();
-				}
-			}
+		if (!partitioned_copy.TryFinishFlush(execution_context, interrupt_state)) {
+			return TaskExecutionResult::TASK_BLOCKED;
 		}
+		partitioned_copy.DrainDelayedPartitions(execution_context, interrupt_state);
 		event->FinishTask();
 		return TaskExecutionResult::TASK_FINISHED;
 	}
@@ -3099,13 +3100,10 @@ std::optional<DelayedPartitionFlush> PartitionedCopy::CompleteDelayedPartition(c
 	return delayed_partition_buffers.Complete(values, flush_threshold, take_ready);
 }
 
-bool PartitionedCopy::DrainDelayedPartitions(ExecutionContext &execution_context, InterruptState &interrupt_state) {
-	bool drained = false;
+void PartitionedCopy::DrainDelayedPartitions(ExecutionContext &execution_context, InterruptState &interrupt_state) {
 	while (auto partition = TakeNextDelayedPartition()) {
-		drained = true;
 		FlushPartitionCollection(execution_context, interrupt_state, std::move(*partition));
 	}
-	return drained;
 }
 
 //===--------------------------------------------------------------------===//

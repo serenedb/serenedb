@@ -92,6 +92,13 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::AttachDatabase(ClientContext 
 		}
 	}
 
+	if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT &&
+	    Catalog::GetEntry(NoCheck, context, EntryLookupInfo(CatalogType::DATABASE_ENTRY, QualifiedName(info.name)),
+	                      OnEntryNotFound::RETURN_NULL)) {
+		throw NotImplementedException("cannot replace database \"%s\", use DROP DATABASE",
+		                              info.name.GetIdentifierName());
+	}
+
 	// for IGNORE / REPLACE ON CONFLICT - first look for an existing entry
 	if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT ||
 	    info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
@@ -203,7 +210,7 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 
 	auto deleter = attached_db->ExtractDeleter();
 	attached_db->OnDetach(context);
-	if (deleter && context.transaction.HasActiveTransaction()) {
+	if (deleter) {
 		auto &transaction = MetaTransaction::Get(context);
 		if (transaction.HoldsDatabase(*attached_db)) {
 			transaction.DestroyAtEnd(std::move(deleter));
@@ -306,31 +313,26 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifi
 		}
 		attached_db = std::move(entry->second);
 		databases.erase(entry);
-		ReplaceDefaultDatabase(guard, name);
+		if (default_database == name) {
+			// Fall back to the oldest remaining database (OIDs are assigned in attach order)
+			// Arguably, this should not be required - we should just leave the default database unset.
+			// The default used to be defined as the oldest attached database, so detaching the current default changed
+			// the new default to "unset". Keep the previous observable behavior rather than leave new connections
+			// without a default db, since SQL has no way to set the default database at the instance level.
+			default_database = Identifier();
+			idx_t oldest_oid = DConstants::INVALID_INDEX;
+			for (auto &other : databases) {
+				if (other.second->oid < oldest_oid) {
+					oldest_oid = other.second->oid;
+					default_database = other.first;
+				}
+			}
+		}
 	}
 	if (attached_db && attached_db->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
 		RemoveRemoteCatalog();
 	}
 	return attached_db;
-}
-
-void DatabaseManager::ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached) {
-	if (default_database != detached || databases.contains(detached)) {
-		return;
-	}
-	// Fall back to the oldest remaining database (OIDs are assigned in attach order)
-	// Arguably, this should not be required - we should just leave the default database unset.
-	// The default used to be defined as the oldest attached database, so detaching the current default changed
-	// the new default to "unset". Keep the previous observable behavior rather than leave new connections
-	// without a default db, since SQL has no way to set the default database at the instance level.
-	default_database = Identifier();
-	idx_t oldest_oid = DConstants::INVALID_INDEX;
-	for (auto &other : databases) {
-		if (other.second->oid < oldest_oid) {
-			oldest_oid = other.second->oid;
-			default_database = other.first;
-		}
-	}
 }
 
 void DatabaseManager::ThrowRemoteCatalogUnderflow() {
@@ -371,9 +373,6 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, MetaTr
 			databases.erase(entry);
 		}
 		restored = replaced && databases.emplace(replaced->GetName(), replaced).second;
-		if (reverted) {
-			ReplaceDefaultDatabase(guard, db.GetName());
-		}
 	}
 	if (reverted) {
 		if (reverted->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {

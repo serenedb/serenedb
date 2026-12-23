@@ -20,20 +20,41 @@
 
 #include "iresearch/utils/string_distance.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/numeric/int128.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/bit.hpp"
+#include "iresearch/common/types/decimal.hpp"
+#include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/common/types/selection_mask.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
+#include "iresearch/function/scalar/distance_check.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 namespace {
@@ -66,14 +87,15 @@ constexpr idx_t kPostgresEndCost = 5;
 
 using Arguments = std::array<UnifiedVectorFormat, kMaxArguments>;
 using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
+using Distances = std::array<int64_t, STANDARD_VECTOR_SIZE>;
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
   throw InvalidInputException(std::string{message});
 }
 
-template<typename F>
-void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
-               idx_t strict, F&& compute) {
+template<typename OnNull, typename F>
+void WithValidRows(DataChunk& args, ExpressionState& state, idx_t strict,
+                   OnNull&& on_null, F&& compute) {
   const idx_t count = args.size();
   Arguments arguments;
   bool nulls = false;
@@ -81,9 +103,6 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
     args.data[i].ToUnifiedFormat(arguments[i]);
     nulls |= i < strict && arguments[i].validity.CanHaveNull();
   }
-  result.SetVectorType(VectorType::FLAT_VECTOR);
-  auto& validity = FlatVector::ValidityMutable(result);
-  validity.Reset(count);
   std::array<sel_t, STANDARD_VECTOR_SIZE> valid_rows;
   idx_t valid_count = nulls ? 0 : count;
   for (idx_t row = 0; nulls && row < count; ++row) {
@@ -95,7 +114,7 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
     if (valid) {
       valid_rows[valid_count++] = static_cast<sel_t>(row);
     } else {
-      validity.SetInvalid(row);
+      on_null(row);
     }
   }
   if (valid_count == 0) {
@@ -119,6 +138,22 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
     .context = state.HasContext() ? &state.GetContext() : nullptr,
   };
   compute(batch, arguments);
+}
+
+ValidityMask& MakeFlat(Vector& result, idx_t count) {
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto& validity = FlatVector::ValidityMutable(result);
+  validity.Reset(count);
+  return validity;
+}
+
+template<typename F>
+void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
+               idx_t strict, F&& compute) {
+  auto& validity = MakeFlat(result, args.size());
+  WithValidRows(
+    args, state, strict, [&](idx_t row) { validity.SetInvalid(row); },
+    std::forward<F>(compute));
 }
 
 template<typename F>
@@ -221,39 +256,62 @@ class Lengths {
   size_t _constant;
 };
 
-uint64_t LongestDistance(int64_t largest, std::optional<double> min) {
-  const auto most = static_cast<double>(largest);
-  const double allowed = min ? most * (1 - *min) : most;
-  if (allowed < 0) {
-    return 0;
+double SimilarityOf(int64_t distance, int64_t largest) {
+  return largest == 0
+           ? 1
+           : 1 - static_cast<double>(distance) / static_cast<double>(largest);
+}
+
+int64_t FarthestWithin(int64_t largest, double bound, bool strict) {
+  const auto is_within = [&](double similarity) {
+    return strict ? similarity > bound : similarity >= bound;
+  };
+  if (!is_within(1)) {
+    return -1;
   }
-  return allowed < most ? static_cast<uint64_t>(allowed) + 1
-                        : static_cast<uint64_t>(largest);
+  if (is_within(0) || largest == 0) {
+    return largest;
+  }
+  constexpr double kRoundingLoss = 0x1p-50;
+  auto farthest = static_cast<int64_t>(static_cast<double>(largest) *
+                                       (1 - bound + kRoundingLoss));
+  while (!is_within(SimilarityOf(farthest, largest))) {
+    --farthest;
+  }
+  return farthest;
+}
+
+template<typename Measure>
+Distances LargestDistances(const Measure& measure,
+                           const irs::DistanceBatch& batch) {
+  const Lengths a{batch.unit, batch.a};
+  const Lengths b{batch.unit, batch.b};
+  Distances largest;
+  ForEachRow(batch, [&](idx_t row) {
+    largest[row] = measure.Largest(a[row], b[row]);
+  });
+  return largest;
 }
 
 template<typename Measure>
 void ComputeSimilarities(const Measure& measure,
                          const irs::DistanceBatch& batch,
                          const UnifiedVectorFormat* min, double* similarities) {
-  const Lengths a{batch.unit, batch.a};
-  const Lengths b{batch.unit, batch.b};
-  std::array<int64_t, STANDARD_VECTOR_SIZE> largest;
+  const Distances largest = LargestDistances(measure, batch);
+  Distances farthest;
   Limits limits;
   ForEachRow(batch, [&](idx_t row) {
-    largest[row] = measure.Largest(a[row], b[row]);
-    if (min) {
-      limits[row] = LongestDistance(largest[row], ValueAt<double>(*min, row));
-    }
+    const auto least = min ? ValueAt<double>(*min, row) : std::nullopt;
+    farthest[row] =
+      least ? FarthestWithin(largest[row], *least, false) : largest[row];
+    limits[row] = static_cast<uint64_t>(std::max<int64_t>(farthest[row], 0));
   });
-  std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
+  Distances distances;
   measure.Compute(batch, min ? limits.data() : nullptr, distances.data());
   ForEachRow(batch, [&](idx_t row) {
-    const double similarity =
-      largest[row] == 0 ? 1
-                        : 1 - static_cast<double>(distances[row]) /
-                                static_cast<double>(largest[row]);
-    const auto least = min ? ValueAt<double>(*min, row) : std::nullopt;
-    similarities[row] = !least || similarity >= *least ? similarity : 0;
+    similarities[row] = distances[row] <= farthest[row]
+                          ? SimilarityOf(distances[row], largest[row])
+                          : 0;
   });
 }
 
@@ -512,6 +570,395 @@ void JaccardBits(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+enum class CheckedKernel : uint8_t {
+  Edits,
+  Alignment,
+  Jaro,
+  JaroWinkler,
+};
+
+struct CheckedMeasure {
+  std::string_view stem;
+  CheckedKernel kernel;
+  irs::EditCosts costs = {};
+};
+
+constexpr CheckedMeasure kCheckedMeasures[] = {
+  {.stem = "levenshtein",
+   .kernel = CheckedKernel::Edits,
+   .costs = irs::kLevenshtein},
+  {.stem = "damerau_levenshtein",
+   .kernel = CheckedKernel::Edits,
+   .costs = irs::kDamerauLevenshtein},
+  {.stem = "lcs", .kernel = CheckedKernel::Edits, .costs = irs::kLcs},
+  {.stem = "osa",
+   .kernel = CheckedKernel::Alignment,
+   .costs = irs::kDamerauLevenshtein},
+  {.stem = "jaro", .kernel = CheckedKernel::Jaro},
+  {.stem = "jaro_winkler", .kernel = CheckedKernel::JaroWinkler},
+};
+
+struct CheckedFunction {
+  const CheckedMeasure* measure = nullptr;
+  bool similarity = false;
+
+  bool operator==(const CheckedFunction&) const = default;
+
+  std::string Name() const {
+    return absl::StrCat(measure->stem, similarity ? "_similarity" : "_distance");
+  }
+};
+
+template<typename F>
+const CheckedMeasure* FindMeasure(F&& matches) {
+  const auto* const found = absl::c_find_if(kCheckedMeasures, matches);
+  return found == std::end(kCheckedMeasures) ? nullptr : found;
+}
+
+CheckedFunction ParseCheckedFunction(std::string_view name) {
+  const bool similarity = absl::ConsumeSuffix(&name, "_similarity");
+  if (!similarity && !absl::ConsumeSuffix(&name, "_distance")) {
+    return {};
+  }
+  return {
+    .measure = FindMeasure(
+      [&](const CheckedMeasure& measure) { return measure.stem == name; }),
+    .similarity = similarity,
+  };
+}
+
+struct DistanceCheckData final : FunctionData {
+  DistanceCheckData(const CheckedFunction& checked, ExpressionType type)
+    : function{checked}, comparison{type} {}
+
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<DistanceCheckData>(function, comparison);
+  }
+
+  bool Equals(const FunctionData& other) const final {
+    const auto& check = other.Cast<DistanceCheckData>();
+    return function == check.function && comparison == check.comparison;
+  }
+
+  CheckedFunction function;
+  ExpressionType comparison;
+};
+
+struct Condition {
+  irs::CheckKind kind;
+  bool strict;
+  bool negated;
+
+  explicit Condition(const DistanceCheckData& check) {
+    const auto closer = check.function.similarity
+                          ? FlipComparisonExpression(check.comparison)
+                          : check.comparison;
+    const auto is_any = [&](auto... types) { return ((closer == types) || ...); };
+    using enum ExpressionType;
+    kind = is_any(COMPARE_EQUAL, COMPARE_NOTEQUAL) ? irs::CheckKind::Equal
+                                                   : irs::CheckKind::AsClose;
+    strict = is_any(COMPARE_LESSTHAN, COMPARE_GREATERTHANOREQUALTO);
+    negated = is_any(COMPARE_NOTEQUAL, COMPARE_GREATERTHAN,
+                     COMPARE_GREATERTHANOREQUALTO);
+  }
+
+  int64_t Reach(int64_t floor, bool whole) const {
+    return kind == irs::CheckKind::Equal ? (whole ? floor : -1)
+                                         : floor - int64_t{strict && whole};
+  }
+
+  int64_t Reach(double bound) const {
+    if (bound < 0) {
+      return -1;
+    }
+    if (!(bound < static_cast<double>(kUnreached))) {
+      return kUnreached;
+    }
+    const auto floor = static_cast<int64_t>(bound);
+    return Reach(floor, static_cast<double>(floor) == bound);
+  }
+
+  int64_t ReachOfSimilarity(int64_t largest, double bound) const {
+    if (kind == irs::CheckKind::AsClose) {
+      return FarthestWithin(largest, bound, strict);
+    }
+    const int64_t farthest = FarthestWithin(largest, bound, false);
+    return farthest >= 0 && SimilarityOf(farthest, largest) == bound ? farthest
+                                                                     : -1;
+  }
+
+  static constexpr int64_t kUnreached = int64_t{1} << 62;
+};
+
+template<typename T, typename Bound, typename F>
+void ReadBounds(const DataChunk& args, const irs::DistanceBatch& batch,
+                const UnifiedVectorFormat& given, Bound* bounds, F&& convert) {
+  const auto* const values = UnifiedVectorFormat::GetData<T>(given);
+  if (args.data[kStrings].GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    std::fill_n(bounds, args.size(), convert(values[0]));
+    return;
+  }
+  ForEachRow(batch, [&](idx_t row) {
+    bounds[row] = convert(values[given.sel->get_index(row)]);
+  });
+}
+
+void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
+                 const UnifiedVectorFormat& given, const Condition& condition,
+                 int64_t* reaches) {
+  const auto& type = args.data[kStrings].GetType();
+  if (type.id() == LogicalTypeId::BIGINT) {
+    ReadBounds<int64_t>(args, batch, given, reaches, [&](int64_t bound) {
+      return condition.Reach(std::max<int64_t>(bound, -1), true);
+    });
+    return;
+  }
+  if (type.id() == LogicalTypeId::DOUBLE) {
+    ReadBounds<double>(args, batch, given, reaches,
+                       [&](double bound) { return condition.Reach(bound); });
+    return;
+  }
+  const uint64_t unit =
+    Hugeint::POWERS_OF_TEN[DecimalType::GetScale(type)].lower;
+  const auto reach = [&](auto scaled) {
+    const auto floor = scaled / unit;
+    return floor < static_cast<uint64_t>(Condition::kUnreached)
+             ? condition.Reach(static_cast<int64_t>(floor),
+                               floor * unit == scaled)
+             : Condition::kUnreached;
+  };
+  ReadBounds<hugeint_t>(
+    args, batch, given, reaches, [&](const hugeint_t& bound) -> int64_t {
+      if (bound.upper == 0) [[likely]] {
+        return reach(bound.lower);
+      }
+      return bound.upper < 0
+               ? -1
+               : reach(absl::MakeUint128(static_cast<uint64_t>(bound.upper),
+                                         bound.lower));
+    });
+}
+
+template<typename OnNull>
+void ComputeAnswers(DataChunk& args, ExpressionState& state, bool* answers,
+                    OnNull&& on_null) {
+  const auto& check = state.expr.Cast<BoundFunctionExpression>()
+                        .BindInfo()
+                        ->Cast<DistanceCheckData>();
+  const Condition condition{check};
+  const auto& measure = *check.function.measure;
+  WithValidRows(
+    args, state, kStrings + 1,
+    [&](idx_t row) {
+      answers[row] = false;
+      on_null(row);
+    },
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      const auto& given = arguments[kStrings];
+      if (measure.kernel == CheckedKernel::Jaro ||
+          measure.kernel == CheckedKernel::JaroWinkler) {
+        std::array<double, STANDARD_VECTOR_SIZE> bounds;
+        ReadBounds<double>(
+          args, batch, given, bounds.data(), [&](double bound) {
+            return condition.strict
+                     ? std::nextafter(bound,
+                                      std::numeric_limits<double>::infinity())
+                     : bound;
+          });
+        irs::CheckJaroSimilarities(measure.kernel == CheckedKernel::Jaro
+                                     ? irs::JaroMetric::Jaro
+                                     : irs::JaroMetric::JaroWinkler,
+                                   batch,
+                                   {.bounds = bounds.data(),
+                                    .kind = condition.kind,
+                                    .negated = condition.negated,
+                                    .answers = answers});
+        return;
+      }
+      Distances reaches;
+      if (check.function.similarity) {
+        reaches = LargestDistances(Edits{measure.costs}, batch);
+        ForEachRow(batch, [&](idx_t row) {
+          reaches[row] = condition.ReachOfSimilarity(
+            reaches[row], *ValueAt<double>(given, row));
+        });
+      } else {
+        ReadReaches(args, batch, given, condition, reaches.data());
+      }
+      const irs::DistanceCheck<int64_t> distances{
+        .bounds = reaches.data(),
+        .kind = condition.kind,
+        .negated = condition.negated,
+        .answers = answers,
+      };
+      if (measure.kernel == CheckedKernel::Alignment) {
+        irs::CheckAlignmentDistances(batch, distances);
+      } else {
+        irs::CheckEditDistances(measure.costs, batch, distances);
+      }
+    });
+}
+
+void CheckDistances(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& validity = MakeFlat(result, args.size());
+  ComputeAnswers(args, state, FlatVector::GetDataMutable<bool>(result),
+                 [&](idx_t row) { validity.SetInvalid(row); });
+}
+
+idx_t SelectClose(DataChunk& args, ExpressionState& state,
+                  optional_ptr<const SelectionVector> sel,
+                  optional_ptr<SelectionVector> true_sel,
+                  optional_ptr<SelectionVector> false_sel) {
+  using Bools = irs::simd::U8x64;
+  std::array<bool, STANDARD_VECTOR_SIZE> answers;
+  ComputeAnswers(args, state, answers.data(), [](idx_t) {});
+  std::array<uint64_t, STANDARD_VECTOR_SIZE / sizeof(Bools)> accepted;
+  const idx_t count = args.size();
+  for (idx_t word = 0; word * sizeof(Bools) < count; ++word) {
+    accepted[word] = irs::simd::MoveMask(
+      irs::simd::Load<Bools>(answers.data() + word * sizeof(Bools)) != 0);
+  }
+  return SplitSelection(accepted.data(), count, sel, *true_sel, false_sel);
+}
+
+std::string CheckToString(FunctionToStringInput& input) {
+  const auto& check = input.bind_data->Cast<DistanceCheckData>();
+  const std::string bound = input.GetChild(kStrings).ToString();
+  return absl::StrCat("(", check.function.Name(), "(",
+                      input.GetChild(0).ToString(), ", ",
+                      input.GetChild(1).ToString(), ", ",
+                      check.function.similarity ? "min" : "max", " := ", bound,
+                      ") ", ExpressionTypeToOperator(check.comparison), " ",
+                      bound, ")");
+}
+
+std::unique_ptr<ParsedExpression> UnbindCheck(FunctionUnbindInput& input) {
+  const auto& check = input.expression.BindInfo()->Cast<DistanceCheckData>();
+  auto bound = std::move(input.children[kStrings]);
+  input.children.pop_back();
+  return std::make_unique<ComparisonExpression>(
+    check.comparison,
+    std::make_unique<FunctionExpression>(Identifier{check.function.Name()},
+                                         std::move(input.children)),
+    std::move(bound));
+}
+
+std::unique_ptr<FunctionData> BindCheck(BindScalarFunctionInput&) {
+  throw BinderException("%s is for internal use only", DistanceCheckFun::Name);
+}
+
+void SerializeCheck(Serializer& serializer,
+                    const optional_ptr<FunctionData> bind_data,
+                    const BoundScalarFunction&) {
+  const auto& check = bind_data->Cast<DistanceCheckData>();
+  serializer.WriteProperty(200, "function_name", check.function.Name());
+  serializer.WriteProperty(201, "comparison_type", check.comparison);
+}
+
+std::unique_ptr<FunctionData> DeserializeCheck(Deserializer& deserializer,
+                                               BoundScalarFunction&) {
+  const auto name = deserializer.ReadProperty<std::string>(200, "function_name");
+  const auto comparison =
+    deserializer.ReadProperty<ExpressionType>(201, "comparison_type");
+  return std::make_unique<DistanceCheckData>(ParseCheckedFunction(name),
+                                             comparison);
+}
+
+ScalarFunction MakeDistanceCheck(std::vector<LogicalType> arguments) {
+  ScalarFunction function(DistanceCheckFun::Name, std::move(arguments),
+                          LogicalType::BOOLEAN, CheckDistances, BindCheck);
+  function.SetSelectCallback(SelectClose);
+  function.SetUnbindCallback(UnbindCheck);
+  function.SetToStringCallback(CheckToString);
+  function.SetSerializeCallback(SerializeCheck);
+  function.SetDeserializeCallback(DeserializeCheck);
+  return function;
+}
+
+bool IsConstant(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
+}
+
+CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
+  const auto& children = call.GetChildren();
+  const std::string_view name =
+    call.Function().GetName().GetIdentifierName();
+  const bool is_levenshtein = name == "levenshtein" || name == "editdist3";
+  const bool has_costs =
+    name == "edit_distance" || name == "edit_similarity" ||
+    (is_levenshtein && children.size() == kPostgresEndCost);
+  const auto function = [&] {
+    if (!has_costs) {
+      return ParseCheckedFunction(
+        is_levenshtein                  ? "levenshtein_distance"
+        : name == "damerau_levenshtein" ? "damerau_levenshtein_distance"
+                                        : name);
+    }
+    const auto* const costs =
+      call.BindInfo()
+        ? irs::NamedCosts(call.BindInfo()->Cast<EditCostsData>().costs)
+        : nullptr;
+    return CheckedFunction{
+      .measure = FindMeasure([&](const CheckedMeasure& measure) {
+        return measure.kernel == CheckedKernel::Edits && costs &&
+               measure.costs == *costs;
+      }),
+      .similarity = name == "edit_similarity",
+    };
+  }();
+  const bool takes_limit =
+    children.size() == kStrings + 1 || children.size() == kMaxArguments;
+  if (!function.measure || !takes_limit) {
+    return function;
+  }
+  const auto& limit = *children[kStrings];
+  return IsConstant(limit) &&
+             limit.Cast<BoundConstantExpression>().GetValue().IsNull()
+           ? function
+           : CheckedFunction{};
+}
+
+bool HoldsEveryDistance(const LogicalType& type) {
+  return type.id() == LogicalTypeId::DOUBLE ||
+         (type.id() == LogicalTypeId::DECIMAL &&
+          DecimalType::GetWidth(type) - DecimalType::GetScale(type) >=
+            std::numeric_limits<int64_t>::digits10 + 1);
+}
+
+std::unique_ptr<Expression> TryCheck(ExpressionType comparison,
+                                     std::unique_ptr<Expression>& side,
+                                     std::unique_ptr<Expression>& bound) {
+  const bool is_cast = BoundCastExpression::IsCast(*side) &&
+                       HoldsEveryDistance(side->GetReturnType());
+  auto& expr = is_cast ? *BoundCastExpression::ChildMutable(
+                           side->Cast<BoundFunctionExpression>())
+                       : *side;
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+      bound->IsVolatile()) {
+    return nullptr;
+  }
+  auto& call = expr.Cast<BoundFunctionExpression>();
+  const auto function = CheckedFunctionOf(call);
+  if (!function.measure || (is_cast && function.similarity)) {
+    return nullptr;
+  }
+  auto& strings = call.GetChildrenMutable();
+  const bool one_column = IsConstant(*strings[0]) != IsConstant(*strings[1]);
+  if (one_column && !IsConstant(*bound)) {
+    return nullptr;
+  }
+  std::vector<std::unique_ptr<Expression>> children;
+  std::vector<LogicalType> types;
+  for (auto* child : {&strings[0], &strings[1], &bound}) {
+    types.push_back((*child)->GetReturnType());
+    children.push_back(std::move(*child));
+  }
+  return std::make_unique<BoundFunctionExpression>(
+    BoundScalarFunction{MakeDistanceCheck(std::move(types))},
+    std::move(children),
+    std::make_unique<DistanceCheckData>(function, comparison));
+}
+
 std::unique_ptr<FunctionData> BindMax(BindScalarFunctionInput& input) {
   const auto max = input.TryGetConstant(kStrings);
   if (!max) {
@@ -750,6 +1197,28 @@ ScalarFunctionSet HammingFun::GetFunctions() {
 
 ScalarFunctionSet JaccardFun::GetFunctions() {
   return LengthChecked(LogicalType::DOUBLE, Jaccard<true>, JaccardBits<true>);
+}
+
+ScalarFunction DistanceCheckFun::GetFunction() {
+  auto function = MakeDistanceCheck({});
+  function.GetSignature().AddArgs("args", LogicalType::ANY);
+  return function;
+}
+
+std::unique_ptr<Expression> DistanceCheck::TryCreate(
+  BoundFunctionExpression& comparison) {
+  using enum ExpressionType;
+  const auto type = comparison.GetExpressionType();
+  if (type != COMPARE_EQUAL && type != COMPARE_NOTEQUAL &&
+      type != COMPARE_LESSTHAN && type != COMPARE_LESSTHANOREQUALTO &&
+      type != COMPARE_GREATERTHAN && type != COMPARE_GREATERTHANOREQUALTO) {
+    return nullptr;
+  }
+  auto& left = BoundComparisonExpression::LeftMutable(comparison);
+  auto& right = BoundComparisonExpression::RightMutable(comparison);
+  auto check = TryCheck(type, left, right);
+  return check ? std::move(check)
+               : TryCheck(FlipComparisonExpression(type), right, left);
 }
 
 }  // namespace duckdb

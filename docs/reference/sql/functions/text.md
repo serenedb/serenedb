@@ -708,6 +708,8 @@ Every distance has an optional parameter `max` and every similarity an optional 
 - From `min` on a similarity is exact, a smaller one is returned as 0.
 - `NULL`, the default, sets no limit.
 
+A comparison with a bound needs no limit of its own: `WHERE levenshtein_distance(a, b) <= 2` is as fast as with `max := 2`.
+
 ### Edit Distance
 
 An edit distance is the lowest total cost of the edits that turn one string into the other. The known distances differ only in the edits they allow and in what each of them costs.

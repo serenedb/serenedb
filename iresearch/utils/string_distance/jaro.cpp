@@ -338,7 +338,7 @@ class JaroPair {
   Scratch _index;
 };
 
-template<JaroMetric kMetric>
+template<JaroMetric kMetric, Output kOutput>
 class JaroKernel {
  public:
   static constexpr bool kStripsAffixes = false;
@@ -347,18 +347,20 @@ class JaroKernel {
   static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = kWordBits;
 
-  JaroKernel(TextUnit unit, const double* cutoffs, double* out,
-             duckdb::ClientContext* context)
-    : _unit{unit}, _cutoffs{cutoffs}, _out{out}, _pair{context} {}
+  JaroKernel(const DistanceBatch& batch, const double* cutoffs, double* out,
+             const DistanceCheck<double>& check)
+    : _unit{batch.unit},
+      _cutoffs{cutoffs},
+      _out{out},
+      _check{check},
+      _pair{batch.context} {}
 
-  void OneEmpty(uint32_t at, size_t) noexcept { _out[at] = 0; }
+  void OneEmpty(uint32_t at, size_t) noexcept { Store(at, 0); }
 
-  void BothEqual(uint32_t at) noexcept {
-    _out[at] = _cutoffs && !(1 >= _cutoffs[at]) ? 0 : 1;
-  }
+  void BothEqual(uint32_t at) noexcept { Store(at, 1); }
 
   void Pair(std::string_view a, std::string_view b, uint32_t at) {
-    _out[at] = _pair.Run(_unit, a, b, _cutoffs ? _cutoffs[at] : 0);
+    Store(at, _pair.Run(_unit, a, b, CutoffAt(at)));
   }
 
   template<typename Pattern>
@@ -378,16 +380,35 @@ class JaroKernel {
                                                similarities.data());
     });
     for (size_t lane = 0; lane < group.count; ++lane) {
-      const uint32_t at = group.at[lane];
-      const double similarity = similarities[lane];
-      _out[at] = _cutoffs && !(similarity >= _cutoffs[at]) ? 0 : similarity;
+      Store(group.at[lane], similarities[lane]);
     }
   }
 
  private:
-  TextUnit _unit;
-  const double* _cutoffs;
-  double* _out;
+  double CutoffAt(uint32_t at) const noexcept {
+    if constexpr (kOutput == Output::Answers) {
+      return _check.bounds[at];
+    } else {
+      return kOutput == Output::Limited ? _cutoffs[at] : 0;
+    }
+  }
+
+  IRS_FORCE_INLINE void Store(uint32_t at, double similarity) noexcept {
+    const double cutoff = CutoffAt(at);
+    if constexpr (kOutput == Output::Answers) {
+      _check.answers[at] = (_check.kind == CheckKind::Equal
+                              ? similarity == cutoff
+                              : similarity >= cutoff) != _check.negated;
+    } else {
+      _out[at] =
+        kOutput == Output::Exact || similarity >= cutoff ? similarity : 0;
+    }
+  }
+
+  const TextUnit _unit;
+  const double* const _cutoffs;
+  double* const _out;
+  const DistanceCheck<double> _check;
   JaroPair<kMetric> _pair;
 };
 
@@ -403,9 +424,22 @@ double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
 
 void JaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
                       const double* cutoffs, double* out) {
+  using string_distance::Output;
   Resolve(metric, [&]<JaroMetric kMetric> {
-    string_distance::JaroKernel<kMetric> kernel{batch.unit, cutoffs, out,
-                                                batch.context};
+    Resolve(cutoffs, [&]<bool kLimited> {
+      string_distance::JaroKernel<kMetric,
+                                  kLimited ? Output::Limited : Output::Exact>
+        kernel{batch, cutoffs, out, {}};
+      string_distance::RunLanes(kernel, batch);
+    });
+  });
+}
+
+void CheckJaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
+                           const DistanceCheck<double>& check) {
+  Resolve(metric, [&]<JaroMetric kMetric> {
+    string_distance::JaroKernel<kMetric, string_distance::Output::Answers>
+      kernel{batch, nullptr, nullptr, check};
     string_distance::RunLanes(kernel, batch);
   });
 }

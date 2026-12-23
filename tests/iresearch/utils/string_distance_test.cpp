@@ -62,6 +62,15 @@ struct Measure {
                          : irs::AlignmentDistance(unit, a, b, limit);
   }
 
+  void Check(const irs::DistanceBatch& batch,
+             const irs::DistanceCheck<int64_t>& check) const {
+    if (edits_swapped) {
+      irs::CheckEditDistances(costs, batch, check);
+    } else {
+      irs::CheckAlignmentDistances(batch, check);
+    }
+  }
+
   int64_t Reference(std::u32string_view a, std::u32string_view b) const {
     return tests::ReferenceEditDistance(costs, a, b, edits_swapped);
   }
@@ -544,6 +553,69 @@ TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
     });
 }
 
+TEST_P(StringDistanceTest, checks_compare_the_measure_with_the_bound) {
+  const auto matches = [](Draws& draws, const Batch& strings,
+                          const irs::DistanceBatch& batch) {
+    const size_t size = strings.a.size();
+    const auto answers = std::make_unique<bool[]>(size);
+    const auto kind =
+      draws.Below(2) == 0 ? irs::CheckKind::AsClose : irs::CheckKind::Equal;
+    const bool negated = draws.Below(2) == 0;
+    std::vector<int64_t> distances(size);
+    std::vector<int64_t> bounds(size);
+    for (const auto& measure : kMeasures) {
+      measure.Distances(batch, nullptr, distances.data());
+      for (const uint32_t row : strings.rows) {
+        bounds[row] =
+          draws.Below(20) == 0   ? std::numeric_limits<int64_t>::min()
+          : draws.Below(20) == 0 ? std::numeric_limits<int64_t>::max()
+          : draws.Below(3) == 0
+            ? static_cast<int64_t>(draws.Below(60)) - 5
+            : distances[row] + static_cast<int64_t>(draws.Below(3)) - 1;
+      }
+      measure.Check(batch, {.bounds = bounds.data(),
+                            .kind = kind,
+                            .negated = negated,
+                            .answers = answers.get()});
+      for (const uint32_t row : strings.rows) {
+        const bool holds = kind == irs::CheckKind::Equal
+                             ? distances[row] == bounds[row]
+                             : distances[row] <= bounds[row];
+        ASSERT_EQ(holds != negated, answers[row])
+          << strings.Describe(row) << ", distance " << distances[row]
+          << ", bound " << bounds[row];
+      }
+    }
+    std::vector<double> similarities(size);
+    std::vector<double> cutoffs(size);
+    for (const auto metric : kJaroMetrics) {
+      irs::JaroSimilarities(metric, batch, nullptr, similarities.data());
+      for (const uint32_t row : strings.rows) {
+        cutoffs[row] = draws.Below(20) == 0
+                         ? std::numeric_limits<double>::quiet_NaN()
+                       : draws.Below(2) == 0
+                         ? similarities[row]
+                         : static_cast<double>(draws.Below(14)) * 0.1 - 0.1;
+      }
+      irs::CheckJaroSimilarities(metric, batch,
+                                 {.bounds = cutoffs.data(),
+                                  .kind = kind,
+                                  .negated = negated,
+                                  .answers = answers.get()});
+      for (const uint32_t row : strings.rows) {
+        const bool holds = kind == irs::CheckKind::Equal
+                             ? similarities[row] == cutoffs[row]
+                             : similarities[row] >= cutoffs[row];
+        ASSERT_EQ(holds != negated, answers[row])
+          << strings.Describe(row) << ", similarity " << similarities[row]
+          << ", bound " << cutoffs[row];
+      }
+    }
+  };
+  ForEachBatch(250, {.most = 300}, matches);
+  ForEachBatch(20, {.least = 500, .most = 3000, .rows = 10}, matches);
+}
+
 TEST_P(StringDistanceTest, a_cutoff_equal_to_the_similarity_keeps_it) {
   const Text john{"john"};
   const Text jonathan{"jonathan"};
@@ -642,11 +714,22 @@ TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
             });
         });
       }
+      const std::vector<int64_t> bounds(size, 2);
+      const auto answers = std::make_unique<bool[]>(size);
+      for (const auto& measure : kMeasures) {
+        allocates_nothing("Check", [&] {
+          measure.Check(batch,
+                        {.bounds = bounds.data(), .answers = answers.get()});
+        });
+      }
       for (const auto metric : kJaroMetrics) {
         allocates_nothing("JaroSimilarities", [&] {
           irs::JaroSimilarities(metric, batch, nullptr, similarities.data());
           irs::JaroSimilarities(metric, batch, cutoffs.data(),
                                 similarities.data());
+          irs::CheckJaroSimilarities(
+            metric, batch,
+            {.bounds = cutoffs.data(), .answers = answers.get()});
         });
         allocates_nothing("JaroSimilarity", [&] {
           for_each_pair(

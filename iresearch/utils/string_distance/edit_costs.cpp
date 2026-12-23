@@ -26,6 +26,7 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/string_distance/edit_kernels.hpp"
@@ -293,6 +294,34 @@ void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
   }
 }
 
+const EditCosts* NamedCosts(const EditCosts& costs) noexcept {
+  const string_distance::Plan plan{costs};
+  if (!plan.IsExact()) {
+    return nullptr;
+  }
+  if (plan.algorithm == Algorithm::Hamming) {
+    return &kHamming;
+  }
+  if (plan.algorithm != Algorithm::Kernel) {
+    return nullptr;
+  }
+  switch (plan.metric) {
+    case string_distance::EditMetric::Levenshtein:
+      return &kLevenshtein;
+    case string_distance::EditMetric::DamerauLevenshtein:
+      return &kDamerauLevenshtein;
+    default:
+      return &kLcs;
+  }
+}
+
+void CheckEditDistances(const EditCosts& costs, const DistanceBatch& batch,
+                        const DistanceCheck<int64_t>& check) {
+  const string_distance::Plan plan{costs};
+  SDB_ASSERT(plan.algorithm == Algorithm::Kernel && plan.IsExact());
+  string_distance::CheckDistances(plan.metric, batch, check);
+}
+
 int64_t LargestEditDistance(const EditCosts& costs, size_t a,
                             size_t b) noexcept {
   const auto shorter = static_cast<int64_t>(std::min(a, b));
@@ -314,6 +343,12 @@ void AlignmentDistances(const DistanceBatch& batch, const uint64_t* limits,
                         int64_t* out) {
   string_distance::KernelDistances(string_distance::EditMetric::Alignment,
                                    batch, limits, out);
+}
+
+void CheckAlignmentDistances(const DistanceBatch& batch,
+                             const DistanceCheck<int64_t>& check) {
+  string_distance::CheckDistances(string_distance::EditMetric::Alignment, batch,
+                                  check);
 }
 
 }  // namespace irs

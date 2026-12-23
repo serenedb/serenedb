@@ -75,12 +75,30 @@ struct DistanceBatch {
 
 inline constexpr int64_t kImpossible = -1;
 
+enum class CheckKind : uint8_t {
+  AsClose,
+  Equal,
+};
+
+template<typename T>
+struct DistanceCheck {
+  const T* bounds = nullptr;
+  CheckKind kind = CheckKind::AsClose;
+  bool negated = false;
+  bool* answers = nullptr;
+};
+
 int64_t EditDistance(const EditCosts& costs, TextUnit unit, std::string_view a,
                      std::string_view b,
                      uint64_t limit = std::numeric_limits<uint64_t>::max());
 
 void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
                    const uint64_t* limits, int64_t* out);
+
+const EditCosts* NamedCosts(const EditCosts& costs) noexcept;
+
+void CheckEditDistances(const EditCosts& costs, const DistanceBatch& batch,
+                        const DistanceCheck<int64_t>& check);
 
 int64_t LargestEditDistance(const EditCosts& costs, size_t a,
                             size_t b) noexcept;
@@ -92,6 +110,9 @@ int64_t AlignmentDistance(
 void AlignmentDistances(const DistanceBatch& batch, const uint64_t* limits,
                         int64_t* out);
 
+void CheckAlignmentDistances(const DistanceBatch& batch,
+                             const DistanceCheck<int64_t>& check);
+
 enum class JaroMetric : uint8_t {
   Jaro,
   JaroWinkler,
@@ -102,6 +123,9 @@ double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
 
 void JaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
                       const double* cutoffs, double* out);
+
+void CheckJaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
+                           const DistanceCheck<double>& check);
 
 void JaccardSimilarities(const DistanceBatch& batch, double* out);
 

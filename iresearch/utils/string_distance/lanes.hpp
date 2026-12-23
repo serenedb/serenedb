@@ -502,6 +502,12 @@ class RowOrder {
   std::array<uint16_t, kWindowRows> _order;
 };
 
+enum class Output : uint8_t {
+  Exact,
+  Limited,
+  Answers,
+};
+
 template<typename Kernel>
 class LaneRun {
  public:
@@ -560,14 +566,6 @@ class LaneRun {
 
   uint32_t RowAt(size_t i) const noexcept {
     return _batch.rows ? _batch.rows[i] : static_cast<uint32_t>(i);
-  }
-
-  bool IsLimited() const noexcept {
-    if constexpr (Kernel::kHasLimits) {
-      return _kernel.IsLimited();
-    } else {
-      return false;
-    }
   }
 
   bool NeedsDecoding(std::string_view text) const noexcept {
@@ -683,7 +681,9 @@ class LaneRun {
       AddWide(_constant, text, at);
       return;
     }
-    if (Settles(_pattern, AsBytes(text), at)) {
+    const size_t gap = std::max(_pattern.size(), text.size()) -
+                       std::min(_pattern.size(), text.size());
+    if (IsTooWide(gap, at) || Settles(_pattern, AsBytes(text), at)) {
       return;
     }
     _rows[_narrow++] = {.at = at,
@@ -696,11 +696,9 @@ class LaneRun {
     if (swapped) {
       std::swap(a, b);
     }
-    if constexpr (Kernel::kHasLimits) {
-      if (IsLimited() && _kernel.ExceedsLimit(a.size(), b.size(), at) &&
-          !NeedsDecoding(a) && !NeedsDecoding(b)) {
-        return;
-      }
+    if (IsTooWide(b.size() - a.size(), at) && !NeedsDecoding(a) &&
+        !NeedsDecoding(b)) {
+      return;
     }
     const char* const begin = a.data();
     if constexpr (Kernel::kStripsAffixes) {
@@ -733,13 +731,20 @@ class LaneRun {
                         .text_size = static_cast<uint32_t>(b.size())};
   }
 
-  template<typename Unit>
-  bool Settles(std::span<const Unit> pattern, std::span<const Unit> text,
-               uint32_t at) {
+  IRS_FORCE_INLINE bool IsTooWide(size_t gap, uint32_t at) noexcept {
     if constexpr (Kernel::kHasLimits) {
-      return IsLimited() &&
-             (_lower ? _kernel.ExceedsLimit(pattern.size(), text.size(), at)
-                     : _kernel.Settles(pattern, text, bool{_shared}, at));
+      return _kernel.IsTooWide(gap, at);
+    } else {
+      return false;
+    }
+  }
+
+  template<typename Unit>
+  IRS_FORCE_INLINE bool Settles(std::span<const Unit> pattern,
+                                std::span<const Unit> text, uint32_t at) {
+    if constexpr (Kernel::kHasLimits) {
+      return _lower ? _kernel.AreCloseAnyway(pattern.size(), text.size(), at)
+                    : _kernel.Settles(pattern, text, bool{_shared}, at);
     } else {
       return false;
     }
@@ -790,13 +795,14 @@ class LaneRun {
     const size_t a_units =
       _shared ? _pattern.size() : CountUnits(_batch.unit, a);
     const size_t b_units = CountUnits(_batch.unit, b);
+    const auto [shorter, longer] = std::minmax(a_units, b_units);
     if constexpr (Kernel::kHasLimits) {
-      if (IsLimited() && (_kernel.ExceedsLimit(a_units, b_units, at) ||
-                          HeadsExceedLimit(a, a_units, b, b_units, at))) {
+      if (_kernel.IsTooWide(longer - shorter, at) ||
+          _kernel.AreCloseAnyway(a_units, b_units, at) ||
+          HeadsExceedLimit(a, a_units, b, b_units, at)) {
         return true;
       }
     }
-    const auto [shorter, longer] = std::minmax(a_units, b_units);
     if (longer <= Kernel::kMaxUnits && RoomFor(a, b) <= kArenaUnits &&
         (_shared || shorter <= LanePatterns::kMaxUnits)) {
       return false;
@@ -817,7 +823,7 @@ class LaneRun {
     } else if (!_shared_wide) {
       ShareCharacters();
     }
-    if ((IsLimited() || std::max(a.size(), b.size()) > kShortBytes) &&
+    if ((Kernel::kHasLimits || std::max(a.size(), b.size()) > kShortBytes) &&
         SettlesLong(a, b, at)) {
       return;
     }

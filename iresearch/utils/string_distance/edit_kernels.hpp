@@ -40,6 +40,9 @@ int64_t KernelDistance(EditMetric metric, TextUnit unit, std::string_view a,
 void KernelDistances(EditMetric metric, const DistanceBatch& batch,
                      const uint64_t* limits, int64_t* out);
 
+void CheckDistances(EditMetric metric, const DistanceBatch& batch,
+                    const DistanceCheck<int64_t>& check);
+
 struct WeightedCosts {
   int64_t gap;
   int64_t substitution;

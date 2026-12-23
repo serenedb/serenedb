@@ -950,33 +950,47 @@ class PairRun {
   BlockStates<Core> _states;
 };
 
-template<typename Core>
+template<typename Core, Output kOutput>
 class EditKernel {
  public:
   static constexpr bool kStripsAffixes = true;
-  static constexpr bool kHasLimits = true;
+  static constexpr bool kHasLimits = kOutput != Output::Exact;
   static constexpr bool kFindsEqual = false;
   static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
 
-  EditKernel(TextUnit unit, const uint64_t* limits, int64_t* out,
-             duckdb::ClientContext* context) noexcept
-    : _unit{unit}, _limits{limits}, _out{out}, _pair{context} {}
+  EditKernel(const DistanceBatch& batch, const uint64_t* limits, int64_t* out,
+             const DistanceCheck<int64_t>& check) noexcept
+    : _unit{batch.unit},
+      _limits{limits},
+      _out{out},
+      _check{check},
+      _pair{batch.context} {}
 
-  bool IsLimited() const noexcept { return _limits; }
-
-  bool ExceedsLimit(size_t a_units, size_t b_units, uint32_t at) noexcept {
-    const size_t gap = std::max(a_units, b_units) - std::min(a_units, b_units);
-    if (gap <= _limits[at]) {
+  IRS_FORCE_INLINE bool IsTooWide(size_t gap, uint32_t at) noexcept {
+    if (kOutput == Output::Answers
+          ? static_cast<int64_t>(gap) <= _check.bounds[at]
+          : gap <= _limits[at]) {
       return false;
     }
     Store(at, gap);
     return true;
   }
 
+  IRS_FORCE_INLINE bool AreCloseAnyway(size_t a_units, size_t b_units,
+                                       uint32_t at) noexcept {
+    if (kOutput != Output::Answers || _check.kind == CheckKind::Equal ||
+        static_cast<int64_t>(Core::Largest(a_units, b_units)) >
+          _check.bounds[at]) {
+      return false;
+    }
+    _check.answers[at] = !_check.negated;
+    return true;
+  }
+
   size_t HeadUnits(size_t shorter, uint32_t at) const noexcept {
-    const uint64_t limit = _limits[at];
-    if (limit > (Bounded<Core> ? shorter / 8 : kFewEdits)) {
+    const uint64_t limit = LimitAt(at);
+    if (_credit <= 0 || limit > (Bounded<Core> ? shorter / 8 : kFewEdits)) {
       return 0;
     }
     const size_t head = PairRun<Core>::HeadUnits(limit);
@@ -986,14 +1000,16 @@ class EditKernel {
   template<typename Unit>
   bool ExceedsLimit(std::span<const Unit> pattern, std::span<const Unit> text,
                     uint32_t at) {
-    const uint64_t limit = _limits[at];
+    const uint64_t limit = LimitAt(at);
     if (limit > kFewEdits && !LookUnrelated(pattern, text)) {
       return false;
     }
     if (!_pair.Exceeds(pattern, text, limit)) {
+      _credit -= kHeadCost;
       return false;
     }
-    _out[at] = static_cast<int64_t>(limit + 1);
+    _credit += kSettledGain;
+    Store(at, limit + 1);
     return true;
   }
 
@@ -1001,12 +1017,18 @@ class EditKernel {
   IRS_FORCE_INLINE bool Settles(std::span<const Unit> a,
                                 std::span<const Unit> b, bool shared,
                                 uint32_t at) {
-    if (ExceedsLimit(a.size(), b.size(), at)) {
+    const size_t longer = std::max(a.size(), b.size());
+    const bool is_short = longer <= kWordBits;
+    if (is_short && _credit <= 0) {
+      return false;
+    }
+    if (AreCloseAnyway(a.size(), b.size(), at)) {
+      _credit += kSettledGain;
       return true;
     }
-    const uint64_t limit = _limits[at];
-    const size_t longer = std::max(a.size(), b.size());
-    if (limit > kFewEdits && (longer <= kWordBits || limit >= longer / 4)) {
+    _credit -= kLengthCost;
+    const uint64_t limit = LimitAt(at);
+    if (limit > kFewEdits && (is_short || limit >= longer / 4)) {
       return false;
     }
     return a.size() <= b.size() ? SettlesEarly(a, b, shared, at)
@@ -1015,10 +1037,10 @@ class EditKernel {
 
   void OneEmpty(uint32_t at, size_t units) noexcept { Store(at, units); }
 
-  void BothEqual(uint32_t at) noexcept { _out[at] = 0; }
+  void BothEqual(uint32_t at) noexcept { Store(at, 0); }
 
   void Pair(std::string_view a, std::string_view b, uint32_t at) {
-    Store(at, _pair.Run(_unit, a, b, _limits ? _limits[at] : kNoLimit));
+    Store(at, _pair.Run(_unit, a, b, LimitAt(at)));
   }
 
   template<typename Pattern>
@@ -1036,17 +1058,27 @@ class EditKernel {
       distances[lane] = Core::Distance(
         group.pattern_size[lane], group.text_size[lane], counts[lane], words);
     }
+    const auto check = _check;
     for (size_t lane = 0; lane < group.count; ++lane) {
-      Store(group.at[lane], distances[lane]);
+      if constexpr (kOutput == Output::Answers) {
+        Answer(check, group.at[lane], distances[lane]);
+      } else {
+        Store(group.at[lane], distances[lane]);
+      }
     }
   }
 
  private:
+  static constexpr int32_t kFirstCredit = 128;
+  static constexpr int32_t kLengthCost = 1;
+  static constexpr int32_t kHeadCost = 5;
+  static constexpr int32_t kSettledGain = 16;
+
   template<typename Unit>
   IRS_NO_INLINE bool SettlesEarly(std::span<const Unit> pattern,
                                   std::span<const Unit> text, bool shared,
                                   uint32_t at) {
-    const uint64_t limit = _limits[at];
+    const uint64_t limit = LimitAt(at);
     const bool few = limit <= kFewEdits;
     if constexpr (Bounded<Core>) {
       if (text.size() > kWordBits) {
@@ -1058,17 +1090,40 @@ class EditKernel {
         return true;
       }
     }
-    return few && ExceedsLimit(pattern, text, at);
+    return few && _credit > 0 && ExceedsLimit(pattern, text, at);
+  }
+
+  uint64_t LimitAt(uint32_t at) const noexcept {
+    if constexpr (kOutput == Output::Answers) {
+      return static_cast<uint64_t>(std::max<int64_t>(_check.bounds[at], 0));
+    } else {
+      return kOutput == Output::Limited ? _limits[at] : kNoLimit;
+    }
+  }
+
+  IRS_FORCE_INLINE static void Answer(const DistanceCheck<int64_t>& check,
+                                      uint32_t at, uint64_t distance) noexcept {
+    const auto exact = static_cast<int64_t>(distance);
+    const int64_t bound = check.bounds[at];
+    check.answers[at] =
+      (check.kind == CheckKind::Equal ? exact == bound : exact <= bound) !=
+      check.negated;
   }
 
   IRS_FORCE_INLINE void Store(uint32_t at, uint64_t distance) noexcept {
-    _out[at] = static_cast<int64_t>(
-      _limits && distance > _limits[at] ? _limits[at] + 1 : distance);
+    if constexpr (kOutput == Output::Answers) {
+      Answer(_check, at, distance);
+    } else {
+      const uint64_t limit = LimitAt(at);
+      _out[at] = static_cast<int64_t>(distance > limit ? limit + 1 : distance);
+    }
   }
 
-  TextUnit _unit;
-  const uint64_t* _limits;
-  int64_t* _out;
+  const TextUnit _unit;
+  const uint64_t* const _limits;
+  int64_t* const _out;
+  const DistanceCheck<int64_t> _check;
+  int32_t _credit = kFirstCredit;
   PairRun<Core> _pair;
 };
 
@@ -1089,7 +1144,18 @@ int64_t KernelDistance(EditMetric metric, TextUnit unit, std::string_view a,
 void KernelDistances(EditMetric metric, const DistanceBatch& batch,
                      const uint64_t* limits, int64_t* out) {
   WithCore(metric, [&]<typename Core> {
-    EditKernel<Core> kernel{batch.unit, limits, out, batch.context};
+    Resolve(limits, [&]<bool kLimited> {
+      EditKernel<Core, kLimited ? Output::Limited : Output::Exact> kernel{
+        batch, limits, out, {}};
+      RunLanes(kernel, batch);
+    });
+  });
+}
+
+void CheckDistances(EditMetric metric, const DistanceBatch& batch,
+                    const DistanceCheck<int64_t>& check) {
+  WithCore(metric, [&]<typename Core> {
+    EditKernel<Core, Output::Answers> kernel{batch, nullptr, nullptr, check};
     RunLanes(kernel, batch);
   });
 }

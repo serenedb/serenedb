@@ -99,6 +99,23 @@ def test_an_unreachable_marker_excludes_only_what_leads_to_it(monkeypatch, tmp_p
     assert lines == {6, 7, 8, 9, 10}
 
 
+def test_the_loop_around_a_fatal_message_is_not_a_coverage_target(monkeypatch, tmp_path):
+    (tmp_path / "f.cpp").write_text("void f() {\n  SDB_FATAL(STARTUP, \"stop\");\n}\n")
+    monkeypatch.setattr(diff, "ROOT", tmp_path)
+    spans = {"mcdc": {}, "functions": [], "excluded": set(), "code": []}
+    missed = {}
+    for logged in (0, 1):
+        diff.source_lines.cache_clear()
+        data = diff.parse_lcov(f"SF:f.cpp\nBRDA:2,0,0,0\nBRDA:2,0,1,1\nBRDA:2,1,2,{logged}\n"
+                               "BRDA:2,1,3,1\nend_of_record\n")["f.cpp"]
+        details = []
+        diff.cover("f.cpp", {2}, data, spans,
+                   {"lines": [0, 0], "functions": [0, 0], "branches": [0, 0], "mcdc": [0, 0]}, details)
+        missed[logged] = [d["direction"] for d in details]
+    diff.source_lines.cache_clear()
+    assert missed == {0: ["true"], 1: []}
+
+
 def test_a_closing_brace_and_the_exit_of_an_endless_loop_are_not_coverage_targets(monkeypatch,
                                                                                   tmp_path):
     (tmp_path / "b.cpp").write_text("int f(int x) {\n  while (true) {\n    if (x > 3) {\n"

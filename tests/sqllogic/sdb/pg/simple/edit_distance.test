@@ -155,10 +155,10 @@ distance	similarity	rows
 # Strings that a join takes from all over a table
 
 statement ok
-CREATE TABLE digits AS SELECT i, repeat(md5(i::VARCHAR), 4) AS s FROM range(8000) r(i)
+CREATE TABLE digits AS SELECT i, repeat(md5(i::VARCHAR), 4) AS s FROM range(30000) r(i)
 
 query
-SELECT count(*) AS rows, count(*) FILTER (WHERE edit_similarity(l.s, r.s) <> 1 - edit_distance(l.s, r.s)::DOUBLE / 128) AS different FROM digits l JOIN digits r ON r.i = (l.i * 7919) % 8000
+SELECT count(*) AS rows, count(*) FILTER (WHERE edit_similarity(l.s, r.s) <> 1 - edit_distance(l.s, r.s)::DOUBLE / 128) AS different FROM digits l JOIN digits r ON r.i = (l.i * 7919) % 30000
 ----
 rows	different
-8000	0
+30000	0

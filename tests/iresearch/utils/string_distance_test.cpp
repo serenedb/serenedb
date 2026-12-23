@@ -661,7 +661,7 @@ TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
 }
 
 TEST_P(StringDistanceTest, strings_far_apart_measure_the_same) {
-  constexpr size_t kHalf = size_t{1} << 19;
+  constexpr size_t kHalf = size_t{1} << 21;
   const auto heap = std::make_unique<char[]>(2 * kHalf);
   ForEachBatch(
     20, {.least = 13, .most = 60, .rows = 1000},

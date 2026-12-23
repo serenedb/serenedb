@@ -514,25 +514,26 @@ class LaneRun {
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
     : _kernel{kernel},
       _batch{ConstantFirst(batch)},
-      _lower{_batch.unit == TextUnit::ByteToLower},
-      _scattered{_batch.IsScattered()} {
+      _lower{_batch.unit == TextUnit::ByteToLower} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
   }
 
   void Run() {
-    for (size_t from = 0; from < _batch.count; from += kWindowRows) {
-      const size_t to = std::min(_batch.count, from + kWindowRows);
-      _narrow = 0;
-      if (_shared) {
-        CollectConstant(from, to);
-      } else {
-        CollectColumns(from, to);
+    Resolve(_batch.IsScattered(), [&]<bool kScattered> {
+      for (size_t from = 0; from < _batch.count; from += kWindowRows) {
+        const size_t to = std::min(_batch.count, from + kWindowRows);
+        _narrow = 0;
+        if (_shared) {
+          CollectConstant<kScattered>(from, to);
+        } else {
+          CollectColumns<kScattered>(from, to);
+        }
+        RunRows({_rows.data(), _narrow}, 1);
+        RunWideRows();
       }
-      RunRows({_rows.data(), _narrow}, 1);
-      RunWideRows();
-    }
+    });
   }
 
  private:
@@ -600,6 +601,7 @@ class LaneRun {
       absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
   }
 
+  template<bool kScattered>
   void CollectConstant(size_t from, size_t to) {
     const StringArgument texts = _batch.b;
     const size_t constant_size = _constant.size();
@@ -608,7 +610,7 @@ class LaneRun {
     _short.pattern_size.fill(static_cast<uint32_t>(_pattern.size()));
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      if (_scattered) {
+      if constexpr (kScattered) {
         _batch.PrefetchAhead(i);
       }
       const uint32_t at = _batch.RowAt(i);
@@ -634,12 +636,13 @@ class LaneRun {
     }
   }
 
+  template<bool kScattered>
   void CollectColumns(size_t from, size_t to) {
     const StringArgument patterns = _batch.a;
     const StringArgument texts = _batch.b;
     size_t lane = 0;
     for (size_t i = from; i < to; ++i) {
-      if (_scattered) {
+      if constexpr (kScattered) {
         _batch.PrefetchAhead(i);
       }
       const uint32_t at = _batch.RowAt(i);
@@ -670,7 +673,7 @@ class LaneRun {
     }
   }
 
-  void AddText(std::string_view text, uint32_t at) {
+  IRS_FORCE_INLINE void AddText(std::string_view text, uint32_t at) {
     if (text.empty()) {
       _kernel.OneEmpty(at, _pattern.size());
       return;
@@ -693,7 +696,8 @@ class LaneRun {
                         .text_size = static_cast<uint32_t>(text.size())};
   }
 
-  void AddPair(std::string_view a, std::string_view b, uint32_t at) {
+  IRS_FORCE_INLINE void AddPair(std::string_view a, std::string_view b,
+                                uint32_t at) {
     const bool swapped = a.size() > b.size();
     if (swapped) {
       std::swap(a, b);
@@ -1056,7 +1060,6 @@ class LaneRun {
   Kernel& _kernel;
   const DistanceBatch _batch;
   const bool _lower;
-  const bool _scattered;
   bool _exact = true;
   SharedPattern _shared;
   SharedPattern _shared_wide;

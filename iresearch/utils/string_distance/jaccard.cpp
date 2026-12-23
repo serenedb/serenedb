@@ -64,10 +64,10 @@ IRS_FORCE_INLINE ByteSet<kUnit> CollectBytes(
   };
   const uint8_t* data = text.data();
   const size_t size = text.size();
-  if (size == 0) {
-    return {};
-  }
   if (size < kStep) {
+    if (size == 0) {
+      return {};
+    }
     const uint64_t repeated = data[0] * uint64_t{0x0101010101010101};
     add(LoadPartial64(data, size) | (repeated << (8 * size)));
   } else {
@@ -306,7 +306,13 @@ class CharacterSets {
   Marks _in_b;
 };
 
-template<TextUnit kUnit>
+IRS_FORCE_INLINE void CompareCharacters(CharacterSets& characters,
+                                        std::string_view a, bool constant,
+                                        std::string_view b, double* out) {
+  *out = characters.Overlap(a, constant, b);
+}
+
+template<Isa kIsa, TextUnit kUnit, bool kScattered>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
   const DistanceBatch ordered = ConstantFirst(batch);
   CharacterSets characters;
@@ -314,9 +320,8 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
   ByteSet<kUnit> bytes;
   bool narrow = false;
   bool ready = false;
-  const bool scattered = ordered.IsScattered();
   for (size_t i = 0; i < ordered.count; ++i) {
-    if (scattered) {
+    if constexpr (kScattered) {
       ordered.PrefetchAhead(i);
     }
     const uint32_t at = ordered.RowAt(i);
@@ -332,7 +337,8 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, double* out) {
     if (kUnit != TextUnit::Character || (narrow && IsNarrow(kUnit, y))) {
       out[at] = Overlap(bytes, CollectBytes<kUnit>(AsBytes(y)));
     } else {
-      out[at] = characters.Overlap(x, ordered.a.constant, y);
+      Compiled<kIsa, CompareCharacters>::Run(characters, x, ordered.a.constant,
+                                             y, out + at);
     }
     budget.Spend((x.size() + y.size()) / kWordChunks);
   }
@@ -345,8 +351,12 @@ void JaccardSimilarities(const DistanceBatch& batch, double* out) {
   Resolve<string_distance::IsaAxis>(
     HasAvx512(), [&]<string_distance::Isa kIsa> {
       Resolve(batch.unit, [&]<TextUnit kUnit> {
-        string_distance::Compiled<
-          kIsa, string_distance::CompareRows<kUnit>>::Run(batch, out);
+        Resolve(batch.IsScattered(), [&]<bool kScattered> {
+          string_distance::Compiled<
+            kIsa,
+            string_distance::CompareRows<kIsa, kUnit, kScattered>>::Run(batch,
+                                                                        out);
+        });
       });
     });
 }

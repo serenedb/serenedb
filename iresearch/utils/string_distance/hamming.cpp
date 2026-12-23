@@ -166,16 +166,15 @@ class CharacterPairs {
   std::array<char32_t, kPairWindow + kDecodeMargin> _b;
 };
 
-template<TextUnit kUnit>
+template<TextUnit kUnit, bool kScattered>
 IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
   constexpr bool kLower = kUnit == TextUnit::ByteToLower;
   constexpr bool kBytes = kUnit != TextUnit::Character;
   const DistanceBatch ordered = ConstantFirst(batch);
   CharacterPairs characters;
   InterruptBudget budget{ordered.context};
-  const bool scattered = ordered.IsScattered();
   for (size_t i = 0; i < ordered.count; ++i) {
-    if (scattered) {
+    if constexpr (kScattered) {
       ordered.PrefetchAhead(i);
     }
     const uint32_t at = ordered.RowAt(i);
@@ -233,7 +232,9 @@ int64_t HammingDistance(TextUnit unit, std::string_view a, std::string_view b) {
 void HammingDistances(const DistanceBatch& batch, int64_t* out) {
   Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
     Resolve(batch.unit, [&]<TextUnit kUnit> {
-      Compiled<kIsa, CompareRows<kUnit>>::Run(batch, out);
+      Resolve(batch.IsScattered(), [&]<bool kScattered> {
+        Compiled<kIsa, CompareRows<kUnit, kScattered>>::Run(batch, out);
+      });
     });
   });
 }

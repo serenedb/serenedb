@@ -80,8 +80,12 @@ struct DistanceBatch {
 
   bool IsScattered() const noexcept {
     constexpr size_t kProbes = 4;
-    constexpr ptrdiff_t kNear = ptrdiff_t{1} << 18;
-    for (size_t i = 0; i + 2 * kRowsAhead < count; i += count / kProbes) {
+    constexpr ptrdiff_t kNear = ptrdiff_t{1} << 20;
+    if (count <= 2 * kRowsAhead) {
+      return false;
+    }
+    const size_t step = count / kProbes;
+    for (size_t i = step / 2; i + 1 < count; i += step) {
       for (const auto* texts : {&a, &b}) {
         const auto& text = (*texts)[RowAt(i)];
         const auto& next = (*texts)[RowAt(i + 1)];

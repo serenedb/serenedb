@@ -113,8 +113,33 @@ namespace {
 
 using enum duckdb::CompressionType;
 
+irs::ColumnWriter* gVariantColumn = nullptr;
+std::vector<duckdb::Value>* gVariantValues = nullptr;
+
+void SinkVariant(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                 duckdb::Vector& result) {
+  args.Flatten();
+  gVariantColumn->Append(args.data[0], args.size());
+  if (gVariantValues) {
+    for (duckdb::idx_t k = 0; k < args.size(); ++k) {
+      gVariantValues->emplace_back(args.GetValue(0, k));
+    }
+  }
+  result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  duckdb::ConstantVector::GetData<bool>(result)[0] = true;
+}
+
 class ColumnReaderTest : public ::testing::Test {
  protected:
+  ColumnReaderTest() {
+    duckdb::ScalarFunction sink{"sink_variant",
+                                {duckdb::LogicalType::VARIANT()},
+                                duckdb::LogicalType::BOOLEAN,
+                                SinkVariant};
+    sink.SetVolatile();
+    duckdb::BuiltinFunctions{Db()}.AddFunction(std::move(sink));
+  }
+
   duckdb::DatabaseInstance& Db() { return *_db.instance; }
   duckdb::DuckDB _db = ::tests::NewInstance();
 };
@@ -4520,31 +4545,9 @@ TEST_F(ColumnReaderTest, PointReadsAfterASpreadVectorReturnTheirOwnLists) {
   read(kAlternating, kRepeats);
 }
 
-irs::ColumnWriter* gVariantColumn = nullptr;
-std::vector<duckdb::Value>* gVariantValues = nullptr;
-
-void SinkVariant(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                 duckdb::Vector& result) {
-  args.Flatten();
-  gVariantColumn->Append(args.data[0], args.size());
-  if (gVariantValues) {
-    for (duckdb::idx_t k = 0; k < args.size(); ++k) {
-      gVariantValues->emplace_back(args.GetValue(0, k));
-    }
-  }
-  result.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-  duckdb::ConstantVector::GetData<bool>(result)[0] = true;
-}
-
 void AppendVariantViaSql(duckdb::DatabaseInstance& db, irs::ColumnWriter& cw,
                          const std::string& sql,
                          std::vector<duckdb::Value>* values = nullptr) {
-  duckdb::ScalarFunction sink{"sink_variant",
-                              {duckdb::LogicalType::VARIANT()},
-                              duckdb::LogicalType::BOOLEAN,
-                              SinkVariant};
-  sink.SetVolatile();
-  duckdb::BuiltinFunctions{db}.AddFunction(std::move(sink));
   duckdb::Connection con{db};
   auto threads = con.Query("SET threads = 1");
   ASSERT_FALSE(threads->HasError()) << threads->GetError();

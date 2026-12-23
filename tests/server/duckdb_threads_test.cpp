@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/call_once.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
@@ -111,9 +112,23 @@ duckdb::Value CurrentThreads(duckdb::Connection& con) {
     .GetValue(0, 0);
 }
 
-void Register(duckdb::Connection& con, duckdb::ScalarFunction function) {
-  duckdb::BuiltinFunctions builtins{*con.context->db};
-  builtins.AddFunction(std::move(function));
+void RegisterFunctions(duckdb::DatabaseInstance& db) {
+  static absl::once_flag once;
+  absl::call_once(once, [&] {
+    duckdb::BuiltinFunctions builtins{db};
+    duckdb::ScalarFunction record{"record_thread",
+                                  {duckdb::LogicalType::BIGINT},
+                                  duckdb::LogicalType::BOOLEAN,
+                                  RecordThread};
+    record.SetVolatile();
+    builtins.AddFunction(std::move(record));
+    duckdb::ScalarFunction never{"never_matches",
+                                 {duckdb::LogicalType::BIGINT},
+                                 duckdb::LogicalType::BOOLEAN,
+                                 NeverMatches};
+    never.SetVolatile();
+    builtins.AddFunction(std::move(never));
+  });
 }
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
@@ -126,12 +141,7 @@ TEST(DuckDBThreads, SessionValueCapsItsQueries) {
   absl::Cleanup restore = [&] {
     Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
   };
-  duckdb::ScalarFunction record{"record_thread",
-                                {duckdb::LogicalType::BIGINT},
-                                duckdb::LogicalType::BOOLEAN,
-                                RecordThread};
-  record.SetVolatile();
-  Register(con, std::move(record));
+  RegisterFunctions(db);
 
   Exec(con, "SET threads = 1");
   EXPECT_EQ(CurrentThreads(con), duckdb::Value::BIGINT(1));
@@ -452,12 +462,7 @@ TEST(DuckDBScheduler, LightTaskDoesNotWaitForJoinWithoutOutput) {
   absl::Cleanup restore = [&] {
     Exec(con, "SET GLOBAL threads = " + std::to_string(threads));
   };
-  duckdb::ScalarFunction never{"never_matches",
-                               {duckdb::LogicalType::BIGINT},
-                               duckdb::LogicalType::BOOLEAN,
-                               NeverMatches};
-  never.SetVolatile();
-  Register(con, std::move(never));
+  RegisterFunctions(db);
   gProbers = 0;
   std::vector<std::unique_ptr<duckdb::Connection>> heavy_cons;
   std::vector<std::thread> heavy;

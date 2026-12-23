@@ -69,7 +69,7 @@ COPY (SELECT [{'m': 'happy'::mood}] AS nested) TO '${__TEST_DIR__}/enum.arrow';
 query
 SELECT nested, typeof(nested) FROM read_arrow('${__TEST_DIR__}/enum.arrow');
 ----
-[{'m': happy}]	STRUCT(m VARCHAR)[]
+{(happy)}	STRUCT(m VARCHAR)[]
 
 # ENUM output requires dictionary messages
 statement error Arrow IPC output does not support ENUM values in column "m"

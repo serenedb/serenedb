@@ -129,8 +129,34 @@ class RowValues {
   }
 };
 
+class BlockValues {
+ public:
+  using Source = RowValues::Source;
+
+  BlockValues(uint64_t first_row, size_t width)
+    : _first_row{first_row}, _width{width} {}
+
+  template<typename Use>
+  void With(const Source& source, Use&& use) const {
+    RowValues{}.With(source, [&](auto word_of) {
+      use([word_of, first_row = _first_row, width = _width](uint64_t at) {
+        return word_of(first_row + at * width);
+      });
+    });
+  }
+
+  const void* Text(const Source& source, uint64_t at) const {
+    return RowValues{}.Text(source, _first_row + at * _width);
+  }
+
+ private:
+  uint64_t _first_row;
+  size_t _width;
+};
+
 class RowFormat {
  public:
+  using Parts = std::vector<ordering::KeyPart<RowValues::Source>>;
   using Plan = ordering::KeyPlan<RowValues>;
 
   RowFormat(duckdb::ClientContext& context, const KeyedRows& rows);
@@ -142,13 +168,21 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
+  size_t KeyArrayBytes() const { return _key_array_bytes; }
   bool RowsStay() const {
     constexpr size_t kMostCopied = 512;
     return _width > kMostCopied;
   }
+  bool KeysInRows() const {
+    return Layout().AllConstant() &&
+           _width <= std::min<size_t>(_key_array_bytes, ABSL_CACHELINE_SIZE);
+  }
 
   std::string SortKeyOf(uint64_t row) const;
-  Plan PlanFor(std::span<const KeyRange> ranges) const;
+  Parts PartsFor(std::span<const KeyRange> ranges) const;
+  Plan PlanFor(std::span<const KeyRange> ranges) const {
+    return Plan{RowValues{}, PartsFor(ranges)};
+  }
   std::vector<ordering::KeyBits::Field> StartFields(
     std::span<const KeyRange> ranges) const;
 
@@ -171,6 +205,7 @@ class RowFormat {
   const KeyedRows& _columns;
   duckdb::TupleDataCollection _rows;
   size_t _width;
+  size_t _key_array_bytes;
 };
 
 class RowSlices {

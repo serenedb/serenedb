@@ -25,8 +25,9 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <iresearch/common/sorting/key_columns.hpp>
+#include <iresearch/utils/ordering/key_sorter.hpp>
 #include <iresearch/utils/ordering/loser_tree.hpp>
-#include <iresearch/utils/ordering/position_sort.hpp>
 #include <iresearch/utils/ordering/radix_sort.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>
@@ -96,13 +97,15 @@ void Count(benchmark::State& state, size_t n) {
 void SortPositions(benchmark::State& state, Values values) {
   const auto n = static_cast<size_t>(state.range(0));
   const auto words = Make(values, n);
-  const std::array column{words.data()};
-  const std::array ranges{irs::ordering::WordRange::Of(words.data(), n)};
+  const irs::ordering::KeyPart<irs::KeyArrays::Source> key{
+    .source = {.words = words.data()},
+    .range = irs::ordering::WordRange::Of(words.data(), n),
+  };
   std::vector<uint32_t> order(n);
-  irs::ordering::SortBuffer<uint64_t> buffer;
-  irs::ordering::PositionSorter sorter{column, ranges};
+  irs::ordering::SortBuffers buffers;
+  irs::ordering::KeySorter sorter{irs::KeyArrays{}, std::span{&key, 1}};
   for (auto _ : state) {
-    sorter.Sort(0, n, order.data(), buffer);
+    sorter.Sort(0, n, order.data(), buffers);
     benchmark::DoNotOptimize(order.data());
   }
   Count(state, n);

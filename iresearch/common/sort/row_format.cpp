@@ -20,6 +20,7 @@
 
 #include "iresearch/common/sorting/row_format.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/base/optimization.h>
 
@@ -80,7 +81,12 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
   : _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
-    _width{_rows.GetLayout().GetRowWidth()} {}
+    _width{_rows.GetLayout().GetRowWidth()},
+    _key_array_bytes{
+      absl::c_accumulate(rows.KeyTypes(), size_t{0},
+                         [](size_t bytes, const duckdb::LogicalType& type) {
+                           return bytes + KeyColumns::ColumnBytes(type);
+                         })} {}
 
 std::string RowFormat::SortKeyOf(uint64_t row) const {
   return _columns.SortKey(
@@ -99,9 +105,9 @@ std::string RowFormat::SortKeyOf(uint64_t row) const {
     });
 }
 
-RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
+RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {
   const auto keys = _columns.Keys().first(ranges.size());
-  std::vector<ordering::KeyPart<RowValues::Source>> parts;
+  Parts parts;
   parts.reserve(3 * keys.size());
   for (size_t i = 0; i < keys.size(); ++i) {
     const auto& modifiers = _columns.KeyModifiers()[i];
@@ -136,7 +142,7 @@ RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
       parts.push_back({.source = source, .range = range.words[part]});
     }
   }
-  return Plan{RowValues{}, parts};
+  return parts;
 }
 
 std::vector<ordering::KeyBits::Field> RowFormat::StartFields(

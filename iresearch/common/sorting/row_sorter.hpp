@@ -112,6 +112,7 @@ class RowSorter {
     return std::max(RowBytes(), _format.Width());
   }
   size_t UnitBytes() const;
+  size_t UnitRows() const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

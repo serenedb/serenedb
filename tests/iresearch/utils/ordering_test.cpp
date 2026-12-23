@@ -32,8 +32,8 @@
 #include <iresearch/utils/lower_bound.hpp>
 #include <iresearch/utils/ordering/border.hpp>
 #include <iresearch/utils/ordering/key_plan.hpp>
+#include <iresearch/utils/ordering/key_sorter.hpp>
 #include <iresearch/utils/ordering/merge_parts.hpp>
-#include <iresearch/utils/ordering/position_sort.hpp>
 #include <iresearch/utils/ordering/radix_sort.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>
@@ -457,6 +457,16 @@ class KeyValues {
 
 using KeyPlan = irs::ordering::KeyPlan<KeyValues>;
 using KeyParts = std::vector<irs::ordering::KeyPart<KeyValues::Source>>;
+using KeySorter = irs::ordering::KeySorter<KeyValues>;
+
+KeyParts PartsOf(std::span<const std::vector<uint64_t>> columns) {
+  KeyParts parts;
+  for (const auto& words : columns) {
+    parts.push_back({.source = {.words = words.data()},
+                     .range = WordRange::Of(words.data(), words.size())});
+  }
+  return parts;
+}
 
 using Key = std::array<uint64_t, 3>;
 
@@ -477,10 +487,9 @@ class KeyTable {
   explicit KeyTable(const std::vector<Key>& keys) : _parts{3} { Fill(keys); }
 
   size_t Parts() const { return _parts; }
-  irs::ordering::WordColumns Columns() const {
-    return {_pointers.data(), _parts};
+  KeyParts KeyPartsOfAll() const {
+    return PartsOf(std::span{_columns}.first(_parts));
   }
-  std::span<const WordRange> Ranges() const { return _ranges; }
 
   Key Of(uint64_t row) const {
     Key key{};
@@ -511,23 +520,16 @@ class KeyTable {
 
  private:
   void Fill(const std::vector<Key>& keys) {
-    KeyParts parts;
     for (size_t part = 0; part < _parts; ++part) {
       for (const Key& key : keys) {
         _columns[part].push_back(key[part]);
       }
-      _pointers[part] = _columns[part].data();
-      _ranges.push_back(WordRange::Of(_pointers[part], keys.size()));
-      parts.push_back(
-        {.source = {.words = _pointers[part]}, .range = _ranges.back()});
     }
-    _plan.emplace(KeyValues{}, parts);
+    _plan.emplace(KeyValues{}, KeyPartsOfAll());
   }
 
   size_t _parts;
   std::array<std::vector<uint64_t>, 3> _columns;
-  std::array<const uint64_t*, 3> _pointers{};
-  std::vector<WordRange> _ranges;
   std::optional<KeyPlan> _plan;
 };
 
@@ -538,7 +540,6 @@ TEST(OrderingTest, PackedBitsOfSomeRowsGiveTheirBitsAmongAllRows) {
     const size_t n = 2 + rng() % 200;
     const size_t some = 1 + rng() % n;
     std::array<std::vector<uint64_t>, 3> columns;
-    std::array<const uint64_t*, 3> words;
     std::vector<WordRange> of_all;
     std::vector<WordRange> of_some;
     for (size_t part = 0; part < columns.size(); ++part) {
@@ -546,14 +547,20 @@ TEST(OrderingTest, PackedBitsOfSomeRowsGiveTheirBitsAmongAllRows) {
       if (rng() % 2 == 0) {
         absl::c_sort(columns[part]);
       }
-      words[part] = columns[part].data();
-      of_all.push_back(WordRange::Of(words[part], n));
-      of_some.push_back(WordRange::Of(words[part], some));
+      of_all.push_back(WordRange::Of(columns[part].data(), n));
+      of_some.push_back(WordRange::Of(columns[part].data(), some));
     }
     const KeyBits all{of_all, 64};
     const KeyBits own{of_some, 64};
+    const auto packed_by = [&](const KeyBits& bits, size_t row) {
+      uint64_t packed = 0;
+      for (const KeyBits::Field& field : bits.Level(0)) {
+        packed |= field.Of(columns[field.word][row]);
+      }
+      return packed;
+    };
     for (size_t row = 0; row < some; ++row) {
-      const uint64_t packed = own.Packed(words.data(), row, 0);
+      const uint64_t packed = packed_by(own, row);
       uint64_t bits = 0;
       for (const KeyBits::Field& field : all.Level(0)) {
         uint64_t value = of_some[field.word].least;
@@ -564,16 +571,16 @@ TEST(OrderingTest, PackedBitsOfSomeRowsGiveTheirBitsAmongAllRows) {
         }
         bits |= field.Of(value);
       }
-      ASSERT_EQ(bits, all.Packed(words.data(), row, 0)) << row;
+      ASSERT_EQ(bits, packed_by(all, row)) << row;
     }
   }
 }
 
 void CheckPositions(const KeyTable& table, size_t begin, size_t end,
-                    irs::ordering::PositionSorter& sorter) {
+                    KeySorter& sorter) {
   std::vector<uint32_t> order(end - begin);
-  irs::ordering::SortBuffer<uint64_t> buffer;
-  const bool was_in_order = sorter.Sort(begin, end, order.data(), buffer);
+  irs::ordering::SortBuffers buffers;
+  const bool was_in_order = sorter.Sort(begin, end, order.data(), buffers);
   ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
     return table.Of(begin + lhs) < table.Of(begin + rhs);
   }));
@@ -591,7 +598,7 @@ TEST(OrderingTest, PositionsOfAnyPartOfTheRowsAreSorted) {
     SCOPED_TRACE(round);
     const size_t n = 1 + RandomSize(rng, round);
     const KeyTable table{rng, n};
-    irs::ordering::PositionSorter sorter{table.Columns(), table.Ranges()};
+    KeySorter sorter{KeyValues{}, table.KeyPartsOfAll()};
     for (size_t part = 0; part != 4; ++part) {
       const size_t begin = part == 0 ? 0 : rng() % n;
       const size_t end = part == 0 ? n : begin + rng() % (n - begin + 1);
@@ -618,7 +625,7 @@ TEST(OrderingTest, PositionsOfManyRowsAreSorted) {
         }
       }
       const KeyTable table{keys};
-      irs::ordering::PositionSorter sorter{table.Columns(), table.Ranges()};
+      KeySorter sorter{KeyValues{}, table.KeyPartsOfAll()};
       ASSERT_NO_FATAL_FAILURE(CheckPositions(table, 0, kRows, sorter));
     }
   }
@@ -628,14 +635,12 @@ TEST(OrderingTest, PositionsOfEqualRowsStayAsTheyAre) {
   for (const size_t n : {0, 1, 2, 20, 600, 40'000}) {
     for (const size_t parts : {1, 2}) {
       SCOPED_TRACE(absl::StrCat(n, " rows of ", parts, " words"));
-      const std::vector<uint64_t> words(n, 7);
-      const std::vector<const uint64_t*> columns(parts, words.data());
-      const std::vector<WordRange> ranges(parts,
-                                          WordRange::Of(words.data(), n));
+      const std::vector<std::vector<uint64_t>> columns(
+        parts, std::vector<uint64_t>(n, 7));
       std::vector<uint32_t> order(n);
-      irs::ordering::SortBuffer<uint64_t> buffer;
-      ASSERT_TRUE(irs::ordering::PositionSorter(columns, ranges)
-                    .Sort(0, n, order.data(), buffer));
+      irs::ordering::SortBuffers buffers;
+      ASSERT_TRUE(KeySorter(KeyValues{}, PartsOf(columns))
+                    .Sort(0, n, order.data(), buffers));
       for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(order[i], i);
       }
@@ -674,19 +679,14 @@ TEST(OrderingTest, PositionsOfRowsWithFewValuesAreSorted) {
     const size_t percent = kPercents[rng() % std::size(kPercents)];
     const size_t rare = rng() % 2 == 0 ? 0 : 1 + rng() % 60;
     const size_t parts = 1 + rng() % 2;
-    std::vector<uint64_t> columns[2];
-    std::vector<const uint64_t*> pointers;
-    std::vector<WordRange> ranges;
+    std::vector<std::vector<uint64_t>> columns;
     for (size_t part = 0; part < parts; ++part) {
-      columns[part] = FewValues(rng, n, part == 0 ? distinct : 2,
-                                are_neighbours, percent, rare);
-      pointers.push_back(columns[part].data());
-      ranges.push_back(WordRange::Of(columns[part].data(), n));
+      columns.push_back(FewValues(rng, n, part == 0 ? distinct : 2,
+                                  are_neighbours, percent, rare));
     }
     std::vector<uint16_t> order(n);
-    irs::ordering::SortBuffer<uint64_t> buffer;
-    irs::ordering::PositionSorter{pointers, ranges}.Sort(0, n, order.data(),
-                                                         buffer);
+    irs::ordering::SortBuffers buffers;
+    KeySorter{KeyValues{}, PartsOf(columns)}.Sort(0, n, order.data(), buffers);
     const auto key_at = [&](uint16_t at) {
       return std::pair{columns[0][at], parts == 1 ? 0 : columns[1][at]};
     };
@@ -710,12 +710,10 @@ TEST(OrderingTest, PositionsOfSortedRunsWithEqualKeysAreSorted) {
       for (size_t i = 0; i < kRows; ++i) {
         words[i] = (start + i / block) % kDistinct;
       }
-      const uint64_t* const columns[] = {words.data()};
-      const WordRange range = WordRange::Of(words.data(), kRows);
       std::vector<uint32_t> order(kRows);
-      irs::ordering::SortBuffer<uint64_t> buffer;
-      irs::ordering::PositionSorter{columns, std::span{&range, 1}}.Sort(
-        0, kRows, order.data(), buffer);
+      irs::ordering::SortBuffers buffers;
+      KeySorter{KeyValues{}, PartsOf({&words, 1})}.Sort(0, kRows, order.data(),
+                                                        buffers);
       ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
         return words[lhs] < words[rhs];
       }));

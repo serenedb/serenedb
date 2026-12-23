@@ -95,6 +95,10 @@ size_t RowSorter::UnitBytes() const {
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
+size_t RowSorter::UnitRows() const {
+  return UnitBytes() / (CollectedRowBytes() + RowUnit::KeyBytes(_format));
+}
+
 size_t RowSorter::PageBytes() const {
   constexpr size_t kLeast = size_t{1} << 14;
   constexpr size_t kMost = size_t{1} << 18;
@@ -102,12 +106,9 @@ size_t RowSorter::PageBytes() const {
 }
 
 size_t RowSorter::CollectingBytes() const {
-  const size_t row = CollectedRowBytes();
-  const size_t keys = RowUnit::KeyBytes(_format);
-  const size_t unit_rows =
-    std::max<size_t>(UnitBytes() / (row + keys), STANDARD_VECTOR_SIZE);
+  const size_t unit_rows = std::max<size_t>(UnitRows(), STANDARD_VECTOR_SIZE);
   return _collecting.load(std::memory_order_relaxed) * unit_rows *
-         (HeldCopies() * row + keys);
+         (HeldCopies() * CollectedRowBytes() + RowUnit::KeyBytes(_format));
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
@@ -196,7 +197,7 @@ void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
     return;
   }
   const size_t before = local.unit->Bytes();
-  local.unit->Append(rows, LeavesCache());
+  local.unit->Append(rows, UnitRows(), LeavesCache());
   const size_t chunk_bytes = local.unit->Bytes() - before;
   if (IsFull(*local.unit, chunk_bytes)) {
     SortUnit(local);

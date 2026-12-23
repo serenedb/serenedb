@@ -94,19 +94,20 @@ RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
 }
 
 size_t RowUnit::KeyBytes(const RowFormat& format) {
-  size_t bytes = KeyColumns::kSortingBytes + sizeof(uint32_t);
-  for (const auto& type : format.Columns().KeyTypes()) {
-    bytes += KeyColumns::ColumnBytes(type);
-  }
-  return bytes + (format.RowsStay() ? sizeof(uint64_t) : 0);
+  return KeyColumns::kSortingBytes + sizeof(uint32_t) + format.KeyArrayBytes() +
+         (format.RowsStay() ? sizeof(uint64_t) : 0);
 }
 
-data_ptr_t RowUnit::MakeRoom(size_t count) {
+data_ptr_t RowUnit::MakeRoom(size_t count, size_t expected_rows) {
   const size_t width = _format.Width();
-  const size_t bytes = count * width;
+  const size_t wanted =
+    _size == 0 ? count : std::max(_size + count, expected_rows);
+  if (!_format.KeysInRows()) {
+    _keys.Reserve(wanted);
+  }
   if (_format.RowsStay()) {
     const data_ptr_t rows =
-      _rows.emplace_back(_allocator.Allocate(bytes)).get();
+      _rows.emplace_back(_allocator.Allocate(count * width)).get();
     for (size_t i = 0; i < count; ++i) {
       _places.push_back(reinterpret_cast<uintptr_t>(rows) + i * width);
     }
@@ -114,8 +115,8 @@ data_ptr_t RowUnit::MakeRoom(size_t count) {
   }
   const size_t used = _size * width;
   const size_t room = _rows.empty() ? 0 : _rows.front().GetSize();
-  if (used + bytes > room) {
-    auto more = _allocator.Allocate(std::max(used + bytes, 2 * room));
+  if (used + count * width > room) {
+    auto more = _allocator.Allocate(std::max(wanted * width, 2 * used));
     if (used != 0) {
       std::copy_n(_rows.front().get(), used, more.get());
     }
@@ -125,11 +126,12 @@ data_ptr_t RowUnit::MakeRoom(size_t count) {
   return _rows.front().get() + used;
 }
 
-void RowUnit::Append(duckdb::DataChunk& rows, bool streams) {
+void RowUnit::Append(duckdb::DataChunk& rows, size_t expected_rows,
+                     bool streams) {
   const size_t count = rows.size();
   const size_t width = _format.Width();
   const size_t together = _format.RowsTogether();
-  const data_ptr_t to = MakeRoom(count);
+  const data_ptr_t to = MakeRoom(count, expected_rows);
   const data_ptr_t stage =
     _format.RowsStay() && streams ? RoomFor(_stage, together * width) : nullptr;
   TupleDataCollection::ToUnifiedFormat(_state, rows);
@@ -194,10 +196,20 @@ void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
   }
   _key_values.SetChildCardinality(rows.size());
   _keys.Append(_key_values);
+  if (_format.KeysInRows()) {
+    _keys.DropRows();
+  }
 }
 
 void RowUnit::Sort() {
-  KeyColumns::Sorter{_keys}.Sort(0, _size, RoomFor(_order, _size));
+  uint32_t* const order = RoomFor(_order, _size);
+  if (_format.KeysInRows()) {
+    ordering::KeySorter<BlockValues> sorter{
+      BlockValues{Row(0), _format.Width()}, _format.PartsFor(_keys.Ranges())};
+    sorter.Sort(0, _size, order, _buffers);
+  } else {
+    KeyColumns::Sorter{_keys}.Sort(0, _size, order);
+  }
 }
 
 SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
@@ -225,6 +237,7 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
   piece.width = _format.Width();
   piece.ranges = _keys.Ranges();
   if (holds_words) {
+    SDB_ASSERT(!_format.KeysInRows());
     piece.words = _keys.StartWords(std::span{_order}.first(count), streams);
     piece.fields = _format.StartFields(piece.ranges);
   }

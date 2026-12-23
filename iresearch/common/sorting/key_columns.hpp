@@ -25,7 +25,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,7 +42,7 @@
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/key_bits.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
-#include "iresearch/utils/ordering/position_sort.hpp"
+#include "iresearch/utils/ordering/key_sorter.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
@@ -69,10 +68,10 @@ class KeyArrays {
   }
 };
 
+extern template class ordering::KeySorter<KeyArrays>;
+
 using RowBuffer = ordering::SortBuffer<ordering::WordRow>;
 
-std::span<const ordering::WordRow> SortRows(
-  const ordering::KeyPlan<KeyArrays>& plan, RowBuffer& rows, size_t n);
 std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
                                              RowBuffer& rows, size_t n);
 void SortTextsInPlace(std::span<duckdb::string_t> texts);
@@ -141,7 +140,9 @@ class KeyColumns {
 
   void Expect(size_t column, const KeyRange& range);
 
+  void Reserve(size_t rows);
   void Append(const duckdb::DataChunk& keys);
+  void DropRows();
   void Clear();
 
   size_t Rows() const { return _rows; }
@@ -186,35 +187,20 @@ class KeyColumns {
 
   class Sorter {
    public:
-    explicit Sorter(KeyColumns& keys);
+    explicit Sorter(KeyColumns& keys)
+      : _buffers{keys._buffers}, _sorter{KeyArrays{}, keys.KeyParts()} {}
 
     Sorter(const Sorter&) = delete;
     Sorter& operator=(const Sorter&) = delete;
 
     template<typename Position>
     bool Sort(size_t begin, size_t end, Position* order) {
-      const size_t n = end - begin;
-      if (_words) {
-        return _words->Sort(begin, end, order, _keys._words);
-      }
-      ordering::WordRow* const items = _keys._items.Start(n);
-      for (size_t i = 0; i < n; ++i) {
-        items[i].row = begin + i;
-      }
-      const auto sorted = SortRows(*_plan, _keys._items, n);
-      bool in_order = true;
-      for (size_t i = 0; i < n; ++i) {
-        const size_t at = sorted[i].row - begin;
-        order[i] = static_cast<Position>(at);
-        in_order &= at == i;
-      }
-      return in_order;
+      return _sorter.Sort(begin, end, order, _buffers);
     }
 
    private:
-    KeyColumns& _keys;
-    std::optional<ordering::PositionSorter> _words;
-    std::optional<ordering::KeyPlan<KeyArrays>> _plan;
+    ordering::SortBuffers& _buffers;
+    ordering::KeySorter<KeyArrays> _sorter;
   };
 
  private:
@@ -246,20 +232,17 @@ class KeyColumns {
     size_t shared_rows = 0;
   };
 
-  void MakeRoom(size_t rows);
   void AppendFixed(Column& column, const duckdb::Vector& values, size_t count);
   void AppendText(Column& column, const duckdb::Vector& values, size_t count);
   const SharedText& Share(Column& column) const;
 
   std::vector<Column> _columns;
   duckdb::DataChunk _encoded;
-  ordering::SortBuffer<uint64_t> _words;
-  RowBuffer _items;
+  ordering::SortBuffers _buffers;
   duckdb::ArenaAllocator _heap;
   size_t _rows = 0;
   size_t _capacity = 0;
   TextOwner _owner;
-  bool _has_text = false;
 };
 
 }  // namespace irs

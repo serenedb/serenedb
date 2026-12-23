@@ -122,15 +122,6 @@ class KeyBits {
   uint32_t Bits() const { return _bits; }
   size_t Levels() const { return _levels.size() - 1; }
 
-  uint64_t Packed(const uint64_t* const* words, size_t row,
-                  size_t level) const {
-    uint64_t packed = 0;
-    for (const Field& field : Level(level)) {
-      packed |= field.Of(words[field.word][row]);
-    }
-    return packed;
-  }
-
   std::span<const Field> Level(size_t level) const {
     return {_fields.data() + _levels[level],
             _levels[level + 1] - _levels[level]};

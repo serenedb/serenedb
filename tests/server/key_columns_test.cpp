@@ -248,6 +248,38 @@ TEST(KeyColumnsTest, TellsWhetherRowsWereInOrder) {
   ExpectOrdered(order, rows, shape);
 }
 
+TEST(KeyColumnsTest, DroppedRowsLeaveTheirRanges) {
+  constexpr size_t kChunks = 4;
+  std::mt19937_64 rng{45};
+  for (const auto& shape : Shapes()) {
+    SCOPED_TRACE(shape.name);
+    irs::KeyColumns kept{shape.types, shape.modifiers, 0, kOwnsText};
+    irs::KeyColumns dropped{shape.types, shape.modifiers, 0, kOwnsText};
+    for (size_t chunk = 0; chunk != kChunks; ++chunk) {
+      const auto rows = RandomRows(shape, STANDARD_VECTOR_SIZE, rng);
+      AppendRows(kept, shape, rows);
+      AppendRows(dropped, shape, rows);
+      dropped.DropRows();
+      ASSERT_EQ(0, dropped.Rows());
+    }
+    const auto expected = kept.Ranges();
+    const auto found = dropped.Ranges();
+    ASSERT_EQ(expected.size(), found.size());
+    for (size_t key = 0; key != expected.size(); ++key) {
+      EXPECT_EQ(expected[key].has_null, found[key].has_null);
+      EXPECT_EQ(expected[key].shared.has_text, found[key].shared.has_text);
+      EXPECT_EQ(expected[key].shared.bytes, found[key].shared.bytes);
+      for (size_t part = 0; part != expected[key].words.size(); ++part) {
+        EXPECT_EQ(expected[key].words[part].least,
+                  found[key].words[part].least);
+        EXPECT_EQ(expected[key].words[part].most, found[key].words[part].most);
+        EXPECT_EQ(expected[key].words[part].varying,
+                  found[key].words[part].varying);
+      }
+    }
+  }
+}
+
 TEST(SortedRunsTest, MergedRunsOrderRowsByEveryKindOfKey) {
   constexpr size_t kRunRows[] = {1, 3000, STANDARD_VECTOR_SIZE, 517, 6000};
   constexpr size_t kMergeRows = 777;

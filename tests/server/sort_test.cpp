@@ -935,7 +935,7 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       keys.Reset();
       executor.Execute(*chunk, keys);
       columns.Reference(*chunk, keys, rows);
-      unit.Append(rows, streams);
+      unit.Append(rows, table.rows, streams);
     }
     unit.Sort();
     const auto piece = unit.TakeFirst(unit.Size(), streams);

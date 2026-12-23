@@ -20,6 +20,8 @@
 
 #include "iresearch/common/sorting/key_columns.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -63,12 +65,7 @@ void FillWords(const duckdb::UnifiedVectorFormat& format, size_t count,
 
 }  // namespace
 
-std::span<const ordering::WordRow> SortRows(
-  const ordering::KeyPlan<KeyArrays>& plan, RowBuffer& rows, size_t n) {
-  const auto keys = plan.SortKeys();
-  keys.Load(rows.Items(), n, 0);
-  return rows.Sort(n, keys);
-}
+template class ordering::KeySorter<KeyArrays>;
 
 std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
                                              RowBuffer& rows, size_t n) {
@@ -76,7 +73,10 @@ std::span<const ordering::WordRow> SortTexts(const duckdb::string_t* texts,
     .source = {.texts = texts},
     .is_text = true,
   };
-  return SortRows({KeyArrays{}, {&text, 1}}, rows, n);
+  const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, {&text, 1}};
+  const auto keys = plan.SortKeys();
+  keys.Load(rows.Items(), n, 0);
+  return rows.Sort(n, keys);
 }
 
 void SortTextsInPlace(std::span<duckdb::string_t> texts) {
@@ -115,16 +115,15 @@ KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
   is_encoded.reserve(types.size());
   for (size_t i = 0; i < types.size(); ++i) {
     _columns.emplace_back(types[i], modifiers[i]);
-    _has_text |= _columns.back().is_text;
     is_encoded.push_back(_columns.back().is_encoded);
   }
-  if (_has_text) {
+  if (absl::c_linear_search(is_encoded, true)) {
     const std::vector<duckdb::LogicalType> blobs(types.size(),
                                                  duckdb::LogicalType::BLOB);
     _encoded.Initialize(duckdb::Allocator::DefaultAllocator(), blobs,
                         is_encoded);
   }
-  MakeRoom(capacity);
+  Reserve(capacity);
 }
 
 uint64_t KeyColumns::ColumnBytes(const duckdb::LogicalType& type) {
@@ -133,7 +132,7 @@ uint64_t KeyColumns::ColumnBytes(const duckdb::LogicalType& type) {
                     : (words + 1) * sizeof(uint64_t);
 }
 
-void KeyColumns::MakeRoom(size_t rows) {
+void KeyColumns::Reserve(size_t rows) {
   if (rows <= _capacity) {
     return;
   }
@@ -162,7 +161,7 @@ void KeyColumns::Append(const duckdb::DataChunk& keys) {
   if (count == 0) {
     return;
   }
-  MakeRoom(_rows + count);
+  Reserve(_rows + count);
   _encoded.Reset();
   for (size_t i = 0; i < _columns.size(); ++i) {
     Column& column = _columns[i];
@@ -301,6 +300,17 @@ void KeyColumns::Column::Clear() {
   }
 }
 
+void KeyColumns::DropRows() {
+  for (Column& column : _columns) {
+    if (column.is_text) {
+      Share(column);
+      column.shared_rows = 0;
+    }
+  }
+  _rows = 0;
+  _heap.Reset();
+}
+
 void KeyColumns::Clear() {
   _rows = 0;
   _heap.Reset();
@@ -392,7 +402,7 @@ std::unique_ptr<uint64_t[]> KeyColumns::StartWords(
   const auto parts = KeyParts();
   const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, parts};
   const auto keys = plan.SortKeys();
-  uint64_t* const words = _words.Start(_rows);
+  uint64_t* const words = _buffers.entries.Start(_rows);
   constexpr size_t kAtOnce = 512;
   std::array<ordering::WordRow, kAtOnce> items;
   for (size_t begin = 0; begin < _rows; begin += kAtOnce) {
@@ -420,23 +430,6 @@ std::unique_ptr<uint64_t[]> KeyColumns::StartWords(
     }
   }
   return sorted;
-}
-
-KeyColumns::Sorter::Sorter(KeyColumns& keys) : _keys{keys} {
-  const auto parts = keys.KeyParts();
-  if (keys._has_text) {
-    _plan.emplace(KeyArrays{}, parts);
-    return;
-  }
-  std::vector<const uint64_t*> words;
-  std::vector<ordering::WordRange> ranges;
-  words.reserve(parts.size());
-  ranges.reserve(parts.size());
-  for (const auto& part : parts) {
-    words.push_back(part.source.words);
-    ranges.push_back(part.range);
-  }
-  _words.emplace(words, ranges);
 }
 
 void OrderedWords(const duckdb::Vector& values, size_t count, uint64_t* to) {

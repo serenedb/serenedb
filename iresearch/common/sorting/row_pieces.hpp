@@ -33,6 +33,7 @@
 #include "iresearch/common/types/row/tuple_data_states.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/key_bits.hpp"
+#include "iresearch/utils/ordering/key_sorter.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
@@ -123,7 +124,7 @@ class RowUnit {
     return _size * (_format.Width() + _key_bytes) + _heap.Used();
   }
 
-  void Append(duckdb::DataChunk& rows, bool streams);
+  void Append(duckdb::DataChunk& rows, size_t expected_rows, bool streams);
   void Sort();
   uint64_t SortedRow(size_t at) const { return Row(_order[at]); }
   SortedPiece TakeFirst(size_t count, bool streams);
@@ -138,7 +139,7 @@ class RowUnit {
              : reinterpret_cast<uintptr_t>(_rows.front().get()) +
                  at * _format.Width();
   }
-  duckdb::data_ptr_t MakeRoom(size_t count);
+  duckdb::data_ptr_t MakeRoom(size_t count, size_t expected_rows);
   void AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count,
                    duckdb::data_ptr_t to);
   void AppendKeys(duckdb::DataChunk& rows);
@@ -161,6 +162,7 @@ class RowUnit {
   duckdb::DataChunk _key_values;
   RowCopier _copier;
   RowSlices _slices;
+  ordering::SortBuffers _buffers;
   ScratchVector<uint32_t> _order;
 };
 

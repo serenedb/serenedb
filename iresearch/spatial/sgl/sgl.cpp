@@ -1080,7 +1080,8 @@ void collect_vertices(allocator &alloc, const geometry &geom, geometry &result) 
 	visit_vertex_arrays(geom, [&](const geometry &part) {
 		const auto same_axes = part.get_vertex_type() == geom.get_vertex_type();
 		const auto *rows = same_axes ? part.get_vertex_array() : force_vertex_zm(alloc, part, has_z, has_m, 0, 0);
-		for (uint32_t i = 0; i < part.get_vertex_count(); i++) {
+		const auto count = part.get_vertex_count();
+		for (uint32_t i = 0; i < count; i++) {
 			auto *point = alloc.make<geometry>(geometry_type::POINT, has_z, has_m);
 			point->set_vertex_array(rows + i * width, 1);
 			result.append_part(point);

@@ -16,11 +16,11 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/external_resources_manager.hpp"
 
 namespace duckdb {
 class AttachedDatabase;
 class ClientContext;
-class ResourceDeleter;
 class SecretManager;
 class SecretStorage;
 struct DatabaseModificationType;

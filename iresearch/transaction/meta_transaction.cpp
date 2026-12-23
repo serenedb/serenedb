@@ -6,7 +6,6 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
-#include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"

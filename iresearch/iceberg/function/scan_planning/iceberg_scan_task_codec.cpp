@@ -222,7 +222,12 @@ IcebergFileScanTask IcebergScanTaskCodec::ReadTask(const Value &input, const Inp
 	auto deletes = ReadValue(input, bind, DELETE_FILES);
 	irs::containers::ReserveMore(result.delete_files, ListValue::GetChildren(deletes).size());
 	for (auto &descriptor : ListValue::GetChildren(deletes)) {
-		result.delete_files.push_back(ReadDeleteFile(descriptor));
+		const auto &file = result.delete_files.emplace_back(ReadDeleteFile(descriptor));
+		if (file.referenced_data_file && *file.referenced_data_file != result.original_file_path) {
+			throw InvalidInputException("iceberg_scan_tasks delete file \"%s\" belongs to data file \"%s\", not \"%s\": pass "
+			                            "the original_file_path of the plan",
+			                            file.file_path, *file.referenced_data_file, result.original_file_path);
+		}
 	}
 
 	return result;

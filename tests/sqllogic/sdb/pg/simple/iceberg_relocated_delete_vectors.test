@@ -29,3 +29,17 @@ id	source
 1	first
 3	first
 5	second
+
+# Without the old path of its data file, a task can't tell which rows its deletion vector removes.
+statement ok
+SET VARIABLE renamed_tasks = (
+    SELECT list(task) FROM (
+        SELECT * EXCLUDE (original_file_path) FROM iceberg_scan_plan(
+            '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/multi_blob_deletion_vectors/warehouse/default/multi_blob_deletion_vectors',
+            allow_moved_paths = true
+        )
+    ) task
+);
+
+statement error pass the original_file_path of the plan
+SELECT id, source FROM iceberg_scan_tasks(getvariable('renamed_tasks')) ORDER BY id;

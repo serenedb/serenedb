@@ -3,7 +3,6 @@
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
@@ -16,7 +15,6 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
-#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/metadata_io/deletes/iceberg_deletes_file_reader.hpp"
 
 #include <absl/strings/match.h>
@@ -64,14 +62,9 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext &context, const I
 		throw InvalidConfigurationException("Puffin delete file is missing 'referenced_data_file'");
 	}
 
-	auto puffin_path = data_file.file_path;
-	if (context.options.allow_moved_paths) {
-		puffin_path = IcebergUtils::GetFullPath(context.table_path, context.metadata.location, puffin_path);
-	}
-
 	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
 	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
-	auto file_handle = context.fs.OpenFile(puffin_path, flags);
+	auto file_handle = context.fs.OpenFile(data_file.file_path, flags);
 	if (!data_file.content_offset) {
 		throw InvalidConfigurationException("Puffin delete file is missing 'content_offset");
 	}
@@ -277,13 +270,8 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext &context,
 	for (auto &scan_entry_ref : scan_entries) {
 		auto &data_file = scan_entry_ref.get().file;
 		D_ASSERT(data_file.content == content);
-		auto delete_file_path = data_file.file_path;
-		if (context.options.allow_moved_paths) {
-			delete_file_path =
-			    IcebergUtils::GetFullPath(context.table_path, context.metadata.location, delete_file_path);
-		}
-		delete_file_paths.emplace_back(delete_file_path);
-		delete_file_infos.emplace_back(delete_file_path);
+		delete_file_paths.emplace_back(data_file.file_path);
+		delete_file_infos.emplace_back(data_file.file_path);
 		auto &file_info = delete_file_infos.back();
 		file_info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 		file_info.extended_info->file_size = UnsafeNumericCast<idx_t>(data_file.file_size_in_bytes);

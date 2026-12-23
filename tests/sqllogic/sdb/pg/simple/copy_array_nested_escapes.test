@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+CREATE TABLE cane_text (id INT, v TEXT);
+
+
+statement ok
+INSERT INTO cane_text VALUES
+    (1, '{{a\"b,c}}'), (2, '{{a\}b,c}}'), (3, '{{a\{b,c}}'), (4, '{{a\\,c}}'), (5, '{{"a\"}",c},{d,"\\"}}');
+
+
+statement count 5
+COPY cane_text TO '${__TEST_DIR__}/copy_array_nested_escapes.txt';
+
+
+statement ok
+CREATE TABLE cane (id INT, v TEXT[][]);
+
+
+statement count 5
+COPY cane FROM '${__TEST_DIR__}/copy_array_nested_escapes.txt';
+
+
+query
+SELECT id, replace(v[1][1], E'\\', '/') AS first, v[1][2] AS second, replace(v[2][2], E'\\', '/') AS last FROM cane ORDER BY id;
+----
+id	first	second	last
+1	a"b	c	NULL
+2	a}b	c	NULL
+3	a{b	c	NULL
+4	a/	c	NULL
+5	a"}	c	/
+
+
+statement ok
+CREATE TABLE cane_open (v TEXT[][]);
+
+
+statement ok
+COPY (SELECT '{{a\') TO '${__TEST_DIR__}/copy_array_open_escape.txt';
+
+
+statement error
+COPY cane_open FROM '${__TEST_DIR__}/copy_array_open_escape.txt';
+----
+db error: ERROR: <slt:ignore>

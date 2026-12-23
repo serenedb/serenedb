@@ -3,7 +3,7 @@ redirect_from:
 - /docs/configuration/overview
 - /docs/configuration/pragmas
 title: "Settings: SET, SHOW and every SereneDB setting"
-description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up the type, scope and default of every setting."
+description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up each setting's type, scope and default."
 sidebar_position: 1
 split: headings
 ---
@@ -672,7 +672,6 @@ Authentication, [secrets](./sql/statements/create-secret.md), and what queries m
 | `allow_persistent_secrets` | Allows persistent secrets, which are kept across restarts. Off, the server neither loads nor creates persistent secrets. It can change only before the server first uses a secret after a start. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `allow_unredacted_secrets` | Allows secrets to be shown without redaction. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
 | `enable_external_access` | Whether queries may reach files and other state outside the server, such as with `COPY` or `read_csv`. Off, the server's own databases, tables, indexes and existing tablespaces keep working, and `CREATE TABLESPACE` is refused for a location outside `allowed_directories`. Once it is off, it cannot be turned on again while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `enable_macro_dependencies` | Whether a macro depends on the objects it uses, such as tables, so that they cannot be dropped while the macro exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `createrole_self_grant` | When a role with `CREATEROLE` creates a role, also grant the created role to its creator with these options: `set`, `inherit` or both, separated by commas. Empty grants only the `ADMIN OPTION` every creator gets. See [Grantors](../operate/security/role-membership.md#grantors). | `VARCHAR` | `SESSION` | `user` |  |
 | `hba` | The host-based authentication rules, in `pg_hba.conf` syntax, as one string with one rule per line; the first rule that matches applies. A change applies to connections opened afterwards. A rule that lets the `postgres` superuser in over local and loopback connections always comes first, so a bad rule set cannot lock it out. Empty restores the default, SCRAM authentication for every role. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `password_encryption` | How `CREATE ROLE` and `ALTER ROLE` store a password given in clear text: `scram-sha-256` stores a SCRAM-SHA-256 verifier, and `md5` stores an MD5 hash, which only `md5` authentication accepts. A password given already hashed is stored as it is. | `VARCHAR` | `SESSION` | `user` | `scram-sha-256` |
@@ -816,7 +815,6 @@ Defaults for reading and writing files, such as CSV, Parquet and Iceberg files.
 | `arrow_output_list_view` | Exports `LIST` columns to Arrow in the `ListView` layout. | `BOOLEAN` | `GLOBAL` | `user` | `off` |
 | `arrow_output_version` | The Arrow format version of exports, from `1.0` to `1.5`. | `VARCHAR` | `GLOBAL` | `user` | `1.0` |
 | `binary_as_string` | Reads binary columns of Parquet files as strings. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
-| `copy_csv_header_default` | Whether `COPY ... TO` a CSV file writes a header line when `HEADER` is not given. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `csv_sniff_rows_per_file` | How many rows of each CSV file after the first one of a scan are read to check the file against the scan's schema and find its header, from 1 to 2048. Fewer rows make a scan of many small files faster; a row further down that does not fit is then reported while the file is read. | `UBIGINT` | `SESSION` | `superuser` | `2048` |
 | `iceberg_default_format_version` | The Iceberg format version of a table created without a `format-version` property: `2` or `3`. | `UBIGINT` | `SESSION` | `superuser` | `2` |
 | `iceberg_equality_delete_fast_filter` | Uses a faster method for Iceberg equality deletes on columns of byte-comparable types. Other types, and all types when it is off, use the general method. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
@@ -840,7 +838,6 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `enable_view_dependencies` | Whether a view depends on the objects it uses, such as tables, so that they cannot be dropped while the view exists. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |

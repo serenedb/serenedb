@@ -60,7 +60,6 @@ compaction_max_merges	0	Limits how much background compaction of tables and of i
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
@@ -93,13 +92,11 @@ enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as Geo
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
 enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -380,7 +377,6 @@ compaction_max_merges	0	Limits how much background compaction of tables and of i
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
-copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
 current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
@@ -413,13 +409,11 @@ enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as Geo
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
 enable_logging	1	Enables the logger.
-enable_macro_dependencies	on	Enables created MACROs to create dependencies on the referenced objects, such as tables.
 enable_optimizer	on	Whether the query optimizer is enabled.
 enable_profiling	NULL	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
-enable_view_dependencies	on	Enable created VIEWs to create dependencies on the referenced objects, such as tables.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).

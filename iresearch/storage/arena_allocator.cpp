@@ -57,6 +57,10 @@ ArenaAllocator::ArenaAllocator(Allocator &allocator, idx_t initial_capacity)
 	tail = nullptr;
 }
 
+ArenaAllocator::ArenaAllocator(ArenaAllocator &&other) : ArenaAllocator(other.allocator, other.initial_capacity) {
+	other.Move(*this);
+}
+
 ArenaAllocator::~ArenaAllocator() {
 }
 
@@ -112,7 +116,7 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t 
 	}
 	// The allocation may belong to an earlier chunk or another arena.
 	auto result = Allocate(size);
-	memcpy(result, pointer, MinValue(old_size, size));
+	memcpy(result, pointer, std::min(old_size, size));
 	return result;
 }
 

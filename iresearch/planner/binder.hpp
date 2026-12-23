@@ -595,7 +595,7 @@ public:
 	std::unique_ptr<LogicalOperator> UnionOperators(std::vector<std::unique_ptr<LogicalOperator>> nodes, idx_t column_count = 1,
 	                                           TableIndex table_index = TableIndex());
 
-	void SetSearchPath(const Catalog &catalog, const Identifier &schema);
+	void SetSearchPath(const SchemaCatalogEntry &schema);
 	void SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner);
 	static bool BindsBodiesAsOwner(const Catalog &catalog);
 
@@ -783,8 +783,7 @@ private:
 
 	std::unique_ptr<SelectNode> BindPivot(PivotRef &expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	std::unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
-	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-	                                   std::unique_ptr<ParsedExpression> &where_clause);
+	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	BoundStatement BindBoundPivot(PivotRef &expr);
 	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
 	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);

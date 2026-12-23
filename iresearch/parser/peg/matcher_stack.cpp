@@ -30,7 +30,7 @@ std::optional<MatcherResult> PackratMatchState::TryLoadCachedResult(const Matche
 	}
 
 	state.token_iterator.SetPosition(cached_result->token_index_after);
-	state.context.max_token_index = MaxValue(state.context.max_token_index, cached_result->max_token_index_seen);
+	state.context.max_token_index = std::max(state.context.max_token_index, cached_result->max_token_index_seen);
 	if (cached_result->success) {
 		return MatcherResult::Success(cached_result->result);
 	}
@@ -44,7 +44,7 @@ void PackratMatchState::StoreResult(const Matcher &matcher, MatchState &state, c
 	ParserPackratEntry cache_entry;
 	cache_entry.success = result.IsSuccess();
 	cache_entry.token_index_after = state.token_iterator.Position();
-	cache_entry.max_token_index_seen = MaxValue(max_token_index_before, state.GetMaxTokenIndex());
+	cache_entry.max_token_index_seen = std::max(max_token_index_before, state.GetMaxTokenIndex());
 	cache_entry.result = result.GetParseResult();
 	state.context.packrat_cache->Store(matcher.GetPackratSlot().GetIndex(), token_index_before.GetIndex(), cache_entry);
 }
@@ -280,7 +280,7 @@ MatcherResult MatchStack::MatchChoice(const ChoiceMatcher &matcher, MatchState &
 	idx_t child_end = matcher.matchers.size();
 	if (matcher.dispatch_on_literal) {
 		child_index = static_cast<const LiteralChoiceMatcher &>(matcher).SelectChild(state.token_iterator);
-		child_end = MinValue(child_index + 1, child_end);
+		child_end = std::min(child_index + 1, child_end);
 	}
 	for (; child_index < child_end; child_index++) {
 		auto &child = matcher.matchers[child_index].get();

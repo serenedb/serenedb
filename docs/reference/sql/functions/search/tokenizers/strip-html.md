@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/strip_html
-title: "strip_html"
+title: "strip_html: index the text of HTML"
+sidebar_label: strip_html
 description: "Remove HTML markup and decode entities such as `&amp;` to index the text of web pages and emails. Script and style content is dropped."
 split: headings
 sidebar_position: 24
@@ -9,7 +10,7 @@ sidebar_position: 24
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# strip_html
+# strip_html: index the text of HTML
 
 The `strip_html` template removes HTML markup from the value, decodes character references such as `&amp;` and emits the text between the markup as tokens. It does not split words: each token is a run of text between two pieces of markup, trimmed of surrounding whitespace. The template therefore belongs at the front of a [`pipeline`](../../../statements/create-text-search-dictionary/pipeline.md) whose next stage — usually [`split_text`](./split-text.md) — cuts the runs into words.
 

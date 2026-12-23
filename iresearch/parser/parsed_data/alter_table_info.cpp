@@ -14,10 +14,6 @@
 
 namespace duckdb {
 
-static std::string IdentifierPathToSQL(const std::vector<Identifier> &path) {
-	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
-}
-
 static std::string DottedNameToSQL(std::string_view name) {
 	if (name.empty()) {
 		return {};
@@ -744,7 +740,8 @@ std::string ChangeColumnTypeInfo::ToString() const {
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), " TYPE ",
 	                    target_type.IsValid() ? target_type.ToString() : std::string(), collation.empty() ? "" : " COLLATE ",
-	                    collation, expression ? " USING " : "", expression ? expression->ToString() : std::string(), ";");
+	                    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
+	                    expression ? " USING " : "", expression ? expression->ToString() : std::string(), ";");
 }
 
 //===--------------------------------------------------------------------===//

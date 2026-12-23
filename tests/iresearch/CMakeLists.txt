@@ -103,6 +103,7 @@ add_library(
     duckdb/row_lexer_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/table_function_tests.cpp
+    duckdb/temporary_memory_manager_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
     duckdb/wire_format_tests.cpp

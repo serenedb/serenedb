@@ -1,7 +1,8 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/types/string.hpp"
+
+#include <string_view>
 
 namespace duckdb {
 

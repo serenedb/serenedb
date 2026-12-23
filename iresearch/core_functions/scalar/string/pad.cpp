@@ -11,7 +11,7 @@
 namespace duckdb {
 
 static idx_t CharacterOffset(const char *data, idx_t size, idx_t chars) {
-	auto ascii = irs::utf8_utils::AsciiPrefix(data, MinValue(size, chars));
+	auto ascii = irs::utf8_utils::AsciiPrefix(data, std::min(size, chars));
 	if (ascii == chars) {
 		return chars;
 	}
@@ -70,7 +70,7 @@ static string_t PadString(ExpressionState &state, Vector &result, const string_t
 	auto padding_data = LEFT ? target_data : target_data + written.first;
 	memcpy(LEFT ? target_data + padding_size : target_data, data_str, written.first);
 	if (padding_size > 0) {
-		memcpy(padding_data, pad.GetData(), MinValue<idx_t>(pad.GetSize(), padding_size));
+		memcpy(padding_data, pad.GetData(), std::min<idx_t>(pad.GetSize(), padding_size));
 		FillRepeated(state, padding_data, pad.GetSize(), padding_size);
 	}
 	target.Finalize();
@@ -82,7 +82,7 @@ static void PadFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	TernaryExecutor::Execute<string_t, int32_t, string_t, string_t>(
 	    args.data[0], args.data[1], args.data[2], result,
 	    [&](const string_t &str, int32_t len, const string_t &pad) {
-		    return PadString<LEFT>(state, result, str, UnsafeNumericCast<idx_t>(MaxValue<int32_t>(len, 0)), pad);
+		    return PadString<LEFT>(state, result, str, UnsafeNumericCast<idx_t>(std::max<int32_t>(len, 0)), pad);
 	    });
 }
 

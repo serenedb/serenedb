@@ -37,7 +37,7 @@ constexpr int DEFLATE_MEMORY_LEVEL = 8;
 constexpr int BROTLI_WRITE_QUALITY = 8;
 
 uInt StreamStep(idx_t size) {
-	return UnsafeNumericCast<uInt>(MinValue<idx_t>(size, NumericLimits<uInt>::Maximum()));
+	return UnsafeNumericCast<uInt>(std::min<idx_t>(size, NumericLimits<uInt>::Maximum()));
 }
 
 struct LevelRange {
@@ -93,7 +93,7 @@ bool TryLz4HadoopFrames(const_data_ptr_t src, idx_t src_size, data_ptr_t dst, id
 		src += sizeof(frame);
 		src_size -= sizeof(frame);
 		if (compressed > src_size || decompressed > room - produced ||
-		    MaxValue(compressed, decompressed) > static_cast<uint32_t>(NumericLimits<int32_t>::Maximum())) {
+		    std::max(compressed, decompressed) > static_cast<uint32_t>(NumericLimits<int32_t>::Maximum())) {
 			return false;
 		}
 		if (duckdb_lz4::LZ4_decompress_safe(const_char_ptr_cast(src), char_ptr_cast(dst + produced),
@@ -177,7 +177,7 @@ public:
 		if (!allocator) {
 			return false;
 		}
-		Reserve(MaxValue(capacity, MIN_GROWN_BYTES));
+		Reserve(std::max(capacity, MIN_GROWN_BYTES));
 		return true;
 	}
 	void Finish() {
@@ -274,7 +274,7 @@ bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src
 		state.stream->Reset();
 	}
 	auto &stream = *state.stream;
-	out.Expect(MaxValue(src_size * 4, MIN_GROWN_BYTES));
+	out.Expect(std::max(src_size * 4, MIN_GROWN_BYTES));
 	while (true) {
 		auto position = out.Position();
 		const auto room = out.Room();
@@ -336,7 +336,7 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, 
 	}
 	const auto known = duckdb_zstd::ZSTD_getFrameContentSize(src, src_size);
 	if (known / ZSTD_MAX_EXPANSION <= src_size) {
-		out.Expect(MaxValue<idx_t>(known, 1));
+		out.Expect(std::max<idx_t>(known, 1));
 	}
 	return Stream(BlockCodec::ZSTD, src, src_size, out, error);
 }
@@ -606,7 +606,7 @@ void BlockCompressor::Deflate(std::span<const data_t> input, int flush, data_ptr
 	auto data = input.data();
 	auto remaining = input.size();
 	while (true) {
-		const auto step = MinValue<idx_t>(remaining, NumericLimits<uInt>::Maximum());
+		const auto step = std::min<idx_t>(remaining, NumericLimits<uInt>::Maximum());
 		const auto last = step == remaining;
 		stream.next_in = data;
 		stream.avail_in = UnsafeNumericCast<uInt>(step);
@@ -649,7 +649,7 @@ idx_t BlockCompressor::CompressOrStore(const_data_ptr_t src, idx_t size, data_pt
 idx_t BlockCompressor::Lz4Block(std::span<const data_t> input, data_ptr_t dst, idx_t capacity) {
 	const auto source = const_char_ptr_cast(input.data());
 	const auto source_size = NumericCast<int>(input.size());
-	const auto room = NumericCast<int>(MinValue<idx_t>(capacity, NumericLimits<int32_t>::Maximum()));
+	const auto room = NumericCast<int>(std::min<idx_t>(capacity, NumericLimits<int32_t>::Maximum()));
 	const int lz4_level = level == DEFAULT_LEVEL ? 0 : level;
 	const bool high = lz4_level >= LZ4HC_CLEVEL_MIN;
 	if (!lz4_state) {
@@ -1027,7 +1027,7 @@ BlockStreamEncoder::BlockStreamEncoder(BlockCodec codec_p, int level_p)
 		break;
 	case BlockCodec::LZ4_FRAME: {
 		const auto preferences = StreamLz4Preferences(level);
-		lz4_out_size = MaxValue(duckdb_lz4::LZ4F_compressBound(LZ4_SLICE, &preferences),
+		lz4_out_size = std::max(duckdb_lz4::LZ4F_compressBound(LZ4_SLICE, &preferences),
 		                        duckdb_lz4::LZ4F_compressBound(0, &preferences));
 		break;
 	}
@@ -1163,7 +1163,7 @@ void BlockStreamEncoder::Lz4Stream(std::span<const data_t> input, bool finish, m
 			lz4_pending = std::make_unique_for_overwrite<data_t[]>(2 * LZ4_SLICE);
 		}
 		const auto pending = lz4_pending.get() + lz4_pending_half * LZ4_SLICE;
-		const auto take = MinValue<idx_t>(LZ4_SLICE - lz4_pending_size, input.size());
+		const auto take = std::min<idx_t>(LZ4_SLICE - lz4_pending_size, input.size());
 		memcpy(pending + lz4_pending_size, input.data(), take);
 		lz4_pending_size += take;
 		input = input.subspan(take);

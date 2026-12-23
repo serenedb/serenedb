@@ -378,7 +378,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(PROCESS &process, Tra
 		}
 		idx_t child_height;
 		child_result = ExecuteRecursive(*child, depth + 1, child_height);
-		frame.height = MaxValue(frame.height, child_height);
+		frame.height = std::max(frame.height, child_height);
 	}
 }
 
@@ -390,7 +390,7 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformPro
 			auto child = process.PopPendingChild(slot);
 			idx_t child_height;
 			auto child_result = ExecuteRecursive(child, depth + 1, child_height);
-			frame.height = MaxValue(frame.height, child_height);
+			frame.height = std::max(frame.height, child_height);
 			process.SetChildResult(slot, std::move(child_result));
 		}
 		transformer.running_frame = frame;
@@ -450,7 +450,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput inp
 		auto &parent = frames.back();
 		D_ASSERT(!parent.child_result);
 		parent.child_result = std::move(result);
-		parent.height = MaxValue(parent.height, frame_height);
+		parent.height = std::max(parent.height, frame_height);
 	}
 	throw InternalException("Transformer stack completed without a result");
 }
@@ -474,9 +474,9 @@ arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &p
 	auto result = stack.Execute(input);
 	running_frame = caller;
 	if (caller) {
-		caller->height = MaxValue(caller->height, stack.Height());
+		caller->height = std::max(caller->height, stack.Height());
 	} else {
-		statement_height = MaxValue(statement_height, stack.Height());
+		statement_height = std::max(statement_height, stack.Height());
 	}
 	return result;
 }
@@ -707,7 +707,7 @@ std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifi
 		throw ParserException("window %s does not exist", window_name);
 	}
 	if (running_frame) {
-		running_frame->height = MaxValue(running_frame->height, it->second.height);
+		running_frame->height = std::max(running_frame->height, it->second.height);
 	}
 	return irs::utils::downCast<WindowExpression>(it->second.window->Copy());
 }

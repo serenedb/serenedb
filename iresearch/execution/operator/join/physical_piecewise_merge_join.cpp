@@ -296,7 +296,6 @@ public:
 	DataChunk lhs_primary;
 	SelectionVector lhs_order;
 	std::array<WordRow, STANDARD_VECTOR_SIZE> lhs_rows;
-	idx_t lhs_count = 0;
 	idx_t lhs_not_null = 0;
 
 	// Complex scans
@@ -349,17 +348,17 @@ public:
 		return strict ? left_keys.Less(left, right_keys, right, 0) : !right_keys.Less(right, left_keys, left, 0);
 	}
 
-	void SortInput(DataChunk &input) {
-		lhs_count = input.size();
+	void LoadInput(DataChunk &input) {
+		const auto count = input.size();
 		lhs_primary.Reset();
 		auto &primary = lhs_primary.data[0];
-		lhs_not_null = lhs_count - lhs_keys.Compute(input, primary);
+		lhs_not_null = count - lhs_keys.Compute(input, primary);
 
 		UnifiedVectorFormat format;
 		primary.ToUnifiedFormat(format);
 		idx_t valid = 0;
 		idx_t without_key = lhs_not_null;
-		for (idx_t i = 0; i < lhs_count; ++i) {
+		for (idx_t i = 0; i < count; ++i) {
 			if (format.validity.RowIsValid(format.sel->get_index(i))) {
 				lhs_rows[valid++].row = i;
 			} else {
@@ -369,11 +368,15 @@ public:
 		D_ASSERT(valid == lhs_not_null);
 
 		if (first_key.is_encoded) {
-			CreateSortKeyHelpers::CreateSortKey(primary, lhs_count, first_key.modifiers, lhs_primary.data[1]);
+			CreateSortKeyHelpers::CreateSortKey(primary, count, first_key.modifiers, lhs_primary.data[1]);
 		}
 		lhs_sort_keys.Set(0, lhs_primary.data[first_key.is_encoded]);
+		lhs_sort_keys.SortKeys().Load(lhs_rows.data(), lhs_not_null, 0);
+	}
+
+	void SortInput(DataChunk &input) {
+		LoadInput(input);
 		const auto keys = lhs_sort_keys.SortKeys();
-		keys.Load(lhs_rows.data(), lhs_not_null, 0);
 		irs::ordering::RadixSortInPlace(std::span {lhs_rows}.first(lhs_not_null), keys);
 		keys.Load(lhs_rows.data(), lhs_not_null, 0);
 		for (idx_t i = 0; i < lhs_not_null; ++i) {
@@ -381,8 +384,8 @@ public:
 		}
 
 		lhs_payload.Reset();
-		lhs_payload.Slice(input, lhs_order, lhs_count);
-		lhs_keys.keys.Slice(lhs_order, lhs_count);
+		lhs_payload.Slice(input, lhs_order, input.size());
+		lhs_keys.keys.Slice(lhs_order, input.size());
 	}
 
 	void StartMatching() {
@@ -436,50 +439,29 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(ExecutionContext &context, Da
 	auto &state = state_p.Cast<PiecewiseMergeJoinState>();
 	auto &gstate = sink_state->Cast<MergeJoinGlobalState>();
 
-	state.SortInput(input);
-	auto &lhs_keys = state.lhs_keys.keys;
-
+	D_ASSERT(conditions.size() == 1);
+	state.LoadInput(input);
 	bool found_match[STANDARD_VECTOR_SIZE] = {};
-	const auto lhs_not_null = state.lhs_not_null;
 	if (const auto rhs_not_null = state.RightNotNull()) {
 		if (!state.rhs) {
 			state.rhs.emplace(*gstate.table);
 		}
 		const auto last = state.rhs->rows.At(rhs_not_null - 1);
-		const auto rows = std::span {state.lhs_rows}.first(lhs_not_null);
-		const auto matches =
-		    absl::c_partition_point(rows, [&](const auto &left) { return state.Matches(left, last); }) - rows.begin();
-		std::fill_n(found_match, matches, true);
+		for (const auto &left : std::span {state.lhs_rows}.first(state.lhs_not_null)) {
+			found_match[left.row] = state.Matches(left, last);
+		}
 	}
-
-	// use the sorted payload
-	auto &payload = state.lhs_payload;
 
 	// now construct the result based on the join result
 	switch (join_type) {
-	case JoinType::MARK: {
-		// The only part of the join keys that is actually used is the validity mask.
-		// Since the payload is sorted, we can just set the tail end of the validity masks to invalid.
-		for (auto &key : lhs_keys.data) {
-			key.Flatten();
-			auto &mask = FlatVector::ValidityMutable(key);
-			if (mask.CannotHaveNull()) {
-				continue;
-			}
-			mask.SetAllValid(lhs_not_null);
-			for (idx_t i = lhs_not_null; i < state.lhs_count; ++i) {
-				mask.SetInvalid(i);
-			}
-		}
-		// So we make a set of keys that have the validity mask set for the
-		PhysicalJoin::ConstructMarkJoinResult(lhs_keys, payload, chunk, found_match, gstate.table->has_null);
+	case JoinType::MARK:
+		PhysicalJoin::ConstructMarkJoinResult(state.lhs_keys.keys, input, chunk, found_match, gstate.table->has_null);
 		break;
-	}
 	case JoinType::SEMI:
-		PhysicalJoin::ConstructSemiJoinResult(payload, chunk, found_match);
+		PhysicalJoin::ConstructSemiJoinResult(input, chunk, found_match);
 		break;
 	case JoinType::ANTI:
-		PhysicalJoin::ConstructAntiJoinResult(payload, chunk, found_match);
+		PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
 		break;
 	default:
 		throw NotImplementedException("Unimplemented join type for merge join");

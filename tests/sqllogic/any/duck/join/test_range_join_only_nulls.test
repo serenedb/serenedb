@@ -42,6 +42,26 @@ SELECT count(*), count(*) FILTER (WHERE below IS NULL) FROM (SELECT a.x < ANY (S
 6000	6000
 
 query
+SELECT count(*), sum(a.i) FROM a SEMI JOIN b ON a.i + 2000 < b.x;
+----
+5998	17985003
+
+query
+SELECT count(*), sum(a.i) FROM a ANTI JOIN b ON a.i + 2000 <= b.x;
+----
+1	5999
+
+query
+SELECT count(*), sum(a.i) FROM a SEMI JOIN b ON a.x > b.x + 5500;
+----
+499	2869250
+
+query
+SELECT count(*), sum(a.i) FROM a ANTI JOIN b ON a.i::VARCHAR < b.x::VARCHAR;
+----
+2	1997
+
+query
 SELECT count(*), sum(b.i), count(*) FILTER (WHERE b.i IS NULL)
 FROM (SELECT r.x, r.y FROM r CROSS JOIN range(2500) s(k) LIMIT 20000) p LEFT JOIN b ON p.x < b.x AND p.y > b.i;
 ----

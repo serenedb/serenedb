@@ -556,6 +556,7 @@ public:
 	static void BindSchemaOrCatalog(ClientContext &context, Identifier &catalog, Identifier &schema);
 	static void BindSchemaOrCatalog(ClientContext &context, QualifiedName &qualified_name);
 	static void BindSchemaOrCatalog(CatalogEntryRetriever &retriever, QualifiedName &qualified_name);
+	std::unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
 
 	void BindLogicalType(LogicalType &type);
 	//! Resolve a type expression into a concrete type
@@ -789,8 +790,6 @@ private:
 	BoundStatement BindBoundPivot(PivotRef &expr);
 	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
 	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);
-
-	std::unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
 
 	bool BindTableFunctionParameters(TableFunctionCatalogEntry &table_function,
 	                                 std::vector<std::unique_ptr<ParsedExpression>> &expressions,

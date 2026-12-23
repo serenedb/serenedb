@@ -1523,8 +1523,6 @@ id	body
 # iceberg_scan accepts `version` (snapshot AT-clause), `version_name_format`,
 # `metadata_compression_codec`, and friends. Exercising them needs a running
 # REST catalog + S3, which lives in inverted_index_view_iceberg.test_slow.
-# The snapshot pinning round-trip there covers the only param the resolver
-# reads explicitly (pinned_iceberg_snapshot_id).
 #
 # ============================================================================
 # Truly skipped (write-only / encrypted-only / impossible to test here)

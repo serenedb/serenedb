@@ -145,7 +145,7 @@ Names in a view body are resolved each time the view is used — first in the vi
   CREATE VIEW events_v AS SELECT id, body FROM lake.analytics.events;
   ```
 
-  Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it.
+  Prefer the catalog to `iceberg_scan('⟨path⟩')`. A metadata-file path pins the view to that one snapshot, so a refresh never sees newer commits; a table-directory path needs a `version-hint.text` file, which catalog-managed tables usually do not have. The catalog always knows the current snapshot, and every refresh loads it. A view over `lake.analytics.events AT (VERSION => ⟨snapshot id⟩)` shows that one snapshot, and so does its index.
 - **Parquet, CSV, JSON, Avro and text files** — give one path, and use a glob for a dataset that grows: a refresh then re-reads only the files that appeared, changed or disappeared.
 - **Attached PostgreSQL and ClickHouse** — matches are re-fetched by key; see [the default key](./files-and-data-lakes.md#the-default-key) and when to [override it](./files-and-data-lakes.md#overriding-the-key-with-key_columns).
 

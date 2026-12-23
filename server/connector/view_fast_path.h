@@ -48,6 +48,7 @@ struct CatalogTableRef {
   std::string catalog;
   std::string schema;
   std::string table;
+  std::shared_ptr<duckdb::BoundAtClause> at_clause;
 };
 
 // One column of an ExternalColumnKey: same shape for engine PK metadata

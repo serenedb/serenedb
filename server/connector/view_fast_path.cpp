@@ -321,7 +321,12 @@ ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
   return out;
 }
 
-ViewFastPath IcebergFastPath(ViewFastPath out, const ViewBody& body) {
+ViewFastPath IcebergFastPath(duckdb::Binder& binder, ViewFastPath out,
+                             const ViewBody& body) {
+  if (const auto& at_clause =
+        body.source.Cast<duckdb::BaseTableRef>().at_clause) {
+    out.catalog_ref->at_clause = binder.BindAtClause(at_clause->Copy());
+  }
   out.function_name = kIcebergScan;
   out.column_aliases = body.source.column_name_alias;
   out.is_glob = true;
@@ -382,7 +387,8 @@ std::optional<ViewFastPath> ResolveTableSource(
     auto catalog = duckdb::Catalog::GetCatalogEntry(retriever, name.Catalog());
     if (catalog && catalog->GetCatalogType() == "iceberg") {
       return IcebergFastPath(
-        CatalogFastPath(*catalog, name.Schema(), name.Name(), body), body);
+        binder, CatalogFastPath(*catalog, name.Schema(), name.Name(), body),
+        body);
     }
   }
   SDB_IF_FAILURE("view_index_source_lookup") {
@@ -404,7 +410,7 @@ std::optional<ViewFastPath> ResolveTableSource(
                              table.name, body);
   const auto cat_type = catalog.GetCatalogType();
   if (cat_type == "iceberg") {
-    return IcebergFastPath(std::move(out), body);
+    return IcebergFastPath(binder, std::move(out), body);
   }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
     if (body.all_columns && !body.source.column_name_alias.empty()) {
@@ -594,27 +600,27 @@ std::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
     std::move(types), std::move(names), std::move(virtual_columns));
 }
 
-duckdb::TableCatalogEntry& FindCatalogTable(duckdb::ClientContext& context,
-                                            const ViewFastPath& fp) {
+duckdb::EntryLookupInfo LookupOf(const CatalogTableRef& table) {
+  return {duckdb::CatalogType::TABLE_ENTRY,
+          duckdb::QualifiedName(duckdb::Identifier{table.catalog},
+                                duckdb::Identifier{table.schema},
+                                duckdb::Identifier{table.table}),
+          table.at_clause.get(), duckdb::QueryErrorContext{}};
+}
+
+duckdb::TableCatalogEntry& FindCatalogTable(
+  duckdb::ClientContext& context, const duckdb::EntryLookupInfo& lookup) {
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  return duckdb::Catalog::GetEntry(
-           context, duckdb::CatalogType::TABLE_ENTRY,
-           duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
-                                 duckdb::Identifier{fp.catalog_ref->schema},
-                                 duckdb::Identifier{fp.catalog_ref->table}))
+  return duckdb::Catalog::GetEntry(duckdb::NoCheck, context, lookup)
     .Cast<duckdb::TableCatalogEntry>();
 }
 
 std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
-  return BindTableScan(
-    context, FindCatalogTable(context, fp),
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->table}), nullptr,
-      duckdb::QueryErrorContext{}});
+  const auto lookup = LookupOf(*fp.catalog_ref);
+  return BindTableScan(context, FindCatalogTable(context, lookup), lookup);
 }
 
 struct ReaderCall {
@@ -718,7 +724,7 @@ std::unique_ptr<duckdb::LogicalGet> BindIcebergFiles(
   std::shared_ptr<duckdb::MultiFileList> files,
   std::shared_ptr<IcebergFilesInfo> info) {
   if (fp.catalog_ref) {
-    FindCatalogTable(context, fp)
+    FindCatalogTable(context, LookupOf(*fp.catalog_ref))
       .Cast<duckdb::IcebergTableSchemaVersion>()
       .PrepareIcebergScanFromEntry(context);
     fp.args = {duckdb::Value{files->GetFirstFile().path}};

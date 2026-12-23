@@ -1,0 +1,105 @@
+control substitution on
+
+# A view can show an earlier snapshot of a table. Its index holds the rows of that snapshot, also after REINDEX.
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER rvtt_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA rvtt_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY rvtt_en AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE TABLE rvtt_${__DATABASE__}.${__DATABASE__}.notes (id INTEGER, body TEXT);
+
+statement count 2
+INSERT INTO rvtt_${__DATABASE__}.${__DATABASE__}.notes VALUES (1, 'red fox'), (2, 'grey owl');
+
+let first
+SELECT snapshot_id FROM iceberg_snapshots('rvtt_${__DATABASE__}.${__DATABASE__}.notes');
+
+statement count 1
+INSERT INTO rvtt_${__DATABASE__}.${__DATABASE__}.notes VALUES (3, 'old fox');
+
+statement ok
+ALTER TABLE rvtt_${__DATABASE__}.${__DATABASE__}.notes ADD COLUMN author TEXT;
+
+statement count 1
+INSERT INTO rvtt_${__DATABASE__}.${__DATABASE__}.notes VALUES (4, 'new fox', 'ann');
+
+statement ok
+CREATE VIEW rvtt_first AS SELECT * FROM rvtt_${__DATABASE__}.${__DATABASE__}.notes AT (VERSION => ${first});
+
+statement ok
+CREATE INDEX rvtt_first_i ON rvtt_first USING inverted(body rvtt_en) WITH (compaction_interval = 0);
+
+statement ok
+CREATE VIEW rvtt_now AS SELECT * FROM rvtt_${__DATABASE__}.${__DATABASE__}.notes;
+
+statement ok
+CREATE INDEX rvtt_now_i ON rvtt_now USING inverted(body rvtt_en) WITH (compaction_interval = 0);
+
+query
+SELECT * FROM rvtt_first_i WHERE body @@ 'fox';
+----
+id	body
+1	red fox
+
+query
+SELECT * FROM rvtt_now_i WHERE body @@ 'fox' ORDER BY id;
+----
+id	body	author
+1	red fox	NULL
+3	old fox	NULL
+4	new fox	ann
+
+statement count 1
+INSERT INTO rvtt_${__DATABASE__}.${__DATABASE__}.notes VALUES (5, 'big fox', 'bob');
+
+statement ok
+REINDEX INDEX rvtt_first_i;
+
+statement ok
+REINDEX INDEX rvtt_now_i;
+
+query
+SELECT index_name, action, files_added FROM sdb_reindex_runs() WHERE database_name = current_database() ORDER BY index_name;
+----
+index_name	action	files_added
+rvtt_first_i	up_to_date	0
+rvtt_now_i	delta	1
+
+query
+SELECT * FROM rvtt_first_i WHERE body @@ 'fox';
+----
+id	body
+1	red fox
+
+query
+SELECT * FROM rvtt_now_i WHERE body @@ 'fox' ORDER BY id;
+----
+id	body	author
+1	red fox	NULL
+3	old fox	NULL
+4	new fox	ann
+5	big fox	bob
+
+statement ok
+DROP VIEW rvtt_first CASCADE;
+
+statement ok
+DROP VIEW rvtt_now CASCADE;
+
+statement ok
+DROP TABLE rvtt_${__DATABASE__}.${__DATABASE__}.notes;
+
+statement ok
+DROP SCHEMA rvtt_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER rvtt_${__DATABASE__};

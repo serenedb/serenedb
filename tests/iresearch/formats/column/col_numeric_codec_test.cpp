@@ -3457,6 +3457,135 @@ TEST_F(ColNumericCodecTest, PointReadsOnByteShuffledFrames) {
   }
 }
 
+TEST_F(ColNumericCodecTest, PartsOfByteShuffledFramesReadBack) {
+  constexpr uint64_t kRows = 60000;
+  constexpr uint64_t kPart = 1228;
+  struct Case {
+    const char* name;
+    duckdb::LogicalType type;
+    std::string transform;
+    std::string stored;
+    Gen gen;
+    duckdb::CompressionType codec = COMPRESSION_AUTO;
+  };
+  const auto steps = [](int64_t step, uint64_t noise, int64_t jump) -> Gen {
+    return [=](uint64_t g) {
+      return static_cast<int64_t>(g) * step +
+             static_cast<int64_t>(Mix(g) % noise) +
+             static_cast<int64_t>(g / 997) * jump;
+    };
+  };
+  const auto levels = [](int64_t level) -> Gen {
+    return [=](uint64_t g) {
+      return 1'000'000 + static_cast<int64_t>(Mix(g / 64) % 200) * level +
+             static_cast<int64_t>(Mix(g) % 4);
+    };
+  };
+  const auto hashes = [](unsigned bits) -> Gen {
+    return [=](uint64_t g) {
+      return static_cast<int64_t>((Mix(g / 16) << bits) | (g % 7));
+    };
+  };
+  const Case cases[] = {
+    {"offsets of 2 bytes", duckdb::LogicalType::BIGINT, "for", "2",
+     levels(256)},
+    {"offsets of 4 bytes", duckdb::LogicalType::BIGINT, "for", "4",
+     levels(1 << 24)},
+    {"offsets of 2 bytes in 32 bits", duckdb::LogicalType::INTEGER, "for", "2",
+     levels(256)},
+    {"values of 8 bytes", duckdb::LogicalType::BIGINT, "raw", "8", hashes(16)},
+    {"values of 4 bytes", duckdb::LogicalType::INTEGER, "raw", "4", hashes(16)},
+    {"values of 2 bytes", duckdb::LogicalType::SMALLINT, "raw", "2", hashes(8)},
+    {"doubles", duckdb::LogicalType::DOUBLE, "raw", "8", levels(1 << 24),
+     COMPRESSION_LZ4},
+    {"floats", duckdb::LogicalType::FLOAT, "raw", "4", levels(1 << 8),
+     COMPRESSION_LZ4},
+    {"steps of 2 bytes", duckdb::LogicalType::BIGINT, "delta", "2",
+     steps(1000, 256, 30'000), COMPRESSION_COL_DELTA_LZ4},
+    {"steps of 4 bytes", duckdb::LogicalType::BIGINT, "delta", "4",
+     steps(1000, 256, 1'000'000'000), COMPRESSION_COL_DELTA_LZ4},
+    {"steps of 8 bytes", duckdb::LogicalType::BIGINT, "delta", "8",
+     steps(100'000, 65536, 1'000'000'000'000), COMPRESSION_COL_DELTA_LZ4},
+    {"codes of 2 bytes", duckdb::LogicalType::BIGINT, "dict", "2",
+     [](uint64_t g) {
+       const auto k = Mix(g / 7) % 16 * 256 + g % 251;
+       return static_cast<int64_t>((k << 48) + (Mix(k) & 0xFFFFFFFFFFFFULL));
+     }},
+  };
+  for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
+    for (const auto& c : cases) {
+      for (const bool nulls : {false, true}) {
+        SCOPED_TRACE(absl::StrCat(c.name, " ", static_cast<int>(tier),
+                                  nulls ? " with nulls" : ""));
+        const Gen gen = [&](uint64_t g) {
+          return nulls && g % 5 == 2 ? std::nullopt : c.gen(g);
+        };
+        tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+        Write(dir, c.type, {.tier = tier}, kRows, 65536, gen, c.codec);
+        ASSERT_EQ(SegmentInfo(dir, "transform"), std::vector{c.transform});
+        ASSERT_EQ(SegmentInfo(dir, "stored"), std::vector{c.stored});
+        ASSERT_EQ(SegmentInfo(dir, "shuffled"),
+                  std::vector<std::string>{"true"});
+        irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+        const auto* col = r.Column(kField);
+        ASSERT_NE(col, nullptr);
+        const auto scan = [&](auto& state, uint64_t begin, uint64_t count) {
+          duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
+          col->Scan(state, out, count);
+          out.Flatten();
+          for (uint64_t k = 0; k != count; ++k) {
+            ExpectRow(out, k, begin + k, gen, c.type);
+          }
+        };
+        const auto select = [&](auto& state, uint64_t begin, uint64_t count,
+                                uint64_t step) {
+          duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+          duckdb::idx_t hits = 0;
+          for (auto k = (step - 1) / 2; k < count; k += step) {
+            sel.set_index(hits++, k);
+          }
+          duckdb::Vector out{c.type, STANDARD_VECTOR_SIZE};
+          col->GatherDense(state, begin, sel, hits, count, out);
+          out.Flatten();
+          for (duckdb::idx_t k = 0; k != hits; ++k) {
+            ExpectRow(out, k, begin + sel.get_index(k), gen, c.type);
+          }
+        };
+        for (uint64_t border = 0; border < kRows; border += 8192) {
+          for (const uint64_t begin : {border, border + 1, border + 3000,
+                                       border + 8191, border + 8192 - kPart}) {
+            for (const uint64_t count : {uint64_t{1}, uint64_t{17}, kPart,
+                                         uint64_t{STANDARD_VECTOR_SIZE}}) {
+              if (begin + count > kRows) {
+                continue;
+              }
+              auto scanned = col->InitScan(r.Ctx());
+              col->Skip(scanned, begin);
+              scan(scanned, begin, count);
+              for (const uint64_t step : {uint64_t{2}, uint64_t{9}}) {
+                if (count >= step) {
+                  auto selected = col->InitScan(r.Ctx());
+                  select(selected, begin, count, step);
+                }
+              }
+            }
+          }
+        }
+        auto state = col->InitScan(r.Ctx());
+        for (uint64_t begin = 0; begin + 4 * kPart <= kRows;
+             begin += 4 * kPart) {
+          scan(state, begin, kPart);
+          select(state, begin + kPart, kPart, 3);
+          col->Skip(state, 2 * kPart);
+        }
+        if (HasFailure()) {
+          return;
+        }
+      }
+    }
+  }
+}
+
 TEST_F(ColNumericCodecTest, PointReadsInDescendingOrder) {
   constexpr uint64_t kRows = 50000;
   for (const auto tier : {irs::WriteTier::Flush, irs::WriteTier::Merge}) {
@@ -5215,6 +5344,10 @@ TEST(ColNumericKernelsTest, NarrowsAndWidensEveryStoredWidth) {
   check.template operator()<uint64_t>();
 }
 
+std::vector<std::pair<size_t, size_t>> PartsOf(size_t n) {
+  return {{0, n}, {0, n / 2}, {n / 3, n}, {n / 3, n - n / 4}, {n, n}};
+}
+
 TEST(ColNumericKernelsTest, ShufflesAndUnshufflesEveryStoredWidth) {
   static constexpr uint8_t kWidths[] = {1, 2, 4, 8};
   for (const auto stored : kWidths) {
@@ -5233,11 +5366,17 @@ TEST(ColNumericKernelsTest, ShufflesAndUnshufflesEveryStoredWidth) {
           ASSERT_EQ(lanes[b * n + i], values[i * stored + b]) << i << " " << b;
         }
       }
-      std::vector<uint8_t> back(n * stored + 1, uint8_t{0x5a});
-      irs::codecs::numeric::Unshuffle(lanes.data(), n, stored, back.data());
-      EXPECT_EQ(back[n * stored], 0x5a);
-      back.pop_back();
-      EXPECT_EQ(back, values);
+      for (const auto& [begin, end] : PartsOf(n)) {
+        SCOPED_TRACE(testing::Message() << "rows " << begin << " to " << end);
+        const auto bytes = (end - begin) * stored;
+        std::vector<uint8_t> back(bytes + 1, uint8_t{0x5a});
+        irs::codecs::numeric::Unshuffle(lanes.data() + begin, n, end - begin,
+                                        stored, back.data());
+        EXPECT_EQ(back[bytes], 0x5a);
+        back.pop_back();
+        EXPECT_TRUE(absl::c_equal(
+          back, std::span{values}.subspan(begin * stored, bytes)));
+      }
     }
   }
 }
@@ -5258,16 +5397,22 @@ TEST(ColNumericKernelsTest, UnshufflesAndWidensInOnePass) {
         }
         const auto base = static_cast<U>(Mix(n * 7 + stored));
         std::vector<uint8_t> items(n * stored);
-        irs::codecs::numeric::Unshuffle(lanes.data(), n, stored, items.data());
+        irs::codecs::numeric::Unshuffle(lanes.data(), n, n, stored,
+                                        items.data());
         std::vector<U> expected(n);
         irs::codecs::numeric::WidenAdd<U>(items.data(), n, stored, base,
                                           expected.data());
-        std::vector<U> added(n + 1, U{0x5a});
-        irs::codecs::numeric::UnshuffleWidenAdd<U>(lanes.data(), n, stored,
-                                                   base, added.data());
-        EXPECT_EQ(added[n], U{0x5a});
-        added.pop_back();
-        EXPECT_EQ(added, expected);
+        for (const auto& [begin, end] : PartsOf(n)) {
+          SCOPED_TRACE(testing::Message() << "rows " << begin << " to " << end);
+          const auto rows = end - begin;
+          std::vector<U> added(rows + 1, U{0x5a});
+          irs::codecs::numeric::UnshuffleWidenAdd<U>(
+            lanes.data() + begin, n, rows, stored, base, added.data());
+          EXPECT_EQ(added[rows], U{0x5a});
+          added.pop_back();
+          EXPECT_TRUE(
+            absl::c_equal(added, std::span{expected}.subspan(begin, rows)));
+        }
       }
     }
   };

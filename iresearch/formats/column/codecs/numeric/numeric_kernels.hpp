@@ -196,7 +196,7 @@ inline void Shuffle(const uint8_t* in, size_t n, uint8_t stored,
 }
 
 template<size_t kStored>
-IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t n,
+IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t lane,
                                                  size_t i) noexcept {
   if constexpr (kStored == 1) {
     U8x16s<1> items;
@@ -205,8 +205,8 @@ IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t n,
   } else {
     constexpr size_t kHalf = kStored / 2;
     using Unit = Bits<kHalf>;
-    const auto low = UnshuffledItems<kHalf>(in, n, i);
-    const auto high = UnshuffledItems<kHalf>(in + kHalf * n, n, i);
+    const auto low = UnshuffledItems<kHalf>(in, lane, i);
+    const auto high = UnshuffledItems<kHalf>(in + kHalf * lane, lane, i);
     U8x16s<kStored> items;
     for (size_t k = 0; k < kHalf; ++k) {
       items[2 * k] = simd::ZipInHalves<Unit, false>(low[k], high[k]);
@@ -217,25 +217,26 @@ IRS_FORCE_INLINE U8x16s<kStored> UnshuffledItems(const uint8_t* in, size_t n,
 }
 
 template<size_t kStored>
-size_t UnshuffleAs(const uint8_t* in, size_t n, uint8_t* out) noexcept {
+size_t UnshuffleAs(const uint8_t* in, size_t lane, size_t n,
+                   uint8_t* out) noexcept {
   size_t i = 0;
   for (; i + 16 <= n; i += 16) {
-    const auto items = UnshuffledItems<kStored>(in, n, i);
+    const auto items = UnshuffledItems<kStored>(in, lane, i);
     std::memcpy(out + kStored * i, &items, sizeof(items));
   }
   return i;
 }
 
-inline void Unshuffle(const uint8_t* in, size_t n, uint8_t stored,
+inline void Unshuffle(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
                       uint8_t* out) noexcept {
   const size_t done =
     Resolve<StoredAxis<8>>(stored, [&]<typename S>() IRS_FORCE_INLINE {
-      return UnshuffleAs<sizeof(S)>(in, n, out);
+      return UnshuffleAs<sizeof(S)>(in, lane, n, out);
     });
   for (uint8_t b = 0; b < stored; ++b) {
-    const auto* lane = in + b * n;
+    const auto* bytes = in + b * lane;
     for (size_t i = done; i < n; ++i) {
-      out[i * stored + b] = lane[i];
+      out[i * stored + b] = bytes[i];
     }
   }
 }
@@ -257,13 +258,13 @@ void WidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
 }
 
 template<typename U, typename S>
-size_t UnshuffleWidenAddAs(const uint8_t* in, size_t n, U base,
+size_t UnshuffleWidenAddAs(const uint8_t* in, size_t lane, size_t n, U base,
                            U* out) noexcept {
   using Stored = simd::Vec<S, 16 / sizeof(S)>;
   using Wide = simd::Vec<U, 16 / sizeof(S)>;
   size_t i = 0;
   for (; i + 16 <= n; i += 16) {
-    const auto items = UnshuffledItems<sizeof(S)>(in, n, i);
+    const auto items = UnshuffledItems<sizeof(S)>(in, lane, i);
     for (size_t k = 0; k < sizeof(S); ++k) {
       const Wide wide =
         __builtin_convertvector(std::bit_cast<Stored>(items[k]), Wide) + base;
@@ -274,16 +275,16 @@ size_t UnshuffleWidenAddAs(const uint8_t* in, size_t n, U base,
 }
 
 template<typename U>
-void UnshuffleWidenAdd(const uint8_t* in, size_t n, uint8_t stored, U base,
-                       U* out) noexcept {
+void UnshuffleWidenAdd(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
+                       U base, U* out) noexcept {
   SDB_ASSERT(stored < sizeof(U));
   const size_t done = Resolve<StoredAxis<sizeof(U) / 2>>(
     stored, [&]<typename S>() IRS_FORCE_INLINE {
-      return UnshuffleWidenAddAs<U, S>(in, n, base, out);
+      return UnshuffleWidenAddAs<U, S>(in, lane, n, base, out);
     });
   for (size_t i = done; i < n; ++i) {
     out[i] =
-      static_cast<U>(static_cast<U>(ShuffledItem(in, n, stored, i)) + base);
+      static_cast<U>(static_cast<U>(ShuffledItem(in, lane, stored, i)) + base);
   }
 }
 

@@ -624,6 +624,8 @@ class PairRun {
 
   InterruptBudget& Budget() noexcept { return _budget; }
 
+  bool MaySearch() const noexcept { return _searches > 0; }
+
   static uint64_t SearchCost(uint64_t edits) noexcept {
     return Core::kSwaps == Swaps::Apart ? 2 * edits * edits
                                         : edits * (edits / 4 + 4);
@@ -664,7 +666,7 @@ class PairRun {
     const auto [shorter, longer] = std::minmax({a.size(), b.size()});
     const Found unknown{.distance = Core::Largest(shorter, longer),
                         .settled = false};
-    if (_searches <= 0 || SearchCost(longer - shorter) > cost ||
+    if (!MaySearch() || SearchCost(longer - shorter) > cost ||
         LookUnrelated(a, b)) {
       return unknown;
     }
@@ -678,7 +680,8 @@ class PairRun {
     const uint64_t edits = std::min(found.distance, plan.last);
     const uint64_t spared =
       edits == found.distance ? cost : cost * edits / found.distance;
-    const bool pays = found.settled && kLeastGain * SearchCost(edits) < spared;
+    const uint64_t gain = plan.last == most ? kCertainGain : kLeastGain;
+    const bool pays = found.settled && gain * SearchCost(edits) < 2 * spared;
     _searches += pays ? kSearchPays : -1;
     return found;
   }
@@ -933,7 +936,8 @@ class PairRun {
 
  private:
   static constexpr int32_t kSearchPays = 2;
-  static constexpr uint64_t kLeastGain = 3;
+  static constexpr uint64_t kLeastGain = 6;
+  static constexpr uint64_t kCertainGain = 3;
   static constexpr uint64_t kFirstBand = 4 * kWordBits;
   static constexpr size_t kWholeTable = 2;
   static constexpr size_t kProbeColumns = 64;
@@ -1464,7 +1468,7 @@ class EditKernel {
       _limits{limits},
       _out{out},
       _check{check},
-      _heads{static_cast<int32_t>(2 + batch.count / kRowsPerTry)},
+      _heads{TriesFor(batch.count)},
       _pair{batch.context, _heads} {}
 
   IRS_FORCE_INLINE bool IsTooWide(size_t gap, uint32_t at) noexcept {
@@ -1514,12 +1518,12 @@ class EditKernel {
 
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
-    if (_credit <= 0 || limit > shorter / 8) {
+    if (_credit <= 0 || limit > shorter / 4) {
       return 0;
     }
     if (head == 0) {
       const size_t first = PairRun<Core>::HeadUnits(limit);
-      const size_t least = limit > kFewEdits              ? 4 * first
+      const size_t least = limit > kFewEdits              ? 2 * first
                            : Core::kSwaps == Swaps::Apart ? 3 * first
                                                           : 8 * first;
       return least <= shorter ? first : 0;
@@ -1578,7 +1582,7 @@ class EditKernel {
   bool SettlesBeforeLanes(std::span<const Unit> pattern,
                           std::span<const Unit> text, bool shared,
                           uint32_t at) {
-    const bool searches = pattern.size() >= kLeastLong;
+    const bool searches = pattern.size() >= kLeastLong && _pair.MaySearch();
     const bool looks_at_head = kOutput != Output::Exact && _heads > 0;
     if (!searches && !looks_at_head) {
       return false;
@@ -1649,7 +1653,6 @@ class EditKernel {
   static constexpr int32_t kHeadCost = 5;
   static constexpr int32_t kSettledGain = 16;
   static constexpr int32_t kHeadFails = 4;
-  static constexpr size_t kRowsPerTry = 128;
 
   static size_t LaneRows(size_t pattern) noexcept {
     return (pattern + kWordBits - 1) / kWordBits * kWordBits;

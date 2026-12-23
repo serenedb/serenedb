@@ -518,13 +518,19 @@ enum class Output : uint8_t {
   Answers,
 };
 
+constexpr int32_t TriesFor(size_t rows) noexcept {
+  constexpr size_t kRowsPerTry = 128;
+  return static_cast<int32_t>(2 + rows / kRowsPerTry);
+}
+
 template<typename Kernel>
 class LaneRun {
  public:
   LaneRun(Kernel& kernel, const DistanceBatch& batch)
     : _kernel{kernel},
       _batch{ConstantFirst(batch)},
-      _lower{_batch.unit == TextUnit::ByteToLower} {
+      _lower{_batch.unit == TextUnit::ByteToLower},
+      _middles{TriesFor(_batch.count)} {
     if (Kernel::kSharesPattern && _batch.a.constant) {
       PrepareConstant(_batch.a[0].AsView());
     }
@@ -551,6 +557,7 @@ class LaneRun {
   static constexpr size_t kMostUnfolded = 2 * kWordBits;
   static constexpr size_t kAloneStepCost = 8;
   static constexpr size_t kAloneRowCost = 128;
+  static constexpr int32_t kMiddlePays = 4;
 
   using Tables = SharedPattern::Tables;
 
@@ -836,7 +843,7 @@ class LaneRun {
   bool SettlesMiddle(std::string_view a, std::string_view b, uint32_t at) {
     if constexpr (Kernel::kStripsAffixes) {
       using Block = simd::U8x32;
-      if (_pattern.size() <= kWordBits) [[likely]] {
+      if (_pattern.size() <= kWordBits || _middles <= 0) [[likely]] {
         return false;
       }
       if (b.size() < sizeof(Block)) {
@@ -854,9 +861,11 @@ class LaneRun {
       const size_t whole = a.size() + b.size();
       StripAffixes(_batch.unit, a, b);
       if (4 * (a.size() + b.size()) <= whole) {
+        _middles += kMiddlePays;
         _kernel.Pair(a, b, at);
         return true;
       }
+      --_middles;
     }
     return false;
   }
@@ -1177,6 +1186,7 @@ class LaneRun {
   Kernel& _kernel;
   const DistanceBatch _batch;
   const bool _lower;
+  int32_t _middles;
   bool _valid = false;
   SharedPattern _shared;
   SharedPattern _shared_wide;

@@ -266,7 +266,9 @@ struct Draws {
   std::vector<uint64_t> Limits(size_t count, size_t most) {
     std::vector<uint64_t> limits(count);
     for (auto& limit : limits) {
-      limit = Below(8) == 0 ? kNoLimit : Below(most + 1);
+      limit = Below(8) == 0    ? kNoLimit
+              : Below(16) == 0 ? uint64_t{1} << Below(64)
+                               : Below(most + 1);
     }
     return limits;
   }
@@ -733,6 +735,37 @@ TEST_P(StringDistanceTest, edits_only_near_the_start_stay_within_the_limit) {
   }
 }
 
+TEST_P(StringDistanceTest,
+       a_limit_of_any_size_holds_for_a_string_and_its_start) {
+  constexpr std::string_view kStarts[] = {"Jos", "Ann", "Eva", "\xC3\xA9"};
+  constexpr std::string_view kStrings[] = {"Jos\xC3\xA9", "Anna", "Eva",
+                                           "\xC3\xA9\xC3\xA9"};
+  const std::vector<int64_t> exact{1, 1, 0, 1};
+  const std::vector<Text> starts{std::begin(kStarts), std::end(kStarts)};
+  const std::vector<Text> strings{std::begin(kStrings), std::end(kStrings)};
+  std::vector<duckdb::string_t> a;
+  std::vector<duckdb::string_t> b;
+  for (size_t row = 0; row < exact.size(); ++row) {
+    a.push_back(starts[row].Value());
+    b.push_back(strings[row].Value());
+  }
+  for (size_t shift = 0; shift < 64; ++shift) {
+    const std::vector<uint64_t> limits(exact.size(), uint64_t{1} << shift);
+    for (const auto& measure : kMeasures) {
+      std::vector<int64_t> out(exact.size(), -2);
+      measure.Distances(
+        {.unit = TextUnit::Character,
+         .a = {.data = a.data(), .sel = nullptr, .constant = false},
+         .b = {.data = b.data(), .sel = nullptr, .constant = false},
+         .rows = nullptr,
+         .count = exact.size(),
+         .context = nullptr},
+        limits.data(), out.data());
+      EXPECT_EQ(exact, out) << "limit " << limits[0];
+    }
+  }
+}
+
 TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
   Draws draws{.rng = std::mt19937_64{40'000}};
   const std::string a = draws.String(kIdeographs, 40'000);
@@ -794,6 +827,7 @@ TEST_P(StringDistanceTest, checks_compare_the_measure_with_the_bound) {
         bounds[row] =
           draws.Below(20) == 0   ? std::numeric_limits<int64_t>::min()
           : draws.Below(20) == 0 ? std::numeric_limits<int64_t>::max()
+          : draws.Below(20) == 0 ? int64_t{1} << draws.Below(63)
           : draws.Below(3) == 0
             ? static_cast<int64_t>(draws.Below(60)) - 5
             : distances[row] + static_cast<int64_t>(draws.Below(3)) - 1;

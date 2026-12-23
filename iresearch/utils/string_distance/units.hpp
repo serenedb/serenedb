@@ -102,6 +102,25 @@ IRS_FORCE_INLINE inline simd::U8x16 LoadBlock(const uint8_t* data, size_t size,
                   (8 * (kBlock - 1 - left)) >> 8});
 }
 
+IRS_FORCE_INLINE inline bool IsShort(uint32_t size) noexcept {
+  return size - 1 < kBlock;
+}
+
+IRS_FORCE_INLINE inline simd::U8x16 LoadShort(const char* data,
+                                              uint32_t size) noexcept {
+  const uint32_t stored =
+    std::max<uint32_t>(size, duckdb::string_t::INLINE_LENGTH);
+  const uint64_t end =
+    absl::little_endian::Load64(data + stored - sizeof(uint64_t));
+  return std::bit_cast<simd::U8x16>(simd::U64x2{
+    absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
+}
+
+template<typename Block>
+IRS_FORCE_INLINE uint64_t Continuations(const Block& block) noexcept {
+  return simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii);
+}
+
 inline constexpr size_t kCountedBytes = 8 * kBlock;
 
 [[gnu::pure]] IRS_NO_INLINE inline size_t CountContinuations(
@@ -142,12 +161,9 @@ inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
     return size;
   }
   const uint8_t* data = AsBytes(text).data();
-  const auto continuations = [](const auto& block) IRS_FORCE_INLINE {
-    return uint64_t{simd::MoveMask((block & uint8_t{0xC0}) == kNonAscii)};
-  };
   if (size < kBlock) {
     return size - static_cast<size_t>(
-                    std::popcount(continuations(LoadBlock(data, size, 0))));
+                    std::popcount(Continuations(LoadBlock(data, size, 0))));
   }
   return Resolve<CountStepAxis>(size, [&]<size_t kStep> IRS_FORCE_INLINE {
     using Block = simd::Vec<uint8_t, kStep>;
@@ -160,12 +176,22 @@ inline size_t CountUnits(TextUnit unit, std::string_view text) noexcept {
     }
     for (; at + kStep < size; at += kStep) {
       skipped += static_cast<size_t>(
-        std::popcount(continuations(simd::Load<Block>(data + at))));
+        std::popcount(Continuations(simd::Load<Block>(data + at))));
     }
-    const uint64_t last = continuations(simd::Load<Block>(data + size - kStep));
+    const uint64_t last = Continuations(simd::Load<Block>(data + size - kStep));
     return size - skipped -
            static_cast<size_t>(std::popcount(last >> (at + kStep - size)));
   });
+}
+
+IRS_FORCE_INLINE inline size_t CountStoredUnits(
+  TextUnit unit, const duckdb::string_t& text) noexcept {
+  const uint32_t size = text.GetSize();
+  if (unit != TextUnit::Character || !IsShort(size)) {
+    return CountUnits(unit, text.AsView());
+  }
+  return size - static_cast<size_t>(
+                  std::popcount(Continuations(LoadShort(DataOf(text), size))));
 }
 
 IRS_FORCE_INLINE inline bool Splits(TextUnit unit, std::string_view text,

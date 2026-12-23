@@ -203,20 +203,6 @@ IRS_FORCE_INLINE inline void LoadUnitBlock(const LaneStrings& strings,
   }
 }
 
-IRS_FORCE_INLINE inline bool IsShort(uint32_t size) noexcept {
-  return size - 1 < kBlock;
-}
-
-IRS_FORCE_INLINE inline simd::U8x16 LoadShort(const char* data,
-                                              uint32_t size) noexcept {
-  const uint32_t stored =
-    std::max<uint32_t>(size, duckdb::string_t::INLINE_LENGTH);
-  const uint64_t end =
-    absl::little_endian::Load64(data + stored - sizeof(uint64_t));
-  return std::bit_cast<simd::U8x16>(simd::U64x2{
-    absl::little_endian::Load64(data), end >> (8 * (kBlock - stored))});
-}
-
 using ShortTexts = std::array<simd::U8x16, kLanes>;
 
 IRS_FORCE_INLINE inline void LoadShortTexts(const ShortTexts& texts, bool lower,

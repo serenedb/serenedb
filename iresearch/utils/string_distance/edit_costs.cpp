@@ -198,17 +198,9 @@ struct Plan {
 
   bool IsExact() const noexcept { return scale == 2 && skew == 0; }
 
-  IRS_FORCE_INLINE int64_t Total(int64_t distance, TextUnit unit,
-                                 std::string_view a,
-                                 std::string_view b) const noexcept {
-    if (distance == kImpossible) {
-      return distance;
-    }
-    const int64_t grown = skew == 0
-                            ? 0
-                            : static_cast<int64_t>(CountUnits(unit, b)) -
-                                static_cast<int64_t>(CountUnits(unit, a));
-    return (scale * distance + skew * grown) / 2;
+  int64_t Total(int64_t distance, int64_t grown) const noexcept {
+    return distance == kImpossible ? distance
+                                   : (scale * distance + skew * grown) / 2;
   }
 };
 
@@ -249,7 +241,11 @@ IRS_NO_INLINE int64_t ConvertedDistance(const EditCosts& costs, TextUnit unit,
         return GenericDistance(costs, unit, a, b);
     }
   }();
-  return Capped(plan.Total(distance, unit, a, b), limit);
+  const int64_t grown = plan.skew == 0
+                          ? 0
+                          : static_cast<int64_t>(CountUnits(unit, b)) -
+                              static_cast<int64_t>(CountUnits(unit, a));
+  return Capped(plan.Total(distance, grown), limit);
 }
 
 }  // namespace
@@ -283,13 +279,27 @@ void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
       string_distance::GenericDistances(costs, batch, out);
       break;
   }
-  if (plan.IsExact() && (!limits || plan.algorithm == Algorithm::Kernel)) {
+  if (batch.count == 0 ||
+      (plan.IsExact() && (!limits || plan.algorithm == Algorithm::Kernel))) {
     return;
   }
+  const StringArgument a = batch.a;
+  const StringArgument b = batch.b;
+  const auto count_units = [&](const StringArgument& strings,
+                               size_t at) IRS_FORCE_INLINE {
+    return plan.skew == 0
+             ? 0
+             : static_cast<int64_t>(
+                 string_distance::CountStoredUnits(batch.unit, strings[at]));
+  };
+  const size_t first = batch.RowAt(0);
+  const int64_t a_shared = a.constant ? count_units(a, first) : 0;
+  const int64_t b_shared = b.constant ? count_units(b, first) : 0;
   for (size_t i = 0; i < batch.count; ++i) {
     const uint32_t at = batch.RowAt(i);
-    const int64_t distance = plan.Total(
-      out[at], batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
+    const int64_t a_units = a.constant ? a_shared : count_units(a, at);
+    const int64_t b_units = b.constant ? b_shared : count_units(b, at);
+    const int64_t distance = plan.Total(out[at], b_units - a_units);
     out[at] = limits ? string_distance::Capped(distance, limits[at]) : distance;
   }
 }

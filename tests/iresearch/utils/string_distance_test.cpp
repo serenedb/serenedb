@@ -524,6 +524,15 @@ TEST_P(StringDistanceTest, edit_distances_of_any_costs_match_a_reference) {
       ExpectReference(
         measure, strings, batch,
         draws.Limits(strings.a.size(), static_cast<size_t>(most)));
+      Measure mirrored = measure;
+      std::swap(mirrored.costs.insertion, mirrored.costs.deletion);
+      irs::DistanceBatch swapped = batch;
+      std::swap(swapped.a, swapped.b);
+      std::vector<int64_t> distances(strings.a.size(), -2);
+      std::vector<int64_t> mirrored_distances(strings.a.size(), -2);
+      measure.Distances(batch, nullptr, distances.data());
+      mirrored.Distances(swapped, nullptr, mirrored_distances.data());
+      ASSERT_EQ(distances, mirrored_distances);
     });
 }
 

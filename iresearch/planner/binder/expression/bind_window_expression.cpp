@@ -22,11 +22,12 @@
 
 namespace duckdb {
 
-static std::unique_ptr<Expression> CastWindowExpression(std::unique_ptr<Expression> bound, const LogicalType &type) {
+static std::unique_ptr<Expression> CastWindowExpression(Binder &binder, std::unique_ptr<Expression> bound,
+                                                   const LogicalType &type) {
 	if (!bound) {
 		return nullptr;
 	}
-	return BoundCastExpression::AddDefaultCastToType(std::move(bound), type);
+	return BoundCastExpression::AddCastToType(binder, std::move(bound), type);
 }
 
 static bool IsRangeType(const LogicalType &type) {
@@ -429,11 +430,11 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		result->ArgOrdersMutable().emplace_back(type, null_order, std::move(bound_arg_orders[order_idx]));
 	}
 
-	result->FilterMutable() = CastWindowExpression(std::move(bound_filter), LogicalType::BOOLEAN);
+	result->FilterMutable() = CastWindowExpression(binder, std::move(bound_filter), LogicalType::BOOLEAN);
 	optional_ptr<const Expression> original_start = bound_start.get();
 	optional_ptr<const Expression> original_end = bound_end.get();
-	result->StartExprMutable() = CastWindowExpression(std::move(bound_start), start_type);
-	result->EndExprMutable() = CastWindowExpression(std::move(bound_end), end_type);
+	result->StartExprMutable() = CastWindowExpression(binder, std::move(bound_start), start_type);
+	result->EndExprMutable() = CastWindowExpression(binder, std::move(bound_end), end_type);
 	if (result->SQLRangeStartBoundary() &&
 	    !WindowRangeCast::Capture(*result->StartExpr(), original_start,
 	                              result->SQLRangeStartBoundaryMutable()->result_casts)) {

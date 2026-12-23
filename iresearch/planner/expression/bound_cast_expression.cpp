@@ -89,8 +89,8 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(std::unique_ptr<Express
 	                                 binder);
 }
 
-std::unique_ptr<Expression> BoundCastExpression::AddDefaultCastToType(std::unique_ptr<Expression> expr,
-                                                                 const LogicalType &target_type, bool try_cast) {
+std::unique_ptr<Expression> BoundCastExpression::AddSessionFreeCastToType(std::unique_ptr<Expression> expr,
+                                                                     const LogicalType &target_type, bool try_cast) {
 	CastFunctionSet default_set;
 	GetCastFunctionInput get_input;
 	get_input.query_location = expr->GetQueryLocation();

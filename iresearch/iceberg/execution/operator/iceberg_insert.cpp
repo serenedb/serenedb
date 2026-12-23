@@ -489,7 +489,7 @@ static std::unique_ptr<Expression> GetDateDiffFunction(ClientContext &context, c
 	if (source_type == LogicalTypeId::TIMESTAMP_TZ_NS) {
 		target_type = LogicalType::TIMESTAMP_NS;
 	}
-	source = BoundCastExpression::AddDefaultCastToType(std::move(source), target_type);
+	source = BoundCastExpression::AddSessionFreeCastToType(std::move(source), target_type);
 	children.push_back(std::move(source));
 	return BindTransformFunction(context, "date_diff", std::move(children));
 }

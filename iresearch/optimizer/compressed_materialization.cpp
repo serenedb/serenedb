@@ -132,7 +132,7 @@ std::unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(ClientContext 
                                                              const LogicalType &target_type,
                                                              const BaseStatistics &input_stats,
                                                              std::unique_ptr<BaseStatistics> &result_stats) {
-	auto result = BoundCastExpression::AddDefaultCastToType(std::move(input), target_type);
+	auto result = BoundCastExpression::AddSessionFreeCastToType(std::move(input), target_type);
 	if (!BoundCastExpression::IsCast(*result)) { // LCOV_EXCL_START
 		throw InternalException("Expected a cast in CMHelper::CreateDefaultStatsAwareCast");
 	} // LCOV_EXCL_STOP

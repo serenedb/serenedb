@@ -622,12 +622,9 @@ class PairRun {
   template<typename Unit>
   bool Exceeds(std::span<const Unit> pattern, std::span<const Unit> text,
                uint64_t limit) {
-    if (limit <= kFewEdits) {
-      return CountUnmatched<kBlock>(pattern, text, limit) > limit;
-    }
-    return (limit <= kHeadBlock / 2 &&
-            CountUnmatched<kHeadBlock>(pattern, text, limit) > limit) ||
-           RunBanded(pattern, text, limit, limit) > limit;
+    return BlockExceeds(pattern, text, limit) ||
+           (limit > kFewEdits &&
+            RunBanded(pattern, text, limit, limit) > limit);
   }
 
   uint64_t Run(TextUnit unit, std::string_view a, std::string_view b,
@@ -855,6 +852,16 @@ class PairRun {
   static constexpr uint64_t kMostNarrow = 8 * sizeof(Word) - 2;
   static constexpr size_t kMostPlanned = size_t{1} << 15;
 
+  template<typename Unit>
+  static bool BlockExceeds(std::span<const Unit> pattern,
+                           std::span<const Unit> text,
+                           uint64_t limit) noexcept {
+    return limit <= kFewEdits
+             ? CountUnmatched<kBlock>(pattern, text, limit) > limit
+             : limit <= kHeadBlock / 2 &&
+                 CountUnmatched<kHeadBlock>(pattern, text, limit) > limit;
+  }
+
   IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
                                      std::string_view b, uint64_t limit) {
     return WithUnits(
@@ -918,7 +925,9 @@ class PairRun {
       return try_waves(most, kNoLimit);
     }
     if (most <= kMostNarrow<uint64_t> && pattern.size() < 2 * kWindowColumns) {
-      return RunBanded(pattern, text, most, most);
+      return BlockExceeds(pattern, text, most)
+               ? most + 1
+               : RunBanded(pattern, text, most, most);
     }
     if (8 * most <= kWindowColumns && exceeds(kWindowColumns)) {
       return most + 1;
@@ -927,7 +936,7 @@ class PairRun {
     uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
     uint64_t estimate = largest;
     const double waves_per_root = most <= kMostNarrow<uint64_t>   ? 0.75
-                                  : most <= kMostNarrow<WideWord> ? 1.0
+                                  : most <= kMostNarrow<WideWord> ? 0.6
                                                                   : 1.5;
     const auto waves = static_cast<uint64_t>(
       waves_per_root * std::sqrt(static_cast<double>(text.size())));
@@ -1267,8 +1276,9 @@ class EditKernel {
     const size_t shorter = std::min(a_units, b_units);
     return !lanes_are_cheap &&
            std::min(a.size(), b.size()) >= kLeastWaveBytes &&
-           (limit <= kFewEdits || (shorter >= kLeastLong && limit < kWordBits &&
-                                   limit * limit <= shorter));
+           (limit <= kFewEdits ||
+            (shorter >= kLeastLong && limit < kWordBits &&
+             (shared ? 4 : 1) * limit * limit <= shorter));
   }
 
   bool SettlesFewEdits(std::string_view a, std::string_view b, size_t a_units,
@@ -1293,7 +1303,10 @@ class EditKernel {
     }
     if (head == 0) {
       const size_t first = PairRun<Core>::HeadUnits(limit);
-      return (limit <= kFewEdits ? 8 : 4) * first <= shorter ? first : 0;
+      const size_t least = limit > kFewEdits              ? 4 * first
+                           : Core::kSwaps == Swaps::Apart ? 3 * first
+                                                          : 8 * first;
+      return least <= shorter ? first : 0;
     }
     const size_t longer = std::max(kLongHead, 12 * limit);
     const bool pays =
@@ -1302,8 +1315,8 @@ class EditKernel {
   }
 
   template<typename Unit>
-  bool ExceedsLimit(std::span<const Unit> pattern, std::span<const Unit> text,
-                    uint32_t at) {
+  IRS_FORCE_INLINE bool ExceedsLimit(std::span<const Unit> pattern,
+                                     std::span<const Unit> text, uint32_t at) {
     const uint64_t limit = LimitAt(at);
     const bool is_first = pattern.size() <= PairRun<Core>::HeadUnits(limit);
     if (limit > kFewEdits && is_first && !LookUnrelated(pattern, text)) {
@@ -1425,8 +1438,12 @@ class EditKernel {
                                                kNoLimit));
       return true;
     }
-    if (text.size() <= 2 * kWordBits && !LookUnrelated(pattern, text)) {
-      return false;
+    if (text.size() <= 2 * kWordBits) {
+      if (_credit <= 0 || !LookUnrelated(pattern, text)) {
+        _credit -= kHeadCost;
+        return false;
+      }
+      _credit += kSettledGain;
     }
     Store(at, _pair.RunUnits(pattern, text, limit));
     return true;

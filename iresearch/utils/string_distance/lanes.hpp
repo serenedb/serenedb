@@ -776,22 +776,23 @@ class LaneRun {
   bool HeadsExceedLimit(std::string_view a, size_t a_units, std::string_view b,
                         size_t b_units, uint32_t at) {
     constexpr size_t kUsualBytes = 3;
+    constexpr size_t kMostBytes = utf8_utils::kMaxCharSize;
     constexpr size_t kMostUnits = 1024;
+    constexpr size_t kRoom = kMostBytes * kMostUnits + kDecodeMargin;
     const auto [shorter, longer] = std::minmax(a_units, b_units);
     const size_t gap = longer - shorter;
-    constexpr size_t kMostBytes =
-      kMostUnits * utf8_utils::kMaxCharSize + kBlock;
-    constexpr size_t kRoom = kMostBytes + kDecodeMargin;
     std::array<char16_t, 2 * kRoom> heads;
-    const auto exceeds = [&](size_t head) {
+    const auto exceeds = [&](size_t head) IRS_FORCE_INLINE {
       const auto decode = [&](std::string_view text, size_t units, Side side) {
         char16_t* const out =
           heads.data() + (side == Side::Pattern ? 0 : kRoom);
         const size_t most = head + units - shorter;
-        const size_t average = text.size() * most / units;
+        const size_t usual =
+          text.size() > kUsualBytes * units ? kMostBytes : kUsualBytes;
         const size_t bytes =
-          std::min(std::clamp(kUsualBytes * most, average, average + kBlock),
-                   kMostBytes);
+          head <= kWordBits
+            ? usual * most
+            : std::min(usual * most, text.size() * most / units + kBlock);
         const size_t size =
           Decode(TakeWindow(_batch.unit, text, bytes), side, out);
         return std::span<const char16_t>{out, std::min(size, most)};

@@ -1008,14 +1008,10 @@ void replace_vertices(allocator &alloc, geometry &geom, CALLBACK &&callback) {
 	});
 }
 
-void force_vertex_zm(allocator &alloc, geometry &geom, const bool set_z, const bool set_m, const double default_z,
-                     const double default_m) {
+const char *force_vertex_zm(allocator &alloc, const geometry &geom, const bool set_z, const bool set_m,
+                            const double default_z, const double default_m) {
 	const auto has_z = geom.has_z();
 	const auto has_m = geom.has_m();
-	if (has_z == set_z && has_m == set_m) {
-		return;
-	}
-
 	const vertex_rows<vertex_xy> vertices(geom);
 	const auto width = sizeof(double) * (2 + set_z + set_m);
 	auto *rows = static_cast<char *>(alloc.alloc(vertices.size() * width));
@@ -1036,7 +1032,7 @@ void force_vertex_zm(allocator &alloc, geometry &geom, const bool set_z, const b
 	if (set_m) {
 		fill_axis(2 + set_z, has_m, 2 + has_z, default_m);
 	}
-	geom.set_vertex_array(rows, vertices.size());
+	return rows;
 }
 
 } // namespace
@@ -1080,10 +1076,13 @@ void collect_vertices(allocator &alloc, const geometry &geom, geometry &result) 
 	result.set_z(has_z);
 	result.set_m(has_m);
 
+	const auto width = geom.get_vertex_width();
 	visit_vertex_arrays(geom, [&](const geometry &part) {
+		const auto same_axes = part.get_vertex_type() == geom.get_vertex_type();
+		const auto *rows = same_axes ? part.get_vertex_array() : force_vertex_zm(alloc, part, has_z, has_m, 0, 0);
 		for (uint32_t i = 0; i < part.get_vertex_count(); i++) {
 			auto *point = alloc.make<geometry>(geometry_type::POINT, has_z, has_m);
-			point->set_vertex_array(part.get_vertex_array() + i * part.get_vertex_width(), 1);
+			point->set_vertex_array(rows + i * width, 1);
 			result.append_part(point);
 		}
 	});
@@ -1094,8 +1093,10 @@ void force_zm(allocator &alloc, geometry &geom, const bool set_z, const bool set
 	visit_parts(
 	    geom,
 	    [&](geometry &part) {
-		    if (!part.is_multi_part() && !part.is_empty()) {
-			    force_vertex_zm(alloc, part, set_z, set_m, default_z, default_m);
+		    const auto same_axes = part.has_z() == set_z && part.has_m() == set_m;
+		    if (!part.is_multi_part() && !part.is_empty() && !same_axes) {
+			    part.set_vertex_array(force_vertex_zm(alloc, part, set_z, set_m, default_z, default_m),
+			                          part.get_vertex_count());
 		    }
 		    return part.is_multi_part();
 	    },

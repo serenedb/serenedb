@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -651,6 +652,27 @@ class PairRun {
     return {.last = last, .hopeless = std::max(hopeless, kLeastHopeless)};
   }
 
+  struct Found {
+    uint64_t distance;
+    bool settled;
+  };
+
+  template<typename Unit>
+  Found FindFewEdits(std::span<const Unit> a, std::span<const Unit> b,
+                     uint64_t most) {
+    const auto [shorter, longer] = std::minmax({a.size(), b.size()});
+    if (!LookUnrelated(a, b)) {
+      const WavePlan plan = PlanWaves(most, longer);
+      if (longer - shorter <= plan.last) {
+        const uint64_t distance = TryWaves<false>(
+          a, b, std::ssize(b) - std::ssize(a), plan.last, plan.hopeless);
+        return {.distance = distance,
+                .settled = distance <= plan.last + (plan.last == most ? 1 : 0)};
+      }
+    }
+    return {.distance = Core::Largest(shorter, longer), .settled = false};
+  }
+
   template<typename Unit>
   static bool BlockExceeds(std::span<const Unit> pattern,
                            std::span<const Unit> text,
@@ -899,8 +921,68 @@ class PairRun {
   static constexpr uint64_t kMostNarrow = 8 * sizeof(Word) - 2;
   static constexpr size_t kMostPlanned = size_t{1} << 15;
 
+  IRS_NO_INLINE uint64_t RunSupplementary(std::string_view a,
+                                          std::string_view b, uint64_t limit) {
+    const size_t a_room = CountUnits(TextUnit::Character, a) + kDecodeMargin;
+    const size_t b_room = CountUnits(TextUnit::Character, b) + kDecodeMargin;
+    const size_t decoded = WordsFor<char32_t>(a_room + b_room);
+    const size_t words = decoded + WordsFor<char16_t>(a_room + b_room);
+    const auto block = _units.Reserve(
+      words, words <= kInlineWords
+               ? 0
+               : PlannedWords<char16_t>(std::max(a_room, b_room)));
+    _spare = block.subspan(words);
+    auto* const characters = reinterpret_cast<char32_t*>(block.data());
+    const auto load = [](std::string_view text, char32_t* out) {
+      return LoadUnits(TextUnit::Character, text, out, UnitCodes<char32_t>{});
+    };
+    const auto x = load(a, characters);
+    const auto y = load(b, characters + a_room);
+    const auto [shorter, longer] = std::minmax({x.size(), y.size()});
+    const uint64_t most = std::min(limit, Core::Largest(shorter, longer));
+    if (longer - shorter > most) {
+      return most + 1;
+    }
+    std::optional<Found> found;
+    if (shorter >= 2 * kWindowColumns) {
+      if (most <= kFewEdits) {
+        return TryWaves<false>(x, y, std::ssize(y) - std::ssize(x), most,
+                               kNoLimit);
+      }
+      found = FindFewEdits(x, y, most);
+      if (found->settled) {
+        return found->distance;
+      }
+    }
+    SupplementaryCodes codes;
+    auto* const units = reinterpret_cast<char16_t*>(block.data() + decoded);
+    const auto map = [&](std::span<const char32_t> from, Side side,
+                         char16_t* to) {
+      for (size_t at = 0; at < from.size() && codes.complete;
+           at += kWindowBytes) {
+        const size_t size = std::min(kWindowBytes, from.size() - at);
+        MapCharacters(from.subspan(at, size), to + at,
+                      {.codes = &codes, .side = side});
+      }
+    };
+    map(x, Side::Pattern, units);
+    if (!codes.complete) {
+      return RunUnits(x, y, limit, _spare, found);
+    }
+    map(y, Side::Text, units + a_room);
+    return WithFolded({units, x.size()}, {units + a_room, y.size()}, units,
+                      units + a_room, [&](const auto& s, const auto& t) {
+                        return RunUnits(s, t, limit, _spare, found);
+                      });
+  }
+
   IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
                                      std::string_view b, uint64_t limit) {
+    if (unit == TextUnit::Character &&
+        std::min(a.size(), b.size()) >= 2 * kWindowColumns &&
+        (HasSupplementary(a) || HasSupplementary(b))) {
+      return RunSupplementary(a, b, limit);
+    }
     return WithUnits(
       unit, a, b, _units,
       [](size_t x, size_t y) { return PlannedWords<char16_t>(std::max(x, y)); },
@@ -928,7 +1010,8 @@ class PairRun {
 
   template<typename Unit>
   uint64_t RunUnits(std::span<const Unit> pattern, std::span<const Unit> text,
-                    uint64_t limit, std::span<uint64_t> spare) {
+                    uint64_t limit, std::span<uint64_t> spare,
+                    std::optional<Found> searched = {}) {
     _spare = spare;
     if (pattern.size() > text.size()) {
       std::swap(pattern, text);
@@ -954,12 +1037,9 @@ class PairRun {
       _credit += found ? 1 : -1;
       return found;
     };
-    const auto try_waves = [&](uint64_t last, uint64_t hopeless) {
-      return TryWaves<false>(pattern, text, static_cast<int64_t>(gap), last,
-                             hopeless);
-    };
     if (most <= kFewEdits) {
-      return try_waves(most, kNoLimit);
+      return TryWaves<false>(pattern, text, static_cast<int64_t>(gap), most,
+                             kNoLimit);
     }
     if (most <= kMostNarrow<uint64_t> && pattern.size() < 2 * kWindowColumns) {
       return BlockExceeds(pattern, text, most)
@@ -971,16 +1051,13 @@ class PairRun {
     }
     const uint64_t largest = Core::Largest(pattern.size(), text.size());
     uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
-    uint64_t estimate = largest;
-    if (!LookUnrelated(pattern, text)) {
-      const WavePlan plan = PlanWaves(most, text.size());
-      if (gap <= plan.last) {
-        estimate = try_waves(plan.last, plan.hopeless);
-        if (estimate <= plan.last + (plan.last == most ? 1 : 0)) {
-          return estimate;
-        }
+    if (!searched) {
+      searched = FindFewEdits(pattern, text, most);
+      if (searched->settled) {
+        return searched->distance;
       }
     }
+    const uint64_t estimate = searched->distance;
     if (2 * estimate > pattern.size() + text.size()) {
       bound = most;
     } else if (2 * estimate > largest) {
@@ -1478,16 +1555,10 @@ class EditKernel {
     if (_credit <= 0 || shorter < kLeastLong) {
       return false;
     }
-    const size_t gap = std::max(a.size(), b.size()) - shorter;
-    const auto plan = PairRun<Core>::PlanWaves(kNoLimit, shorter);
-    if (gap <= plan.last && !LookUnrelated(a, b)) {
-      const uint64_t distance = _pair.template TryWaves<false>(
-        a, b, std::ssize(b) - std::ssize(a), plan.last, plan.hopeless);
-      if (distance <= plan.last) {
-        _credit += kSettledGain;
-        Store(at, distance);
-        return true;
-      }
+    if (const auto found = _pair.FindFewEdits(a, b, kNoLimit); found.settled) {
+      _credit += kSettledGain;
+      Store(at, found.distance);
+      return true;
     }
     _credit -= kHeadCost;
     return false;

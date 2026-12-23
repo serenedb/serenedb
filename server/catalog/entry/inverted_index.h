@@ -62,6 +62,7 @@ namespace sdb::catalog {
 
 using ScorerOptions = irs::ScorerOptions;
 
+using persistence::ColumnRecord;
 using persistence::InvertedIndexSettings;
 using persistence::PkColumnKind;
 
@@ -198,6 +199,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     std::string_view normalized) const noexcept;
   ExpressionKeys FindExpressionKeys(std::string_view normalized) const noexcept;
   const InvertedIndexKey* FindKey(irs::field_id field_id) const noexcept;
+  const ColumnRecord* FindColumn(irs::field_id column_id) const noexcept;
   bool WritesField(const InvertedIndexKey& key) const noexcept {
     return FindKey(key.field_id) == &key;
   }
@@ -224,6 +226,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   CompressionByColumn declared_compression;
   irs::containers::FlatHashSet<irs::field_id> table_columns;
   std::vector<ConstraintKey> constraint_keys;
+  std::vector<ColumnRecord> columns;
 
  private:
   static constexpr uint32_t kNoKey = std::numeric_limits<uint32_t>::max();
@@ -317,6 +320,9 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
     duckdb::ClientContext& context) const final;
   duckdb::optional_idx GetLayoutVersion(
     duckdb::ClientContext& context) const final;
+
+  void StoreConfig(duckdb::CatalogTransaction transaction,
+                   std::shared_ptr<const InvertedIndexConfig> config) const;
 
   void CreateReindexJob(duckdb::CatalogTransaction transaction,
                         uint32_t interval_ms);

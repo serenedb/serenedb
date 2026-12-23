@@ -131,6 +131,7 @@ std::shared_ptr<const InvertedIndexConfig> FromPersisted(
        .columns = std::move(data.unique_key->columns),
        .expressions = std::move(data.unique_key->expressions)});
   }
+  config->columns = std::move(data.columns);
   return config;
 }
 
@@ -508,6 +509,14 @@ const InvertedIndexKey* InvertedIndexConfig::FindKey(
   return it == _field_keys.end() ? nullptr : &keys[it->second];
 }
 
+const ColumnRecord* InvertedIndexConfig::FindColumn(
+  irs::field_id column_id) const noexcept {
+  const auto it = absl::c_find_if(columns, [&](const ColumnRecord& column) {
+    return column.id == column_id;
+  });
+  return it == columns.end() ? nullptr : &*it;
+}
+
 std::string_view InvertedIndexConfig::StoredExpression(
   irs::field_id field_id) const noexcept {
   const auto* key = FindKey(field_id);
@@ -581,7 +590,8 @@ std::optional<ScorerOptions> TopKScorer(
 
 persistence::InvertedIndexData InvertedIndexEntry::ToPersisted() const {
   persistence::InvertedIndexData data{.pk = _config->pk,
-                                      .top_k_scorer = _config->top_k_scorer};
+                                      .top_k_scorer = _config->top_k_scorer,
+                                      .columns = _config->columns};
   data.keys.reserve(_config->keys.size());
   for (const auto& key : _config->keys) {
     data.keys.emplace_back(key);
@@ -765,6 +775,15 @@ std::unique_ptr<duckdb::CatalogEntry> InvertedIndexEntry::AlterEntry(
       });
   }
   return result;
+}
+
+void InvertedIndexEntry::StoreConfig(
+  duckdb::CatalogTransaction transaction,
+  std::shared_ptr<const InvertedIndexConfig> config) const {
+  auto altered = Copy(transaction.GetContext());
+  altered->Cast<InvertedIndexEntry>().SetConfig(std::move(config));
+  duckdb::ReplaceDefinitionInfo replace{altered->GetInfo()};
+  ParentSchema(transaction).Alter(transaction, replace);
 }
 
 void InvertedIndexEntry::CreateReindexJob(

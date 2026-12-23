@@ -104,11 +104,10 @@ struct SereneDBCreateIndexInfo final : duckdb::CreateIndexInfo {
 //   On error:           destructor drops the index (rollback)
 //
 // REINDEX passes (`SereneDBCreateIndexInfo::Pass()`) fill the EXISTING
-// index like a plain CREATE INDEX: no catalog object is touched, the
-// driver commits the removes before the pass, the sinks commit their
-// docs above them (domain ticks), and Finalize publishes the new
-// manifest. A died pass leaves the version mismatched, so the next tick
-// relaunches.
+// index like a plain CREATE INDEX: the driver commits the removes before
+// the pass, the sinks commit their docs above them (domain ticks), and
+// Finalize publishes the new manifest. A died pass leaves the version
+// mismatched, so the next tick relaunches.
 class SereneDBPhysicalCreateIndex final : public duckdb::PhysicalOperator {
  public:
   // Set by the planner when it splices the expression projection under this

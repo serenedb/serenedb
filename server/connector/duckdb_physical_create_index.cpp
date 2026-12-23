@@ -207,6 +207,17 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     }
   }
 
+  std::vector<catalog::ColumnRecord> columns;
+  if (_relation.type == duckdb::CatalogType::VIEW_ENTRY) {
+    columns.reserve(_info->column_ids.size());
+    for (size_t i = 0; i < _info->column_ids.size(); ++i) {
+      const auto position = _info->column_ids[i];
+      columns.push_back({.id = position,
+                         .name = _info->names[position].GetIdentifierName(),
+                         .type = _info->scan_types[i]});
+    }
+  }
+
   duckdb::optional_ptr<const duckdb::IndexCatalogEntry> created;
   duckdb::idx_t created_id;
   const auto extras = Extras();
@@ -227,16 +238,25 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     // The pass carries the index's name, resolved in the schema the statement
     // is qualified with -- the same pair every other lookup in this operator
     // uses.
-    const auto source = _schema_entry.GetEntry(
-      _schema_entry.GetCatalogTransaction(context),
-      duckdb::CatalogType::INDEX_ENTRY, extras->source_index);
-    created = source ? &source->Cast<duckdb::IndexCatalogEntry>() : nullptr;
-    if (!created) {
+    const auto transaction = _schema_entry.GetCatalogTransaction(context);
+    auto source = _schema_entry.GetEntry(
+      transaction, duckdb::CatalogType::INDEX_ENTRY, extras->source_index);
+    if (!source) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("REINDEX: source index \"",
                               extras->source_index.GetIdentifierName(),
                               "\" vanished mid-refresh"));
     }
+    if (const auto& index = source->Cast<catalog::InvertedIndexEntry>();
+        index.Config()->columns.empty()) {
+      auto config =
+        std::make_shared<catalog::InvertedIndexConfig>(*index.Config());
+      config->columns = std::move(columns);
+      index.StoreConfig(transaction, std::move(config));
+      source = _schema_entry.GetEntry(
+        transaction, duckdb::CatalogType::INDEX_ENTRY, extras->source_index);
+    }
+    created = &source->Cast<duckdb::IndexCatalogEntry>();
     created_id = created->oid;
   } else {
     const auto transaction =
@@ -247,9 +267,11 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
     }
     auto entry = _schema_entry.CreateIndex(transaction, *_info, _relation);
     if (entry) {
+      SDB_IF_FAILURE("view_index_without_columns") { columns.clear(); }
       auto& index_entry = entry->Cast<catalog::InvertedIndexEntry>();
       auto config = BindInvertedIndexConfig(context, index_entry, _relation,
-                                            _bound_expressions, pk_type);
+                                            _bound_expressions, pk_type,
+                                            std::move(columns));
       if (_info->constraint_type == duckdb::IndexConstraintType::UNIQUE &&
           catalog::IsSearchTable(_relation)) {
         auto& table = _relation.Cast<catalog::SearchTableEntry>();

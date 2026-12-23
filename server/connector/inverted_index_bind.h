@@ -49,11 +49,13 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> ResolveOpclassTokenizer(
 
 // The runtime config of a fresh CREATE INDEX, from the entry duckdb built out
 // of the statement plus the binder's output: the bound key expressions and,
-// for a view-backed index, the row key type the view planner derived.
+// for a view-backed index, the row key type the view planner derived and the
+// columns the index uses.
 std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
   const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
-  const duckdb::LogicalType& generated_pk_type);
+  const duckdb::LogicalType& generated_pk_type,
+  std::vector<catalog::ColumnRecord> columns);
 
 }  // namespace sdb::connector

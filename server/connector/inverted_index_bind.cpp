@@ -1317,7 +1317,8 @@ std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::ClientContext& context, const duckdb::IndexCatalogEntry& entry,
   duckdb::CatalogEntry& relation,
   const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
-  const duckdb::LogicalType& generated_pk_type) {
+  const duckdb::LogicalType& generated_pk_type,
+  std::vector<catalog::ColumnRecord> columns) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
   auto top_k_scorer = catalog::TopKScorer(context, entry.options);
   const auto pk = ResolvePkColumn(
@@ -1332,6 +1333,7 @@ std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   }
   config->top_k_scorer = std::move(top_k_scorer);
   config->pk = pk;
+  config->columns = std::move(columns);
   return config;
 }
 

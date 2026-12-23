@@ -79,12 +79,21 @@ struct UniqueKeyRecord {
   std::vector<std::string> expressions;
 };
 
+struct ColumnRecord {
+  irs::field_id id = irs::field_limits::invalid();
+  std::string name;
+  duckdb::LogicalType type;
+
+  bool operator==(const ColumnRecord& rhs) const = default;
+};
+
 struct InvertedIndexData {
   PkColumnKind pk = PkColumnKind::Has;
   std::vector<KeyRecord> keys;
   irs::containers::NodeHashMap<irs::field_id, FieldRecord> fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
   std::optional<UniqueKeyRecord> unique_key;
+  std::vector<ColumnRecord> columns;
 };
 
 }  // namespace sdb::catalog::persistence

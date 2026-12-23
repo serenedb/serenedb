@@ -156,7 +156,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
     for (const auto& key : KeyIndexes(table)) {
       if (Allows<"attrelid">(key.index_oid)) {
         IndexColumns(key.index_oid, table, KeyAttnums(table.GetColumns(), key),
-                     {});
+                     {}, nullptr);
       }
     }
   }
@@ -188,7 +188,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
             : FindById(index.table_oid)) {
       IndexColumns(index.oid, *relation,
                    IndexAttnums(Context(), index, *relation),
-                   IndexExpressions(index));
+                   IndexExpressions(index), &index);
     }
   }
 
@@ -228,7 +228,8 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
   template<typename R>
   void IndexColumns(
     duckdb::idx_t oid, duckdb::CatalogEntry& relation, const R& attnums,
-    std::span<const duckdb::ParsedExpression* const> expressions) {
+    std::span<const duckdb::ParsedExpression* const> expressions,
+    const duckdb::IndexCatalogEntry* index) {
     const auto columns =
       relation.type == duckdb::CatalogType::VIEW_ENTRY
         ? ViewColumns(Context(), relation.Cast<duckdb::ViewCatalogEntry>())
@@ -244,7 +245,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
         continue;
       }
       const auto type = IndexExpressionType(
-        Context(), relation, *expressions[static_cast<size_t>(attnum)]);
+        Context(), *index, relation, *expressions[static_cast<size_t>(attnum)]);
       Emit<kColumn>({oid, name, ++attnum, type});
     }
   }

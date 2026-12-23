@@ -1,0 +1,96 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+COPY (SELECT 1 AS id, 'red fox' AS body, 'plain' AS note) TO '${__TEST_DIR__}/vicr.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vicr_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vicr.parquet');
+
+
+statement ok
+CREATE INDEX vicr_new ON vicr_v USING inverted(id, note);
+
+
+statement ok
+SET sdb_faults = 'view_index_without_columns';
+
+
+statement ok
+CREATE INDEX vicr_old ON vicr_v USING inverted(id, note);
+
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/vicr.parquet' (FORMAT parquet);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM vicr_v;
+----
+count
+1
+
+
+connection after_crash
+query
+SELECT attrelid::regclass AS index, attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute
+WHERE attrelid IN ('vicr_new'::regclass, 'vicr_old'::regclass) ORDER BY attrelid::regclass::text, attnum;
+----
+index	attname	type
+vicr_new	id	integer
+vicr_new	note	text
+vicr_old	id	integer
+vicr_old	note	unknown
+
+
+connection after_crash
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body, 'plain' AS note UNION ALL SELECT 2, 'grey owl', 'a fox') TO '${__TEST_DIR__}/vicr.parquet' (FORMAT parquet);
+
+
+connection after_crash
+statement ok
+REINDEX INDEX vicr_old;
+
+
+connection after_crash
+query
+SELECT id FROM vicr_old WHERE note = 'a fox';
+----
+id
+2
+
+
+connection after_crash
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/vicr.parquet' (FORMAT parquet);
+
+
+connection after_crash
+query
+SELECT count(*) FROM vicr_v;
+----
+count
+1
+
+
+connection after_crash
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'vicr_old'::regclass ORDER BY attnum;
+----
+attname	type
+id	integer
+note	text

@@ -15,18 +15,17 @@ namespace duckdb {
 
 MoveConstantsRule::MoveConstantsRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
-	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto arithmetic = std::make_unique<FunctionExpressionMatcher>();
 	// we handle multiplication, addition and subtraction because those are "easy"
 	// integer division makes the division case difficult
 	// e.g. [x / 2 = 3] means [x = 6 OR x = 7] because of truncation -> no clean rewrite rules
-	static const case_insensitive_set_view_t arithmetic_functions {"+", "-", "*"};
-	arithmetic->function = std::make_unique<ManyFunctionMatcher>(&arithmetic_functions);
+	auto arithmetic = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"+", "-", "*"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
 	// we match only on integral numeric types
 	arithmetic->type = std::make_unique<IntegerTypeMatcher>();
-	auto child_constant_matcher = std::make_unique<ConstantExpressionMatcher>();
+	auto child_constant_matcher = std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
 	auto child_expression_matcher = std::make_unique<ExpressionMatcher>();
 	child_constant_matcher->type = std::make_unique<IntegerTypeMatcher>();
 	child_expression_matcher->type = std::make_unique<IntegerTypeMatcher>();
@@ -237,12 +236,11 @@ static bool NaNGuardIsDisjunctive(ExpressionType comparison_type) {
 
 MoveUnaryMinusRule::MoveUnaryMinusRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
-	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	op->policy = SetMatcher::Policy::UNORDERED;
 
 	// match a unary minus over a numeric expression, e.g. [-x = -5] or [-x < -3.14]
-	auto negation = std::make_unique<FunctionExpressionMatcher>();
-	negation->function = std::make_unique<SpecificFunctionMatcher>("-");
+	auto negation = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {{"-"}, {LogicalTypeId::ANY}});
 	negation->type = std::make_unique<NumericTypeMatcher>();
 	negation->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	negation->policy = SetMatcher::Policy::ORDERED;

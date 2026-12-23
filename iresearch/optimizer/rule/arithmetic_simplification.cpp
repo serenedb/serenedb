@@ -10,12 +10,11 @@ namespace duckdb {
 
 ArithmeticSimplificationRule::ArithmeticSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on an OperatorExpression that has a ConstantExpression as child
-	auto op = std::make_unique<FunctionExpressionMatcher>();
-	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	auto op = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"+", "-", "*", "/", "//"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
+	op->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	op->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	op->policy = SetMatcher::Policy::SOME;
-	static const case_insensitive_set_view_t arithmetic_functions {"+", "-", "*", "/", "//"};
-	op->function = std::make_unique<ManyFunctionMatcher>(&arithmetic_functions);
 	// and only with numeric results
 	op->type = std::make_unique<NumericTypeMatcher>();
 	op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();

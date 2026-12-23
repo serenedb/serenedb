@@ -13,12 +13,10 @@
 namespace duckdb {
 
 DatePartSimplificationRule::DatePartSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	func->function = std::make_unique<SpecificFunctionMatcher>("date_part");
-	auto specifier = std::make_unique<ConstantExpressionMatcher>();
 	// only the single-part overload is simplified - the struct overload takes a constant LIST of part names
-	specifier->type = std::make_unique<SpecificTypeMatcher>(LogicalType::VARCHAR);
-	func->matchers.push_back(std::move(specifier));
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"date_part"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	root = std::move(func);

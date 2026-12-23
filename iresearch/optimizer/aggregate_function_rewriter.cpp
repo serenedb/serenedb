@@ -67,8 +67,7 @@ static std::unique_ptr<SetTypesMatcher> GetSmallIntegerTypesMatcher() {
 class AvgRewriteRule : public AggregateRewriteRule {
 public:
 	explicit AvgRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
-		auto op = std::make_unique<AggregateExpressionMatcher>();
-		op->function = std::make_unique<SpecificFunctionMatcher>("avg");
+		auto op = std::make_unique<AggregateExpressionMatcher>(FunctionMatcher {{"avg"}, {LogicalTypeId::ANY}});
 		op->type = std::make_unique<NumericTypeMatcher>();
 		op->policy = SetMatcher::Policy::ORDERED;
 		auto child_matcher = std::make_unique<StableExpressionMatcher>();
@@ -117,14 +116,13 @@ class SumRewriteRule : public AggregateRewriteRule {
 public:
 	explicit SumRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
 		// Match SUM(x + C) or SUM(C + x) on integer types
-		auto op = std::make_unique<AggregateExpressionMatcher>();
-		op->function = std::make_unique<SpecificFunctionMatcher>("sum");
+		auto op = std::make_unique<AggregateExpressionMatcher>(FunctionMatcher {{"sum"}, {LogicalTypeId::ANY}});
 		op->policy = SetMatcher::Policy::UNORDERED;
 
-		auto arithmetic = std::make_unique<FunctionExpressionMatcher>();
-		arithmetic->function = std::make_unique<SpecificFunctionMatcher>("+");
+		auto arithmetic = std::make_unique<FunctionExpressionMatcher>(
+		    FunctionMatcher {{"+"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
 		arithmetic->type = std::make_unique<IntegerTypeMatcher>();
-		auto child_constant_matcher = std::make_unique<ConstantExpressionMatcher>();
+		auto child_constant_matcher = std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
 		auto child_expression_matcher = std::make_unique<StableExpressionMatcher>();
 		child_constant_matcher->type = GetSmallIntegerTypesMatcher();
 		child_expression_matcher->type = GetSmallIntegerTypesMatcher();
@@ -189,7 +187,8 @@ public:
 
 class OrderedAggregateMatcher : public ExpressionMatcher {
 public:
-	OrderedAggregateMatcher() : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE) {
+	explicit OrderedAggregateMatcher(FunctionMatcher function)
+	    : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE), function(std::move(function)) {
 	}
 
 	bool Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) override {
@@ -202,7 +201,7 @@ public:
 		if (expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
 			return false;
 		}
-		if (!FunctionMatcher::Match(function, expr.Function().GetName())) {
+		if (!function.Match(expr.Function().GetName(), expr.GetChildren())) {
 			return false;
 		}
 		if (!SetMatcher::Match(matchers, expr.GetChildrenMutable(), bindings, policy)) {
@@ -224,8 +223,8 @@ public:
 
 	//! The matchers for the child expressions
 	std::vector<std::unique_ptr<ExpressionMatcher>> matchers;
-	//! The function name to match
-	std::unique_ptr<FunctionMatcher> function;
+	//! The function to match
+	FunctionMatcher function;
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
 	//! The matchers for the order by expressions
@@ -235,8 +234,7 @@ public:
 class ListRewriteRule : public AggregateRewriteRule {
 public:
 	explicit ListRewriteRule(Optimizer &optimizer) : AggregateRewriteRule(optimizer) {
-		auto op = std::make_unique<OrderedAggregateMatcher>();
-		op->function = std::make_unique<SpecificFunctionMatcher>("list");
+		auto op = std::make_unique<OrderedAggregateMatcher>(FunctionMatcher {{"list"}, {LogicalTypeId::ANY}});
 		op->policy = SetMatcher::Policy::ORDERED;
 		op->matchers.push_back(std::make_unique<StableExpressionMatcher>());
 		op->order_bys.emplace_back(std::make_unique<BindingMatcher>(idx_t(1)));

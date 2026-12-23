@@ -27,20 +27,19 @@ StringPrefixRule::StringPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter
 	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t slice_functions {"left", "array_slice", "list_slice", "substring",
-	                                                          "substr"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&slice_functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"left", "substring", "substr"}, {LogicalTypeId::VARCHAR, LogicalTypeId::BIGINT}}.Or(
+	        {"array_slice", "list_slice"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY, LogicalTypeId::ANY}));
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
 
 	// Allow both two-argument and three-argument prefix extraction functions
 	func->policy = SetMatcher::Policy::SOME_ORDERED;
 	op->matchers.push_back(std::move(func));
 
-	auto constant = std::make_unique<ConstantExpressionMatcher>();
+	auto constant = std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
 	constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
 	op->matchers.push_back(std::move(constant));
 
@@ -52,16 +51,15 @@ InstrPrefixRule::InstrPrefixRule(ExpressionRewriter &rewriter) : Rule(rewriter) 
 	op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(ExpressionType::COMPARE_EQUAL);
 	op->policy = SetMatcher::Policy::UNORDERED;
 
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t position_functions {"instr", "position", "strpos"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&position_functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"instr", "position", "strpos"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
 	func->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
 	func->policy = SetMatcher::Policy::ORDERED;
 	op->matchers.push_back(std::move(func));
 
-	auto constant = std::make_unique<ConstantExpressionMatcher>();
+	auto constant = std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip);
 	constant->type = std::make_unique<TypeMatcherId>(LogicalTypeId::BIGINT);
 	op->matchers.push_back(std::move(constant));
 
@@ -177,7 +175,7 @@ std::unique_ptr<Expression> InstrPrefixRule::Apply(LogicalOperator &op, std::vec
 	auto &position = bindings[4].get().Cast<BoundConstantExpression>();
 
 	// If requested position is 1, rewrite as prefix comparison.
-	if (position.GetValue().IsNull() || position.GetValue().GetValue<int64_t>() != 1) {
+	if (position.GetValue().GetValue<int64_t>() != 1) {
 		return nullptr;
 	}
 

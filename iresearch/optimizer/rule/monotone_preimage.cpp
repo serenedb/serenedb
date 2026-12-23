@@ -20,7 +20,7 @@ MonotonePreimageRule::MonotonePreimageRule(ExpressionRewriter &rewriter) : Rule(
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 	op->policy = SetMatcher::Policy::UNORDERED;
 	op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-	auto func = std::make_unique<FunctionExpressionMatcher>();
+	auto func = std::make_unique<FunctionExpressionMatcher>(std::nullopt);
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	op->matchers.push_back(std::move(func));

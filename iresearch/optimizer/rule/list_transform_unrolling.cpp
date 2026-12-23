@@ -30,10 +30,9 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
 } // namespace
 
 ListTransformUnrollingRule::ListTransformUnrollingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"list_transform", "array_transform", "list_apply",
-	                                                    "array_apply", "apply"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"list_transform", "array_transform", "list_apply", "array_apply", "apply"},
+	                     {LogicalTypeId::LIST, LogicalTypeId::ANY}});
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
 }

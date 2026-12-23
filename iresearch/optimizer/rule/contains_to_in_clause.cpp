@@ -8,10 +8,9 @@
 namespace duckdb {
 
 ContainsToInClauseRule::ContainsToInClauseRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"contains", "list_contains", "list_has", "array_contains",
-	                                                    "array_has"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"contains", "list_contains", "list_has", "array_contains", "array_has"},
+	                     {LogicalTypeId::LIST, LogicalTypeId::ANY}});
 	func->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
@@ -33,11 +32,6 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 	if (list_val.IsNull()) {
 		changes_made = true;
 		return std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN));
-	}
-
-	// For other types (i.e., string/map/struct) leave them alone.
-	if (list_val.type().id() != LogicalTypeId::LIST) {
-		return nullptr;
 	}
 
 	// Collect non-NULL elements from the list.

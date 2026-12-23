@@ -138,8 +138,7 @@ std::unique_ptr<Expression> Inline(const BoundFunctionExpression &invoke) {
 } // namespace
 
 InvokeInliningRule::InvokeInliningRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	func->function = std::make_unique<SpecificFunctionMatcher>(InvokeFun::Name);
+	auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {{InvokeFun::Name}, {LogicalTypeId::ANY}});
 	func->policy = SetMatcher::Policy::SOME;
 	root = std::move(func);
 }

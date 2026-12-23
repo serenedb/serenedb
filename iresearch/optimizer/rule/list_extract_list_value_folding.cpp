@@ -8,12 +8,10 @@
 namespace duckdb {
 
 ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"list_extract", "array_extract"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"list_extract", "array_extract"}, {LogicalTypeId::LIST, LogicalTypeId::BIGINT}});
 	func->policy = SetMatcher::Policy::ORDERED;
-	auto list = std::make_unique<FunctionExpressionMatcher>();
-	list->function = std::make_unique<SpecificFunctionMatcher>("list_value");
+	auto list = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {{"list_value"}, {LogicalTypeId::ANY}});
 	list->policy = SetMatcher::Policy::SOME;
 	func->matchers.push_back(std::move(list));
 	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
@@ -30,8 +28,7 @@ std::unique_ptr<Expression> ListExtractListValueFoldingRule::Apply(LogicalOperat
 		return nullptr;
 	}
 	Value index;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), index_expr, index) || index.IsNull() ||
-	    index.type().id() != LogicalTypeId::BIGINT) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), index_expr, index) || index.IsNull()) {
 		return nullptr;
 	}
 	const auto offset = BigIntValue::Get(index);

@@ -13,13 +13,12 @@ namespace duckdb {
 
 LikeOptimizationRule::LikeOptimizationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	// match on a FunctionExpression that has a foldable ConstantExpression
-	auto func = std::make_unique<FunctionExpressionMatcher>();
-	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
-	func->policy = SetMatcher::Policy::ORDERED;
 	// we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"), ILIKE ("~~*"), and NOT ILIKE ("!~~*")
-	static const case_insensitive_set_view_t like_functions {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&like_functions);
+	auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher {
+	    {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
+	func->matchers.push_back(std::make_unique<ExpressionMatcher>());
+	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
+	func->policy = SetMatcher::Policy::ORDERED;
 	root = std::move(func);
 }
 

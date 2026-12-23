@@ -44,12 +44,20 @@ bool FunctionExpressionMatcher::CanMatch(ExpressionClass expression_class, Expre
 	if (!ExpressionMatcher::CanMatch(expression_class, expression_type, function_name)) {
 		return false;
 	}
-	return !function || !function_name || function->Match(*function_name);
+	return !function || !function_name || function->MatchName(*function_name);
 }
 
 bool FoldableConstantMatcher::CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
                                        optional_ptr<const Identifier> function_name) const {
 	return expression_class != ExpressionClass::BOUND_LAMBDA && !Expression::IsNeverFoldable(expression_class);
+}
+
+bool ConstantExpressionMatcher::Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) {
+	if (_null == NullConstant::Skip && expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	    expr.Cast<BoundConstantExpression>().GetValue().IsNull()) {
+		return false;
+	}
+	return ExpressionMatcher::Match(expr, bindings);
 }
 
 bool CaseExpressionMatcher::Match(Expression &expr_p, std::vector<std::reference_wrapper<Expression>> &bindings) {
@@ -143,7 +151,7 @@ bool FunctionExpressionMatcher::Match(Expression &expr_p, std::vector<std::refer
 		return false;
 	}
 	auto &expr = expr_p.Cast<BoundFunctionExpression>();
-	if (!FunctionMatcher::Match(function, expr.Function().GetName())) {
+	if (function && !function->Match(expr.Function().GetName(), expr.GetChildren())) {
 		return false;
 	}
 	if (!SetMatcher::Match(matchers, expr.GetChildrenMutable(), bindings, policy)) {
@@ -160,7 +168,7 @@ bool AggregateExpressionMatcher::Match(Expression &expr_p, std::vector<std::refe
 	if (expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
 		return false;
 	}
-	if (!FunctionMatcher::Match(function, expr.Function().GetName())) {
+	if (!function.Match(expr.Function().GetName(), expr.GetChildren())) {
 		return false;
 	}
 	// we should create matchers for these in the future

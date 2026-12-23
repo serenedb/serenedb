@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/optimizer/matcher/expression_type_matcher.hpp"
 #include "iresearch/optimizer/matcher/set_matcher.hpp"
@@ -39,10 +41,21 @@ public:
 	std::unique_ptr<TypeMatcher> type;
 };
 
+enum class NullConstant : uint8_t {
+	Skip,
+	Match,
+};
+
 class ConstantExpressionMatcher : public ExpressionMatcher {
 public:
-	ConstantExpressionMatcher() : ExpressionMatcher(ExpressionClass::BOUND_CONSTANT) {
+	explicit ConstantExpressionMatcher(NullConstant null)
+	    : ExpressionMatcher(ExpressionClass::BOUND_CONSTANT), _null(null) {
 	}
+
+	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
+
+private:
+	NullConstant _null;
 };
 
 class CaseExpressionMatcher : public ExpressionMatcher {
@@ -118,14 +131,15 @@ public:
 
 class FunctionExpressionMatcher : public ExpressionMatcher {
 public:
-	FunctionExpressionMatcher() : ExpressionMatcher(ExpressionClass::BOUND_FUNCTION) {
+	explicit FunctionExpressionMatcher(std::optional<FunctionMatcher> function)
+	    : ExpressionMatcher(ExpressionClass::BOUND_FUNCTION), function(std::move(function)) {
 	}
 	//! The matchers for the child expressions
 	std::vector<std::unique_ptr<ExpressionMatcher>> matchers;
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
-	//! The function name to match
-	std::unique_ptr<FunctionMatcher> function;
+	//! The functions to match (std::nullopt for ANY)
+	std::optional<FunctionMatcher> function;
 
 	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
 	bool CanMatch(ExpressionClass expression_class, ExpressionType expression_type,
@@ -134,14 +148,15 @@ public:
 
 class AggregateExpressionMatcher : public ExpressionMatcher {
 public:
-	AggregateExpressionMatcher() : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE) {
+	explicit AggregateExpressionMatcher(FunctionMatcher function)
+	    : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE), function(std::move(function)) {
 	}
 	//! The matchers for the child expressions
 	std::vector<std::unique_ptr<ExpressionMatcher>> matchers;
 	//! The set matcher matching policy to use
 	SetMatcher::Policy policy;
-	//! The function name to match
-	std::unique_ptr<FunctionMatcher> function;
+	//! The aggregates to match
+	FunctionMatcher function;
 
 	bool Match(Expression &expr, std::vector<std::reference_wrapper<Expression>> &bindings) override;
 };

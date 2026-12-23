@@ -1,0 +1,135 @@
+statement ok
+CREATE TABLE rft (id INT, s TEXT, b BYTEA);
+
+
+statement ok
+INSERT INTO rft VALUES (1, 'xabc', 'xabc'), (2, 'abc', 'abc'), (3, 'abcx', 'abcx'), (4, 'a1', 'a1'), (5, '1', '1'), (6, NULL, NULL);
+
+
+query
+SELECT id, s ~ '(?:)abc' AS begin, s ~ 'abc(?:)' AS end, s ~ '(?:)abc(?:)' AS both, s ~ '^(?:)abc' AS anchored, s ~ '(?:).*c$' AS to_end FROM rft ORDER BY id;
+----
+id	begin	end	both	anchored	to_end
+1	t	t	t	f	t
+2	t	t	t	t	t
+3	t	t	t	t	f
+4	f	f	f	f	f
+5	f	f	f	f	f
+6	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id FROM rft WHERE s ~ 'a.c' ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM rft WHERE s ~ '^a.*c' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rft WHERE s ~ '.bc$' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id, regexp_replace(s, '^(abc)$', '\0') AS zero, regexp_replace(s, '^(abc)$', '\1') AS one FROM rft WHERE id < 4 ORDER BY id;
+----
+id	zero	one
+1	xabc	xabc
+2	\0	abc
+3	abcx	abcx
+
+
+query
+SELECT id FROM rft WHERE position('ab'::BYTEA IN b) = 1 ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rft WHERE position('ab' IN s) = 1 ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM (SELECT id, s, 'ab'::TEXT AS p FROM rft UNION ALL SELECT id, s, NULL FROM rft) q WHERE strpos(s, p) = 1 ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rft WHERE substring(s FROM '1') = '1' ORDER BY id;
+----
+id
+4
+5
+
+
+query
+SELECT id FROM rft WHERE substring(s FROM 'b.') = 'bc' ORDER BY id;
+----
+id
+1
+2
+3
+
+
+query
+SELECT id FROM rft WHERE substring(s, 'x$') = 'x' ORDER BY id;
+----
+id
+3
+
+
+query
+SELECT id FROM rft WHERE substring(b FROM 1 FOR 2) = 'ab'::BYTEA ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rft WHERE substring(s FROM 1 FOR 2) = 'ab' ORDER BY id;
+----
+id
+2
+3
+
+
+query
+SELECT id FROM rft WHERE left(s, 1) = 'a' ORDER BY id;
+----
+id
+2
+3
+4
+
+
+query
+SELECT id FROM rft WHERE left(s, NULL) = 'a' ORDER BY id;
+----
+id
+
+
+statement ok
+DROP TABLE rft;

@@ -21,14 +21,13 @@ namespace duckdb {
 DateTruncSimplificationRule::DateTruncSimplificationRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto op = std::make_unique<ComparisonExpressionMatcher>();
 
-	auto lhs = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t date_trunc_functions {"date_trunc", "datetrunc"};
-	lhs->function = std::make_unique<ManyFunctionMatcher>(&date_trunc_functions);
-	lhs->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
+	auto lhs = std::make_unique<FunctionExpressionMatcher>(
+	    FunctionMatcher {{"date_trunc", "datetrunc"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
+	lhs->matchers.push_back(std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
 	lhs->matchers.push_back(std::make_unique<ExpressionMatcher>());
 	lhs->policy = SetMatcher::Policy::ORDERED;
 
-	auto rhs = std::make_unique<ConstantExpressionMatcher>();
+	auto rhs = std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
 
 	op->matchers.push_back(std::move(lhs));
 	op->matchers.push_back(std::move(rhs));

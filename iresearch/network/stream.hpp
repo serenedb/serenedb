@@ -131,6 +131,7 @@ class Stream final {
   }
   void Wake();
   void Interrupt();
+  void HearInterrupts() noexcept { _hears_interrupts = true; }
   ptrdiff_t ReadSome(std::span<char> into);
   bool ReadExactly(std::span<char> into);
   bool Write(std::span<const asio_ns::const_buffer> pieces);
@@ -224,6 +225,8 @@ class Stream final {
  private:
   friend struct TlsGlue;
 
+  class Statement;
+
   template<typename Deliver, typename Handler>
   struct ReadOp {
     Stream* stream;
@@ -304,9 +307,6 @@ class Stream final {
   struct FillOp;
 
   template<typename Arm>
-  asio_ns::error_code AwaitUntil(Arm&& arm, Clock::time_point deadline,
-                                 size_t& bytes, bool& expired);
-  template<typename Arm>
   asio_ns::error_code Await(Arm&& arm, size_t& bytes);
   template<typename Arm>
   asio_ns::error_code AwaitWakeable(Arm&& arm, Clock::time_point until,
@@ -346,6 +346,7 @@ class Stream final {
   bool _injected = false;
   bool _timed_out = false;
   bool _certificate_requested = false;
+  bool _hears_interrupts = false;
   bool _wait_canceled = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;

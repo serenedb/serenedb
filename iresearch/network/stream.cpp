@@ -508,24 +508,57 @@ bool Stream::FailErrno(std::string_view what, int error) {
   return Fail(absl::StrCat(what, ": ", std::strerror(error)));
 }
 
-template<typename Arm>
-asio_ns::error_code Stream::AwaitUntil(Arm&& arm, Clock::time_point deadline,
-                                       size_t& bytes, bool& expired) {
-  _wait_canceled = false;
-  const auto waited = AwaitIo(
-    _socket.get_executor(), std::forward<Arm>(arm), [this] { CancelWait(); },
-    deadline);
-  expired = waited.timed_out;
-  bytes = waited.bytes;
-  return waited.ec;
-}
+class Stream::Statement final : public duckdb::InterruptListener {
+ public:
+  explicit Statement(Stream& stream)
+    : _stream{stream},
+      _account{stream._hears_interrupts
+                 ? duckdb::TaskScheduler::CurrentAccount()
+                 : nullptr} {
+    if (_account) {
+      _account->interrupts.Listen(*this);
+    }
+  }
+
+  ~Statement() {
+    if (_account) {
+      _account->interrupts.Unlisten(*this);
+    }
+  }
+
+  Statement(const Statement&) = delete;
+  Statement& operator=(const Statement&) = delete;
+
+  void Interrupted() noexcept final {
+    absl::MutexLock lock{&_stream._wake_mutex};
+    _interrupted = true;
+    if (_stream._waiting || _stream._blocked) {
+      _stream.PostWakeCancel();
+    }
+  }
+
+  bool WasInterrupted() const noexcept { return _interrupted; }
+
+  Clock::time_point Deadline() const {
+    return _account ? _account->interrupts.Deadline()
+                    : Clock::time_point::max();
+  }
+
+  bool Stopped() const { return _account && _account->interrupts.StopReason(); }
+
+ private:
+  Stream& _stream;
+  const std::shared_ptr<duckdb::SchedulerAccount> _account;
+  bool _interrupted = false;
+};
 
 template<typename Arm>
 asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
   bytes = 0;
+  Statement statement{*this};
   {
     absl::MutexLock lock{&_wake_mutex};
-    if (_interrupted) {
+    if (_interrupted || statement.WasInterrupted()) {
       return asio_ns::error::interrupted;
     }
   }
@@ -536,18 +569,19 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
       arm(std::forward<decltype(handler)>(handler));
       absl::MutexLock lock{&_wake_mutex};
       _blocked = true;
-      if (_interrupted) {
+      if (_interrupted || statement.WasInterrupted()) {
         PostWakeCancel();
       }
     },
     [this] { Cancel(); },
-    [this] {
+    [&] {
+      const auto deadline = std::min(_deadline, statement.Deadline());
       if (_stall == Clock::duration::max()) {
-        return _deadline;
+        return deadline;
       }
       const Clock::time_point progress{
         Clock::duration{_progress.load(std::memory_order_relaxed)}};
-      return std::min(_deadline, progress + _stall);
+      return std::min(deadline, progress + _stall);
     });
   bytes = waited.bytes;
   {
@@ -557,6 +591,9 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
     if (_interrupted) {
       return asio_ns::error::interrupted;
     }
+  }
+  if (waited.ec && statement.Stopped()) {
+    return asio_ns::error::interrupted;
   }
   if (waited.timed_out) {
     _timed_out = true;
@@ -1090,23 +1127,35 @@ bool Stream::TakeWoken() {
 template<typename Arm>
 asio_ns::error_code Stream::AwaitWakeable(Arm&& arm, Clock::time_point until,
                                           size_t& bytes, bool& expired) {
-  const auto ec = AwaitUntil(
+  Statement statement{*this};
+  _wait_canceled = false;
+  const auto waited = AwaitIo(
+    _socket.get_executor(),
     [&](auto&& handler) {
       arm(std::forward<decltype(handler)>(handler));
       absl::MutexLock lock{&_wake_mutex};
       _waiting = true;
-      if (_woken) {
+      if (_woken || statement.WasInterrupted()) {
         PostWakeCancel();
       }
     },
-    until, bytes, expired);
-  absl::MutexLock lock{&_wake_mutex};
-  _waiting = false;
-  AwaitWakeCancels();
-  if (expired || ec == asio_ns::error::operation_aborted) {
-    _woken = false;
+    [this] { CancelWait(); },
+    [&] { return std::min(until, statement.Deadline()); });
+  bytes = waited.bytes;
+  expired = waited.timed_out;
+  {
+    absl::MutexLock lock{&_wake_mutex};
+    _waiting = false;
+    AwaitWakeCancels();
+    if (expired || waited.ec == asio_ns::error::operation_aborted) {
+      _woken = false;
+    }
   }
-  return ec;
+  if (waited.ec && statement.Stopped()) {
+    expired = false;
+    return asio_ns::error::interrupted;
+  }
+  return waited.ec;
 }
 
 void Stream::Wake() {
@@ -1129,7 +1178,7 @@ void Stream::PostWakeCancel() {
   ++_wake_cancels;
   asio_ns::post(_socket.get_executor(), [this] {
     absl::MutexLock lock{&_wake_mutex};
-    if (_waiting || (_blocked && _interrupted)) {
+    if (_waiting || _blocked) {
       CancelWait();
     }
     --_wake_cancels;

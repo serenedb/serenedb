@@ -52,16 +52,16 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 		query_progress.Initialize();
 	}
 	// Set query deadline if max_execution_time is configured
+	optional_idx deadline;
 	auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
 	if (max_execution_time > 0) {
-		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1000000));
-	} else {
-		query_deadline.SetInvalid();
+		deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1000000));
 	}
 	if (caller && caller->query_deadline.IsValid() &&
-	    (!query_deadline.IsValid() || caller->query_deadline.GetIndex() < query_deadline.GetIndex())) {
-		query_deadline = caller->query_deadline;
+	    (!deadline.IsValid() || caller->query_deadline.GetIndex() < deadline.GetIndex())) {
+		deadline = caller->query_deadline;
 	}
+	SetDeadline(deadline);
 	// Notify any registered state of query begin
 	for (auto &state : registered_state->States()) {
 		state->QueryBegin(*this);
@@ -104,7 +104,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 	active_query->progress_bar.reset();
 	D_ASSERT(active_query.get());
 	active_query.reset();
-	query_deadline.SetInvalid();
+	SetDeadline(optional_idx());
 	{
 		absl::MutexLock guard(query_progress_lock);
 		query_progress.Initialize();

@@ -53,6 +53,9 @@ void PostgresTransaction::Commit() {
 	}
 }
 void PostgresTransaction::Rollback() {
+	if (connection) {
+		connection->GetConn().AbandonCopy();
+	}
 	if (transaction_state == PostgresTransactionState::TRANSACTION_STARTED) {
 		transaction_state = PostgresTransactionState::TRANSACTION_FINISHED;
 		auto &con = GetConnectionRaw();

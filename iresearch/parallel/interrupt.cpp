@@ -2,6 +2,8 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/time_point.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/parallel/interrupt_listeners.hpp"
@@ -41,6 +43,31 @@ bool InterruptListeners::Sleep(absl::Duration duration) {
 	absl::MutexLock guard(&lock);
 	lock.AwaitWithTimeout(absl::Condition(&interrupted), duration);
 	return !interrupted;
+}
+
+void InterruptListeners::SetDeadline(optional_idx ticks) {
+	deadline.store(ticks, std::memory_order_relaxed);
+}
+
+std::chrono::steady_clock::time_point InterruptListeners::Deadline() const {
+	const auto ticks = deadline.load(std::memory_order_relaxed);
+	if (!ticks.IsValid()) {
+		return std::chrono::steady_clock::time_point::max();
+	}
+	const auto left = TimePoint::ToNanos(static_cast<int64_t>(ticks.GetIndex()) - TimePoint::Now());
+	return std::chrono::steady_clock::now() + std::chrono::nanoseconds(left);
+}
+
+const char *InterruptListeners::StopReason() {
+	{
+		absl::MutexLock guard(&lock);
+		if (interrupted) {
+			return InterruptException::INTERRUPT_MESSAGE;
+		}
+	}
+	const auto ticks = deadline.load(std::memory_order_relaxed);
+	const bool passed = ticks.IsValid() && static_cast<idx_t>(TimePoint::Now()) >= ticks.GetIndex();
+	return passed ? InterruptException::TIMEOUT_MESSAGE : nullptr;
 }
 
 InterruptState::InterruptState() : mode(InterruptMode::NO_INTERRUPTS) {

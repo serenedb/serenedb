@@ -128,6 +128,12 @@ A server is local when the connection goes to a loopback address or a Unix socke
 
 The `remote` option of `ATTACH` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
 
+## Cancel a statement that waits for PostgreSQL {#cancel}
+
+A cancel, [`statement_timeout`](../../reference/settings.md#session-and-postgresql-compatibility), [`pg_terminate_backend`](../../reference/sql/functions/utility.md#pg_cancel_backendpid) and a server stop end a statement while it waits for the PostgreSQL server, an `ATTACH` too, and cancel the query it runs there. The connection it used is closed, which rolls back its transaction on PostgreSQL, and the next statement opens another one.
+
+`statement_timeout` doesn't cut short the commit of a transaction on PostgreSQL. A statement canceled during that commit fails, but PostgreSQL may have committed its changes.
+
 ## Copy a PostgreSQL table once
 
 `CREATE TABLE ... AS` copies the rows of a PostgreSQL table into a SereneDB table. The copy stays as it is when the PostgreSQL table changes later:

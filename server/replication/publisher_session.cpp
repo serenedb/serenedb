@@ -20,6 +20,7 @@
 
 #include "replication/publisher_session.h"
 
+#include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
@@ -52,6 +53,8 @@ PublisherResult CallPublisher(
     result.server_version = connection.ServerVersion();
     try {
       result.ok = body(connection);
+    } catch (const duckdb::InterruptException&) {
+      throw;
     } catch (const std::exception& ex) {
       result.error = irs::pg::ToSqlError(ex);
       return result;

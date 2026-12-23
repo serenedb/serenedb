@@ -136,6 +136,7 @@ class Connection {
   bool Connect(const ConnInfo& conninfo, const StartupOptions& options);
   bool Reset();
   void Close() noexcept;
+  void AbandonCopy();
   bool IsOpen() const noexcept;
   void Interrupt() noexcept;
   void Wake() noexcept;
@@ -201,6 +202,9 @@ class Connection {
   bool Collect(std::string_view query, Result* result,
                std::vector<Result>* results, char* copy);
   bool Lost(bool sending);
+  void ThrowIfStopped();
+  void Abandon();
+  void CancelQuery();
   void ConnectFailed(std::string_view identity, std::string message,
                      int errcode);
   void ServerError(std::string_view body, std::string_view query);
@@ -219,6 +223,7 @@ class Connection {
   std::vector<ServerParameter> _parameters;
   ConnHost _host;
   std::string _address;
+  std::string _cancel_key;
   std::string _query;
   SqlErrorData _error;
   std::string _text;

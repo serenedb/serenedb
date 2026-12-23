@@ -1063,6 +1063,13 @@ void ClientContext::ClearInterrupt() {
 	}
 }
 
+void ClientContext::SetDeadline(optional_idx deadline) {
+	if (deadline.IsValid() || query_deadline.IsValid()) {
+		scheduler_account->interrupts.SetDeadline(deadline);
+	}
+	query_deadline = deadline;
+}
+
 void ClientContext::SuppressInterrupts() {
 	interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
 }
@@ -1076,7 +1083,7 @@ void ClientContext::InterruptCheck() const {
 		throw InterruptException();
 	}
 	if (DeadlinePassed(*this)) {
-		throw InterruptException("Query exceeded maximum execution time");
+		throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
 	}
 }
 
@@ -1136,6 +1143,7 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 			}
 			throw TransactionException("cannot commit - no transaction is active");
 		}
+		scheduler_account->interrupts.SetDeadline(optional_idx());
 		transaction.Commit();
 		// The commit is irreversible, so ignore interrupts until the next query.
 		SuppressInterrupts();

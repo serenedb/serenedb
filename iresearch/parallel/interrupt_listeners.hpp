@@ -10,7 +10,11 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
+#include <atomic>
+#include <chrono>
 #include <vector>
+
+#include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
 
@@ -31,10 +35,15 @@ public:
 	//! Waits for [duration] or an interrupt, whichever comes first: false on an interrupt
 	bool Sleep(absl::Duration duration);
 
+	void SetDeadline(optional_idx ticks);
+	std::chrono::steady_clock::time_point Deadline() const;
+	const char *StopReason();
+
 private:
 	absl::Mutex lock;
 	bool interrupted ABSL_GUARDED_BY(lock) = false;
 	std::vector<InterruptListener *> listeners ABSL_GUARDED_BY(lock);
+	std::atomic<optional_idx> deadline {};
 };
 
 //! Raises a flag under [lock] when [listeners] fire while it lives, so that a wait on [lock] can end on an interrupt.

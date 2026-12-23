@@ -9,9 +9,11 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pool_exception.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -191,22 +193,32 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 
 	const auto deadline = std::chrono::steady_clock::now() +
 	                      std::chrono::milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
+	const auto account = duckdb::TaskScheduler::CurrentAccount();
+	const auto limit = account ? account->interrupts.Deadline() : std::chrono::steady_clock::time_point::max();
+	duckdb::InterruptFlag interrupted(account ? &account->interrupts : nullptr, pool_lock);
 
 	while (true) {
 		CachedConnection<ConnectionT> cached_conn;
 		{
 			const absl::MutexLock lock(pool_lock);
 			const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
-				return shutdown_flag.load(std::memory_order_relaxed) || !available.empty() ||
+				return shutdown_flag.load(std::memory_order_relaxed) || interrupted.Raised() || !available.empty() ||
 				       total_connections.load(std::memory_order_relaxed) <
 				           max_connections.load(std::memory_order_relaxed);
 			};
-			if (!pool_lock.AwaitWithTimeout(absl::Condition(&ready),
-			                                absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
+			if (!pool_lock.AwaitWithTimeout(
+			        absl::Condition(&ready),
+			        absl::FromChrono((std::min)(deadline, limit) - std::chrono::steady_clock::now()))) {
+				if (limit < deadline) {
+					throw duckdb::InterruptException(duckdb::InterruptException::TIMEOUT_MESSAGE);
+				}
 				throw PoolException(absl::StrCat("Connection pool timeout: all ",
 				                                 max_connections.load(std::memory_order_relaxed),
 				                                 " connections in use, waited ",
 				                                 wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
+			}
+			if (interrupted.Raised()) {
+				throw duckdb::InterruptException();
 			}
 			if (shutdown_flag.load(std::memory_order_relaxed)) {
 				throw PoolException("Connection pool has been shut down");
@@ -569,7 +581,12 @@ bool ConnectionPool<ConnectionT>::IsExpired(std::chrono::steady_clock::time_poin
 template <typename ConnectionT>
 bool ConnectionPool<ConnectionT>::CheckConnectionNotExpiredAndHealthy(CachedConnection<ConnectionT> &cached_conn,
                                                                       std::chrono::steady_clock::time_point now) {
-	return !IsExpired(cached_conn, now) && CheckConnectionHealthy(cached_conn.GetConnection());
+	absl::Cleanup discard = [this] {
+		Discard();
+	};
+	const bool healthy = !IsExpired(cached_conn, now) && CheckConnectionHealthy(cached_conn.GetConnection());
+	std::move(discard).Cancel();
+	return healthy;
 }
 
 template <typename ConnectionT>

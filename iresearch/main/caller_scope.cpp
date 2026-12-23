@@ -8,14 +8,14 @@ namespace duckdb {
 CallerScope::CallerScope(ClientContext &context_p, const ClientContext &caller)
     : context(context_p), account(caller.GetSchedulerAccount()) {
 	context.caller = caller;
-	context.query_deadline = caller.query_deadline;
+	context.SetDeadline(caller.query_deadline);
 	account->interrupts.Listen(*this);
 }
 
 CallerScope::~CallerScope() {
 	account->interrupts.Unlisten(*this);
 	context.caller = nullptr;
-	context.query_deadline.SetInvalid();
+	context.SetDeadline(optional_idx());
 	context.ClearInterrupt();
 }
 

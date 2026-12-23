@@ -33,7 +33,9 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/network/stream.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -51,6 +53,7 @@ constexpr size_t kDirectWrite = 64 * 1024;
 constexpr size_t kFlushBacklog = 256 * 1024;
 constexpr uint32_t kMaxMessage = std::numeric_limits<int32_t>::max();
 constexpr std::string_view kNoConnection = "no connection to the server";
+constexpr auto kCancelTimeout = std::chrono::seconds{2};
 
 uint64_t CopyPayload(std::string_view front) noexcept {
   if (front.size() <= kFrameHeader || front.front() != PQ_MSG_COPY_DATA) {
@@ -270,6 +273,7 @@ bool Result::AddRow(std::string_view payload) {
 
 Connection::Connection()
   : _stream{std::make_unique<network::Stream>(Runtime::Get().IoPool().Next())} {
+  _stream->HearInterrupts();
 }
 
 Connection::~Connection() { Close(); }
@@ -320,6 +324,9 @@ bool Connection::Lost(bool sending) {
   _broken = true;
   _transaction = 0;
   const auto& ec = _stream->ErrorCode();
+  if (ec == asio_ns::error::interrupted) {
+    ThrowIfStopped();
+  }
   if (!ec || IsClosedError(ec)) {
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kServerClosed});
   } else {
@@ -329,6 +336,52 @@ bool Connection::Lost(bool sending) {
                              ec.message()));
   }
   return false;
+}
+
+void Connection::ThrowIfStopped() {
+  const auto account = duckdb::TaskScheduler::CurrentAccount();
+  const auto* reason = account ? account->interrupts.StopReason() : nullptr;
+  if (reason) [[unlikely]] {
+    Abandon();
+    throw duckdb::InterruptException{reason};
+  }
+}
+
+void Connection::Abandon() {
+  if (_broken || _copy != 0) {
+    CancelQuery();
+  }
+  Close();
+}
+
+void Connection::AbandonCopy() {
+  if (_copy != 0) {
+    Abandon();
+  }
+}
+
+void Connection::CancelQuery() {
+  if (_cancel_key.empty()) {
+    return;
+  }
+  duckdb::TaskScheduler::InterruptScope held;
+  Connection cancel;
+  cancel._stream->SetTimeouts(network::Clock::duration::max(),
+                              network::Clock::now() + kCancelTimeout);
+  auto host = _host;
+  if (!host.IsUnixSocket()) {
+    host.hostaddr = _address;
+  }
+  bool plain = false;
+  if (cancel.Open(host) &&
+      (!_stream->IsTls() ||
+       (cancel.NegotiateTls(*_conninfo, host, plain) && !plain))) {
+    WriteCancelRequest(cancel._out, _cancel_key);
+    if (cancel.Flush()) {
+      char end = 0;
+      (void)cancel._stream->ReadSome({&end, 1});
+    }
+  }
 }
 
 void Connection::Close() noexcept {
@@ -350,6 +403,7 @@ void Connection::Close() noexcept {
   _broken = false;
   _copy = 0;
   _transaction = 0;
+  _cancel_key.clear();
 }
 
 bool Connection::Flush() {
@@ -587,6 +641,8 @@ Outcome Connection::RunHandshake(const ConnInfo& conninfo, const ConnHost& host,
       _transaction = payload.empty() ? 'I' : payload.front();
       _parameters = shake.Parameters();
       _server_version = shake.ServerVersion();
+      _cancel_key = shake.CancelKey();
+      _host = host;
       ResetError();
       return CheckSession(conninfo, host);
     }
@@ -645,6 +701,7 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   _copy_left = 0;
   _broken = false;
   _address.clear();
+  _cancel_key.clear();
   const auto deadline = conninfo.connect_timeout.count() > 0
                           ? network::Clock::now() + conninfo.connect_timeout
                           : network::Clock::time_point::max();
@@ -712,7 +769,6 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   }
   if (outcome == Outcome::Connected) {
     _stream->SetTimeouts(network::Clock::duration::max());
-    _host = host;
   }
   return outcome;
 }
@@ -733,7 +789,11 @@ bool Connection::Connect(const ConnInfo& conninfo,
   const bool connected = ConnectHosts(
     *_conninfo, absl::Uniform<uint64_t>(absl::BitGen{}),
     [&](const ConnInfo& arranged, const ConnHost& host, Encryption encryption) {
-      return Attempt(arranged, host, encryption);
+      const auto outcome = Attempt(arranged, host, encryption);
+      if (outcome != Outcome::Connected) {
+        ThrowIfStopped();
+      }
+      return outcome;
     });
   if (!connected) {
     {
@@ -762,6 +822,7 @@ bool Connection::Begin() {
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kNoConnection});
     return false;
   }
+  ThrowIfStopped();
   if (_copy == PQ_MSG_COPY_IN_RESPONSE) {
     WriteCopyFail(_out, "COPY aborted by the client");
   } else if (_copy == PQ_MSG_COPY_BOTH_RESPONSE) {

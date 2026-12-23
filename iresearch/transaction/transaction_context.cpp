@@ -108,7 +108,7 @@ void TransactionContext::Commit() {
 			// throw fatal / internal exceptions directly
 			error.Throw();
 		}
-		if (error.Type() == ExceptionType::INVALID) {
+		if (error.Type() == ExceptionType::INVALID || error.Type() == ExceptionType::INTERRUPT) {
 			error.Throw();
 		}
 		throw TransactionException("Failed to commit: %s", error.RawMessage());

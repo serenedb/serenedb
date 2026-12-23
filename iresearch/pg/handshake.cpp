@@ -622,7 +622,9 @@ Handshake::Step Handshake::On(char type, std::string_view payload,
       OnParameter(payload);
       return Step::Continue;
     case PQ_MSG_NOTICE_RESPONSE:
+      return Step::Continue;
     case PQ_MSG_BACKEND_KEY_DATA:
+      _cancel_key = payload;
       return Step::Continue;
     case PQ_MSG_READY_FOR_QUERY:
       return Step::Ready;

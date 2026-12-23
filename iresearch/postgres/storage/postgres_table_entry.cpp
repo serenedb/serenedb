@@ -17,16 +17,20 @@
 namespace duckdb {
 
 PostgresTableEntry::PostgresTableEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
-    : TableCatalogEntry(catalog, schema, info), columns(std::move(info.columns)) {
-	irs::containers::ReserveMore(postgres_names, columns.LogicalColumnCount());
-	irs::containers::ReserveMore(postgres_types, columns.LogicalColumnCount());
-	for (idx_t c = 0; c < columns.LogicalColumnCount(); c++) {
-		auto &col = columns.GetColumnMutable(LogicalIndex(c));
+    : TableCatalogEntry(catalog, schema, info), columns(false, info.columns.IsCaseSensitive()) {
+	irs::containers::ReserveMore(postgres_names, info.columns.LogicalColumnCount());
+	irs::containers::ReserveMore(postgres_types, info.columns.LogicalColumnCount());
+	for (auto &created : info.columns.Logical()) {
+		auto col = created.Copy();
 		if (col.GetType().HasAlias() && !PostgresUtils::IsBuiltinType(col.GetType())) {
 			col.TypeMutable() = PostgresUtils::RemoveAlias(col.GetType());
 		}
+		if (const auto sql = col.DefaultSQL(); !sql.IsNull()) {
+			col.SetRemoteDefault(StringValue::Get(sql));
+		}
 		postgres_types.push_back(PostgresUtils::CreateEmptyPostgresType(col.GetType()));
 		postgres_names.push_back(col.GetName().GetIdentifierName());
+		columns.AddColumn(std::move(col));
 	}
 	approx_num_pages.store(0, std::memory_order_release);
 }
@@ -101,10 +105,10 @@ TableStorageInfo PostgresTableEntry::GetStorageInfo(ClientContext &context) {
 		info.is_primary = unique.IsPrimaryKey();
 		info.is_foreign = false;
 		if (unique.HasIndex()) {
-			info.column_set.insert(columns.LogicalToPhysical(unique.GetIndex()).index);
+			info.column_set.insert(unique.GetIndex().index);
 		} else {
 			for (auto &name : unique.GetColumnNames()) {
-				info.column_set.insert(columns.GetColumn(name).Physical().index);
+				info.column_set.insert(columns.GetColumn(name).Logical().index);
 			}
 		}
 		result.index_info.push_back(std::move(info));
@@ -161,13 +165,11 @@ static irs::pg::RemoteType ToRemoteType(const PostgresType &pg_type) {
 	return result;
 }
 
-std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes(std::span<const PhysicalIndex> target_columns) const {
+std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes(std::span<const PhysicalIndex> written) const {
 	std::vector<irs::pg::RemoteType> result;
-	const auto count = target_columns.empty() ? postgres_types.size() : target_columns.size();
-	result.reserve(count);
-	for (idx_t i = 0; i < count; ++i) {
-		const auto column = target_columns.empty() ? i : columns.PhysicalToLogical(target_columns[i]).index;
-		result.push_back(ToRemoteType(postgres_types[column]));
+	result.reserve(written.size());
+	for (const auto column : written) {
+		result.push_back(ToRemoteType(postgres_types[column.index]));
 	}
 	return result;
 }

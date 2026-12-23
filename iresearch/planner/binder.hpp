@@ -52,6 +52,8 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
 
+#include <span>
+
 //! fwd declare
 namespace duckdb_re2 {
 class RE2;
@@ -874,8 +876,14 @@ private:
 	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
 	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
-	                                 const ColumnDefinition &column,
-	                                 IndexVector<idx_t, PhysicalIndex> &column_index_map);
+	                                 const ColumnDefinition &column);
+	//! Unmaps the columns that are DEFAULT in every row, if the server fills them in
+	static void OmitRemoteDefaults(const TableCatalogEntry &table, const std::vector<LogicalIndex> &named_column_map,
+	                               std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
+	                               IndexVector<idx_t, PhysicalIndex> &column_index_map);
+	//! Drops the values of the unmapped columns and returns the mapped ones
+	static std::vector<PhysicalIndex> EraseOmitted(const IndexVector<idx_t, PhysicalIndex> &column_index_map,
+	                                               std::vector<std::unique_ptr<Expression>> &values);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
 	                               optional_ptr<ExpressionListRef> values_list,
 	                               const std::vector<LogicalIndex> &named_column_map,

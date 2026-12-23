@@ -58,8 +58,10 @@ public:
 
 std::string CreateUpdateTable(const std::string &name, PostgresTableEntry &table, const std::vector<PhysicalIndex> &index) {
 	const auto columns = absl::StrJoin(index, "", [&](std::string *out, const PhysicalIndex &column) {
-		absl::StrAppend(out, PostgresUtils::WriteIdentifier(table.GetPostgresName(column)), " ",
-		                PostgresUtils::TypeToString(table.GetColumns().GetColumn(column).Type()), ", ");
+		auto &column_name = table.postgres_names[column.index];
+		auto &col = table.GetColumn(LogicalIndex(column.index));
+		absl::StrAppend(out, PostgresUtils::WriteIdentifier(column_name), " ", PostgresUtils::TypeToString(col.Type()),
+		                ", ");
 	});
 	return absl::StrCat("CREATE LOCAL TEMPORARY TABLE ", PostgresUtils::QuotePostgresIdentifier(name), "(", columns,
 	                    "__page_id_string VARCHAR) ON COMMIT DROP;");
@@ -69,11 +71,11 @@ std::string GetUpdateSQL(const std::string &name, PostgresTableEntry &table, con
                          const std::vector<PhysicalIndex> &defaults) {
 	const auto quoted_name = PostgresUtils::WriteIdentifier(name);
 	const auto assignments = absl::StrJoin(index, ", ", [&](std::string *out, const PhysicalIndex &column) {
-		const auto quoted_column = PostgresUtils::WriteIdentifier(table.GetPostgresName(column));
+		const auto quoted_column = PostgresUtils::WriteIdentifier(table.postgres_names[column.index]);
 		absl::StrAppend(out, quoted_column, " = ", quoted_name, ".", quoted_column);
 	});
 	const auto default_assignments = absl::StrJoin(defaults, ", ", [&](std::string *out, const PhysicalIndex &column) {
-		absl::StrAppend(out, PostgresUtils::WriteIdentifier(table.GetPostgresName(column)), " = DEFAULT");
+		absl::StrAppend(out, PostgresUtils::WriteIdentifier(table.postgres_names[column.index]), " = DEFAULT");
 	});
 	return absl::StrCat("UPDATE ", PostgresUtils::WriteIdentifier(table.ParentSchemaName().GetIdentifierName()), ".",
 	                    PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()), " SET ", assignments,
@@ -97,7 +99,8 @@ std::unique_ptr<GlobalSinkState> PostgresUpdate::GetGlobalSinkState(ClientContex
 	std::vector<LogicalType> insert_types;
 	insert_types.reserve(columns.size());
 	for (idx_t i = 0; i < columns.size(); i++) {
-		insert_types.push_back(table.GetColumns().GetColumn(columns[i]).GetType());
+		auto &col = table.GetColumn(LogicalIndex(columns[i].index));
+		insert_types.push_back(col.GetType());
 	}
 	insert_types.push_back(LogicalType::VARCHAR);
 	result->insert_chunk.Initialize(context, insert_types);

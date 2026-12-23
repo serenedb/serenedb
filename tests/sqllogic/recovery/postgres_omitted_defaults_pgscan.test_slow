@@ -228,6 +228,9 @@ INSERT INTO pg.${__DATABASE__}.by_default VALUES (100, 'updated');
 statement count 1
 UPDATE pg.${__DATABASE__}.by_default SET id = DEFAULT WHERE name = 'updated';
 
+statement error DEFAULT for column "id" of the attached table "by_default" must be in every row of the VALUES list or in none
+INSERT INTO pg.${__DATABASE__}.by_default VALUES (DEFAULT, 'x'), (5, 'y');
+
 query
 SELECT 'always' AS identity, id, name FROM pg.${__DATABASE__}.always
 UNION ALL SELECT 'by default', id, name FROM pg.${__DATABASE__}.by_default ORDER BY ALL;
@@ -243,6 +246,9 @@ INSERT INTO pg.${__DATABASE__}.of_domain(a) VALUES (1);
 
 statement ok
 INSERT INTO pg.${__DATABASE__}.of_domain VALUES (2, DEFAULT);
+
+statement error DEFAULT for column "b" of the attached table "of_domain" must be in every row of the VALUES list or in none
+INSERT INTO pg.${__DATABASE__}.of_domain VALUES (3, DEFAULT), (4, 4);
 
 query
 SELECT a, b FROM pg.${__DATABASE__}.of_domain ORDER BY a;
@@ -275,7 +281,7 @@ statement ok
 COPY (SELECT 1 AS a, 'copied' AS b, 8 AS c) TO '${__TEST_DIR__}/virtual_${plain}.csv' (FORMAT csv);
 
 statement count 1
-COPY pg.${__DATABASE__}.virtual FROM '${__TEST_DIR__}/virtual_${plain}.csv' (FORMAT csv);
+COPY pg.${__DATABASE__}.virtual(a, b, c) FROM '${__TEST_DIR__}/virtual_${plain}.csv' (FORMAT csv);
 
 foreach reload 1 2
 
@@ -287,6 +293,9 @@ INSERT INTO pg.${__DATABASE__}.virtual(c, a) VALUES (3, ${reload}2);
 
 statement ok
 INSERT INTO pg.${__DATABASE__}.virtual(a, g, b, c) VALUES (${reload}3, DEFAULT, 'x', DEFAULT);
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.virtual VALUES (${reload}6, DEFAULT, 'position', 9);
 
 statement count 1
 UPDATE pg.${__DATABASE__}.virtual SET c = 4 WHERE a = ${reload}1;
@@ -318,11 +327,13 @@ a	g	b	c
 13	26	x	30
 14	28	b	6
 15	30	merged	7
+16	32	position	9
 21	42	x	4
 22	44	y	30
 23	46	x	30
 24	48	b	6
 25	50	merged	7
+26	52	position	9
 
 foreach dropped t serial always by_default of_domain stored virtual
 
@@ -373,6 +384,13 @@ INSERT INTO pg.${__DATABASE__}.t(i) VALUES (2) ON CONFLICT (i) DO UPDATE SET j =
 statement count 2
 INSERT OR REPLACE INTO pg.${__DATABASE__}.t(i, k) VALUES (3, 'replaced'), (6, 'replaced');
 
+# Without a default the column's value is known: NULL.
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t(i, k) VALUES (7, DEFAULT), (8, 'mixed');
+
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t(i) VALUES (7), (8) ON CONFLICT (i) DO UPDATE SET k = coalesce(excluded.k, t.k, 'none');
+
 query
 SELECT i, j, k FROM pg.${__DATABASE__}.t ORDER BY i;
 ----
@@ -383,6 +401,8 @@ i	j	k
 4	42	new
 5	42	new
 6	42	replaced
+7	42	none
+8	42	mixed
 
 statement count 2
 INSERT INTO pg.${__DATABASE__}.serial(n) VALUES (1), (2) ON CONFLICT DO NOTHING;
@@ -461,6 +481,19 @@ a	g	k	v
 NULL	NULL	1	first
 NULL	NULL	2	first
 1	2	7	new 2
+
+# The default of a view's column belongs to the table below the view.
+statement ok
+CALL postgres_execute('pg', 'CREATE VIEW ${__DATABASE__}.t_view AS SELECT i, j FROM ${__DATABASE__}.t');
+
+statement ok
+CALL pg_clear_cache();
+
+statement error DEFAULT for column "j" of the attached table "t_view" must be in every row of the VALUES list or in none
+INSERT INTO pg.${__DATABASE__}.t_view VALUES (9, DEFAULT), (10, 5);
+
+statement ok
+CALL postgres_execute('pg', 'DROP VIEW ${__DATABASE__}.t_view');
 
 foreach dropped t serial two_keys tenants virtual_key
 

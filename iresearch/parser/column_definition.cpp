@@ -53,15 +53,18 @@ bool ColumnDefinition::HasDefaultValue() const {
 }
 
 void ColumnDefinition::SetRemoteDefault(std::string sql) {
-	expression = ConstantExpression::String(std::move(sql));
+	expression = sql.empty() ? nullptr : ConstantExpression::String(std::move(sql));
 	category = TableColumnType::REMOTE_DEFAULT;
 }
 
 Value ColumnDefinition::DefaultSQL() const {
+	if (!expression) {
+		return Value();
+	}
 	if (category == TableColumnType::REMOTE_DEFAULT) {
 		return expression->Cast<ConstantExpression>().GetLiteral().ToValue();
 	}
-	return expression ? Value(expression->ToString()) : Value();
+	return Value(expression->ToString());
 }
 
 void ColumnDefinition::SetDefaultValue(std::unique_ptr<ParsedExpression> default_value) {

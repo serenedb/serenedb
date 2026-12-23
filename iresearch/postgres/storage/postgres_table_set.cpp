@@ -42,7 +42,8 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     NULL constraint_type, NULL constraint_key, type_ns.nspname AS type_schema,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment, pg_type.typtype AS type_kind,
-    elem_type.typtype AS element_kind, pg_get_expr(d.adbin, d.adrelid) AS column_default
+    elem_type.typtype AS element_kind,
+    coalesce(pg_get_expr(d.adbin, d.adrelid), CASE relkind WHEN 'v' THEN '' END) AS column_default
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
@@ -128,8 +129,11 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 	if (!column_comment.empty()) {
 		column.SetComment(Value(std::move(column_comment)));
 	}
+	const bool unreported_default = is_not_null || type_info.type_kind == 0 || type_info.type_kind == 'd';
 	if (!result.IsNull(row, 17)) {
 		column.SetRemoteDefault(result.GetString(row, 17));
+	} else if (unreported_default) {
+		column.SetRemoteDefault({});
 	}
 	auto &create_info = *table_info.create_info;
 	if (!result.IsNull(row, 7)) {

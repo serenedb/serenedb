@@ -332,7 +332,7 @@ std::unique_ptr<ParsedExpression> Binder::QualifiedGeneratedExpression(ClientCon
 
 std::unique_ptr<ParsedExpression> Binder::QualifiedDefaultValue(ClientContext &context, const TableCatalogEntry &table,
                                                            const ColumnDefinition &column) {
-	if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS) || !column.HasDefaultValue()) {
+	if (!column.HasDefaultValue()) {
 		if (auto domain_default = DomainDefaultValue(context, column.Type())) {
 			return domain_default;
 		}

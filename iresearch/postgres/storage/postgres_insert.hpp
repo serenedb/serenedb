@@ -23,7 +23,7 @@ class PostgresInsert : public PhysicalOperator {
 public:
 	//! INSERT INTO
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-	               LogicalOperator &op, TableCatalogEntry &table);
+	               LogicalOperator &op, TableCatalogEntry &table, std::vector<PhysicalIndex> columns);
 	//! CREATE TABLE AS
 	PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
 	               LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info);
@@ -34,14 +34,12 @@ public:
 	optional_ptr<SchemaCatalogEntry> schema;
 	//! Create table info, in case of CREATE TABLE AS
 	std::unique_ptr<BoundCreateTableInfo> info;
+	//! The columns the rows hold values for
+	std::vector<PhysicalIndex> columns;
 	//! Whether or not we can keep the copy alive during Sink calls
 	bool keep_copy_alive = true;
 	//! Whether to use plain INSERTs instead of COPY
 	bool use_plain_inserts = false;
-	bool default_values = false;
-	std::vector<PhysicalIndex> target_columns;
-
-	void OmitDefaults(std::span<const std::unique_ptr<Expression>> values);
 
 public:
 	// Source interface

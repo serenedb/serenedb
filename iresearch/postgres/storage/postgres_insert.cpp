@@ -1,6 +1,5 @@
 #include "iresearch/postgres/storage/postgres_insert.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/pg/serialize.hpp"
@@ -25,15 +24,20 @@
 namespace duckdb {
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
-                               LogicalOperator &op, TableCatalogEntry &table)
+                               LogicalOperator &op, TableCatalogEntry &table, std::vector<PhysicalIndex> columns_p)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(&table), schema(nullptr),
-      use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
+      columns(std::move(columns_p)), use_plain_inserts(columns.empty() || UsePlainInserts(pg_catalog, context)) {
 }
 
 PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_catalog, ClientContext &context,
                                LogicalOperator &op, SchemaCatalogEntry &schema, std::unique_ptr<BoundCreateTableInfo> info)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::EXTENSION, op.types, 1), table(nullptr), schema(&schema),
       info(std::move(info)), use_plain_inserts(UsePlainInserts(pg_catalog, context)) {
+	auto &created = this->info->Base().columns;
+	columns.reserve(created.PhysicalColumnCount());
+	for (auto &column : created.Physical()) {
+		columns.push_back(column.Physical());
+	}
 }
 
 //===--------------------------------------------------------------------===//
@@ -42,9 +46,9 @@ PostgresInsert::PostgresInsert(PhysicalPlan &physical_plan, PostgresCatalog &pg_
 class PostgresInsertCopyGlobalState : public GlobalSinkState {
 public:
 	PostgresInsertCopyGlobalState(PostgresTableEntry &table, PostgresCopyFormat format,
-	                              std::span<const PhysicalIndex> target_columns)
+	                              std::span<const PhysicalIndex> columns)
 	    : table(table), insert_count(0), format(format) {
-		copy_state.remote_types = table.GetRemoteTypes(target_columns);
+		copy_state.remote_types = table.GetRemoteTypes(columns);
 	}
 
 	PostgresTableEntry &table;
@@ -97,7 +101,8 @@ static std::string InsertTarget(const PostgresTableEntry &table, std::span<const
 	                           PostgresUtils::WriteIdentifier(table.name.GetIdentifierName()));
 	if (!columns.empty() && columns.size() != table.GetColumns().LogicalColumnCount()) {
 		for (idx_t i = 0; i < columns.size(); ++i) {
-			absl::StrAppend(&target, i ? ", " : " (", PostgresUtils::WriteIdentifier(table.GetPostgresName(columns[i])));
+			absl::StrAppend(&target, i ? ", " : " (",
+			                PostgresUtils::WriteIdentifier(table.postgres_names[columns[i].index]));
 		}
 		target.push_back(')');
 	}
@@ -116,10 +121,10 @@ std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkState(ClientContex
 	if (!use_plain_inserts) {
 		PostgresTransaction::Get(context, insert_table->catalog).GetConnection();
 		return std::make_unique<PostgresInsertCopyGlobalState>(*insert_table, insert_table->GetCopyFormat(context),
-		                                                       target_columns);
+		                                                       columns);
 	}
 	auto result = std::make_unique<PostgresInsertPlainGlobalState>(*insert_table);
-	result->base_insert_query = absl::StrCat("INSERT INTO ", InsertTarget(*insert_table, target_columns), " VALUES ");
+	result->base_insert_query = absl::StrCat("INSERT INTO ", InsertTarget(*insert_table, columns), " VALUES ");
 	return result;
 }
 
@@ -132,7 +137,7 @@ SinkResultType PostgresInsert::SinkCopy(ExecutionContext &context, DataChunk &ch
 	auto &connection = transaction.GetConnection();
 	if (!gstate.copy_is_active) {
 		// copy hasn't started yet
-		connection.BeginCopyTo(context.client, gstate.copy_state, gstate.format, InsertTarget(gstate.table, target_columns));
+		connection.BeginCopyTo(context.client, gstate.copy_state, gstate.format, InsertTarget(gstate.table, columns));
 		gstate.copy_is_active = true;
 	}
 	connection.CopyChunk(context.client, gstate.copy_state, chunk);
@@ -148,7 +153,7 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 	static constexpr const idx_t INSERT_FLUSH_SIZE = 8000;
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
-	if (default_values) {
+	if (columns.empty()) {
 		message::Writer writer(gstate.values);
 		for (idx_t i = 0; i < chunk.size(); ++i) {
 			writer.Write("(DEFAULT),");
@@ -233,21 +238,6 @@ InsertionOrderPreservingMap<std::string> PostgresInsert::ParamsToString() const 
 	return result;
 }
 
-void PostgresInsert::OmitDefaults(std::span<const std::unique_ptr<Expression>> values) {
-	target_columns.clear();
-	target_columns.reserve(values.size());
-	for (idx_t i = 0; i < values.size(); ++i) {
-		if (values[i]->GetExpressionClass() != ExpressionClass::BOUND_DEFAULT) {
-			target_columns.emplace_back(i);
-		}
-	}
-	if (target_columns.empty()) {
-		default_values = true;
-		use_plain_inserts = true;
-		target_columns.emplace_back(0);
-	}
-}
-
 bool PostgresInsert::UsePlainInserts(PostgresCatalog &pg_catalog, ClientContext &context) {
 	bool use_text_proto_user_option = false;
 	Value value;
@@ -330,24 +320,8 @@ PhysicalOperator &PostgresCatalog::PlanInsert(ClientContext &context, PhysicalPl
 	D_ASSERT(plan);
 	MaterializePostgresScans(*plan);
 
-	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table).Cast<PostgresInsert>();
-	insert.OmitDefaults(op.bound_defaults);
-	if (insert.default_values || insert.target_columns.size() == op.bound_defaults.size()) {
-		insert.children.push_back(*plan);
-		return insert;
-	}
-	std::vector<LogicalType> types;
-	std::vector<std::unique_ptr<Expression>> expressions;
-	types.reserve(insert.target_columns.size());
-	expressions.reserve(insert.target_columns.size());
-	for (auto column : insert.target_columns) {
-		types.push_back(plan->GetTypes()[column.index]);
-		expressions.push_back(std::make_unique<BoundReferenceExpression>(types.back(), column.index));
-	}
-	auto &projection =
-	    planner.Make<PhysicalProjection>(std::move(types), std::move(expressions), plan->estimated_cardinality);
-	projection.children.push_back(*plan);
-	insert.children.push_back(projection);
+	auto &insert = planner.Make<PostgresInsert>(*this, context, op, op.table, std::move(op.columns));
+	insert.children.push_back(*plan);
 	return insert;
 }
 

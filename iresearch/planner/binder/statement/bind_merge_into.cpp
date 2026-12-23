@@ -9,7 +9,6 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
-#include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/expression/default_expression.hpp"
@@ -148,6 +147,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			               std::span<const LogicalIndex>(named_column_map)
 			                   .first(std::min<idx_t>(action.expressions.size(), named_column_map.size())));
 		}
+		OmitRemoteDefaults(table, named_column_map, std::span(&action.expressions, 1), column_index_map);
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
 			auto &column = table.GetColumns().GetColumn(named_column_map[i]);
@@ -163,7 +163,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			InsertBinder insert_binder(*this, context);
 			insert_binder.target_type = table.GetExpectedTypeForInsert(column);
 
-			TryReplaceDefaultExpression(action.expressions[i], table, column, column_index_map);
+			TryReplaceDefaultExpression(action.expressions[i], table, column);
 			auto insert_expr = insert_binder.Bind(action.expressions[i]);
 			auto insert_type = insert_expr->GetReturnType();
 			auto expr_index = ColumnBinding::PushExpression(expressions, std::move(insert_expr));
@@ -174,25 +174,25 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 		// Fill the non-generated columns' value expressions, then inline the stored generated ones against them
 		// (same single-projection model as INSERT/COPY -- no BoundReferenceExpression in the plan).
 		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
-		const bool remote_defaults = table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS);
 		idx_t phys_idx = 0;
 		for (auto &col : table.GetColumns().Physical()) {
-			if (remote_defaults || col.Category() != TableColumnType::GENERATED_STORED) {
+			if (col.Category() != TableColumnType::GENERATED_STORED) {
 				auto storage_idx = col.StorageOid();
 				auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
-				if (mapped_index != DConstants::INVALID_INDEX) {
+				if (mapped_index == DConstants::INVALID_INDEX) {
+					result->expressions[phys_idx] = merge_into.bound_defaults[storage_idx]->Copy();
+				} else {
 					result->expressions[phys_idx] = table.GetDefaultExpressionForColumn(
 					    context, insert_types[mapped_index], col.Type(), insert_bindings[mapped_index],
 					    *merge_into.bound_defaults[storage_idx]);
-				} else if (remote_defaults) {
-					result->expressions[phys_idx] = std::make_unique<BoundDefaultExpression>(col.Type());
-				} else {
-					result->expressions[phys_idx] = merge_into.bound_defaults[storage_idx]->Copy();
 				}
 			}
 			phys_idx++;
 		}
 		ComputeStoredGeneratedColumns(table, result->expressions);
+		if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
+			result->columns = EraseOmitted(column_index_map, result->expressions);
+		}
 		break;
 	}
 	case MergeActionType::MERGE_ERROR: {

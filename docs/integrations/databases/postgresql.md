@@ -88,7 +88,7 @@ The columns of an attached table, and of the result of `postgres_query`, take th
 
 A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../reference/settings.md#database-connectors) is on, the default, and fails the query otherwise.
 
-`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
+`INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE`, also with `AS`, `ALTER TABLE … ADD COLUMN` and `CREATE TYPE` give each column or field the PostgreSQL type that maps to its type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. `BIT` becomes `bit varying`, in arrays too, so a value of any length keeps all its bits. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
@@ -96,7 +96,13 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions. A table you copy with `COPY FROM DATABASE` keeps its rows but not these defaults.
+
+PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONFLICT` leaves out, and those given as `DEFAULT`, also in `UPDATE … SET c = DEFAULT`: with the default, identity or stored generated value that it computes for each row. An explicit `NULL` stays `NULL`. In a `VALUES` list, `DEFAULT` for a column with a default must be in every row or in none. `ON CONFLICT DO UPDATE SET c = excluded.c` sets the default when the `INSERT` leaves `c` out; any other expression that reads the `excluded.c` of a column with a default then fails. `ON CONFLICT` can't check a unique key when the `INSERT` leaves out one of its columns. The row then counts as new, also for `DO NOTHING`, and the statement fails with PostgreSQL's duplicate key error if the table already has the key with that default. Give the column a value to skip or update such a row.
+
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+
+`CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 

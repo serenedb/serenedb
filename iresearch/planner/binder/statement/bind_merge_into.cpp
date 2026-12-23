@@ -146,6 +146,7 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			               std::span<const LogicalIndex>(named_column_map)
 			                   .first(std::min<idx_t>(action.expressions.size(), named_column_map.size())));
 		}
+		OmitRemoteDefaults(table, named_column_map, std::span(&action.expressions, 1), column_index_map);
 		result->expressions.resize(table.GetColumns().PhysicalColumnCount());
 		// explicit expressions - plan them
 		for (idx_t i = 0; i < action.expressions.size(); i++) {
@@ -179,6 +180,9 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			} else if (!value) {
 				value = merge_into.bound_defaults[col.StorageOid()]->Copy();
 			}
+		}
+		if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
+			result->columns = EraseOmitted(column_index_map, result->expressions);
 		}
 		break;
 	}

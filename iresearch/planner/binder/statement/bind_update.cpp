@@ -75,7 +75,12 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			continue;
 		}
 		if (to_default) {
-			assign(column, bound_defaults[column.StorageOid()]->Copy());
+			if (table.catalog.Supports(RemoteCapability::APPLY_DEFAULTS)) {
+				columns.push_back(column.Physical());
+				update_expressions.push_back(std::make_unique<BoundDefaultExpression>(column.Type()));
+			} else {
+				assign(column, bound_defaults[column.StorageOid()]->Copy());
+			}
 			continue;
 		}
 		UpdateBinder binder(*expr_binder_ptr, context);

@@ -29,6 +29,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <bit>
 #include <cmath>
 #include <span>
 
@@ -150,41 +151,6 @@ public:
 		return current_position++;
 	}
 
-	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array) {
-		Sort(curve, box_array, idx_array, 0, curve.size() - 1);
-	}
-
-	static void Sort(std::vector<uint32_t> &curve, typed_view<Box> &box_array, typed_view<uint32_t> &idx_array, size_t l_idx,
-	                 size_t r_idx) {
-		if (l_idx < r_idx) {
-			const auto pivot = curve[(l_idx + r_idx) >> 1];
-			auto pivot_l = l_idx - 1;
-			auto pivot_r = r_idx + 1;
-
-			while (true) {
-				do {
-					++pivot_l;
-				} while (curve[pivot_l] < pivot);
-				do {
-					--pivot_r;
-				} while (curve[pivot_r] > pivot);
-
-				if (pivot_l >= pivot_r) {
-					break;
-				}
-
-				// Reorder the curve, boxes and indices
-				// TODO: Pass callback here and make static
-				std::swap(curve[pivot_l], curve[pivot_r]);
-				std::swap(box_array[pivot_l], box_array[pivot_r]);
-				std::swap(idx_array[pivot_l], idx_array[pivot_r]);
-			}
-
-			Sort(curve, box_array, idx_array, l_idx, pivot_r);
-			Sort(curve, box_array, idx_array, pivot_r + 1, r_idx);
-		}
-	}
-
 	void STRSort(typed_view<Box> &box_array, typed_view<uint32_t> idx_array) {
 		// Perform Sort-tile-recursive (STR) packing
 
@@ -251,27 +217,12 @@ public:
 		// Generate hilbert curve values
 		// TODO: Parallelize this with tasks when the number of items is large?
 
-		constexpr auto max_hilbert = std::numeric_limits<uint16_t>::max();
-		const auto curve_box = IsFinite(tree_box) ? tree_box : GetFiniteBounds();
-		const auto hw = max_hilbert / (curve_box.max.x - curve_box.min.x);
-		const auto hh = max_hilbert / (curve_box.max.y - curve_box.min.y);
-
-		std::vector<uint32_t> curve(item_count);
-		for (idx_t i = 0; i < item_count; i++) {
-			const auto &node_box = box_array[i];
-			if (!IsFinite(node_box)) {
-				curve[i] = std::numeric_limits<uint32_t>::max();
-				continue;
-			}
-
-			const auto hx = static_cast<uint32_t>(hw * ((node_box.min.x + node_box.max.x) / 2 - curve_box.min.x));
-			const auto hy = static_cast<uint32_t>(hh * ((node_box.min.y + node_box.max.y) / 2 - curve_box.min.y));
-
-			curve[i] = sgl::math::hilbert_encode(16, hx, hy);
+		std::vector<uint64_t> keys(idx_array.data(), idx_array.data() + item_count);
+		SortByCurve(keys);
+		for (uint32_t i = 0; i < item_count; i++) {
+			idx_array[i] = static_cast<uint32_t>(keys[i]);
 		}
-
-		// Now, sort the indices based on their curve value
-		Sort(curve, box_array, idx_array);
+		ReorderBoxes(keys);
 		//STRSort(box_array, idx_array);
 
 		size_t layer_idx = 0;
@@ -389,19 +340,64 @@ public:
 	}
 
 private:
-	static bool IsFinite(const Box &box) {
-		return std::isfinite(box.min.x) && std::isfinite(box.min.y) && std::isfinite(box.max.x) &&
-		       std::isfinite(box.max.y);
+	static bool IsFinite(const PointXY<float> &point) {
+		return std::isfinite(point.x) && std::isfinite(point.y);
 	}
 
-	Box GetFiniteBounds() const {
+	static double GetCurveScale(double min, double max) {
+		return max > min ? std::numeric_limits<uint16_t>::max() / (max - min) : 0;
+	}
+
+	void SetCurveCodes(std::span<uint64_t> keys) const {
+		std::vector<PointXY<float>> centers(keys.size());
 		Box bounds;
-		for (uint32_t i = 0; i < item_count; i++) {
-			if (IsFinite(box_array[i])) {
-				bounds.Union(box_array[i]);
+		for (size_t i = 0; i < keys.size(); i++) {
+			const auto &box = box_array[static_cast<uint32_t>(keys[i])];
+			centers[i] = {box.min.x / 2 + box.max.x / 2, box.min.y / 2 + box.max.y / 2};
+			if (IsFinite(centers[i])) {
+				bounds.Stretch(centers[i]);
 			}
 		}
-		return bounds;
+
+		const auto x_scale = GetCurveScale(bounds.min.x, bounds.max.x);
+		const auto y_scale = GetCurveScale(bounds.min.y, bounds.max.y);
+		for (size_t i = 0; i < keys.size(); i++) {
+			auto code = std::numeric_limits<uint32_t>::max();
+			if (IsFinite(centers[i])) {
+				const auto x = static_cast<uint32_t>(x_scale * (double {centers[i].x} - bounds.min.x));
+				const auto y = static_cast<uint32_t>(y_scale * (double {centers[i].y} - bounds.min.y));
+				code = sgl::math::hilbert_encode(16, x, y);
+			}
+			keys[i] = uint64_t {code} << 32 | static_cast<uint32_t>(keys[i]);
+		}
+	}
+
+	void SortByCurve(std::span<uint64_t> keys) const {
+		SetCurveCodes(keys);
+		absl::c_sort(keys);
+
+		for (size_t cell = 0; cell + node_size < keys.size(); cell++) {
+			if (keys[cell] >> 32 != keys[cell + node_size] >> 32) {
+				continue;
+			}
+			const auto cell_end = std::upper_bound(keys.begin() + cell, keys.end(), keys[cell] | 0xFFFFFFFF);
+			const auto cell_keys = keys.subspan(cell, cell_end - keys.begin() - cell);
+			if (cell_keys.size() < keys.size()) {
+				SortByCurve(cell_keys);
+			}
+			cell += cell_keys.size() - 1;
+		}
+	}
+
+	void ReorderBoxes(std::span<uint64_t> buffer) {
+		for (const auto corner : {&Box::min, &Box::max}) {
+			for (uint32_t i = 0; i < item_count; i++) {
+				buffer[i] = std::bit_cast<uint64_t>(box_array[idx_array[i]].*corner);
+			}
+			for (uint32_t i = 0; i < item_count; i++) {
+				box_array[i].*corner = std::bit_cast<PointXY<float>>(buffer[i]);
+			}
+		}
 	}
 
 	//! (Re)compute the cumulative per-layer node counts for the current item_count

@@ -383,14 +383,13 @@ void GroupBoundFilter::Keep(const duckdb::TupleDataCollection& groups,
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
   std::vector<duckdb::data_ptr_t> kept;
   kept.reserve(rows.size());
-  VisitVectors(
-    rows, [&](size_t begin, size_t count, duckdb::Vector& locations) {
-      const size_t selected = Select(groups, locations, count, sel);
-      for (size_t i = 0; i < selected; ++i) {
-        kept.push_back(
-          rows[begin + (selected == count ? i : sel.get_index(i))]);
-      }
-    });
+  VisitVectors(rows, [&](size_t begin, size_t count,
+                         duckdb::Vector& locations) {
+    const size_t selected = Select(groups, locations, count, sel);
+    for (size_t i = 0; i < selected; ++i) {
+      kept.push_back(rows[begin + (selected == count ? i : sel.get_index(i))]);
+    }
+  });
   rows = std::move(kept);
 }
 
@@ -424,9 +423,9 @@ std::vector<duckdb::data_ptr_t> FirstRows(
   duckdb::DataChunk keyed;
   bound.keys.Initialize(allocator, keyed);
   duckdb::DataChunk all;
-  all.Initialize(
-    allocator, bound.keys.Types(),
-    duckdb::NextPowerOfTwo(std::max<size_t>(rows.size(), STANDARD_VECTOR_SIZE)));
+  all.Initialize(allocator, bound.keys.Types(),
+                 duckdb::NextPowerOfTwo(
+                   std::max<size_t>(rows.size(), STANDARD_VECTOR_SIZE)));
   VisitVectors(rows, [&](size_t, size_t count, duckdb::Vector& locations) {
     GatherKeys(bound, groups, locations, count, keys);
     bound.keys.Reference(keys, keys, keyed);
@@ -487,8 +486,8 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
     _sample_rows{std::max<size_t>(4 * bound.limit, 64)},
     _batch_rows{std::clamp<size_t>(bound.limit / kBatchesPerLimit, 1,
                                    STANDARD_VECTOR_SIZE)},
-    _counted_rows{std::max(
-      {4 * bound.limit / threads, _batch_rows, kLeastCountedRows})},
+    _counted_rows{
+      std::max({4 * bound.limit / threads, _batch_rows, kLeastCountedRows})},
     _sorter{bound.keys, bound.limit} {
   _sample.InitializeEmpty(group_types);
   _new_groups.InitializeEmpty(group_types);
@@ -603,8 +602,8 @@ bool BoundedGroups::CountInRange(const SortedBatch& batch) {
 void BoundedGroups::CountByHash(const SortedBatch& batch) {
   using Quantile = SortedBatch::Quantile;
   auto quantiles = std::span{batch.quantiles};
-  if (const auto enough = std::ranges::lower_bound(quantiles, _counted_rows, {},
-                                                   &Quantile::row);
+  if (const auto enough =
+        std::ranges::lower_bound(quantiles, _counted_rows, {}, &Quantile::row);
       enough != quantiles.end()) {
     quantiles = {quantiles.begin(), enough + 1};
   }

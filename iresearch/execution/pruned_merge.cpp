@@ -202,8 +202,8 @@ void PrunedMerge::TryStartFilter() {
     return;
   }
   if (const size_t groups = _chunks.FinishedGroups(); groups != 0) {
-    _plan.rows_per_group = static_cast<double>(_chunks.FinishedRows()) /
-                           static_cast<double>(groups);
+    _plan.rows_per_group =
+      static_cast<double>(_chunks.FinishedRows()) / static_cast<double>(groups);
   }
   const bool is_sliced = _chunks.Sliced();
   if (!_input.bins.Prepare(rows, _input.mean_amount, _plan.rows_per_group,

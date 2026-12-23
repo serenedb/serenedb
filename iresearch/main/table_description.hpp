@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/parser/column_definition.hpp"
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
@@ -21,6 +23,10 @@ public:
 public:
 	//! The qualified name of the table (catalog/schema/name).
 	QualifiedName qualified_name;
+	//! True, if the catalog is readonly.
+	bool readonly;
+	//! The columns of the table.
+	std::vector<ColumnDefinition> columns;
 };
 
 } // namespace duckdb

@@ -81,17 +81,8 @@ char *WriteTimestampFields(TimestampComponents fields, char *out) {
 }
 
 template <int64_t UNITS_PER_DAY>
-idx_t FormatLocalTimestamp(int64_t instant, int64_t offset, char *out) {
-	int64_t days = 0;
-	int64_t time = 0;
-	SplitCivilDays<UNITS_PER_DAY>(instant, offset, days, time);
-	constexpr uint32_t FRACTION_DIGITS = UNITS_PER_DAY == CIVIL_NANOS_PER_DAY ? 9 : 6;
-	return FormatCivilTimestamp<FRACTION_DIGITS>(out, days, static_cast<uint64_t>(time));
-}
-
-template <int64_t UNITS_PER_DAY>
 char *WriteLocalTimestamp(int64_t instant, int64_t offset, char *out) {
-	if (const auto size = FormatLocalTimestamp<UNITS_PER_DAY>(instant, offset, out)) {
+	if (const auto size = FormatCivilInstant<UNITS_PER_DAY>(out, instant, offset)) {
 		return out + size;
 	}
 	return WriteTimestampFields(CivilFields(instant, offset, UNITS_PER_DAY), out);
@@ -122,7 +113,7 @@ char *WritePostgresDate(date_t date, char *out) {
 }
 
 char *WritePostgresTimestamp(timestamp_t timestamp, char *out) {
-	if (const auto size = FormatCivilMicros(out, timestamp.value)) {
+	if (const auto size = FormatCivilInstant<CIVIL_MICROS_PER_DAY>(out, timestamp.value)) {
 		return out + size;
 	}
 	if (!timestamp.IsFinite()) {
@@ -139,7 +130,7 @@ char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zo
 		return out + TimestampToStringCast::Write(timestamp, out);
 	}
 	if (!zone) {
-		if (const auto size = FormatCivilMicros(out, instant.value)) {
+		if (const auto size = FormatCivilInstant<CIVIL_MICROS_PER_DAY>(out, instant.value)) {
 			return WriteUtcSuffix(out + size);
 		}
 		return WritePostgresTimestampTzFields(CivilFields(instant.value, 0, CIVIL_MICROS_PER_DAY), 0, out);
@@ -151,7 +142,7 @@ char *WritePostgresTimestampTz(timestamp_tz_t instant, const TimestampTzZone *zo
 	}
 	const auto offset = zone->Offset(instant.value);
 	const auto offset_secs = static_cast<int32_t>(offset / Interval::MICROS_PER_SEC);
-	if (const auto size = FormatLocalTimestamp<CIVIL_MICROS_PER_DAY>(instant.value, offset, out)) {
+	if (const auto size = FormatCivilInstant<CIVIL_MICROS_PER_DAY>(out, instant.value, offset)) {
 		out += size;
 		return out + Time::WriteUTCOffset(offset_secs, true, out);
 	}

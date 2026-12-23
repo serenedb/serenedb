@@ -123,11 +123,12 @@ idx_t FormatCivilTimestamp(char *out, int64_t days, uint64_t time) {
 	return size;
 }
 
-inline idx_t FormatCivilMicros(char *out, int64_t micros) {
+template <int64_t PER_DAY>
+[[gnu::always_inline]] inline idx_t FormatCivilInstant(char *out, int64_t value, int64_t offset = 0) {
 	int64_t days;
 	int64_t time;
-	SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros, days, time);
-	return FormatCivilTimestamp<6>(out, days, static_cast<uint64_t>(time));
+	SplitCivilDays<PER_DAY>(value, offset, days, time);
+	return FormatCivilTimestamp<PER_DAY == CIVIL_NANOS_PER_DAY ? 9 : 6>(out, days, static_cast<uint64_t>(time));
 }
 
 } // namespace duckdb

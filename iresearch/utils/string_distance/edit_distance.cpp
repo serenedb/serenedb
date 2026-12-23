@@ -1390,8 +1390,9 @@ class EditKernel {
     const size_t shorter = std::min(a_units, b_units);
     return !lanes_are_cheap &&
            std::min(a.size(), b.size()) >= kLeastWaveBytes &&
-           (limit <= kFewEdits || (shorter >= kLeastLong && limit < kWordBits &&
-                                   4 * limit * limit <= shorter));
+           (limit <= kFewEdits ||
+            (shorter >= kLeastLong && limit < kWordBits &&
+             (shared ? 4 : 1) * limit * limit <= shorter));
   }
 
   size_t TryFewEdits(std::string_view a, std::string_view b, size_t a_units,

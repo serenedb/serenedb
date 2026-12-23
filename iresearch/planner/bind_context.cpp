@@ -420,12 +420,19 @@ Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 		return column_name;
 	}
 	const auto alias = GetBindingAlias(colref);
-	auto binding = FindInScopes([&](BindContext &scope) {
+	bool is_table = false;
+	auto binding = FindInScopes([&](BindContext &scope) -> optional_ptr<Binding> {
 		ErrorData missing;
-		return scope.GetBinding(alias, column_name, missing);
+		auto matches = scope.GetBindings(alias, missing);
+		std::erase_if(matches, [&](Binding &table) { return !table.HasMatchingBinding(column_name); });
+		is_table = matches.size() == 1;
+		if (matches.empty()) {
+			matches = scope.GetMatchingBindings(colref.ColumnNames().front());
+		}
+		return matches.empty() ? nullptr : &matches.front().get();
 	});
 	column_t column_index;
-	if (!binding || !binding->TryGetBindingIndex(column_name, column_index) ||
+	if (!is_table || !binding->TryGetBindingIndex(column_name, column_index) ||
 	    column_index >= binding->GetColumnCount() ||
 	    binding->GetColumnNames()[column_index].GetIdentifierName() != column_name.GetIdentifierName()) {
 		return column_name;

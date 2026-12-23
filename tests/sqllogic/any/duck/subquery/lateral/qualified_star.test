@@ -241,3 +241,34 @@ LATERAL (SELECT s.*) x;
 
 statement error Column "missing" in EXCLUDE list not found
 SELECT * FROM outer_rows o, LATERAL (SELECT o.* EXCLUDE (missing)) x;
+
+# A field of the nearer column t, whatever tables of the outer query are named t.
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE SCHEMA s2;
+
+statement ok
+CREATE TABLE s1.t AS SELECT 1 AS x;
+
+statement ok
+CREATE TABLE s2.t AS SELECT 2 AS x;
+
+query
+SELECT z.* FROM s1.t, s2.t,
+LATERAL (SELECT y.* FROM (VALUES ({'x': 42})) v(t), LATERAL (SELECT t.x) y) z;
+----
+x
+42
+
+# SereneDB tells the two x columns of the outer t apart as x and x:1.
+query
+SELECT z.* FROM (SELECT 1 AS x, 2 AS x) t,
+LATERAL (SELECT y.* FROM (VALUES ({'x:1': 42})) v(t), LATERAL (SELECT t."x:1") y) z;
+----
+x:1
+42
+
+statement error Ambiguous reference to table
+SELECT z.* FROM s1.t, s2.t, LATERAL (SELECT t.x) z;

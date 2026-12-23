@@ -500,9 +500,11 @@ bool BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                           duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                           const std::vector<duckdb::idx_t>& filter) {
   size_t count = _filter.Select(groups, _sel);
-  if (count >= 4 * _sample_rows) {
+  if (_samples_pay && count >= 4 * _sample_rows) {
     AddSample(table, groups, count);
-    count = _filter.Select(groups, _sel);
+    const size_t left = _filter.Select(groups, _sel);
+    _samples_pay = 3 * left <= count;
+    count = left;
   }
   if (count == 0) {
     return false;

@@ -281,6 +281,7 @@ class BoundedGroups {
   SelectedGroups _selected;
 
   const size_t _sample_rows;
+  bool _samples_pay = true;
   duckdb::DataChunk _sample;
   duckdb::SelectionVector _sample_sel{STANDARD_VECTOR_SIZE};
   duckdb::SelectionVector _created{STANDARD_VECTOR_SIZE};

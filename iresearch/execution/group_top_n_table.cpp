@@ -215,7 +215,8 @@ void GroupTopNGlobalSinkState::Clear(const idx_t threads) {
 void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTable &top_n,
                                        std::unique_ptr<KeptGroups> run) {
 	static constexpr idx_t LIMITS_PER_MERGE = 4;
-	const auto enough = LIMITS_PER_MERGE * std::max<idx_t>(bound.limit, STANDARD_VECTOR_SIZE / 2);
+	static constexpr idx_t MINIMUM_ROWS = 512;
+	const auto enough = std::max(LIMITS_PER_MERGE * bound.limit, MINIMUM_ROWS);
 	auto rows = std::move(run->rows);
 	const auto &groups = run->Groups();
 	{

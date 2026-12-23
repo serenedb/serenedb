@@ -334,6 +334,26 @@ TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {
   }
 }
 
+TEST(BoundedGroupsTest, GroupsOfManyRowsThatGetBetterWithEveryVector) {
+  constexpr size_t kRows = 100000;
+  constexpr size_t kRowsPerGroup = 12;
+  std::vector<int64_t> keys(kRows);
+  for (size_t i = 0; i != kRows; ++i) {
+    keys[i] = static_cast<int64_t>((kRows - 1 - i) / kRowsPerGroup);
+  }
+  for (const size_t limit : {1, 100, 1000}) {
+    for (const int threads : {1, 8}) {
+      SCOPED_TRACE(absl::StrCat("limit ", limit, ", threads ", threads));
+      const auto kept = KeptGroups(keys, limit, threads, threads, 1000);
+      const auto groups = Distinct(kept.groups);
+      ASSERT_GE(groups.size(), limit);
+      for (size_t i = 0; i != limit; ++i) {
+        ASSERT_EQ(static_cast<int64_t>(i), groups[i]);
+      }
+    }
+  }
+}
+
 TEST(BoundedGroupsTest,
      ThreadsWithRowsInOrderStopWhenTheyHaveTheLimitTogether) {
   constexpr size_t kVectorsPerThread = 60;

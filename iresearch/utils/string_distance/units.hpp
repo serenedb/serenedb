@@ -197,6 +197,7 @@ struct SupplementaryCodes {
   static constexpr char16_t kFirst = kUnknown + 1;
 
   std::array<char32_t, kMost> characters;
+  std::array<uint8_t, 256> slots{};
   size_t count = 0;
   bool complete = true;
 
@@ -206,17 +207,14 @@ struct SupplementaryCodes {
   }
 
   char16_t Find(char32_t character) const noexcept {
-    using Characters = simd::Vec<uint32_t, kBlock>;
-    for (size_t at = 0; at < count; at += kBlock) {
-      const uint32_t same =
-        simd::MoveMask(simd::Load<Characters>(characters.data() + at) ==
-                       static_cast<uint32_t>(character));
-      if (same != 0) {
-        const size_t index = at + static_cast<size_t>(std::countr_zero(same));
-        return index < count ? static_cast<char16_t>(kFirst + index) : kUnknown;
-      }
+    const size_t index = slots[character % slots.size()];
+    if (!Owns(index, character)) {
+      return kUnknown;
     }
-    return kUnknown;
+    if (characters[index] == character) [[likely]] {
+      return static_cast<char16_t>(kFirst + index);
+    }
+    return Search(character);
   }
 
   char16_t Add(char32_t character) noexcept {
@@ -228,8 +226,31 @@ struct SupplementaryCodes {
       complete = false;
       return kUnknown;
     }
+    uint8_t& slot = slots[character % slots.size()];
+    if (!Owns(slot, character)) {
+      slot = static_cast<uint8_t>(count);
+    }
     characters[count] = character;
     return static_cast<char16_t>(kFirst + count++);
+  }
+
+ private:
+  IRS_FORCE_INLINE bool Owns(size_t index, char32_t character) const noexcept {
+    return index < count && (characters[index] ^ character) % slots.size() == 0;
+  }
+
+  IRS_NO_INLINE char16_t Search(char32_t character) const noexcept {
+    using Characters = simd::Vec<uint32_t, kBlock>;
+    for (size_t at = 0; at < count; at += kBlock) {
+      const uint32_t same =
+        simd::MoveMask(simd::Load<Characters>(characters.data() + at) ==
+                       static_cast<uint32_t>(character));
+      if (same != 0) {
+        const size_t index = at + static_cast<size_t>(std::countr_zero(same));
+        return index < count ? static_cast<char16_t>(kFirst + index) : kUnknown;
+      }
+    }
+    return kUnknown;
   }
 };
 
@@ -631,6 +652,9 @@ size_t DecodeWindows(std::string_view text, Unit* out,
       std::array<char32_t, kWindowBytes + kDecodeMargin> characters;
       size = DecodeWindow(window, characters.data());
       MapCharacters({characters.data(), size}, out + decoded, codes);
+      if (codes.codes && !codes.codes->complete) {
+        return decoded + size;
+      }
     }
     if (size == 0) {
       return 0;
@@ -647,15 +671,20 @@ IRS_FORCE_INLINE auto WithLargestBytes(std::string_view text, F&& f) noexcept {
   if (size < kBlock) {
     return f(LoadBlock(data, size, 0));
   }
-  const auto largest = [&]<typename Block>(Block most) IRS_FORCE_INLINE {
-    const size_t last = size - sizeof(Block);
-    for (size_t at = 0; at < last; at += sizeof(Block)) {
+  const auto largest = [&]<size_t kBytes> IRS_FORCE_INLINE {
+    using Block = simd::Vec<uint8_t, kBytes>;
+    const size_t last = size - kBytes;
+    Block most{};
+    for (size_t at = 0; at < last; at += kBytes) {
       most = __builtin_elementwise_max(most, simd::Load<Block>(data + at));
     }
     return f(__builtin_elementwise_max(most, simd::Load<Block>(data + last)));
   };
-  return size < sizeof(simd::U8x32) ? largest(simd::U8x16{})
-                                    : largest(simd::U8x32{});
+  if (size < 2 * kBlock) {
+    return largest.template operator()<kBlock>();
+  }
+  return size < 4 * kBlock ? largest.template operator()<2 * kBlock>()
+                           : largest.template operator()<4 * kBlock>();
 }
 
 inline bool HasSupplementary(std::string_view text) noexcept {

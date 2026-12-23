@@ -26,6 +26,7 @@
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -66,7 +67,6 @@ struct DateTruncUnit {
 };
 
 struct DateTrunc {
-	static constexpr int64_t MAX_TIMESTAMP_DAYS = NumericLimits<int64_t>::Maximum() / Interval::MICROS_PER_DAY;
 	static constexpr int64_t EPOCH_MONDAY = -3;
 
 	static bool TryGetUnit(DatePartSpecifier part, DateTruncUnit &unit) {
@@ -140,6 +140,12 @@ struct DateTrunc {
 		return value / divisor - (value % divisor < 0);
 	}
 
+	template <class T>
+	static inline T FloorMod(T value, T divisor) {
+		const T rest = value % divisor;
+		return rest < 0 ? rest + divisor : rest;
+	}
+
 	static inline int32_t ToDays(date_t input) {
 		return input.days;
 	}
@@ -148,23 +154,51 @@ struct DateTrunc {
 		return UnsafeNumericCast<int32_t>(FloorDiv(input.value, Interval::MICROS_PER_DAY));
 	}
 
+	static inline bool IsFiniteAfterFirstDay(timestamp_t input) {
+		constexpr auto first = uint64_t(NumericLimits<int64_t>::Minimum()) + Interval::MICROS_PER_DAY;
+		return uint64_t(input.value) - first < uint64_t(timestamp_t::infinity().value) - first;
+	}
+
 	[[noreturn]] static void ThrowOutOfRange() {
 		throw ConversionException("Date and time not in timestamp range");
 	}
 
+	static inline bool TryFromDays(int64_t days, timestamp_t &result) {
+		return TryMultiplyOperator::Operation(days, Interval::MICROS_PER_DAY, result.value);
+	}
+
 	static inline timestamp_t FromDays(int64_t days) {
-		if (DUCKDB_UNLIKELY(days < -MAX_TIMESTAMP_DAYS || days > MAX_TIMESTAMP_DAYS)) {
+		timestamp_t result;
+		if (DUCKDB_UNLIKELY(!TryFromDays(days, result))) {
 			ThrowOutOfRange();
 		}
-		return timestamp_t(days * Interval::MICROS_PER_DAY);
+		return result;
 	}
 
-	static inline timestamp_t TruncFixed(timestamp_t input, int64_t interval_us) {
-		return timestamp_t(FloorDiv(input.value, interval_us) * interval_us);
+	static inline bool TryTruncFixed(timestamp_t input, int64_t interval_us, timestamp_t &result) {
+		return TryMultiplyOperator::Operation(FloorDiv(input.value, interval_us), interval_us, result.value);
 	}
 
-	static inline timestamp_t TruncFixed(date_t input, int64_t) {
-		return FromDays(input.days);
+	static inline bool TryTruncFixed(date_t input, int64_t, timestamp_t &result) {
+		return TryFromDays(input.days, result);
+	}
+
+	template <class T>
+	static inline timestamp_t TruncFixed(T input, int64_t interval_us) {
+		timestamp_t result;
+		if (DUCKDB_UNLIKELY(!TryTruncFixed(input, interval_us, result))) {
+			ThrowOutOfRange();
+		}
+		return result;
+	}
+
+	template <class OP, class T>
+	static inline bool TryTruncate(T input, timestamp_t &result) {
+		if constexpr (requires { OP::MICROS; }) {
+			return TryTruncFixed(input, OP::MICROS, result);
+		} else {
+			return TryFromDays(OP::Days(ToDays(input)), result);
+		}
 	}
 
 	struct YearDay {
@@ -361,37 +395,47 @@ struct DateTrunc {
 	};
 
 	struct HourOperator {
+		static constexpr int64_t MICROS = Interval::MICROS_PER_HOUR;
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return TruncFixed(input, Interval::MICROS_PER_HOUR);
+			return TruncFixed(input, MICROS);
 		}
 	};
 
 	struct MinuteOperator {
+		static constexpr int64_t MICROS = Interval::MICROS_PER_MINUTE;
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return TruncFixed(input, Interval::MICROS_PER_MINUTE);
+			return TruncFixed(input, MICROS);
 		}
 	};
 
 	struct SecondOperator {
+		static constexpr int64_t MICROS = Interval::MICROS_PER_SEC;
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return TruncFixed(input, Interval::MICROS_PER_SEC);
+			return TruncFixed(input, MICROS);
 		}
 	};
 
 	struct MillisecondOperator {
+		static constexpr int64_t MICROS = Interval::MICROS_PER_MSEC;
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return TruncFixed(input, Interval::MICROS_PER_MSEC);
+			return TruncFixed(input, MICROS);
 		}
 	};
 
 	struct MicrosecondOperator {
+		static constexpr int64_t MICROS = 1;
+
 		template <class TA, class TR>
 		static inline TR Operation(TA input) {
-			return TruncFixed(input, 1);
+			return TruncFixed(input, MICROS);
 		}
 	};
 

@@ -180,8 +180,7 @@ ZoneOffsets ZoneLUT::Offsets(int64_t first, int64_t last) const {
 		result.min = std::min(result.min, after);
 		result.max = std::max(result.max, after);
 		result.step = std::gcd(result.step, after);
-		const auto wall = next->transition + after;
-		const auto past_midnight = wall - DateTrunc::FloorDiv(wall, Interval::MICROS_PER_DAY) * Interval::MICROS_PER_DAY;
+		const auto past_midnight = DateTrunc::FloorMod(next->transition + after, Interval::MICROS_PER_DAY);
 		if (past_midnight <= after - int64_t(next->before) * Interval::MICROS_PER_SEC) {
 			result.late_midnight = std::max(result.late_midnight, past_midnight);
 		}

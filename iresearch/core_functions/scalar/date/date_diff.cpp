@@ -119,7 +119,13 @@ struct DateDiff {
 	static int64_t Count(const ZonedTimestamp &start, const ZonedTimestamp &end) {
 		constexpr auto micros = MicrosPerPart(PART);
 		if constexpr (micros > 0 && micros < Interval::MICROS_PER_DAY) {
-			return Subtract(end.UnitStart(micros), start.UnitStart(micros)) / micros;
+			const auto shift = start.PastUnitStart(micros) - end.PastUnitStart(micros);
+			int64_t elapsed;
+			if (!TrySubtractOperator::Operation(end.instant.value, start.instant.value, elapsed) ||
+			    !TryAddOperator::Operation(elapsed, shift, elapsed)) [[unlikely]] {
+				return static_cast<int64_t>((__int128(end.instant.value) - start.instant.value + shift) / micros);
+			}
+			return elapsed / micros;
 		} else {
 			return Count<PART>(start.date, end.date);
 		}
@@ -341,8 +347,13 @@ std::unique_ptr<BaseStatistics> PropagateZonedCount(ClientContext &, FunctionSta
 	int64_t min;
 	int64_t max;
 	if constexpr (constexpr auto micros = MicrosPerPart(PART); micros > 0 && micros < Interval::MICROS_PER_DAY) {
-		if (!TrySubtractOperator::Operation(end->MinUnitStart(micros), start->MaxUnitStart(micros), min) ||
-		    !TrySubtractOperator::Operation(end->MaxUnitStart(micros), start->MinUnitStart(micros), max)) {
+		int64_t first_start;
+		int64_t last_start;
+		int64_t first_end;
+		int64_t last_end;
+		if (!start->TryUnitStarts(micros, first_start, last_start) || !end->TryUnitStarts(micros, first_end, last_end) ||
+		    !TrySubtractOperator::Operation(first_end, last_start, min) ||
+		    !TrySubtractOperator::Operation(last_end, first_start, max)) {
 			return nullptr;
 		}
 		min /= micros;

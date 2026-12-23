@@ -151,3 +151,233 @@ SELECT (time_bucket(INTERVAL '106751991 days', ts) - INTERVAL '1 hour')::DATE AS
 ----
 d	c
 2000-01-03	5
+
+# make_timestamp reaches four hours below the first full day: a unit that starts before the range is an error, never a time at its other end.
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+CREATE TABLE range_edge(k INT, d DATE, ts TIMESTAMP, tz TIMESTAMPTZ, ns TIMESTAMP_NS);
+
+statement ok
+INSERT INTO range_edge VALUES
+	(1, DATE '290310-01-01 (BC)', make_timestamp(-9223372036854775806), make_timestamptz(-9223372036854775806), TIMESTAMP_NS '1677-09-21 01:00:00'),
+	(2, DATE '290309-12-22 (BC)', make_timestamp(-9223372022400000001), make_timestamptz(-9223372022400000001), TIMESTAMP_NS '1677-09-21 02:00:00'),
+	(3, DATE '2024-02-03', TIMESTAMP '2024-02-03 04:05:06', TIMESTAMPTZ '2024-02-03 04:05:06+00', TIMESTAMP_NS '2024-02-03 04:05:06');
+
+statement error
+SELECT date_trunc('hour', ts) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('hour', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('minute', ts) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('minute', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('second', ts) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('second', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('millisecond', ts) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('millisecond', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc(part, ts) FROM range_edge, (VALUES ('hour')) p(part) WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc(part, tz) FROM range_edge, (VALUES ('hour')) p(part) WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('day', ts) FROM range_edge WHERE k = 2;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('day', tz) FROM range_edge WHERE k = 2;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('week', ts) FROM range_edge WHERE k = 2;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT date_trunc('week', tz) FROM range_edge WHERE k = 2;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+query
+SELECT strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S') AS hour, strftime(date_trunc('minute', ts), '%Y-%m-%d %H:%M:%S') AS minute, strftime(date_trunc('hour', tz), '%Y-%m-%d %H:%M:%S%z') AS zoned_hour, strftime(date_trunc('minute', tz), '%Y-%m-%d %H:%M:%S%z') AS zoned_minute FROM range_edge WHERE k = 2;
+----
+hour	minute	zoned_hour	zoned_minute
+-290308-12-21 23:00:00	-290308-12-21 23:59:00	-290308-12-21 23:00:00+00	-290308-12-21 23:59:00+00
+
+query
+SELECT k, strftime(TRY(date_trunc('hour', ts)), '%Y-%m-%d %H:%M:%S') AS hour, strftime(TRY(date_trunc('hour', tz)), '%Y-%m-%d %H:%M:%S%z') AS zoned_hour FROM range_edge ORDER BY k;
+----
+k	hour	zoned_hour
+1	NULL	NULL
+2	-290308-12-21 23:00:00	-290308-12-21 23:00:00+00
+3	2024-02-03 04:00:00	2024-02-03 04:00:00+00
+
+query
+SELECT date_trunc('microsecond', ts) = ts AS plain, date_trunc('microsecond', tz) = tz AS zoned, tz::TIMETZ AS time FROM range_edge WHERE k = 1;
+----
+plain	zoned	time
+t	t	19:59:05.224194+00
+
+# Statistics cover the rows a filter drops: their units must not fail the query.
+
+query
+SELECT date_trunc('week', d) AS week, date_trunc('hour', ts) AS hour, date_trunc('month', ts) AS month, date_trunc('hour', tz) AS zoned_hour, date_trunc('second', tz) AS zoned_second, date_trunc('month', tz) AS zoned_month FROM range_edge WHERE k = 3;
+----
+week	hour	month	zoned_hour	zoned_second	zoned_month
+2024-01-29 00:00:00	2024-02-03 04:00:00	2024-02-01 00:00:00	2024-02-03 04:00:00+00	2024-02-03 04:05:06+00	2024-02-01 00:00:00+00
+
+query
+SELECT count(*) AS c FROM (SELECT date_trunc('hour', ts) AS hour, date_trunc('hour', tz) AS zoned_hour, date_diff('hour', tz, TIMESTAMPTZ '2024-02-04 00:00:00+00') AS hours FROM range_edge WHERE k = 3) WHERE hour < TIMESTAMP '2100-01-01' AND zoned_hour < TIMESTAMPTZ '2100-01-01 00:00:00+00' AND hours = 20;
+----
+c
+1
+
+# date_diff counts the units between two instants even where their starts are out of the range.
+
+query
+SELECT k, date_diff('hour', ts, TIMESTAMP '1970-01-01') AS hours, date_diff('hour', tz, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS zoned_hours, date_diff('minute', ts, TIMESTAMP '1970-01-01') AS minutes, date_diff('minute', tz, TIMESTAMPTZ '1970-01-01 00:00:00+00') AS zoned_minutes FROM range_edge ORDER BY k;
+----
+k	hours	zoned_hours	minutes	zoned_minutes
+1	2562047789	2562047789	153722867281	153722867281
+2	2562047785	2562047785	153722867041	153722867041
+3	-474148	-474148	-28448885	-28448885
+
+query
+SELECT date_diff('hour', ts, make_timestamp(9223372036854775806)) AS hours, date_diff('hour', tz, make_timestamptz(9223372036854775806)) AS zoned_hours, date_diff('hour', make_timestamptz(9223372036854775806), tz) AS back FROM range_edge WHERE k = 1;
+----
+hours	zoned_hours	back
+5124095577	5124095577	-5124095577
+
+# time_bucket: the same error, and the right bucket wherever it starts inside the range.
+
+statement error
+SELECT time_bucket(INTERVAL '1 hour', ts) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT time_bucket(INTERVAL '1 hour', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT time_bucket(INTERVAL '7 days', ts) FROM range_edge WHERE k = 2;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+query
+SELECT strftime(time_bucket(INTERVAL '7 days', d::TIMESTAMP), '%Y-%m-%d %H:%M:%S') AS week, strftime(time_bucket(INTERVAL '7 days', d::TIMESTAMPTZ), '%Y-%m-%d %H:%M:%S%z') AS zoned_week, strftime(time_bucket(INTERVAL '1 hour', ts), '%Y-%m-%d %H:%M:%S') AS hour, strftime(time_bucket(INTERVAL '1 hour', tz), '%Y-%m-%d %H:%M:%S%z') AS zoned_hour, strftime(time_bucket(INTERVAL '7 hours', ts, TIMESTAMP '2000-01-01 05:00:00'), '%Y-%m-%d %H:%M:%S') AS origin, strftime(time_bucket(INTERVAL '7 hours', tz, TIMESTAMPTZ '2000-01-01 05:00:00+00'), '%Y-%m-%d %H:%M:%S%z') AS zoned_origin FROM range_edge WHERE k = 2;
+----
+week	zoned_week	hour	zoned_hour	origin	zoned_origin
+-290308-12-22 00:00:00	-290308-12-22 00:00:00+00	-290308-12-21 23:00:00	-290308-12-21 23:00:00+00	-290308-12-21 23:00:00	-290308-12-21 23:00:00+00
+
+query
+SELECT time_bucket(INTERVAL '106751991 days', TIMESTAMP '2024-02-03', TIMESTAMP '2000-01-01') AS wide, time_bucket(INTERVAL '106751991 days', TIMESTAMP '1999-12-31', TIMESTAMP '294247-01-01') AS wide_before;
+----
+wide	wide_before
+2000-01-01 00:00:00	1969-12-23 00:00:00
+
+# GROUP BY
+
+query
+SELECT strftime(date_trunc('hour', ts), '%Y-%m-%d %H:%M:%S') AS hour, count(*) AS c FROM range_edge WHERE k > 1 GROUP BY 1 ORDER BY 2, 1;
+----
+hour	c
+-290308-12-21 23:00:00	1
+2024-02-03 04:00:00	1
+
+query
+SELECT strftime(ts, '%H') AS hour, strftime(tz, '%H') AS zoned_hour, count(*) AS c FROM range_edge GROUP BY 1, 2 ORDER BY 1;
+----
+hour	zoned_hour	c
+04	04	1
+19	19	1
+23	23	1
+
+statement error
+SELECT count(*) FROM (SELECT date_trunc('hour', ts) AS hour, count(*) FROM range_edge GROUP BY 1);
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement error
+SELECT count(*) FROM (SELECT date_trunc('hour', tz) AS hour, count(*) FROM range_edge GROUP BY 1);
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement error
+SELECT date_trunc('minute', tz) FROM range_edge WHERE k = 1;
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+query
+SELECT strftime(date_trunc('hour', tz), '%Y-%m-%d %H:%M:%S%z') AS hour, strftime(date_trunc('minute', tz), '%Y-%m-%d %H:%M:%S%z') AS minute, date_diff('hour', tz, TIMESTAMPTZ '1970-01-01 00:00:00+01') AS hours FROM range_edge WHERE k = 2;
+----
+hour	minute	hours
+-290308-12-22 00:00:00+00:53:28	-290308-12-22 00:53:00+00:53:28	2562047783
+
+query
+SELECT date_trunc('hour', tz) AS hour, date_diff('hour', tz, TIMESTAMPTZ '2024-02-04 00:00:00+01') AS hours FROM range_edge WHERE k = 3;
+----
+hour	hours
+2024-02-03 05:00:00+01	19

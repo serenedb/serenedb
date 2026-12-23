@@ -10,6 +10,7 @@
 #include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/function/scalar/date_trunc_fast.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
 namespace duckdb {
@@ -76,31 +77,23 @@ struct ICUDateTrunc : public ICUDateFunc {
 	static constexpr bool TRUNCATES_DAYS = requires { OP::Days(int32_t()); };
 
 	template <class OP>
-	static constexpr bool TRUNCATES_INSTANTS =
-	    std::is_same_v<OP, DateTrunc::SecondOperator> || std::is_same_v<OP, DateTrunc::MillisecondOperator> ||
-	    std::is_same_v<OP, DateTrunc::MicrosecondOperator>;
+	static constexpr bool TRUNCATES_INSTANTS = requires { requires OP::MICROS <= Interval::MICROS_PER_SEC; };
 
 	template <class OP>
-	static constexpr int64_t UNIT_MICROS =
-	    std::is_same_v<OP, DateTrunc::HourOperator> ? Interval::MICROS_PER_HOUR : Interval::MICROS_PER_MINUTE;
-
-	template <class OP>
-	[[gnu::always_inline]] static inline timestamp_tz_t TruncateLocal(const TimestampTzZone *zone,
+	[[gnu::always_inline]] static inline timestamp_tz_t TruncateLocal(const TimestampTzZone &zone,
 	                                                                  timestamp_tz_t input) {
-		if constexpr (TRUNCATES_INSTANTS<OP>) {
-			return timestamp_tz_t(OP::template Operation<timestamp_t, timestamp_t>(timestamp_t(input)));
+		const ZonedTimestamp local(input, &zone);
+		timestamp_tz_t start;
+		bool in_range;
+		if constexpr (TRUNCATES_DAYS<OP>) {
+			in_range = zone.TryDayStart(OP::Days(local.date.days), start.value);
 		} else {
-			const ZonedTimestamp local(input, zone);
-			if constexpr (TRUNCATES_DAYS<OP>) {
-				timestamp_tz_t start;
-				if (!ZonedTimestamp::TryDayStart(OP::Days(local.date.days), zone, start)) {
-					DateTrunc::ThrowOutOfRange();
-				}
-				return start;
-			} else {
-				return timestamp_tz_t(local.UnitStart(UNIT_MICROS<OP>));
-			}
+			in_range = local.TryUnitStart(OP::MICROS, start.value);
 		}
+		if (!in_range) [[unlikely]] {
+			DateTrunc::ThrowOutOfRange();
+		}
+		return start;
 	}
 
 	static void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -110,9 +103,14 @@ struct ICUDateTrunc : public ICUDateFunc {
 		DatePartSpecifier part;
 		if (ICUConstantArgs::TryGetPart(args.data[0], part) && !IsCalendarUnit(zone, part)) {
 			DateTrunc::Dispatch(part, [&](auto op) {
+				using OP = decltype(op);
+				if (TRUNCATES_INSTANTS<OP> || !zone) {
+					DateTruncFast::Function<timestamp_t, timestamp_t, OP>(args, state, result);
+					return;
+				}
 				UnaryExecutor::Execute<timestamp_tz_t, timestamp_tz_t>(
-				    args.data[1], result, args.size(), [zone](timestamp_tz_t input) {
-					    return input.IsFinite() ? TruncateLocal<decltype(op)>(zone, input) : input;
+				    args.data[1], result, args.size(), [zone](timestamp_tz_t input) __attribute__((always_inline)) {
+					    return input.IsFinite() ? TruncateLocal<OP>(*zone, input) : input;
 				    });
 			});
 			return;
@@ -140,8 +138,9 @@ struct ICUDateTrunc : public ICUDateFunc {
 				return nullptr;
 			}
 		} else {
-			min.value = range->MinUnitStart(UNIT_MICROS<OP>);
-			max.value = range->MaxUnitStart(UNIT_MICROS<OP>);
+			if (!range->TryUnitStarts(OP::MICROS, min.value, max.value)) {
+				return nullptr;
+			}
 		}
 		auto result = NumericStats::CreateEmpty(LogicalType::TIMESTAMP_TZ);
 		NumericStats::SetMin<int64_t>(result, min.value);
@@ -216,8 +215,13 @@ timestamp_tz_t ICUDateFunc::Truncate(const TimestampTzZone *zone, Calendar *cale
 		TruncationFactory(part)(calendar, micros);
 		return GetTimeUnsafe(calendar, micros);
 	}
-	return DateTrunc::Dispatch(part,
-	                           [&](auto op) { return ICUDateTrunc::TruncateLocal<decltype(op)>(zone, input); });
+	return DateTrunc::Dispatch(part, [&](auto op) {
+		using OP = decltype(op);
+		if (ICUDateTrunc::TRUNCATES_INSTANTS<OP> || !zone) {
+			return timestamp_tz_t(OP::template Operation<timestamp_t, timestamp_t>(timestamp_t(input)));
+		}
+		return ICUDateTrunc::TruncateLocal<OP>(*zone, input);
+	});
 }
 
 ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(DatePartSpecifier type) {

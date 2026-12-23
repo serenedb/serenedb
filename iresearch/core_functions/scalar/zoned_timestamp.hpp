@@ -24,6 +24,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/date_trunc_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
+#include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/civil_date.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -61,13 +62,16 @@ struct ZonedTimestamp : LocalTimestamp {
 		return date;
 	}
 
-	int64_t UnitStart(int64_t micros) const {
+	int64_t PastUnitStart(int64_t micros) const {
 		int64_t local = 0;
 		if (!TryAddOperator::Operation(instant.value, offset, local)) [[unlikely]] {
 			local = instant.value + (instant.value < 0 ? Interval::MICROS_PER_DAY : -Interval::MICROS_PER_DAY) + offset;
 		}
-		const auto past = local % micros;
-		return instant.value - (past < 0 ? past + micros : past);
+		return DateTrunc::FloorMod(local, micros);
+	}
+
+	bool TryUnitStart(int64_t micros, int64_t &start) const {
+		return TrySubtractOperator::Operation(instant.value, PastUnitStart(micros), start);
 	}
 
 	static bool TryDayStart(int64_t day, const TimestampTzZone *zone, timestamp_tz_t &result) {
@@ -105,12 +109,16 @@ struct LocalRange {
 		return LocalRange(ZonedTimestamp::Instant(min).value, ZonedTimestamp::Instant(max).value, zone);
 	}
 
-	int64_t MinUnitStart(int64_t micros) const {
-		return std::min(first.first.UnitStart(micros), first.second.UnitStart(micros));
-	}
-
-	int64_t MaxUnitStart(int64_t micros) const {
-		return std::max(last.first.UnitStart(micros), last.second.UnitStart(micros));
+	bool TryUnitStarts(int64_t micros, int64_t &min_start, int64_t &max_start) const {
+		int64_t other_min;
+		int64_t other_max;
+		if (!first.first.TryUnitStart(micros, min_start) || !first.second.TryUnitStart(micros, other_min) ||
+		    !last.first.TryUnitStart(micros, max_start) || !last.second.TryUnitStart(micros, other_max)) {
+			return false;
+		}
+		min_start = std::min(min_start, other_min);
+		max_start = std::max(max_start, other_max);
+		return true;
 	}
 
 	LocalTimestamp min;

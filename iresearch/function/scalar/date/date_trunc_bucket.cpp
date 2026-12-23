@@ -948,9 +948,7 @@ void ValidateTimeOfDayWidth(int64_t width) {
 
 template <class INPUT>
 int64_t TimeOfDaySlot(INPUT ts, int64_t width) {
-	const auto micros = Micros(ts);
-	const auto day = DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY);
-	return (micros - day * Interval::MICROS_PER_DAY) / width;
+	return DateTrunc::FloorMod(Micros(ts), Interval::MICROS_PER_DAY) / width;
 }
 
 template <class INPUT>

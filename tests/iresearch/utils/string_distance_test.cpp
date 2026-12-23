@@ -651,6 +651,77 @@ TEST_P(StringDistanceTest, limits_hold_beside_an_endless_character) {
   }
 }
 
+void ExpectLimited(const Measure& measure, const std::string& a,
+                   const std::string& b, int64_t exact, uint64_t limit) {
+  SCOPED_TRACE(absl::StrCat("sizes ", a.size(), " and ", b.size(), ", exact ",
+                            exact, ", limit ", limit, ", substitution ",
+                            measure.costs.substitution, ", swap ",
+                            measure.costs.swap));
+  const Text x{a};
+  const Text y{b};
+  const uint32_t first = 0;
+  for (const bool constant : {false, true}) {
+    int64_t distance = -2;
+    measure.Distances(
+      {.unit = TextUnit::Character,
+       .a = {.data = &x.Value(),
+             .sel = constant ? &first : nullptr,
+             .constant = constant},
+       .b = {.data = &y.Value(), .sel = nullptr, .constant = false},
+       .rows = nullptr,
+       .count = 1,
+       .context = nullptr},
+      &limit, &distance);
+    EXPECT_EQ(Limited(exact, limit), distance) << "constant " << constant;
+  }
+  EXPECT_EQ(Limited(exact, limit),
+            measure.Distance(TextUnit::Character, a, b, limit));
+}
+
+TEST_P(StringDistanceTest, characters_added_in_front_count_within_a_limit) {
+  Draws draws{.rng = std::mt19937_64{800}};
+  for (const auto& alphabet : {kAlphabets[3], kAlphabets[5], kAlphabets[6]}) {
+    const std::string text = draws.String(alphabet, 800);
+    std::string longer = text;
+    for (int64_t added = 1; added <= 12; ++added) {
+      longer.insert(0, "\xC3\xB6");
+      for (uint64_t limit = 1; limit <= 14; ++limit) {
+        for (const auto& measure : kMeasures) {
+          ExpectLimited(measure, text, longer, added, limit);
+        }
+      }
+    }
+  }
+}
+
+TEST_P(StringDistanceTest, edits_only_near_the_start_stay_within_the_limit) {
+  struct Shape {
+    size_t size;
+    size_t step;
+    uint64_t limit;
+  };
+  constexpr Shape kShapes[] = {
+    {1'180, 27, 96}, {1'200, 19, 69}, {1'760, 35, 117}, {1'900, 32, 65},
+    {2'040, 25, 90}, {2'440, 36, 74}, {2'880, 30, 107},
+  };
+  Draws draws{.rng = std::mt19937_64{1'180}};
+  for (const auto& shape : kShapes) {
+    const std::string text = draws.String(kAlphabets[3], shape.size);
+    for (const auto& measure : kMeasures) {
+      const bool replaces = measure.costs.substitution == 1;
+      const size_t edits = replaces ? 36 : 24;
+      std::string edited = text;
+      for (size_t i = 0; i < edits; ++i) {
+        edited[i * shape.step] = '#';
+      }
+      edited.back() = '#';
+      const auto replaced = static_cast<int64_t>(edits + 1);
+      ExpectLimited(measure, text, edited, replaces ? replaced : 2 * replaced,
+                    shape.limit);
+    }
+  }
+}
+
 TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
   Draws draws{.rng = std::mt19937_64{40'000}};
   const std::string a = draws.String(kIdeographs, 40'000);

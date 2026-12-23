@@ -884,10 +884,10 @@ class LaneRun {
       }
       if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&
           AreValid(a, b)) {
-        const size_t head =
+        const auto head =
           _kernel.TryFewEdits(a, b, a_units, b_units, shorter, at);
-        if (head == 0 || (2 * head <= shorter &&
-                          HeadExceedsLimit(a, a_units, b, b_units, head, at))) {
+        if (!head || (2 * *head <= shorter &&
+                      HeadExceedsLimit(a, a_units, b, b_units, *head, at))) {
           return true;
         }
       }

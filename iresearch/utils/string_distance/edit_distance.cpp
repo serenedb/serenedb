@@ -664,10 +664,11 @@ class PairRun {
     if (!LookUnrelated(a, b)) {
       const WavePlan plan = PlanWaves(most, longer);
       if (longer - shorter <= plan.last) {
-        const uint64_t distance = TryWaves<false>(
-          a, b, std::ssize(b) - std::ssize(a), plan.last, plan.hopeless);
-        return {.distance = distance,
-                .settled = distance <= plan.last + (plan.last == most ? 1 : 0)};
+        const Found found = TryWaves<false>(a, b, std::ssize(b) - std::ssize(a),
+                                            plan.last, plan.hopeless);
+        return {.distance = found.distance,
+                .settled = found.settled &&
+                           (found.distance <= plan.last || plan.last == most)};
       }
     }
     return {.distance = Core::Largest(shorter, longer), .settled = false};
@@ -719,8 +720,8 @@ class PairRun {
   }
 
   template<bool kCharacters, typename Unit>
-  uint64_t TryWaves(std::span<const Unit> a, std::span<const Unit> b,
-                    int64_t gap, uint64_t most, uint64_t hopeless) {
+  Found TryWaves(std::span<const Unit> a, std::span<const Unit> b, int64_t gap,
+                 uint64_t most, uint64_t hopeless) {
     if constexpr (!kCharacters && Core::kSwaps != Swaps::Apart) {
       if (most > kFewEdits && std::max(a.size(), b.size()) <= kMostWaveUnits) {
         return RunWaves(a, b, most, hopeless);
@@ -834,7 +835,7 @@ class PairRun {
     };
     const Reached start = extend({.a = 0, .b = 0}, std::min(x_size, y_size));
     if (gap == 0 && start.a == x_size) {
-      return 0;
+      return {.distance = 0, .settled = true};
     }
     store(reached, 0, start);
     if constexpr (kSwapsApart) {
@@ -885,7 +886,7 @@ class PairRun {
           extend(best, kCharacters ? std::min(x_size - best.a, y_size - best.b)
                                    : end - best.a);
         if (diagonal == gap && best.a == x_size) {
-          return static_cast<uint64_t>(edits);
+          return {.distance = static_cast<uint64_t>(edits), .settled = true};
         }
         if constexpr (kSwapsApart) {
           swap_later(best, edits, diagonal);
@@ -899,11 +900,11 @@ class PairRun {
           Estimate(static_cast<uint64_t>(edits), 0,
                    Furthest<kFields>(reached, low, high), a.size());
         if (estimate > hopeless) {
-          return estimate;
+          return {.distance = estimate, .settled = false};
         }
       }
     }
-    return most + 1;
+    return {.distance = most + 1, .settled = true};
   }
 
  private:
@@ -947,7 +948,8 @@ class PairRun {
     if (shorter >= 2 * kWindowColumns) {
       if (most <= kFewEdits) {
         return TryWaves<false>(x, y, std::ssize(y) - std::ssize(x), most,
-                               kNoLimit);
+                               kNoLimit)
+          .distance;
       }
       found = FindFewEdits(x, y, most);
       if (found->settled) {
@@ -1039,7 +1041,8 @@ class PairRun {
     };
     if (most <= kFewEdits) {
       return TryWaves<false>(pattern, text, static_cast<int64_t>(gap), most,
-                             kNoLimit);
+                             kNoLimit)
+        .distance;
     }
     if (most <= kMostNarrow<uint64_t> && pattern.size() < 2 * kWindowColumns) {
       return BlockExceeds(pattern, text, most)
@@ -1070,9 +1073,8 @@ class PairRun {
   }
 
   template<typename Unit>
-  IRS_NO_INLINE uint64_t RunWaves(std::span<const Unit> a,
-                                  std::span<const Unit> b, uint64_t most,
-                                  uint64_t hopeless) {
+  IRS_NO_INLINE Found RunWaves(std::span<const Unit> a, std::span<const Unit> b,
+                               uint64_t most, uint64_t hopeless) {
     using Lanes = simd::I32x8;
     constexpr auto kAtOnce = static_cast<int32_t>(simd::kLanes<Lanes>);
     constexpr Lanes kCount = {0, 1, 2, 3, 4, 5, 6, 7};
@@ -1095,7 +1097,7 @@ class PairRun {
     int32_t* before = now + length;
     now[0] = static_cast<int32_t>(CountEqual(x, y, std::min(x_size, y_size)));
     if (gap == 0 && now[0] == x_size) {
-      return 0;
+      return {.distance = 0, .settled = true};
     }
     int32_t probe = std::max(static_cast<int32_t>(kProbeWaves), last / 6);
     for (int32_t edits = 1; edits <= last; ++edits) {
@@ -1130,7 +1132,7 @@ class PairRun {
         }
       }
       if (now[gap] == x_size) {
-        return static_cast<uint64_t>(edits);
+        return {.distance = static_cast<uint64_t>(edits), .settled = true};
       }
       _budget.Spend(static_cast<size_t>(last) + b.size() / kBlock);
       if (edits == probe) {
@@ -1140,11 +1142,11 @@ class PairRun {
           Estimate(static_cast<uint64_t>(edits), 0,
                    static_cast<size_t>(std::max(furthest, 1)), a.size());
         if (estimate > hopeless) {
-          return estimate;
+          return {.distance = estimate, .settled = false};
         }
       }
     }
-    return most + 1;
+    return {.distance = most + 1, .settled = true};
   }
 
   template<typename Unit>
@@ -1472,20 +1474,21 @@ class EditKernel {
              (shared ? 4 : 1) * limit * limit <= shorter));
   }
 
-  size_t TryFewEdits(std::string_view a, std::string_view b, size_t a_units,
-                     size_t b_units, size_t shorter, uint32_t at) {
+  std::optional<size_t> TryFewEdits(std::string_view a, std::string_view b,
+                                    size_t a_units, size_t b_units,
+                                    size_t shorter, uint32_t at) {
     const auto gap =
       static_cast<int64_t>(b_units) - static_cast<int64_t>(a_units);
     const uint64_t limit = LimitAt(at);
-    const uint64_t distance = _pair.template TryWaves<true>(
+    const auto found = _pair.template TryWaves<true>(
       AsBytes(a), AsBytes(b), gap, limit,
       limit <= kFewEdits ? kNoLimit
                          : std::max(5 * shorter / (4 * limit), kLeastHopeless));
-    if (distance > limit + 1) {
-      return 3 * limit * shorter / (2 * distance);
+    if (!found.settled) {
+      return 3 * limit * shorter / (2 * found.distance);
     }
-    Store(at, distance);
-    return 0;
+    Store(at, found.distance);
+    return std::nullopt;
   }
 
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
@@ -1617,8 +1620,9 @@ class EditKernel {
     }
     if (few) {
       const auto gap = static_cast<int64_t>(text.size() - pattern.size());
-      Store(at, _pair.template TryWaves<false>(pattern, text, gap, limit,
-                                               kNoLimit));
+      const auto found =
+        _pair.template TryWaves<false>(pattern, text, gap, limit, kNoLimit);
+      Store(at, found.distance);
       return true;
     }
     const bool lanes_win =

@@ -781,8 +781,9 @@ class PairRun {
     SDB_ASSERT(std::min(x_size, y_size) >=
                last * (kCharacters ? utf8_utils::kMaxCharSize : 1) +
                  static_cast<int64_t>(sizeof(simd::U8x32)));
-    int64_t probe =
-      hopeless == kNoLimit ? last + 1 : std::max(kProbeWaves, last / 6);
+    const bool estimates = hopeless != kNoLimit;
+    const bool ends_differ = !estimates && x[x_size - 1] != y[y_size - 1];
+    int64_t probe = estimates ? std::max(kProbeWaves, last / 6) : last + 1;
     constexpr int64_t kFields = kCharacters ? 2 : 1;
     constexpr bool kSwapsApart = Core::kSwaps == Swaps::Apart;
     constexpr auto diagonals = [](int64_t waves) { return 2 * waves + 3; };
@@ -902,9 +903,11 @@ class PairRun {
         if (kCharacters && best.a < 0) {
           continue;
         }
-        best =
-          extend(best, kCharacters ? std::min(x_size - best.a, y_size - best.b)
-                                   : end - best.a);
+        if (edits != last || !ends_differ) {
+          best = extend(best, kCharacters
+                                ? std::min(x_size - best.a, y_size - best.b)
+                                : end - best.a);
+        }
         if (diagonal == gap && best.a == x_size) {
           return {.distance = static_cast<uint64_t>(edits), .settled = true};
         }
@@ -924,7 +927,8 @@ class PairRun {
         }
       }
     }
-    return Exceeded(most, load(reached, gap).a, a.size());
+    return estimates ? Exceeded(most, load(reached, gap).a, a.size())
+                     : Found{.distance = most + 1, .settled = true};
   }
 
  private:

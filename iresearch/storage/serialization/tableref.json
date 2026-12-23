@@ -112,7 +112,8 @@
       {
         "id": 202,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,
@@ -149,7 +150,8 @@
       {
         "id": 209,
         "name": "ranking_expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 210,
@@ -339,7 +341,8 @@
       {
         "id": 201,
         "name": "query",
-        "type": "QueryNode*"
+        "type": "QueryNode*",
+        "nullable": true
       },
       {
         "id": 202,

@@ -35,11 +35,10 @@ void CastExpression::Serialize(Serializer &serializer) const {
 
 std::unique_ptr<ParsedExpression> CastExpression::Deserialize(Deserializer &deserializer) {
 	auto result = std::unique_ptr<CastExpression>(new CastExpression());
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(200, "child", result->child);
+	deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(200, "child", result->child);
 	deserializer.ReadPropertyWithDefault<bool>(202, "try_cast", result->try_cast);
-	auto type_expression =
-	    deserializer.ReadPropertyWithExplicitDefault<std::unique_ptr<ParsedExpression>>(203, "type_expr", nullptr);
-	result->cast_type = irs::utils::downCast<TypeExpression>(std::move(type_expression));
+	auto type_expression = deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(203, "type_expr");
+	result->cast_type = Deserializer::CastProperty<TypeExpression>("type_expr", std::move(type_expression));
 	return std::move(result);
 }
 

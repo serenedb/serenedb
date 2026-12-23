@@ -21,12 +21,14 @@
       {
         "id": 200,
         "name": "limit",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 201,
         "name": "offset",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 202,

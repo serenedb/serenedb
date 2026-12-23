@@ -13,6 +13,8 @@
 #include <vector>
 #include "iresearch/common/projection_index.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 using GroupingSet = std::set<ProjectionIndex>;
@@ -25,6 +27,13 @@ public:
 	std::vector<GroupingSet> grouping_sets;
 
 public:
+	//! Whether each entry of a grouping set stands for one of the group expressions
+	bool SetsNameGroups() const {
+		return absl::c_all_of(grouping_sets, [&](const GroupingSet &set) {
+			return set.empty() || *set.rbegin() < ProjectionIndex(group_expressions.size());
+		});
+	}
+
 	GroupByNode Copy() {
 		GroupByNode node;
 		node.group_expressions.reserve(group_expressions.size());

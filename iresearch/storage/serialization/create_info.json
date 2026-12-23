@@ -150,7 +150,8 @@
       {
         "id": 16584,
         "name": "where_clause",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 16585,
@@ -207,7 +208,8 @@
       {
         "id": 203,
         "name": "query",
-        "type": "SelectStatement*"
+        "type": "SelectStatement*",
+        "nullable": true
       },
       {
         "id": 204,
@@ -223,7 +225,8 @@
       {
         "id": 206,
         "name": "options",
-        "type": "case_insensitive_map_t<ParsedExpression*>"
+        "type": "case_insensitive_map_t<ParsedExpression*>",
+        "nullable": true
       },
       {
         "id": 16584,
@@ -255,7 +258,8 @@
       {
         "id": 200,
         "name": "options",
-        "type": "case_insensitive_map_t<ParsedExpression*>"
+        "type": "case_insensitive_map_t<ParsedExpression*>",
+        "nullable": true
       }
     ]
   },

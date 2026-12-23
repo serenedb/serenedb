@@ -278,7 +278,8 @@
       {
         "id": 402,
         "name": "expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 403,
@@ -315,7 +316,8 @@
       {
         "id": 401,
         "name": "expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 402,
@@ -1211,7 +1213,8 @@
       {
         "id": 400,
         "name": "options",
-        "type": "case_insensitive_map_t<ParsedExpression*>"
+        "type": "case_insensitive_map_t<ParsedExpression*>",
+        "nullable": true
       }
     ]
   },
@@ -1394,7 +1397,8 @@
       {
         "id": 208,
         "name": "select_statement",
-        "type": "QueryNode*"
+        "type": "QueryNode*",
+        "nullable": true
       },
       {
         "id": 209,
@@ -1404,12 +1408,14 @@
       {
         "id": 210,
         "name": "file_path_expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 211,
         "name": "parsed_options",
-        "type": "identifier_map_t<ParsedExpression*>"
+        "type": "identifier_map_t<ParsedExpression*>",
+        "nullable": true
       },
       {
         "id": 212,
@@ -1655,7 +1661,8 @@
       {
         "id": 202,
         "name": "ref",
-        "type": "std::unique_ptr<TableRef>"
+        "type": "std::unique_ptr<TableRef>",
+        "nullable": true
       },
       {
         "id": 203,
@@ -1782,7 +1789,8 @@
       {
         "id": 400,
         "name": "table_options",
-        "type": "case_insensitive_map_t<ParsedExpression*>"
+        "type": "case_insensitive_map_t<ParsedExpression*>",
+        "nullable": true
       }
     ]
   },

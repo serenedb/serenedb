@@ -40,7 +40,7 @@ void CaseExpression::Serialize(Serializer &serializer) const {
 std::unique_ptr<ParsedExpression> CaseExpression::Deserialize(Deserializer &deserializer) {
 	auto result = std::unique_ptr<CaseExpression>(new CaseExpression());
 	deserializer.ReadPropertyWithDefault<std::vector<CaseCheck>>(200, "case_checks", result->case_checks);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(201, "else_expr", result->else_expr);
+	deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(201, "else_expr", result->else_expr);
 	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(16586, "operand", result->operand);
 	return std::move(result);
 }

@@ -58,7 +58,7 @@ void ConcatenationExpression::Serialize(Serializer &serializer) const {
 }
 
 std::unique_ptr<ParsedExpression> ConcatenationExpression::Deserialize(Deserializer &deserializer) {
-	auto children = deserializer.ReadPropertyWithDefault<std::vector<std::unique_ptr<ParsedExpression>>>(200, "children");
+	auto children = deserializer.ReadRequiredProperty<std::vector<std::unique_ptr<ParsedExpression>>>(200, "children");
 	return std::make_unique<ConcatenationExpression>(std::move(children));
 }
 
@@ -128,7 +128,7 @@ void QuantifiedExpression::Serialize(Serializer &serializer) const {
 }
 
 std::unique_ptr<ParsedExpression> QuantifiedExpression::Deserialize(Deserializer &deserializer) {
-	auto child = deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(200, "child");
+	auto child = deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(200, "child");
 	auto min_count = deserializer.ReadPropertyWithExplicitDefault<optional_idx>(201, "min_count", optional_idx());
 	auto max_count = deserializer.ReadPropertyWithExplicitDefault<optional_idx>(202, "max_count", optional_idx());
 	auto excluded = deserializer.ReadPropertyWithExplicitDefault<bool>(203, "excluded", false);
@@ -168,8 +168,8 @@ void AlternationExpression::Serialize(Serializer &serializer) const {
 }
 
 std::unique_ptr<ParsedExpression> AlternationExpression::Deserialize(Deserializer &deserializer) {
-	auto child_left = deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(200, "child_left");
-	auto child_right = deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(201, "child_right");
+	auto child_left = deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(200, "child_left");
+	auto child_right = deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(201, "child_right");
 	return std::make_unique<AlternationExpression>(std::move(child_left), std::move(child_right));
 }
 

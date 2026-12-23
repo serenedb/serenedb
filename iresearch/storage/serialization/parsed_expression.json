@@ -384,6 +384,9 @@
     ],
     "constructor": [
       "type"
+    ],
+    "finalize_deserialization": [
+      "result->VerifyChildCount();"
     ]
   },
   {
@@ -496,6 +499,11 @@
         "serialize_skip": true,
         "hash_skip": true
       }
+    ],
+    "finalize_deserialization": [
+      "if (result->subquery_type == SubqueryType::ANY && !result->child) {",
+      "\tthrow SerializationException(\"Required part 'child' is missing\");",
+      "}"
     ]
   },
   {

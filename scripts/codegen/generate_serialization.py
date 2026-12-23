@@ -111,7 +111,7 @@ SWITCH_STATEMENT_FORMAT = (
 DESERIALIZE_ELEMENT_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<{property_type}>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n'
 DESERIALIZE_ELEMENT_CLASS_FORMAT = '\tdeserializer.ReadProperty<{property_type}>({property_id}, "{property_key}", result{assignment}{property_name}{property_default});\n'
-DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = irs::utils::downCast<{derived_property}>(std::move({property_name}));\n'
+DESERIALIZE_ELEMENT_CLASS_BASE_FORMAT = '\tauto {property_name} = deserializer.ReadProperty<std::unique_ptr<{base_property}>>({property_id}, "{property_key}"{property_default});\n\tresult{assignment}{property_name} = Deserializer::CastProperty<{derived_property}>("{property_key}", std::move({property_name}));\n'
 
 MOVE_LIST = [
     "std::string",
@@ -126,6 +126,26 @@ MOVE_LIST = [
 ]
 
 REFERENCE_LIST = ["ClientContext", "bound_parameter_map_t", "Catalog"]
+
+# A member that holds one of these, or a list of them, has them in every statement unless it is described as nullable
+STATEMENT_PARTS = [
+    "CommonTableExpressionInfo",
+    "CopyInfo",
+    "MatchRecognizeConfig",
+    "MergeIntoAction",
+    "ParsedExpression",
+    "QueryNode",
+    "ResultModifier",
+    "SelectStatement",
+    "TableRef",
+    "TypeExpression",
+    "UpdateSetInfo",
+]
+
+
+def holds_statement_part(type):
+    owned = re.search(r"std::unique_ptr<(\w+)>|(\w+)\*", type)
+    return owned is not None and (owned[1] or owned[2]) in STATEMENT_PARTS
 
 
 def is_container(type):
@@ -177,6 +197,7 @@ def get_deserialize_element_template(
     default_value,
     status: MemberVariableStatus,
     pointer_type,
+    required=False,
 ):
     if status == MemberVariableStatus.READ_ONLY and not has_default:
         print("'read_only' status is not allowed without a default value")
@@ -189,6 +210,8 @@ def get_deserialize_element_template(
         template = template.replace(", result{assignment}{property_name}", "").replace(
             "ReadProperty", "ReadDeletedProperty"
         )
+    elif required:
+        template = template.replace("ReadProperty", "ReadRequiredProperty")
     elif has_default and default_value is None:
         template = template.replace("ReadProperty", "ReadPropertyWithDefault")
     elif has_default and default_value is not None:
@@ -297,7 +320,7 @@ supported_member_entries = [
     # accessor annotations (used by generate_util.py for Children/ChildrenMutable generation)
     "accessor_mut",
     "accessor",
-    # nullable annotation (used by generate_util.py)
+    # the member may be missing in a parsed statement (see STATEMENT_PARTS; also used by generate_util.py)
     "nullable",
 ]
 
@@ -381,6 +404,7 @@ class MemberVariable:
             self.has_default = True
         if "base" in entry:
             self.base = entry["base"]
+        self.required = holds_statement_part(self.type) and "default" not in entry and not entry.get("nullable", False)
         # Members marked serialize_skip are not (de)serialized; they only exist for the
         # equals/hash/copy generation (e.g. an aggregate field serialized as its components).
         self.serialize_skip = entry.get("serialize_skip", False)
@@ -548,6 +572,7 @@ class SerializableClass:
             (entry.deserialize_default if entry.deserialize_default is not None else entry.default),
             entry.status,
             pointer_type,
+            entry.required,
         )
 
     def get_serialize_element(self, entry: MemberVariable):
@@ -870,6 +895,7 @@ def generate_class_code(class_entry: SerializableClass):
                     entry.default,
                     entry.status,
                     class_entry.pointer_type,
+                    entry.required,
                 )
         elif (
             not is_method_arg

@@ -27,6 +27,34 @@ std::string OperatorExpression::ToString() const {
 	return ToString<OperatorExpression>(*this);
 }
 
+void OperatorExpression::VerifyChildCount() const {
+	const auto type = GetExpressionType();
+	const auto count = children.size();
+	const auto expected = [&] {
+		switch (type) {
+		case ExpressionType::COMPARE_IN:
+		case ExpressionType::COMPARE_NOT_IN:
+			return count >= 1;
+		case ExpressionType::OPERATOR_NOT:
+		case ExpressionType::OPERATOR_IS_NULL:
+		case ExpressionType::OPERATOR_IS_NOT_NULL:
+		case ExpressionType::OPERATOR_UNPACK:
+		case ExpressionType::OPERATOR_TRY:
+			return count == 1;
+		case ExpressionType::ARRAY_EXTRACT:
+		case ExpressionType::STRUCT_EXTRACT:
+			return count == 2;
+		case ExpressionType::ARRAY_SLICE:
+			return count == 3 || count == 4;
+		default:
+			return ExpressionTypeToOperator(type).empty() || count == 2;
+		}
+	}();
+	if (!expected) {
+		throw SerializationException("Operator %s can't have %llu operands", ExpressionTypeToString(type), count);
+	}
+}
+
 std::unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {
 	return std::make_unique<FunctionExpression>("list_value", std::vector<std::unique_ptr<ParsedExpression>>());
 }

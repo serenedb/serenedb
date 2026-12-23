@@ -96,18 +96,41 @@ void WindowExpression::Serialize(Serializer &serializer) const {
 	serializer.WriteProperty<QualifiedName>(219, "qualified_name", qualified_name);
 }
 
+static bool HasOffset(WindowBoundary boundary) {
+	switch (boundary) {
+	case WindowBoundary::EXPR_PRECEDING_ROWS:
+	case WindowBoundary::EXPR_PRECEDING_RANGE:
+	case WindowBoundary::EXPR_PRECEDING_GROUPS:
+	case WindowBoundary::EXPR_FOLLOWING_ROWS:
+	case WindowBoundary::EXPR_FOLLOWING_RANGE:
+	case WindowBoundary::EXPR_FOLLOWING_GROUPS:
+		return true;
+	case WindowBoundary::INVALID:
+	case WindowBoundary::UNBOUNDED_PRECEDING:
+	case WindowBoundary::UNBOUNDED_FOLLOWING:
+	case WindowBoundary::CURRENT_ROW_RANGE:
+	case WindowBoundary::CURRENT_ROW_ROWS:
+	case WindowBoundary::CURRENT_ROW_GROUPS:
+		return false;
+	}
+}
+
 std::unique_ptr<ParsedExpression> WindowExpression::Deserialize(Deserializer &deserializer) {
 	auto result = std::unique_ptr<WindowExpression>(new WindowExpression());
 	auto function_name = deserializer.ReadPropertyWithDefault<Identifier>(200, "function_name");
 	auto schema = deserializer.ReadPropertyWithDefault<Identifier>(201, "schema");
 	auto catalog = deserializer.ReadPropertyWithDefault<Identifier>(202, "catalog");
 	result->SetQualifiedName(std::move(catalog), std::move(schema), std::move(function_name));
-	deserializer.ReadPropertyWithDefault<std::vector<std::unique_ptr<ParsedExpression>>>(204, "partitions", result->partitions);
+	deserializer.ReadRequiredProperty<std::vector<std::unique_ptr<ParsedExpression>>>(204, "partitions", result->partitions);
 	deserializer.ReadPropertyWithDefault<std::vector<OrderByNode>>(205, "orders", result->orders);
 	deserializer.ReadProperty<WindowBoundary>(206, "start", result->start);
 	deserializer.ReadProperty<WindowBoundary>(207, "end", result->end);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(208, "start_expr", result->start_expr);
-	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(209, "end_expr", result->end_expr);
+	const auto read_offset = [&](field_id_t id, const char *tag, WindowBoundary boundary) {
+		return HasOffset(boundary) ? deserializer.ReadRequiredProperty<std::unique_ptr<ParsedExpression>>(id, tag)
+		                           : deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(id, tag);
+	};
+	result->start_expr = read_offset(208, "start_expr", result->start);
+	result->end_expr = read_offset(209, "end_expr", result->end);
 	deserializer.ReadPropertyWithDefault<bool>(212, "ignore_nulls", result->ignore_nulls);
 	deserializer.ReadPropertyWithDefault<std::unique_ptr<ParsedExpression>>(213, "filter_expr", result->filter_expr);
 	deserializer.ReadPropertyWithExplicitDefault<WindowExcludeMode>(214, "exclude_clause", result->exclude_clause,

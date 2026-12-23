@@ -519,7 +519,8 @@
         "id": 101,
         "name": "star_expr",
         "type": "ParsedExpression*",
-        "property": "expr"
+        "property": "expr",
+        "nullable": true
       },
       {
         "id": 102,
@@ -577,7 +578,8 @@
       {
         "id": 102,
         "name": "expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 103,
@@ -1162,7 +1164,8 @@
       {
         "id": 103,
         "name": "default_expression",
-        "type": "std::unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>",
+        "nullable": true
       },
       {
         "id": 104,

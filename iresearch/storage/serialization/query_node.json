@@ -36,12 +36,14 @@
       {
         "id": 201,
         "name": "from_table",
-        "type": "TableRef*"
+        "type": "TableRef*",
+        "nullable": true
       },
       {
         "id": 202,
         "name": "where_clause",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,
@@ -63,7 +65,8 @@
       {
         "id": 206,
         "name": "having",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 207,
@@ -73,8 +76,14 @@
       {
         "id": 208,
         "name": "qualify",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       }
+    ],
+    "finalize_deserialization": [
+      "if (!result->groups.SetsNameGroups()) {",
+      "\tthrow SerializationException(\"A grouping set names a group that doesn't exist\");",
+      "}"
     ]
   },
   {
@@ -96,7 +105,8 @@
       {
         "id": 204,
         "name": "children",
-        "type": "std::vector<QueryNode*>"
+        "type": "std::vector<QueryNode*>",
+        "nullable": true
       }
     ],
     "constructor": [
@@ -160,7 +170,8 @@
       {
         "id": 201,
         "name": "from_table",
-        "type": "TableRef*"
+        "type": "TableRef*",
+        "nullable": true
       },
       {
         "id": 202,
@@ -191,7 +202,8 @@
       {
         "id": 200,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 201,
@@ -243,7 +255,8 @@
       {
         "id": 200,
         "name": "select_statement",
-        "type": "SelectStatement*"
+        "type": "SelectStatement*",
+        "nullable": true
       },
       {
         "id": 201,
@@ -281,7 +294,8 @@
       {
         "id": 207,
         "name": "table_ref",
-        "type": "TableRef*"
+        "type": "TableRef*",
+        "nullable": true
       },
       {
         "id": 208,
@@ -340,7 +354,8 @@
       {
         "id": 202,
         "name": "join_condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,

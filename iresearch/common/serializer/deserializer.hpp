@@ -20,6 +20,8 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 class Deserializer {
@@ -110,6 +112,32 @@ public:
 		auto ret = self.template Read<T>();
 		self.OnOptionalPropertyEnd(true);
 		return ret;
+	}
+
+	// Read a pointer, or a container of pointers, that are never null
+	template <typename T>
+	inline T ReadRequiredProperty(this auto &self, const field_id_t field_id, const char *tag) {
+		auto ret = self.template ReadPropertyWithDefault<T>(field_id, tag);
+		if (!IsComplete(ret)) {
+			throw SerializationException("Required part '%s' is missing", tag);
+		}
+		return ret;
+	}
+
+	template <typename T>
+	inline void ReadRequiredProperty(this auto &self, const field_id_t field_id, const char *tag, T &ret) {
+		ret = self.template ReadRequiredProperty<T>(field_id, tag);
+	}
+
+	// Turn a pointer that was read as its base class into the class the property has
+	template <typename DERIVED, typename BASE>
+	static std::unique_ptr<DERIVED> CastProperty(const char *tag, std::unique_ptr<BASE> value) {
+		auto *derived = dynamic_cast<DERIVED *>(value.get());
+		if (value && !derived) {
+			throw SerializationException("Property '%s' has an unexpected type", tag);
+		}
+		value.release();
+		return std::unique_ptr<DERIVED>(derived);
 	}
 
 	template <typename T>
@@ -274,6 +302,17 @@ public:
 	}
 
 private:
+	template <typename T>
+	static bool IsComplete(const T &value) {
+		if constexpr (is_unique_ptr<T>::value) {
+			return value != nullptr;
+		} else if constexpr (requires { value.begin()->second; }) {
+			return absl::c_all_of(value, [](const auto &entry) { return IsComplete(entry.second); });
+		} else {
+			return absl::c_all_of(value, [](const auto &element) { return IsComplete(element); });
+		}
+	}
+
 	// Deserialize anything implementing a Deserialize method
 	template <typename T = void>
 	inline typename std::enable_if<has_deserialize<T>::value, T>::type Read(this auto &self) {

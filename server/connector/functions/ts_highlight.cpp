@@ -312,6 +312,31 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
   return 1.0 / (1.0 + static_cast<double>(hit_offset_in_passage));
 }
 
+size_t CharacterStart(std::string_view doc, size_t offset) noexcept {
+  if (offset >= doc.size()) {
+    return offset;
+  }
+  const auto* const begin = irs::ViewCast<irs::byte_type>(doc).data();
+  return irs::utf8_utils::Prev(begin, begin + offset + 1) - begin;
+}
+
+size_t CharacterEnd(std::string_view doc, size_t offset) noexcept {
+  if (offset >= doc.size()) {
+    return offset + 1;
+  }
+  const auto bytes = irs::ViewCast<irs::byte_type>(doc);
+  const auto* const begin = bytes.data();
+  return irs::utf8_utils::Next(begin + CharacterStart(doc, offset),
+                               begin + bytes.size()) -
+         begin;
+}
+
+highlight::HitRange WholeCharacters(std::string_view doc,
+                                    highlight::HitRange hit) noexcept {
+  return {CharacterStart(doc, hit.first),
+          hit.second == 0 ? 0 : CharacterEnd(doc, hit.second - 1)};
+}
+
 std::span<const highlight::Passage> GetPassages(
   BreakIterator& sentence_iter, std::string_view doc, HitsView view,
   size_t max_fragments, std::vector<highlight::Passage>& passages) {
@@ -328,7 +353,7 @@ std::span<const highlight::Passage> GetPassages(
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
     const auto hit_start = view[cursor].first;
-    const auto start = sentence_iter.Preceding(size_t{hit_start} + 1);
+    const auto start = sentence_iter.Preceding(CharacterEnd(doc, hit_start));
     passage.range.byte_start =
       start == BreakIterator::DONE ? 0 : static_cast<uint32_t>(start);
     const auto end = sentence_iter.Next();
@@ -363,20 +388,6 @@ std::span<const highlight::Passage> GetPassages(
     return lhs.range.byte_start < rhs.range.byte_start;
   });
   return passages;
-}
-
-highlight::HitRange WholeCharacters(std::string_view doc,
-                                    highlight::HitRange hit) noexcept {
-  const auto bytes = irs::ViewCast<irs::byte_type>(doc);
-  const auto* const begin = bytes.data();
-  if (hit.first < bytes.size()) {
-    hit.first = irs::utf8_utils::Prev(begin, begin + hit.first + 1) - begin;
-  }
-  if (hit.second != 0 && hit.second < bytes.size()) {
-    const auto* const last = irs::utf8_utils::Prev(begin, begin + hit.second);
-    hit.second = irs::utf8_utils::Next(last, begin + bytes.size()) - begin;
-  }
-  return hit;
 }
 
 duckdb::string_t RenderHighlightAll(duckdb::Vector& result,

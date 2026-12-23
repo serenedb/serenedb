@@ -157,7 +157,7 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 			result.caller_depth = depth;
 			break;
 		}
-		if (scope.names_hidden) {
+		if (scope.names_hidden && !colref.IsMacroArgument()) {
 			continue;
 		}
 		if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref)) {

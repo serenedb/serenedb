@@ -1,6 +1,6 @@
 control substitution on
 
-# description: EXPORT DATABASE accepts COPY options without parentheses
+# description: EXPORT DATABASE takes its options in parentheses, COPY's form from before PostgreSQL 9.0 is a syntax error
 
 statement ok
 CREATE TABLE t(a INT, b INT);
@@ -8,8 +8,11 @@ CREATE TABLE t(a INT, b INT);
 statement ok
 INSERT INTO t VALUES (1, 2), (NULL, 3);
 
-statement ok
+statement error syntax error at or near "DELIMITER"
 EXPORT DATABASE '${__TEST_DIR__}/export_delim' DELIMITER '|'
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_delim' (DELIMITER '|')
 
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim/public_t.csv')
@@ -17,8 +20,11 @@ SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_D
 replace
 a|b 1|2 |3
 
-statement ok
+statement error syntax error at or near "DELIMITER"
 EXPORT DATABASE '${__TEST_DIR__}/export_delim_as' DELIMITER AS '|' HEADER
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_delim_as' (DELIMITER '|', HEADER)
 
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim_as/public_t.csv')
@@ -26,8 +32,11 @@ SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_D
 replace
 a|b 1|2 |3
 
-statement ok
+statement error syntax error at or near "CSV"
 EXPORT DATABASE '${__TEST_DIR__}/export_quote' CSV QUOTE '*' FORCE QUOTE *
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_quote' (FORMAT CSV, QUOTE '*', FORCE_QUOTE *)
 
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_quote/public_t.csv')
@@ -35,24 +44,17 @@ SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_D
 replace
 a,b *1*,*2* ,*3*
 
-statement ok
+statement error syntax error at or near "NULL"
 EXPORT DATABASE '${__TEST_DIR__}/export_null' NULL 'nil'
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_null' (NULL 'nil')
 
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_null/public_t.csv')
 ----
 replace
 a,b 1,2 nil,3
-
-# the parenthesized form keeps working
-statement ok
-EXPORT DATABASE '${__TEST_DIR__}/export_parens' (FORMAT CSV, DELIMITER ';')
-
-query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_parens/public_t.csv')
-----
-replace
-a;b 1;2 ;3
 
 # options can follow an explicit source database
 statement ok
@@ -64,8 +66,11 @@ CREATE TABLE db2.t(a INT, b INT);
 statement ok
 INSERT INTO db2.t VALUES (1, 2);
 
-statement ok
+statement error syntax error at or near "DELIMITER"
 EXPORT DATABASE db2 TO '${__TEST_DIR__}/export_source' DELIMITER '|'
+
+statement ok
+EXPORT DATABASE db2 TO '${__TEST_DIR__}/export_source' (DELIMITER '|')
 
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_source/public_t.csv')
@@ -93,6 +98,5 @@ a	b
 1	2
 NULL	3
 
-# FORMAT must still be passed through the parenthesized list
-statement error
+statement error syntax error at or near "FORMAT"
 EXPORT DATABASE '${__TEST_DIR__}/export_format' FORMAT PARQUET

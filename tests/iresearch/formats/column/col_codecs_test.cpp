@@ -3158,6 +3158,7 @@ TEST_F(ColCodecsTest, DictionaryFiltersMatchTheValues) {
 
 TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
   constexpr uint64_t kRows = 9 * STANDARD_VECTOR_SIZE + 100;
+  constexpr uint32_t kSegmentRows = 4 * STANDARD_VECTOR_SIZE;
   const Value value = [](uint64_t g) -> std::optional<std::string> {
     if (g % 11 == 0) {
       return std::nullopt;
@@ -3193,8 +3194,8 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
          {Cmp::COMPARE_LESSTHANOREQUALTO, Cmp::COMPARE_LESSTHAN,
           Cmp::COMPARE_GREATERTHAN, Cmp::COMPARE_GREATERTHANOREQUALTO}) {
       std::vector<std::string> bounds = {
-        "phrase-4", "phrase-3",  "phrase-3", "phrase-2999",
-        "phrase-1", "phrase-00", "phrase-0", "a",
+        "phrase-4",  "phrase-3", "phrase-3", "phrase-2999", "phrase-1",
+        "phrase-00", "phrase-0", "a",        "0",
       };
       const bool ascending = cmp == Cmp::COMPARE_GREATERTHAN ||
                              cmp == Cmp::COMPARE_GREATERTHANOREQUALTO;
@@ -3209,7 +3210,7 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
                                   magic_enum::enum_name(cmp), " shape ",
                                   static_cast<int>(shape)));
         tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
-        Write(dir, codec, {}, kRows, 4 * STANDARD_VECTOR_SIZE, value);
+        Write(dir, codec, {}, kRows, kSegmentRows, value);
         irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
         const auto* col = r.Column(kField);
         ASSERT_NE(col, nullptr);
@@ -3234,13 +3235,14 @@ TEST_F(ColCodecsTest, SortedDictionariesFollowAMovingTopNBound) {
         auto filter_state =
           duckdb::TableFilterState::Initialize(*con.context, filter);
         auto state = col->InitScan(r.Ctx());
-        const bool exact = shape == Shape::Bound &&
-                           irs::codecs::Sorted(irs::codecs::LeafOf(codec));
         for (uint64_t anchor = 0; anchor < kRows;
              anchor += STANDARD_VECTOR_SIZE) {
           const auto vector = anchor / STANDARD_VECTOR_SIZE;
+          const bool exact = shape == Shape::Bound &&
+                             (irs::codecs::Sorted(irs::codecs::LeafOf(codec)) ||
+                              anchor % kSegmentRows == 0);
           if (vector != 0) {
-            const auto& next = bounds[(vector - 1) % bounds.size()];
+            const auto& next = bounds.at(vector - 1);
             bound->SetValue(
               shape == Shape::IntegerBound
                 ? duckdb::Value::INTEGER(static_cast<int32_t>(next.size()))

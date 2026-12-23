@@ -431,7 +431,9 @@ class StringDistanceTest : public ::testing::TestWithParam<bool> {
     if (GetParam() && !irs::HasAvx512()) {
       GTEST_SKIP() << "no AVX-512";
     }
-    irs::gCpuFeatures.avx512 = GetParam();
+    if (!GetParam()) {
+      irs::gCpuFeatures = {};
+    }
   }
 
   void TearDown() final { irs::gCpuFeatures = _features; }
@@ -494,14 +496,21 @@ TEST_P(StringDistanceTest, edit_distances_match_a_reference) {
 }
 
 TEST_P(StringDistanceTest, strings_a_few_edits_apart_match_a_reference) {
-  ForEachBatch(
-    40, {.least = 40, .most = 130, .rows = 20, .edits = 5},
-    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
-      const auto limits = draws.Limits(strings.a.size(), 6);
+  const auto matches = [](size_t most) {
+    return [most](Draws& draws, const Batch& strings,
+                  const irs::DistanceBatch& batch) {
+      const auto limits = draws.Limits(strings.a.size(), most);
       for (const auto& measure : kMeasures) {
         ExpectReference(measure, strings, batch, limits);
       }
-    });
+    };
+  };
+  ForEachBatch(40, {.least = 40, .most = 130, .rows = 20, .edits = 5},
+               matches(6));
+  ForEachBatch(8, {.least = 260, .most = 600, .rows = 5, .edits = 20},
+               matches(16));
+  ForEachBatch(8, {.least = 260, .most = 600, .rows = 5, .edits = 120},
+               matches(180));
 }
 
 TEST_P(StringDistanceTest, edit_distances_of_any_costs_match_a_reference) {

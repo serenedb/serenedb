@@ -49,29 +49,32 @@ namespace {
 constexpr uint64_t kNoLimit = std::numeric_limits<uint64_t>::max();
 constexpr uint64_t kFewEdits = 4;
 
-template<typename Unit>
+template<size_t kUnits, typename Unit>
 size_t CountUnmatched(std::span<const Unit> a, std::span<const Unit> b,
                       size_t shifts) noexcept {
-  if (a.size() < kBlock + shifts || b.size() < kBlock + 2 * shifts) {
+  if (a.size() < kUnits + shifts || b.size() < kUnits + 2 * shifts) {
     return 0;
   }
-  const auto units = simd::Load<UnitBlock<Unit>>(a.data() + shifts);
+  using Units = simd::Vec<WordOf<sizeof(Unit)>, kUnits>;
+  const auto units = simd::Load<Units>(a.data() + shifts);
   const auto matches = [&](size_t at) IRS_FORCE_INLINE {
-    return uint32_t{
-      simd::MoveMask(units == simd::Load<UnitBlock<Unit>>(b.data() + at))};
+    return units == simd::Load<Units>(b.data() + at);
   };
-  uint32_t matched = matches(shifts);
-  if (kBlock - static_cast<size_t>(std::popcount(matched)) > shifts) {
+  const auto count = [](const auto& matched) IRS_FORCE_INLINE {
+    return kUnits - static_cast<size_t>(std::popcount(simd::MoveMask(matched)));
+  };
+  auto matched = matches(shifts);
+  if (count(matched) > shifts) {
     for (size_t at = 0; at < shifts; ++at) {
       matched |= matches(at) | matches(2 * shifts - at);
     }
   }
-  return kBlock - static_cast<size_t>(std::popcount(matched));
+  return count(matched);
 }
 
 template<typename Unit>
 bool LookUnrelated(std::span<const Unit> a, std::span<const Unit> b) noexcept {
-  return CountUnmatched(a, b, kFewEdits) > kFewEdits;
+  return CountUnmatched<kBlock>(a, b, kFewEdits) > kFewEdits;
 }
 
 template<typename V>
@@ -133,7 +136,43 @@ IRS_FORCE_INLINE Horizontal<V> Advance(Deltas<V>& vertical, const V& match,
   return {zero, rise};
 }
 
+enum class Swaps : uint8_t {
+  None,
+  Neighbours,
+  Apart,
+};
+
 struct CountsDeltas {
+  static constexpr bool kReplaces = true;
+  static constexpr Swaps kSwaps = Swaps::None;
+
+  template<typename Word>
+  struct NarrowDeltas {
+    Word rise;
+    Word fall = 0;
+
+    explicit NarrowDeltas(size_t outside) noexcept
+      : rise{~Word{0} << outside} {}
+
+    IRS_FORCE_INLINE Horizontal<Word> Advance(Word match) noexcept {
+      const Word sum = (match & rise) + rise;
+      const Word zero = (sum ^ rise) | match | fall;
+      const Word no_rise = (sum | rise | match) & ~fall;
+      const Word shifted = zero >> 1;
+      rise = (zero & rise) | (no_rise & ~shifted);
+      fall = shifted & ~no_rise;
+      return {zero, ~no_rise};
+    }
+
+    static uint64_t MostMisses(uint64_t distance, size_t) noexcept {
+      return distance;
+    }
+
+    static uint64_t Distance(uint64_t misses, size_t) noexcept {
+      return misses;
+    }
+  };
+
   template<typename V>
   IRS_FORCE_INLINE static V Count(const Deltas<V>& vertical,
                                   const V& rows) noexcept {
@@ -153,31 +192,12 @@ struct CountsDeltas {
 };
 
 struct Levenshtein : CountsDeltas {
-  static constexpr bool kReplaces = true;
+  template<typename Word>
+  struct Narrow : NarrowDeltas<Word> {
+    using NarrowDeltas<Word>::NarrowDeltas;
 
-  struct Narrow {
-    uint64_t rise;
-    uint64_t fall = 0;
-
-    explicit Narrow(size_t outside) noexcept : rise{~uint64_t{0} << outside} {}
-
-    IRS_FORCE_INLINE uint64_t Step(uint64_t match) noexcept {
-      const uint64_t start = match | fall;
-      const uint64_t zero = (((start & rise) + rise) ^ rise) | start;
-      const uint64_t across_rise = fall | ~(zero | rise);
-      const uint64_t across_fall = zero & rise;
-      const uint64_t shifted = zero >> 1;
-      rise = across_fall | ~(shifted | across_rise);
-      fall = shifted & across_rise;
-      return zero;
-    }
-
-    static uint64_t MostMisses(uint64_t distance, size_t) noexcept {
-      return distance;
-    }
-
-    static uint64_t Distance(uint64_t misses, size_t) noexcept {
-      return misses;
+    IRS_FORCE_INLINE Word Step(Word match) noexcept {
+      return this->Advance(match).zero_diagonal;
     }
   };
 
@@ -199,6 +219,28 @@ struct Levenshtein : CountsDeltas {
 };
 
 struct Damerau : CountsDeltas {
+  static constexpr Swaps kSwaps = Swaps::Apart;
+
+  template<typename Word>
+  struct Narrow : NarrowDeltas<Word> {
+    Word before = 0;
+    Word swapped = 0;
+    Word awaiting = 0;
+
+    using NarrowDeltas<Word>::NarrowDeltas;
+
+    IRS_FORCE_INLINE Word Step(Word match) noexcept {
+      const Word after_deletions =
+        before & (((match & ~swapped) << 1) + (this->rise & ~(before | match)));
+      const Word swaps = after_deletions | ((awaiting & match) << 1);
+      const auto [zero, across_rise] = this->Advance(match | swaps);
+      awaiting = (((match >> 1) & ~swaps) | (awaiting & across_rise)) >> 1;
+      swapped = swaps >> 1;
+      before = match >> 1;
+      return zero;
+    }
+  };
+
   template<typename V>
   struct State {
     Deltas<V> vertical;
@@ -237,6 +279,23 @@ struct Damerau : CountsDeltas {
 };
 
 struct Alignment : CountsDeltas {
+  static constexpr Swaps kSwaps = Swaps::Neighbours;
+
+  template<typename Word>
+  struct Narrow : NarrowDeltas<Word> {
+    Word before = 0;
+    Word zero = 0;
+
+    using NarrowDeltas<Word>::NarrowDeltas;
+
+    IRS_FORCE_INLINE Word Step(Word match) noexcept {
+      const Word swapped = (match << 1) & before & ~zero;
+      zero = this->Advance(match | swapped).zero_diagonal;
+      before = match >> 1;
+      return zero;
+    }
+  };
+
   template<typename V>
   struct State {
     Deltas<V> vertical;
@@ -266,17 +325,19 @@ struct Alignment : CountsDeltas {
 
 struct Lcs {
   static constexpr bool kReplaces = false;
+  static constexpr Swaps kSwaps = Swaps::None;
 
+  template<typename Word>
   struct Narrow {
-    uint64_t common = 0;
+    Word common = 0;
 
     explicit Narrow(size_t) noexcept {}
 
-    IRS_FORCE_INLINE uint64_t Step(uint64_t match) noexcept {
-      const uint64_t added = match & ~common;
-      const uint64_t difference = common - added;
-      const uint64_t found = difference & (common | match);
-      const uint64_t across = common ^ added ^ difference;
+    IRS_FORCE_INLINE Word Step(Word match) noexcept {
+      const Word added = match & ~common;
+      const Word difference = common - added;
+      const Word found = difference & (common | match);
+      const Word across = common ^ added ^ difference;
       common = found >> 1;
       return found | across;
     }
@@ -323,9 +384,6 @@ struct Lcs {
     return uint64_t{pattern} + text;
   }
 };
-
-template<typename Core>
-concept Bounded = requires { typename Core::Narrow; };
 
 template<typename F>
 decltype(auto) WithCore(EditMetric metric, F&& f) {
@@ -512,98 +570,40 @@ IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
 }
 
 constexpr size_t kLeastWaveBytes = 3 * kBlock;
+constexpr uint64_t kLeastHopeless = 64;
+constexpr std::array<uint8_t, 16> kCharacterBytes{1, 1, 1, 1, 1, 1, 1, 1,
+                                                  1, 1, 1, 1, 2, 2, 3, 4};
 
-template<bool kCharacters, typename F>
-uint64_t CountFewEdits(std::string_view a, std::string_view b, int64_t gap,
-                       int64_t most, F&& exceeds) noexcept {
-  struct Reached {
-    int64_t a = -1;
-    int64_t b = -1;
+struct Reached {
+  int64_t a;
+  int64_t b;
+};
+
+template<typename Unit>
+IRS_FORCE_INLINE int64_t CountEqual(const Unit* a, const Unit* b,
+                                    int64_t left) noexcept {
+  using Block =
+    simd::Vec<WordOf<sizeof(Unit)>, sizeof(simd::U8x32) / sizeof(Unit)>;
+  constexpr int64_t kBlockUnits = simd::kLanes<Block>;
+  const auto differences = [&](int64_t at) IRS_FORCE_INLINE {
+    return uint64_t{
+      simd::MoveMask(simd::Load<Block>(a + at) != simd::Load<Block>(b + at))};
   };
-  SDB_ASSERT(std::min(a.size(), b.size()) >= kLeastWaveBytes);
-  const uint8_t* const x = AsBytes(a).data();
-  const uint8_t* const y = AsBytes(b).data();
-  const int64_t x_size = std::ssize(a);
-  const int64_t y_size = std::ssize(b);
-  const auto next = [](const uint8_t* text, int64_t at) IRS_FORCE_INLINE {
-    const uint8_t lead = text[at];
-    return kCharacters ? at + 1 + (lead >= 0xC0) + (lead >= 0xE0) +
-                           (lead >= kFourByteLead)
-                       : at + 1;
-  };
-  const auto extend = [&](Reached from) IRS_FORCE_INLINE {
-    using Block = simd::U8x32;
-    constexpr int64_t kStep = sizeof(Block);
-    const auto differences = [&](int64_t at) IRS_FORCE_INLINE {
-      return uint64_t{simd::MoveMask(simd::Load<Block>(x + from.a + at) !=
-                                     simd::Load<Block>(y + from.b + at))};
-    };
-    const int64_t left = std::min(x_size - from.a, y_size - from.b);
-    int64_t size = 0;
-    uint64_t different = 0;
-    for (; size + kStep <= left; size += kStep) {
-      different = differences(size);
-      if (different != 0) {
-        break;
-      }
-    }
-    if (different == 0) {
-      different = differences(left - kStep) >> (size + kStep - left);
-      if (different == 0) {
-        return Reached{.a = from.a + left, .b = from.b + left};
-      }
-    }
-    size += std::countr_zero(different);
-    while (kCharacters && utf8_utils::IsContinuation(x[from.a + size])) {
-      --size;
-    }
-    return Reached{.a = from.a + size, .b = from.b + size};
-  };
-  const uint32_t start =
-    simd::MoveMask(simd::Load<simd::U8x16>(x) != simd::Load<simd::U8x16>(y));
-  if (start != 0 && exceeds(static_cast<size_t>(std::countr_zero(start)))) {
-    return static_cast<uint64_t>(most) + 1;
-  }
-  std::array<Reached, 2 * kFewEdits + 3> memory;
-  Reached* const reached = memory.data() + kFewEdits + 1;
-  reached[0] = extend({.a = 0, .b = 0});
-  if (reached[0].a == x_size && reached[0].b == y_size) {
-    return 0;
-  }
-  for (int64_t edits = 1; edits <= most; ++edits) {
-    const int64_t low = std::max(-edits, gap - (most - edits));
-    const int64_t high = std::min(edits, gap + (most - edits));
-    Reached left = reached[low - 1];
-    for (int64_t diagonal = low; diagonal <= high; ++diagonal) {
-      const Reached same = reached[diagonal];
-      const Reached right = reached[diagonal + 1];
-      Reached best = same;
-      if (same.a >= 0 && same.a < x_size && same.b < y_size) {
-        best = {.a = next(x, same.a), .b = next(y, same.b)};
-      }
-      if (left.a > best.a && left.b < y_size) {
-        best = {.a = left.a, .b = next(y, left.b)};
-      }
-      if (right.a >= best.a && right.a >= 0 && right.a < x_size) {
-        best = {.a = next(x, right.a), .b = right.b};
-      }
-      if (best.a >= 0) {
-        best = extend(best);
-        if (best.a == x_size && best.b == y_size) {
-          return static_cast<uint64_t>(edits);
-        }
-        reached[diagonal] = best;
-      }
-      left = same;
+  int64_t size = 0;
+  for (; size + kBlockUnits <= left; size += kBlockUnits) {
+    if (const uint64_t different = differences(size); different != 0) {
+      return size + std::countr_zero(different);
     }
   }
-  return static_cast<uint64_t>(most) + 1;
+  const uint64_t different =
+    differences(left - kBlockUnits) >> (size + kBlockUnits - left);
+  return different == 0 ? left : size + std::countr_zero(different);
 }
 
 template<typename Core>
 class PairRun {
  public:
-  explicit PairRun(duckdb::ClientContext* context) noexcept
+  IRS_FORCE_INLINE explicit PairRun(duckdb::ClientContext* context) noexcept
     : _budget{context},
       _units{context, _inline},
       _table{context, {}},
@@ -611,7 +611,10 @@ class PairRun {
       _spare{_inline} {}
 
   static size_t HeadUnits(uint64_t limit) noexcept {
-    return kBlock + 2 * limit;
+    const size_t block = limit <= kFewEdits        ? kBlock
+                         : limit <= kHeadBlock / 2 ? kHeadBlock
+                                                   : 0;
+    return block + 2 * limit;
   }
 
   InterruptBudget& Budget() noexcept { return _budget; }
@@ -620,13 +623,11 @@ class PairRun {
   bool Exceeds(std::span<const Unit> pattern, std::span<const Unit> text,
                uint64_t limit) {
     if (limit <= kFewEdits) {
-      return CountUnmatched(pattern, text, limit) > limit;
+      return CountUnmatched<kBlock>(pattern, text, limit) > limit;
     }
-    if constexpr (Bounded<Core>) {
-      return RunBanded(pattern, text, limit, limit) > limit;
-    } else {
-      return false;
-    }
+    return (limit <= kHeadBlock / 2 &&
+            CountUnmatched<kHeadBlock>(pattern, text, limit) > limit) ||
+           RunBanded(pattern, text, limit, limit) > limit;
   }
 
   uint64_t Run(TextUnit unit, std::string_view a, std::string_view b,
@@ -635,13 +636,7 @@ class PairRun {
     if (a.empty() || b.empty()) {
       return CountUnits(unit, a) + CountUnits(unit, b);
     }
-    return WithUnits(
-      unit, a, b, _units,
-      [](size_t x, size_t y) { return PlannedWords<char16_t>(std::max(x, y)); },
-      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
-                         std::span<uint64_t> spare) {
-        return RunUnits(x, y, limit, spare);
-      });
+    return RunStripped(unit, a, b, limit);
   }
 
   template<typename Unit>
@@ -662,15 +657,214 @@ class PairRun {
     return RunUnits(pattern, text, limit, _units.Reserve(0));
   }
 
+  template<bool kCharacters, typename Unit>
+  uint64_t TryWaves(std::span<const Unit> a, std::span<const Unit> b,
+                    int64_t gap, uint64_t most, uint64_t hopeless) {
+    constexpr int64_t kStep = Core::kReplaces ? 1 : 2;
+    const Unit* const x = a.data();
+    const Unit* const y = b.data();
+    const int64_t x_size = std::ssize(a);
+    const int64_t y_size = std::ssize(b);
+    const auto next = [](const Unit* text, int64_t at) IRS_FORCE_INLINE {
+      if constexpr (kCharacters) {
+        return at + kCharacterBytes[text[at] >> 4];
+      } else {
+        return at + 1;
+      }
+    };
+    const auto are_same = [&](int64_t i, int64_t j) IRS_FORCE_INLINE {
+      if (i >= x_size || j >= y_size || x[i] != y[j]) {
+        return false;
+      }
+      return !kCharacters ||
+             std::equal(x + i, x + next(x, i), y + j, y + next(y, j));
+    };
+    const auto extend = [&](const Reached& from,
+                            int64_t room) IRS_FORCE_INLINE {
+      int64_t size = CountEqual(x + from.a, y + from.b, room);
+      if constexpr (kCharacters) {
+        while (size != room && utf8_utils::IsContinuation(x[from.a + size])) {
+          --size;
+        }
+      }
+      return Reached{.a = from.a + size, .b = from.b + size};
+    };
+    const auto last = static_cast<int64_t>(most) -
+                      ((static_cast<int64_t>(most) ^ gap) & (kStep - 1));
+    SDB_ASSERT(std::min(x_size, y_size) >=
+               last * (kCharacters ? utf8_utils::kMaxCharSize : 1) +
+                 static_cast<int64_t>(sizeof(simd::U8x32)));
+    int64_t probe =
+      hopeless == kNoLimit ? last + 1 : std::max(kProbeWaves, last / 6);
+    constexpr int64_t kFields = kCharacters ? 2 : 1;
+    constexpr bool kSwapsApart = Core::kSwaps == Swaps::Apart;
+    constexpr auto diagonals = [](int64_t waves) { return 2 * waves + 3; };
+    constexpr auto entries = [diagonals](int64_t waves) {
+      return static_cast<size_t>(
+        kFields *
+        (diagonals(waves) + (kSwapsApart ? (waves + 1) * (waves + 1) : 0)));
+    };
+    std::array<int64_t, entries(kFewEdits)> few;
+    int64_t* memory = few.data();
+    if (last <= static_cast<int64_t>(kFewEdits)) {
+      std::fill_n(memory, kFields * diagonals(kFewEdits), -1);
+    } else {
+      memory = WaveTable<Unit>(static_cast<size_t>(kFields * diagonals(last)),
+                               entries(last), b.size());
+    }
+    int64_t* const reached = memory + kFields * (last + 1);
+    bool swaps = false;
+    const auto swapped_into = [&](int64_t edits) IRS_FORCE_INLINE {
+      return memory + kFields * (diagonals(last) + edits * (edits + 1));
+    };
+    const auto load = [](const int64_t* row,
+                         int64_t diagonal) IRS_FORCE_INLINE {
+      const int64_t* const from = row + kFields * diagonal;
+      return Reached{.a = from[0],
+                     .b = kCharacters ? from[1] : from[0] + diagonal};
+    };
+    const auto store = [](int64_t* row, int64_t diagonal, const Reached& to) {
+      row[kFields * diagonal] = to.a;
+      if constexpr (kCharacters) {
+        row[kFields * diagonal + 1] = to.b;
+      }
+    };
+    const auto swap_later = [&](const Reached& from, int64_t edits,
+                                int64_t diagonal) IRS_FORCE_INLINE {
+      const int64_t spare = last - edits;
+      if (spare == 0 || from.a >= x_size || from.b >= y_size) {
+        return;
+      }
+      int64_t i = next(x, from.a);
+      int64_t j = next(y, from.b);
+      const auto swap = [&](int64_t cost, int64_t shift) {
+        if (!swaps) {
+          swaps = true;
+          std::fill_n(swapped_into(0), kFields * (last + 1) * (last + 1), -1);
+        }
+        int64_t* const row = swapped_into(edits + cost);
+        if (const int64_t end = next(x, i);
+            end > load(row, diagonal + shift).a) {
+          store(row, diagonal + shift, {.a = end, .b = next(y, j)});
+        }
+      };
+      if (are_same(i, from.b)) {
+        for (int64_t cost = 1; cost <= spare && j < y_size; ++cost) {
+          if (are_same(from.a, j)) {
+            swap(cost, cost - 1);
+            break;
+          }
+          j = next(y, j);
+        }
+      } else if (are_same(from.a, j)) {
+        for (int64_t cost = 1; cost <= spare && i < x_size; ++cost) {
+          if (are_same(i, from.b)) {
+            swap(cost, 1 - cost);
+            break;
+          }
+          i = next(x, i);
+        }
+      }
+    };
+    const Reached start = extend({.a = 0, .b = 0}, std::min(x_size, y_size));
+    if (gap == 0 && start.a == x_size) {
+      return 0;
+    }
+    store(reached, 0, start);
+    if constexpr (kSwapsApart) {
+      swap_later(start, 0, 0);
+    }
+    for (int64_t edits = 1; edits <= last; ++edits) {
+      const int64_t low = std::max(-edits, gap - (last - edits));
+      const int64_t high = std::min(edits, gap + (last - edits));
+      Reached left = load(reached, low - 1);
+      for (int64_t diagonal = low; diagonal <= high; diagonal += kStep) {
+        const Reached same = load(reached, diagonal);
+        const Reached right = load(reached, diagonal + 1);
+        const int64_t end = std::min(x_size, y_size - diagonal);
+        Reached best = same;
+        if (Core::kReplaces &&
+            (!kCharacters ||
+             (same.a >= 0 && same.a < x_size && same.b < y_size))) {
+          best = {.a = next(x, same.a), .b = next(y, same.b)};
+        }
+        if constexpr (Core::kSwaps == Swaps::Neighbours) {
+          if (same.a >= 0 && are_same(same.a, best.b) &&
+              are_same(best.a, same.b)) {
+            best = {.a = next(x, best.a), .b = next(y, best.b)};
+          }
+        }
+        if constexpr (kCharacters) {
+          if (left.a > best.a && left.b < y_size) {
+            best = {.a = left.a, .b = next(y, left.b)};
+          }
+          if (right.a >= best.a && right.a >= 0 && right.a < x_size) {
+            best = {.a = next(x, right.a), .b = right.b};
+          }
+        } else {
+          best.a = std::min(std::max({best.a, left.a, right.a + 1}), end);
+          best.b = best.a + diagonal;
+        }
+        if constexpr (kSwapsApart) {
+          if (swaps) {
+            const Reached swapped = load(swapped_into(edits), diagonal);
+            best = swapped.a > best.a ? swapped : best;
+          }
+        }
+        left = Core::kReplaces ? same : right;
+        if (kCharacters && best.a < 0) {
+          continue;
+        }
+        best =
+          extend(best, kCharacters ? std::min(x_size - best.a, y_size - best.b)
+                                   : end - best.a);
+        if (diagonal == gap && best.a == x_size) {
+          return static_cast<uint64_t>(edits);
+        }
+        if constexpr (kSwapsApart) {
+          swap_later(best, edits, diagonal);
+        }
+        store(reached, diagonal, best);
+      }
+      _budget.Spend(static_cast<size_t>(last) + b.size() / kBlock);
+      if (edits == probe) {
+        probe += probe / 2;
+        const uint64_t estimate =
+          Estimate(static_cast<uint64_t>(edits), 0,
+                   Furthest<kFields>(reached, low, high), a.size());
+        if (estimate > hopeless) {
+          return estimate;
+        }
+      }
+    }
+    return most + 1;
+  }
+
  private:
+  static constexpr size_t kHeadBlock = 2 * kBlock;
+  static constexpr int32_t kFirstCredit = 16;
   static constexpr uint64_t kFirstBand = 4 * kWordBits;
+  static constexpr size_t kWholeTable = 2;
   static constexpr size_t kProbeColumns = 64;
   static constexpr size_t kCheckedColumns = 4;
   static constexpr size_t kWordColumns = size_t{1} << 16;
-  static constexpr double kWavesPerRoot = 1.5;
-  static constexpr int64_t kProbeWaves = 8;
+  static constexpr int64_t kProbeWaves = 4;
   static constexpr size_t kWindowColumns = 128;
+  using WideWord = unsigned __int128;
+  template<typename Word>
+  static constexpr uint64_t kMostNarrow = 8 * sizeof(Word) - 2;
   static constexpr size_t kMostPlanned = size_t{1} << 15;
+
+  IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
+                                     std::string_view b, uint64_t limit) {
+    return WithUnits(
+      unit, a, b, _units,
+      [](size_t x, size_t y) { return PlannedWords<char16_t>(std::max(x, y)); },
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
+                         std::span<uint64_t> spare) {
+        return RunUnits(x, y, limit, spare);
+      });
+  }
 
   template<typename Unit>
   static size_t PlannedWords(size_t units) noexcept {
@@ -706,56 +900,40 @@ class PairRun {
     if (pattern.size() <= kWordBits) {
       return RunWord(pattern, text, most);
     }
-    if constexpr (Bounded<Core>) {
-      return RunBounded(pattern, text, most);
-    } else {
-      return RunBlocks(pattern, text, most, most);
-    }
-  }
-
-  template<typename Unit>
-  uint64_t RunBounded(std::span<const Unit> pattern, std::span<const Unit> text,
-                      uint64_t most) {
     const size_t gap = text.size() - pattern.size();
     const auto exceeds = [&](size_t head) {
-      return 2 * head <= pattern.size() &&
-             Exceeds(pattern.first(head), text.first(head + gap), most);
+      if (_credit <= 0 || 2 * head > pattern.size()) {
+        return false;
+      }
+      const bool found =
+        Exceeds(pattern.first(head), text.first(head + gap), most);
+      _credit += found ? 1 : -1;
+      return found;
+    };
+    const auto try_waves = [&](uint64_t last, uint64_t hopeless) {
+      return TryWaves<false>(pattern, text, static_cast<int64_t>(gap), last,
+                             hopeless);
     };
     if (most <= kFewEdits) {
-      if constexpr (sizeof(Unit) == 1 && Core::kReplaces) {
-        const auto view = [](std::span<const Unit> units) {
-          return std::string_view{reinterpret_cast<const char*>(units.data()),
-                                  units.size()};
-        };
-        _budget.Spend(text.size() / kWordChunks);
-        return CountFewEdits<false>(
-          view(pattern), view(text), static_cast<int64_t>(gap),
-          static_cast<int64_t>(most), [&](size_t from) IRS_FORCE_INLINE {
-            const size_t head = HeadUnits(most);
-            return CountUnmatched(pattern.subspan(from).first(head),
-                                  text.subspan(from).first(head + gap),
-                                  most) > most;
-          });
-      }
-      return exceeds(HeadUnits(most)) ? most + 1
-                                      : TryWaves(pattern, text, most, kNoLimit);
+      return try_waves(most, kNoLimit);
     }
-    if (most < kWordBits) {
-      if (pattern.size() < 2 * kWindowColumns) {
-        return RunNarrow(pattern, text, most);
-      }
-      if (exceeds(std::max(HeadUnits(most), kWindowColumns))) {
-        return most + 1;
-      }
+    if (most <= kMostNarrow<uint64_t> && pattern.size() < 2 * kWindowColumns) {
+      return RunBanded(pattern, text, most, most);
+    }
+    if (8 * most <= kWindowColumns && exceeds(kWindowColumns)) {
+      return most + 1;
     }
     const uint64_t largest = Core::Largest(pattern.size(), text.size());
     uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
     uint64_t estimate = largest;
+    const double waves_per_root = most <= kMostNarrow<uint64_t>   ? 0.75
+                                  : most <= kMostNarrow<WideWord> ? 1.0
+                                                                  : 1.5;
     const auto waves = static_cast<uint64_t>(
-      kWavesPerRoot * std::sqrt(static_cast<double>(text.size())));
+      waves_per_root * std::sqrt(static_cast<double>(text.size())));
     if (gap <= waves && !LookUnrelated(pattern, text)) {
       const uint64_t last = std::min(most, waves);
-      estimate = TryWaves(pattern, text, last, 2 * last);
+      estimate = try_waves(last, std::max(2 * last, kLeastHopeless));
       if (estimate <= std::min(most + 1, waves)) {
         return estimate;
       }
@@ -768,64 +946,38 @@ class PairRun {
     if (most < largest && exceeds(2 * most * pattern.size() / estimate)) {
       return most + 1;
     }
-    return most <= waves ? TryWaves(pattern, text, most, kNoLimit)
-                         : RunBanded(pattern, text, bound, most);
+    return RunBanded(pattern, text, bound, most);
+  }
+
+  template<typename Unit>
+  IRS_NO_INLINE int64_t* WaveTable(size_t reached, size_t entries,
+                                   size_t units) {
+    auto* const memory =
+      reinterpret_cast<int64_t*>(Memory<Unit>(entries, units).data());
+    std::fill_n(memory, reached, -1);
+    return memory;
+  }
+
+  template<int64_t kFields>
+  IRS_NO_INLINE static size_t Furthest(const int64_t* reached, int64_t low,
+                                       int64_t high) noexcept {
+    int64_t furthest = 1;
+    for (int64_t diagonal = low; diagonal <= high; ++diagonal) {
+      furthest = std::max(furthest, reached[kFields * diagonal]);
+    }
+    return static_cast<size_t>(furthest);
   }
 
   template<typename Unit>
   uint64_t RunBanded(std::span<const Unit> pattern, std::span<const Unit> text,
                      uint64_t bound, uint64_t most) {
-    return most < kWordBits ? RunNarrow(pattern, text, most)
-                            : RunBlocks(pattern, text, bound, most);
-  }
-
-  template<typename Unit>
-  uint64_t TryWaves(std::span<const Unit> pattern, std::span<const Unit> text,
-                    uint64_t most, uint64_t hopeless) {
-    constexpr int64_t kStep = Core::kReplaces ? 1 : 2;
-    const int64_t gap = std::ssize(text) - std::ssize(pattern);
-    const auto last = static_cast<int64_t>(most - (most - gap) % kStep);
-    const auto entries = static_cast<size_t>(2 * last + 3);
-    auto* reached =
-      reinterpret_cast<int64_t*>(Memory<Unit>(entries, text.size()).data());
-    std::fill_n(reached, entries, std::numeric_limits<int32_t>::min());
-    reached += last + 1;
-    reached[0] = -(kStep % 2);
-    for (int64_t edits = 0; edits <= last; ++edits) {
-      const int64_t low = std::max(-edits, gap - (last - edits));
-      const int64_t high = std::min(edits, gap + (last - edits));
-      int64_t left = reached[low - 1];
-      int64_t furthest = 1;
-      size_t equal = 0;
-      for (int64_t diagonal = low; diagonal <= high; diagonal += kStep) {
-        const int64_t same = reached[diagonal];
-        const int64_t right = reached[diagonal + 1];
-        const int64_t from =
-          std::min(std::max({same + kStep % 2, left, right + 1}),
-                   std::min(std::ssize(pattern), std::ssize(text) - diagonal));
-        const size_t run =
-          CommonPrefix(pattern.subspan(static_cast<size_t>(from)),
-                       text.subspan(static_cast<size_t>(from + diagonal)));
-        const int64_t row = from + static_cast<int64_t>(run);
-        if (diagonal == gap && row == std::ssize(pattern)) {
-          return static_cast<uint64_t>(edits);
-        }
-        reached[diagonal] = row;
-        left = Core::kReplaces ? same : right;
-        furthest = std::max(furthest, row);
-        equal += run;
-      }
-      _budget.Spend(static_cast<size_t>(high - low) + equal / kBlock);
-      if (edits >= kProbeWaves) {
-        const uint64_t estimate =
-          Estimate(static_cast<uint64_t>(edits), 0,
-                   static_cast<size_t>(furthest), pattern.size());
-        if (estimate > hopeless) {
-          return estimate;
-        }
-      }
+    if (most <= kMostNarrow<uint64_t>) {
+      return RunNarrow<uint64_t>(pattern, text, most);
     }
-    return most + 1;
+    if (most <= kMostNarrow<WideWord>) {
+      return RunNarrow<WideWord>(pattern, text, most);
+    }
+    return RunBlocks(pattern, text, bound, most);
   }
 
   template<typename Unit>
@@ -845,49 +997,57 @@ class PairRun {
     for (size_t i = 0; i < _states.size(); ++i) {
       _states[i] = memory + index + i * stride;
     }
-    if constexpr (Bounded<Core>) {
-      while (true) {
-        const uint64_t found = TryBand(rows, pattern, bound);
-        if (found <= bound || bound == most) {
-          return found;
-        }
-        bound = std::min(most, std::max(2 * bound, found));
+    while (true) {
+      const uint64_t found = TryBand(rows, pattern, bound);
+      if (found <= bound || bound == most) {
+        return found;
       }
-    } else {
-      ResetStates(stride);
-      RunColumns(rows, pattern, 0, rows.Words() - 1);
-      return Total(rows, pattern.size(), 0, 0);
+      bound = std::min(most, std::max(2 * bound, found));
     }
   }
 
-  template<typename Unit>
+  template<typename Word, typename Unit>
   uint64_t RunNarrow(std::span<const Unit> pattern, std::span<const Unit> text,
                      uint64_t most) {
-    using Lane = WordOf<sizeof(Unit)>;
-    SDB_ASSERT(most < kWordBits);
+    constexpr size_t kBits = 8 * sizeof(Word);
+    using Units = simd::Vec<WordOf<sizeof(Unit)>, kWordBits>;
+    using Narrow = typename Core::template Narrow<Word>;
+    SDB_ASSERT(most <= kMostNarrow<Word>);
     const size_t gap = text.size() - pattern.size();
-    const size_t tracked = (most - gap) / 2;
+    const size_t tracked = (most - gap + 1) / 2;
     const size_t lead = gap + tracked;
-    using Narrow = typename Core::Narrow;
     const uint64_t most_misses = Narrow::MostMisses(most, gap);
     Narrow narrow{lead};
     uint64_t misses = 0;
     for (size_t column = 0; column < text.size();) {
       const size_t end = std::min(text.size(), column + kWindowColumns);
-      std::array<Unit, kWindowColumns + kWordBits> window{};
+      std::array<Unit, kWindowColumns + kBits> window{};
       const size_t outside = std::max(lead, column) - column;
       const auto inner = pattern.subspan(column + outside - lead);
       absl::c_copy(inner.first(std::min(inner.size(), window.size() - outside)),
                    window.begin() + outside);
       _budget.Spend(end - column);
-      for (const Unit* rows = window.data(); column < end; ++column, ++rows) {
-        const uint64_t inside = ~uint64_t{0}
-                                << (std::max(lead, column) - column);
-        const uint64_t match =
-          inside & simd::MoveMask(simd::Load<simd::Vec<Lane, kWordBits>>(
-                                    rows) == static_cast<Lane>(text[column]));
-        misses += ~(narrow.Step(match) >> tracked) & 1;
-        if (misses > most_misses) {
+      const Unit* rows = window.data();
+      const auto exceeds = [&](Word inside) IRS_FORCE_INLINE {
+        const auto unit = static_cast<WordOf<sizeof(Unit)>>(text[column]);
+        Word match = 0;
+        for (size_t at = 0; at < kBits; at += kWordBits) {
+          match |= Word{simd::MoveMask(simd::Load<Units>(rows + at) == unit)}
+                   << at;
+        }
+        const Word zero = narrow.Step(match & inside);
+        misses += ~static_cast<uint64_t>(zero >> tracked) & 1;
+        ++rows;
+        ++column;
+        return misses > most_misses;
+      };
+      while (column < std::min(lead, end)) {
+        if (exceeds(~Word{0} << (lead - column))) {
+          return most + 1;
+        }
+      }
+      while (column < end) {
+        if (exceeds(~Word{0})) {
           return most + 1;
         }
       }
@@ -991,19 +1151,23 @@ class PairRun {
     const auto size = static_cast<int64_t>(rows.Size());
     const auto columns = static_cast<int64_t>(text.size());
     const int64_t shift = columns - size;
-    const int64_t half = (static_cast<int64_t>(bound) - std::abs(shift)) / 2;
+    constexpr int64_t kRound = Core::kSwaps == Swaps::None ? 0 : 1;
+    const int64_t half =
+      (static_cast<int64_t>(bound) - std::abs(shift) + kRound) / 2;
     const int64_t low = std::min<int64_t>(0, shift) - half;
     const int64_t high = std::max<int64_t>(0, shift) + half;
     const size_t words = static_cast<size_t>(high - low) / kWordBits + 1;
-    const auto at_once = static_cast<int64_t>(Resolve<IsaAxis>(
-      HasAvx512(),
-      [&]<Isa kIsa> -> size_t { return ColumnsAxis<kIsa>::Of(words); }));
+    const bool whole = bound >= Core::Largest(rows.Size(), text.size());
+    const auto at_once = whole && rows.Words() <= kWholeTable
+                           ? columns
+                           : static_cast<int64_t>(Resolve<IsaAxis>(
+                               HasAvx512(), [&]<Isa kIsa> -> size_t {
+                                 return ColumnsAxis<kIsa>::Of(words);
+                               }));
     ResetStates(MatchRows<Unit>::Stride(rows.Size()));
     size_t first = 0;
     uint64_t above = 0;
-    int64_t probe = bound < Core::Largest(rows.Size(), text.size())
-                      ? kProbeColumns
-                      : columns + 1;
+    int64_t probe = whole ? columns + 1 : kProbeColumns;
     for (int64_t column = 0; column < columns;) {
       const int64_t to = std::min(column + at_once, columns);
       const auto top =
@@ -1046,6 +1210,7 @@ class PairRun {
   }
 
   InterruptBudget _budget;
+  int32_t _credit = kFirstCredit;
   std::array<uint64_t, kInlineWords> _inline;
   Scratch _units;
   Scratch _table;
@@ -1092,45 +1257,56 @@ class EditKernel {
     return true;
   }
 
-  static constexpr bool kFindsFewEdits = [] {
-    if constexpr (Bounded<Core>) {
-      return Core::kReplaces;
-    }
-    return false;
-  }();
-
-  bool AllowsFewEdits(std::string_view a, std::string_view b,
+  bool AllowsFewEdits(std::string_view a, std::string_view b, size_t shorter,
                       uint32_t at) const noexcept {
-    return LimitAt(at) <= kFewEdits &&
-           std::min(a.size(), b.size()) >= kLeastWaveBytes;
+    const uint64_t limit = LimitAt(at);
+    return std::min(a.size(), b.size()) >= kLeastWaveBytes &&
+           (limit <= kFewEdits ||
+            (limit < kWordBits && 4 * limit * limit <= shorter));
   }
 
-  void FewEdits(std::string_view a, std::string_view b, size_t a_units,
-                size_t b_units, uint32_t at) {
-    _pair.Budget().Spend(b.size() / kWordChunks);
+  bool SettlesFewEdits(std::string_view a, std::string_view b, size_t a_units,
+                       size_t b_units, uint32_t at) {
     const auto gap =
       static_cast<int64_t>(b_units) - static_cast<int64_t>(a_units);
-    Store(at, CountFewEdits<true>(a, b, gap, static_cast<int64_t>(LimitAt(at)),
-                                  [](size_t) { return false; }));
+    const uint64_t limit = LimitAt(at);
+    const uint64_t distance = _pair.template TryWaves<true>(
+      AsBytes(a), AsBytes(b), gap, limit,
+      limit <= kFewEdits ? kNoLimit : std::max(4 * limit, kLeastHopeless));
+    if (distance > limit + 1) {
+      return false;
+    }
+    Store(at, distance);
+    return true;
   }
 
-  size_t HeadUnits(size_t shorter, uint32_t at) const noexcept {
+  size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
-    if (_credit <= 0 || limit > (Bounded<Core> ? shorter / 8 : kFewEdits)) {
+    if (_credit <= 0 || limit > shorter / 8) {
       return 0;
     }
-    const size_t head = PairRun<Core>::HeadUnits(limit);
-    return 8 * head <= shorter ? head : 0;
+    if (head == 0) {
+      const size_t first = PairRun<Core>::HeadUnits(limit);
+      return (limit <= kFewEdits ? 8 : 4) * first <= shorter ? first : 0;
+    }
+    const bool longer_helps =
+      limit > kFewEdits && 8 * limit <= kLongHead && 4 * kLongHead <= shorter;
+    return longer_helps && head < kLongHead ? kLongHead : 0;
   }
 
   template<typename Unit>
   bool ExceedsLimit(std::span<const Unit> pattern, std::span<const Unit> text,
                     uint32_t at) {
     const uint64_t limit = LimitAt(at);
-    if (limit > kFewEdits && !LookUnrelated(pattern, text)) {
+    const bool is_first = pattern.size() <= PairRun<Core>::HeadUnits(limit);
+    if (limit > kFewEdits && is_first && !LookUnrelated(pattern, text)) {
+      _credit -= kHeadCost;
       return false;
     }
-    if (!_pair.Exceeds(pattern, text, limit)) {
+    const bool exceeds = limit < kWordBits
+                           ? _pair.Exceeds(pattern, text, limit)
+                           : _pair.RunUnits(pattern, text, limit) > limit;
+    if (!exceeds) {
       _credit -= kHeadCost;
       return false;
     }
@@ -1195,6 +1371,7 @@ class EditKernel {
   }
 
  private:
+  static constexpr size_t kLongHead = 128;
   static constexpr int32_t kFirstCredit = 128;
   static constexpr int32_t kLengthCost = 1;
   static constexpr int32_t kHeadCost = 5;
@@ -1206,17 +1383,24 @@ class EditKernel {
                                   uint32_t at) {
     const uint64_t limit = LimitAt(at);
     const bool few = limit <= kFewEdits;
-    if constexpr (Bounded<Core>) {
-      if (text.size() > kWordBits) {
-        const bool cheap_lanes = shared && !few && text.size() <= 2 * kWordBits;
-        if (cheap_lanes && !LookUnrelated(pattern, text)) {
-          return false;
-        }
-        Store(at, _pair.RunUnits(pattern, text, limit));
-        return true;
-      }
+    if (few && _credit > 0 && ExceedsLimit(pattern, text, at)) {
+      return true;
     }
-    return few && _credit > 0 && ExceedsLimit(pattern, text, at);
+    if (text.size() <= kWordBits) {
+      return false;
+    }
+    if (few) {
+      const auto gap = static_cast<int64_t>(text.size() - pattern.size());
+      Store(at, _pair.template TryWaves<false>(pattern, text, gap, limit,
+                                               kNoLimit));
+      return true;
+    }
+    if (shared && text.size() <= 2 * kWordBits &&
+        !LookUnrelated(pattern, text)) {
+      return false;
+    }
+    Store(at, _pair.RunUnits(pattern, text, limit));
+    return true;
   }
 
   uint64_t LimitAt(uint32_t at) const noexcept {

@@ -154,7 +154,11 @@ ColumnResolution ExpressionBinder::ResolveColumn(ColumnRefExpression &colref, id
 	for (idx_t depth = start; depth < ScopeCount(); depth++) {
 		auto &scope = ScopeAt(depth);
 		if (macro_parameter.IsValid() && &scope == caller.get()) {
+			result.caller_depth = depth;
 			break;
+		}
+		if (scope.names_hidden) {
+			continue;
 		}
 		if (!macro_parameter.IsValid() && scope.ClaimsAlias(colref)) {
 			// the scope has a select-list alias of this name: it owns the reference even though
@@ -202,6 +206,18 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 	result->SetAlias(colref.GetAlias());
 	result->SetNamedParameter(colref.IsNamedParameter());
 	return result;
+}
+
+std::vector<std::reference_wrapper<ExpressionBinder>> ExpressionBinder::HideNames(idx_t scopes) {
+	std::vector<std::reference_wrapper<ExpressionBinder>> hidden;
+	for (idx_t depth = 0; depth < scopes; depth++) {
+		auto &scope = ScopeAt(depth);
+		if (!scope.names_hidden) {
+			scope.names_hidden = true;
+			hidden.emplace_back(scope);
+		}
+	}
+	return hidden;
 }
 
 //! Collect the column references that decide which scope owns an expression. Subqueries are skipped:

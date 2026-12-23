@@ -58,6 +58,16 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::QualifyColumnName(ColumnRefE
 	return qualifier.QualifyColumnName(col_ref, error);
 }
 
+BindResult ExpressionBinder::BindCallerColumn(ColumnRefExpression &col_ref, idx_t depth,
+                                              std::unique_ptr<ParsedExpression> &expr_ptr) {
+	auto result = BindInEnclosingScope(col_ref, depth, expr_ptr, ErrorData());
+	if (!result.HasError() || !IsPotentialAlias(col_ref)) {
+		return result;
+	}
+	auto value_function = GetSQLValueFunction(col_ref.GetColumnName());
+	return value_function ? BindExpression(value_function, depth) : std::move(result);
+}
+
 BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_t depth, bool root_expression,
                                             std::unique_ptr<ParsedExpression> &expr_ptr) {
 	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
@@ -66,6 +76,9 @@ BindResult ExpressionBinder::BindExpression(ColumnRefExpression &col_ref_p, idx_
 	}
 	if (col_ref_p.MacroParameter().IsValid()) {
 		return Bind(expr_ptr, depth, root_expression);
+	}
+	if (names_hidden && !IsArgumentReference(col_ref_p)) {
+		return BindCallerColumn(col_ref_p, depth, expr_ptr);
 	}
 
 	ErrorData error;

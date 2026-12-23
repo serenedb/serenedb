@@ -65,6 +65,7 @@ struct ColumnResolution {
 	bool found = false;
 	//! The index of the resolving scope, i.e. the depth a reference to it binds at
 	idx_t depth = 0;
+	idx_t caller_depth = 0;
 	//! The qualified replacement produced by the resolving scope
 	std::unique_ptr<ParsedExpression> qualified;
 	//! The errors of every probed scope, combined - only set when the name is not found
@@ -254,6 +255,8 @@ public:
 	                                    optional_ptr<MacroCall> call, bool in_query);
 	ColumnResolution ResolveMacroParameter(ColumnRefExpression &colref);
 	std::unique_ptr<ParsedExpression> MacroParameterArgument(const ColumnRefExpression &colref);
+	std::vector<std::reference_wrapper<ExpressionBinder>> HideNames(idx_t scopes);
+	BindResult BindCallerColumn(ColumnRefExpression &col_ref, idx_t depth, std::unique_ptr<ParsedExpression> &expr_ptr);
 
 	static LogicalType GetExpressionReturnType(const Expression &expr);
 
@@ -384,6 +387,7 @@ protected:
 	bool inside_try = false;
 	bool whole_row_call = false;
 	bool binding_subquery_argument = false;
+	bool names_hidden = false;
 
 	BindResult TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
 	                               const LambdaSyntaxType syntax_type);

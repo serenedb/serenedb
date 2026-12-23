@@ -1,5 +1,6 @@
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
 
 #include "iresearch/common/fault_points.hpp"
@@ -241,6 +242,12 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
 			expr = MacroParameterArgument(column);
+			const auto hidden = HideNames(resolution.caller_depth);
+			absl::Cleanup show_names = [&] {
+				for (auto &scope : hidden) {
+					scope.get().names_hidden = false;
+				}
+			};
 			return Bind(expr, depth, root_expression);
 		}
 		expr = std::move(resolution.qualified);

@@ -768,8 +768,11 @@ void ExpressionBinder::MaterializeMacroParameters(std::unique_ptr<ParsedExpressi
 		}
 		if (ResolveMacroParameter(column).found) {
 			column.SetMacroParameter(optional_idx());
-		} else {
-			expr = MacroParameterArgument(column);
+			return;
+		}
+		auto argument = MacroParameterArgument(column);
+		if (BindsAnywhere(*argument)) {
+			expr = std::move(argument);
 		}
 		return;
 	}

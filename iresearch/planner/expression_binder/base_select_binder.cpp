@@ -73,7 +73,7 @@ bool BaseSelectBinder::MatchesGroup(ParsedExpression &expr) {
 }
 
 ProjectionIndex BaseSelectBinder::TryBindGroup(ParsedExpression &expr) {
-	if (inside_aggregate) {
+	if (inside_aggregate || names_hidden) {
 		return ProjectionIndex();
 	}
 	// first check the group alias map, if expr is a ColumnRefExpression

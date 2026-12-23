@@ -25,6 +25,9 @@ BindResult HavingBinder::BindLambdaReference(LambdaRefExpression &expr, idx_t de
 }
 
 BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+	if (names_hidden) {
+		return ExpressionBinder::BindExpression(expr_ptr, depth);
+	}
 	// Keep the original column name to return a meaningful error message.
 	auto col_ref = expr_ptr->Cast<ColumnRefExpression>();
 	const auto &column_name = col_ref.GetColumnName();

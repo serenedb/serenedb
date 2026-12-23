@@ -28,7 +28,6 @@
 #include <cstdint>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/pg/scram.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
@@ -52,10 +51,12 @@ class TransportBase {
 // ClientContext once the owning session begins tearing down -- Detach() nulls
 // it under the same mutex Cancel() takes. The token is shared (shared_ptr) by
 // the registry and the session, so it outlives either.
-struct CancelToken final : duckdb::ClientContextState {
+struct CancelToken final {
   void Cancel() {
     absl::MutexLock lock{&mu};
-    canceled = true;
+    if (session.expired()) {
+      ended = true;
+    }
     if (ctx) {
       ctx->Interrupt();
     }
@@ -73,6 +74,7 @@ struct CancelToken final : duckdb::ClientContextState {
     if (locked) {
       locked->Stop();
     }
+    ended = true;
     Cancel();
   }
   void Attach(duckdb::ClientContext& context, duckdb::idx_t login_role) {
@@ -85,16 +87,11 @@ struct CancelToken final : duckdb::ClientContextState {
     ctx = nullptr;
     session.reset();
   }
-  void QueryBegin(duckdb::ClientContext& context) final {
-    if (canceled) {
-      context.Interrupt();
-    }
-  }
 
   absl::Mutex mu;
   duckdb::ClientContext* ctx = nullptr;
   std::atomic<duckdb::idx_t> role = 0;
-  std::atomic<bool> canceled = false;
+  std::atomic<bool> ended = false;
   std::weak_ptr<TransportBase> session;
 };
 

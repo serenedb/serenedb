@@ -250,12 +250,12 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
      .database_id = database->oid,
      .backend_pid = static_cast<int32_t>(key >> 32),
      .cancel_registry = cancel,
+     .ended = &token->ended,
      .temporary = temporary,
      .caller = caller},
     {.what = "job", .name = job.name.GetIdentifierName()}};
   const auto& context = connection.conn->context;
   ConnectionContext::Get(*context).job_depth = depth;
-  context->registered_state->Insert("sdb_job_run", token);
   token->Attach(*context, job.owner);
   const absl::Cleanup detach = [&] { token->Detach(); };
   const duckdb::TaskScheduler::InterruptScope interrupts{

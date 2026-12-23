@@ -182,6 +182,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
                         .send_gate = &this->_send_gate,
                         .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
                         .cancel_registry = _cancel,
+                        .ended = &_cancel_token->ended,
                         .client_backend = true});
       absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());

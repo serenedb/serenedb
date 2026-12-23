@@ -214,6 +214,7 @@ ConnectionContext::ConnectionContext(duckdb::DatabaseInstance& db,
     _database_id{identity.database_id},
     _backend_pid{identity.backend_pid},
     _cancel_registry{identity.cancel_registry},
+    _ended{identity.ended},
     _send_buffer{identity.send_buffer},
     _send_gate{identity.send_gate},
     _login_role_id{identity.role},
@@ -576,6 +577,9 @@ void ConnectionContext::OnSettingChange(const std::string& name,
 }
 
 void ConnectionContext::OnQueryBegin() {
+  if (_ended && *_ended) {
+    Interrupt();
+  }
   RefreshCatalogEpoch();
   if (!IsStableSnapshot() && transaction.HasActiveTransaction() &&
       !transaction.IsAutoCommit()) {
@@ -802,6 +806,7 @@ SystemConnection::SystemConnection(const SystemSession& session,
                          .database_id = session.database_id,
                          .backend_pid = session.backend_pid,
                          .cancel_registry = session.cancel_registry,
+                         .ended = session.ended,
                          .temporary = session.temporary})},
     progress{ConnectionContext::Get(*conn->context).ProgressSource()},
     notices{notices} {

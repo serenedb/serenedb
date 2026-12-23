@@ -27,6 +27,10 @@ def _cstr(x: str) -> bytes:
     return x.encode() + b"\0"
 
 
+def _frame(t: str, payload: bytes = b"") -> bytes:
+    return t.encode() + struct.pack("!I", len(payload) + 4) + payload
+
+
 class WireConn:
     """Minimal pg-wire v3 client: framed messages, no driver logic."""
 
@@ -69,7 +73,7 @@ class WireConn:
         return t.decode(), self._recv_exact(ln - 4)
 
     def send(self, t: str, payload: bytes = b""):
-        self.sock.sendall(t.encode() + struct.pack("!I", len(payload) + 4) + payload)
+        self.sock.sendall(_frame(t, payload))
 
     def parse(self, name: str, query: str, oids=()):
         payload = _cstr(name) + _cstr(query) + struct.pack("!H", len(oids))
@@ -856,6 +860,48 @@ def test_terminate_closes_a_client_that_is_not_reading(conn):
             pass
     finally:
         victim.sock.close()
+
+
+@pytest.mark.parametrize("signal, created", [
+    ("cancel", [b"raw_behind_next", b"raw_behind_pipelined"]),
+    ("terminate", []),
+])
+def test_what_arrived_behind_a_statement_runs_after_a_cancel_only(conn, signal,
+                                                                 created):
+    tables = ("raw_behind_same", "raw_behind_next", "raw_behind_pipelined")
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        session = f"from pg_stat_activity where pid = {pid}"
+        victim.sock.sendall(
+            _frame("Q", _cstr(f"select pg_sleep(60); create table {tables[0]}(a int)"))
+            + _frame("Q", _cstr(f"create table {tables[1]}(a int)"))
+            + _frame("P", _cstr("") + _cstr(f"create table {tables[2]}(a int)") + bytes(2))
+            + _frame("B", bytes(8))
+            + _frame("E", bytes(5))
+            + _frame("S"))
+        deadline = time.monotonic() + 30
+        while first_field(conn.run_ok(
+                f"select count(*) {session} and state = 'active' "
+                "and query like 'select pg_sleep%'")) == b"0":
+            assert time.monotonic() < deadline, "the statement never started"
+            time.sleep(0.05)
+        conn.run_ok(f"select pg_{signal}_backend({pid})")
+        if signal == "cancel":
+            assert sqlstates(victim.drain_to_ready()) == ["57014"]
+            for _ in created:
+                assert tags(victim.drain_to_ready()) == [b"CREATE TABLE\0"]
+        else:
+            while first_field(conn.run_ok(f"select count(*) {session}")) != b"0":
+                assert time.monotonic() < deadline, "the session never ended"
+                time.sleep(0.05)
+        found = conn.run_ok(
+            f"select relname from pg_class where relname in {tables} order by relname")
+        assert [first_field([("D", row)]) for row in rows(found)] == created
+    finally:
+        victim.sock.close()
+        for table in tables:
+            conn.run_ok(f"drop table if exists {table}")
 
 
 def test_set_local_revert_not_reported(conn):

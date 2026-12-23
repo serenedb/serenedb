@@ -118,6 +118,7 @@ struct SessionIdentity {
   network::SendGate* send_gate = nullptr;
   int32_t backend_pid = 0;
   network::CancelRegistry* cancel_registry = nullptr;
+  const std::atomic<bool>* ended = nullptr;
   bool client_backend = false;
   std::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
@@ -316,6 +317,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   const duckdb::idx_t _database_id;
   const int32_t _backend_pid;
   network::CancelRegistry* const _cancel_registry;
+  const std::atomic<bool>* const _ended;
   message::Buffer* const _send_buffer;
   network::SendGate* const _send_gate;
   const duckdb::idx_t _login_role_id;
@@ -357,6 +359,7 @@ struct SystemSession {
   duckdb::idx_t database_id = 0;
   int32_t backend_pid = 0;
   network::CancelRegistry* cancel_registry = nullptr;
+  const std::atomic<bool>* ended = nullptr;
   std::shared_ptr<duckdb::AttachedDatabase> temporary;
   duckdb::optional_ptr<duckdb::ClientContext> caller;
 };

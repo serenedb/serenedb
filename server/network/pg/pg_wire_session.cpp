@@ -486,6 +486,7 @@ bool PgWireSession::SetupConnection() {
                     .send_gate = &this->_send_gate,
                     .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
                     .cancel_registry = _cancel,
+                    .ended = &_cancel_token->ended,
                     .client_backend = true});
   _conn->context->SetSchedulerAccount(this->_task->Account());
   _txn_state.emplace(_conn->context->transaction);
@@ -1211,6 +1212,9 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
     co_return {};
   }
   for (SimpleQuery::Step step; refusable([&] { return simple.Next(step); });) {
+    if (simple.Statement() > 1) {
+      SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
+    }
     if (!step.statement) {
       WriteCommandComplete(this->_send, step.tag, 0);
       continue;
@@ -2854,7 +2858,8 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
                        ERR_MSG("incoming message exceeds maximum size")));
       co_return {};
     }
-    if (frame.status != FrameStatus::Ok || frame.type == PQ_MSG_TERMINATE) {
+    if (frame.status != FrameStatus::Ok || frame.type == PQ_MSG_TERMINATE ||
+        _cancel_token->ended) {
       co_return {};
     }
     const char type = frame.type;

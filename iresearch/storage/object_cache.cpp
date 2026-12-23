@@ -217,11 +217,15 @@ void ObjectCache::Delete(KeyView key) {
 void ObjectCache::Clear() {
 	closed = true;
 	std::call_once(init, [] {});
+	std::optional<BufferPool::EvictionProgress::Scope> scope;
 	Lru::Entries removed;
 	{
 		const absl::MutexLock lock(mutex);
 		mutex.Await(absl::Condition(+[](const idx_t *active) { return *active == 0; }, &evicting));
 		lru.Clear(removed);
+		if (!removed.empty()) {
+			scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
+		}
 		Resize(0);
 	}
 	if (persistent) {

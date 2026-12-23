@@ -95,6 +95,7 @@ class MemoryLimit {
 
 struct CachedObject final : duckdb::ObjectCacheEntry {
   explicit CachedObject(uint64_t bytes) : bytes{bytes} {}
+  ~CachedObject() final { SDB_PARK_ONCE_ON_FAILURE("test_object_destroy"); }
 
   duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes; }
 
@@ -1707,6 +1708,38 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForACachedObjectThatGoes) {
   ReleaseParked(kPoint);
   EXPECT_NO_THROW(EXPECT_EQ(3 * kMiB, evictor.get().GetSize()));
   EXPECT_NO_THROW(EXPECT_EQ(5 * kMiB / 2, waiter.get().GetSize()));
+}
+
+TEST_F(BufferPoolTest, AnAllocationWaitsForACachedObjectBeingDestroyed) {
+  using Scope = duckdb::GlobalObjectCache::Scope;
+  using Handle = duckdb::GlobalObjectCache::Handle;
+  constexpr std::string_view kPoint = "test_object_destroy";
+  const MemoryLimit limit{6 * kMiB};
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto check = [&](std::string_view how, auto remove) {
+    SCOPED_TRACE(how);
+    auto scope = std::make_unique<Scope>();
+    cache.Put(Handle{*scope}, "object",
+              std::make_shared<CachedObject>(4 * kMiB));
+    absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+    ASSERT_TRUE(duckdb::FaultPoints::Arm(kPoint));
+    auto remover = std::async(std::launch::async, [&] { remove(scope); });
+    AwaitParked(kPoint);
+    auto waiter = std::async(std::launch::async, [] {
+      return duckdb::BufferAllocator::Get().Allocate(3 * kMiB);
+    });
+    EXPECT_TRUE(Waits(waiter));
+    ReleaseParked(kPoint);
+    remover.get();
+    EXPECT_NO_THROW(EXPECT_EQ(3 * kMiB, waiter.get().GetSize()));
+  };
+  check("close", [](std::unique_ptr<Scope>& scope) { scope.reset(); });
+  check("delete", [&](std::unique_ptr<Scope>& scope) {
+    cache.Delete<CachedObject>(Handle{*scope}, "object");
+  });
+  check("replace", [&](std::unique_ptr<Scope>& scope) {
+    cache.Put(Handle{*scope}, "object", std::make_shared<CachedObject>(kKiB));
+  });
 }
 
 TEST_F(BufferPoolTest, AnAllocationWaitsForAnObjectThatEntersTheCache) {

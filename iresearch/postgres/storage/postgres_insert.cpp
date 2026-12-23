@@ -119,8 +119,7 @@ std::unique_ptr<GlobalSinkState> PostgresInsert::GetGlobalSinkState(ClientContex
 		                                                       target_columns);
 	}
 	auto result = std::make_unique<PostgresInsertPlainGlobalState>(*insert_table);
-	result->base_insert_query = absl::StrCat("INSERT INTO ", InsertTarget(*insert_table, target_columns),
-	                                         default_values ? " DEFAULT VALUES" : " VALUES ");
+	result->base_insert_query = absl::StrCat("INSERT INTO ", InsertTarget(*insert_table, target_columns), " VALUES ");
 	return result;
 }
 
@@ -150,23 +149,23 @@ SinkResultType PostgresInsert::SinkPlain(ExecutionContext &context, DataChunk &c
 
 	auto &gstate = input.global_state.Cast<PostgresInsertPlainGlobalState>();
 	if (default_values) {
-		auto &connection = PostgresTransaction::Get(context.client, gstate.table.catalog).GetConnection();
+		message::Writer writer(gstate.values);
 		for (idx_t i = 0; i < chunk.size(); ++i) {
-			connection.Execute(context.client, gstate.base_insert_query);
+			writer.Write("(DEFAULT),");
 		}
-		gstate.insert_count += chunk.size();
-		return SinkResultType::NEED_MORE_INPUT;
+		writer.Commit(false);
+	} else {
+		if (!gstate.serializer) {
+			gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
+			irs::pg::FillContext(context.client, *gstate.serialization);
+			irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
+			const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
+			gstate.serializer =
+			    std::make_unique<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
+		}
+		gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
+		                         {.delimited = true, .before = "(", .after = "),"});
 	}
-	if (!gstate.serializer) {
-		gstate.serialization = std::make_unique<irs::pg::SerializationContext>();
-		irs::pg::FillContext(context.client, *gstate.serialization);
-		irs::pg::SetCopyCsv(*gstate.serialization, ',', '\'', '\'', "NULL", "", false);
-		const std::vector<irs::pg::VarFormat> formats(chunk.ColumnCount(), irs::pg::VarFormat::CopyCsvQuoted);
-		gstate.serializer =
-		    std::make_unique<irs::pg::ChunkSerializer>(chunk.GetTypes(), formats, *gstate.serialization);
-	}
-	gstate.serializer->Write(gstate.values, *gstate.serialization, chunk, 0, chunk.size(),
-	                         {.delimited = true, .before = "(", .after = "),"});
 	gstate.insert_count += chunk.size();
 	if (gstate.Pending() >= INSERT_FLUSH_SIZE) {
 		auto &transaction = PostgresTransaction::Get(context.client, gstate.table.catalog);
@@ -245,6 +244,7 @@ void PostgresInsert::OmitDefaults(std::span<const std::unique_ptr<Expression>> v
 	if (target_columns.empty()) {
 		default_values = true;
 		use_plain_inserts = true;
+		target_columns.emplace_back(0);
 	}
 }
 

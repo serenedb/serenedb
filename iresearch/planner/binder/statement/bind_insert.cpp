@@ -645,13 +645,14 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			                      "multiple UNIQUE/PRIMARY KEY constraints");
 		}
 	}
+	const bool unique_keys = table.catalog.Supports(RemoteCapability::UNIQUE_KEYS);
 	std::erase_if(arbiters, [&](const auto &key) {
 		bool known = true;
 		for (auto &column : columns.Physical()) {
 			if (!key.contains(column.Physical().index) || !omitted(column)) {
 				continue;
 			}
-			if (unknown(column) && column.DefaultSQL().IsNull()) {
+			if (!unique_keys && unknown(column) && column.DefaultSQL().IsNull()) {
 				throw BinderException("ON CONFLICT cannot check the key column \"%s\": the INSERT leaves it to the "
 				                      "default of an attached table",
 				                      column.Name().GetIdentifierName());

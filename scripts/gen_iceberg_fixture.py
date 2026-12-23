@@ -26,6 +26,10 @@ duckdb-iceberg always writes attributable deletes.
           snapshot 4 = partition-a-scoped equality delete on id=1
           snapshot 5 = equality delete on the non-indexed `part` column
           -> the translation-refusal (rescan fallback) rung
+  shift/  unpartitioned, 2 data files; snapshot 2 drops the first column
+          and replaces the row with rank=3 (a global equality delete plus a
+          data file) -> the delete names a column that has moved, and a row
+          has the same value in the column that stood there before
 
 The fixture is NOT checked in: scripts/ensure_iceberg_fixture.sh generates
 it before test runs that need it, with the build image's pyiceberg, pyarrow
@@ -396,6 +400,25 @@ def main():
         part_dir, part,
         [{"equality": {"part": "b"}, "partition": {"part": "b"}}], [], 5, set())
 
+    shift = catalog.create_table("ns.shift", pa.schema([
+        pa.field("note", pa.string()), pa.field("id", pa.int64()),
+        pa.field("rank", pa.int64()), pa.field("body", pa.string())]))
+    shift.append(pa.table({"note": ["first", "second"], "id": [1, 2],
+                           "rank": [3, 1],
+                           "body": ["pudge goes mid", "anchin reads manga"]}))
+    shift.append(pa.table({"note": ["third"], "id": [3], "rank": [2],
+                           "body": ["vedernikoff pins snapshots"]}))
+    shift_dir = os.path.join(WORK, "wh", "ns", "shift")
+    with open(local_path(shift.metadata_location)) as f:
+        with_note = f.read()
+    with shift.update_schema() as update:
+        update.delete_column("note")
+    craft_snapshot(shift_dir, shift,
+                   [{"equality": {"rank": 3}, "partition": {}}],
+                   [{"id": 1, "rank": 3, "body": "pudge reborn"}], 2, set())
+    with open(os.path.join(shift_dir, "metadata", "v1.metadata.json"), "w") as f:
+        f.write(with_note)
+
     shutil.rmtree(OUT, ignore_errors=True)
 
     # One directory per (table, version): tests flip versions by re-pointing
@@ -427,6 +450,8 @@ def main():
         emit(f"plain_v{n}", "plain", n, None, False)
     for n in range(1, 6):
         emit(f"part_v{n}", "part", n, None, False)
+    for n in range(1, 3):
+        emit(f"shift_v{n}", "shift", n, None, False)
     for n in range(1, 4):
         emit(f"plain_nohint_v{n}", "plain", None, n, False)
     # The manifest lists still read, so a scan reaches the manifests they name

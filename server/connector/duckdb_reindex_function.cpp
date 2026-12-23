@@ -462,7 +462,12 @@ std::vector<EqRow> ParseEqRows(
       return std::nullopt;
     }
     uint64_t pos = source - columns.begin();
-    if (!fast_path.projection_columns.empty()) {
+    if (fast_path.projection_columns.empty()) {
+      if (pos >= view_info.names.size() ||
+          view_info.names[pos] != source->name) {
+        return std::nullopt;
+      }
+    } else {
       const auto name = source->name.GetIdentifierName();
       const auto it = absl::c_find_if(fast_path.projection_columns,
                                       [&](const auto& p) { return p == name; });
@@ -470,9 +475,6 @@ std::vector<EqRow> ParseEqRows(
         return std::nullopt;
       }
       pos = it - fast_path.projection_columns.begin();
-    }
-    if (pos >= view_info.types.size()) {
-      return std::nullopt;
     }
     return pos;
   };

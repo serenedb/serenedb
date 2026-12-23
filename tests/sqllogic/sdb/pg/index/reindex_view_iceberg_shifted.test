@@ -1,0 +1,173 @@
+control substitution on
+
+system ok
+ln -sfn ${RESOURCES}/tests/iceberg/shift_v1 $__TEST_DIR__/eq_shift
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY eq_shift_words AS split_text(case := 'lower') WITH (frequency, position);
+
+
+statement ok
+CREATE VIEW eq_shift AS
+  SELECT * FROM iceberg_scan('${__TEST_DIR__}/eq_shift', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX eq_shift_i ON eq_shift USING inverted(rank, body eq_shift_words);
+
+
+statement ok
+CREATE INDEX eq_shift_stored_i ON eq_shift USING inverted(body eq_shift_words) INCLUDE (rank);
+
+
+statement ok
+CREATE VIEW eq_shift_named (words, num) AS
+  SELECT body, rank FROM iceberg_scan('${__TEST_DIR__}/eq_shift', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX eq_shift_named_i ON eq_shift_named USING inverted(num, words eq_shift_words);
+
+
+statement ok
+CREATE INDEX eq_shift_named_stored_i ON eq_shift_named USING inverted(words eq_shift_words) INCLUDE (num);
+
+
+statement ok
+CREATE VIEW eq_shift_first AS
+  SELECT * FROM iceberg_scan('${__TEST_DIR__}/eq_shift', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX eq_shift_first_i ON eq_shift_first USING inverted(id, rank, body eq_shift_words);
+
+
+query
+SELECT id, rank, note, body FROM eq_shift_i ORDER BY id;
+----
+id	rank	note	body
+1	3	first	pudge goes mid
+2	1	second	anchin reads manga
+3	2	third	vedernikoff pins snapshots
+
+
+# The column note is dropped, and the row with rank = 3 is replaced: a delete by its rank and a new file.
+system ok
+ln -sfn ${RESOURCES}/tests/iceberg/shift_v2 $__TEST_DIR__/eq_shift
+
+
+query
+SELECT * FROM eq_shift ORDER BY id;
+----
+id	rank	body
+1	3	pudge reborn
+2	1	anchin reads manga
+3	2	vedernikoff pins snapshots
+
+
+statement ok
+REINDEX INDEX eq_shift_i;
+
+
+statement ok
+REINDEX INDEX eq_shift_stored_i;
+
+
+statement ok
+REINDEX INDEX eq_shift_named_i;
+
+
+statement ok
+REINDEX INDEX eq_shift_named_stored_i;
+
+
+query
+SELECT index_name, action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() ORDER BY index_name;
+----
+index_name	action	files_added	files_changed	files_removed	files_rescanned
+eq_shift_i	delta	1	2	0	0
+eq_shift_named_i	delta	1	2	0	0
+eq_shift_named_stored_i	delta	1	2	0	0
+eq_shift_stored_i	delta	1	2	0	0
+
+
+query
+SELECT * FROM eq_shift_i WHERE body @@ 'pudge' ORDER BY id;
+----
+id	rank	body
+1	3	pudge reborn
+
+
+query
+SELECT * FROM eq_shift_i WHERE rank >= 1 ORDER BY id;
+----
+id	rank	body
+1	3	pudge reborn
+2	1	anchin reads manga
+3	2	vedernikoff pins snapshots
+
+
+query
+SELECT * FROM eq_shift_stored_i WHERE body @@ 'pudge' ORDER BY id;
+----
+id	rank	body
+1	3	pudge reborn
+
+
+query
+SELECT num, words FROM eq_shift_named_i WHERE words @@ 'pudge' ORDER BY num;
+----
+num	words
+3	pudge reborn
+
+
+query
+SELECT num, words FROM eq_shift_named_stored_i ORDER BY num;
+----
+num	words
+1	anchin reads manga
+2	vedernikoff pins snapshots
+3	pudge reborn
+
+
+# No statement named this view since the column was dropped.
+statement ok
+REINDEX INDEX eq_shift_first_i;
+
+
+query
+SELECT * FROM eq_shift_first_i WHERE rank >= 1 ORDER BY id;
+----
+id	rank	body
+1	3	pudge reborn
+2	1	anchin reads manga
+3	2	vedernikoff pins snapshots
+
+
+query
+SELECT * FROM eq_shift_first_i WHERE id = 3;
+----
+id	rank	body
+3	2	vedernikoff pins snapshots
+
+
+statement ok
+REINDEX INDEX eq_shift_i;
+
+
+statement ok
+REINDEX INDEX eq_shift_named_stored_i;
+
+
+statement ok
+REINDEX INDEX eq_shift_first_i;
+
+
+query
+SELECT index_name, action FROM sdb_reindex_runs() WHERE database_name = current_database() AND action = 'up_to_date' ORDER BY index_name;
+----
+index_name	action
+eq_shift_first_i	up_to_date
+eq_shift_i	up_to_date
+eq_shift_named_stored_i	up_to_date

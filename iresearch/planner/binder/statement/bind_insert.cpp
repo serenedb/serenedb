@@ -63,6 +63,9 @@ void Binder::CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result
 
 static void OmitColumn(const TableCatalogEntry &table, const ColumnDefinition &column,
                        physical_index_vector_t<idx_t> &column_index_map) {
+	if (column.Category() == TableColumnType::GENERATED_VIRTUAL) {
+		return;
+	}
 	if (column_index_map.empty()) {
 		for (idx_t i = 0; i < table.GetColumns().PhysicalColumnCount(); i++) {
 			column_index_map.push_back(i);
@@ -618,8 +621,9 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	auto arbiters = ConflictArbiters(on_conflict_info, table, storage_info);
 	const auto per_row = table.catalog.SupportsInsertOnConflict();
 	const auto remote_default = [&](const ColumnDefinition &column) {
-		return table.RemoteDefaults() && !column_index_map.empty() &&
-		       column_index_map[column.Physical()] == DConstants::INVALID_INDEX;
+		return table.RemoteDefaults() &&
+		       (column.Category() == TableColumnType::GENERATED_VIRTUAL ||
+		        (!column_index_map.empty() && column_index_map[column.Physical()] == DConstants::INVALID_INDEX));
 	};
 	// set up the columns on which to join
 	std::vector<std::vector<Identifier>> all_distinct_on_columns;

@@ -101,10 +101,10 @@ TableStorageInfo PostgresTableEntry::GetStorageInfo(ClientContext &context) {
 		info.is_primary = unique.IsPrimaryKey();
 		info.is_foreign = false;
 		if (unique.HasIndex()) {
-			info.column_set.insert(unique.GetIndex().index);
+			info.column_set.insert(columns.LogicalToPhysical(unique.GetIndex()).index);
 		} else {
 			for (auto &name : unique.GetColumnNames()) {
-				info.column_set.insert(columns.GetColumn(name).Logical().index);
+				info.column_set.insert(columns.GetColumn(name).Physical().index);
 			}
 		}
 		result.index_info.push_back(std::move(info));
@@ -166,7 +166,8 @@ std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes(std::span<co
 	const auto count = target_columns.empty() ? postgres_types.size() : target_columns.size();
 	result.reserve(count);
 	for (idx_t i = 0; i < count; ++i) {
-		result.push_back(ToRemoteType(postgres_types[target_columns.empty() ? i : target_columns[i].index]));
+		const auto column = target_columns.empty() ? i : columns.PhysicalToLogical(target_columns[i]).index;
+		result.push_back(ToRemoteType(postgres_types[column]));
 	}
 	return result;
 }

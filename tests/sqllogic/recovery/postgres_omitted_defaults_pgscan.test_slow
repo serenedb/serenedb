@@ -239,7 +239,64 @@ a	b
 1	2
 3	6
 
-foreach dropped t serial always by_default of_domain stored
+# A write reaches the columns behind a virtual one, both right after CREATE TABLE and when the table is read from PostgreSQL's catalog.
+statement ok
+CREATE TABLE pg.${__DATABASE__}.virtual(a INT, g INT GENERATED ALWAYS AS (a * 2) VIRTUAL, b TEXT DEFAULT 'b', c INT DEFAULT 30);
+
+statement ok
+COPY (SELECT 1 AS a, 'copied' AS b, 8 AS c) TO '${__TEST_DIR__}/virtual_${plain}.csv' (FORMAT csv);
+
+statement count 1
+COPY pg.${__DATABASE__}.virtual FROM '${__TEST_DIR__}/virtual_${plain}.csv' (FORMAT csv);
+
+foreach reload 1 2
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.virtual(a, b, c) VALUES (${reload}1, 'x', 3);
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.virtual(c, a) VALUES (3, ${reload}2);
+
+statement ok
+INSERT INTO pg.${__DATABASE__}.virtual(a, g, b, c) VALUES (${reload}3, DEFAULT, 'x', DEFAULT);
+
+statement count 1
+UPDATE pg.${__DATABASE__}.virtual SET c = 4 WHERE a = ${reload}1;
+
+statement count 1
+UPDATE pg.${__DATABASE__}.virtual SET b = 'y', c = DEFAULT WHERE a = ${reload}2;
+
+statement count 1
+MERGE INTO pg.${__DATABASE__}.virtual t USING (SELECT ${reload}4 AS a) s ON t.a = s.a
+WHEN NOT MATCHED THEN INSERT (a, g, c) VALUES (s.a, DEFAULT, 5);
+
+statement count 2
+MERGE INTO pg.${__DATABASE__}.virtual t USING (VALUES (${reload}4), (${reload}5)) s(a) ON t.a = s.a
+WHEN MATCHED THEN UPDATE SET c = 6
+WHEN NOT MATCHED THEN INSERT (a, b, c) VALUES (s.a, 'merged', 7);
+
+statement ok
+CALL pg_clear_cache();
+
+endloop
+
+query
+SELECT a, g, b, c FROM pg.${__DATABASE__}.virtual ORDER BY a;
+----
+a	g	b	c
+1	2	copied	8
+11	22	x	4
+12	24	y	30
+13	26	x	30
+14	28	b	6
+15	30	merged	7
+21	42	x	4
+22	44	y	30
+23	46	x	30
+24	48	b	6
+25	50	merged	7
+
+foreach dropped t serial always by_default of_domain stored virtual
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.${dropped};
@@ -309,7 +366,63 @@ id	n
 1	1
 2	2
 
-foreach dropped t serial
+# The key's default is PostgreSQL's to compute, so a row that has it already is an error.
+statement ok
+CALL postgres_execute('pg', 'CREATE TABLE ${__DATABASE__}.one_key(k INT PRIMARY KEY DEFAULT 1, v TEXT)');
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.one_key(v) VALUES ('a') ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+statement error duplicate key value violates unique constraint
+INSERT INTO pg.${__DATABASE__}.one_key(v) VALUES ('b') ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+statement error duplicate key value violates unique constraint
+INSERT INTO pg.${__DATABASE__}.one_key(v) VALUES ('c') ON CONFLICT DO NOTHING;
+
+query
+SELECT k, v FROM pg.${__DATABASE__}.one_key;
+----
+k	v
+1	a
+
+# The key stands behind a virtual column.
+statement ok
+CREATE TABLE pg.${__DATABASE__}.virtual_key(a INT, g INT GENERATED ALWAYS AS (a * 2) VIRTUAL, k INT PRIMARY KEY, v TEXT);
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.virtual_key(a, k, v) VALUES (1, 7, 'old');
+
+foreach reload 1 2
+
+statement count 2
+INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'new ${reload}'), (${reload}, 'first') ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+statement count 0
+INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'skipped') ON CONFLICT DO NOTHING;
+
+statement error Cannot read excluded."g": the INSERT leaves the column to the default of an attached table
+INSERT INTO pg.${__DATABASE__}.virtual_key(k, v) VALUES (7, 'x') ON CONFLICT (k) DO UPDATE SET v = excluded.g;
+
+query
+SELECT count(*) FROM pg.${__DATABASE__}.virtual_key WHERE k = 7 AND v = 'new ${reload}';
+----
+count
+1
+
+statement ok
+CALL pg_clear_cache();
+
+endloop
+
+query
+SELECT a, g, k, v FROM pg.${__DATABASE__}.virtual_key ORDER BY k;
+----
+a	g	k	v
+NULL	NULL	1	first
+NULL	NULL	2	first
+1	2	7	new 2
+
+foreach dropped t serial one_key virtual_key
 
 statement ok
 DROP TABLE pg.${__DATABASE__}.${dropped};

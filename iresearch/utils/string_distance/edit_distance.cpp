@@ -1562,7 +1562,8 @@ class EditKernel {
     }
     _credit -= kLengthCost;
     const uint64_t limit = LimitAt(at);
-    if (limit > kFewEdits && is_short) {
+    const bool is_large = longer < kLeastLong && limit >= longer / 4;
+    if (limit > kFewEdits && (is_short || is_large)) {
       return false;
     }
     return a.size() <= b.size() ? SettlesEarly(a, b, shared, at)
@@ -1660,8 +1661,7 @@ class EditKernel {
   static bool LanesWin(size_t pattern, size_t text, uint64_t limit,
                        bool shared) noexcept {
     if (text < kLeastLong) {
-      return shared || Core::kSwaps != Swaps::None || HasAvx512() ||
-             limit >= text / 4;
+      return shared || Core::kSwaps != Swaps::None || HasAvx512();
     }
     const uint64_t most = std::min(limit, Core::Largest(pattern, text));
     return (shared || pattern <= LanePatterns::kMaxUnits) &&

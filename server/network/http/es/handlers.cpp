@@ -107,8 +107,12 @@ class HttpWriter final : public connector::EsWriter {
  private:
   Query Execute(connector::EsStatement statement,
                 const EsBulkInput& input) final {
-    auto prepared = PrepareCached(_ctx, PreparedSlotId::EsBulk, statement.Key(),
-                                  [&] { return statement.Build(); });
+    auto prepared =
+      PrepareCached(_ctx, PreparedSlotId::EsBulk, statement.Key(),
+                    [&](duckdb::Connection& connection) {
+                      const auto types = statement.Types();
+                      return connection.Prepare(statement.Build(), &types);
+                    });
     if (prepared.error) {
       co_return std::make_unique<duckdb::QueryResult>(
         std::move(*prepared.error));

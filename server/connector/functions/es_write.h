@@ -88,10 +88,12 @@ enum class EsWriteKind : uint8_t {
 
 struct EsStatement {
   using Args = duckdb::identifier_map_t<duckdb::BoundParameterData>;
+  using ArgTypes = duckdb::case_insensitive_map_t<duckdb::LogicalType>;
 
   std::string_view index;
   EsWriteKind kind;
   bool parallel = false;
+  bool single = false;
 
   bool ById() const {
     return kind == EsWriteKind::Delete || kind == EsWriteKind::Update;
@@ -99,6 +101,7 @@ struct EsStatement {
   std::string Key() const;
   std::unique_ptr<duckdb::SQLStatement> Build(
     const EsBulkInput* input = nullptr) const;
+  ArgTypes Types() const;
   Args Values(const EsBulkInput& input) const;
 };
 

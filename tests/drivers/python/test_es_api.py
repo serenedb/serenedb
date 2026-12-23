@@ -1468,6 +1468,24 @@ def test_doc_into_table_without_document_columns(conn):
         pg.execute("DROP TABLE es.drv_es_plain")
 
 
+def test_delete_from_table_with_number_ids(conn):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("CREATE SCHEMA IF NOT EXISTS es")
+        pg.execute("DROP TABLE IF EXISTS es.drv_es_numbers")
+        pg.execute("CREATE TABLE es.drv_es_numbers (_id BIGINT PRIMARY KEY, _source TEXT)")
+        pg.execute("INSERT INTO es.drv_es_numbers SELECT i, '{}' FROM generate_series(1, 6) g(i)")
+        for doc_id, status, result in (("1", 200, "deleted"), ("002", 200, "deleted"), ("1", 404, "not_found")):
+            found, body = _request(conn, "DELETE", f"/drv_es_numbers/_doc/{doc_id}")
+            assert (found, body["result"]) == (status, result)
+        assert _request(conn, "DELETE", "/drv_es_numbers/_doc/x")[0] == 400
+        _, body = _bulk(
+            conn, "drv_es_numbers", "".join('{"delete":{"_id":"%s"}}\n' % doc_id for doc_id in ("3", "9", "4"))
+        )
+        assert [item["delete"]["status"] for item in body["items"]] == [200, 404, 200]
+        assert pg.execute("SELECT array_agg(_id ORDER BY _id) FROM es.drv_es_numbers").fetchone() == ([5, 6],)
+        pg.execute("DROP TABLE es.drv_es_numbers")
+
+
 def test_writes_after_columns_change(conn, index):
     def write(document):
         created = [_request(conn, "POST", f"/{index}/_doc", document)[0] for _ in range(2)]

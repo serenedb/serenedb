@@ -1085,6 +1085,14 @@ Identifier Binder::FreeSequenceName(CatalogTransaction transaction, SchemaCatalo
 	return candidate;
 }
 
+std::unique_ptr<ParsedExpression> Binder::SerialDefault(const SchemaCatalogEntry &schema, const Identifier &sequence) {
+	const bool in_nested_schema = !schema.GetParentSchemaPath().empty();
+	std::vector<std::unique_ptr<ParsedExpression>> arguments;
+	arguments.push_back(ConstantExpression::String(
+	    SequenceText(in_nested_schema ? schema.GetQualifiedName(sequence) : QualifiedName(sequence))));
+	return std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments));
+}
+
 bool Binder::DefaultNamesSequence(const ColumnDefinition &column, const QualifiedName &sequence,
                                   const IdentifierEquality &equals) {
 	if (!column.HasDefaultValue() || column.DefaultValue().GetExpressionClass() != ExpressionClass::FUNCTION) {
@@ -1122,11 +1130,7 @@ static void BindSerialSequences(ClientContext &context, SchemaCatalogEntry &sche
 		serial.column = serial_column;
 		serial.name = Binder::FreeSequenceName(transaction, schema, table.GetTableName(), serial_column);
 		auto sequence = schema.GetQualifiedName(serial.name);
-		std::vector<std::unique_ptr<ParsedExpression>> arguments;
-		arguments.push_back(ConstantExpression::String(
-		    Binder::SequenceText(schema.GetParentSchemaPath().empty() ? QualifiedName(serial.name) : sequence)));
-		table.columns.GetColumnMutable(serial_column)
-		    .SetDefaultValue(std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments)));
+		table.columns.GetColumnMutable(serial_column).SetDefaultValue(Binder::SerialDefault(schema, serial.name));
 		for (auto &column : table.columns.Physical()) {
 			if (Binder::DefaultNamesSequence(column, sequence, equals)) {
 				serial.dependents.push_back(column.Name());

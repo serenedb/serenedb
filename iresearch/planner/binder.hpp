@@ -326,6 +326,8 @@ public:
 	static Identifier FreeSequenceName(CatalogTransaction transaction, SchemaCatalogEntry &schema,
 	                                   const Identifier &table, const Identifier &column);
 	static std::string SequenceText(const QualifiedName &name);
+	//! The default of a serial column, whose sequence is in its table's schema
+	static std::unique_ptr<ParsedExpression> SerialDefault(const SchemaCatalogEntry &schema, const Identifier &sequence);
 	//! Returns the correlated-column scope name for a given event type ("new" for INSERT, "old" for DELETE).
 	static std::string RowScopeName(TriggerEventType event_type);
 

@@ -8,7 +8,6 @@
 #include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
@@ -216,12 +215,6 @@ void StatementPreprocessor::ExpandTruncate(MultiStatement &multi_statement) cons
 	                                  std::make_move_iterator(restarts.end()));
 }
 
-static std::unique_ptr<ParsedExpression> NextvalOf(const Identifier &sequence) {
-	std::vector<std::unique_ptr<ParsedExpression>> arguments;
-	arguments.push_back(ConstantExpression::String(Binder::SequenceText(QualifiedName(sequence))));
-	return std::make_unique<FunctionExpression>(Identifier("nextval"), std::move(arguments));
-}
-
 void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) const {
 	auto &statements = multi_statement.statements;
 	if (statements.size() < 2 || statements[0]->type != StatementType::ALTER_STATEMENT) {
@@ -267,7 +260,8 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 		}
 		auto &sequence = info.Cast<CreateSequenceInfo>();
 		auto transaction = table.ParentCatalog().GetCatalogTransaction(context);
-		auto name = Binder::FreeSequenceName(transaction, table.ParentSchema(transaction), table.name, column);
+		auto &schema = table.ParentSchema(transaction);
+		auto name = Binder::FreeSequenceName(transaction, schema, table.name, column);
 		sequence.SetQualifiedName(table.GetQualifiedName(name));
 		sequence.temporary = table.temporary;
 		sequence.owned_by = table.GetQualifiedName(table.name).Path();
@@ -275,13 +269,13 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 		statement->query = statement->ToString();
 		for (auto &step : statements) {
 			if (step->type == StatementType::UPDATE_STATEMENT) {
-				step->Cast<UpdateStatement>().node->set_info->expressions[0] = NextvalOf(name);
+				step->Cast<UpdateStatement>().node->set_info->expressions[0] = Binder::SerialDefault(schema, name);
 				step->query = absl::StrCat(step->ToString(), ";");
 			} else if (step->type == StatementType::ALTER_STATEMENT) {
 				auto &step_info = *step->Cast<AlterStatement>().info;
 				if (step_info.type == AlterType::ALTER_TABLE &&
 				    step_info.Cast<AlterTableInfo>().alter_table_type == AlterTableType::SET_DEFAULT) {
-					step_info.Cast<SetDefaultInfo>().expression = NextvalOf(name);
+					step_info.Cast<SetDefaultInfo>().expression = Binder::SerialDefault(schema, name);
 					step->query = step->ToString();
 				}
 			}

@@ -5,6 +5,7 @@
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
@@ -60,17 +61,32 @@ void Binder::CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result
 	}
 }
 
+static void OmitColumn(const TableCatalogEntry &table, const ColumnDefinition &column,
+                       physical_index_vector_t<idx_t> &column_index_map) {
+	if (column_index_map.empty()) {
+		for (idx_t i = 0; i < table.GetColumns().PhysicalColumnCount(); i++) {
+			column_index_map.push_back(i);
+		}
+	}
+	column_index_map[column.Physical()] = DConstants::INVALID_INDEX;
+}
+
 void Binder::TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
-                                         const ColumnDefinition &column) {
+                                         const ColumnDefinition &column,
+                                         physical_index_vector_t<idx_t> &column_index_map) {
 	if (expr->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 		return;
 	}
 	expr = Binder::QualifiedDefaultValue(context, table, column);
+	if (table.RemoteDefaults()) {
+		OmitColumn(table, column, column_index_map);
+	}
 }
 
 void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
                                        optional_ptr<ExpressionListRef> values_list,
-                                       const std::vector<LogicalIndex> &named_column_map) {
+                                       const std::vector<LogicalIndex> &named_column_map,
+                                       physical_index_vector_t<idx_t> &column_index_map) {
 	if (!values_list) {
 		return;
 	}
@@ -98,6 +114,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 		// A generated column only accepts DEFAULT (its value is computed, not stored); anything else is an error,
 		// matching PostgreSQL. Otherwise, replace any DEFAULT with the column's default expression.
 		std::unique_ptr<ParsedExpression> default_value;
+		idx_t default_count = 0;
 		for (idx_t list_idx = 0; list_idx < expr_list.values.size(); list_idx++) {
 			auto &value = expr_list.values[list_idx][col_idx];
 			if (value->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
@@ -111,13 +128,23 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 				default_value = QualifiedDefaultValue(context, table, column);
 			}
 			value = default_value->Copy();
+			default_count++;
 		}
+		if (default_count == 0 || !table.RemoteDefaults()) {
+			continue;
+		}
+		if (default_count != expr_list.values.size()) {
+			throw BinderException("DEFAULT for column \"%s\" of the attached table \"%s\" must be in every row of the "
+			                      "VALUES list or in none",
+			                      column.Name().GetIdentifierName(), table.name.GetIdentifierName());
+		}
+		OmitColumn(table, column, column_index_map);
 	}
 }
 
 void Binder::ComputeStoredGeneratedColumns(TableCatalogEntry &table, std::vector<std::unique_ptr<Expression>> &column_values) {
 	auto &columns = table.GetColumns();
-	if (!absl::c_any_of(columns.Logical(), [](const ColumnDefinition &col) {
+	if (table.RemoteDefaults() || !absl::c_any_of(columns.Logical(), [](const ColumnDefinition &col) {
 		    return col.Category() == TableColumnType::GENERATED_STORED;
 	    })) {
 		return;
@@ -170,11 +197,12 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 		auto storage_idx = col.StorageOid();
 		auto mapped_index = column_index_map.empty() ? storage_idx : column_index_map[col.Physical()];
 		if (mapped_index == DConstants::INVALID_INDEX) {
-			if (col.Category() == TableColumnType::REMOTE_DEFAULT) {
-				return std::exchange(insert.bound_defaults[storage_idx],
-				                     std::make_unique<BoundDefaultExpression>(col.Type()));
+			auto &bound_default = insert.bound_defaults[storage_idx];
+			if (!table.RemoteDefaults()) {
+				return std::move(bound_default);
 			}
-			return std::move(insert.bound_defaults[storage_idx]);
+			bound_default = std::make_unique<BoundDefaultExpression>(col.Type());
+			return std::make_unique<BoundConstantExpression>(Value(col.Type()));
 		}
 		auto &original_type = source_types[mapped_index];
 		auto source_binding = source_bindings[mapped_index];
@@ -191,7 +219,7 @@ std::unique_ptr<LogicalOperator> Binder::ResolveInputProjection(LogicalInsert &i
 	std::vector<std::unique_ptr<Expression>> select_list(table.GetColumns().PhysicalColumnCount());
 	idx_t idx = 0;
 	for (auto &col : table.GetColumns().Physical()) {
-		if (col.Category() != TableColumnType::GENERATED_STORED) {
+		if (table.RemoteDefaults() || col.Category() != TableColumnType::GENERATED_STORED) {
 			select_list[idx] = bind_base_column(col);
 		}
 		idx++;
@@ -553,20 +581,29 @@ static std::unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &c
 	return std::make_unique<CollateExpression>(std::string(key && collation.empty() ? "binary" : collation), std::move(value));
 }
 
-static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns) {
+static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns,
+                               absl::FunctionRef<bool(const ColumnDefinition &)> remote_default) {
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &names = expr->Cast<ColumnRefExpression>().ColumnNames();
 		if (names.size() == 2 && names[0] == "excluded" && columns.ColumnExists(names[1])) {
-			expr = ProposedValue(columns.GetColumn(names[1]), false);
+			auto &column = columns.GetColumn(names[1]);
+			if (remote_default(column)) {
+				throw BinderException("Cannot read excluded.\"%s\": the INSERT leaves the column to the default of an "
+				                      "attached table",
+				                      column.Name().GetIdentifierName());
+			}
+			expr = ProposedValue(column, false);
 		}
 		return;
 	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { CastProposedValues(child, columns); });
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
+		CastProposedValues(child, columns, remote_default);
+	});
 }
 
 std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
-                                                         std::unique_ptr<TableRef> source) {
+                                                         std::unique_ptr<TableRef> source,
+                                                         const physical_index_vector_t<idx_t> &column_index_map) {
 	D_ASSERT(node.on_conflict_info);
 
 	auto &on_conflict_info = *node.on_conflict_info;
@@ -580,6 +617,10 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	auto &columns = table.GetColumns();
 	auto arbiters = ConflictArbiters(on_conflict_info, table, storage_info);
 	const auto per_row = table.catalog.SupportsInsertOnConflict();
+	const auto remote_default = [&](const ColumnDefinition &column) {
+		return table.RemoteDefaults() && !column_index_map.empty() &&
+		       column_index_map[column.Physical()] == DConstants::INVALID_INDEX;
+	};
 	// set up the columns on which to join
 	std::vector<std::vector<Identifier>> all_distinct_on_columns;
 	if (on_conflict_info.indexed_columns.empty()) {
@@ -594,6 +635,10 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			                      "multiple UNIQUE/PRIMARY KEY constraints");
 		}
 	}
+	std::erase_if(arbiters, [&](const auto &key) {
+		return absl::c_any_of(
+		    key, [&](column_t column) { return remote_default(columns.GetColumn(PhysicalIndex(column))); });
+	});
 	if (on_conflict_info.indexed_columns.empty() || !absl::EqualsIgnoreCase(table_name, "excluded")) {
 		std::vector<std::unique_ptr<ParsedExpression>> join_conditions;
 		for (auto &indexed_columns : arbiters) {
@@ -618,6 +663,9 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			}
 			join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
 		}
+		if (join_conditions.empty()) {
+			join_conditions.push_back(ConstantExpression::FromValue(Value::BOOLEAN(false)));
+		}
 		std::unique_ptr<ParsedExpression> join_condition;
 		if (join_conditions.size() == 1) {
 			join_condition = std::move(join_conditions[0]);
@@ -628,7 +676,7 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 		merge_into->node->join_condition = std::move(join_condition);
 	} else {
-		if (!per_row) {
+		if (!per_row && !arbiters.empty()) {
 			all_distinct_on_columns.emplace_back(on_conflict_info.indexed_columns);
 		}
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
@@ -712,6 +760,15 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	insert_action->action_type = MergeActionType::MERGE_INSERT;
 	insert_action->column_order = node.column_order;
 	insert_action->on_conflict_update = per_row;
+	if (table.RemoteDefaults() && node.column_order == InsertColumnOrder::INSERT_BY_POSITION) {
+		for (auto &column : columns.Physical()) {
+			if (!remote_default(column)) {
+				insert_action->insert_columns.push_back(column.Name());
+				insert_action->expressions.push_back(std::make_unique<ColumnRefExpression>(column.Name(), "excluded"));
+			}
+		}
+		insert_action->default_values = insert_action->insert_columns.empty();
+	}
 
 	merge_into->node->actions[MergeActionCondition::WHEN_NOT_MATCHED_BY_TARGET].push_back(std::move(insert_action));
 
@@ -727,14 +784,17 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			for (auto &col : on_conflict_info.set_info->expressions) {
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(col, table_name, lambda_params);
-				if (!col->Equals(ColumnRefExpression(on_conflict_info.set_info->columns[set_index++], "excluded"))) {
-					CastProposedValues(col, columns);
+				auto &name = on_conflict_info.set_info->columns[set_index++];
+				if (!col->Equals(ColumnRefExpression(name, "excluded"))) {
+					CastProposedValues(col, columns, remote_default);
+				} else if (table.ColumnExists(name) && remote_default(table.GetColumn(name))) {
+					col = std::make_unique<DefaultExpression>();
 				}
 			}
 			if (on_conflict_info.set_info->condition) {
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(on_conflict_info.set_info->condition, table_name, lambda_params);
-				CastProposedValues(on_conflict_info.set_info->condition, columns);
+				CastProposedValues(on_conflict_info.set_info->condition, columns, remote_default);
 				update_action->condition = std::move(on_conflict_info.set_info->condition);
 			}
 			update_action->update_info = std::move(on_conflict_info.set_info);
@@ -817,7 +877,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 			}
 		}
 	}
-	ExpandDefaultInValuesList(node, table, values_list, named_column_map);
+	ExpandDefaultInValuesList(node, table, values_list, named_column_map, column_index_map);
 	if (node.select_statement) {
 		if (!select_binder) {
 			bind_select();
@@ -891,7 +951,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 				                                         root_select.names, root_select.types);
 				source = std::make_unique<BoundRefWrapper>(std::move(root_select), std::move(excluded));
 			}
-			auto merge_into = GenerateMergeInto(node, table, std::move(source));
+			auto merge_into = GenerateMergeInto(node, table, std::move(source), column_index_map);
 			return BindNode(*merge_into->node, true);
 		}
 	}

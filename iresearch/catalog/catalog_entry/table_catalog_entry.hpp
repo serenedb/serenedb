@@ -173,6 +173,9 @@ public:
 	virtual std::unique_ptr<Expression> GetDefaultExpressionForColumn(ClientContext &context, const LogicalType &input_type,
 	                                                             const LogicalType &result_type, ColumnBinding binding,
 	                                                             const Expression &constant_value) const;
+	virtual bool RemoteDefaults() const {
+		return false;
+	}
 
 	//! Returns the virtual columns for this table
 	virtual virtual_column_map_t GetVirtualColumns() const;

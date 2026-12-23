@@ -453,7 +453,7 @@ std::unique_ptr<LogicalOperator> ClientContext::ExtractPlan(std::string_view que
 		plan = optimizer.Optimize(std::move(plan));
 
 		ColumnBindingResolver resolver;
-		LogicalPlanVerifier::Verify(*this, *plan);
+		LogicalPlanVerifier::Verify(*plan);
 		resolver.VisitOperator(*plan);
 
 		plan->ResolveOperatorTypes();

@@ -1,5 +1,6 @@
 ---
-title: ClickHouse
+title: "Query ClickHouse tables from SereneDB"
+sidebar_label: ClickHouse
 description: "Query, join and write ClickHouse tables from SereneDB through a foreign server or ATTACH, and see which parts of a query run in ClickHouse."
 sidebar_position: 2
 split: headings

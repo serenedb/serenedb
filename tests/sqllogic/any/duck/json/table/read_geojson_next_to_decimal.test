@@ -46,5 +46,23 @@ FROM (SELECT from_json('{"place": {"type": "Point", "coordinates": [1, 2, 3]}, "
 place	amount
 POINT Z (1 2 3)	12.50
 
+onlyif duckdb
+query
+SELECT ST_AsText(value.place) AS place, value.price AS price
+FROM (SELECT from_json('{"place": {"type": "Point", "coordinates": [NaN, 1]}, "price": 1}',
+                       '{"place": "GEOMETRY", "price": "DECIMAL(5,2)"}') AS value);
+----
+place	price
+NULL	1.00
+
+skipif duckdb
+query
+SELECT ST_AsText(value.place) AS place, value.price AS price
+FROM (SELECT from_json('{"place": {"type": "Point", "coordinates": [NaN, 1]}, "price": 1}',
+                       '{"place": "GEOMETRY", "price": "DECIMAL(5,2)"}') AS value);
+----
+place	price
+POINT (nan 1)	1.00
+
 statement ok
 DROP TABLE geojson_next_to_decimal;

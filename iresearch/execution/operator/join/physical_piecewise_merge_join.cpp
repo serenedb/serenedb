@@ -87,9 +87,10 @@ public:
 
 public:
 	MergeJoinGlobalState(ClientContext &client, const PhysicalPiecewiseMergeJoin &op) : op(op) {
+		const auto &rhs = op.children[1].get();
 		std::vector<BoundOrderByNode> rhs_order;
 		rhs_order.emplace_back(op.rhs_orders[0].Copy());
-		table = std::make_unique<GlobalSortedTable>(client, rhs_order, op.children[1].get(), op);
+		table = std::make_unique<GlobalSortedTable>(client, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
 		ResetState(client);
 	}
 
@@ -626,7 +627,7 @@ public:
 class PiecewiseJoinLocalScanState : public LocalSourceState {
 public:
 	PiecewiseJoinLocalScanState(ClientContext &client, const PhysicalRangeJoin::GlobalSortedTable &table) : rhs(table) {
-		rhs_chunk.Initialize(client, table.input.GetTypes());
+		rhs_chunk.Initialize(client, table.payload_types);
 	}
 
 	PhysicalRangeJoin::SortedTableReader rhs;

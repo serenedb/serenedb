@@ -84,13 +84,17 @@ public:
 public:
 	IEJoinGlobalState(ClientContext &context, const PhysicalIEJoin &op) : child(1) {
 		tables.resize(2);
+		const auto &lhs = op.children[0].get();
 		std::vector<BoundOrderByNode> lhs_order;
 		lhs_order.emplace_back(op.lhs_orders[0].Copy());
-		tables[0] = std::make_unique<GlobalSortedTable>(context, lhs_order, op.children[0].get(), op);
+		tables[0] =
+		    std::make_unique<GlobalSortedTable>(context, lhs_order, lhs.GetTypes(), op, lhs.estimated_cardinality);
 
+		const auto &rhs = op.children[1].get();
 		std::vector<BoundOrderByNode> rhs_order;
 		rhs_order.emplace_back(op.rhs_orders[0].Copy());
-		tables[1] = std::make_unique<GlobalSortedTable>(context, rhs_order, op.children[1].get(), op);
+		tables[1] =
+		    std::make_unique<GlobalSortedTable>(context, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
 
 		if (op.filter_pushdown) {
 			skip_filter_pushdown = op.filter_pushdown->probe_info.empty();
@@ -382,10 +386,10 @@ IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, Clien
 		right_outers = right_blocks;
 	}
 
-	IEJoinUnion::InitializeTables(client, op, op.conditions, l1, l2);
+	const auto join_count = left_table.count.load() + right_table.count.load();
+	IEJoinUnion::InitializeTables(client, op, op.conditions, join_count, l1, l2);
 
 	//	The number of blocks in L2 is not quite the sum of the blocks in the two tables...
-	const auto join_count = left_table.count.load() + right_table.count.load();
 	l2_blocks = BinValue<idx_t>(join_count, STANDARD_VECTOR_SIZE);
 
 	//	Schedule the largest group on as many threads as possible

@@ -50,7 +50,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context,
       join_keys(context.client, global_table.op, child), has_null(0), count(0) {
 	//	Only sort the primary key
 	std::vector<LogicalType> types {join_keys.keys.data[0].GetType()};
-	const auto &payload_types = global_table.input.GetTypes();
+	const auto &payload_types = global_table.payload_types;
 	types.insert(types.end(), payload_types.begin(), payload_types.end());
 	std::vector<bool> is_key(types.size());
 	is_key[0] = true;
@@ -84,8 +84,9 @@ void PhysicalRangeJoin::LocalSortedTable::Sink(ExecutionContext &context, DataCh
 
 PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(ClientContext &client,
                                                         const std::vector<BoundOrderByNode> &order_bys,
-                                                        const PhysicalOperator &input, const PhysicalComparisonJoin &op)
-    : op(op), input(input), has_null(0), count(0) {
+                                                        const std::vector<LogicalType> &payload_types,
+                                                        const PhysicalComparisonJoin &op, const idx_t expected_rows)
+    : op(op), payload_types(payload_types), expected_rows(expected_rows), has_null(0), count(0) {
 	// Set up the sort. We will materialize keys ourselves, so just set up references.
 	std::vector<BoundOrderByNode> orders;
 	std::vector<LogicalType> input_types;
@@ -98,7 +99,7 @@ PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(ClientContext &client,
 	}
 
 	std::vector<idx_t> projection_map;
-	for (const auto &type : input.GetTypes()) {
+	for (const auto &type : payload_types) {
 		projection_map.emplace_back(input_types.size());
 		input_types.emplace_back(type);
 	}
@@ -116,7 +117,7 @@ void PhysicalRangeJoin::GlobalSortedTable::Combine(ExecutionContext &context, Lo
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::ResetForReuse(ClientContext &client) {
-	global_sink = sort->GetGlobalSinkState(client, input.estimated_cardinality);
+	global_sink = sort->GetGlobalSinkState(client, expected_rows);
 	has_null = 0;
 	count = 0;
 	sorted.reset();

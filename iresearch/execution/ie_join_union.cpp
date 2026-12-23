@@ -208,8 +208,8 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 }
 
 void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
-                                   const std::vector<JoinCondition> &conditions, std::unique_ptr<SortedTable> &l1,
-                                   std::unique_ptr<SortedTable> &l2) {
+                                   const std::vector<JoinCondition> &conditions, const idx_t count,
+                                   std::unique_ptr<SortedTable> &l1, std::unique_ptr<SortedTable> &l2) {
 	// input : query Q with 2 join predicates t1.X op1 t2.X' and t1.Y op2 t2.Y', tables T, T' of sizes m and n resp.
 	// output: a list of tuple pairs (ti , tj)
 	// Note that T/T' are already sorted on X/X' and contain the payload data
@@ -265,7 +265,7 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 	orders.emplace_back(!strict1 ? OrderType::DESCENDING : OrderType::ASCENDING, OrderByNullType::ORDER_DEFAULT,
 	                    std::move(from_left));
 
-	l1 = std::make_unique<SortedTable>(client, orders, types, op);
+	l1 = std::make_unique<SortedTable>(client, orders, types, op, count);
 
 	// 4. if (op2 ∈ {>, ≥}) sort L2 in ascending order
 	// 5. else if (op2 ∈ {<, ≤}) sort L2 in descending order
@@ -280,7 +280,7 @@ void IEJoinUnion::InitializeTables(ClientContext &client, const PhysicalComparis
 	ref = std::make_unique<BoundReferenceExpression>(order2.expression->GetReturnType(), 0U);
 	orders.emplace_back(order2.type, order2.null_order, std::move(ref));
 
-	l2 = std::make_unique<SortedTable>(client, orders, types, op);
+	l2 = std::make_unique<SortedTable>(client, orders, types, op, count);
 }
 
 } // namespace duckdb

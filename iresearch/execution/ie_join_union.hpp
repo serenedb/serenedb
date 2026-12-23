@@ -86,8 +86,8 @@ struct IEJoinUnion {
 	            const std::vector<JoinCondition> &conditions, const ChunkRange &chunks);
 
 	static void InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
-	                             const std::vector<JoinCondition> &conditions, std::unique_ptr<SortedTable> &l1,
-	                             std::unique_ptr<SortedTable> &l2);
+	                             const std::vector<JoinCondition> &conditions, idx_t count,
+	                             std::unique_ptr<SortedTable> &l1, std::unique_ptr<SortedTable> &l2);
 
 	//! Start the current row.
 	//! Returns false if there are no more rows to process

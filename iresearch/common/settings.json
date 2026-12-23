@@ -161,14 +161,6 @@
         "context": "user"
     },
     {
-        "name": "copy_csv_header_default",
-        "description": "Whether COPY ... TO a CSV file writes a header line when HEADER is not specified",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "csv_sniff_rows_per_file",
         "description": "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.",
         "type": "UBIGINT",
@@ -197,45 +189,12 @@
         ]
     },
     {
-        "name": "debug_asof_iejoin",
-        "description": "Force the use of an IEJoin to implement ASOF joins.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
         "name": "debug_checkpoint_abort",
         "description": "Trigger an abort while checkpointing.",
         "type": "ENUM<CheckpointAbort>",
         "default_scope": "global",
         "default_value": "NONE",
         "is_debug": true
-    },
-    {
-        "name": "debug_delta_only_variant_encoding_enabled",
-        "description": "Enables the Parquet reader to identify a Variant structurally.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true
-    },
-    {
-        "name": "debug_disable_optimizer",
-        "description": "Disable running the optimizer.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_enable_caching_operators",
-        "description": "Enables caching operators that cache intermediate results.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "is_debug": true,
-        "struct": "EnableCachingOperatorsSetting"
     },
     {
         "name": "debug_force_commit_failure",
@@ -246,43 +205,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_force_external",
-        "description": "Force out-of-core computation for operators that support it.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_no_cross_product",
-        "description": "Force disable cross product generation when the hyper graph isn't connected.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_force_update_to_del_and_insert",
-        "description": "Forces all updates to use the DELETE + INSERT code path instead of in-place updates.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "is_debug": true,
-        "struct": "ForceUpdateToDelAndInsertSetting"
-    },
-    {
-        "name": "debug_force_variant_shredding",
-        "description": "Forces the VARIANT shredding that happens during checkpointing to use the provided schema for the shredding.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "is_debug": true,
-        "struct": "ForceVariantShredding"
-    },
-    {
         "name": "debug_local_file_system_delay_ms",
         "description": "Time to sleep before local file system open/read/write operations.",
         "type": "UBIGINT",
@@ -291,106 +213,11 @@
         "is_debug": true
     },
     {
-        "name": "debug_order_verification",
-        "description": "Verify ORDER BY results by rewriting the ordering (NONE, CREATE_SORT_KEY or VARIANT).",
-        "type": "ENUM<DebugOrderVerification>",
-        "scope": "global",
-        "is_debug": true
-    },
-    {
-        "name": "debug_physical_table_scan_execution_strategy",
-        "description": "Force the use of a given strategy for executing physical table scans.",
-        "type": "ENUM<PhysicalTableScanExecutionStrategy>",
-        "default_scope": "global",
-        "default_value": "DEFAULT",
-        "is_debug": true
-    },
-    {
         "name": "debug_verification_mode",
         "description": "Toggle the verification mode.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true,
-        "is_debug": true
-    },
-    {
-        "name": "debug_verification_projection",
-        "description": "Add internal verification projections to stress-test optimizers.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_aggregate_state_export",
-        "description": "Enable verification of aggregate state export.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_column_bindings",
-        "description": "Run extra internal verification of column bindings.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_progress",
-        "description": "Verify that operators report well-formed, monotonic and complete progress during execution (NONE, LOG or ERROR).",
-        "type": "ENUM<DebugProgressVerification>",
-        "default_scope": "local",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_progress_ignore",
-        "description": "Comma-separated list of progress violations to ignore, as INVARIANT or INVARIANT:OPERATOR (e.g. UNSUPPORTED_SOURCE:WINDOW).",
-        "type": "VARCHAR",
-        "default_scope": "local",
-        "default_value": "",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_serializer",
-        "description": "Verify the logical plan serializer.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_statement",
-        "description": "Specify the type of statement verification to perform.",
-        "type": "ENUM<DebugStatementVerification>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_stats",
-        "description": "Verify that statistics are correct during execution.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
-    },
-    {
-        "name": "debug_verify_vector",
-        "description": "Enable a specific type of vector verification.",
-        "type": "ENUM<DebugVectorVerification>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
-        "name": "debug_window_mode",
-        "description": "Switch the window mode being used.",
-        "type": "ENUM<WindowAggregationMode>",
-        "default_scope": "global",
-        "default_value": "WINDOW",
         "is_debug": true
     },
     {
@@ -574,13 +401,6 @@
         "custom_implementation": true
     },
     {
-        "name": "enable_macro_dependencies",
-        "description": "Enables created MACROs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
-    },
-    {
         "name": "enable_optimizer",
         "description": "Whether the query optimizer is enabled.",
         "type": "BOOLEAN",
@@ -613,13 +433,6 @@
         "type": "BOOLEAN",
         "scope": "local",
         "custom_implementation": true
-    },
-    {
-        "name": "enable_view_dependencies",
-        "description": "Enable created VIEWs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
     },
     {
         "name": "enabled_log_types",
@@ -1195,7 +1008,7 @@
     },
     {
         "name": "warnings_as_errors",
-        "description": "Escalate all warnings to errors.",
+        "description": "Makes a statement fail when it logs a warning; the server's own warnings are only recorded.",
         "type": "BOOLEAN",
         "scope": "global",
         "default_value": "false",

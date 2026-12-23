@@ -403,6 +403,11 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			}
 			DST output;
 			if (!TryCast::Operation(naive, output)) {
+				if constexpr (ICUZoneCasts::IS_TIME<DST>) {
+					if (!naive.IsFinite()) {
+						return std::nullopt;
+					}
+				}
 				HandleCastError::AssignError("Could not convert Timestamp to higher precision.", parameters);
 				all_converted = false;
 				return std::nullopt;

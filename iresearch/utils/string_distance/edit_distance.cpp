@@ -35,6 +35,7 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/edit_kernels.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
 #include "iresearch/utils/string_distance/pattern_index.hpp"
 #include "iresearch/utils/string_distance/scratch.hpp"
@@ -42,8 +43,7 @@
 
 #pragma clang diagnostic ignored "-Wpsabi"
 
-namespace irs {
-namespace string_distance {
+namespace irs::string_distance {
 namespace {
 
 constexpr uint64_t kNoLimit = std::numeric_limits<uint64_t>::max();
@@ -264,7 +264,7 @@ struct Alignment : CountsDeltas {
   }
 };
 
-struct Subsequence {
+struct Lcs {
   static constexpr bool kReplaces = false;
 
   struct Narrow {
@@ -334,10 +334,10 @@ decltype(auto) WithCore(EditMetric metric, F&& f) {
       return f.template operator()<Levenshtein>();
     } else if constexpr (kMetric == EditMetric::DamerauLevenshtein) {
       return f.template operator()<Damerau>();
-    } else if constexpr (kMetric == EditMetric::OptimalAlignment) {
+    } else if constexpr (kMetric == EditMetric::Alignment) {
       return f.template operator()<Alignment>();
     } else {
-      return f.template operator()<Subsequence>();
+      return f.template operator()<Lcs>();
     }
   });
 }
@@ -1073,28 +1073,25 @@ class EditKernel {
 };
 
 }  // namespace
-}  // namespace string_distance
 
-uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b, uint64_t limit) {
+int64_t KernelDistance(EditMetric metric, TextUnit unit, std::string_view a,
+                       std::string_view b, uint64_t limit) {
   if (unit != TextUnit::Character &&
       std::max(a.size(), b.size()) - std::min(a.size(), b.size()) > limit) {
-    return limit + 1;
+    return static_cast<int64_t>(limit + 1);
   }
-  return string_distance::WithCore(metric, [&]<typename Core> {
-    const uint64_t distance =
-      string_distance::PairRun<Core>{nullptr}.Run(unit, a, b, limit);
-    return distance > limit ? limit + 1 : distance;
+  return WithCore(metric, [&]<typename Core> {
+    const uint64_t distance = PairRun<Core>{nullptr}.Run(unit, a, b, limit);
+    return static_cast<int64_t>(distance > limit ? limit + 1 : distance);
   });
 }
 
-void EditDistances(EditMetric metric, const DistanceBatch& batch,
-                   const uint64_t* limits, int64_t* out) {
-  string_distance::WithCore(metric, [&]<typename Core> {
-    string_distance::EditKernel<Core> kernel{batch.unit, limits, out,
-                                             batch.context};
-    string_distance::RunLanes(kernel, batch);
+void KernelDistances(EditMetric metric, const DistanceBatch& batch,
+                     const uint64_t* limits, int64_t* out) {
+  WithCore(metric, [&]<typename Core> {
+    EditKernel<Core> kernel{batch.unit, limits, out, batch.context};
+    RunLanes(kernel, batch);
   });
 }
 
-}  // namespace irs
+}  // namespace irs::string_distance

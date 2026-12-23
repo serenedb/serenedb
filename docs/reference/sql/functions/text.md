@@ -698,122 +698,137 @@ Encodes a URL to a representation using [Percent-Encoding](https://datatracker.i
 
 ## Text Similarity Functions
 
-These functions are used to measure the similarity of two strings using various [similarity measures](https://en.wikipedia.org/wiki/Similarity_measure).
+These functions tell how far apart two strings are, as a distance or as a [similarity](https://en.wikipedia.org/wiki/Similarity_measure). A distance is 0 for equal strings and grows with every difference. A similarity goes from 0 to 1 for equal strings and means the same for short and long ones, so one threshold fits both.
 
-On text they compare characters (Unicode code points), so `é` and `e` are one substitution apart. On two `BLOB` values they compare bytes, and `hamming` and `jaccard` also take two [`BITSTRING`](../types/binary.md) values, of which they compare bits. A string literal, `NULL` or a parameter without a type is read as text, unless the other argument is a `BLOB` or a `BITSTRING`. Values of different types don't mix: cast one of them.
+On text they compare characters (Unicode code points), so `é` and `e` are one replacement apart, and characters of different cases, such as `a` and `A`, are different. On two `BLOB` values they compare bytes, and `hamming_distance` and `jaccard_similarity` also take two [`BITSTRING`](../types/binary.md) values, of which they compare bits. A string literal, `NULL` or a parameter without a type is read as text, unless the other argument is a `BLOB` or a `BITSTRING`. Values of different types don't mix: cast one of them. If one of the strings is `NULL`, so is the result.
 
-<!-- markdownlint-disable MD056 -->
+Every distance has an optional parameter `max` and every similarity an optional parameter `min`. With them long strings can be much faster to compare:
 
-| Function                                                                                        | Description                                                                                                                                                                                                                                                                                                                                               |
-| :---------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`damerau_levenshtein(s1, s2)`](#damerau_levenshteins1-s2)                                      | Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different. |
-| [`editdist3(s1, s2)`](#levenshteins1-s2)                                                        | Alias for `levenshtein`.                                                                                                                                                                                                                                                                                                                                  |
-| [`editDistanceRatio(s1, s2)`](#editdistanceratios1-s2)                                          | The Levenshtein distance as a similarity: 1 minus the distance divided by the length of the longer string. Returns a number between 0 and 1.                                                                                                                                                                                                              |
-| [`editDistanceRatioUTF8(s1, s2)`](#editdistanceratios1-s2)                                      | Alias for `editDistanceRatio`.                                                                                                                                                                                                                                                                                                                            |
-| [`hamming(s1, s2)`](#hammings1-s2)                                                              | The Hamming distance between two strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                           |
-| [`jaccard(s1, s2)`](#jaccards1-s2)                                                              | The Jaccard similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.                                                                                                                                                                                                 |
-| [`jaro_similarity(s1, s2[, score_cutoff])`](#jaro_similaritys1-s2-score_cutoff)                 | The Jaro similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                              |
-| [`jaro_winkler_similarity(s1, s2[, score_cutoff])`](#jaro_winkler_similaritys1-s2-score_cutoff) | The Jaro-Winkler similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.                                                                                                      |
-| [`levenshtein(s1, s2[, ins_cost, del_cost, sub_cost])`](#levenshteins1-s2)                      | The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other, or with costs their lowest total cost. Characters of different cases (e.g., `a` and `A`) are considered different.                                                                                                      |
-| [`levenshtein_less_equal(s1, s2[, ins_cost, del_cost, sub_cost], max_d)`](#levenshtein_less_equals1-s2-ins_cost-del_cost-sub_cost-max_d) | The Levenshtein distance if it is at most `max_d`, and `max_d + 1` if it is larger.                                                                                                                                                                                                                              |
-| [`levenshteinRatio(s1, s2)`](#editdistanceratios1-s2)                                           | Alias for `editDistanceRatio`.                                                                                                                                                                                                                                                                                                                            |
-| [`levenshteinRatioUTF8(s1, s2)`](#editdistanceratios1-s2)                                       | Alias for `editDistanceRatio`.                                                                                                                                                                                                                                                                                                                            |
-| [`mismatches(s1, s2)`](#hammings1-s2)                                                           | Alias for `hamming`.                                                                                                                                                                                                                                                                                                                                      |
-| [`rapidfuzz_lcs_seq_similarity(s1, s2[, score_cutoff])`](#rapidfuzz_lcs_seq_similaritys1-s2-score_cutoff) | The length of the longest common subsequence: the number of characters that both strings contain in the same order.                                                                                                                                                                                                                             |
-| [`rapidfuzz_osa_distance(s1, s2[, score_cutoff])`](#rapidfuzz_osa_distances1-s2-score_cutoff)   | The optimal string alignment distance: like `levenshtein`, but two swapped adjacent characters count as one edit.                                                                                                                                                                                                                                         |
-| [`rapidfuzz_ratio(s1, s2[, score_cutoff])`](#rapidfuzz_ratios1-s2-score_cutoff)                 | The share of characters that both strings contain in the same order. Returns a number between 0 and 100.                                                                                                                                                                                                                                                  |
-| [`stringSimilarityRatio(s1, s2)`](#stringsimilarityratios1-s2)                                  | The share of characters that both strings contain in the same order: twice the length of their longest common subsequence, divided by the sum of their lengths. Returns a number between 0 and 1.                                                                                                                                                         |
-| [`stringSimilarityRatioUTF8(s1, s2)`](#stringsimilarityratios1-s2)                              | Alias for `stringSimilarityRatio`.                                                                                                                                                                                                                                                                                                                        |
+- Up to `max` a distance is exact, a larger one is returned as `max + 1`. A negative `max` is an error.
+- From `min` on a similarity is exact, a smaller one is returned as 0.
+- `NULL`, the default, sets no limit.
 
-<!-- markdownlint-enable MD056 -->
+### Edit Distance
 
-#### `damerau_levenshtein(s1, s2)`
+An edit distance is the lowest total cost of the edits that turn one string into the other. The known distances differ only in the edits they allow and in what each of them costs.
 
-Extension of Levenshtein distance to also include transposition of adjacent characters as an allowed edit operation. In other words, the minimum number of edit operations (insertions, deletions, substitutions or transpositions) required to change one string to another. Characters of different cases (e.g., `a` and `A`) are considered different.
+#### `edit_distance(s1, s2, max := NULL, ins_cost := 1, del_cost := 1, sub_cost := 1, swap_cost := NULL)` {#edit_distance}
 
-<SqlLogicTest id="reference/sql/functions/text/damerau_levenshtein" />
+The lowest total cost of turning `s1` into `s2`, where a character added to `s1` costs `ins_cost`, one removed from it `del_cost`, one replaced `sub_cost`, and two adjacent characters that change places `swap_cost`, also when characters are added or removed between them.
 
-#### `editDistanceRatio(s1, s2)`
+<SqlLogicTest id="reference/sql/functions/text/edit_distance" />
 
-The Levenshtein distance as a similarity from 0 to 1 (equal strings): 1 minus the distance divided by the length of the longer string. Unlike the distance itself, it means the same for short and long strings, so one threshold fits both. Two empty strings give 1. Aliases: `editDistanceRatioUTF8`, `levenshteinRatio`, `levenshteinRatioUTF8`.
+A cost is a whole number from 0 to 2,147,483,647, and `NULL` means that this edit isn't allowed:
 
-<SqlLogicTest id="reference/sql/functions/text/edit_distance_ratio" />
+<SqlLogicTest id="reference/sql/functions/text/edit_distance_costs" />
 
-#### `hamming(s1, s2)`
+Swaps need insertions and deletions, and `swap_cost` must be at least half of `ins_cost + del_cost`. If the allowed edits can't turn `s1` into `s2`, it is an error, for example for strings of different lengths without insertions and deletions.
 
-The Hamming distance between two strings, i.e., the number of positions with different characters for two strings of equal length. Strings must be of equal length. Characters of different cases (e.g., `a` and `A`) are considered different. Alias: `mismatches`.
+#### `edit_similarity(s1, s2, min := NULL, ins_cost := 1, del_cost := 1, sub_cost := 1, swap_cost := NULL)` {#edit_similarity}
 
-<SqlLogicTest id="reference/sql/functions/text/hamming" />
+1 minus the distance divided by the largest distance that two strings of these lengths can have with these edits. Two empty strings give 1.
 
-On two bit strings it counts the positions with different bits:
+<SqlLogicTest id="reference/sql/functions/text/edit_similarity" />
 
-<SqlLogicTest id="reference/sql/functions/text/hamming_bits" />
+#### Named Edit Distances
 
-#### `jaccard(s1, s2)`
+These functions fix the allowed edits, and each of them costs 1. `max` and `min` are the third argument.
 
-The Jaccard similarity between two strings: the number of distinct characters found in both, divided by the number of distinct characters found in either. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. An empty string is an error.
+| Function | Allowed edits | Largest distance |
+| :--- | :--- | :--- |
+| `levenshtein_distance(s1, s2[, max])`, `levenshtein_similarity(s1, s2[, min])` | insert, delete, replace | length of the longer string |
+| `damerau_levenshtein_distance(s1, s2[, max])`, `damerau_levenshtein_similarity(s1, s2[, min])` | insert, delete, replace, swap | length of the longer string |
+| `lcs_distance(s1, s2[, max])`, `lcs_similarity(s1, s2[, min])` | insert, delete | sum of both lengths |
+| `hamming_distance(s1, s2[, max])`, `hamming_similarity(s1, s2[, min])` | replace, so only for strings of equal length | length of the strings |
 
-<SqlLogicTest id="reference/sql/functions/text/jaccard" />
+<SqlLogicTest id="reference/sql/functions/text/named_edit_distances" />
 
-On two bit strings of equal length it divides the number of bits set in both by the number of bits set in either, and returns 0 when no bit is set:
+`lcs_similarity` is the share of characters that both strings contain in the same order: twice the length of their longest common subsequence, divided by the sum of their lengths. Words added to one side lower it less than `levenshtein_similarity`:
 
-<SqlLogicTest id="reference/sql/functions/text/jaccard_bits" />
+<SqlLogicTest id="reference/sql/functions/text/lcs_similarity" />
 
-#### `jaro_similarity(s1, s2[, score_cutoff])`
+The length of the longest common subsequence follows from `lcs_distance`:
 
-The Jaro similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
-
-<SqlLogicTest id="reference/sql/functions/text/jaro_similarity" />
-
-#### `jaro_winkler_similarity(s1, s2[, score_cutoff])`
-
-The Jaro-Winkler similarity between two strings, compared by characters (Unicode code points). Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
-
-<SqlLogicTest id="reference/sql/functions/text/jaro_winkler_similarity" />
-
-#### `levenshtein(s1, s2[, ins_cost, del_cost, sub_cost])` {#levenshteins1-s2}
-
-The minimum number of single-character edits (insertions, deletions or substitutions) required to change one string to the other. Characters of different cases (e.g., `a` and `A`) are considered different. Alias: `editdist3`.
-
-<SqlLogicTest id="reference/sql/functions/text/levenshtein" />
+<SqlLogicTest id="reference/sql/functions/text/lcs_length" />
 
 `é` is one character of two bytes, so the distance between two `BLOB` values can differ from the one between the texts they encode:
 
 <SqlLogicTest id="reference/sql/functions/text/levenshtein_bytes" />
 
-With costs it is the lowest total cost of turning `s1` into `s2`, where a character added to `s1` costs `ins_cost`, one removed from it `del_cost` and one replaced `sub_cost`. A cost is a whole number from 0 to 2,147,483,647:
+`hamming_distance` is the number of positions with different characters, or with different bits for two bit strings. Strings of different lengths are an error:
+
+<SqlLogicTest id="reference/sql/functions/text/hamming_bits" />
+
+### Other Measures
+
+#### `osa_distance(s1, s2[, max])`
+
+The optimal string alignment distance. It allows the edits of `damerau_levenshtein_distance`, each at a cost of 1, but swapped characters can't be edited again, so it can be larger.
+
+<SqlLogicTest id="reference/sql/functions/text/osa_distance" />
+
+#### `osa_similarity(s1, s2[, min])`
+
+1 minus `osa_distance` divided by the length of the longer string. Two empty strings give 1.
+
+<SqlLogicTest id="reference/sql/functions/text/osa_similarity" />
+
+#### `jaro_similarity(s1, s2[, min])` {#jaro_similaritys1-s2-score_cutoff}
+
+The Jaro similarity: the share of characters that both strings contain at nearby positions, lower when their order differs. It suits short strings such as names. If one string is empty, it is 0.
+
+<SqlLogicTest id="reference/sql/functions/text/jaro_similarity" />
+
+#### `jaro_winkler_similarity(s1, s2[, min])` {#jaro_winkler_similaritys1-s2-score_cutoff}
+
+The Jaro similarity, raised for similar strings that start with the same characters, up to four of them.
+
+<SqlLogicTest id="reference/sql/functions/text/jaro_winkler_similarity" />
+
+#### `jaccard_similarity(s1, s2[, min])`
+
+The number of distinct characters found in both strings, divided by the number of distinct characters found in either. Two empty strings give 1.
+
+<SqlLogicTest id="reference/sql/functions/text/jaccard_similarity" />
+
+On two bit strings of equal length it divides the number of bits set in both by the number of bits set in either, and returns 0 when no bit is set:
+
+<SqlLogicTest id="reference/sql/functions/text/jaccard_bits" />
+
+<a id="levenshteins1-s2"></a>
+<a id="damerau_levenshteins1-s2"></a>
+<a id="hammings1-s2"></a>
+<a id="jaccards1-s2"></a>
+
+### Names for Compatibility
+
+Queries written for other systems can keep these names. If any argument is `NULL`, so is the result.
+
+| Function | Same as |
+| :--- | :--- |
+| `levenshtein(s1, s2)`, `editdist3(s1, s2)` | `levenshtein_distance(s1, s2)` |
+| `levenshtein(s1, s2, ins_cost, del_cost, sub_cost)` | `edit_distance` with these costs |
+| `levenshtein_less_equal(s1, s2, max_d)` | `levenshtein_distance(s1, s2, max_d)`, but a negative `max_d` sets no limit |
+| `levenshtein_less_equal(s1, s2, ins_cost, del_cost, sub_cost, max_d)` | `edit_distance` with these costs and this limit, but a negative `max_d` sets no limit |
+| `damerau_levenshtein(s1, s2)` | `damerau_levenshtein_distance(s1, s2)` |
+| `hamming(s1, s2)`, `mismatches(s1, s2)` | `hamming_distance(s1, s2)`, but an empty string is an error |
+| `jaccard(s1, s2)` | `jaccard_similarity(s1, s2)`, but an empty string is an error |
+
+`levenshtein` and `levenshtein_less_equal` work as in PostgreSQL:
+
+<SqlLogicTest id="reference/sql/functions/text/levenshtein" />
 
 <SqlLogicTest id="reference/sql/functions/text/levenshtein_costs" />
 
-#### `levenshtein_less_equal(s1, s2[, ins_cost, del_cost, sub_cost], max_d)`
-
-`levenshtein` for when only small distances matter: the distance if it is at most `max_d`, and `max_d + 1` if it is larger. Without costs it is faster than `levenshtein`, the more so the longer the strings and the smaller `max_d`. A negative `max_d` sets no limit.
-
 <SqlLogicTest id="reference/sql/functions/text/levenshtein_less_equal" />
 
-#### `rapidfuzz_lcs_seq_similarity(s1, s2[, score_cutoff])`
+The other names:
 
-The length of the longest common subsequence: how many characters both strings contain in the same order, not necessarily next to each other. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+<SqlLogicTest id="reference/sql/functions/text/damerau_levenshtein" />
 
-<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_lcs_seq_similarity" />
+<SqlLogicTest id="reference/sql/functions/text/hamming" />
 
-#### `rapidfuzz_osa_distance(s1, s2[, score_cutoff])`
-
-The optimal string alignment distance: like `levenshtein`, but two swapped adjacent characters count as one edit. In `damerau_levenshtein` swapped characters can be edited again, here they can't, so the distance can be larger. A distance above `score_cutoff` is returned as `score_cutoff + 1`. A negative `score_cutoff` sets no limit.
-
-<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_osa_distance" />
-
-#### `rapidfuzz_ratio(s1, s2[, score_cutoff])`
-
-The share of characters that both strings contain in the same order, as a score from 0 to 100 (equal strings): twice the length of their longest common subsequence, divided by the sum of their lengths, times 100. For a score < `score_cutoff`, 0 is returned instead, and a high `score_cutoff` makes long strings faster to compare. Two empty strings give 100.
-
-<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_ratio" />
-
-#### `stringSimilarityRatio(s1, s2)`
-
-The share of characters that both strings contain in the same order, from 0 to 1 (equal strings): twice the length of their longest common subsequence, divided by the sum of their lengths. Words added to one side lower it less than `editDistanceRatio`. Two empty strings give 1. Alias: `stringSimilarityRatioUTF8`.
-
-<SqlLogicTest id="reference/sql/functions/text/string_similarity_ratio" />
+<SqlLogicTest id="reference/sql/functions/text/jaccard" />
 
 ## Formatters
 

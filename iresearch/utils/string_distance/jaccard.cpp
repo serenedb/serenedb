@@ -90,7 +90,7 @@ IRS_FORCE_INLINE double Overlap(const Set& a, const Set& b) noexcept {
     common += std::popcount(a[word] & b[word]);
     all += std::popcount(a[word] | b[word]);
   }
-  return static_cast<double>(common) / static_cast<double>(all);
+  return all == 0 ? 1 : static_cast<double>(common) / static_cast<double>(all);
 }
 
 class CharacterSets {
@@ -214,7 +214,7 @@ class CharacterSets {
   }
 
   static double Ratio(size_t common, size_t all) noexcept {
-    return all == 0 ? 0
+    return all == 0 ? 1
                     : static_cast<double>(common) / static_cast<double>(all);
   }
 

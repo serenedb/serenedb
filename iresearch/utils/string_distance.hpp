@@ -36,12 +36,23 @@ enum class TextUnit : uint8_t {
   Character,
 };
 
-enum class EditMetric : uint8_t {
-  Levenshtein,
-  DamerauLevenshtein,
-  OptimalAlignment,
-  Indel,
+inline constexpr int64_t kNotAllowed = int64_t{1} << 61;
+
+struct EditCosts {
+  int64_t insertion = kNotAllowed;
+  int64_t deletion = kNotAllowed;
+  int64_t substitution = kNotAllowed;
+  int64_t swap = kNotAllowed;
+
+  bool operator==(const EditCosts&) const = default;
 };
+
+inline constexpr EditCosts kLevenshtein{
+  .insertion = 1, .deletion = 1, .substitution = 1};
+inline constexpr EditCosts kDamerauLevenshtein{
+  .insertion = 1, .deletion = 1, .substitution = 1, .swap = 1};
+inline constexpr EditCosts kLcs{.insertion = 1, .deletion = 1};
+inline constexpr EditCosts kHamming{.substitution = 1};
 
 struct StringArgument {
   const duckdb::string_t* data;
@@ -62,23 +73,24 @@ struct DistanceBatch {
   duckdb::ClientContext* context;
 };
 
-uint64_t EditDistance(EditMetric metric, TextUnit unit, std::string_view a,
-                      std::string_view b,
-                      uint64_t limit = std::numeric_limits<uint64_t>::max());
+inline constexpr int64_t kImpossible = -1;
 
-void EditDistances(EditMetric metric, const DistanceBatch& batch,
+int64_t EditDistance(const EditCosts& costs, TextUnit unit, std::string_view a,
+                     std::string_view b,
+                     uint64_t limit = std::numeric_limits<uint64_t>::max());
+
+void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
                    const uint64_t* limits, int64_t* out);
 
-struct EditCosts {
-  int64_t insertion;
-  int64_t deletion;
-  int64_t substitution;
+int64_t LargestEditDistance(const EditCosts& costs, size_t a,
+                            size_t b) noexcept;
 
-  bool operator==(const EditCosts&) const = default;
-};
+int64_t AlignmentDistance(
+  TextUnit unit, std::string_view a, std::string_view b,
+  uint64_t limit = std::numeric_limits<uint64_t>::max());
 
-void WeightedEditDistances(const EditCosts& costs, const DistanceBatch& batch,
-                           int64_t* out);
+void AlignmentDistances(const DistanceBatch& batch, const uint64_t* limits,
+                        int64_t* out);
 
 enum class JaroMetric : uint8_t {
   Jaro,
@@ -90,10 +102,6 @@ double JaroSimilarity(JaroMetric metric, TextUnit unit, std::string_view a,
 
 void JaroSimilarities(JaroMetric metric, const DistanceBatch& batch,
                       const double* cutoffs, double* out);
-
-inline constexpr int64_t kDifferentLengths = -1;
-
-void HammingDistances(const DistanceBatch& batch, int64_t* out);
 
 void JaccardSimilarities(const DistanceBatch& batch, double* out);
 

@@ -28,11 +28,64 @@
 #include <iresearch/utils/containers/small_vector.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/string_distance.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <numeric>
+#include <string_view>
 #include <vector>
 
+namespace tests {
+
+inline int64_t ReferenceEditDistance(const irs::EditCosts& costs,
+                                     std::u32string_view a,
+                                     std::u32string_view b,
+                                     bool edits_swapped = true) {
+  constexpr int64_t kUnreachable = int64_t{1} << 61;
+  const int64_t insertion = std::min(costs.insertion, kUnreachable);
+  const int64_t deletion = std::min(costs.deletion, kUnreachable);
+  const int64_t substitution = std::min(costs.substitution, kUnreachable);
+  const size_t width = b.size() + 1;
+  std::vector<int64_t> table((a.size() + 1) * width);
+  const auto at = [&](size_t i, size_t j) -> int64_t& {
+    return table[i * width + j];
+  };
+  std::vector<size_t> last_rows(width);
+  for (size_t i = 0; i <= a.size(); ++i) {
+    size_t last_column = 0;
+    for (size_t j = i == 0 ? 1 : 0; j < width; ++j) {
+      int64_t cost = kUnreachable;
+      if (i != 0) {
+        cost = std::min(cost, at(i - 1, j) + deletion);
+      }
+      if (j != 0) {
+        cost = std::min(cost, at(i, j - 1) + insertion);
+      }
+      if (i != 0 && j != 0) {
+        const bool same = a[i - 1] == b[j - 1];
+        cost = std::min(cost, at(i - 1, j - 1) + (same ? 0 : substitution));
+        const size_t row = last_rows[j];
+        const size_t column = last_column;
+        const bool adjacent = row + 1 == i && column + 1 == j;
+        if (costs.swap != irs::kNotAllowed && row != 0 && column != 0 &&
+            (edits_swapped || adjacent)) {
+          cost =
+            std::min(cost, at(row - 1, column - 1) + costs.swap +
+                             static_cast<int64_t>(i - row - 1) * deletion +
+                             static_cast<int64_t>(j - column - 1) * insertion);
+        }
+        if (same) {
+          last_rows[j] = i;
+          last_column = j;
+        }
+      }
+      at(i, j) = cost;
+    }
+  }
+  return table.back() < kUnreachable ? table.back() : irs::kImpossible;
+}
+
+}  // namespace tests
 namespace irs {
 
 template<typename T, size_t SubstCost = 1>

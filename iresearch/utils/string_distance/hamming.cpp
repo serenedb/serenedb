@@ -29,12 +29,12 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/edit_kernels.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
 #include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
-namespace irs {
-namespace string_distance {
+namespace irs::string_distance {
 namespace {
 
 constexpr uint8_t kThreeByteLead = 0xE0;
@@ -156,7 +156,7 @@ class CharacterPairs {
       y = y.subspan(size);
     } while ((!x.empty() || !a.empty()) && (!y.empty() || !b.empty()));
     return x.empty() && a.empty() && y.empty() && b.empty() ? different
-                                                            : kDifferentLengths;
+                                                            : kImpossible;
   }
 
   bool _ready = false;
@@ -192,7 +192,7 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
       const uint8_t* y_data = AsBytes(y.AsView()).data();
       if (x.GetSize() != y.GetSize()) {
         if (kBytes) {
-          out[at] = kDifferentLengths;
+          out[at] = kImpossible;
           continue;
         }
       } else if (kBytes || *x_data < kNonAscii) {
@@ -211,16 +211,27 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
 }
 
 }  // namespace
-}  // namespace string_distance
 
-void HammingDistances(const DistanceBatch& batch, int64_t* out) {
-  Resolve<string_distance::IsaAxis>(
-    HasAvx512(), [&]<string_distance::Isa kIsa> {
-      Resolve(batch.unit, [&]<TextUnit kUnit> {
-        string_distance::Compiled<
-          kIsa, string_distance::CompareRows<kUnit>>::Run(batch, out);
-      });
-    });
+int64_t HammingDistance(TextUnit unit, std::string_view a, std::string_view b) {
+  const duckdb::string_t x{a};
+  const duckdb::string_t y{b};
+  int64_t distance;
+  HammingDistances({.unit = unit,
+                    .a = {.data = &x, .sel = nullptr, .constant = false},
+                    .b = {.data = &y, .sel = nullptr, .constant = false},
+                    .rows = nullptr,
+                    .count = 1,
+                    .context = nullptr},
+                   &distance);
+  return distance;
 }
 
-}  // namespace irs
+void HammingDistances(const DistanceBatch& batch, int64_t* out) {
+  Resolve<IsaAxis>(HasAvx512(), [&]<Isa kIsa> {
+    Resolve(batch.unit, [&]<TextUnit kUnit> {
+      Compiled<kIsa, CompareRows<kUnit>>::Run(batch, out);
+    });
+  });
+}
+
+}  // namespace irs::string_distance

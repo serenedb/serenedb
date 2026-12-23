@@ -1,0 +1,94 @@
+# The names that fix the allowed edits, and the measures that no set of edits expresses
+
+query
+SELECT levenshtein_distance('postfix', 'pretext') AS levenshtein, damerau_levenshtein_distance('ca', 'abc') AS damerau, osa_distance('ca', 'abc') AS osa, lcs_distance('postfix', 'pretext') AS lcs, hamming_distance('postfix', 'pretext') AS hamming, hamming_distance('', '') AS empty, levenshtein_distance('', 'abc') AS one_empty, lcs_distance(NULL, 'abc') AS none
+----
+levenshtein	damerau	osa	lcs	hamming	empty	one_empty	none
+5	2	3	8	5	0	3	NULL
+
+query
+SELECT levenshtein_similarity('kitten', 'sitting') AS levenshtein, damerau_levenshtein_similarity('ca', 'abc') AS damerau, osa_similarity('ca', 'abc') AS osa, lcs_similarity('kitten', 'sitting') AS lcs, hamming_similarity('postfix', 'pretext') AS hamming, jaro_similarity('kitten', 'sitting') AS jaro, jaro_winkler_similarity('dixon', 'dicksonx') AS winkler, jaccard_similarity('kitten', 'sitting') AS jaccard, levenshtein_similarity('kitten', NULL) AS none
+----
+levenshtein	damerau	osa	lcs	hamming	jaro	winkler	jaccard	none
+0.5714285714285714	0.33333333333333337	0	0.6153846153846154	0.2857142857142857	0.746031746031746	0.8133333333333332	0.42857142857142855	NULL
+
+query
+SELECT levenshtein_similarity('', '') AS levenshtein, damerau_levenshtein_similarity('', '') AS damerau, osa_similarity('', '') AS osa, lcs_similarity('', '') AS lcs, hamming_similarity('', '') AS hamming, jaccard_similarity('', '') AS jaccard, lcs_similarity('', 'abc') AS one_empty, jaccard_similarity('abc', '') AS jaccard_one_empty
+----
+levenshtein	damerau	osa	lcs	hamming	jaccard	one_empty	jaccard_one_empty
+1	1	1	1	1	1	0	0
+
+query
+SELECT levenshtein_distance('kitten', 'sitting', 2) AS levenshtein, damerau_levenshtein_distance('ca', 'abc', max := 2) AS damerau, osa_distance('ca', 'abc', max := 1) AS osa, lcs_distance('kitten', 'sitting', 4) AS lcs, hamming_distance('postfix', 'pretext', 0) AS hamming, levenshtein_distance('kitten', 'sitting', NULL) AS no_limit
+----
+levenshtein	damerau	osa	lcs	hamming	no_limit
+3	2	2	5	1	3
+
+query
+SELECT levenshtein_similarity('kitten', 'sitting', 0.6) AS levenshtein, damerau_levenshtein_similarity('ca', 'abc', min := 0.3) AS damerau, osa_similarity('ca', 'abc', min := 0.3) AS osa, lcs_similarity('kitten', 'sitting', 0.7) AS lcs, hamming_similarity('postfix', 'pretext', 0.5) AS hamming, jaro_similarity('kitten', 'sitting', 0.8) AS jaro, jaro_winkler_similarity('dixon', 'dicksonx', min := 0.8) AS winkler, jaccard_similarity('kitten', 'sitting', 0.5) AS jaccard
+----
+levenshtein	damerau	osa	lcs	hamming	jaro	winkler	jaccard
+0	0.33333333333333337	0	0	0	0	0.8133333333333332	0
+
+query
+SELECT jaro_similarity('abc', 'abd', NULL) AS no_limit, jaro_similarity('abc', 'abc', 1.5) AS unreachable, jaro_similarity('abc', 'abd', -1) AS negative, jaro_winkler_similarity('abc', 'abc', 'NaN') AS not_a_number, jaccard_similarity('abc', 'abd', NULL) AS jaccard_no_limit, jaccard_similarity('abc', 'abc', 'NaN') AS jaccard_not_a_number
+----
+no_limit	unreachable	negative	not_a_number	jaccard_no_limit	jaccard_not_a_number
+0.7777777777777777	0	0.7777777777777777	0	0.5	0
+
+query
+SELECT lcs_similarity('дом', 'дым') AS characters, lcs_similarity(encode('дом'), encode('дым')) AS bytes, osa_distance('éa', 'aé') AS swapped, osa_distance(encode('éa'), encode('aé')) AS swapped_bytes, lcs_distance('é', 'è') AS lcs, lcs_distance(encode('é'), encode('è')) AS lcs_bytes, hamming_similarity(encode('é'), encode('è')) AS hamming_bytes, jaccard_similarity(encode('é'), encode('è')) AS jaccard_bytes
+----
+characters	bytes	swapped	swapped_bytes	lcs	lcs_bytes	hamming_bytes	jaccard_bytes
+0.6666666666666667	0.6666666666666667	1	2	2	2	0.5	0.3333333333333333
+
+statement error
+SELECT hamming_distance('é', 'ab', 0)
+----
+db error: ERROR: the allowed edits can't turn one string into the other
+
+
+statement error
+SELECT hamming_similarity(s, 'ab') FROM (VALUES ('ab'), ('abc')) v(s)
+----
+db error: ERROR: the allowed edits can't turn one string into the other
+
+
+statement error
+SELECT hamming_distance('101'::BIT, '1010'::BIT)
+----
+db error: ERROR: Mismatch Function: Strings must be of equal length!
+
+
+statement error
+SELECT osa_distance('a', 'b', max := -1)
+----
+db error: ERROR: max must not be negative
+
+
+statement ok
+CREATE TABLE scores AS SELECT i, s, CASE WHEN i % 5 = 0 THEN 'Bahnhofstrasse 1000' WHEN i % 5 = 1 THEN s WHEN i % 5 = 2 THEN replace(s, '1', 'ü') WHEN i % 5 = 3 THEN reverse(s) ELSE left(s, i % 90) || 'x' || substr(s, i % 90) END AS t, i % 101 AS most, (i % 101) / 100.0 AS least FROM (SELECT i, CASE i % 5 WHEN 0 THEN 'Bahnhofstrasse ' || i WHEN 1 THEN repeat('Zürich ', i % 170) || i WHEN 2 THEN '' WHEN 3 THEN repeat('0123456789 ', i % 130) || i ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(3000) r(i))
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein_distance(s, t) <> edit_distance(s, t)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein_distance(s, t) <> edit_distance(s, t, swap_cost := 1)) AS damerau, count(*) FILTER (WHERE lcs_distance(s, t) <> edit_distance(s, t, sub_cost := NULL)) AS lcs, count(*) FILTER (WHERE lcs_distance(s, t) <> edit_distance(s, t, sub_cost := 2)) AS lcs_costs, count(*) FILTER (WHERE length(s) = length(t) AND hamming_distance(CASE WHEN length(s) = length(t) THEN s ELSE t END, t) <> edit_distance(CASE WHEN length(s) = length(t) THEN s ELSE t END, t, ins_cost := NULL, del_cost := NULL)) AS hamming, count(*) FILTER (WHERE osa_distance(s, t) NOT BETWEEN damerau_levenshtein_distance(s, t) AND levenshtein_distance(s, t)) AS osa FROM scores
+----
+rows	levenshtein	damerau	lcs	lcs_costs	hamming	osa
+3000	0	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein_distance(s, t, most) <> least(levenshtein_distance(s, t), most + 1)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein_distance(s, t, most) <> least(damerau_levenshtein_distance(s, t), most + 1)) AS damerau, count(*) FILTER (WHERE lcs_distance(s, t, most) <> least(lcs_distance(s, t), most + 1)) AS lcs, count(*) FILTER (WHERE osa_distance(s, t, most) <> least(osa_distance(s, t), most + 1)) AS osa, count(*) FILTER (WHERE levenshtein_distance(s, 'Bahnhofstrasse 1000', 3) <> least(levenshtein_distance('Bahnhofstrasse 1000', s), 4)) AS constant FROM scores
+----
+rows	levenshtein	damerau	lcs	osa	constant
+3000	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein_similarity(s, t, least) <> CASE WHEN levenshtein_similarity(s, t) >= least THEN levenshtein_similarity(s, t) ELSE 0 END) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein_similarity(s, t, least) <> CASE WHEN damerau_levenshtein_similarity(s, t) >= least THEN damerau_levenshtein_similarity(s, t) ELSE 0 END) AS damerau, count(*) FILTER (WHERE lcs_similarity(s, t, least) <> CASE WHEN lcs_similarity(s, t) >= least THEN lcs_similarity(s, t) ELSE 0 END) AS lcs, count(*) FILTER (WHERE osa_similarity(s, t, least) <> CASE WHEN osa_similarity(s, t) >= least THEN osa_similarity(s, t) ELSE 0 END) AS osa, count(*) FILTER (WHERE jaro_similarity(s, t, least) <> CASE WHEN jaro_similarity(s, t) >= least THEN jaro_similarity(s, t) ELSE 0 END) AS jaro, count(*) FILTER (WHERE jaro_winkler_similarity(s, t, least) <> CASE WHEN jaro_winkler_similarity(s, t) >= least THEN jaro_winkler_similarity(s, t) ELSE 0 END) AS winkler, count(*) FILTER (WHERE jaccard_similarity(s, t, least) <> CASE WHEN jaccard_similarity(s, t) >= least THEN jaccard_similarity(s, t) ELSE 0 END) AS jaccard, count(*) FILTER (WHERE lcs_similarity(s, t, lcs_similarity(s, t)) <> lcs_similarity(s, t)) AS own_similarity FROM scores
+----
+rows	levenshtein	damerau	lcs	osa	jaro	winkler	jaccard	own_similarity
+3000	0	0	0	0	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein(s, t) <> levenshtein_distance(s, t)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein(s, t) <> damerau_levenshtein_distance(s, t)) AS damerau, count(*) FILTER (WHERE levenshtein(s, t, 2, 3, 4) <> edit_distance(s, t, NULL, 2, 3, 4)) AS costs, count(*) FILTER (WHERE levenshtein_less_equal(s, t, most) <> levenshtein_distance(s, t, most)) AS limited, count(*) FILTER (WHERE s <> '' AND t <> '' AND jaccard(nullif(s, ''), nullif(t, '')) <> jaccard_similarity(s, t)) AS jaccard, count(*) FILTER (WHERE length(s) = length(t) AND s <> '' AND hamming(CASE WHEN length(s) = length(t) THEN nullif(s, '') END, t) <> hamming_distance(CASE WHEN length(s) = length(t) THEN s END, t)) AS hamming FROM scores
+----
+rows	levenshtein	damerau	costs	limited	jaccard	hamming
+3000	0	0	0	0	0	0

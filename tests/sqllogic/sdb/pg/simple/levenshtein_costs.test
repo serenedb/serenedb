@@ -34,13 +34,13 @@ quarter_of_the_length	never_replaced
 statement error
 SELECT levenshtein('a', 'b', 1, -1, 1)
 ----
-db error: ERROR: levenshtein costs must be between 0 and 2147483647
+db error: ERROR: edit costs must be between 0 and 2147483647
 
 
 statement error
 SELECT levenshtein_less_equal('a', 'b', 1, 1, 2147483648, 5)
 ----
-db error: ERROR: levenshtein costs must be between 0 and 2147483647
+db error: ERROR: edit costs must be between 0 and 2147483647
 
 
 statement ok

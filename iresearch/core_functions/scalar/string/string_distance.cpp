@@ -23,13 +23,17 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/bit.hpp"
-#include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,25 +46,40 @@ constexpr std::string_view kJaccardUnequal =
   "Jaccard Function: Bit strings must be of equal length!";
 constexpr std::string_view kJaccardEmpty =
   "Jaccard Function: An argument too short!";
+constexpr std::string_view kUnreachable =
+  "the allowed edits can't turn one string into the other";
+constexpr std::string_view kNegativeMax = "max must not be negative";
 constexpr std::string_view kCostOutOfRange =
-  "levenshtein costs must be between 0 and 2147483647";
+  "edit costs must be between 0 and 2147483647";
+constexpr std::string_view kCheapSwap =
+  "swap_cost needs ins_cost and del_cost, and must be at least half of their "
+  "sum";
 
 constexpr int64_t kLargestCost = std::numeric_limits<int32_t>::max();
+constexpr uint64_t kNoLimit = std::numeric_limits<uint64_t>::max();
 
-constexpr idx_t kMaxArguments = 6;
+constexpr idx_t kStrings = 2;
+constexpr idx_t kFirstCost = 3;
+constexpr idx_t kMaxArguments = 7;
+constexpr idx_t kPostgresFirstCost = 2;
+constexpr idx_t kPostgresEndCost = 5;
 
 using Arguments = std::array<UnifiedVectorFormat, kMaxArguments>;
+using Limits = std::array<uint64_t, STANDARD_VECTOR_SIZE>;
+
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
+  throw InvalidInputException(std::string{message});
+}
 
 template<typename F>
 void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
-               F&& compute) {
+               idx_t strict, F&& compute) {
   const idx_t count = args.size();
-  const idx_t columns = args.ColumnCount();
   Arguments arguments;
   bool nulls = false;
-  for (idx_t i = 0; i < columns; ++i) {
+  for (idx_t i = 0; i < args.ColumnCount(); ++i) {
     args.data[i].ToUnifiedFormat(arguments[i]);
-    nulls |= arguments[i].validity.CanHaveNull();
+    nulls |= i < strict && arguments[i].validity.CanHaveNull();
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto& validity = FlatVector::ValidityMutable(result);
@@ -69,7 +88,7 @@ void WithBatch(DataChunk& args, ExpressionState& state, Vector& result,
   idx_t valid_count = nulls ? 0 : count;
   for (idx_t row = 0; nulls && row < count; ++row) {
     bool valid = true;
-    for (idx_t i = 0; i < columns; ++i) {
+    for (idx_t i = 0; i < strict; ++i) {
       const auto& argument = arguments[i];
       valid &= argument.validity.RowIsValid(argument.sel->get_index(row));
     }
@@ -109,38 +128,77 @@ void ForEachRow(const irs::DistanceBatch& batch, F&& f) {
   }
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowInvalidInput(std::string_view message) {
-  throw InvalidInputException(std::string{message});
-}
-
 template<typename T>
-T ValueAt(const UnifiedVectorFormat& argument, idx_t row) {
-  return UnifiedVectorFormat::GetData<T>(
-    argument)[argument.sel->get_index(row)];
+std::optional<T> ValueAt(const UnifiedVectorFormat& argument, idx_t row) {
+  const idx_t index = argument.sel->get_index(row);
+  if (!argument.validity.RowIsValid(index)) {
+    return {};
+  }
+  return UnifiedVectorFormat::GetData<T>(argument)[index];
 }
 
-uint64_t LimitAt(const UnifiedVectorFormat& argument, idx_t row) {
-  const auto limit = ValueAt<int64_t>(argument, row);
-  return limit < 0 ? std::numeric_limits<uint64_t>::max()
-                   : static_cast<uint64_t>(limit);
+const UnifiedVectorFormat* Given(const DataChunk& args,
+                                 const Arguments& arguments, idx_t i) {
+  const bool omitted =
+    i >= args.ColumnCount() ||
+    (args.data[i].GetVectorType() == VectorType::CONSTANT_VECTOR &&
+     ConstantVector::IsNull(args.data[i]));
+  return omitted ? nullptr : &arguments[i];
 }
 
-template<irs::EditMetric kMetric>
-void EditDistance(DataChunk& args, ExpressionState& state, Vector& result) {
-  WithBatch(
-    args, state, result,
-    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-      std::array<uint64_t, STANDARD_VECTOR_SIZE> limits;
-      const bool limited = args.ColumnCount() == 3;
-      if (limited) {
-        ForEachRow(batch, [&](idx_t row) {
-          limits[row] = LimitAt(arguments[2], row);
-        });
+template<bool kNegativeIsUnlimited = false>
+const uint64_t* ReadLimits(const irs::DistanceBatch& batch,
+                           const UnifiedVectorFormat* max, Limits& limits) {
+  if (!max) {
+    return nullptr;
+  }
+  ForEachRow(batch, [&](idx_t row) {
+    const auto limit = ValueAt<int64_t>(*max, row);
+    if (!kNegativeIsUnlimited && limit && *limit < 0) {
+      ThrowInvalidInput(kNegativeMax);
+    }
+    limits[row] =
+      limit && *limit >= 0 ? static_cast<uint64_t>(*limit) : kNoLimit;
+  });
+  return limits.data();
+}
+
+struct Edits {
+  irs::EditCosts costs;
+
+  constexpr bool ReachEverything() const {
+    return costs.insertion != irs::kNotAllowed &&
+           costs.deletion != irs::kNotAllowed;
+  }
+
+  void Compute(const irs::DistanceBatch& batch, const uint64_t* limits,
+               int64_t* distances) const {
+    irs::EditDistances(costs, batch, limits, distances);
+    if (ReachEverything()) {
+      return;
+    }
+    ForEachRow(batch, [&](idx_t row) {
+      if (distances[row] == irs::kImpossible) {
+        ThrowInvalidInput(kUnreachable);
       }
-      irs::EditDistances(kMetric, batch, limited ? limits.data() : nullptr,
-                         FlatVector::GetDataMutable<int64_t>(result));
     });
-}
+  }
+
+  int64_t Largest(size_t a, size_t b) const {
+    return irs::LargestEditDistance(costs, a, b);
+  }
+};
+
+struct Alignment {
+  static void Compute(const irs::DistanceBatch& batch, const uint64_t* limits,
+                      int64_t* distances) {
+    irs::AlignmentDistances(batch, limits, distances);
+  }
+
+  static int64_t Largest(size_t a, size_t b) {
+    return static_cast<int64_t>(std::max(a, b));
+  }
+};
 
 class Lengths {
  public:
@@ -163,155 +221,213 @@ class Lengths {
   size_t _constant;
 };
 
-template<irs::EditMetric kEditMetric, int kScale>
-struct Ratio {
-  using Value = double;
-
-  static constexpr auto kMetric = kEditMetric;
-
-  static uint64_t Largest(size_t a, size_t b) {
-    return kMetric == irs::EditMetric::Indel ? a + b : std::max(a, b);
+uint64_t LongestDistance(int64_t largest, std::optional<double> min) {
+  const auto most = static_cast<double>(largest);
+  const double allowed = min ? most * (1 - *min) : most;
+  if (allowed < 0) {
+    return 0;
   }
+  return allowed < most ? static_cast<uint64_t>(allowed) + 1
+                        : static_cast<uint64_t>(largest);
+}
 
-  static uint64_t Limit(uint64_t largest, double cutoff) {
-    const auto most = static_cast<double>(largest);
-    const double allowed = most * (1 - cutoff / kScale);
-    if (allowed < 0) {
-      return 0;
+template<typename Measure>
+void ComputeSimilarities(const Measure& measure,
+                         const irs::DistanceBatch& batch,
+                         const UnifiedVectorFormat* min, double* similarities) {
+  const Lengths a{batch.unit, batch.a};
+  const Lengths b{batch.unit, batch.b};
+  std::array<int64_t, STANDARD_VECTOR_SIZE> largest;
+  Limits limits;
+  ForEachRow(batch, [&](idx_t row) {
+    largest[row] = measure.Largest(a[row], b[row]);
+    if (min) {
+      limits[row] = LongestDistance(largest[row], ValueAt<double>(*min, row));
     }
-    return allowed < most ? static_cast<uint64_t>(allowed) + 1 : largest;
-  }
+  });
+  std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
+  measure.Compute(batch, min ? limits.data() : nullptr, distances.data());
+  ForEachRow(batch, [&](idx_t row) {
+    const double similarity =
+      largest[row] == 0 ? 1
+                        : 1 - static_cast<double>(distances[row]) /
+                                static_cast<double>(largest[row]);
+    const auto least = min ? ValueAt<double>(*min, row) : std::nullopt;
+    similarities[row] = !least || similarity >= *least ? similarity : 0;
+  });
+}
 
-  static double Of(uint64_t largest, int64_t distance) {
-    return largest == 0 ? kScale
-                        : kScale * (1 - static_cast<double>(distance) /
-                                          static_cast<double>(largest));
-  }
-};
-
-struct CommonCharacters {
-  using Value = int64_t;
-
-  static constexpr auto kMetric = irs::EditMetric::Indel;
-
-  static uint64_t Largest(size_t a, size_t b) { return a + b; }
-
-  static uint64_t Limit(uint64_t largest, int64_t cutoff) {
-    const auto wanted = static_cast<uint64_t>(std::max<int64_t>(cutoff, 0));
-    return largest - 2 * std::min(wanted, largest / 2);
-  }
-
-  static int64_t Of(uint64_t largest, int64_t distance) {
-    return (static_cast<int64_t>(largest) - distance) / 2;
-  }
-};
-
-template<typename Score>
-void EditScore(DataChunk& args, ExpressionState& state, Vector& result) {
-  using Value = typename Score::Value;
+template<auto kMeasure>
+void Distance(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(
-    args, state, result,
+    args, state, result, kStrings,
     [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-      const Lengths a{batch.unit, batch.a};
-      const Lengths b{batch.unit, batch.b};
-      const bool limited = args.ColumnCount() == 3;
-      std::array<uint64_t, STANDARD_VECTOR_SIZE> largest;
-      std::array<uint64_t, STANDARD_VECTOR_SIZE> limits;
-      ForEachRow(batch, [&](idx_t row) {
-        largest[row] = Score::Largest(a[row], b[row]);
-        if (limited) {
-          limits[row] =
-            Score::Limit(largest[row], ValueAt<Value>(arguments[2], row));
-        }
-      });
-      std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
-      irs::EditDistances(Score::kMetric, batch,
-                         limited ? limits.data() : nullptr, distances.data());
-      auto* scores = FlatVector::GetDataMutable<Value>(result);
-      ForEachRow(batch, [&](idx_t row) {
-        const Value score = Score::Of(largest[row], distances[row]);
-        scores[row] =
-          limited && score < ValueAt<Value>(arguments[2], row) ? 0 : score;
-      });
+      Limits limits;
+      kMeasure.Compute(
+        batch, ReadLimits(batch, Given(args, arguments, kStrings), limits),
+        FlatVector::GetDataMutable<int64_t>(result));
     });
 }
 
-irs::EditCosts CostsAt(const Arguments& arguments, idx_t row) {
-  const irs::EditCosts costs{
-    .insertion = ValueAt<int64_t>(arguments[2], row),
-    .deletion = ValueAt<int64_t>(arguments[3], row),
-    .substitution = ValueAt<int64_t>(arguments[4], row),
+template<auto kMeasure>
+void Similarity(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result, kStrings,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      ComputeSimilarities(kMeasure, batch, Given(args, arguments, kStrings),
+                          FlatVector::GetDataMutable<double>(result));
+    });
+}
+
+template<typename CostAt>
+irs::EditCosts ReadCosts(idx_t first, idx_t end, CostAt&& cost_at) {
+  const auto read = [&](idx_t i) {
+    const std::optional<int64_t> cost =
+      i < end ? cost_at(i) : std::optional<int64_t>{};
+    if (cost && (*cost < 0 || *cost > kLargestCost)) {
+      ThrowInvalidInput(kCostOutOfRange);
+    }
+    return cost.value_or(irs::kNotAllowed);
   };
-  const auto [least, most] =
-    std::minmax({costs.insertion, costs.deletion, costs.substitution});
-  if (least < 0 || most > kLargestCost) {
-    ThrowInvalidInput(kCostOutOfRange);
+  const irs::EditCosts costs{
+    .insertion = read(first),
+    .deletion = read(first + 1),
+    .substitution = read(first + 2),
+    .swap = read(first + 3),
+  };
+  if (costs.swap != irs::kNotAllowed &&
+      (!Edits{costs}.ReachEverything() ||
+       2 * costs.swap < costs.insertion + costs.deletion)) {
+    ThrowInvalidInput(kCheapSwap);
   }
   return costs;
 }
 
-void ComputeWeighted(const irs::DistanceBatch& batch,
-                     const Arguments& arguments, int64_t* distances) {
+struct EditCostsData final : FunctionData {
+  explicit EditCostsData(const irs::EditCosts& edit_costs)
+    : costs{edit_costs} {}
+
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<EditCostsData>(costs);
+  }
+
+  bool Equals(const FunctionData& other) const final {
+    return costs == other.Cast<EditCostsData>().costs;
+  }
+
+  irs::EditCosts costs;
+};
+
+template<typename F>
+void ForEachCosts(const ExpressionState& state, const irs::DistanceBatch& batch,
+                  const Arguments& arguments, idx_t first, idx_t end, F&& f) {
+  if (const auto& bound =
+        state.expr.Cast<BoundFunctionExpression>().BindInfo()) {
+    f(Edits{bound->Cast<EditCostsData>().costs}, batch);
+    return;
+  }
+  const auto costs_at = [&](idx_t row) {
+    return ReadCosts(first, end, [&](idx_t i) {
+      return ValueAt<int64_t>(arguments[i], row);
+    });
+  };
   std::array<sel_t, STANDARD_VECTOR_SIZE> rows;
   idx_t count = 0;
   ForEachRow(batch,
              [&](idx_t row) { rows[count++] = static_cast<sel_t>(row); });
   for (idx_t from = 0; from < count;) {
-    const auto costs = CostsAt(arguments, rows[from]);
+    const auto costs = costs_at(rows[from]);
     idx_t to = from + 1;
-    while (to < count && CostsAt(arguments, rows[to]) == costs) {
+    while (to < count && costs_at(rows[to]) == costs) {
       ++to;
     }
     auto same_costs = batch;
     same_costs.rows = rows.data() + from;
     same_costs.count = to - from;
-    irs::WeightedEditDistances(costs, same_costs, distances);
+    f(Edits{costs}, same_costs);
     from = to;
   }
 }
 
-void WeightedLevenshtein(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
+void EditDistance(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(
-    args, state, result,
+    args, state, result, kStrings,
     [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
-      auto* distances = FlatVector::GetDataMutable<int64_t>(result);
-      ComputeWeighted(batch, arguments, distances);
-      if (args.ColumnCount() == kMaxArguments) {
-        ForEachRow(batch, [&](idx_t row) {
-          const uint64_t limit = LimitAt(arguments.back(), row);
-          if (static_cast<uint64_t>(distances[row]) > limit) {
-            distances[row] = static_cast<int64_t>(limit + 1);
-          }
-        });
-      }
+      Limits limits;
+      const uint64_t* most =
+        ReadLimits(batch, Given(args, arguments, kStrings), limits);
+      ForEachCosts(state, batch, arguments, kFirstCost, kMaxArguments,
+                   [&](const Edits& edits, const irs::DistanceBatch& same) {
+                     edits.Compute(same, most,
+                                   FlatVector::GetDataMutable<int64_t>(result));
+                   });
     });
+}
+
+void EditSimilarity(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result, kStrings,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      ForEachCosts(state, batch, arguments, kFirstCost, kMaxArguments,
+                   [&](const Edits& edits, const irs::DistanceBatch& same) {
+                     ComputeSimilarities(
+                       edits, same, Given(args, arguments, kStrings),
+                       FlatVector::GetDataMutable<double>(result));
+                   });
+    });
+}
+
+void PostgresCosts(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result, args.ColumnCount(),
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      Limits limits;
+      const uint64_t* most = ReadLimits<true>(
+        batch, Given(args, arguments, kPostgresEndCost), limits);
+      ForEachCosts(state, batch, arguments, kPostgresFirstCost,
+                   kPostgresEndCost,
+                   [&](const Edits& edits, const irs::DistanceBatch& same) {
+                     edits.Compute(same, most,
+                                   FlatVector::GetDataMutable<int64_t>(result));
+                   });
+    });
+}
+
+void PostgresLimit(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(args, state, result, args.ColumnCount(),
+            [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+              Limits limits;
+              irs::EditDistances(
+                irs::kLevenshtein, batch,
+                ReadLimits<true>(batch, &arguments[kStrings], limits),
+                FlatVector::GetDataMutable<int64_t>(result));
+            });
 }
 
 template<irs::JaroMetric kMetric>
 void Jaro(DataChunk& args, ExpressionState& state, Vector& result) {
   WithBatch(
-    args, state, result,
+    args, state, result, kStrings,
     [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      const auto* min = Given(args, arguments, kStrings);
       std::array<double, STANDARD_VECTOR_SIZE> cutoffs;
-      const bool limited = args.ColumnCount() == 3;
-      if (limited) {
+      if (min) {
         ForEachRow(batch, [&](idx_t row) {
-          cutoffs[row] = ValueAt<double>(arguments[2], row);
+          cutoffs[row] = ValueAt<double>(*min, row).value_or(0);
         });
       }
-      irs::JaroSimilarities(kMetric, batch, limited ? cutoffs.data() : nullptr,
+      irs::JaroSimilarities(kMetric, batch, min ? cutoffs.data() : nullptr,
                             FlatVector::GetDataMutable<double>(result));
     });
 }
 
 void Hamming(DataChunk& args, ExpressionState& state, Vector& result) {
-  WithBatch(args, state, result,
+  WithBatch(args, state, result, kStrings,
             [&](const irs::DistanceBatch& batch, const Arguments&) {
               auto* distances = FlatVector::GetDataMutable<int64_t>(result);
-              irs::HammingDistances(batch, distances);
+              irs::EditDistances(irs::kHamming, batch, nullptr, distances);
               ForEachRow(batch, [&](idx_t row) {
-                if (distances[row] == irs::kDifferentLengths) {
+                if (distances[row] == irs::kImpossible) {
                   ThrowInvalidInput(kHammingUnequal);
                 }
                 if (batch.a[row].Empty()) {
@@ -321,83 +437,140 @@ void Hamming(DataChunk& args, ExpressionState& state, Vector& result) {
             });
 }
 
-void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
-  WithBatch(args, state, result,
-            [&](const irs::DistanceBatch& batch, const Arguments&) {
+template<bool kRefusesEmpty>
+void HammingBits(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(args, state, result, kStrings,
+            [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+              Limits limits;
+              const uint64_t* most =
+                ReadLimits(batch, Given(args, arguments, kStrings), limits);
+              auto* distances = FlatVector::GetDataMutable<int64_t>(result);
               ForEachRow(batch, [&](idx_t row) {
-                if (batch.a[row].Empty() || batch.b[row].Empty()) {
-                  ThrowInvalidInput(kJaccardEmpty);
+                const string_t& a = batch.a[row];
+                const string_t& b = batch.b[row];
+                if (Bit::BitLength(a) != Bit::BitLength(b)) {
+                  ThrowInvalidInput(kHammingUnequal);
                 }
+                if (kRefusesEmpty && Bit::BitLength(a) == 0) {
+                  ThrowInvalidInput(kHammingEmpty);
+                }
+                const uint64_t distance = Bit::CountDifferent(a, b);
+                distances[row] = static_cast<int64_t>(
+                  most && distance > most[row] ? most[row] + 1 : distance);
               });
-              irs::JaccardSimilarities(
-                batch, FlatVector::GetDataMutable<double>(result));
             });
 }
 
-void HammingBits(DataChunk& args, ExpressionState&, Vector& result) {
-  BinaryExecutor::Execute<string_t, string_t, int64_t>(
-    args.data[0], args.data[1], result,
-    [](const string_t& left, const string_t& right) {
-      if (Bit::BitLength(left) != Bit::BitLength(right)) {
-        ThrowInvalidInput(kHammingUnequal);
+template<bool kRefusesEmpty>
+void Jaccard(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result, kStrings,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      if (kRefusesEmpty) {
+        ForEachRow(batch, [&](idx_t row) {
+          if (batch.a[row].Empty() || batch.b[row].Empty()) {
+            ThrowInvalidInput(kJaccardEmpty);
+          }
+        });
       }
-      if (Bit::BitLength(left) == 0) {
-        ThrowInvalidInput(kHammingEmpty);
+      auto* similarities = FlatVector::GetDataMutable<double>(result);
+      irs::JaccardSimilarities(batch, similarities);
+      if (const auto* min = Given(args, arguments, kStrings)) {
+        ForEachRow(batch, [&](idx_t row) {
+          const auto least = ValueAt<double>(*min, row);
+          similarities[row] =
+            !least || similarities[row] >= *least ? similarities[row] : 0;
+        });
       }
-      return static_cast<int64_t>(Bit::CountDifferent(left, right));
     });
 }
 
-void JaccardBits(DataChunk& args, ExpressionState&, Vector& result) {
-  BinaryExecutor::Execute<string_t, string_t, double>(
-    args.data[0], args.data[1], result,
-    [](const string_t& left, const string_t& right) {
-      if (Bit::BitLength(left) != Bit::BitLength(right)) {
-        ThrowInvalidInput(kJaccardUnequal);
-      }
-      if (Bit::BitLength(left) == 0) {
-        ThrowInvalidInput(kJaccardEmpty);
-      }
-      const idx_t common = Bit::CountCommon(left, right);
-      const idx_t all = Bit::BitCount(left) + Bit::BitCount(right) - common;
-      return all == 0
-               ? 0.0
-               : static_cast<double>(common) / static_cast<double>(all);
+template<bool kRefusesEmpty>
+void JaccardBits(DataChunk& args, ExpressionState& state, Vector& result) {
+  WithBatch(
+    args, state, result, kStrings,
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
+      const auto* min = Given(args, arguments, kStrings);
+      auto* similarities = FlatVector::GetDataMutable<double>(result);
+      ForEachRow(batch, [&](idx_t row) {
+        const string_t& a = batch.a[row];
+        const string_t& b = batch.b[row];
+        if (Bit::BitLength(a) != Bit::BitLength(b)) {
+          ThrowInvalidInput(kJaccardUnequal);
+        }
+        if (kRefusesEmpty && Bit::BitLength(a) == 0) {
+          ThrowInvalidInput(kJaccardEmpty);
+        }
+        const idx_t common = Bit::CountCommon(a, b);
+        const idx_t all = Bit::BitCount(a) + Bit::BitCount(b) - common;
+        const double similarity =
+          all == 0 ? 0
+                   : static_cast<double>(common) / static_cast<double>(all);
+        const auto least = min ? ValueAt<double>(*min, row) : std::nullopt;
+        similarities[row] = !least || similarity >= *least ? similarity : 0;
+      });
     });
 }
 
-ScalarFunction DistanceOf(const LogicalType& type, const LogicalType& result,
-                          scalar_function_t function) {
-  ScalarFunction distance({}, result, std::move(function));
-  distance.GetSignature().AddParameter("s1", type).AddParameter("s2", type);
-  return distance;
-}
-
-ScalarFunctionSet TextDistances(const LogicalType& result,
-                                const scalar_function_t& function) {
-  ScalarFunctionSet set;
-  for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
-    set.AddFunction(DistanceOf(type, result, function));
+std::unique_ptr<FunctionData> BindMax(BindScalarFunctionInput& input) {
+  const auto max = input.TryGetConstant(kStrings);
+  if (!max) {
+    input.GetBoundFunction().SetFallible();
+  } else if (!max->IsNull() && max->GetValue<int64_t>() < 0) {
+    ThrowInvalidInput(kNegativeMax);
   }
-  return set;
+  return nullptr;
 }
 
-void AddCosts(ScalarFunction& distance) {
-  distance.GetSignature()
-    .AddParameter("ins_cost", LogicalType::BIGINT)
-    .AddParameter("del_cost", LogicalType::BIGINT)
-    .AddParameter("sub_cost", LogicalType::BIGINT);
-  distance.SetFallible();
+template<idx_t kFirst, idx_t kEnd, bool kNullable>
+std::unique_ptr<FunctionData> BindCosts(BindScalarFunctionInput& input) {
+  std::array<std::optional<Value>, kMaxArguments> given;
+  bool constant = true;
+  for (idx_t i = kFirst; i < kEnd; ++i) {
+    given[i] = input.TryGetConstant(i);
+    constant &= given[i] && (kNullable || !given[i]->IsNull());
+  }
+  if (!constant) {
+    input.GetBoundFunction().SetFallible();
+    return nullptr;
+  }
+  const auto costs =
+    ReadCosts(kFirst, kEnd, [&](idx_t i) -> std::optional<int64_t> {
+      if (given[i]->IsNull()) {
+        return {};
+      }
+      return given[i]->GetValue<int64_t>();
+    });
+  if (!Edits{costs}.ReachEverything()) {
+    input.GetBoundFunction().SetFallible();
+  }
+  return std::make_unique<EditCostsData>(costs);
 }
 
-ScalarFunctionSet WithCutoffs(const LogicalType& result,
-                              const scalar_function_t& function) {
+constexpr bind_scalar_function_t kBindEditCosts =
+  BindCosts<kFirstCost, kMaxArguments, true>;
+
+constexpr bind_scalar_function_t kBindPostgresCosts =
+  BindCosts<kPostgresFirstCost, kPostgresEndCost, false>;
+
+std::unique_ptr<FunctionData> BindEditDistance(BindScalarFunctionInput& input) {
+  BindMax(input);
+  return kBindEditCosts(input);
+}
+
+ScalarFunction MeasureOf(const LogicalType& type, const LogicalType& result,
+                         scalar_function_t function,
+                         bind_scalar_function_t bind = nullptr) {
+  ScalarFunction measure({}, result, std::move(function), bind);
+  measure.GetSignature().AddParameter("s1", type).AddParameter("s2", type);
+  return measure;
+}
+
+ScalarFunctionSet TextMeasures(const LogicalType& result,
+                               const scalar_function_t& function) {
   ScalarFunctionSet set;
   for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
-    auto score = DistanceOf(type, result, function);
-    set.AddFunction(score);
-    score.GetSignature().AddParameter("score_cutoff", result);
-    set.AddFunction(std::move(score));
+    set.AddFunction(MeasureOf(type, result, function));
   }
   return set;
 }
@@ -408,23 +581,149 @@ ScalarFunctionSet LengthChecked(const LogicalType& result,
   ScalarFunctionSet set;
   for (const auto& type :
        {LogicalType::VARCHAR, LogicalType::BLOB, LogicalType::BIT}) {
-    auto distance =
-      DistanceOf(type, result, type == LogicalType::BIT ? bits : text);
-    distance.SetFallible();
-    set.AddFunction(std::move(distance));
+    auto measure =
+      MeasureOf(type, result, type == LogicalType::BIT ? bits : text);
+    measure.SetFallible();
+    set.AddFunction(std::move(measure));
   }
   return set;
 }
 
+void AddLimit(ScalarFunction& measure) {
+  const LogicalType type = measure.GetReturnType();
+  measure.GetSignature().AddParameter(
+    type == LogicalType::BIGINT ? "max" : "min", type, Value(type));
+  measure.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+}
+
+ScalarFunctionSet Limited(const LogicalType& result,
+                          const scalar_function_t& function,
+                          bool fallible = false) {
+  ScalarFunctionSet set;
+  for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
+    auto measure = MeasureOf(type, result, function,
+                             result == LogicalType::BIGINT ? BindMax : nullptr);
+    AddLimit(measure);
+    if (fallible) {
+      measure.SetFallible();
+    }
+    set.AddFunction(std::move(measure));
+  }
+  return set;
+}
+
+void AddBits(ScalarFunctionSet& set, const LogicalType& result,
+             const scalar_function_t& function) {
+  auto bits = MeasureOf(LogicalType::BIT, result, function);
+  AddLimit(bits);
+  bits.SetFallible();
+  set.AddFunction(std::move(bits));
+}
+
+ScalarFunctionSet WithEditCosts(const LogicalType& result,
+                                const scalar_function_t& function,
+                                bind_scalar_function_t bind) {
+  ScalarFunctionSet set;
+  for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
+    auto measure = MeasureOf(type, result, function, bind);
+    AddLimit(measure);
+    measure.GetSignature()
+      .AddParameter("ins_cost", LogicalType::BIGINT, Value::BIGINT(1))
+      .AddParameter("del_cost", LogicalType::BIGINT, Value::BIGINT(1))
+      .AddParameter("sub_cost", LogicalType::BIGINT, Value::BIGINT(1))
+      .AddParameter("swap_cost", LogicalType::BIGINT,
+                    Value(LogicalType::BIGINT));
+    set.AddFunction(std::move(measure));
+  }
+  return set;
+}
+
+ScalarFunction WithPostgresCosts(const LogicalType& type) {
+  auto distance = MeasureOf(type, LogicalType::BIGINT, PostgresCosts,
+                            kBindPostgresCosts);
+  distance.GetSignature()
+    .AddParameter("ins_cost", LogicalType::BIGINT)
+    .AddParameter("del_cost", LogicalType::BIGINT)
+    .AddParameter("sub_cost", LogicalType::BIGINT);
+  return distance;
+}
+
+constexpr Edits kLevenshtein{irs::kLevenshtein};
+constexpr Edits kDamerauLevenshtein{irs::kDamerauLevenshtein};
+constexpr Edits kLcs{irs::kLcs};
+constexpr Edits kHamming{irs::kHamming};
+constexpr Alignment kAlignment;
+
 }  // namespace
 
+ScalarFunctionSet EditDistanceFun::GetFunctions() {
+  return WithEditCosts(LogicalType::BIGINT, EditDistance, BindEditDistance);
+}
+
+ScalarFunctionSet EditSimilarityFun::GetFunctions() {
+  return WithEditCosts(LogicalType::DOUBLE, EditSimilarity, kBindEditCosts);
+}
+
+ScalarFunctionSet LevenshteinDistanceFun::GetFunctions() {
+  return Limited(LogicalType::BIGINT, Distance<kLevenshtein>);
+}
+
+ScalarFunctionSet LevenshteinSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Similarity<kLevenshtein>);
+}
+
+ScalarFunctionSet DamerauLevenshteinDistanceFun::GetFunctions() {
+  return Limited(LogicalType::BIGINT, Distance<kDamerauLevenshtein>);
+}
+
+ScalarFunctionSet DamerauLevenshteinSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Similarity<kDamerauLevenshtein>);
+}
+
+ScalarFunctionSet LcsDistanceFun::GetFunctions() {
+  return Limited(LogicalType::BIGINT, Distance<kLcs>);
+}
+
+ScalarFunctionSet LcsSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Similarity<kLcs>);
+}
+
+ScalarFunctionSet HammingDistanceFun::GetFunctions() {
+  auto set = Limited(LogicalType::BIGINT, Distance<kHamming>, true);
+  AddBits(set, LogicalType::BIGINT, HammingBits<false>);
+  return set;
+}
+
+ScalarFunctionSet HammingSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Similarity<kHamming>, true);
+}
+
+ScalarFunctionSet OsaDistanceFun::GetFunctions() {
+  return Limited(LogicalType::BIGINT, Distance<kAlignment>);
+}
+
+ScalarFunctionSet OsaSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Similarity<kAlignment>);
+}
+
+ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Jaro<irs::JaroMetric::Jaro>);
+}
+
+ScalarFunctionSet JaroWinklerSimilarityFun::GetFunctions() {
+  return Limited(LogicalType::DOUBLE, Jaro<irs::JaroMetric::JaroWinkler>);
+}
+
+ScalarFunctionSet JaccardSimilarityFun::GetFunctions() {
+  auto set = Limited(LogicalType::DOUBLE, Jaccard<false>);
+  AddBits(set, LogicalType::DOUBLE, JaccardBits<false>);
+  return set;
+}
+
 ScalarFunctionSet LevenshteinFun::GetFunctions() {
-  auto set = TextDistances(LogicalType::BIGINT,
-                           EditDistance<irs::EditMetric::Levenshtein>);
+  auto set = TextMeasures(LogicalType::BIGINT, Distance<kLevenshtein>);
   for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
-    auto distance = DistanceOf(type, LogicalType::BIGINT, WeightedLevenshtein);
-    AddCosts(distance);
-    set.AddFunction(std::move(distance));
+    set.AddFunction(WithPostgresCosts(type));
   }
   return set;
 }
@@ -432,61 +731,25 @@ ScalarFunctionSet LevenshteinFun::GetFunctions() {
 ScalarFunctionSet LevenshteinLessEqualFun::GetFunctions() {
   ScalarFunctionSet set;
   for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
-    auto distance = DistanceOf(type, LogicalType::BIGINT,
-                               EditDistance<irs::EditMetric::Levenshtein>);
-    distance.GetSignature().AddParameter("max_d", LogicalType::BIGINT);
-    set.AddFunction(std::move(distance));
-    auto weighted = DistanceOf(type, LogicalType::BIGINT, WeightedLevenshtein);
-    AddCosts(weighted);
-    weighted.GetSignature().AddParameter("max_d", LogicalType::BIGINT);
-    set.AddFunction(std::move(weighted));
+    for (auto distance : {MeasureOf(type, LogicalType::BIGINT, PostgresLimit),
+                          WithPostgresCosts(type)}) {
+      distance.GetSignature().AddParameter("max_d", LogicalType::BIGINT);
+      set.AddFunction(std::move(distance));
+    }
   }
   return set;
 }
 
 ScalarFunctionSet DamerauLevenshteinFun::GetFunctions() {
-  return TextDistances(LogicalType::BIGINT,
-                       EditDistance<irs::EditMetric::DamerauLevenshtein>);
-}
-
-ScalarFunctionSet EditdistanceratioFun::GetFunctions() {
-  return TextDistances(LogicalType::DOUBLE,
-                       EditScore<Ratio<irs::EditMetric::Levenshtein, 1>>);
-}
-
-ScalarFunctionSet StringsimilarityratioFun::GetFunctions() {
-  return TextDistances(LogicalType::DOUBLE,
-                       EditScore<Ratio<irs::EditMetric::Indel, 1>>);
-}
-
-ScalarFunctionSet RapidfuzzRatioFun::GetFunctions() {
-  return WithCutoffs(LogicalType::DOUBLE,
-                     EditScore<Ratio<irs::EditMetric::Indel, 100>>);
-}
-
-ScalarFunctionSet RapidfuzzOsaDistanceFun::GetFunctions() {
-  return WithCutoffs(LogicalType::BIGINT,
-                     EditDistance<irs::EditMetric::OptimalAlignment>);
-}
-
-ScalarFunctionSet RapidfuzzLcsSeqSimilarityFun::GetFunctions() {
-  return WithCutoffs(LogicalType::BIGINT, EditScore<CommonCharacters>);
-}
-
-ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
-  return WithCutoffs(LogicalType::DOUBLE, Jaro<irs::JaroMetric::Jaro>);
-}
-
-ScalarFunctionSet JaroWinklerSimilarityFun::GetFunctions() {
-  return WithCutoffs(LogicalType::DOUBLE, Jaro<irs::JaroMetric::JaroWinkler>);
+  return TextMeasures(LogicalType::BIGINT, Distance<kDamerauLevenshtein>);
 }
 
 ScalarFunctionSet HammingFun::GetFunctions() {
-  return LengthChecked(LogicalType::BIGINT, Hamming, HammingBits);
+  return LengthChecked(LogicalType::BIGINT, Hamming, HammingBits<true>);
 }
 
 ScalarFunctionSet JaccardFun::GetFunctions() {
-  return LengthChecked(LogicalType::DOUBLE, Jaccard, JaccardBits);
+  return LengthChecked(LogicalType::DOUBLE, Jaccard<true>, JaccardBits<true>);
 }
 
 }  // namespace duckdb

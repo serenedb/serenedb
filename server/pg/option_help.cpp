@@ -133,8 +133,7 @@ std::string_view FindClosestName(std::span<const std::string_view> known_names,
 
   for (const auto known : known_names) {
     const uint64_t distance =
-      irs::EditDistance(irs::EditMetric::OptimalAlignment, irs::TextUnit::Byte,
-                        name, known, limit);
+      irs::AlignmentDistance(irs::TextUnit::Byte, name, known, limit);
     if (distance == 0) {
       return known;
     }

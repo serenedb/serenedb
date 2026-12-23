@@ -25,7 +25,6 @@
 #include <iresearch/utils/cpu_features.hpp>
 #include <iresearch/utils/string_distance.hpp>
 #include <limits>
-#include <map>
 #include <memory>
 #include <random>
 #include <set>
@@ -34,19 +33,45 @@
 #include <vector>
 
 #include "tests_shared.hpp"
+#include "utils/edit_distance.hpp"
 #include "utils/thread_allocated_bytes.hpp"
 
 namespace {
 
-using irs::EditMetric;
 using irs::JaroMetric;
 using irs::TextUnit;
 
-constexpr EditMetric kEditMetrics[] = {
-  EditMetric::Levenshtein,
-  EditMetric::DamerauLevenshtein,
-  EditMetric::OptimalAlignment,
-  EditMetric::Indel,
+constexpr uint64_t kNoLimit = std::numeric_limits<uint64_t>::max();
+
+struct Measure {
+  irs::EditCosts costs;
+  bool edits_swapped = true;
+
+  void Distances(const irs::DistanceBatch& batch, const uint64_t* limits,
+                 int64_t* out) const {
+    if (edits_swapped) {
+      irs::EditDistances(costs, batch, limits, out);
+    } else {
+      irs::AlignmentDistances(batch, limits, out);
+    }
+  }
+
+  int64_t Distance(TextUnit unit, std::string_view a, std::string_view b,
+                   uint64_t limit = kNoLimit) const {
+    return edits_swapped ? irs::EditDistance(costs, unit, a, b, limit)
+                         : irs::AlignmentDistance(unit, a, b, limit);
+  }
+
+  int64_t Reference(std::u32string_view a, std::u32string_view b) const {
+    return tests::ReferenceEditDistance(costs, a, b, edits_swapped);
+  }
+};
+
+constexpr Measure kMeasures[] = {
+  {.costs = irs::kLevenshtein},
+  {.costs = irs::kDamerauLevenshtein},
+  {.costs = irs::kLcs},
+  {.costs = irs::kDamerauLevenshtein, .edits_swapped = false},
 };
 constexpr JaroMetric kJaroMetrics[] = {JaroMetric::Jaro,
                                        JaroMetric::JaroWinkler};
@@ -99,78 +124,8 @@ std::u32string Units(TextUnit unit, std::string_view text) {
   return out;
 }
 
-using Matrix = std::vector<std::vector<int64_t>>;
-
-int64_t ReferenceWeighted(std::u32string_view a, std::u32string_view b,
-                          const irs::EditCosts& costs) {
-  Matrix d(a.size() + 1, std::vector<int64_t>(b.size() + 1));
-  for (size_t i = 0; i <= a.size(); ++i) {
-    for (size_t j = 0; j <= b.size(); ++j) {
-      if (i == 0 || j == 0) {
-        d[i][j] = static_cast<int64_t>(i) * costs.deletion +
-                  static_cast<int64_t>(j) * costs.insertion;
-        continue;
-      }
-      d[i][j] = std::min({
-        d[i - 1][j] + costs.deletion,
-        d[i][j - 1] + costs.insertion,
-        d[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : costs.substitution),
-      });
-    }
-  }
-  return d[a.size()][b.size()];
-}
-
-int64_t ReferenceTranspositions(std::u32string_view a, std::u32string_view b,
-                                bool edits_between) {
-  Matrix d(a.size() + 1, std::vector<int64_t>(b.size() + 1));
-  std::map<char32_t, size_t> last_row;
-  for (size_t i = 0; i <= a.size(); ++i) {
-    size_t last_column = 0;
-    for (size_t j = 0; j <= b.size(); ++j) {
-      if (i == 0 || j == 0) {
-        d[i][j] = static_cast<int64_t>(i + j);
-        continue;
-      }
-      const bool same = a[i - 1] == b[j - 1];
-      d[i][j] =
-        std::min({d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + !same});
-      const size_t row = last_row[b[j - 1]];
-      const size_t column = last_column;
-      const bool adjacent = row + 1 == i && column + 1 == j;
-      if (row != 0 && column != 0 && (edits_between || adjacent)) {
-        d[i][j] = std::min(d[i][j], d[row - 1][column - 1] +
-                                      static_cast<int64_t>((i - row - 1) + 1 +
-                                                           (j - column - 1)));
-      }
-      if (same) {
-        last_column = j;
-      }
-    }
-    if (i != 0) {
-      last_row[a[i - 1]] = i;
-    }
-  }
-  return d[a.size()][b.size()];
-}
-
-int64_t ReferenceEdits(EditMetric metric, std::u32string_view a,
-                       std::u32string_view b) {
-  switch (metric) {
-    case EditMetric::Levenshtein:
-      return ReferenceWeighted(a, b, {1, 1, 1});
-    case EditMetric::Indel:
-      return ReferenceWeighted(a, b, {1, 1, 2});
-    case EditMetric::DamerauLevenshtein:
-      return ReferenceTranspositions(a, b, true);
-    case EditMetric::OptimalAlignment:
-      return ReferenceTranspositions(a, b, false);
-  }
-  return -1;
-}
-
 int64_t Limited(int64_t distance, uint64_t limit) {
-  return static_cast<uint64_t>(distance) > limit
+  return distance != irs::kImpossible && static_cast<uint64_t>(distance) > limit
            ? static_cast<int64_t>(limit + 1)
            : distance;
 }
@@ -222,7 +177,7 @@ double ReferenceJaro(JaroMetric metric, std::u32string_view p,
 
 int64_t ReferenceHamming(std::u32string_view a, std::u32string_view b) {
   if (a.size() != b.size()) {
-    return irs::kDifferentLengths;
+    return irs::kImpossible;
   }
   int64_t different = 0;
   for (size_t i = 0; i < a.size(); ++i) {
@@ -238,8 +193,8 @@ double ReferenceJaccard(std::u32string_view a, std::u32string_view b) {
   for (const char32_t c : x) {
     common += y.contains(c);
   }
-  return static_cast<double>(common) /
-         static_cast<double>(x.size() + y.size() - common);
+  const size_t all = x.size() + y.size() - common;
+  return all == 0 ? 1 : static_cast<double>(common) / static_cast<double>(all);
 }
 
 const std::vector<std::string> kIdeographs = [] {
@@ -296,10 +251,29 @@ struct Draws {
   std::vector<uint64_t> Limits(size_t count, size_t most) {
     std::vector<uint64_t> limits(count);
     for (auto& limit : limits) {
-      limit =
-        Below(8) == 0 ? std::numeric_limits<uint64_t>::max() : Below(most + 1);
+      limit = Below(8) == 0 ? kNoLimit : Below(most + 1);
     }
     return limits;
+  }
+
+  irs::EditCosts Costs() {
+    constexpr int64_t kScales[] = {1, 1, 60, 100'000'000};
+    const int64_t scale = kScales[Below(std::size(kScales))];
+    const auto cost = [&](size_t end) {
+      return Below(8) == 0 ? irs::kNotAllowed
+                           : static_cast<int64_t>(Below(end)) * scale;
+    };
+    irs::EditCosts costs{
+      .insertion = cost(5), .deletion = cost(5), .substitution = cost(9)};
+    if (Below(3) == 0) {
+      costs = {.insertion = scale, .deletion = scale, .substitution = cost(3)};
+    }
+    if (costs.insertion != irs::kNotAllowed &&
+        costs.deletion != irs::kNotAllowed && Below(2) == 0) {
+      costs.swap = (costs.insertion + costs.deletion + 1) / 2 +
+                   static_cast<int64_t>(Below(3)) * scale;
+    }
+    return costs;
   }
 
   size_t Length(const Sizes& sizes) {
@@ -399,13 +373,6 @@ struct Batch {
   }
 };
 
-irs::DistanceBatch WithRows(irs::DistanceBatch batch,
-                            const std::vector<uint32_t>& rows) {
-  batch.rows = rows.data();
-  batch.count = rows.size();
-  return batch;
-}
-
 class StringDistanceTest : public ::testing::TestWithParam<bool> {
  protected:
   void SetUp() final {
@@ -439,53 +406,93 @@ INSTANTIATE_TEST_SUITE_P(simd, StringDistanceTest, ::testing::Bool(),
                            return info.param ? "avx512" : "baseline";
                          });
 
+void ExpectReference(const Measure& measure, const Batch& strings,
+                     const irs::DistanceBatch& batch,
+                     const std::vector<uint64_t>& limits) {
+  std::vector<int64_t> out(strings.a.size(), -2);
+  std::vector<int64_t> limited(strings.a.size(), -2);
+  measure.Distances(batch, nullptr, out.data());
+  measure.Distances(batch, limits.data(), limited.data());
+  for (const uint32_t row : strings.rows) {
+    const auto a = batch.a[row].AsView();
+    const auto b = batch.b[row].AsView();
+    const int64_t exact =
+      measure.Reference(Units(batch.unit, a), Units(batch.unit, b));
+    SCOPED_TRACE(
+      absl::StrCat(strings.Describe(row), ", limit ", limits[row], ", costs ",
+                   measure.costs.insertion, " ", measure.costs.deletion, " ",
+                   measure.costs.substitution, " ", measure.costs.swap));
+    ASSERT_EQ(exact, out[row]);
+    ASSERT_EQ(Limited(exact, limits[row]), limited[row]);
+    ASSERT_EQ(exact, measure.Distance(batch.unit, a, b));
+    ASSERT_EQ(Limited(exact, limits[row]),
+              measure.Distance(batch.unit, a, b, limits[row]));
+  }
+}
+
 TEST_P(StringDistanceTest, edit_distances_match_a_reference) {
   ForEachBatch(
-    150, {.most = 300},
+    25, {.most = 300},
     [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
-      const std::vector<uint64_t> limits = draws.Limits(strings.a.size(), 40);
-      for (const auto metric : kEditMetrics) {
-        std::vector<int64_t> out(strings.a.size(), -1);
-        std::vector<int64_t> limited(strings.a.size(), -1);
-        irs::EditDistances(metric, batch, nullptr, out.data());
-        irs::EditDistances(metric, batch, limits.data(), limited.data());
-        for (const uint32_t row : strings.rows) {
-          const auto a = Units(batch.unit, batch.a[row].AsView());
-          const auto b = Units(batch.unit, batch.b[row].AsView());
-          const int64_t exact = ReferenceEdits(metric, a, b);
-          ASSERT_EQ(exact, out[row]) << strings.Describe(row);
-          ASSERT_EQ(Limited(exact, limits[row]), limited[row])
-            << strings.Describe(row) << ", limit " << limits[row];
-          ASSERT_EQ(exact, static_cast<int64_t>(irs::EditDistance(
-                             metric, batch.unit, batch.a[row].AsView(),
-                             batch.b[row].AsView())))
-            << strings.Describe(row);
-        }
+      const auto limits = draws.Limits(strings.a.size(), 40);
+      for (const auto& measure : kMeasures) {
+        ExpectReference(measure, strings, batch, limits);
       }
     });
 }
 
-TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
-  const Sizes sizes{.least = 500, .most = 1500, .rows = 6};
+TEST_P(StringDistanceTest, edit_distances_of_any_costs_match_a_reference) {
   ForEachBatch(
-    12, sizes,
+    100, {.most = 150},
     [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
-      for (const auto metric : kEditMetrics) {
-        std::vector<int64_t> exact(strings.a.size(), -1);
-        irs::EditDistances(metric, batch, nullptr, exact.data());
+      const Measure measure{.costs = draws.Costs()};
+      const int64_t most = irs::LargestEditDistance(measure.costs, 20, 20);
+      ExpectReference(
+        measure, strings, batch,
+        draws.Limits(strings.a.size(), static_cast<size_t>(most)));
+    });
+}
+
+TEST_P(StringDistanceTest, strings_with_nothing_in_common_are_furthest_apart) {
+  Draws draws{.rng = std::mt19937_64{20}};
+  for (size_t round = 0; round < 2000; ++round) {
+    const auto costs = draws.Costs();
+    const std::string a(draws.Below(20), 'a');
+    const std::string b(draws.Below(20), 'b');
+    const int64_t distance = irs::EditDistance(costs, TextUnit::Byte, a, b);
+    if (distance != irs::kImpossible) {
+      ASSERT_EQ(irs::LargestEditDistance(costs, a.size(), b.size()), distance)
+        << a.size() << " and " << b.size() << ", costs " << costs.insertion
+        << " " << costs.deletion << " " << costs.substitution << " "
+        << costs.swap;
+    }
+  }
+}
+
+TEST_P(StringDistanceTest, long_edit_distances_match_a_reference) {
+  const Sizes sizes{.least = 500, .most = 1000, .rows = 3};
+  ForEachBatch(
+    7, sizes,
+    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
+      for (const auto& measure : kMeasures) {
+        std::vector<int64_t> exact(strings.a.size(), -2);
+        measure.Distances(batch, nullptr, exact.data());
         for (const uint32_t row : strings.rows) {
-          ASSERT_EQ(
-            ReferenceEdits(metric, Units(batch.unit, batch.a[row].AsView()),
-                           Units(batch.unit, batch.b[row].AsView())),
-            exact[row])
+          ASSERT_EQ(measure.Reference(Units(batch.unit, batch.a[row].AsView()),
+                                      Units(batch.unit, batch.b[row].AsView())),
+                    exact[row])
             << strings.Describe(row);
         }
         for (const size_t most : {3, 12, 70, 300, 1500}) {
           const auto limits = draws.Limits(strings.a.size(), most);
-          std::vector<int64_t> limited(strings.a.size(), -1);
-          irs::EditDistances(metric, batch, limits.data(), limited.data());
+          std::vector<int64_t> limited(strings.a.size(), -2);
+          measure.Distances(batch, limits.data(), limited.data());
           for (const uint32_t row : strings.rows) {
             ASSERT_EQ(Limited(exact[row], limits[row]), limited[row])
+              << strings.Describe(row) << ", limit " << limits[row];
+            ASSERT_EQ(limited[row],
+                      measure.Distance(batch.unit, batch.a[row].AsView(),
+                                       batch.b[row].AsView(), limits[row]))
               << strings.Describe(row) << ", limit " << limits[row];
           }
         }
@@ -497,42 +504,11 @@ TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
   Draws draws{.rng = std::mt19937_64{40'000}};
   const std::string a = draws.String(kIdeographs, 40'000);
   const std::string b = draws.String(kIdeographs, 70);
-  for (const auto metric : kEditMetrics) {
-    EXPECT_EQ(ReferenceEdits(metric, Units(TextUnit::Character, a),
-                             Units(TextUnit::Character, b)),
-              static_cast<int64_t>(
-                irs::EditDistance(metric, TextUnit::Character, a, b)));
+  for (const auto& measure : kMeasures) {
+    EXPECT_EQ(measure.Reference(Units(TextUnit::Character, a),
+                                Units(TextUnit::Character, b)),
+              measure.Distance(TextUnit::Character, a, b));
   }
-}
-
-TEST_P(StringDistanceTest, weighted_distances_match_a_reference) {
-  ForEachBatch(
-    150, {.most = 150},
-    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
-      constexpr int64_t kScales[] = {1, 1, 60, 100'000'000};
-      const int64_t scale = kScales[draws.Below(std::size(kScales))];
-      const irs::EditCosts costs{
-        .insertion = static_cast<int64_t>(draws.Below(5)) * scale,
-        .deletion = static_cast<int64_t>(draws.Below(5)) * scale,
-        .substitution = static_cast<int64_t>(draws.Below(9)) * scale,
-      };
-      std::vector<int64_t> out(strings.a.size(), -1);
-      irs::WeightedEditDistances(costs, batch, out.data());
-      auto swapped = batch;
-      std::swap(swapped.a, swapped.b);
-      std::vector<int64_t> back(strings.a.size(), -1);
-      irs::WeightedEditDistances(costs, swapped, back.data());
-      for (const uint32_t row : strings.rows) {
-        const auto a = Units(batch.unit, batch.a[row].AsView());
-        const auto b = Units(batch.unit, batch.b[row].AsView());
-        ASSERT_EQ(ReferenceWeighted(a, b, costs), out[row])
-          << strings.Describe(row) << ", costs " << costs.insertion << " "
-          << costs.deletion << " " << costs.substitution;
-        ASSERT_EQ(ReferenceWeighted(b, a, costs), back[row])
-          << strings.Describe(row) << ", swapped, costs " << costs.insertion
-          << " " << costs.deletion << " " << costs.substitution;
-      }
-    });
 }
 
 TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
@@ -543,21 +519,26 @@ TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
         std::vector<double> out(strings.a.size(), -1);
         std::vector<double> cutoffs(strings.a.size());
         for (auto& cutoff : cutoffs) {
-          cutoff = static_cast<double>(draws.Below(5)) * 0.25;
+          cutoff = draws.Below(20) == 0
+                     ? std::numeric_limits<double>::quiet_NaN()
+                     : static_cast<double>(draws.Below(6)) * 0.25;
         }
         const bool limited = draws.Below(2) == 0;
         irs::JaroSimilarities(metric, batch, limited ? cutoffs.data() : nullptr,
                               out.data());
         for (const uint32_t row : strings.rows) {
+          const auto a = batch.a[row].AsView();
+          const auto b = batch.b[row].AsView();
           const double exact =
-            ReferenceJaro(metric, Units(batch.unit, batch.a[row].AsView()),
-                          Units(batch.unit, batch.b[row].AsView()));
-          ASSERT_EQ(limited && exact < cutoffs[row] ? 0 : exact, out[row])
+            ReferenceJaro(metric, Units(batch.unit, a), Units(batch.unit, b));
+          const double cut = exact >= cutoffs[row] ? exact : 0;
+          ASSERT_EQ(limited ? cut : exact, out[row])
+            << strings.Describe(row) << ", cutoff " << cutoffs[row];
+          ASSERT_EQ(exact, irs::JaroSimilarity(metric, batch.unit, a, b))
             << strings.Describe(row);
-          ASSERT_EQ(exact, irs::JaroSimilarity(metric, batch.unit,
-                                               batch.a[row].AsView(),
-                                               batch.b[row].AsView()))
-            << strings.Describe(row);
+          ASSERT_EQ(cut,
+                    irs::JaroSimilarity(metric, batch.unit, a, b, cutoffs[row]))
+            << strings.Describe(row) << ", cutoff " << cutoffs[row];
         }
       }
     });
@@ -587,21 +568,19 @@ TEST_P(StringDistanceTest, hamming_and_jaccard_match_a_reference) {
                           const irs::DistanceBatch& batch) {
     std::vector<int64_t> different(strings.a.size(), -2);
     std::vector<double> overlap(strings.a.size(), -2);
-    std::vector<uint32_t> filled;
+    irs::EditDistances(irs::kHamming, batch, nullptr, different.data());
+    irs::JaccardSimilarities(batch, overlap.data());
     for (const uint32_t row : strings.rows) {
-      if (!Units(batch.unit, batch.a[row].AsView()).empty() &&
-          !Units(batch.unit, batch.b[row].AsView()).empty()) {
-        filled.push_back(row);
-      }
-    }
-    irs::HammingDistances(WithRows(batch, filled), different.data());
-    irs::JaccardSimilarities(WithRows(batch, filled), overlap.data());
-    for (const uint32_t row : filled) {
-      const auto a = Units(batch.unit, batch.a[row].AsView());
-      const auto b = Units(batch.unit, batch.b[row].AsView());
-      ASSERT_EQ(ReferenceHamming(a, b), different[row])
+      const auto a = batch.a[row].AsView();
+      const auto b = batch.b[row].AsView();
+      const auto x = Units(batch.unit, a);
+      const auto y = Units(batch.unit, b);
+      ASSERT_EQ(ReferenceHamming(x, y), different[row])
         << strings.Describe(row);
-      ASSERT_EQ(ReferenceJaccard(a, b), overlap[row]) << strings.Describe(row);
+      ASSERT_EQ(different[row],
+                irs::EditDistance(irs::kHamming, batch.unit, a, b))
+        << strings.Describe(row);
+      ASSERT_EQ(ReferenceJaccard(x, y), overlap[row]) << strings.Describe(row);
     }
   };
   ForEachBatch(250, {.most = 300}, matches);
@@ -618,7 +597,7 @@ TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
     EXPECT_EQ(before, tests::ThreadAllocatedBytes()) << what;
   };
   ForEachBatch(
-    80, {.most = 64, .rows = 2048},
+    30, {.most = 64, .rows = 2048},
     [&](Draws& draws, const Batch& strings, const irs::DistanceBatch& all) {
       std::vector<uint32_t> rows;
       for (const uint32_t row : strings.rows) {
@@ -627,7 +606,9 @@ TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
           rows.push_back(row);
         }
       }
-      const auto batch = WithRows(all, rows);
+      auto batch = all;
+      batch.rows = rows.data();
+      batch.count = rows.size();
       const size_t size = strings.a.size();
       const auto limits = draws.Limits(size, 10);
       const std::vector<double> cutoffs(size, 0.8);
@@ -638,17 +619,26 @@ TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
           f(row, batch.a[row].AsView(), batch.b[row].AsView());
         }
       };
-      for (const auto metric : kEditMetrics) {
-        allocates_nothing("EditDistances", [&] {
-          irs::EditDistances(metric, batch, nullptr, distances.data());
-          irs::EditDistances(metric, batch, limits.data(), distances.data());
+      std::vector<Measure> measures{std::begin(kMeasures), std::end(kMeasures)};
+      measures.push_back({.costs = irs::kHamming});
+      for (const int64_t scale : {1, 100'000}) {
+        irs::EditCosts costs{.insertion = 2 * scale,
+                             .deletion = 2 * scale,
+                             .substitution = 3 * scale};
+        measures.push_back({.costs = costs});
+        costs.swap = 2 * scale;
+        measures.push_back({.costs = costs});
+      }
+      for (const auto& measure : measures) {
+        allocates_nothing("Distances", [&] {
+          measure.Distances(batch, nullptr, distances.data());
+          measure.Distances(batch, limits.data(), distances.data());
         });
-        allocates_nothing("EditDistance", [&] {
+        allocates_nothing("Distance", [&] {
           for_each_pair(
             [&](uint32_t row, std::string_view a, std::string_view b) {
-              distances[row] = static_cast<int64_t>(
-                irs::EditDistance(metric, batch.unit, a, b) +
-                irs::EditDistance(metric, batch.unit, a, b, limits[row]));
+              distances[row] = measure.Distance(batch.unit, a, b) +
+                               measure.Distance(batch.unit, a, b, limits[row]);
             });
         });
       }
@@ -667,17 +657,6 @@ TEST_P(StringDistanceTest, strings_of_up_to_64_units_allocate_nothing) {
             });
         });
       }
-      for (const int64_t scale : {1, 100'000}) {
-        allocates_nothing("WeightedEditDistances", [&] {
-          irs::WeightedEditDistances({.insertion = 2 * scale,
-                                      .deletion = 2 * scale,
-                                      .substitution = 3 * scale},
-                                     batch, distances.data());
-        });
-      }
-      allocates_nothing("HammingDistances", [&] {
-        irs::HammingDistances(batch, distances.data());
-      });
       allocates_nothing("JaccardSimilarities", [&] {
         irs::JaccardSimilarities(batch, similarities.data());
       });

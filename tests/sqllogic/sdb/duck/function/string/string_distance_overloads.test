@@ -25,6 +25,28 @@ all_differ	last_differs	third	bits
 200	1	0.3333333333333333	101
 
 query
+SELECT hamming_distance('1010'::BIT, '1001'::BIT) AS distance, hamming_distance('1010'::BIT, '0101'::BIT, 2) AS above, hamming_distance('1010'::BIT, '0101'::BIT, max := NULL) AS no_limit, jaccard_similarity('1010'::BIT, '1000'::BIT) AS jaccard, jaccard_similarity('1010'::BIT, '1000'::BIT, 0.6) AS below, jaccard_similarity('00'::BIT, '00'::BIT) AS no_bits
+----
+distance	above	no_limit	jaccard	below	no_bits
+2	3	4	0.5	0	0
+
+query
+SELECT v, hamming_distance(v, '1001', most) AS distance, jaccard_similarity(v, '1001', least) AS jaccard FROM (VALUES (1, '1010'::BIT, 1, 0.3), (2, '1010'::BIT, NULL, NULL), (3, '1010'::BIT, 2, 0.9), (4, NULL, 2, 0.9), (5, '1001'::BIT, 0, 1)) t(i, v, most, least) ORDER BY i
+----
+v	distance	jaccard
+1010	2	0.3333333333333333
+1010	2	0.3333333333333333
+1010	2	0
+NULL	NULL	NULL
+1001	0	1
+
+query
+SELECT levenshtein_distance(encode('é'), encode('e')) AS levenshtein, damerau_levenshtein_distance(encode('ab'), encode('ba')) AS damerau, lcs_similarity(encode('é'), encode('ü')) AS lcs, hamming_similarity(encode('é'), encode('ü')) AS hamming, osa_similarity(encode('ab'), encode('ba')) AS osa, jaccard_similarity(encode('é'), encode('ü')) AS jaccard, edit_distance(encode('é'), encode('ü'), swap_cost := 1) AS edits, edit_similarity(encode('é'), encode('ü'), sub_cost := 2) AS similarity
+----
+levenshtein	damerau	lcs	hamming	osa	jaccard	edits	similarity
+2	1	0.5	0.5	0.5	0.3333333333333333	1	0.5
+
+query
 SELECT hamming('duck', NULL) AS text_null, hamming(NULL, 'duck') AS null_text, hamming(NULL, NULL) AS nulls, jaccard('duck', NULL) AS jaccard, levenshtein(NULL, NULL) AS levenshtein, jaro_similarity('duck', NULL) AS jaro
 ----
 text_null	null_text	nulls	jaccard	levenshtein	jaro

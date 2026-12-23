@@ -25,6 +25,7 @@ target_sources(
         registry.cpp
         remap_executable.cpp
         startup.cpp
+        string_distance/edit_costs.cpp
         string_distance/edit_distance.cpp
         string_distance/hamming.cpp
         string_distance/jaccard.cpp

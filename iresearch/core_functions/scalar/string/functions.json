@@ -78,29 +78,36 @@
         "type": "scalar_function_set"
     },
     {
-        "name": "editDistanceRatio",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The Levenshtein distance between two strings as a similarity from 0 to 1: 1 - distance / length of the longer string. Two empty strings give 1. Characters of different cases (e.g., `a` and `A`) are considered different.",
-                "example": "editDistanceRatio('kitten', 'sitting')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The Levenshtein distance between the bytes of two blobs as a similarity from 0 to 1: 1 - distance / length of the longer blob. Two empty blobs give 1.",
-                "example": "editDistanceRatio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
-        "type": "scalar_function_set",
-        "aliases": ["levenshteinRatio", "editDistanceRatioUTF8", "levenshteinRatioUTF8"]
+        "name": "damerau_levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters and swapped pairs of adjacent characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_distance('hello', 'ehllo')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "damerau_levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `damerau_levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "damerau_levenshtein_similarity('hello', 'ehllo')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_distance",
+        "parameters": "s1,s2,max,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "The lowest total cost of turning `s1` into `s2`, where an inserted, deleted or replaced character costs `ins_cost`, `del_cost` or `sub_cost`, 1 by default, and a swapped pair of adjacent characters costs `swap_cost`. An edit whose cost is `NULL` is not allowed, as swaps are by default. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "edit_distance('hello', 'ehllo', swap_cost := 1)",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "edit_similarity",
+        "parameters": "s1,s2,min,ins_cost,del_cost,sub_cost,swap_cost",
+        "description": "1 - `edit_distance` / the largest distance that strings of these lengths can have with these costs: a number between 0 and 1. An edit whose cost is `NULL` is not allowed, as swaps are by default. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "edit_similarity('hello', 'ehllo', swap_cost := 1)",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
     },
     {
         "name": "format",
@@ -168,6 +175,22 @@
         ],
         "type": "scalar_function_set",
         "aliases": ["mismatches"]
+    },
+    {
+        "name": "hamming_distance",
+        "parameters": "s1,s2,max",
+        "description": "The number of positions with different characters in two strings of equal length; strings of different lengths are an error. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes and bit strings by bits.",
+        "example": "hamming_distance('duck', 'luck')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "hamming_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of positions with the same character in two strings of equal length: a number between 0 and 1. Strings of different lengths are an error. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "hamming_similarity('duck', 'luck')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
     },
     {
         "name": "hex",
@@ -288,91 +311,43 @@
         "type": "scalar_function_set"
     },
     {
+        "name": "jaccard_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The number of distinct characters two strings share, divided by the number of distinct characters in either: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes and bit strings by the bits that are set.",
+        "example": "jaccard_similarity('duck', 'luck')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
         "name": "jaro_similarity",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The Jaro similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.",
-                "example": "jaro_similarity('fox', 'foxes')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The Jaro similarity between two strings, or 0 if it is below `score_cutoff`.",
-                "example": "jaro_similarity('fox', 'foxes', 0.9)",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The Jaro similarity between the bytes of two blobs. Returns a number between 0 and 1.",
-                "example": "jaro_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The Jaro similarity between the bytes of two blobs, or 0 if it is below `score_cutoff`.",
-                "example": "jaro_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB, 0.9)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
+        "parameters": "s1,s2,min",
+        "description": "The Jaro similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "jaro_similarity('fox', 'foxes')",
+        "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
     {
         "name": "jaro_winkler_similarity",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The Jaro-Winkler similarity between two strings. Characters of different cases (e.g., `a` and `A`) are considered different. Returns a number between 0 and 1.",
-                "example": "jaro_winkler_similarity('fox', 'foxes')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The Jaro-Winkler similarity between two strings, or 0 if it is below `score_cutoff`.",
-                "example": "jaro_winkler_similarity('fox', 'foxes', 0.95)",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The Jaro-Winkler similarity between the bytes of two blobs. Returns a number between 0 and 1.",
-                "example": "jaro_winkler_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The Jaro-Winkler similarity between the bytes of two blobs, or 0 if it is below `score_cutoff`.",
-                "example": "jaro_winkler_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB, 0.9)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
+        "parameters": "s1,s2,min",
+        "description": "The Jaro-Winkler similarity between two strings: a number between 0 and 1. Characters of different cases (e.g., `a` and `A`) are considered different. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "jaro_winkler_similarity('fox', 'foxes')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted or deleted characters that turn `s1` into `s2`: the sum of their lengths - 2 * length of their longest common subsequence. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "lcs_distance('kitten', 'sitting')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "lcs_similarity",
+        "parameters": "s1,s2,min",
+        "description": "The share of characters two strings have in common in the same order: 2 * length of their longest common subsequence / the sum of their lengths, a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "lcs_similarity('kitten', 'sitting')",
+        "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
     {
@@ -441,6 +416,14 @@
         "aliases": ["editdist3"]
     },
     {
+        "name": "levenshtein_distance",
+        "parameters": "s1,s2,max",
+        "description": "The minimum number of inserted, deleted or replaced characters that turn `s1` into `s2`. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "levenshtein_distance('duck', 'db')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
         "name": "levenshtein_less_equal",
         "variants": [
             {
@@ -493,6 +476,14 @@
         "type": "scalar_function_set"
     },
     {
+        "name": "levenshtein_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `levenshtein_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "levenshtein_similarity('duck', 'db')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
         "name": "lpad",
         "parameters": "string,count,character",
         "description": "Pads the `string` with the `character` on the left until it has `count` characters. Truncates the `string` on the right if it has more than `count` characters.",
@@ -509,6 +500,22 @@
             "ltrim('>>>>test<<', '><')"
         ],
         "categories": ["string"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_distance",
+        "parameters": "s1,s2,max",
+        "description": "The optimal string alignment distance: as `damerau_levenshtein_distance`, but the characters of a swapped pair are not edited again. A distance above `max` is returned as `max + 1`. Blobs are compared by bytes.",
+        "example": "osa_distance('ca', 'abc')",
+        "categories": ["text_similarity"],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "osa_similarity",
+        "parameters": "s1,s2,min",
+        "description": "1 - `osa_distance` / length of the longer string: a number between 0 and 1. A similarity below `min` is returned as 0. Blobs are compared by bytes.",
+        "example": "osa_similarity('ca', 'abc')",
+        "categories": ["text_similarity"],
         "type": "scalar_function_set"
     },
     {
@@ -554,138 +561,6 @@
         "example": "printf('Benchmark \"%s\" took %d seconds', 'CSV', 42)",
         "categories": ["string"],
         "type": "scalar_function"
-    },
-    {
-        "name": "rapidfuzz_lcs_seq_similarity",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The length of the longest common subsequence of two strings: the number of characters they have in common in the same order. Characters of different cases (e.g., `a` and `A`) are considered different.",
-                "example": "rapidfuzz_lcs_seq_similarity('kitten', 'sitting')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"},
-                    {"name": "score_cutoff", "type": "BIGINT"}
-                ],
-                "description": "The length of the longest common subsequence of two strings: the number of characters they have in common in the same order. For similarity < `score_cutoff`, 0 is returned instead.",
-                "example": "rapidfuzz_lcs_seq_similarity('kitten', 'sitting', 5)",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The length of the longest common subsequence of two blobs: the number of bytes they have in common in the same order.",
-                "example": "rapidfuzz_lcs_seq_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"},
-                    {"name": "score_cutoff", "type": "BIGINT"}
-                ],
-                "description": "The length of the longest common subsequence of two blobs: the number of bytes they have in common in the same order. For similarity < `score_cutoff`, 0 is returned instead.",
-                "example": "rapidfuzz_lcs_seq_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB, 2)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
-        "type": "scalar_function_set"
-    },
-    {
-        "name": "rapidfuzz_osa_distance",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The optimal string alignment distance between two strings: the minimum number of insertions, deletions, substitutions and swaps of adjacent characters required to change one string to the other, where swapped characters are not edited again. Characters of different cases (e.g., `a` and `A`) are considered different.",
-                "example": "rapidfuzz_osa_distance('ca', 'abc')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"},
-                    {"name": "score_cutoff", "type": "BIGINT"}
-                ],
-                "description": "The optimal string alignment distance between two strings if it is at most `score_cutoff`, and `score_cutoff + 1` otherwise. A negative `score_cutoff` sets no limit.",
-                "example": "rapidfuzz_osa_distance('ca', 'abc', 1)",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The optimal string alignment distance between two blobs, where every edit changes one byte or swaps two adjacent ones.",
-                "example": "rapidfuzz_osa_distance('\\xAABB'::BLOB, '\\xBBAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"},
-                    {"name": "score_cutoff", "type": "BIGINT"}
-                ],
-                "description": "The optimal string alignment distance between two blobs if it is at most `score_cutoff`, and `score_cutoff + 1` otherwise. A negative `score_cutoff` sets no limit.",
-                "example": "rapidfuzz_osa_distance('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 1)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
-        "type": "scalar_function_set"
-    },
-    {
-        "name": "rapidfuzz_ratio",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The share of characters two strings have in common in the same order, from 0 to 100: 200 * length of their longest common subsequence / sum of their lengths. Two empty strings give 100. Characters of different cases (e.g., `a` and `A`) are considered different.",
-                "example": "rapidfuzz_ratio('this is a test', 'this is a test!')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The share of characters two strings have in common in the same order, from 0 to 100. For a score < `score_cutoff`, 0 is returned instead.",
-                "example": "rapidfuzz_ratio('this is a test', 'this is a test!', 97)",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The share of bytes two blobs have in common in the same order, from 0 to 100. Two empty blobs give 100.",
-                "example": "rapidfuzz_ratio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"},
-                    {"name": "score_cutoff", "type": "DOUBLE"}
-                ],
-                "description": "The share of bytes two blobs have in common in the same order, from 0 to 100. For a score < `score_cutoff`, 0 is returned instead.",
-                "example": "rapidfuzz_ratio('\\xAABB'::BLOB, '\\xAA'::BLOB, 70)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
-        "type": "scalar_function_set"
     },
     {
         "name": "repeat",
@@ -770,31 +645,6 @@
         ],
         "categories": ["string"],
         "type": "scalar_function_set"
-    },
-    {
-        "name": "stringSimilarityRatio",
-        "variants": [
-            {
-                "parameters": [
-                    {"name": "s1", "type": "VARCHAR"},
-                    {"name": "s2", "type": "VARCHAR"}
-                ],
-                "description": "The share of characters two strings have in common in the same order, from 0 to 1: 2 * length of their longest common subsequence / sum of their lengths. Two empty strings give 1. Characters of different cases (e.g., `a` and `A`) are considered different.",
-                "example": "stringSimilarityRatio('kitten', 'sitting')",
-                "categories": ["text_similarity"]
-            },
-            {
-                "parameters": [
-                    {"name": "s1", "type": "BLOB"},
-                    {"name": "s2", "type": "BLOB"}
-                ],
-                "description": "The share of bytes two blobs have in common in the same order, from 0 to 1: 2 * length of their longest common subsequence / sum of their lengths. Two empty blobs give 1.",
-                "example": "stringSimilarityRatio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
-                "categories": ["text_similarity", "blob"]
-            }
-        ],
-        "type": "scalar_function_set",
-        "aliases": ["stringSimilarityRatioUTF8"]
     },
     {
         "name": "translate",

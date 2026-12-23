@@ -1,0 +1,319 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <limits>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/edit_kernels.hpp"
+#include "iresearch/utils/string_distance/pattern_index.hpp"
+#include "iresearch/utils/string_distance/scratch.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
+
+namespace irs {
+namespace string_distance {
+namespace {
+
+struct LastSeen {
+  int64_t* before;
+  size_t row;
+};
+
+template<typename Unit>
+using Ids = UnitTable<Unit, uint32_t>;
+
+template<typename Unit>
+constexpr size_t TableWords(size_t columns) noexcept {
+  return WordsFor<uint32_t>(Ids<Unit>::Values(columns)) +
+         WordsFor<uint32_t>(columns);
+}
+
+constexpr size_t CellWords(size_t distinct, size_t columns) noexcept {
+  return WordsFor<LastSeen>(distinct + 1) + (distinct + 3) * (columns + 1);
+}
+
+class GenericPair {
+ public:
+  GenericPair(const EditCosts& costs, duckdb::ClientContext* context) noexcept
+    : _costs{costs},
+      _budget{context},
+      _units{context, _inline_units},
+      _table{context, _inline_table},
+      _cells{context, _inline_cells} {}
+
+  int64_t Run(TextUnit unit, std::string_view a, std::string_view b) {
+    StripAffixes(unit, a, b);
+    return WithUnits(
+      unit, a, b, _units, [](size_t, size_t) { return size_t{0}; },
+      [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
+                         std::span<uint64_t>) {
+        return Resolve(_costs.swap != kNotAllowed, [&]<bool kSwaps> {
+          return y.size() <= x.size()
+                   ? Fill<kSwaps>(x, y, _costs.deletion, _costs.insertion)
+                   : Fill<kSwaps>(y, x, _costs.insertion, _costs.deletion);
+        });
+      });
+  }
+
+ private:
+  template<bool kSwaps, typename Unit>
+  int64_t Fill(std::span<const Unit> rows, std::span<const Unit> columns,
+               int64_t row_cost, int64_t column_cost) {
+    const size_t width = columns.size() + 1;
+    uint64_t* const table =
+      _table.Reserve(TableWords<Unit>(columns.size())).data();
+    Ids<Unit> ids{reinterpret_cast<uint32_t*>(table)};
+    auto* const column_ids = reinterpret_cast<uint32_t*>(
+      table + WordsFor<uint32_t>(Ids<Unit>::Values(columns.size())));
+    uint32_t distinct = 0;
+    for (size_t column = 0; kSwaps && column < columns.size(); ++column) {
+      uint32_t& id = ids[columns[column]];
+      distinct += id == 0;
+      id = id == 0 ? distinct : id;
+      column_ids[column] = id;
+    }
+    uint64_t* const memory =
+      _cells.Reserve(CellWords(distinct, columns.size())).data();
+    auto* const last_seen = reinterpret_cast<LastSeen*>(memory);
+    auto* cells =
+      reinterpret_cast<int64_t*>(memory + WordsFor<LastSeen>(distinct + 1));
+    for (size_t id = 0; id <= distinct; ++id, cells += width) {
+      last_seen[id] = {.before = cells, .row = 0};
+    }
+    int64_t* above = cells + width;
+    above[0] = 0;
+    for (size_t column = 1; column < width; ++column) {
+      above[column] = std::min(above[column - 1] + column_cost, kNotAllowed);
+    }
+    for (size_t row = 1; row <= rows.size(); ++row) {
+      const Unit unit = rows[row - 1];
+      cells[0] = std::min(above[0] + row_cost, kNotAllowed);
+      size_t matched = 0;
+      for (size_t column = 1; column < width; ++column) {
+        const bool equal = columns[column - 1] == unit;
+        int64_t cost =
+          std::min({above[column - 1] + (equal ? 0 : _costs.substitution),
+                    above[column] + row_cost, cells[column - 1] + column_cost,
+                    kNotAllowed});
+        if constexpr (kSwaps) {
+          const auto& seen = last_seen[column_ids[column - 1]];
+          if (matched != 0 && seen.row != 0) {
+            cost = std::min(
+              cost, seen.before[matched - 1] + _costs.swap +
+                      static_cast<int64_t>(row - seen.row - 1) * row_cost +
+                      static_cast<int64_t>(column - matched - 1) * column_cost);
+          }
+          matched = equal ? column : matched;
+        }
+        cells[column] = cost;
+      }
+      _budget.Spend(width);
+      std::swap(above, cells);
+      if constexpr (kSwaps) {
+        auto& seen = last_seen[ids.Find(unit)];
+        std::swap(seen.before, cells);
+        seen.row = ids.Find(unit) == 0 ? 0 : row;
+      }
+    }
+    return above[columns.size()] >= kNotAllowed ? kImpossible
+                                                : above[columns.size()];
+  }
+
+  EditCosts _costs;
+  InterruptBudget _budget;
+  std::array<uint64_t, kInlineWords> _inline_units;
+  std::array<uint64_t, TableWords<char16_t>(kWordBits)> _inline_table;
+  std::array<uint64_t, CellWords(kWordBits, kWordBits)> _inline_cells;
+  Scratch _units;
+  Scratch _table;
+  Scratch _cells;
+};
+
+enum class Algorithm : uint8_t {
+  Kernel,
+  Weighted,
+  Hamming,
+  Generic,
+};
+
+struct Plan {
+  Algorithm algorithm = Algorithm::Generic;
+  EditMetric metric = EditMetric::Levenshtein;
+  WeightedCosts doubled;
+  int64_t scale = 2;
+  int64_t skew = 0;
+
+  explicit Plan(const EditCosts& costs) noexcept
+    : doubled{.gap = costs.insertion + costs.deletion,
+              .substitution = 2 * std::min(costs.substitution,
+                                           costs.insertion + costs.deletion)} {
+    const auto [gap, substitution] = doubled;
+    if (gap >= kNotAllowed) {
+      if (gap == 2 * kNotAllowed && costs.substitution != kNotAllowed) {
+        algorithm = Algorithm::Hamming;
+        scale = substitution;
+      }
+      return;
+    }
+    const bool swaps = costs.swap < std::min(substitution, gap);
+    if (swaps && (substitution != gap || 2 * costs.swap != gap)) {
+      return;
+    }
+    skew = costs.insertion - costs.deletion;
+    if (substitution != gap && substitution != 2 * gap) {
+      algorithm = Algorithm::Weighted;
+      scale = 1;
+      return;
+    }
+    algorithm = Algorithm::Kernel;
+    scale = gap;
+    metric = swaps                 ? EditMetric::DamerauLevenshtein
+             : substitution == gap ? EditMetric::Levenshtein
+                                   : EditMetric::Lcs;
+  }
+
+  bool IsExact() const noexcept { return scale == 2 && skew == 0; }
+
+  IRS_FORCE_INLINE int64_t Total(int64_t distance, TextUnit unit,
+                                 std::string_view a,
+                                 std::string_view b) const noexcept {
+    if (distance == kImpossible) {
+      return distance;
+    }
+    const int64_t grown = skew == 0
+                            ? 0
+                            : static_cast<int64_t>(CountUnits(unit, b)) -
+                                static_cast<int64_t>(CountUnits(unit, a));
+    return (scale * distance + skew * grown) / 2;
+  }
+};
+
+IRS_NO_INLINE int64_t GenericDistance(const EditCosts& costs, TextUnit unit,
+                                      std::string_view a, std::string_view b) {
+  return GenericPair{costs, nullptr}.Run(unit, a, b);
+}
+
+IRS_NO_INLINE void GenericDistances(const EditCosts& costs,
+                                    const DistanceBatch& batch, int64_t* out) {
+  GenericPair pair{costs, batch.context};
+  for (size_t i = 0; i < batch.count; ++i) {
+    const size_t at = batch.rows ? batch.rows[i] : i;
+    out[at] = pair.Run(batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
+  }
+}
+
+int64_t Capped(int64_t distance, uint64_t limit) noexcept {
+  return static_cast<uint64_t>(distance) > limit && distance != kImpossible
+           ? static_cast<int64_t>(limit + 1)
+           : distance;
+}
+
+IRS_NO_INLINE int64_t ConvertedDistance(const EditCosts& costs, TextUnit unit,
+                                        std::string_view a, std::string_view b,
+                                        uint64_t limit) {
+  const Plan plan{costs};
+  const int64_t distance = [&] {
+    switch (plan.algorithm) {
+      case Algorithm::Kernel:
+        return KernelDistance(plan.metric, unit, a, b,
+                              std::numeric_limits<uint64_t>::max());
+      case Algorithm::Weighted:
+        return WeightedDistance(plan.doubled, unit, a, b);
+      case Algorithm::Hamming:
+        return HammingDistance(unit, a, b);
+      case Algorithm::Generic:
+        return GenericDistance(costs, unit, a, b);
+    }
+  }();
+  return Capped(plan.Total(distance, unit, a, b), limit);
+}
+
+}  // namespace
+}  // namespace string_distance
+
+using string_distance::Algorithm;
+
+int64_t EditDistance(const EditCosts& costs, TextUnit unit, std::string_view a,
+                     std::string_view b, uint64_t limit) {
+  const string_distance::Plan plan{costs};
+  return plan.algorithm == Algorithm::Kernel && plan.IsExact()
+           ? string_distance::KernelDistance(plan.metric, unit, a, b, limit)
+           : string_distance::ConvertedDistance(costs, unit, a, b, limit);
+}
+
+void EditDistances(const EditCosts& costs, const DistanceBatch& batch,
+                   const uint64_t* limits, int64_t* out) {
+  const string_distance::Plan plan{costs};
+  switch (plan.algorithm) {
+    case Algorithm::Kernel:
+      string_distance::KernelDistances(plan.metric, batch,
+                                       plan.IsExact() ? limits : nullptr, out);
+      break;
+    case Algorithm::Weighted:
+      string_distance::WeightedDistances(plan.doubled, batch, out);
+      break;
+    case Algorithm::Hamming:
+      string_distance::HammingDistances(batch, out);
+      break;
+    case Algorithm::Generic:
+      string_distance::GenericDistances(costs, batch, out);
+      break;
+  }
+  if (plan.IsExact() && (!limits || plan.algorithm == Algorithm::Kernel)) {
+    return;
+  }
+  for (size_t i = 0; i < batch.count; ++i) {
+    const size_t at = batch.rows ? batch.rows[i] : i;
+    const int64_t distance = plan.Total(
+      out[at], batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
+    out[at] = limits ? string_distance::Capped(distance, limits[at]) : distance;
+  }
+}
+
+int64_t LargestEditDistance(const EditCosts& costs, size_t a,
+                            size_t b) noexcept {
+  const auto shorter = static_cast<int64_t>(std::min(a, b));
+  const auto longer = static_cast<int64_t>(std::max(a, b));
+  const int64_t pair =
+    std::min(costs.substitution, costs.insertion + costs.deletion);
+  const int64_t rest = a > b ? costs.deletion : costs.insertion;
+  return (pair >= kNotAllowed ? 0 : shorter * pair) +
+         (rest >= kNotAllowed ? 0 : (longer - shorter) * rest);
+}
+
+int64_t AlignmentDistance(TextUnit unit, std::string_view a, std::string_view b,
+                          uint64_t limit) {
+  return string_distance::KernelDistance(string_distance::EditMetric::Alignment,
+                                         unit, a, b, limit);
+}
+
+void AlignmentDistances(const DistanceBatch& batch, const uint64_t* limits,
+                        int64_t* out) {
+  string_distance::KernelDistances(string_distance::EditMetric::Alignment,
+                                   batch, limits, out);
+}
+
+}  // namespace irs

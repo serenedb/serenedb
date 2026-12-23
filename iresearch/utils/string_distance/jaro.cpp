@@ -307,7 +307,7 @@ class JaroPair {
       return 0;
     }
     const double similarity = score(common, crossed / 2);
-    return similarity < cutoff ? 0 : similarity;
+    return !(similarity >= cutoff) ? 0 : similarity;
   }
 
   template<typename Unit>
@@ -354,7 +354,7 @@ class JaroKernel {
   void OneEmpty(uint32_t at, size_t) noexcept { _out[at] = 0; }
 
   void BothEqual(uint32_t at) noexcept {
-    _out[at] = _cutoffs && _cutoffs[at] > 1 ? 0 : 1;
+    _out[at] = _cutoffs && !(1 >= _cutoffs[at]) ? 0 : 1;
   }
 
   void Pair(std::string_view a, std::string_view b, uint32_t at) {
@@ -380,7 +380,7 @@ class JaroKernel {
     for (size_t lane = 0; lane < group.count; ++lane) {
       const uint32_t at = group.at[lane];
       const double similarity = similarities[lane];
-      _out[at] = _cutoffs && similarity < _cutoffs[at] ? 0 : similarity;
+      _out[at] = _cutoffs && !(similarity >= _cutoffs[at]) ? 0 : similarity;
     }
   }
 

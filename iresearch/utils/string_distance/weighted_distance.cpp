@@ -29,24 +29,18 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance.hpp"
+#include "iresearch/utils/string_distance/edit_kernels.hpp"
 #include "iresearch/utils/string_distance/lanes.hpp"
 #include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
 
 #pragma clang diagnostic ignored "-Wpsabi"
 
-namespace irs {
-namespace string_distance {
+namespace irs::string_distance {
 namespace {
-
-struct SymmetricCosts {
-  int64_t gap;
-  int64_t substitution;
-};
 
 using Cell = uint16_t;
 using Cells = LaneWords<Cell>;
@@ -67,7 +61,7 @@ inline std::array<uint8_t, kLanes> PositionsOfLanes() noexcept {
 
 template<Isa kIsa>
 IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
-                                const SymmetricCosts& costs, Cell* distances,
+                                const WeightedCosts& costs, Cell* distances,
                                 InterruptBudget& budget) {
   using V = LaneVec<Cell>;
   std::array<Cells, kWordBits + 1> cells;
@@ -125,7 +119,7 @@ IRS_FORCE_INLINE void FillLanes(const LanePatterns& pattern, LaneGroup& group,
 
 class WeightedPair {
  public:
-  WeightedPair(const SymmetricCosts& costs,
+  WeightedPair(const WeightedCosts& costs,
                duckdb::ClientContext* context) noexcept
     : _costs{costs},
       _budget{context},
@@ -218,7 +212,7 @@ class WeightedPair {
     }
   }
 
-  SymmetricCosts _costs;
+  WeightedCosts _costs;
   InterruptBudget _budget;
   std::array<uint64_t, kInlineWords> _inline;
   Scratch _units;
@@ -233,7 +227,7 @@ class WeightedKernel {
   static constexpr bool kSharesPattern = false;
   static constexpr size_t kMaxUnits = kWordBits;
 
-  WeightedKernel(TextUnit unit, const SymmetricCosts& costs, int64_t* out,
+  WeightedKernel(TextUnit unit, const WeightedCosts& costs, int64_t* out,
                  duckdb::ClientContext* context)
     : _unit{unit}, _costs{costs}, _out{out}, _pair{costs, context} {}
 
@@ -260,57 +254,30 @@ class WeightedKernel {
 
  private:
   TextUnit _unit;
-  SymmetricCosts _costs;
+  WeightedCosts _costs;
   int64_t* _out;
   WeightedPair _pair;
 };
 
 }  // namespace
-}  // namespace string_distance
 
-void WeightedEditDistances(const EditCosts& costs, const DistanceBatch& batch,
-                           int64_t* out) {
-  SDB_ASSERT(costs.insertion >= 0 && costs.deletion >= 0 &&
-             costs.substitution >= 0);
-  const string_distance::SymmetricCosts doubled{
-    .gap = costs.insertion + costs.deletion,
-    .substitution = 2 * costs.substitution,
-  };
-  const auto for_each_row = [&](auto&& f) {
-    for (size_t i = 0; i < batch.count; ++i) {
-      const size_t at = batch.rows ? batch.rows[i] : i;
-      f(at, batch.a[at].AsView(), batch.b[at].AsView());
-    }
-  };
-  int64_t scale = 1;
-  if (doubled.substitution == doubled.gap) {
-    EditDistances(EditMetric::Levenshtein, batch, nullptr, out);
-    scale = doubled.gap;
-  } else if (doubled.substitution >= 2 * doubled.gap) {
-    EditDistances(EditMetric::Indel, batch, nullptr, out);
-    scale = doubled.gap;
-  } else if (std::max(doubled.gap, doubled.substitution) <=
-             string_distance::kMostLaneCost) {
-    string_distance::WeightedKernel kernel{batch.unit, doubled, out,
-                                           batch.context};
-    string_distance::RunLanes(kernel, batch);
-  } else {
-    string_distance::WeightedPair pair{doubled, batch.context};
-    for_each_row([&](size_t at, std::string_view a, std::string_view b) {
-      out[at] = pair.Run(batch.unit, a, b);
-    });
-  }
-  const int64_t skew = costs.insertion - costs.deletion;
-  for_each_row([&](size_t at, std::string_view a, std::string_view b) {
-    int64_t total = scale * out[at];
-    if (skew != 0) {
-      total +=
-        skew *
-        (static_cast<int64_t>(string_distance::CountUnits(batch.unit, b)) -
-         static_cast<int64_t>(string_distance::CountUnits(batch.unit, a)));
-    }
-    out[at] = total / 2;
-  });
+int64_t WeightedDistance(const WeightedCosts& costs, TextUnit unit,
+                         std::string_view a, std::string_view b) {
+  return WeightedPair{costs, nullptr}.Run(unit, a, b);
 }
 
-}  // namespace irs
+void WeightedDistances(const WeightedCosts& costs, const DistanceBatch& batch,
+                       int64_t* out) {
+  if (std::max(costs.gap, costs.substitution) <= kMostLaneCost) {
+    WeightedKernel kernel{batch.unit, costs, out, batch.context};
+    RunLanes(kernel, batch);
+    return;
+  }
+  WeightedPair pair{costs, batch.context};
+  for (size_t i = 0; i < batch.count; ++i) {
+    const size_t at = batch.rows ? batch.rows[i] : i;
+    out[at] = pair.Run(batch.unit, batch.a[at].AsView(), batch.b[at].AsView());
+  }
+}
+
+}  // namespace irs::string_distance

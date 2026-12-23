@@ -76,13 +76,13 @@ rows	levenshtein	damerau	jaro	jaccard	hamming
 4000	0	0	0	0	0
 
 query
-SELECT i, jaro_winkler_similarity(s, 'Zürich', cutoff) = 0 AS cut FROM (SELECT i, s, CASE i WHEN 0 THEN 1.0 WHEN 1 THEN 0.95 WHEN 3 THEN 0.5 WHEN 5 THEN 0.5 WHEN 6 THEN NULL END AS cutoff FROM words) WHERE i < 7 ORDER BY i
+SELECT i, jaro_winkler_similarity(s, 'Zürich', cutoff) = 0 AS cut FROM (SELECT i, s, CASE i WHEN 0 THEN 1.0 WHEN 1 THEN 0.95 WHEN 5 THEN 0.5 ELSE 0.9 END AS cutoff FROM words) WHERE i < 7 ORDER BY i
 ----
 i	cut
 0	f
 1	t
-2	NULL
+2	t
 3	NULL
-4	NULL
+4	t
 5	t
-6	NULL
+6	t

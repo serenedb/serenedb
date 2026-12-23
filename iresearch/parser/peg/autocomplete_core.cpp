@@ -81,7 +81,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(std::vector<AutoCo
 
 		D_ASSERT(BASE_SCORE - bonus >= 0);
 		auto score = idx_t(BASE_SCORE - bonus);
-		idx_t match_score = irs::EditDistance(irs::EditMetric::Indel, irs::TextUnit::ByteToLower,
+		idx_t match_score = irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower,
 		                                      std::string_view {str}.substr(0, prefix.size()), prefix);
 		auto type = available_suggestions[i].suggestion_type;
 		if (str[0] == '.') {

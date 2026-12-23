@@ -68,6 +68,7 @@ add_library(
     pg_datetime_text_test.cpp
     connector/duckdb_search_filter_builder_test.cpp
     connector/duckdb_search_sink_writer_test.cpp
+    connector/file_manifest_test.cpp
     connector/inet_terms_test.cpp
     connector/pg_filter_pushdown_test.cpp
     connector/pg_progress_registry_test.cpp

@@ -256,7 +256,7 @@ std::vector<IcebergEqualityDeleteReadColumn> IcebergMultiFileReader::AddEquality
 	return result;
 }
 
-static void ApplyFieldMapping(MultiFileColumnDefinition &col, const std::vector<IcebergFieldMapping> &mappings,
+static void ApplyFieldMapping(MultiFileColumnDefinition &col, std::span<const IcebergFieldMapping> mappings,
                               const case_insensitive_map_t<idx_t> &fields, ClientContext &context,
                               optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
 	if (!col.identifier.IsNull()) {
@@ -312,7 +312,7 @@ void IcebergMultiFileReader::ApplyPartitionConstants(const irs::containers::Node
 		auto field_id = column.GetIdentifierFieldId();
 		auto value = constants.find(field_id);
 		if (!local_ids.count(field_id) && value != constants.end() && !value->second.IsNull()) {
-			reader_data.constant_map.Add(MultiFileGlobalIndex(i), value->second);
+			reader_data.constant_map.Add(MultiFileGlobalIndex(i), value->second.DefaultCastAs(column.type));
 		}
 	}
 }
@@ -341,7 +341,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
     MultiFileReaderData &reader_data, const MultiFileBindData &bind_data,
     const std::vector<MultiFileColumnDefinition> &global_columns, const std::vector<ColumnIndex> &global_column_ids,
     optional_ptr<TableFilterSet> table_filters, ClientContext &context, MultiFileGlobalState &gstate,
-    const IcebergTableMetadataSchemas &schemas, const std::vector<IcebergFieldMapping> &mappings,
+    const IcebergTableMetadataSchemas &schemas, std::span<const IcebergFieldMapping> mappings,
     IcebergDeletePlan delete_plan, const irs::containers::NodeHashMap<int32_t, Value> &partition_constants) {
 	auto &iceberg_state = gstate.multi_file_reader_state->Cast<IcebergMultiFileReaderGlobalState>();
 	auto file_id = reader_data.reader->file_list_idx.GetIndex();

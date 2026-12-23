@@ -17,6 +17,8 @@ public:
 	int32_t field_id = NumericLimits<int32_t>::Maximum();
 	//! "Fields which exist only in the Iceberg schema and not in imported data files may use an empty names list."
 	case_insensitive_map_t<idx_t> field_mapping_indexes;
+
+	bool operator==(const IcebergFieldMapping &) const = default;
 };
 
 } // namespace duckdb

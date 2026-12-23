@@ -144,8 +144,6 @@ struct ViewFastPath {
   bool samples_files = false;
   bool fixed_columns = false;
   bool is_glob = false;
-  // 0 = not pinned. Set at query time from the index's commit payload.
-  int64_t pinned_iceberg_snapshot_id = 0;
   PkSpec pk_spec;
   // ExternalColumnKey: the key columns in order (any types, count >= 1);
   // empty for ExternalPostgresCtid (keyed on the virtual duckdb rowid).
@@ -159,9 +157,15 @@ struct ViewFastPath {
   // ORDER BY drops no rows). Everything else refreshes by rebuild.
   bool supports_delta = false;
 
+  bool ReadsIceberg() const { return function_name == "iceberg_scan"; }
+
   bool NamesReaderColumns() const {
-    return !projection_columns.empty() && column_aliases.empty();
+    return !projection_columns.empty() &&
+           (column_aliases.empty() || ReadsIceberg());
   }
+
+  std::vector<duckdb::Identifier> SourceNames(
+    const std::vector<duckdb::Identifier>& names) const;
 
   ViewColumnKind KindOf(duckdb::idx_t view_column) const {
     return column_kinds.empty() ? ViewColumnKind::Plain
@@ -190,6 +194,13 @@ std::unique_ptr<duckdb::LogicalGet> BindTableScan(
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp,
   std::shared_ptr<duckdb::MultiFileList> files = nullptr);
+
+struct IcebergFilesInfo;
+
+std::unique_ptr<duckdb::LogicalGet> BindIcebergFiles(
+  duckdb::ClientContext& context, ViewFastPath fp,
+  std::shared_ptr<duckdb::MultiFileList> files,
+  std::shared_ptr<IcebergFilesInfo> info);
 
 duckdb::MultiFileOptions ReaderFileOptions(duckdb::ClientContext& context,
                                            const ViewFastPath& fp);

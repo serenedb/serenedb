@@ -51,6 +51,7 @@
 #include <iresearch/parser/tableref/basetableref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/bind_context.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression_binder/table_function_binder.hpp>
@@ -60,6 +61,8 @@
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 
+#include "connector/iceberg_files_reader.h"
+#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 
 namespace sdb::connector {
@@ -319,10 +322,8 @@ ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
 }
 
 ViewFastPath IcebergFastPath(ViewFastPath out, const ViewBody& body) {
-  if (body.all_columns) {
-    out.projection_columns.clear();
-  }
   out.function_name = kIcebergScan;
+  out.column_aliases = body.source.column_name_alias;
   out.is_glob = true;
   out.pk_spec = PkSpec::FileIndexPlusRowNumber;
   out.supports_filters = true;
@@ -374,9 +375,6 @@ std::optional<ViewFastPath> ExternalFastPath(
 std::optional<ViewFastPath> ResolveTableSource(
   duckdb::Binder& binder, ViewBody body,
   std::span<const std::string> key_columns) {
-  if (body.all_columns && !body.source.column_name_alias.empty()) {
-    body.projection_columns.clear();
-  }
   auto& retriever = binder.EntryRetriever();
   auto name = body.source.Cast<duckdb::BaseTableRef>().GetQualifiedName();
   duckdb::Binder::BindSchemaOrCatalog(binder.context, name);
@@ -409,6 +407,9 @@ std::optional<ViewFastPath> ResolveTableSource(
     return IcebergFastPath(std::move(out), body);
   }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
+    if (body.all_columns && !body.source.column_name_alias.empty()) {
+      out.projection_columns.clear();
+    }
     return ExternalFastPath(table, std::move(out), key_columns);
   }
   return std::nullopt;
@@ -483,9 +484,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   out.named_params = std::move(named_params);
   out.is_glob =
     duckdb::FileSystem::HasGlob(out.args[0].GetValue<std::string>());
-  if (name != kIcebergScan || !body.all_columns) {
-    out.projection_columns = std::move(body.projection_columns);
-  }
+  out.projection_columns = std::move(body.projection_columns);
   out.column_kinds = std::move(body.column_kinds);
   out.column_aliases = body.source.column_name_alias;
   out.pk_spec =
@@ -517,6 +516,14 @@ std::optional<ViewFastPath> ResolveViewFastPath(
     return ResolveFunctionSource(*binder, std::move(*body));
   }
   return std::nullopt;
+}
+
+std::vector<duckdb::Identifier> ViewFastPath::SourceNames(
+  const std::vector<duckdb::Identifier>& names) const {
+  auto source_names = duckdb::BindContext::AliasColumnNames(
+    duckdb::Identifier{function_name}, names, column_aliases);
+  duckdb::QueryResult::DeduplicateColumns(source_names);
+  return source_names;
 }
 
 duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
@@ -587,29 +594,27 @@ std::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
     std::move(types), std::move(names), std::move(virtual_columns));
 }
 
-std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp) {
+duckdb::TableCatalogEntry& FindCatalogTable(duckdb::ClientContext& context,
+                                            const ViewFastPath& fp) {
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  auto& entry =
-    duckdb::Catalog::GetEntry(
-      context, duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
-                            duckdb::Identifier{fp.catalog_ref->schema},
-                            duckdb::Identifier{fp.catalog_ref->table}))
-      .Cast<duckdb::TableCatalogEntry>();
-  std::optional<duckdb::BoundAtClause> at_clause;
-  if (fp.pinned_iceberg_snapshot_id != 0) {
-    at_clause.emplace("version",
-                      duckdb::Value::BIGINT(fp.pinned_iceberg_snapshot_id));
-  }
+  return duckdb::Catalog::GetEntry(
+           context, duckdb::CatalogType::TABLE_ENTRY,
+           duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->catalog},
+                                 duckdb::Identifier{fp.catalog_ref->schema},
+                                 duckdb::Identifier{fp.catalog_ref->table}))
+    .Cast<duckdb::TableCatalogEntry>();
+}
+
+std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
+  duckdb::ClientContext& context, const ViewFastPath& fp) {
   return BindTableScan(
-    context, entry,
+    context, FindCatalogTable(context, fp),
     duckdb::EntryLookupInfo{
       duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->table}),
-      at_clause ? &*at_clause : nullptr, duckdb::QueryErrorContext{}});
+      duckdb::QualifiedName(duckdb::Identifier{fp.catalog_ref->table}), nullptr,
+      duckdb::QueryErrorContext{}});
 }
 
 struct ReaderCall {
@@ -624,9 +629,6 @@ ReaderCall BindReaderCall(duckdb::ClientContext& context,
   auto& reader =
     duckdb::Catalog::GetBuiltinEntry<duckdb::TableFunctionCatalogEntry>(
       context, duckdb::Identifier{fp.function_name});
-  const bool pin_snapshot =
-    fp.pinned_iceberg_snapshot_id != 0 && fp.function_name == "iceberg_scan";
-  const duckdb::Identifier snapshot_param{"snapshot_from_id"};
   std::vector<std::unique_ptr<duckdb::Expression>> positional;
   positional.reserve(fp.args.size());
   for (const auto& arg : fp.args) {
@@ -636,19 +638,10 @@ ReaderCall BindReaderCall(duckdb::ClientContext& context,
   std::vector<
     std::pair<duckdb::Identifier, std::unique_ptr<duckdb::Expression>>>
     named;
-  named.reserve(fp.named_params.size() + 1);
+  named.reserve(fp.named_params.size());
   for (const auto& [name, value] : fp.named_params) {
-    if (pin_snapshot && name == snapshot_param) {
-      continue;
-    }
     named.emplace_back(
       name, std::make_unique<duckdb::BoundConstantExpression>(value));
-  }
-  if (pin_snapshot) {
-    named.emplace_back(
-      snapshot_param,
-      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value::UBIGINT(
-        static_cast<uint64_t>(fp.pinned_iceberg_snapshot_id))));
   }
   duckdb::FunctionBinder function_binder{context};
   std::vector<duckdb::Value> parameters;
@@ -669,9 +662,9 @@ ReaderCall BindReaderCall(duckdb::ClientContext& context,
 }
 
 std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
-  duckdb::ClientContext& context, const ViewFastPath& fp,
+  duckdb::ClientContext& context, const ViewFastPath& fp, ReaderCall call,
   std::shared_ptr<duckdb::MultiFileList> files) {
-  auto [function, parameters, named_parameters] = BindReaderCall(context, fp);
+  auto& [function, parameters, named_parameters] = call;
   std::vector<duckdb::LogicalType> input_table_types;
   std::vector<duckdb::Identifier> input_table_names;
   duckdb::TableFunctionRef ref;
@@ -710,30 +703,52 @@ std::unique_ptr<duckdb::LogicalGet> BindTableScan(
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp,
   std::shared_ptr<duckdb::MultiFileList> files) {
-  auto get = fp.catalog_ref ? BindCatalogSource(context, fp)
-                            : BindReaderSource(context, fp, std::move(files));
-  if (fp.function_name == "iceberg_scan") {
+  auto get = fp.catalog_ref
+               ? BindCatalogSource(context, fp)
+               : BindReaderSource(context, fp, BindReaderCall(context, fp),
+                                  std::move(files));
+  if (fp.ReadsIceberg()) {
     EnableIcebergSort(get->bind_data.get());
   }
   return get;
 }
 
+std::unique_ptr<duckdb::LogicalGet> BindIcebergFiles(
+  duckdb::ClientContext& context, ViewFastPath fp,
+  std::shared_ptr<duckdb::MultiFileList> files,
+  std::shared_ptr<IcebergFilesInfo> info) {
+  if (fp.catalog_ref) {
+    FindCatalogTable(context, fp)
+      .Cast<duckdb::IcebergTableSchemaVersion>()
+      .PrepareIcebergScanFromEntry(context);
+    fp.args = {duckdb::Value{files->GetFirstFile().path}};
+  }
+  auto call = BindReaderCall(context, fp);
+  call.function.function_info = std::move(info);
+  call.function.get_multi_file_reader = IcebergFilesReader::Create;
+  call.function.get_virtual_columns = nullptr;
+  return BindReaderSource(context, fp, std::move(call), std::move(files));
+}
+
 duckdb::MultiFileOptions ReaderFileOptions(duckdb::ClientContext& context,
                                            const ViewFastPath& fp) {
   duckdb::MultiFileOptions options;
-  if (fp.catalog_ref) {
-    return options;
+  if (!fp.catalog_ref) {
+    duckdb::MultiFileReader reader;
+    for (const auto& [name, value] :
+         BindReaderCall(context, fp).named_parameters) {
+      reader.ParseOption(name, value, options, context);
+    }
   }
-  duckdb::MultiFileReader reader;
-  for (const auto& [name, value] :
-       BindReaderCall(context, fp).named_parameters) {
-    reader.ParseOption(name, value, options, context);
+  if (fp.ReadsIceberg()) {
+    options.auto_detect_hive_partitioning = false;
+    options.hive_partitioning = false;
   }
   return options;
 }
 
 std::string FormatLookupLabel(const ViewFastPath& fp) {
-  if (fp.function_name == "iceberg_scan") {
+  if (fp.ReadsIceberg()) {
     return "iceberg";
   }
   std::string_view name = fp.function_name;

@@ -201,7 +201,7 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnView(
     }
     if (!taken && !info->manifest && IsFilePkSpec(fp->pk_spec)) {
       info->manifest = std::make_shared<search::FileManifest>(CaptureManifest(
-        context, leaf->bind_data->Cast<duckdb::MultiFileBindData>()));
+        context, *fp, leaf->bind_data->Cast<duckdb::MultiFileBindData>()));
       if (!IsGlobPK(fp->pk_spec) && info->manifest->entries.size() > 1) {
         const auto path = fp->args[0].GetValue<std::string>();
         THROW_SQL_ERROR(

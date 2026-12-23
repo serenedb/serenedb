@@ -43,8 +43,12 @@ bool ExternalFileCacheUtil::ChangedSinceIndexed(const ExtendedOpenFileInfo &inde
 }
 
 void ExternalFileCacheUtil::ThrowChangedSinceIndexed(const std::string &path, const std::string &index) {
+	ThrowIndexOutOfDate(index, absl::StrCat("file \"", path, "\" changed"));
+}
+
+void ExternalFileCacheUtil::ThrowIndexOutOfDate(const std::string &index, std::string_view reason) {
 	throw IOException({{"sqlstate", "55000"}, {"hint", absl::StrCat("Run REINDEX INDEX \"", index, "\".")}},
-	                  absl::StrCat("index \"", index, "\" is out of date: file \"", path, "\" changed"));
+	                  absl::StrCat("index \"", index, "\" is out of date: ", reason));
 }
 
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFileInfo &info,

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/enums/cache_validation_mode.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/file_system.hpp>
@@ -38,6 +39,8 @@
 #include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/iceberg/core/metadata/schema/iceberg_column_definition.hpp"
+#include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
@@ -77,6 +80,14 @@ const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
   const duckdb::MultiFileBindData& bind) {
   return bind.reader_bind.schema.empty() ? bind.columns
                                          : bind.reader_bind.schema;
+}
+
+void FillDataFile(const duckdb::IcebergMultiFileList& list,
+                  const duckdb::OpenFileInfo& file, duckdb::idx_t listing_idx,
+                  search::FileManifestEntry& entry) {
+  entry.size = file.extended_info->file_size.GetIndex();
+  entry.partition_constants =
+    list.GetScanPlanner().GetPartitionConstants(listing_idx);
 }
 
 }  // namespace
@@ -120,6 +131,7 @@ std::vector<duckdb::OpenFileInfo> ListSourceFiles(
 }
 
 search::FileManifest CaptureManifest(duckdb::ClientContext& context,
+                                     const ViewFastPath& fast_path,
                                      duckdb::MultiFileBindData& bind) {
   auto files = ListSourceFiles(*bind.file_list);
   search::FileManifest manifest;
@@ -131,16 +143,51 @@ search::FileManifest CaptureManifest(duckdb::ClientContext& context,
         info.snapshot) {
       manifest.version = info.snapshot->snapshot_id.value_or(0);
     }
+    manifest.table = TableColumnsOf(fast_path, bind);
   }
   for (size_t i = 0; i < files.size(); ++i) {
     auto& entry = manifest.entries[i];
     entry.file_id = i;
     entry.path = files[i].path;
-    if (!iceberg_list) {
+    if (iceberg_list) {
+      FillDataFile(*iceberg_list, files[i], i, entry);
+    } else {
       FillFileIdentity(context, files[i], entry);
     }
   }
   return manifest;
+}
+
+search::IcebergTableColumns TableColumnsOf(
+  const ViewFastPath& fast_path, const duckdb::MultiFileBindData& bind) {
+  const auto& metadata =
+    dynamic_cast<const duckdb::IcebergMultiFileList&>(*bind.file_list)
+      .GetScanPlanner()
+      .GetMetadata();
+  search::IcebergTableColumns table{.columns = bind.reader_bind.schema,
+                                    .name_mappings = metadata.mappings};
+  duckdb::case_insensitive_set_t names;
+  auto source_names = fast_path.SourceNames(bind.names);
+  for (size_t i = 0; i < table.columns.size(); ++i) {
+    names.insert(source_names[i].GetIdentifierName());
+    table.columns[i].name = std::move(source_names[i]);
+  }
+  std::vector<const duckdb::IcebergTableSchema*> schemas;
+  metadata.GetSchemas().ForEachSchema(
+    [&](const duckdb::IcebergTableSchema& schema) {
+      schemas.push_back(&schema);
+    });
+  absl::c_sort(schemas, [](const auto* lhs, const auto* rhs) {
+    return lhs->schema_id > rhs->schema_id;
+  });
+  for (const auto* schema : schemas) {
+    for (const auto& column : schema->columns) {
+      if (names.insert(column->name).second) {
+        table.former_columns.push_back(column->GetMultiFileColumnDefinition());
+      }
+    }
+  }
+  return table;
 }
 
 bool SnapshotIsAncestor(const duckdb::IcebergMultiFileList& list,
@@ -217,6 +264,11 @@ bool ExtractMaskRows(duckdb::IcebergMultiFileList& list,
 }
 
 }  // namespace
+
+void IcebergObserve::Fill(const duckdb::OpenFileInfo& file,
+                          search::FileManifestEntry& live) const {
+  FillDataFile(_list, file, live.file_id, live);
+}
 
 bool IcebergObserve::Same(const search::FileManifestEntry&,
                           const search::FileManifestEntry& live) const {

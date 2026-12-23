@@ -68,6 +68,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   struct FileConstant {
     duckdb::idx_t column;
     std::optional<std::string> partition;
+    std::optional<int32_t> partition_field;
     std::unique_ptr<duckdb::ExpressionFilter> filter;
   };
 
@@ -99,6 +100,10 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   void ListColumns(duckdb::ClientContext& context);
   void FindDerivedColumns(duckdb::ClientContext& context,
                           const duckdb::MultiFileOptions& options);
+  const duckdb::MultiFileColumnDefinition* FindPartitionField(
+    const duckdb::Identifier& name) const;
+  std::vector<duckdb::MultiFileColumnDefinition> FindTableColumns(
+    duckdb::ClientContext& context) const;
   void BindFiles(duckdb::ClientContext& context, duckdb::idx_t hit);
   void StartLookup(duckdb::ClientContext& context,
                    const duckdb::TableFilterSet* pushed_filters);
@@ -133,6 +138,7 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::optional<RowNumber> _row_number;
   AskedColumns _asked;
   std::string _index_name;
+  const search::IcebergTableColumns* _table = nullptr;
   std::vector<const search::FileManifestEntry*> _files;
   irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
   irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;

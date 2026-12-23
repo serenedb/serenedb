@@ -460,9 +460,11 @@ std::vector<EqRow> ParseEqRows(
     }
     uint64_t pos = source - columns.begin();
     if (!fast_path.projection_columns.empty()) {
-      const auto name = source->name.GetIdentifierName();
+      const auto& name = pos < fast_path.column_aliases.size()
+                           ? fast_path.column_aliases[pos]
+                           : source->name;
       const auto it = absl::c_find_if(fast_path.projection_columns,
-                                      [&](const auto& p) { return p == name; });
+                                      [&](const auto& p) { return name == p; });
       if (it == fast_path.projection_columns.end()) {
         return std::nullopt;
       }
@@ -729,24 +731,32 @@ void DemoteEqCoveredToRescan(const Source& src, FileDiff& files,
 // listing holds unchanged files -- only uniqueness matters. `file_base`
 // returns the base for the pass statement.
 std::shared_ptr<search::FileManifest> BuildNextManifest(
-  const search::FileManifest& manifest, FileDiff& files, uint64_t& file_base) {
+  const Source& src, const search::FileManifest& manifest, FileDiff& files,
+  uint64_t& file_base) {
   auto manifest_next = std::make_shared<search::FileManifest>();
   manifest_next->entries.reserve(manifest.entries.size() + files.scan.size());
   irs::containers::FlatHashSet<uint64_t> dead_ids{files.del_files.begin(),
                                                   files.del_files.end()};
   file_base = 0;
+  for (auto& entry : files.renewed) {
+    const auto id = entry.file_id;
+    if (!dead_ids.contains(id)) {
+      manifest_next->entries.emplace(id, std::move(entry));
+    }
+  }
   for (const auto& [id, entry] : manifest.entries) {
     if (dead_ids.contains(id)) {
       continue;
     }
     file_base = std::max(file_base, id + 1);
-    manifest_next->entries.emplace(id, entry);
+    manifest_next->entries.try_emplace(id, entry);
   }
   for (auto& entry : files.scan) {
     entry.file_id += file_base;
     manifest_next->entries.emplace(entry.file_id, entry);
   }
   manifest_next->version = files.version;
+  manifest_next->table = src.table;
   return manifest_next;
 }
 
@@ -768,7 +778,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
     }
   }
   uint64_t file_base = 0;
-  auto manifest_next = BuildNextManifest(manifest, files, file_base);
+  auto manifest_next = BuildNextManifest(src, manifest, files, file_base);
   std::vector<IcebergObserve::DeleteMask> masks;
   if constexpr (kIceberg) {
     masks = std::move(observe.del_masks);
@@ -826,13 +836,11 @@ ReindexOutcome RunRefresh(duckdb::ClientContext& context,
 
   if (files.Empty()) {
     if constexpr (kIceberg) {
-      if (files.version != manifest.version) {
-        // Identical files under a moved pin: restamp so reads never pin an
-        // expiring snapshot.
-        auto restamped = std::make_shared<search::FileManifest>(manifest);
-        restamped->version = files.version;
-        PassConnection{context, conn_ctx, target}.Commit(target, {}, {}, {},
-                                                         std::move(restamped));
+      if (files.version != manifest.version || src.table != manifest.table) {
+        uint64_t file_base = 0;
+        PassConnection{context, conn_ctx, target}.Commit(
+          target, {}, {}, {},
+          BuildNextManifest(src, manifest, files, file_base));
       }
     }
     return {ReindexAction::UpToDate, files.added, files.changed, files.removed};
@@ -912,8 +920,27 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
     if (const auto& info = planner.GetSnapshot(); info.snapshot) {
       src.version = info.snapshot->snapshot_id.value_or(0);
     }
+    src.table = TableColumnsOf(src.fast_path, mfbd);
   }
   return src;
+}
+
+bool FieldsMoved(const ViewFastPath& fast_path,
+                 std::span<const duckdb::MultiFileColumnDefinition> indexed,
+                 std::span<const duckdb::MultiFileColumnDefinition> current) {
+  const auto same_field = [](const auto& lhs, const auto& rhs) {
+    return duckdb::Value::NotDistinctFrom(lhs.identifier, rhs.identifier);
+  };
+  if (fast_path.projection_columns.empty()) {
+    return indexed.size() > current.size() ||
+           !absl::c_equal(indexed, current.first(indexed.size()), same_field);
+  }
+  return absl::c_any_of(indexed, [&](const auto& column) {
+    const auto it = absl::c_find_if(current, [&](const auto& candidate) {
+      return candidate.name == column.name;
+    });
+    return it != current.end() && !same_field(*it, column);
+  });
 }
 
 ReindexOutcome RunPass(duckdb::ClientContext& context,
@@ -935,9 +962,22 @@ ReindexOutcome RunPass(duckdb::ClientContext& context,
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }
-  if (src->version && src->version == manifest->version) {
+  const bool same_snapshot = src->version && src->version == manifest->version;
+  if (same_snapshot && src->table == manifest->table) {
     // An unmoved pin proves an empty diff (a died pass never advances the
     // manifest version). Most periodic ticks land here.
+    return {ReindexAction::UpToDate, 0, 0, 0, 0};
+  }
+  if (FieldsMoved(src->fast_path, manifest->table.columns,
+                  src->table.columns)) {
+    RunFullRebuild(context, conn_ctx, target);
+    return {};
+  }
+  if (same_snapshot && !manifest->table.columns.empty()) {
+    auto manifest_next = std::make_shared<search::FileManifest>(*manifest);
+    manifest_next->table = std::move(src->table);
+    PassConnection{context, conn_ctx, target}.Commit(target, {}, {}, {},
+                                                     std::move(manifest_next));
     return {ReindexAction::UpToDate, 0, 0, 0, 0};
   }
   src->files = ListSourceFiles(*src->list);

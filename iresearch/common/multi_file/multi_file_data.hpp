@@ -55,6 +55,7 @@ struct HivePartitioningIndex {
 
 struct MultiFileColumnDefinition {
 public:
+	MultiFileColumnDefinition() = default;
 	MultiFileColumnDefinition(Identifier name_p, LogicalType type_p)
 	    : name(std::move(name_p)), type(std::move(type_p)) {
 	}
@@ -78,6 +79,12 @@ public:
 			identifier = other.identifier;
 		}
 		return *this;
+	}
+
+	bool operator==(const MultiFileColumnDefinition &other) const {
+		return name == other.name && type == other.type && children == other.children &&
+		       ParsedExpression::Equals(default_expression, other.default_expression) &&
+		       Value::NotDistinctFrom(identifier, other.identifier);
 	}
 
 public:

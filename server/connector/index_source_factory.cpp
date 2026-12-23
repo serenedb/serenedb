@@ -51,16 +51,7 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
                 "`SELECT * FROM <reader>(literal_args)` over a recognised "
                 "fast-path source (read_parquet/csv/json/...)"));
     }
-    // Copy: the bind data outlives this execution, and the snapshot pin below
-    // is per-execution state.
     auto fp = *vbd.fast_path;
-    // Re-bind must target the same source version these docs were built
-    // from: the pin travels with the pinned snapshot's manifest, so a
-    // refresh mid-query cannot skew this read. No manifest = an external-pk
-    // view index, which has no pin to carry.
-    if (manifest) {
-      fp.pinned_iceberg_snapshot_id = manifest->version;
-    }
     if (fp.catalog_ref && IsExternalPK(fp.pk_spec)) {
       return std::make_unique<ExternalLookupIndexSource>(
         context, std::move(fp), projected_columns, projected_types,

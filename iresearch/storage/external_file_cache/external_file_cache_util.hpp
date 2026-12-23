@@ -28,6 +28,7 @@ struct ExternalFileCacheUtil {
 
 	DUCKDB_API static bool ChangedSinceIndexed(const ExtendedOpenFileInfo &indexed, const CacheValidationInfo &current);
 	[[noreturn]] DUCKDB_API static void ThrowChangedSinceIndexed(const std::string &path, const std::string &index);
+	[[noreturn]] DUCKDB_API static void ThrowIndexOutOfDate(const std::string &index, std::string_view reason);
 
 	//! Get the cache validation mode in order of file open info, client context (for client-local settings), or
 	//! database config.

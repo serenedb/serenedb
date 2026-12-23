@@ -1,5 +1,5 @@
 """What the fake object stores share: a threaded HTTP server in the test process
-that counts requests by kind, a ranged read held in the middle of its body
+that counts requests by kind, a read held in the middle of its body
 (`hold_read`), and the path, date, listing and ranged-read rules S3 and Azure
 Blob Storage have in common.
 """
@@ -124,7 +124,7 @@ class FakeStore:
             self.requests[kind] += 1
 
     def hold_read(self, name: str, after: int, every: bool = False) -> None:
-        """The next ranged read of more than [after] bytes of an object whose name contains [name],
+        """The next read of more than [after] bytes of an object whose name contains [name],
         or each one when [every], sets `read_held`, sends [after] of them, and sends the rest once
         `read_resumed` is set. It gives up after ten seconds, before a client's deadline, and clears
         `read_held`: what returns while `read_held` is set did not wait for the rest."""

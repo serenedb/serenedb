@@ -223,6 +223,7 @@ void ClientContext::Destroy() {
 }
 
 void ClientContext::ProcessError(ErrorData &error, std::string_view query) const {
+	SetInterruptReason(error);
 	error.FinalizeError();
 	if (Settings::Get<ErrorsAsJSONSetting>(*this)) {
 		error.ConvertErrorToJSON();
@@ -1072,6 +1073,8 @@ void ClientContext::SetDeadline(optional_idx deadline) {
 
 void ClientContext::SuppressInterrupts() {
 	interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
+	scheduler_account->interrupts.SetDeadline(optional_idx());
+	scheduler_account->interrupts.Clear();
 }
 
 static bool DeadlinePassed(const ClientContext &context) {
@@ -1089,6 +1092,12 @@ void ClientContext::InterruptCheck() const {
 
 bool ClientContext::InterruptPending() const {
 	return IsInterrupted() || DeadlinePassed(*this);
+}
+
+void ClientContext::SetInterruptReason(ErrorData &error) const {
+	if (error.Type() == ExceptionType::INTERRUPT && DeadlinePassed(*this)) {
+		error = ErrorData(ExceptionType::INTERRUPT, InterruptException::TIMEOUT_MESSAGE);
+	}
 }
 
 void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info) {
@@ -1143,7 +1152,7 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 			}
 			throw TransactionException("cannot commit - no transaction is active");
 		}
-		scheduler_account->interrupts.SetDeadline(optional_idx());
+		SetDeadline(optional_idx());
 		transaction.Commit();
 		// The commit is irreversible, so ignore interrupts until the next query.
 		SuppressInterrupts();

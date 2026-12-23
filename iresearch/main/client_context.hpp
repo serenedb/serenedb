@@ -240,6 +240,8 @@ public:
 	DUCKDB_API void InterruptCheck() const;
 	//! Whether InterruptCheck would throw
 	DUCKDB_API bool InterruptPending() const;
+	//! A wait throws the same error for a cancel and for the time limit: names the limit once it has passed
+	DUCKDB_API void SetInterruptReason(ErrorData &error) const;
 
 	template <typename F>
 	void Await(const F &condition) {

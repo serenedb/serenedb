@@ -124,6 +124,7 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(Iceberg
 					provider = std::make_unique<ServerSideScanPlanProvider>(std::move(plan));
 				}
 			} catch (std::exception &ex) {
+				context.context.InterruptCheck();
 				ErrorData error(ex);
 				DUCKDB_LOG_WARNING(context.context, "Scan planning failed, Plan resulted in error: %s",
 				                   error.Message());

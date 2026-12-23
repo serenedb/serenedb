@@ -8,11 +8,8 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
-#include <atomic>
-#include <chrono>
-#include <vector>
+#include <memory>
 
 #include "iresearch/common/optional_idx.hpp"
 
@@ -28,22 +25,23 @@ protected:
 
 class InterruptListeners {
 public:
+	InterruptListeners();
+
 	void Interrupt();
 	void Clear();
+	//! Interrupts whoever listens from now on when [ticks] pass
+	void SetDeadline(optional_idx ticks);
+	//! Whether a listener would be interrupted at once
+	bool Raised();
 	void Listen(InterruptListener &listener);
 	void Unlisten(InterruptListener &listener);
 	//! Waits for [duration] or an interrupt, whichever comes first: false on an interrupt
 	bool Sleep(absl::Duration duration);
 
-	void SetDeadline(optional_idx ticks);
-	std::chrono::steady_clock::time_point Deadline() const;
-	const char *StopReason();
-
 private:
-	absl::Mutex lock;
-	bool interrupted ABSL_GUARDED_BY(lock) = false;
-	std::vector<InterruptListener *> listeners ABSL_GUARDED_BY(lock);
-	std::atomic<optional_idx> deadline {};
+	struct State;
+
+	const std::shared_ptr<State> state;
 };
 
 //! Raises a flag under [lock] when [listeners] fire while it lives, so that a wait on [lock] can end on an interrupt.

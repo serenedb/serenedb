@@ -53,7 +53,7 @@ A connection string is a list of `key=value` pairs separated by spaces, such as 
 
 An unknown key fails with `Unrecognized ClickHouse connection option "<key>"`.
 
-Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` is what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
+Requests to ClickHouse keep their connections open for the next request the way every HTTP request does, following `http_keep_alive`, `http_connect_timeout_ms`, `http_retries` and `http_proxy`. They have no read timeout, so `ch_statement_timeout_millis` and [`statement_timeout`](../../reference/settings.md#session-and-postgresql-compatibility) are what bounds a long query. A scan of a MergeTree table of more than half a million rows, without a pushed `ORDER BY` or `LIMIT`, reads ranges of the table's first primary-key column in parallel, one request each, a range per 262,144 rows and at most `threads` ranges. An attached database remembers which of its ClickHouse databases exist, like the tables it has read, until `clickhouse_clear_cache()`.
 
 A URI has the form `clickhouse://user:password@host:port/database`. Other options follow a `?`, joined with `&`, such as `?compression=zstd`. The scheme `clickhouses://` turns on `secure`.
 

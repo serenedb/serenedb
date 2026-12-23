@@ -77,7 +77,7 @@ public:
 	}
 
 	void ExecuteTask() override {
-		if (context.IsInterrupted()) {
+		if (context.InterruptPending()) {
 			result->SetError(ErrorData(InterruptException()));
 			throw InterruptException();
 		}

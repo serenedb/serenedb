@@ -20,7 +20,9 @@ CallerScope::~CallerScope() {
 }
 
 void CallerScope::Interrupted() noexcept {
-	context.Interrupt();
+	if (context.caller->IsInterrupted()) {
+		context.Interrupt();
+	}
 }
 
 } // namespace duckdb

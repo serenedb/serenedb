@@ -1041,7 +1041,9 @@ void RunReindex(duckdb::ClientContext& context, const std::string& name,
       run.outcome = RunAttempt(context, conn_ctx, target, storage);
     } catch (const std::exception& ex) {
       if (!SourceMoved(ex)) {
-        run.error = irs::pg::ToSqlError(ex).errmsg;
+        duckdb::ErrorData error{ex};
+        context.SetInterruptReason(error);
+        run.error = irs::pg::ToSqlError(error).errmsg;
         throw;
       }
       SDB_DEBUG(SEARCH, "reindex \"", name, "\" attempt ", attempt,

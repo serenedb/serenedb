@@ -593,6 +593,8 @@ rest_api_objects::LoadTableResult IRCAPI::CommitNewTable(ClientContext &context,
 	} catch (const HTTPException &) {
 		// Non-200 already classified by HTTP status; rethrow so the status survives.
 		throw;
+	} catch (const InterruptException &) {
+		throw;
 	} catch (const std::exception &e) {
 		throw InvalidConfigurationException("Request to '%s' failed: %s", url_builder.GetURLEncoded(), e.what());
 	}

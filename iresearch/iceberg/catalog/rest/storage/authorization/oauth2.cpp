@@ -138,7 +138,7 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 	try {
 		auto endpoint_builder = IRCEndpointBuilder::FromURL(uri);
 		response = APIUtils::Request(irs::http::Method::Post, context, endpoint_builder, headers, post_data);
-	} catch (std::exception &ex) {
+	} catch (const IOException &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
 		ErrorData error(ex);
 		throw InvalidConfigurationException("Could not get token from %s: %s", uri, error.RawMessage());
@@ -552,6 +552,8 @@ void OAuth2Authorization::RefreshAccessTokenUnlocked(ClientContext &context) {
 	if (credentials->grant_type == OAuth2GrantType::REFRESH_TOKEN) {
 		try {
 			token_response = FetchOAuth2TokenResponse(context, *credentials, uri, scope);
+		} catch (const InterruptException &) {
+			throw;
 		} catch (std::exception &) {
 			// A failed refresh-token grant can fall back to client credentials.
 			const auto &client = GetClientCredentials(*credentials);

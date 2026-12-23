@@ -539,13 +539,6 @@ class Stream::Statement final : public duckdb::InterruptListener {
 
   bool WasInterrupted() const noexcept { return _interrupted; }
 
-  Clock::time_point Deadline() const {
-    return _account ? _account->interrupts.Deadline()
-                    : Clock::time_point::max();
-  }
-
-  bool Stopped() const { return _account && _account->interrupts.StopReason(); }
-
  private:
   Stream& _stream;
   const std::shared_ptr<duckdb::SchedulerAccount> _account;
@@ -574,26 +567,22 @@ asio_ns::error_code Stream::Await(Arm&& arm, size_t& bytes) {
       }
     },
     [this] { Cancel(); },
-    [&] {
-      const auto deadline = std::min(_deadline, statement.Deadline());
+    [this] {
       if (_stall == Clock::duration::max()) {
-        return deadline;
+        return _deadline;
       }
       const Clock::time_point progress{
         Clock::duration{_progress.load(std::memory_order_relaxed)}};
-      return std::min(deadline, progress + _stall);
+      return std::min(_deadline, progress + _stall);
     });
   bytes = waited.bytes;
   {
     absl::MutexLock lock{&_wake_mutex};
     _blocked = false;
     AwaitWakeCancels();
-    if (_interrupted) {
+    if (_interrupted || (waited.ec && statement.WasInterrupted())) {
       return asio_ns::error::interrupted;
     }
-  }
-  if (waited.ec && statement.Stopped()) {
-    return asio_ns::error::interrupted;
   }
   if (waited.timed_out) {
     _timed_out = true;
@@ -1139,19 +1128,16 @@ asio_ns::error_code Stream::AwaitWakeable(Arm&& arm, Clock::time_point until,
         PostWakeCancel();
       }
     },
-    [this] { CancelWait(); },
-    [&] { return std::min(until, statement.Deadline()); });
+    [this] { CancelWait(); }, until);
   bytes = waited.bytes;
   expired = waited.timed_out;
-  {
-    absl::MutexLock lock{&_wake_mutex};
-    _waiting = false;
-    AwaitWakeCancels();
-    if (expired || waited.ec == asio_ns::error::operation_aborted) {
-      _woken = false;
-    }
+  absl::MutexLock lock{&_wake_mutex};
+  _waiting = false;
+  AwaitWakeCancels();
+  if (expired || waited.ec == asio_ns::error::operation_aborted) {
+    _woken = false;
   }
-  if (waited.ec && statement.Stopped()) {
+  if (waited.ec && statement.WasInterrupted()) {
     expired = false;
     return asio_ns::error::interrupted;
   }

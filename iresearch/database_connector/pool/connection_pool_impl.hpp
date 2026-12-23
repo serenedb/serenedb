@@ -194,7 +194,6 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 	const auto deadline = std::chrono::steady_clock::now() +
 	                      std::chrono::milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
 	const auto account = duckdb::TaskScheduler::CurrentAccount();
-	const auto limit = account ? account->interrupts.Deadline() : std::chrono::steady_clock::time_point::max();
 	duckdb::InterruptFlag interrupted(account ? &account->interrupts : nullptr, pool_lock);
 
 	while (true) {
@@ -206,12 +205,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 				       total_connections.load(std::memory_order_relaxed) <
 				           max_connections.load(std::memory_order_relaxed);
 			};
-			if (!pool_lock.AwaitWithTimeout(
-			        absl::Condition(&ready),
-			        absl::FromChrono((std::min)(deadline, limit) - std::chrono::steady_clock::now()))) {
-				if (limit < deadline) {
-					throw duckdb::InterruptException(duckdb::InterruptException::TIMEOUT_MESSAGE);
-				}
+			if (!pool_lock.AwaitWithTimeout(absl::Condition(&ready),
+			                                absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
 				throw PoolException(absl::StrCat("Connection pool timeout: all ",
 				                                 max_connections.load(std::memory_order_relaxed),
 				                                 " connections in use, waited ",

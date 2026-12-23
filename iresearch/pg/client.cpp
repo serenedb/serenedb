@@ -340,10 +340,9 @@ bool Connection::Lost(bool sending) {
 
 void Connection::ThrowIfStopped() {
   const auto account = duckdb::TaskScheduler::CurrentAccount();
-  const auto* reason = account ? account->interrupts.StopReason() : nullptr;
-  if (reason) [[unlikely]] {
+  if (account && account->interrupts.Raised()) [[unlikely]] {
     Abandon();
-    throw duckdb::InterruptException{reason};
+    throw duckdb::InterruptException();
   }
 }
 

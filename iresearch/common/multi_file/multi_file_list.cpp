@@ -344,8 +344,8 @@ bool LazyMultiFileList::ExpandNextPathInternal() const {
 	if (all_files_expanded) {
 		return false;
 	}
-	if (context && context->IsInterrupted()) {
-		throw InterruptException();
+	if (context) {
+		context->InterruptCheck();
 	}
 	auto file_index = expanded_files.size();
 	if (!ExpandNextPath()) {

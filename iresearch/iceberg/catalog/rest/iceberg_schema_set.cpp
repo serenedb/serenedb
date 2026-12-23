@@ -159,9 +159,7 @@ void IcebergSchemaSet::LoadEntriesInternal(ClientContext &context) {
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto result = executor.Schedule(IcebergListSchemasRequest({}));
 	auto schemas = executor.WaitAndTakeResult(*result);
-	if (context.IsInterrupted()) {
-		throw InterruptException();
-	}
+	context.InterruptCheck();
 	ApplyListResult(std::move(schemas));
 	iceberg_transaction.called_list_schemas = true;
 }

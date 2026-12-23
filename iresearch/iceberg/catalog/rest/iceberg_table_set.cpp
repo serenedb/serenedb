@@ -286,9 +286,7 @@ void IcebergTableSet::LoadEntriesInternal(ClientContext &context) {
 	IcebergRequestExecutor executor(context, ic_catalog);
 	auto result = executor.Schedule(IcebergListTablesRequest(schema.namespace_items));
 	auto tables = executor.WaitAndTakeResult(*result);
-	if (context.IsInterrupted()) {
-		throw InterruptException();
-	}
+	context.InterruptCheck();
 	ApplyListResult(std::move(tables));
 	{
 		absl::MutexLock guard(iceberg_transaction.lock);

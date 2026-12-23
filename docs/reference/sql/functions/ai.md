@@ -367,7 +367,7 @@ An AI function spends almost all of its time waiting for the provider, so each c
 - In a query without `ORDER BY`, a constant `LIMIT` below 8192 is applied before the AI calls in the `SELECT` list, so `SELECT ai_generate(...) FROM t LIMIT 10` sends 10 requests. With `ORDER BY ... LIMIT`, the AI calls in the `SELECT` list run for every row before the sort; to call them only for the rows that remain, sort and limit in a subquery: `SELECT ai_generate(body) FROM (SELECT body FROM t ORDER BY id LIMIT 10) s`.
 - Calls inside `CASE`, `COALESCE`, `AND`, `OR` and `TRY` run only for the rows that reach them.
 - `ai_agg` and `ai_summarize_agg` gather each group's values first, then send the requests of all groups in a chunk together.
-- Cancelling a query or disconnecting stops new requests at once. Requests already in flight finish, or give up after `sdb_ai_request_timeout`.
+- Cancelling a query, its [`statement_timeout`](../../settings.md#session-and-postgresql-compatibility) and disconnecting end its requests at once, those in flight included.
 - A request that fails the query, such as a wrong API key, or any failed request while `sdb_ai_throw_on_error` is `true`, stops the requests of its chunk that were not sent yet.
 - A client that fetches rows in pages, for example JDBC with `setFetchSize`, runs AI calls only for the chunks it has fetched, so closing its cursor early sends no more requests.
 

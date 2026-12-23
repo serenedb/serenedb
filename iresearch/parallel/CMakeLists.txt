@@ -1,3 +1,5 @@
+target_sources(iresearch PRIVATE interrupt_listeners.cpp)
+
 add_library_unity(
   duckdb_parallel
   OBJECT

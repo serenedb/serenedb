@@ -50,6 +50,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
 #include <utility>
@@ -483,7 +484,7 @@ duckdb::ErrorData JobScheduler::RunBody(
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
   run.success = !error.HasError();
   if (!run.success) {
-    run.error = error.RawMessage();
+    run.error = irs::pg::ToSqlError(error).errmsg;
   }
   _history.Add(run, HistorySize());
   return error;

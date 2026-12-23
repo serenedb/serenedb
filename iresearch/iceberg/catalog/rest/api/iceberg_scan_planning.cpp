@@ -9,6 +9,8 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/common/json_document.hpp"
 
 #include "iresearch/iceberg/iceberg_logging.hpp"
@@ -29,9 +31,6 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <fast_float/fast_float.h>
-
-#include <chrono>
-#include <thread>
 
 namespace duckdb {
 
@@ -303,9 +302,7 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 	std::string task_identifier;
 	// Task responses may contain further plan tasks. Drain the growing queue completely.
 	while (accumulator.plan_tasks.TryGetNextTask(task_identifier)) {
-		if (context.IsInterrupted()) {
-			throw InterruptException();
-		}
+		context.InterruptCheck();
 		auto endpoint = TableEndpoint(table_info);
 		endpoint.AddPathComponent(IRCPathComponent::RegularComponent("tasks"));
 		rest_api_objects::FetchScanTasksRequest request;
@@ -334,9 +331,7 @@ static void FetchCredentials(ClientContext &context, IcebergTable &table_info, c
 	        table_info.catalog.supported_urls.end()) {
 		return;
 	}
-	if (context.IsInterrupted()) {
-		throw InterruptException();
-	}
+	context.InterruptCheck();
 	// Some services scope vended credentials to the files produced by a plan.
 	auto endpoint = TableEndpoint(table_info);
 	endpoint.AddPathComponent(IRCPathComponent::RegularComponent("credentials"));
@@ -372,13 +367,9 @@ static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &res
 }
 
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
-	while (delay_ms > 0) {
-		if (context.IsInterrupted()) {
-			throw InterruptException();
-		}
-		auto step_ms = std::min<idx_t>(delay_ms, 100);
-		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
-		delay_ms -= step_ms;
+	TaskScheduler::BlockingScope blocking;
+	if (!context.GetSchedulerAccount()->interrupts.Sleep(absl::Milliseconds(delay_ms))) {
+		throw InterruptException();
 	}
 }
 
@@ -466,9 +457,6 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			active_plan_id = GetRequiredString(root, "plan-id");
 			result.plan_id = active_plan_id;
-			if (context.IsInterrupted()) {
-				throw InterruptException();
-			}
 			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
 			poll_delay_ms = std::min<idx_t>(poll_delay_ms * 2, 1000);
 
@@ -514,6 +502,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 	} catch (...) {
 		if (active_plan_id) {
 			try {
+				TaskScheduler::InterruptScope held;
 				auto cancel_endpoint = TableEndpoint(table_info);
 				cancel_endpoint.AddPathComponent(IRCPathComponent::RegularComponent("plan"));
 				cancel_endpoint.AddPathComponent(IRCPathComponent::RegularComponent(*active_plan_id));

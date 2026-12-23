@@ -16,6 +16,10 @@ SERENEDB_BIN = os.environ.get(
     "SDB_DRV_SERENEDB_BIN",
     str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serenedb"),
 )
+STOPS = {
+    "cancel": "canceling statement due to user request",
+    "limit": "canceling statement due to statement timeout",
+}
 
 
 @pytest.mark.parametrize("read", ["direct", "cached", "pieces"])
@@ -151,8 +155,9 @@ def _shared_parquet(conn, fake: FakeS3, tmp_path: Path) -> tuple:
     return conn.execute(f"SELECT sum(x) FROM '{local}'").fetchone()
 
 
+@pytest.mark.parametrize("stop", STOPS)
 def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
-        own_server, tmp_path) -> None:
+        own_server, tmp_path, stop: str) -> None:
     with FakeS3() as fake, \
             psycopg.connect(own_server.dsn(), autocommit=True) as loader, \
             psycopg.connect(own_server.dsn(), autocommit=True) as waiter:
@@ -165,10 +170,12 @@ def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
             loaded.append(loader.execute(query).fetchone())
 
         def wait() -> None:
-            with pytest.raises(psycopg.errors.QueryCanceled):
+            with pytest.raises(psycopg.errors.QueryCanceled, match=STOPS[stop]):
                 waiter.execute(query).fetchall()
             waited.append(time.monotonic())
 
+        if stop == "limit":
+            waiter.execute("SET statement_timeout = '2s'")
         fake.hold_read("shared.parquet", 64 * 1024, every=True)
         loading = threading.Thread(target=load)
         waiting = threading.Thread(target=wait)
@@ -176,11 +183,13 @@ def test_a_query_waiting_on_another_querys_read_stops_at_its_cancel(
             loading.start()
             assert fake.read_held.wait(30)
             waiting.start()
-            time.sleep(1)
-            cancelled_at = time.monotonic()
-            waiter.cancel()
+            if stop == "cancel":
+                time.sleep(1)
+                waiter.cancel()
+            waited_from = time.monotonic()
             waiting.join(30)
-            assert waited and waited[0] - cancelled_at < 5
+            assert waited and waited[0] - waited_from < 5
+            assert fake.read_held.is_set()
         finally:
             fake.read_resumed.set()
             waiting.join(30)
@@ -281,9 +290,13 @@ def _stalled_documents(conn, fake: FakeS3, tmp_path: Path) -> bytes:
     return documents[1]
 
 
-@pytest.mark.parametrize("statement", ["EXECUTE JOB reader", "REINDEX INDEX docs_idx"])
+@pytest.mark.parametrize("stop", STOPS)
+@pytest.mark.parametrize("statement, runs", [
+    ("EXECUTE JOB reader", "sdb_job_runs()"),
+    ("REINDEX INDEX docs_idx", "sdb_reindex_runs()"),
+], ids=["job", "reindex"])
 def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
-        own_server, tmp_path, statement: str) -> None:
+        own_server, tmp_path, statement: str, runs: str, stop: str) -> None:
     with FakeS3() as fake, \
             psycopg.connect(own_server.dsn(), autocommit=True) as conn:
         added = _stalled_documents(conn, fake, tmp_path)
@@ -298,13 +311,16 @@ def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
         def cancel() -> None:
             if fake.read_held.wait(30):
                 held_at.append(time.monotonic())
-                conn.cancel()
+                if stop == "cancel":
+                    conn.cancel()
 
         fake.hold_read("docs_2", 64 * 1024, every=True)
+        if stop == "limit":
+            conn.execute("SET statement_timeout = '2s'")
         canceller = threading.Thread(target=cancel)
         canceller.start()
         try:
-            with pytest.raises(psycopg.errors.QueryCanceled):
+            with pytest.raises(psycopg.errors.QueryCanceled, match=STOPS[stop]):
                 conn.execute(statement)
             returned = time.monotonic()
             canceller.join()
@@ -312,6 +328,9 @@ def test_a_cancel_ends_the_stalled_read_of_a_session_the_statement_runs(
             assert returned - held_at[0] < 5
         finally:
             fake.read_resumed.set()
+            conn.execute("RESET statement_timeout")
+        assert conn.execute(f"SELECT error FROM {runs} WHERE error IS NOT NULL").fetchall() == [
+            (STOPS[stop],)]
         assert conn.execute("SELECT count(*) FROM docs_idx").fetchone() == (10,)
         conn.execute(statement)
         conn.execute("REINDEX INDEX docs_idx")

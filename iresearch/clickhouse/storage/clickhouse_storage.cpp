@@ -99,7 +99,7 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
   try {
     ClickHouseExecute(&context, params,
                       {.op = "connecting", .sql = "SELECT version()"});
-  } catch (const std::exception& e) {
+  } catch (const IOException& e) {
     throw IOException("Failed to connect to ClickHouse at %s:%d: %s",
                       params.host, static_cast<int>(params.Port()), e.what());
   }

@@ -284,6 +284,38 @@ SELECT count(*) AS c FROM (SELECT date_trunc('hour', ts) AS hour, date_trunc('ho
 c
 1
 
+# Filters on a date function become ranges of the column and keep the rows of the first day.
+
+query
+SELECT k FROM range_edge WHERE year(ts) < 2000 AND year(tz) < 2000 AND year(ns) < 2000 ORDER BY k;
+----
+k
+1
+2
+
+statement ok
+CREATE TABLE range_edge_units AS SELECT k, ts::TIMESTAMP_S AS s, ts::TIMESTAMP_MS AS ms FROM (VALUES (1, make_timestamp(-9223372036000000000)), (2, TIMESTAMP '2024-02-03 04:05:06')) v(k, ts);
+
+query
+SELECT k FROM range_edge_units WHERE year(s) < 2000 AND year(ms) < 2000 ORDER BY k;
+----
+k
+1
+
+query
+SELECT k FROM range_edge WHERE date_trunc('hour', ts) >= make_timestamp(-9223372036800000000) AND k > 1 ORDER BY k;
+----
+k
+2
+3
+
+query
+SELECT k FROM range_edge WHERE date_trunc('hour', ns) >= TIMESTAMP '1677-09-21 01:00:00' AND ns::DATE < DATE '2000-01-01' ORDER BY k;
+----
+k
+1
+2
+
 # date_diff counts the units between two instants even where their starts are out of the range.
 
 query

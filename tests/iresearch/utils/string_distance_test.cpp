@@ -255,6 +255,7 @@ struct Sizes {
   size_t least = 0;
   size_t most;
   size_t rows = 100;
+  size_t edits = 0;
 };
 
 struct Draws {
@@ -327,6 +328,37 @@ struct Draws {
     }
     return text;
   }
+
+  std::string Alike(const std::vector<std::string>& alphabet, std::string text,
+                    size_t most) {
+    const auto start_from = [&](size_t at) {
+      while (at < text.size() && IsContinuation(text[at])) {
+        ++at;
+      }
+      return at;
+    };
+    for (size_t edits = Below(most + 1); edits != 0; --edits) {
+      const size_t at = start_from(Below(text.size() + 1));
+      const size_t size = at == text.size() ? 0 : start_from(at + 1) - at;
+      const std::string character = text.substr(at, size);
+      const auto& piece = alphabet[Below(alphabet.size())];
+      switch (Below(4)) {
+        case 0:
+          text.insert(at, piece);
+          break;
+        case 1:
+          text.erase(at, size);
+          break;
+        case 2:
+          text.replace(at, size, piece);
+          break;
+        default:
+          text.erase(at, size);
+          text.insert(start_from(std::min(at + 1, text.size())), character);
+      }
+    }
+    return text;
+  }
 };
 
 struct Batch {
@@ -351,6 +383,9 @@ struct Batch {
         x = draws.String(alphabet, draws.Length(sizes));
       }
       const std::string y = [&] {
+        if (sizes.edits != 0) {
+          return draws.Alike(alphabet, x, sizes.edits);
+        }
         switch (draws.Below(3)) {
           case 0:
             return draws.String(other, draws.Length(sizes));
@@ -452,6 +487,17 @@ TEST_P(StringDistanceTest, edit_distances_match_a_reference) {
     25, {.most = 300},
     [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
       const auto limits = draws.Limits(strings.a.size(), 40);
+      for (const auto& measure : kMeasures) {
+        ExpectReference(measure, strings, batch, limits);
+      }
+    });
+}
+
+TEST_P(StringDistanceTest, strings_a_few_edits_apart_match_a_reference) {
+  ForEachBatch(
+    40, {.least = 40, .most = 130, .rows = 20, .edits = 5},
+    [](Draws& draws, const Batch& strings, const irs::DistanceBatch& batch) {
+      const auto limits = draws.Limits(strings.a.size(), 6);
       for (const auto& measure : kMeasures) {
         ExpectReference(measure, strings, batch, limits);
       }

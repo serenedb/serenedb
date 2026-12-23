@@ -561,6 +561,7 @@ class LaneRun {
   void ShareCharacters() {
     _codes.Clear();
     const size_t size = Decode(_constant, Side::Pattern, _characters.data());
+    _valid = utf8_utils::IsValid(_constant.data(), _constant.size());
     _shared_wide = {std::span<const char16_t>{_characters.data(), size},
                     _wide_tables.data()};
   }
@@ -792,6 +793,36 @@ class LaneRun {
                                                  b_head.first(reached), at);
   }
 
+  bool AreValid(std::string_view a, std::string_view b) const noexcept {
+    return (_shared ? _valid : utf8_utils::IsValid(a.data(), a.size())) &&
+           utf8_utils::IsValid(b.data(), b.size());
+  }
+
+  bool SettlesMiddle(std::string_view a, std::string_view b, uint32_t at) {
+    if constexpr (Kernel::kStripsAffixes) {
+      using Block = simd::U8x32;
+      if (_pattern.size() <= kWordBits || b.size() < sizeof(Block)) {
+        return false;
+      }
+      const auto differences = [](const char* x,
+                                  const char* y) IRS_FORCE_INLINE {
+        return simd::Load<Block>(x) ^ simd::Load<Block>(y);
+      };
+      if (simd::AnyLane(differences(a.data(), b.data()) |
+                        differences(a.data() + a.size() - sizeof(Block),
+                                    b.data() + b.size() - sizeof(Block)))) {
+        return false;
+      }
+      const size_t whole = a.size() + b.size();
+      StripAffixes(_batch.unit, a, b);
+      if (4 * (a.size() + b.size()) <= whole) {
+        _kernel.Pair(a, b, at);
+        return true;
+      }
+    }
+    return false;
+  }
+
   size_t RoomFor(std::string_view a, std::string_view b) const noexcept {
     return (_shared ? 0 : a.size()) + b.size() + kDecodeMargin;
   }
@@ -806,6 +837,12 @@ class LaneRun {
           _kernel.AreCloseAnyway(a_units, b_units, at) ||
           HeadsExceedLimit(a, a_units, b, b_units, at)) {
         return true;
+      }
+      if constexpr (Kernel::kFindsFewEdits) {
+        if (_kernel.AllowsFewEdits(a, b, at) && AreValid(a, b)) {
+          _kernel.FewEdits(a, b, a_units, b_units, at);
+          return true;
+        }
       }
     }
     if (longer <= Kernel::kMaxUnits && RoomFor(a, b) <= kArenaUnits &&
@@ -827,6 +864,9 @@ class LaneRun {
       _codes.Clear();
     } else if (!_shared_wide) {
       ShareCharacters();
+    }
+    if (_shared && SettlesMiddle(a, b, at)) {
+      return;
     }
     if ((Kernel::kHasLimits || std::max(a.size(), b.size()) > kShortBytes) &&
         SettlesLong(a, b, at)) {
@@ -1058,6 +1098,7 @@ class LaneRun {
   Kernel& _kernel;
   const DistanceBatch _batch;
   const bool _lower;
+  bool _valid = false;
   SharedPattern _shared;
   SharedPattern _shared_wide;
   std::string_view _constant;

@@ -511,6 +511,95 @@ IRS_FORCE_INLINE void StepColumns(const BlockStates<Core>& states,
   }
 }
 
+constexpr size_t kLeastWaveBytes = 3 * kBlock;
+
+template<bool kCharacters, typename F>
+uint64_t CountFewEdits(std::string_view a, std::string_view b, int64_t gap,
+                       int64_t most, F&& exceeds) noexcept {
+  struct Reached {
+    int64_t a = -1;
+    int64_t b = -1;
+  };
+  SDB_ASSERT(std::min(a.size(), b.size()) >= kLeastWaveBytes);
+  const uint8_t* const x = AsBytes(a).data();
+  const uint8_t* const y = AsBytes(b).data();
+  const int64_t x_size = std::ssize(a);
+  const int64_t y_size = std::ssize(b);
+  const auto next = [](const uint8_t* text, int64_t at) IRS_FORCE_INLINE {
+    const uint8_t lead = text[at];
+    return kCharacters ? at + 1 + (lead >= 0xC0) + (lead >= 0xE0) +
+                           (lead >= kFourByteLead)
+                       : at + 1;
+  };
+  const auto extend = [&](Reached from) IRS_FORCE_INLINE {
+    using Block = simd::U8x32;
+    constexpr int64_t kStep = sizeof(Block);
+    const auto differences = [&](int64_t at) IRS_FORCE_INLINE {
+      return uint64_t{simd::MoveMask(simd::Load<Block>(x + from.a + at) !=
+                                     simd::Load<Block>(y + from.b + at))};
+    };
+    const int64_t left = std::min(x_size - from.a, y_size - from.b);
+    int64_t size = 0;
+    uint64_t different = 0;
+    for (; size + kStep <= left; size += kStep) {
+      different = differences(size);
+      if (different != 0) {
+        break;
+      }
+    }
+    if (different == 0) {
+      different = differences(left - kStep) >> (size + kStep - left);
+      if (different == 0) {
+        return Reached{.a = from.a + left, .b = from.b + left};
+      }
+    }
+    size += std::countr_zero(different);
+    while (kCharacters && utf8_utils::IsContinuation(x[from.a + size])) {
+      --size;
+    }
+    return Reached{.a = from.a + size, .b = from.b + size};
+  };
+  const uint32_t start =
+    simd::MoveMask(simd::Load<simd::U8x16>(x) != simd::Load<simd::U8x16>(y));
+  if (start != 0 && exceeds(static_cast<size_t>(std::countr_zero(start)))) {
+    return static_cast<uint64_t>(most) + 1;
+  }
+  std::array<Reached, 2 * kFewEdits + 3> memory;
+  Reached* const reached = memory.data() + kFewEdits + 1;
+  reached[0] = extend({.a = 0, .b = 0});
+  if (reached[0].a == x_size && reached[0].b == y_size) {
+    return 0;
+  }
+  for (int64_t edits = 1; edits <= most; ++edits) {
+    const int64_t low = std::max(-edits, gap - (most - edits));
+    const int64_t high = std::min(edits, gap + (most - edits));
+    Reached left = reached[low - 1];
+    for (int64_t diagonal = low; diagonal <= high; ++diagonal) {
+      const Reached same = reached[diagonal];
+      const Reached right = reached[diagonal + 1];
+      Reached best = same;
+      if (same.a >= 0 && same.a < x_size && same.b < y_size) {
+        best = {.a = next(x, same.a), .b = next(y, same.b)};
+      }
+      if (left.a > best.a && left.b < y_size) {
+        best = {.a = left.a, .b = next(y, left.b)};
+      }
+      if (right.a >= best.a && right.a >= 0 && right.a < x_size) {
+        best = {.a = next(x, right.a), .b = right.b};
+      }
+      if (best.a >= 0) {
+        best = extend(best);
+        if (best.a == x_size && best.b == y_size) {
+          return static_cast<uint64_t>(edits);
+        }
+        reached[diagonal] = best;
+      }
+      left = same;
+    }
+  }
+  return static_cast<uint64_t>(most) + 1;
+}
+
 template<typename Core>
 class PairRun {
  public:
@@ -633,6 +722,21 @@ class PairRun {
              Exceeds(pattern.first(head), text.first(head + gap), most);
     };
     if (most <= kFewEdits) {
+      if constexpr (sizeof(Unit) == 1 && Core::kReplaces) {
+        const auto view = [](std::span<const Unit> units) {
+          return std::string_view{reinterpret_cast<const char*>(units.data()),
+                                  units.size()};
+        };
+        _budget.Spend(text.size() / kWordChunks);
+        return CountFewEdits<false>(
+          view(pattern), view(text), static_cast<int64_t>(gap),
+          static_cast<int64_t>(most), [&](size_t from) IRS_FORCE_INLINE {
+            const size_t head = HeadUnits(most);
+            return CountUnmatched(pattern.subspan(from).first(head),
+                                  text.subspan(from).first(head + gap),
+                                  most) > most;
+          });
+      }
       return exceeds(HeadUnits(most)) ? most + 1
                                       : TryWaves(pattern, text, most, kNoLimit);
     }
@@ -986,6 +1090,28 @@ class EditKernel {
     }
     _check.answers[at] = !_check.negated;
     return true;
+  }
+
+  static constexpr bool kFindsFewEdits = [] {
+    if constexpr (Bounded<Core>) {
+      return Core::kReplaces;
+    }
+    return false;
+  }();
+
+  bool AllowsFewEdits(std::string_view a, std::string_view b,
+                      uint32_t at) const noexcept {
+    return LimitAt(at) <= kFewEdits &&
+           std::min(a.size(), b.size()) >= kLeastWaveBytes;
+  }
+
+  void FewEdits(std::string_view a, std::string_view b, size_t a_units,
+                size_t b_units, uint32_t at) {
+    _pair.Budget().Spend(b.size() / kWordChunks);
+    const auto gap =
+      static_cast<int64_t>(b_units) - static_cast<int64_t>(a_units);
+    Store(at, CountFewEdits<true>(a, b, gap, static_cast<int64_t>(LimitAt(at)),
+                                  [](size_t) { return false; }));
   }
 
   size_t HeadUnits(size_t shorter, uint32_t at) const noexcept {

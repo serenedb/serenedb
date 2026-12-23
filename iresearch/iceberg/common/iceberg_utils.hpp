@@ -14,6 +14,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
+#include "iresearch/function/table_function.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table_schema_version.hpp"
@@ -47,6 +48,7 @@ public:
 	                                                    const IcebergOptions &options);
 	static optional_ptr<CatalogEntry> GetTableEntry(CatalogEntryRetriever &retriever, std::string &input_string,
 	                                                AclMode use = AclMode::NoRights);
+	static IcebergTableSchemaVersion &RequireIcebergTable(CatalogEntry &entry, const TableFunctionBindInput &input);
 	static optional_ptr<SchemaCatalogEntry> GetSchemaEntry(CatalogEntryRetriever &retriever, std::string &input_string,
 	                                                       AclMode use = AclMode::NoRights);
 	static idx_t CountOccurrences(const std::string &input, const std::string &to_find);

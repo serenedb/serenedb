@@ -67,6 +67,12 @@ CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
 ----
 1
 
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
 query
 FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
 ----

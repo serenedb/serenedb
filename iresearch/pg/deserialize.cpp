@@ -1451,6 +1451,33 @@ const std::vector<DeserializationFunction<VectorSink>>& GetRecordFieldDecoders(
   return fns;
 }
 
+struct ArraySlots {
+  duckdb::Vector& child;
+  duckdb::idx_t first;
+};
+
+std::optional<ArraySlots> ReserveArray(duckdb::Vector& vec, duckdb::idx_t row,
+                                       duckdb::idx_t count) {
+  const auto& type = vec.GetType();
+  if (type.id() == duckdb::LogicalTypeId::ARRAY) {
+    if (count != duckdb::ArrayType::GetSize(type)) {
+      return std::nullopt;
+    }
+    return ArraySlots{duckdb::ArrayVector::GetChildMutable(vec), row * count};
+  }
+  const auto first = duckdb::ListVector::GetListSize(vec);
+  duckdb::ListVector::Reserve(vec, first + count);
+  return ArraySlots{duckdb::ListVector::GetChildMutable(vec), first};
+}
+
+void FinishArray(duckdb::Vector& vec, duckdb::idx_t row, duckdb::idx_t first,
+                 duckdb::idx_t count) {
+  if (vec.GetType().id() != duckdb::LogicalTypeId::ARRAY) {
+    Out<duckdb::list_entry_t>(vec)[row] = {first, count};
+    duckdb::ListVector::SetListSize(vec, first + count);
+  }
+}
+
 int32_t BinaryArrayDim(std::string_view data, int32_t depth) {
   return absl::big_endian::Load<int32_t>(data.data() + 12 + depth * 8);
 }
@@ -1466,19 +1493,13 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
                      duckdb::Vector& vec, duckdb::idx_t index,
                      DeserializationFunction<VectorSink> leaf_fn) {
   const auto count = static_cast<duckdb::idx_t>(BinaryArrayDim(data, depth));
-  const auto& type = vec.GetType();
-  const bool fixed = type.id() == duckdb::LogicalTypeId::ARRAY;
-  if (fixed && count != duckdb::ArrayType::GetSize(type)) {
+  const auto slots = ReserveArray(vec, index, count);
+  if (!slots) {
     return false;
   }
-  const auto cur = fixed ? index * count : duckdb::ListVector::GetListSize(vec);
-  if (!fixed) {
-    duckdb::ListVector::Reserve(vec, cur + count);
-  }
-  auto& child = fixed ? duckdb::ArrayVector::GetChildMutable(vec)
-                      : duckdb::ListVector::GetChildMutable(vec);
+  auto& child = slots->child;
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto child_index = cur + i;
+    const auto child_index = slots->first + i;
     if (depth + 1 < ndim) {
       if (!DecodeBinaryDim(ctx, data, offset, ndim, depth + 1, child,
                            child_index, leaf_fn)) {
@@ -1506,10 +1527,7 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view data,
     }
     offset += len;
   }
-  if (!fixed) {
-    Out<duckdb::list_entry_t>(vec)[index] = {cur, count};
-    duckdb::ListVector::SetListSize(vec, cur + count);
-  }
+  FinishArray(vec, index, slots->first, count);
   return true;
 }
 
@@ -1653,8 +1671,8 @@ bool StripWrap(std::string_view& s, char open, char close) {
 
 const duckdb::LogicalType& ArrayElement(const duckdb::LogicalType& type) {
   const auto* leaf = &type;
-  while (leaf->id() == duckdb::LogicalTypeId::LIST) {
-    leaf = &duckdb::ListType::GetChildType(*leaf);
+  while (IsArrayDimension(*leaf)) {
+    leaf = &ChildOf(*leaf);
   }
   return *leaf;
 }
@@ -1877,24 +1895,25 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   if (!StripWrap(body, '{', '}')) {
     return false;
   }
-  const auto& child_type = duckdb::ListType::GetChildType(vec.GetType());
-  const bool nested = child_type.id() == duckdb::LogicalTypeId::LIST &&
-                      IsArrayDimension(child_type);
-  const auto cur = duckdb::ListVector::GetListSize(vec);
+  const auto& child_type = ChildOf(vec.GetType());
+  const bool nested = IsArrayDimension(child_type);
   const auto delim = ArrayDelimiter(ArrayElement(vec.GetType()));
   ArrayElements elements{ctx};
   if (!elements.Split(body, delim)) {
     return false;
   }
   const auto count = static_cast<duckdb::idx_t>(elements.size());
-  duckdb::ListVector::Reserve(vec, cur + count);
-  auto& child = duckdb::ListVector::GetChildMutable(vec);
+  const auto slots = ReserveArray(vec, row, count);
+  if (!slots) {
+    return false;
+  }
+  auto& child = slots->child;
   TextScratch scratch{ctx};
   for (duckdb::idx_t i = 0; i < count; ++i) {
-    const auto index = cur + i;
+    const auto index = slots->first + i;
     std::string_view val = elements[i];
     bool is_null = nested && IsNullElement(val);
-    if (!nested) {
+    if (!nested || val.starts_with('"')) {
       val = ResolveArrayLeaf(val, *scratch, is_null);
     }
     if (is_null) {
@@ -1904,8 +1923,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
       return false;
     }
   }
-  Out<duckdb::list_entry_t>(vec)[row] = {cur, count};
-  duckdb::ListVector::SetListSize(vec, cur + count);
+  FinishArray(vec, row, slots->first, count);
   return true;
 }
 
@@ -2370,6 +2388,22 @@ struct Nested {
   }
 };
 
+struct FixedArrayText {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& ctx, std::string_view data,
+                     Sink& sink) {
+    if (Nested<DeserializeTextList>::Decode(ctx, data, sink)) {
+      return true;
+    }
+    const auto failure = std::exchange(ctx.failure, {});
+    if (DefaultText::Decode(ctx, data, sink)) {
+      return true;
+    }
+    ctx.failure = failure;
+    return false;
+  }
+};
+
 template<Geometric kKind>
 bool DeserializeTextGeometric(DeserializeContext&, std::string_view data,
                               duckdb::Vector& vec, duckdb::idx_t row) {
@@ -2560,7 +2594,7 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<Nested<DeserializeBinaryList>,
                            Nested<DeserializeTextList>, Sink>(binary);
     case ARRAY:
-      return SelectDecoder<Nested<DeserializeBinaryList>, DefaultText, Sink>(
+      return SelectDecoder<Nested<DeserializeBinaryList>, FixedArrayText, Sink>(
         binary);
     case TUPLE:
     case STRUCT:
@@ -2598,7 +2632,22 @@ DeserializationFunction<Sink> GetDeserialization(
                            Nested<DeserializeTextMap>, Sink>(binary);
     case GEOMETRY:
       return SelectDecoder<GeometryBin, GeometryText, Sink>(binary);
-    default:
+    case UNION:
+    case VARIANT:
+    case BIGNUM:
+    case TYPE:
+    case POINTER:
+    case INVALID:
+    case SQLNULL:
+    case UNKNOWN:
+    case ANY:
+    case UNBOUND:
+    case TEMPLATE:
+    case STRING_LITERAL:
+    case INTEGER_LITERAL:
+    case VALIDITY:
+    case TABLE:
+    case LAMBDA:
       return SelectDecoder<DefaultBin, DefaultText, Sink>(binary);
   }
 }

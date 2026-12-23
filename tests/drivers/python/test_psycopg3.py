@@ -720,6 +720,23 @@ def test_array_csv_roundtrip():
         c.close()
 
 
+def test_array_parameter_into_declared_size():
+    table = f"rfq_sized_{os.getpid()}"
+    values = [["'a'", "b"], ["it's", "b"], ["", None], ["a, b", "{}"]]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'CREATE TABLE "{table}" (id int, v text[2])')
+            for i, value in enumerate(values):
+                cur.execute(f'INSERT INTO "{table}" VALUES (%s, %s)', (i, value))
+            cur.execute(f'SELECT v FROM "{table}" ORDER BY id')
+            assert [row[0] for row in cur.fetchall()] == values
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
 class _RawBinaryLoader(Loader):
     format = Format.BINARY
 

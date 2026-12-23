@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/bignum.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/type_util.hpp"
@@ -64,5 +65,7 @@ template <>
 DUCKDB_API std::string ConvertToString::Operation(timestamp_tz_ns_t input);
 template <>
 DUCKDB_API std::string ConvertToString::Operation(string_t input);
+template <>
+std::string ConvertToString::Operation(bignum_t input);
 
 } // namespace duckdb

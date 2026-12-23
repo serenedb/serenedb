@@ -370,41 +370,59 @@ std::string Bignum::VarcharToBignum(const string_t &value) {
 	return result;
 }
 
-[[noreturn, gnu::noinline]] void Bignum::ThrowIntRange(bool negative) {
-	if (negative) {
-		throw OutOfRangeException("Negative bignum too small for type");
-	}
-	throw OutOfRangeException("Positive bignum too large for type");
+namespace {
+
+[[noreturn]] IRS_NO_INLINE void ThrowInvalidSize() {
+	throw InvalidInputException("Invalid blob size.");
 }
 
-bool Bignum::BignumToDouble(const bignum_t &blob, double &result, bool &strict) {
-	result = 0;
-
-	if (blob.data.GetSize() < 4) {
-		throw InvalidInputException("Invalid blob size.");
-	}
-	auto blob_ptr = blob.data.GetData();
-
-	// Determine if the number is negative
-	bool is_negative = (blob_ptr[0] & 0x80) == 0;
-	idx_t byte_pos = 0;
-	for (idx_t i = blob.data.GetSize() - 1; i > 2; i--) {
-		if (is_negative) {
-			result += static_cast<uint8_t>(~blob_ptr[i]) * pow(256, static_cast<double>(byte_pos));
-		} else {
-			result += static_cast<uint8_t>(blob_ptr[i]) * pow(256, static_cast<double>(byte_pos));
+struct BignumDigits {
+	explicit BignumDigits(const bignum_t &blob) : bytes(blob.data.AsView()) {
+		if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) {
+			ThrowInvalidSize();
 		}
-		byte_pos++;
+		is_negative = (bytes[0] & 0x80) == 0;
+		bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);
 	}
 
-	if (is_negative) {
-		result *= -1;
+	uint8_t Digit(char byte) const {
+		return static_cast<uint8_t>(is_negative ? ~byte : byte);
 	}
-	if (!std::isfinite(result)) {
-		// We throw an error
-		throw ConversionException("Could not convert bignum '%s' to Double", BignumToVarchar(blob));
+
+	uint64_t Read(size_t from, size_t to) const {
+		uint64_t result = 0;
+		for (size_t i = from; i < to; i++) {
+			result = result << 8 | Digit(bytes[i]);
+		}
+		return result;
 	}
+
+	std::string_view bytes;
+	bool is_negative;
+};
+
+} // namespace
+
+bool Bignum::BignumToMagnitude(const bignum_t &blob, uhugeint_t &magnitude, bool &is_negative) {
+	const BignumDigits digits(blob);
+	const auto size = digits.bytes.size();
+	if (size > sizeof(uhugeint_t)) {
+		return false;
+	}
+	const auto lower = size > sizeof(uint64_t) ? size - sizeof(uint64_t) : 0;
+	magnitude = uhugeint_t(digits.Read(0, lower), digits.Read(lower, size));
+	is_negative = digits.is_negative;
 	return true;
+}
+
+bool Bignum::BignumToDouble(const bignum_t &blob, double &result) {
+	const BignumDigits digits(blob);
+	const auto leading = std::min(digits.bytes.size(), sizeof(uint64_t));
+	const auto rest = digits.bytes.substr(leading);
+	const bool is_inexact = absl::c_any_of(rest, [&](char byte) { return digits.Digit(byte) != 0; });
+	const auto magnitude = static_cast<double>(digits.Read(0, leading) | uint64_t(is_inexact));
+	result = std::ldexp(digits.is_negative ? -magnitude : magnitude, static_cast<int>(rest.size() * 8));
+	return std::isfinite(result);
 }
 
 } // namespace duckdb

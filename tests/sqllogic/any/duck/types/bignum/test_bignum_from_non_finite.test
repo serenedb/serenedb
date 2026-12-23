@@ -1,0 +1,24 @@
+show-column-names false
+
+# description: Casting non-finite floating point values to BIGNUM fails with a conversion error
+
+statement error can't be cast to the destination type BIGNUM
+SELECT 'nan'::FLOAT::BIGNUM::VARCHAR
+
+statement error can't be cast to the destination type BIGNUM
+SELECT 'inf'::DOUBLE::BIGNUM::VARCHAR
+
+statement ok
+CREATE TABLE f AS SELECT * FROM (VALUES ('nan'::FLOAT), (1::FLOAT), ('inf'::FLOAT)) t(x);
+
+query
+SELECT TRY(x::BIGNUM)::VARCHAR, TRY_CAST(x AS BIGNUM)::VARCHAR FROM f
+----
+NULL	NULL
+1	1
+NULL	NULL
+
+query
+SELECT 1.5::DOUBLE::BIGNUM::VARCHAR, 2::FLOAT::BIGNUM::VARCHAR
+----
+2	2

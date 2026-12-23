@@ -1022,7 +1022,8 @@ void ClientContext::InterruptFromSignal() {
 
 void ClientContext::Interrupt() {
 	ClientInterruptState expected = ClientInterruptState::NOT_INTERRUPTED;
-	if (interrupt_state.compare_exchange_strong(expected, ClientInterruptState::INTERRUPTED)) {
+	if (interrupt_state.compare_exchange_strong(expected, ClientInterruptState::INTERRUPTED) ||
+	    expected == ClientInterruptState::INTERRUPTED) {
 		Notify();
 		scheduler_account->interrupts.Interrupt();
 	}

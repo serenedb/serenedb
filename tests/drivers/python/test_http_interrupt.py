@@ -71,6 +71,41 @@ def test_a_cancelled_query_stops_waiting_for_a_stalled_read(own_server, tmp_path
             fake.read_resumed.set()
 
 
+def test_a_cancel_ends_the_stalled_read_of_a_query_whose_other_thread_failed(own_server) -> None:
+    with (FakeS3() as fake,
+          psycopg.connect(own_server.dsn(), autocommit=True) as conn,
+          psycopg.connect(own_server.dsn(), autocommit=True) as watcher):
+        conn.execute(
+            "CREATE SECRET stalled (TYPE s3, KEY_ID 'key', SECRET 'secret', "
+            f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false)")
+        conn.execute("CREATE SEQUENCE failing")
+        fake.replace("bucket", "data.txt", b"x" * (1 << 20))
+        fake.hold_read("data.txt", 64 * 1024)
+        failed = "SELECT pg_sequence_last_value('failing')"
+
+        def cancel() -> None:
+            if fake.read_held.wait(30):
+                while watcher.execute(failed).fetchone()[0] is None:
+                    time.sleep(0.05)
+                time.sleep(0.5)
+                conn.cancel()
+
+        canceller = threading.Thread(target=cancel)
+        canceller.start()
+        try:
+            with pytest.raises((psycopg.errors.InvalidTextRepresentation,
+                                psycopg.errors.QueryCanceled)):
+                conn.execute(
+                    "SELECT count(a), max(a) FROM ("
+                    "SELECT content AS a FROM read_text('s3://bucket/data.txt') UNION ALL "
+                    "SELECT CAST(CAST(nextval('failing') || 'x' AS INTEGER) AS VARCHAR) "
+                    "FROM range(1))")
+            assert fake.read_held.is_set()
+        finally:
+            fake.read_resumed.set()
+            canceller.join()
+
+
 def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
     with FakeS3() as fake:
         with psycopg.connect(own_server.dsn(), autocommit=True) as conn:

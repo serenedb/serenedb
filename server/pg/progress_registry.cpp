@@ -25,6 +25,7 @@
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/valid_checker.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/assert.hpp>
 
@@ -311,6 +312,7 @@ size_t ProgressRegistry::OtherSessions(int64_t datid, int32_t pid,
       }));
   };
   const auto none = [&] { return count() == 0; };
+  duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{&_mu};
   _mu.AwaitWithTimeout(absl::Condition{&none}, wait);
   return count();

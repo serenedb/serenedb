@@ -1,0 +1,130 @@
+control substitution on
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE DATABASE wsl_a;
+
+
+statement ok
+CREATE DATABASE wsl_b;
+
+
+statement ok
+COPY (SELECT i AS id, 'doc ' || i AS body FROM range(5) t(i)) TO '${__TEST_DIR__}/wsl.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW wsl_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/wsl.parquet');
+
+
+statement ok
+CREATE INDEX wsl_idx ON wsl_v USING inverted(id, body)
+  WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+SET GLOBAL threads = 2;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_reindex_before_pass';
+
+
+connection running
+statement async ok
+REINDEX INDEX wsl_idx;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_reindex_before_pass:parked';
+
+
+connection first
+statement async ok
+REINDEX INDEX wsl_idx;
+
+
+connection second
+statement async ok
+REINDEX INDEX wsl_idx;
+
+
+connection default
+query ok retry 40 backoff 250ms
+SELECT count(*) AS waiting FROM pg_stat_progress_create_index WHERE phase = 'waiting for running reindex';
+----
+waiting
+2
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_reindex_before_pass:release';
+
+
+connection running
+wait
+
+
+connection first
+wait
+
+
+connection second
+wait
+
+
+connection in_a database=wsl_a
+statement ok
+SELECT 1;
+
+
+connection in_b database=wsl_b
+statement ok
+SELECT 1;
+
+
+connection first
+statement async error
+DROP DATABASE wsl_a;
+----
+db error: ERROR: database "wsl_a" is being accessed by other users
+DETAIL: There is 1 other session using the database.
+
+
+connection second
+statement async error
+DROP DATABASE wsl_b;
+----
+db error: ERROR: database "wsl_b" is being accessed by other users
+DETAIL: There is 1 other session using the database.
+
+
+connection default
+query ok retry 40 backoff 100ms
+SELECT count(*) AS waiting FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'DROP DATABASE wsl%';
+----
+waiting
+2
+
+
+connection first
+wait
+
+
+connection second
+wait
+
+
+connection default
+statement ok
+RESET GLOBAL threads;
+
+
+statement ok
+RESET sdb_faults;

@@ -199,6 +199,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 	while (true) {
 		CachedConnection<ConnectionT> cached_conn;
 		{
+			const duckdb::TaskScheduler::BlockingScope blocking;
 			const absl::MutexLock lock(pool_lock);
 			const auto ready = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
 				return shutdown_flag.load(std::memory_order_relaxed) || interrupted.Raised() || !available.empty() ||

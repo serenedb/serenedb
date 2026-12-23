@@ -140,6 +140,10 @@ bool Path::IsRemote(std::string_view path) {
 #endif
 }
 
+std::string_view Path::WithoutQuery(std::string_view path) {
+	return IsRemote(path) ? path.substr(0, path.find('?')) : path;
+}
+
 std::string Path::ToString() const {
 	const std::string_view separator_text(&separator, 1);
 	auto result = absl::StrCat(scheme, authority, anchor, absl::StrJoin(segments, separator_text),
@@ -396,17 +400,8 @@ size_t Path::ParseUNCScheme(std::string_view input, Path &parsed) {
 #endif
 
 std::string Path::AddSuffixToPath(const std::string &path, const std::string &suffix) {
-	// we append the ".wal" **before** a question mark in case of GET parameters
-	// but only if we are not in a windows long path (which starts with \\?\)
-	std::size_t question_mark_pos = std::string::npos;
-	if (!absl::StartsWith(path, "\\\\?\\")) {
-		question_mark_pos = path.find('?');
-	}
-	if (question_mark_pos != std::string::npos) {
-		std::string_view view = path;
-		return absl::StrCat(view.substr(0, question_mark_pos), suffix, view.substr(question_mark_pos));
-	}
-	return absl::StrCat(path, suffix);
+	const auto file = WithoutQuery(path);
+	return absl::StrCat(file, suffix, std::string_view(path).substr(file.size()));
 }
 
 } // namespace duckdb

@@ -1,4 +1,5 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
+#include "iresearch/common/path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception.hpp"
 
@@ -61,17 +62,8 @@ std::string CompressionExtensionFromType(const FileCompressionType &type) {
 	throw NotImplementedException("Compression Extension of file compression type is not implemented");
 }
 
-bool IsFileCompressed(std::string path, const FileCompressionType &type) {
-	auto extension = CompressionExtensionFromType(type);
-	std::size_t question_mark_pos = std::string::npos;
-	if (!absl::StartsWith(path, "\\\\?\\")) {
-		question_mark_pos = path.find('?');
-	}
-	path = path.substr(0, question_mark_pos);
-	if (absl::EndsWith(path, extension)) {
-		return true;
-	}
-	return false;
+bool IsFileCompressed(std::string_view path, const FileCompressionType &type) {
+	return absl::EndsWith(Path::WithoutQuery(path), CompressionExtensionFromType(type));
 }
 
 void AppendCompressionExtension(std::string &extension, const FileCompressionType &type) {

@@ -10,6 +10,7 @@
 
 #include "iresearch/common/constants.hpp"
 #include <string>
+#include <string_view>
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ private:
 
 DUCKDB_API std::string CompressionExtensionFromType(const FileCompressionType &type);
 
-DUCKDB_API bool IsFileCompressed(std::string path, const FileCompressionType &type);
+DUCKDB_API bool IsFileCompressed(std::string_view path, const FileCompressionType &type);
 
 DUCKDB_API void AppendCompressionExtension(std::string &extension, const FileCompressionType &type);
 

@@ -61,6 +61,7 @@ public:
 	static bool IsSegment(std::string_view name);
 	//! Whether FromString(path).IsRemote(), parsing no URL
 	static bool IsRemote(std::string_view path);
+	static std::string_view WithoutQuery(std::string_view path);
 
 	std::string ToString() const;
 

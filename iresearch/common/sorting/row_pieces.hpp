@@ -76,8 +76,7 @@ struct SortedPiece {
   }
 
   template<typename Use>
-  void WithWords(const RowValues::Source& source, size_t begin,
-                 Use use) const {
+  void WithWords(const RowValues::Source& source, size_t begin, Use use) const {
     const auto value_of = [&](uint32_t part) {
       return [packed = words.get() + begin,
               field = fields[RowValues::PartOf(source.key, part)]](size_t i) {
@@ -91,10 +90,8 @@ struct SortedPiece {
       return;
     }
     use([rank_at = value_of(RowValues::kNullRank), word_at,
-         valid = uint64_t{source.nulls_first},
-         null_word = source.null_word](size_t i) {
-      return rank_at(i) == valid ? word_at(i) : null_word;
-    });
+         valid = uint64_t{source.nulls_first}, null_word = source.null_word](
+          size_t i) { return rank_at(i) == valid ? word_at(i) : null_word; });
   }
 
   size_t Bytes() const {

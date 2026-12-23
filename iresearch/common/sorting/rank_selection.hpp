@@ -62,8 +62,8 @@ class RankSelection {
     std::vector<T> selected;
     selected.reserve(ranks.size());
     for (const size_t rank : ranks) {
-      selected.push_back(values[absl::c_lower_bound(ascending, rank) -
-                                ascending.begin()]);
+      selected.push_back(
+        values[absl::c_lower_bound(ascending, rank) - ascending.begin()]);
     }
     return selected;
   }
@@ -114,8 +114,7 @@ class RankSelection {
         const double share =
           static_cast<double>(rank) / static_cast<double>(size);
         const double middle = share * kSamples;
-        const double spread =
-          1 + kDeviations * std::sqrt(middle * (1 - share));
+        const double spread = 1 + kDeviations * std::sqrt(middle * (1 - share));
         expected.push_back(
           {static_cast<size_t>(std::max(middle - spread, 0.0)),
            std::min(static_cast<size_t>(middle + spread), kSamples)});
@@ -249,9 +248,9 @@ class RankSelection {
     std::vector<Share> shares(
       std::clamp<size_t>(size / kAlone, 1, workers.width));
     ParallelFor(workers, shares.size(), [&](size_t i) {
-      Share share{.sizes = std::vector<size_t>(parts.Size()),
-                  .kept = std::vector<std::vector<T>>(
-                    Parts::kKeeps ? parts.Size() : 0)};
+      Share share{
+        .sizes = std::vector<size_t>(parts.Size()),
+        .kept = std::vector<std::vector<T>>(Parts::kKeeps ? parts.Size() : 0)};
       const size_t begin = i * lists.size() / shares.size();
       const size_t end = (i + 1) * lists.size() / shares.size();
       for (const auto list : lists.subspan(begin, end - begin)) {

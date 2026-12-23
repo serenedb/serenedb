@@ -38,15 +38,14 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _format{format},
     _plan{format.PlanFor(ranges)},
     _size{sorter.SortedRows()},
-    _merging{_size == 0 ? RowSorter::Merging{}
-                        : sorter.StartMerge(0, {})},
+    _merging{_size == 0 ? RowSorter::Merging{} : sorter.StartMerge(0, {})},
     _parts{_merging.merge ? _merging.merge->Parts() : 0},
     _parts_left{_parts},
-    _on_disk{_merging.merge &&
-             (_merging.merge->HasRuns() ||
-              (sorter.CanSpill() &&
-               _merging.RoomFor(context, _size * sizeof(Item)) <
-                 _size * sizeof(Item)))} {
+    _on_disk{
+      _merging.merge &&
+      (_merging.merge->HasRuns() ||
+       (sorter.CanSpill() && _merging.RoomFor(context, _size * sizeof(Item)) <
+                               _size * sizeof(Item)))} {
   if (_on_disk) {
     _pages.resize(_parts);
   } else if (_size != 0) {

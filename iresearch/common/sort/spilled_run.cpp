@@ -89,8 +89,7 @@ void PageWriter::Add(std::span<const ordering::WordRow> rows) {
       Flush();
       continue;
     }
-    size_t count =
-      std::min<size_t>({room, rows.size(), STANDARD_VECTOR_SIZE});
+    size_t count = std::min<size_t>({room, rows.size(), STANDARD_VECTOR_SIZE});
     size_t heap = _copier.HeapBytes(rows.first(count));
     while (count > 1 &&
            (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
@@ -196,8 +195,8 @@ void RunReader::Expect() const {
 }
 
 RunReader::Rows RunReader::RowsFrom(size_t row) const {
-  const auto page = absl::c_find_if(
-    _pages, [&](const Page& page) { return row < page.End(); });
+  const auto page =
+    absl::c_find_if(_pages, [&](const Page& page) { return row < page.End(); });
   SDB_ASSERT(page != _pages.end());
   const size_t skipped = row - page->begin;
   return {page->rows + skipped * _format.Width(), page->size - skipped};

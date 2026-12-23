@@ -196,8 +196,8 @@ RowGatherer::RowGatherer(const RowFormat& format,
   for (uint32_t i = 0; i < _state.column_ids.size(); ++i) {
     const auto type =
       format.Columns().Types()[_state.column_ids[i]].InternalType();
-    const bool is_sliced = duckdb::TypeIsConstantSize(type) ||
-                           type == duckdb::PhysicalType::VARCHAR;
+    const bool is_sliced =
+      duckdb::TypeIsConstantSize(type) || type == duckdb::PhysicalType::VARCHAR;
     (is_sliced ? _sliced : _nested).push_back(i);
   }
   if (const size_t width = format.Width();
@@ -321,8 +321,8 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   for (size_t i = 0; i < rows.size(); ++i) {
     moved[i] = RowAt(heap_address);
     if (sizes[i] != 0) {
-      duckdb::CopyBytesWithSlack(
-        heap, reinterpret_cast<const char*>(from[i]), sizes[i]);
+      duckdb::CopyBytesWithSlack(heap, reinterpret_cast<const char*>(from[i]),
+                                 sizes[i]);
       heap += sizes[i];
       heap_address += sizes[i];
     }

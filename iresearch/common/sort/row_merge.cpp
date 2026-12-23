@@ -186,10 +186,10 @@ RowMerge::Slices RowMerge::AllRows() const {
 }
 
 size_t RowMerge::CountRows(const Slices& slices) {
-  return absl::c_accumulate(
-    slices, size_t{0}, [](size_t rows, const Slice& slice) {
-      return rows + slice.end - slice.begin;
-    });
+  return absl::c_accumulate(slices, size_t{0},
+                            [](size_t rows, const Slice& slice) {
+                              return rows + slice.end - slice.begin;
+                            });
 }
 
 std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
@@ -376,8 +376,8 @@ std::vector<size_t> RowMerge::RowsBefore(const Border& border,
     size_t before = 0;
     if (const size_t number = PagesBefore(run, input, border); number != 0) {
       const SpilledPage& page = run.pages[number - 1];
-      before = page.first + RowsBefore(input, pages.Rows(run, number - 1),
-                                       page, border);
+      before = page.first +
+               RowsBefore(input, pages.Rows(run, number - 1), page, border);
     }
     rows[input] = std::clamp(before, around[input].begin, around[input].end);
   }
@@ -564,7 +564,7 @@ ordering::WordRow RowMerge::PartSource::Least(size_t input) const {
 ordering::WordRow RowMerge::PartSource::At(size_t input, size_t row) const {
   const Input& from = _inputs[input];
   Item item{0, from.run ? from.run->reader.RowsFrom(row).first
-                           : from.piece->Row(from.begin + row)};
+                        : from.piece->Row(from.begin + row)};
   SortKeys().Load(&item, 1, 0);
   return item;
 }
@@ -657,7 +657,8 @@ size_t RowMerge::Scan::Take(size_t count, Use use) {
     if (_given.count != 0) {
       const size_t size = _source.RowsFrom(
         _given.input, _given.begin,
-        std::min({count - taken, _given.count, located.size()}), located.data());
+        std::min({count - taken, _given.count, located.size()}),
+        located.data());
       use(taken, std::span{located}.first(size));
       _given.begin += size;
       _given.count -= size;
@@ -675,11 +676,13 @@ size_t RowMerge::Scan::Take(size_t count, Use use) {
 
 size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to) {
   duckdb::data_ptr_t* const locations = gatherer.Rows();
-  const size_t count = Take(STANDARD_VECTOR_SIZE, [&](size_t at, std::span<const ordering::WordRow> rows) {
-    for (size_t i = 0; i < rows.size(); ++i) {
-      locations[at + i] = RowAt(rows[i].row);
-    }
-  });
+  const size_t count =
+    Take(STANDARD_VECTOR_SIZE,
+         [&](size_t at, std::span<const ordering::WordRow> rows) {
+           for (size_t i = 0; i < rows.size(); ++i) {
+             locations[at + i] = RowAt(rows[i].row);
+           }
+         });
   if (count != 0) {
     gatherer.Gather(count, to);
   }

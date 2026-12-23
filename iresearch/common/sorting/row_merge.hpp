@@ -150,10 +150,8 @@ class RowMerge {
       RunPages(const SpilledRun& run, size_t first, size_t end,
                duckdb::ClientContext& context, duckdb::Allocator& allocator,
                const RowFormat& format)
-        : run{run},
-          first{first},
-          end{end},
-          reader{context, allocator, format, run, first, end} {}
+        : run{run}, first{first}, end{end}, reader{context, allocator, format,
+                                                   run,     first,     end} {}
 
       const SpilledRun& run;
       size_t first;
@@ -181,9 +179,7 @@ class RowMerge {
   };
 
   Item ItemOf(uint64_t row) const;
-  Item ItemOf(const SpilledPage& page) const {
-    return ItemOf(page.FirstRow());
-  }
+  Item ItemOf(const SpilledPage& page) const { return ItemOf(page.FirstRow()); }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
   bool HoldsWords(const SortedPiece& piece) const;

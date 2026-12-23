@@ -50,8 +50,7 @@ data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
   }
   if (_block == _blocks.size()) {
     const size_t wanted =
-      _blocks.empty() ? _expected
-                      : std::clamp(_bytes, kLeastBlock, kMostBlock);
+      _blocks.empty() ? _expected : std::clamp(_bytes, kLeastBlock, kMostBlock);
     const size_t block = std::max(size, wanted);
     _blocks.push_back(allocator.Allocate(block));
     _bytes += block;
@@ -105,8 +104,8 @@ void RowUnit::MakeRoom(size_t rows) {
   if (rows * _format.Width() <= _rows.GetSize()) {
     return;
   }
-  auto more = _allocator.Allocate(
-    std::max(rows * _format.Width(), 2 * _rows.GetSize()));
+  auto more =
+    _allocator.Allocate(std::max(rows * _format.Width(), 2 * _rows.GetSize()));
   std::copy_n(_rows.get(), _size * _format.Width(), more.get());
   _rows = std::move(more);
 }
@@ -153,9 +152,8 @@ void RowUnit::AppendSlice(duckdb::DataChunk& rows, size_t begin, size_t count) {
     }
   }
   _format.Rows().Scatter(_state, rows, slice, count);
-  _format.StoreTextWords(
-    rows, begin, count,
-    FlatVector::GetData<data_ptr_t>(_state.row_locations));
+  _format.StoreTextWords(rows, begin, count,
+                         FlatVector::GetData<data_ptr_t>(_state.row_locations));
 }
 
 void RowUnit::AppendKeys(duckdb::DataChunk& rows) {
@@ -183,8 +181,7 @@ void RowUnit::Sort() {
 SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
   constexpr size_t kMostMoved = 512;
   const auto row_of = [&](size_t at) { return SortedRow(at); };
-  const size_t texts =
-    count == _size ? _heap.Used() : HeapBytes(count, row_of);
+  const size_t texts = count == _size ? _heap.Used() : HeapBytes(count, row_of);
   const bool moves_texts =
     texts <= std::max(count * kMostMoved, _heap.Used() / 2);
   const bool holds_words =
@@ -238,20 +235,19 @@ size_t RowUnit::HeapBytes(size_t count, const RowOf& row_of) const {
 template<typename RowOf>
 duckdb::AllocatedData RowUnit::CopyRows(size_t count, size_t heap_bytes,
                                         bool streams, const RowOf& row_of) {
-  return _copier.Block(
-    _allocator, count, heap_bytes, streams,
-    [&](size_t begin, std::span<ordering::WordRow> rows) {
-      for (size_t i = 0; i < rows.size(); ++i) {
-        rows[i].row = row_of(begin + i);
-      }
-      const size_t width = _format.Width();
-      if (width > ABSL_CACHELINE_SIZE) {
-        for (const auto& row : rows) {
-          __builtin_prefetch(RowAt(row.row));
-          __builtin_prefetch(RowAt(row.row) + width - 1);
-        }
-      }
-    });
+  return _copier.Block(_allocator, count, heap_bytes, streams,
+                       [&](size_t begin, std::span<ordering::WordRow> rows) {
+                         for (size_t i = 0; i < rows.size(); ++i) {
+                           rows[i].row = row_of(begin + i);
+                         }
+                         const size_t width = _format.Width();
+                         if (width > ABSL_CACHELINE_SIZE) {
+                           for (const auto& row : rows) {
+                             __builtin_prefetch(RowAt(row.row));
+                             __builtin_prefetch(RowAt(row.row) + width - 1);
+                           }
+                         }
+                       });
 }
 
 }  // namespace irs

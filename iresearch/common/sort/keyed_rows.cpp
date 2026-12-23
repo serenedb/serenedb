@@ -49,8 +49,7 @@ struct TextWordsAxis : Axis<size_t{1}, size_t{2}, size_t{3}, size_t{4}> {
 
 size_t WordsOfTexts(const duckdb::BoundOrderByNode& order) {
   const auto* const stats = order.stats.get();
-  if (!stats ||
-      stats->GetStatsType() != duckdb::StatisticsType::STRING_STATS ||
+  if (!stats || stats->GetStatsType() != duckdb::StatisticsType::STRING_STATS ||
       !duckdb::StringStats::HasMaxStringLength(*stats)) {
     return 0;
   }
@@ -149,10 +148,10 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
     if (IsEncodedKey(type)) {
       const size_t column = AddColumn(duckdb::LogicalType::BLOB);
       _computed.push_back({.column = column, .from = i});
-      AddKey({.column = column, .is_encoded = true}, duckdb::LogicalType::BLOB,
-             {duckdb::OrderType::ASCENDING,
-              duckdb::OrderByNullType::NULLS_FIRST},
-             {.shared = {.has_text = true}});
+      AddKey(
+        {.column = column, .is_encoded = true}, duckdb::LogicalType::BLOB,
+        {duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_FIRST},
+        {.shared = {.has_text = true}});
       continue;
     }
     std::optional<size_t> input;

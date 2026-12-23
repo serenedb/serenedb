@@ -34,12 +34,12 @@
 #include "iresearch/common/sorting/keyed_rows.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/type_util.hpp"
-#include "iresearch/common/types/string_copy.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/types/string_copy.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
@@ -226,12 +226,11 @@ class RowCopier {
     const size_t slack = heap_bytes == 0 ? 0 : duckdb::STRING_COPY_SLACK;
     auto block = allocator.Allocate(count * width + heap_bytes + slack);
     duckdb::data_ptr_t to = block.get();
-    duckdb::data_ptr_t heap =
-      heap_bytes == 0 ? nullptr : to + count * width;
+    duckdb::data_ptr_t heap = heap_bytes == 0 ? nullptr : to + count * width;
     std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
     for (size_t begin = 0; begin < count;) {
-      const auto chunk = std::span{rows}.first(
-        std::min(count - begin, _format.RowsTogether()));
+      const auto chunk =
+        std::span{rows}.first(std::min(count - begin, _format.RowsTogether()));
       locate(begin, chunk);
       const size_t row_bytes = chunk.size() * width;
       const auto heap_address = reinterpret_cast<uintptr_t>(heap);

@@ -112,11 +112,10 @@ SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,
   };
   batch.rows_before_last_key =
     is_in_order ? count - 1
-                : PartitionIndex(0, count - 1,
-                                 [&, last = item_of(count - 1),
-                                  is_less = keys.LessFrom(0)](size_t row) {
-                                   return is_less(item_of(row), last);
-                                 });
+                : PartitionIndex(
+                    0, count - 1,
+                    [&, last = item_of(count - 1), is_less = keys.LessFrom(0)](
+                      size_t row) { return is_less(item_of(row), last); });
   const auto add_quantile = [&](size_t row) {
     batch.quantiles.push_back({_columns.SortKeyOf(rows, batch.rows[row]), row});
   };

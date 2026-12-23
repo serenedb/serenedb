@@ -233,9 +233,8 @@ void PresortedMerge::Sample(PresortedPartitionState& state,
   }
   auto& reader = state.readers[input];
   reader = _inputs[input]->CreateReader();
-  const uint64_t size =
-    std::min<uint64_t>({state.max_partitions * kSamplesPerPartition, count,
-                        KeyChunk::kRows});
+  const uint64_t size = std::min<uint64_t>(
+    {state.max_partitions * kSamplesPerPartition, count, KeyChunk::kRows});
   auto& samples = state.samples[input];
   samples.keys = _layout.MakeChunk(size);
   samples.rows.reserve(size);
@@ -277,8 +276,7 @@ void PresortedMerge::Locate(PresortedPartitionState& state,
   if (!reader) {
     return;
   }
-  const auto before =
-    ordering::BorderOrder(_layout.SortKeys().LessFrom(0));
+  const auto before = ordering::BorderOrder(_layout.SortKeys().LessFrom(0));
   const auto& samples = state.samples[input];
   const auto probe = _layout.MakeChunk(1);
   duckdb::DataChunk rows;

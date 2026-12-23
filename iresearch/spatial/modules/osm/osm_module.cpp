@@ -49,7 +49,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < enum_values.size(); i++) {
 		auto str = enum_values[i];
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
 
 	// Set return types
@@ -80,7 +80,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext &context, TableFunctionBindInpu
 	auto member_varchar_data = FlatVector::GetDataMutable<string_t>(member_varchar_vector);
 	for (idx_t i = 0; i < member_enum_values.size(); i++) {
 		auto str = member_enum_values[i];
-		member_varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(member_varchar_vector, str);
+		member_varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(member_varchar_vector, str);
 	}
 
 	return_types.push_back(

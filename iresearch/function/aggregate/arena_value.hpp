@@ -44,17 +44,17 @@ struct ArenaValue<string_t> {
 	data_ptr_t data = nullptr;
 
 	void Assign(ArenaAllocator &allocator, const string_t &val) {
+		value = val;
 		if (val.IsInlined()) {
-			value = val;
 			return;
 		}
-		const auto size = UnsafeNumericCast<uint32_t>(val.GetSize());
+		const auto size = val.GetSize();
 		if (capacity < size) {
 			capacity = NextPowerOfTwo(size);
 			data = allocator.Allocate(capacity);
 		}
-		std::memcpy(data, val.GetData(), size);
-		value = string_t(const_char_ptr_cast(data), size);
+		std::memcpy(data, val.GetPointer(), size);
+		value.SetPointer(char_ptr_cast(data));
 	}
 };
 

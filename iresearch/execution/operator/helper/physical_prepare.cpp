@@ -6,15 +6,13 @@ namespace duckdb {
 
 SourceResultType PhysicalPrepare::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                   OperatorSourceInput &input) const {
-	auto &client = context.client;
-
-	// store the prepared statement in the context
-	const std::string_view identifier(name.data(), name.size());
-	auto entry = std::make_shared<PreparedStatementEntry>(prepared);
-	entry->from_sql = !ClientContext::IsPreparedStatementHandle(Identifier(identifier));
-	if (!ClientData::Get(client).prepared_statements.try_emplace(identifier, std::move(entry)).second) {
-		throw CatalogException::DuplicatePreparedStatement(Identifier(identifier));
+	auto &statements = ClientData::Get(context.client).prepared_statements;
+	const auto identifier = name.AsView();
+	const auto [entry, inserted] = statements.try_emplace(identifier, std::make_shared<PreparedStatementEntry>(prepared));
+	if (!inserted) {
+		throw CatalogException::DuplicatePreparedStatement(Identifier{identifier});
 	}
+	entry->second->from_sql = !ClientContext::IsPreparedStatementHandle(entry->first);
 
 	return SourceResultType::FINISHED;
 }

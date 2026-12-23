@@ -276,7 +276,7 @@ ALTER TABLE senu.items ADD CONSTRAINT bad CHECK (senu_hidden.positive(id));
 
 
 statement error (permission denied for schema senu_hidden|does not exist)
-ALTER TABLE senu.items ALTER COLUMN o TYPE INT USING senu_hidden.one();
+ALTER TABLE senu.items ALTER COLUMN n TYPE INT USING senu_hidden.one();
 
 
 statement error (permission denied for schema senu_hidden|does not exist)

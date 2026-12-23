@@ -31,7 +31,6 @@
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/attached_database.hpp>
-#include <iresearch/parser/parsed_data/create_job_info.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -42,6 +41,7 @@
 namespace duckdb {
 
 class ClientContext;
+class JobBody;
 
 }  // namespace duckdb
 namespace sdb::catalog {

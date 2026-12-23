@@ -186,11 +186,10 @@ duckdb::JobSchedule ReindexSchedule(uint32_t interval_ms) {
             duckdb::Interval::FromMicro(int64_t{interval_ms} * 1000))};
 }
 
-void SetReindexBody(duckdb::CreateJobInfo& job,
-                    std::vector<duckdb::Identifier> path,
-                    const duckdb::Identifier& index) {
+std::shared_ptr<const duckdb::JobBody> ReindexBody(
+  std::vector<duckdb::Identifier> path, const duckdb::Identifier& index) {
   path.push_back(index);
-  job.SetBody(
+  return std::make_shared<const duckdb::JobBody>(
     absl::StrCat(
       "REINDEX INDEX ",
       absl::StrJoin(path, ".",
@@ -199,7 +198,7 @@ void SetReindexBody(duckdb::CreateJobInfo& job,
                         out, pg::QuoteIdentifier(name.GetIdentifierName()));
                     }),
       ";"),
-    duckdb::IdentifierCaseMode::LOWERCASE, true);
+    duckdb::ParserOptions::Builtin());
 }
 
 void SetJobOwnedBy(duckdb::CatalogTransaction transaction,
@@ -786,7 +785,7 @@ void InvertedIndexEntry::CreateReindexJob(
   duckdb::CreateJobInfo create;
   create.SetQualifiedName(GetQualifiedName(name));
   create.schedule = ReindexSchedule(interval_ms);
-  SetReindexBody(create, ParentSchemaPath(transaction), name);
+  create.body = ReindexBody(ParentSchemaPath(transaction), name);
   const auto relation = GetRelation(transaction);
   SDB_ASSERT(relation);
   create.permissions.owner = relation->permissions.owner;
@@ -803,8 +802,8 @@ void InvertedIndexEntry::RetargetReindexJob(
   auto info = job->GetInfo();
   info->SetQualifiedName(duckdb::QualifiedName::FromCatalogSchema(
     catalog.GetName(), job->ParentSchemaPath(transaction), job->name));
-  SetReindexBody(info->Cast<duckdb::CreateJobInfo>(),
-                 ParentSchemaPath(transaction), index);
+  info->Cast<duckdb::CreateJobInfo>().body =
+    ReindexBody(ParentSchemaPath(transaction), index);
   duckdb::ReplaceDefinitionInfo replace{std::move(info)};
   job->ParentSchema(transaction).Alter(transaction, replace);
 }

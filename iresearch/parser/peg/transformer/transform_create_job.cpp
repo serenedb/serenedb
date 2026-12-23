@@ -30,7 +30,7 @@ PEGTransformerFactory::TransformCreateJobStmt(PEGTransformer &transformer, const
 	}
 	auto result = std::make_unique<CreateStatement>();
 	auto info = std::make_unique<CreateJobInfo>();
-	info->SetBody(std::move(job_body), transformer.options.identifier_case_mode, transformer.options.integer_division);
+	info->body = std::make_shared<const JobBody>(std::move(job_body), transformer.options);
 	info->SetQualifiedName(qualified_name);
 	info->on_conflict = if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
 	info->parsed_schedule = std::make_unique<JobScheduleInfo>(std::move(job_schedule));

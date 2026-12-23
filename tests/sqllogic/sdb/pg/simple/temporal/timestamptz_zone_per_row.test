@@ -3,7 +3,7 @@ SET TimeZone = 'UTC';
 
 
 query
-SELECT i, strptime(s, ['%Y-%m-%d %H:%M %Z', '%Y-%m-%d %H:%M %z', '%Y-%m-%d %H:%M']) AS t, try_strptime(s, ['%Y-%m-%d %H:%M %Z', '%Y-%m-%d %H:%M %z', '%Y-%m-%d %H:%M']) AS tried
+SELECT i, strptime(s, ['%Y-%m-%d %H:%M %z', '%Y-%m-%d %H:%M %Z', '%Y-%m-%d %H:%M']) AS t, try_strptime(s, ['%Y-%m-%d %H:%M %z', '%Y-%m-%d %H:%M %Z', '%Y-%m-%d %H:%M']) AS tried
 FROM (VALUES (1, '2024-01-01 12:00'), (2, '2024-01-01 12:00 America/New_York'), (3, '2024-01-01 12:00'), (4, '2024-01-01 12:00 +05'), (5, '2024-01-01 12:00'), (6, '2024-01-01 12:00 America/New_York')) AS v (i, s)
 ORDER BY i;
 ----

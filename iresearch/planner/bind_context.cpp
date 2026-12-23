@@ -403,13 +403,27 @@ BindingAlias GetBindingAlias(ColumnRefExpression &colref) {
 	return BindingAlias(catalog, schema_path, table_name);
 }
 
+optional_ptr<Binding> BindContext::FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find) {
+	auto binding = find(*this);
+	for (auto &enclosing : std::views::reverse(binder.GetEnclosingScopes())) {
+		if (binding) {
+			break;
+		}
+		binding = find(enclosing.get().GetBinder().bind_context);
+	}
+	return binding;
+}
+
 Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 	auto &column_name = colref.GetColumnName();
 	if (!colref.IsQualified()) {
 		return column_name;
 	}
-	ErrorData error;
-	auto binding = GetBinding(GetBindingAlias(colref), column_name, error);
+	const auto alias = GetBindingAlias(colref);
+	auto binding = FindInScopes([&](BindContext &scope) {
+		ErrorData missing;
+		return scope.GetBinding(alias, column_name, missing);
+	});
 	column_t column_index;
 	if (!binding || !binding->TryGetBindingIndex(column_name, column_index) ||
 	    column_index >= binding->GetColumnCount() ||
@@ -631,31 +645,25 @@ void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
 	} else {
 		// SELECT tbl.* case
 		// SELECT struct.* case
-		auto *scope = this;
+		optional_ptr<BindContext> scope;
 		bool is_struct_ref = false;
-		const auto resolve = [&](ErrorData &missing) {
-			if (auto table = scope->GetBinding(expr.RelationName(), missing)) {
-				return table;
-			}
-			auto column = scope->GetMatchingBinding(expr.RelationName(), expr);
-			is_struct_ref = static_cast<bool>(column);
-			return column;
-		};
 		ErrorData error;
-		auto binding = resolve(error);
+		auto binding = FindInScopes([&](BindContext &candidate) {
+			scope = &candidate;
+			ErrorData missing;
+			auto match = candidate.GetBinding(expr.RelationName(), missing);
+			if (!match) {
+				match = candidate.GetMatchingBinding(expr.RelationName(), expr);
+				is_struct_ref = static_cast<bool>(match);
+			}
+			if (!error.HasError()) {
+				error = std::move(missing);
+			}
+			return match;
+		});
 		if (!binding) {
-			for (auto &enclosing : std::views::reverse(binder.GetEnclosingScopes())) {
-				scope = &enclosing.get().GetBinder().bind_context;
-				ErrorData missing;
-				binding = resolve(missing);
-				if (binding) {
-					break;
-				}
-			}
-			if (!binding) {
-				require_from();
-				error.Throw();
-			}
+			require_from();
+			error.Throw();
 		}
 		auto &binding_alias = binding->GetBindingAlias();
 		auto &column_names = binding->GetColumnNames();

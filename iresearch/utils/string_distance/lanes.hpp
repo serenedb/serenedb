@@ -759,6 +759,10 @@ class LaneRun {
     if constexpr (Kernel::kHasLimits) {
       return _lower ? _kernel.AreCloseAnyway(pattern.size(), text.size(), at)
                     : _kernel.Settles(pattern, text, at);
+    } else if constexpr (requires {
+                           _kernel.SettlesClose(pattern, text, at);
+                         }) {
+      return !_lower && _kernel.SettlesClose(pattern, text, at);
     } else {
       return false;
     }

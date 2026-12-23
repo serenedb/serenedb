@@ -1343,6 +1343,30 @@ class EditKernel {
                                 : SettlesEarly(b, a, at);
   }
 
+  template<typename Unit>
+  bool SettlesClose(std::span<const Unit> a, std::span<const Unit> b,
+                    uint32_t at) {
+    const size_t shorter = std::min(a.size(), b.size());
+    if (_credit <= 0 || shorter < kLeastLong) {
+      return false;
+    }
+    const size_t gap = std::max(a.size(), b.size()) - shorter;
+    const auto most =
+      static_cast<uint64_t>(std::sqrt(static_cast<double>(shorter)));
+    if (gap <= most && !LookUnrelated(a, b)) {
+      const uint64_t distance = _pair.template TryWaves<false>(
+        a, b, std::ssize(b) - std::ssize(a), most,
+        std::max(2 * most, kLeastHopeless));
+      if (distance <= most) {
+        _credit += kSettledGain;
+        Store(at, distance);
+        return true;
+      }
+    }
+    _credit -= kHeadCost;
+    return false;
+  }
+
   void OneEmpty(uint32_t at, size_t units) noexcept { Store(at, units); }
 
   void BothEqual(uint32_t at) noexcept { Store(at, 0); }

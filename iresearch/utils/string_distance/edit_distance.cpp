@@ -862,6 +862,29 @@ class PairRun {
                  CountUnmatched<kHeadBlock>(pattern, text, limit) > limit;
   }
 
+  struct WavePlan {
+    uint64_t last;
+    uint64_t hopeless;
+  };
+
+  IRS_FORCE_INLINE static WavePlan PlanWaves(uint64_t most,
+                                             size_t size) noexcept {
+    const bool narrow = most <= kMostNarrow<uint64_t>;
+    const bool wide = !narrow && most <= kMostNarrow<WideWord>;
+    const double all = Core::kReplaces ? (narrow ? 0.75
+                                          : wide ? 1.1
+                                                 : 1.5)
+                                       : (narrow ? 1.0 : 1.5);
+    const double some = wide && Core::kReplaces ? 0.6 : all;
+    const auto units = static_cast<double>(size);
+    const double root = std::sqrt(units);
+    const bool alone = static_cast<double>(most) <= all * root;
+    const uint64_t last = alone ? most : static_cast<uint64_t>(some * root);
+    const uint64_t hopeless =
+      alone ? static_cast<uint64_t>(2 * all * all * units) / most : 2 * last;
+    return {.last = last, .hopeless = std::max(hopeless, kLeastHopeless)};
+  }
+
   IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
                                      std::string_view b, uint64_t limit) {
     return WithUnits(
@@ -908,7 +931,7 @@ class PairRun {
       return RunWord(pattern, text, most);
     }
     const size_t gap = text.size() - pattern.size();
-    const auto exceeds = [&](size_t head) {
+    const auto exceeds = [&](size_t head) IRS_FORCE_INLINE {
       if (_credit <= 0 || 2 * head > pattern.size()) {
         return false;
       }
@@ -935,16 +958,13 @@ class PairRun {
     const uint64_t largest = Core::Largest(pattern.size(), text.size());
     uint64_t bound = std::min<uint64_t>(most, gap + kFirstBand);
     uint64_t estimate = largest;
-    const double waves_per_root = most <= kMostNarrow<uint64_t>   ? 0.75
-                                  : most <= kMostNarrow<WideWord> ? 0.6
-                                                                  : 1.5;
-    const auto waves = static_cast<uint64_t>(
-      waves_per_root * std::sqrt(static_cast<double>(text.size())));
-    if (gap <= waves && !LookUnrelated(pattern, text)) {
-      const uint64_t last = std::min(most, waves);
-      estimate = try_waves(last, std::max(2 * last, kLeastHopeless));
-      if (estimate <= std::min(most + 1, waves)) {
-        return estimate;
+    if (!LookUnrelated(pattern, text)) {
+      const WavePlan plan = PlanWaves(most, text.size());
+      if (gap <= plan.last) {
+        estimate = try_waves(plan.last, plan.hopeless);
+        if (estimate <= plan.last + (plan.last == most ? 1 : 0)) {
+          return estimate;
+        }
       }
     }
     if (2 * estimate > pattern.size() + text.size()) {

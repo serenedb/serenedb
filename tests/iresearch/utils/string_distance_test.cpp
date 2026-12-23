@@ -511,6 +511,8 @@ TEST_P(StringDistanceTest, strings_a_few_edits_apart_match_a_reference) {
                matches(16));
   ForEachBatch(8, {.least = 260, .most = 600, .rows = 5, .edits = 120},
                matches(180));
+  ForEachBatch(2, {.least = 1500, .most = 2500, .rows = 4, .edits = 300},
+               matches(60));
 }
 
 TEST_P(StringDistanceTest, edit_distances_of_any_costs_match_a_reference) {
@@ -653,6 +655,7 @@ TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
     EXPECT_EQ(measure.Reference(Units(TextUnit::Character, a),
                                 Units(TextUnit::Character, b)),
               measure.Distance(TextUnit::Character, a, b));
+    EXPECT_EQ(40'000, measure.Distance(TextUnit::Character, a, ""));
   }
 }
 

@@ -182,18 +182,8 @@ void SharedGroups::AddAll(size_t count, const auto& hash_of, const auto& use) {
   }
 }
 
-size_t SharedGroups::Select(std::span<const duckdb::hash_t> hashes,
-                            duckdb::SelectionVector& sel) {
-  if (_is_sealed.load(std::memory_order_acquire)) {
-    return SelectSealed(hashes, sel);
-  }
-  const bool may_add = IsOpen();
-  if (may_add) {
-    _adding.fetch_add(1);
-  } else if (_adding.load() == 0) {
-    _is_sealed.store(true, std::memory_order_release);
-    return SelectSealed(hashes, sel);
-  }
+size_t SharedGroups::AddAndSelect(std::span<const duckdb::hash_t> hashes,
+                                 duckdb::SelectionVector& sel) {
   size_t count = 0;
   AddAll<false>(
     hashes.size(), [&](size_t i) { return hashes[i]; },
@@ -201,14 +191,11 @@ size_t SharedGroups::Select(std::span<const duckdb::hash_t> hashes,
       sel.set_index(count, i);
       count += answer != Answer::Refused;
     });
-  if (may_add) {
-    _adding.fetch_sub(1);
-  }
   return count;
 }
 
-size_t SharedGroups::SelectSealed(std::span<const duckdb::hash_t> hashes,
-                                  duckdb::SelectionVector& sel) const {
+size_t SharedGroups::SelectKnown(std::span<const duckdb::hash_t> hashes,
+                                 duckdb::SelectionVector& sel) const {
   SDB_ASSERT(hashes.size() <= STANDARD_VECTOR_SIZE);
   std::array<uint8_t, STANDARD_VECTOR_SIZE> is_known;
   std::array<uint16_t, STANDARD_VECTOR_SIZE> left;
@@ -648,6 +635,26 @@ std::string BoundedGroups::TakeFirstKey() {
   return std::move(_first_key);
 }
 
+FirstGroups::FirstGroups(SharedGroups& first) : _first{first} {
+  _first._threads_adding.fetch_add(1);
+}
+
+size_t FirstGroups::Select(std::span<const duckdb::hash_t> hashes,
+                           duckdb::SelectionVector& sel) {
+  if (_first.IsOpen()) {
+    return _first.AddAndSelect(hashes, sel);
+  }
+  StopAdding();
+  return _first._threads_adding.load() == 0 ? _first.SelectKnown(hashes, sel)
+                                            : _first.AddAndSelect(hashes, sel);
+}
+
+void FirstGroups::StopAdding() {
+  if (std::exchange(_is_adding, false)) {
+    _first._threads_adding.fetch_sub(1);
+  }
+}
+
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups, duckdb::DataChunk& payload,
                         const std::vector<duckdb::idx_t>& filter) {
@@ -655,7 +662,7 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   _hashes.Flatten();
   const std::span hashes{FlatVector::GetDataMutable<duckdb::hash_t>(_hashes),
                          groups.size()};
-  const size_t count = _first.Select(hashes, _sel);
+  const size_t count = Select(hashes, _sel);
   if (count == 0) {
     return false;
   }

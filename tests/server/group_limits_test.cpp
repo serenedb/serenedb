@@ -141,7 +141,7 @@ TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
   EXPECT_TRUE(ranges.Take("a", "z"));
 }
 
-TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
+TEST(FirstGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
   constexpr size_t kThreads = 6;
   Rng rng{10};
   for (const size_t distinct : {3, 700, 20000}) {
@@ -152,11 +152,12 @@ TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
     }
     for (const size_t limit : {0, 1, 10, 1500, 30000}) {
       SCOPED_TRACE(absl::StrCat("groups ", distinct, ", limit ", limit));
-      irs::SharedGroups first{duckdb::Allocator::DefaultAllocator(), limit,
-                              kThreads};
+      irs::SharedGroups shared{duckdb::Allocator::DefaultAllocator(), limit,
+                               kThreads};
       std::vector<irs::containers::FlatHashMap<duckdb::hash_t, size_t>> found(
         kThreads);
       OnThreads(kThreads, [&](size_t worker) {
+        irs::FirstGroups first{shared};
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
         VisitChunks(rows, worker, kThreads, [&](auto chunk) {
           const size_t taken = first.Select(chunk, sel);
@@ -164,6 +165,7 @@ TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
             ++found[worker][chunk[sel.get_index(i)]];
           }
         });
+        first.StopAdding();
       });
       auto& all = found[0];
       for (size_t worker = 1; worker != kThreads; ++worker) {

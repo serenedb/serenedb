@@ -57,11 +57,9 @@ class SharedGroups {
  public:
   SharedGroups(duckdb::Allocator& allocator, size_t most, size_t threads);
 
-  size_t Select(std::span<const duckdb::hash_t> hashes,
-                duckdb::SelectionVector& sel);
-
  private:
   friend class GroupCounter;
+  friend class FirstGroups;
 
   enum class Answer : uint8_t {
     Added,
@@ -83,16 +81,17 @@ class SharedGroups {
   Answer Add(duckdb::hash_t hash, bool is_open);
   template<bool MostlyNew>
   void AddAll(size_t count, const auto& hash_of, const auto& use);
-  size_t SelectSealed(std::span<const duckdb::hash_t> hashes,
-                      duckdb::SelectionVector& sel) const;
+  size_t AddAndSelect(std::span<const duckdb::hash_t> hashes,
+                     duckdb::SelectionVector& sel);
+  size_t SelectKnown(std::span<const duckdb::hash_t> hashes,
+                     duckdb::SelectionVector& sel) const;
 
   const size_t _most;
   const size_t _mask;
   duckdb::AllocatedData _data;
   Slot* const _slots;
-  std::atomic<bool> _is_sealed{false};
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _size{0};
-  std::atomic<size_t> _adding{0};
+  std::atomic<size_t> _threads_adding{0};
 };
 
 class KnownGroups {
@@ -275,14 +274,18 @@ class BoundedGroups {
 
 class FirstGroups {
  public:
-  explicit FirstGroups(SharedGroups& first) : _first{first} {}
+  explicit FirstGroups(SharedGroups& first);
 
+  size_t Select(std::span<const duckdb::hash_t> hashes,
+                duckdb::SelectionVector& sel);
   bool AddTo(duckdb::GroupedAggregateHashTable& table,
              duckdb::DataChunk& groups, duckdb::DataChunk& payload,
              const std::vector<duckdb::idx_t>& filter);
+  void StopAdding();
 
  private:
   SharedGroups& _first;
+  bool _is_adding = true;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   duckdb::SelectionVector _sel{STANDARD_VECTOR_SIZE};
   SelectedGroups _selected;

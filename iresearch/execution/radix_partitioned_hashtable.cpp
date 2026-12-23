@@ -1171,6 +1171,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (!lstate.ht) {
 		return;
 	}
+	if (lstate.first_groups) {
+		lstate.first_groups->StopAdding();
+	}
 	if (auto pruning = gstate.Pruning(); pruning && pruning->Samples()) {
 		pruning->Sample(*lstate.ht);
 	}

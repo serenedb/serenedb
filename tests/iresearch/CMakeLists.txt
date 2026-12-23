@@ -96,8 +96,11 @@ add_library(
     analysis/wordnet_synonyms_tokenizer_tests.cpp
     duckdb/adaptive_filter_tests.cpp
     duckdb/bitpacking_tests.cpp
+    duckdb/byte_escaper_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
+    duckdb/encoding_tests.cpp
+    duckdb/file_buffer_handle_group_tests.cpp
     duckdb/immutable_strings_tests.cpp
     duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp

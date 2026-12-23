@@ -229,6 +229,7 @@ bool ColumnReader::PageIsFilteredOut(PageHeader &page_hdr, optional_ptr<const Ta
 		auto stats = PageStats(*page_stats);
 		auto &expr_filter = filter->Cast<ExpressionFilter>();
 		if (stats && filter_state) {
+			stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 			auto prune_result = expr_filter.CheckStatistics(*stats, *filter_state);
 			if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
 			    prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {

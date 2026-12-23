@@ -279,6 +279,52 @@ WHERE octet_length(FRUIT) > 22;
 ----
 900	21383
 
+# a page whose statistics rule a filter out may still hold NULLs that pass it
+query
+SELECT count(*), count(same), count(filled) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet';
+----
+8	5	6
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE same IS NULL;
+----
+3
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE same IS DISTINCT FROM 'ab';
+----
+3
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE same = 'ab';
+----
+5
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE octet_length(same) IS DISTINCT FROM 2;
+----
+3
+
+query
+SELECT count(*), count(octet_length(filled)) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE filled IS NULL;
+----
+2	0
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE octet_length(filled) IS NULL;
+----
+2
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE coalesce(octet_length(filled), 0) = 0;
+----
+2
+
+query
+SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/null_pages.parquet' WHERE octet_length(filled) > 3;
+----
+2
+
 statement error Delta Length Byte Array encoding is only supported for string/blob data
 SELECT d FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/decimal_delta_length_byte_array.parquet'
 

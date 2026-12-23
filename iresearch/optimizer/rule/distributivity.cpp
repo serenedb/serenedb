@@ -29,7 +29,7 @@ idx_t FindSmallBranch(const std::vector<std::unique_ptr<Expression>> &branches) 
 	}
 }
 
-template <class F>
+template <typename F>
 void ForEachTerm(const Expression &branch, F &&callback) {
 	if (branch.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
 		callback(branch);

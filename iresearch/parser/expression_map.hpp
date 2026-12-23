@@ -22,7 +22,7 @@
 
 namespace duckdb {
 
-template <class T>
+template <typename T>
 class ExpressionKey {
 public:
 	explicit ExpressionKey(const std::type_identity_t<T> &expr, std::optional<hash_t> hash = std::nullopt)
@@ -70,7 +70,7 @@ using expression_set_t = irs::containers::FlatHashSet<ExpressionKey<Expression>>
 template <typename T>
 using parsed_expression_map_t = irs::containers::NodeHashMap<ExpressionKey<ParsedExpression>, T>;
 
-template <class T, class V>
+template <typename T, typename V>
 class SubexpressionMap {
 public:
 	V &operator[](const T &expr) {

@@ -145,29 +145,23 @@ IRS_TARGET_AVX512_VAES void HashGroupsAvx512(const hash_t *const *words, idx_t c
 	HashGroupRows(words, columns, i, count, out);
 }
 
-constexpr Kernels kAvx512VaesKernels {&HashWordsAvx512, &HashBlocksAvx512, &HashGroupsAvx512};
-constexpr Kernels kAvx512Kernels {&HashWordsAvx512, &HashBlocks, &HashGroups};
-
 #endif
 
-constexpr Kernels kBaselineKernels {&HashWords, &HashBlocks, &HashGroups};
-
-const Kernels &CurrentKernels() {
+const Kernels kKernels = [] -> Kernels {
 #if defined(__x86_64__)
 	if (irs::HasAvx512Vaes()) {
-		return kAvx512VaesKernels;
+		return {&HashWordsAvx512, &HashBlocksAvx512, &HashGroupsAvx512};
 	}
 	if (irs::HasAvx512()) {
-		return kAvx512Kernels;
+		return {&HashWordsAvx512, &HashBlocks, &HashGroups};
 	}
 #endif
-	return kBaselineKernels;
-}
+	return {&HashWords, &HashBlocks, &HashGroups};
+}();
 
 struct Column;
 
-using Load = const hash_t *(*)(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                               const Kernels &kernels);
+using Load = const hash_t *(*)(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out);
 
 struct Column {
 	const_data_ptr_t data;
@@ -187,7 +181,7 @@ struct NestedColumns {
 	std::vector<std::unique_ptr<hash_t[]>> elements;
 };
 
-template <class T>
+template <typename T>
 IRS_FORCE_INLINE const T *ValuesOf(const Column &column) {
 	return reinterpret_cast<const T *>(column.data);
 }
@@ -214,7 +208,7 @@ void PatchNulls(const Column &column, const sel_t *rows, idx_t begin, idx_t coun
 	}
 }
 
-template <class T, class F>
+template <typename T, typename F>
 IRS_FORCE_INLINE void ForEachRow(const Column &column, const sel_t *rows, idx_t begin, idx_t count, F &&f) {
 	const auto *data = ValuesOf<T>(column);
 	const auto *sel = column.sel;
@@ -233,14 +227,13 @@ IRS_FORCE_INLINE void ForEachRow(const Column &column, const sel_t *rows, idx_t 
 }
 
 template <hash_t Column::*kValue>
-const hash_t *LoadConstant(const Column &column, const sel_t *, idx_t, idx_t count, hash_t *out, const Kernels &) {
+const hash_t *LoadConstant(const Column &column, const sel_t *, idx_t, idx_t count, hash_t *out) {
 	std::fill_n(out, count, column.*kValue);
 	return out;
 }
 
-template <class T>
-const hash_t *LoadWords(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                        const Kernels &) {
+template <typename T>
+const hash_t *LoadWords(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	if constexpr (sizeof(T) == sizeof(hash_t) && std::is_integral_v<T>) {
 		if (!rows && !column.sel && !column.validity) {
 			return ValuesOf<hash_t>(column) + begin;
@@ -251,48 +244,43 @@ const hash_t *LoadWords(const Column &column, const sel_t *rows, idx_t begin, id
 	return out;
 }
 
-template <class T>
-const hash_t *HashWordsOf(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                          const Kernels &kernels) {
+template <typename T>
+const hash_t *HashWordsOf(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	alignas(64) hash_t words[kChunk];
-	kernels.hash_words(LoadWords<T>(column, rows, begin, count, words, kernels), count, out);
+	kKernels.hash_words(LoadWords<T>(column, rows, begin, count, words), count, out);
 	PatchNulls(column, rows, begin, count, out);
 	return out;
 }
 
-template <class T>
-const hash_t *LoadHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                         const Kernels &) {
+template <typename T>
+const hash_t *LoadHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	ForEachRow<T>(column, rows, begin, count, [&](idx_t i, const T &value, bool valid) IRS_FORCE_INLINE {
 		out[i] = valid ? Hash<T>(value) : kNullHash;
 	});
 	return out;
 }
 
-template <class T>
-const hash_t *LoadBlocks(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                         const Kernels &kernels) {
+template <typename T>
+const hash_t *LoadBlocks(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	static_assert(sizeof(T) == 2 * sizeof(uint64_t));
 	if (rows || column.sel) {
-		return LoadHashes<T>(column, rows, begin, count, out, kernels);
+		return LoadHashes<T>(column, rows, begin, count, out);
 	}
-	kernels.hash_blocks(ValuesOf<uint64_t>(column) + 2 * begin, count, out);
+	kKernels.hash_blocks(ValuesOf<uint64_t>(column) + 2 * begin, count, out);
 	PatchNulls(column, rows, begin, count, out);
 	return out;
 }
 
-void LoadInto(Load load, const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-              const Kernels &kernels) {
-	const auto *loaded = load(column, rows, begin, count, out, kernels);
+void LoadInto(Load load, const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
+	const auto *loaded = load(column, rows, begin, count, out);
 	if (loaded != out) {
 		std::copy_n(loaded, count, out);
 	}
 }
 
-void HashChunk(std::span<const Column> columns, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-               const Kernels &kernels) {
+void HashChunk(std::span<const Column> columns, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	if (columns.size() == 1) {
-		LoadInto(columns[0].hashes, columns[0], rows, begin, count, out, kernels);
+		LoadInto(columns[0].hashes, columns[0], rows, begin, count, out);
 		return;
 	}
 	alignas(64) hash_t buffers[stable::kGroupWords][kChunk];
@@ -300,31 +288,29 @@ void HashChunk(std::span<const Column> columns, const sel_t *rows, idx_t begin, 
 	idx_t used = 0;
 	for (const auto &column : columns) {
 		if (used == stable::kGroupWords) {
-			kernels.hash_groups(words, used, count, out);
+			kKernels.hash_groups(words, used, count, out);
 			words[0] = out;
 			used = 1;
 		}
-		words[used] = column.words(column, rows, begin, count, buffers[used], kernels);
+		words[used] = column.words(column, rows, begin, count, buffers[used]);
 		++used;
 	}
 	words[used] = kZeros;
-	kernels.hash_groups(words, used, count, out);
+	kKernels.hash_groups(words, used, count, out);
 }
 
-const hash_t *StructHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                           const Kernels &kernels) {
+const hash_t *StructHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	if (column.children.empty()) {
 		std::fill_n(out, count, stable::HashBlock<stable::kInlineKey>(stable::Zero()));
 	} else {
-		HashChunk(column.children, rows, begin, count, out, kernels);
+		HashChunk(column.children, rows, begin, count, out);
 	}
 	PatchNulls(column, rows, begin, count, out);
 	return out;
 }
 
 template <bool kArray>
-const hash_t *ElementHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out,
-                            const Kernels &) {
+const hash_t *ElementHashes(const Column &column, const sel_t *rows, idx_t begin, idx_t count, hash_t *out) {
 	for (idx_t i = 0; i < count; ++i) {
 		const idx_t idx = RowAt(column.sel, RowAt(rows, begin + i));
 		if (column.validity && !IsValid(column.validity, idx)) {
@@ -355,24 +341,22 @@ idx_t UsedRows(const Column &column, const sel_t *rows, idx_t count) {
 	return used;
 }
 
-void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
-             const Kernels &kernels);
+void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested);
 
-void PrepareElements(Column &column, const Vector &child, idx_t size, NestedColumns &nested, const Kernels &kernels) {
+void PrepareElements(Column &column, const Vector &child, idx_t size, NestedColumns &nested) {
 	if (size == 0) {
 		return;
 	}
 	Column elements {};
-	Prepare(elements, child, nullptr, size, nested, kernels);
+	Prepare(elements, child, nullptr, size, nested);
 	auto hashes = std::make_unique_for_overwrite<hash_t[]>(size);
 	for (idx_t begin = 0; begin < size; begin += kChunk) {
-		LoadInto(elements.words, elements, nullptr, begin, std::min(kChunk, size - begin), hashes.get() + begin,
-		         kernels);
+		LoadInto(elements.words, elements, nullptr, begin, std::min(kChunk, size - begin), hashes.get() + begin);
 	}
 	column.elements = nested.elements.emplace_back(std::move(hashes)).get();
 }
 
-template <class T>
+template <typename T>
 void SetWords(Column &column) {
 	column.words = &LoadWords<T>;
 	column.hashes = &HashWordsOf<T>;
@@ -383,8 +367,7 @@ void SetHashes(Column &column, Load load) {
 	column.hashes = load;
 }
 
-void SetLoads(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
-              const Kernels &kernels) {
+void SetLoads(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested) {
 	switch (vector.GetType().InternalType()) {
 	case PhysicalType::BOOL:
 	case PhysicalType::INT8:
@@ -419,26 +402,24 @@ void SetLoads(Column &column, const Vector &vector, const sel_t *rows, idx_t cou
 		const auto &entries = StructVector::GetEntries(vector);
 		std::vector<Column> children(entries.size());
 		for (idx_t i = 0; i < entries.size(); ++i) {
-			Prepare(children[i], entries[i], rows, count, nested, kernels);
+			Prepare(children[i], entries[i], rows, count, nested);
 		}
 		column.children = nested.children.emplace_back(std::move(children));
 		return SetHashes(column, &StructHashes);
 	}
 	case PhysicalType::LIST:
-		PrepareElements(column, ListVector::GetChild(vector), ListVector::GetListSize(vector), nested, kernels);
+		PrepareElements(column, ListVector::GetChild(vector), ListVector::GetListSize(vector), nested);
 		return SetHashes(column, &ElementHashes<false>);
 	case PhysicalType::ARRAY:
 		column.array_size = ArrayType::GetSize(vector.GetType());
-		PrepareElements(column, ArrayVector::GetChild(vector), UsedRows(column, rows, count) * column.array_size, nested,
-		                kernels);
+		PrepareElements(column, ArrayVector::GetChild(vector), UsedRows(column, rows, count) * column.array_size, nested);
 		return SetHashes(column, &ElementHashes<true>);
 	default:
 		throw InvalidTypeException(vector.GetType(), "Invalid type for hash");
 	}
 }
 
-void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested,
-             const Kernels &kernels) {
+void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t count, NestedColumns &nested) {
 	const auto vector_type = vector.GetVectorType();
 	const auto *values = &vector;
 	if (vector_type == VectorType::DICTIONARY_VECTOR) {
@@ -455,11 +436,11 @@ void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t coun
 	column.data = FlatVector::GetData(*values);
 	column.validity = values->Buffer().GetValidityMask().GetData();
 	if (vector_type != VectorType::CONSTANT_VECTOR) {
-		SetLoads(column, vector, rows, count, nested, kernels);
+		SetLoads(column, vector, rows, count, nested);
 	} else {
-		SetLoads(column, vector, nullptr, 1, nested, kernels);
-		LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word, kernels);
-		LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash, kernels);
+		SetLoads(column, vector, nullptr, 1, nested);
+		LoadInto(column.words, column, nullptr, 0, 1, &column.constant_word);
+		LoadInto(column.hashes, column, nullptr, 0, 1, &column.constant_hash);
 		column.words = &LoadConstant<&Column::constant_word>;
 		column.hashes = &LoadConstant<&Column::constant_hash>;
 	}
@@ -468,18 +449,17 @@ void Prepare(Column &column, const Vector &vector, const sel_t *rows, idx_t coun
 void HashColumns(std::span<const Vector> vectors, Vector &hashes, const SelectionVector *rsel, idx_t count) {
 	D_ASSERT(!vectors.empty());
 	D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
-	const auto &kernels = CurrentKernels();
 	const auto *rows = rsel ? rsel->data() : nullptr;
 	NestedColumns nested;
 	absl::InlinedVector<Column, stable::kGroupWords> columns(vectors.size());
 	for (idx_t i = 0; i < vectors.size(); ++i) {
-		Prepare(columns[i], vectors[i], rows, count, nested, kernels);
+		Prepare(columns[i], vectors[i], rows, count, nested);
 	}
 	if (absl::c_all_of(vectors,
 	                   [](const Vector &vector) { return vector.GetVectorType() == VectorType::CONSTANT_VECTOR; })) {
 		hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
 		FlatVector::SetSize(hashes, count_t(count));
-		HashChunk(columns, nullptr, 0, 1, ConstantVector::GetData<hash_t>(hashes), kernels);
+		HashChunk(columns, nullptr, 0, 1, ConstantVector::GetData<hash_t>(hashes));
 		return;
 	}
 	hashes.SetVectorType(VectorType::FLAT_VECTOR);
@@ -488,11 +468,11 @@ void HashColumns(std::span<const Vector> vectors, Vector &hashes, const Selectio
 	for (idx_t begin = 0; begin < count; begin += kChunk) {
 		const idx_t chunk = std::min(kChunk, count - begin);
 		if (!rows) {
-			HashChunk(columns, nullptr, begin, chunk, out + begin, kernels);
+			HashChunk(columns, nullptr, begin, chunk, out + begin);
 			continue;
 		}
 		alignas(64) hash_t selected[kChunk];
-		HashChunk(columns, rows, begin, chunk, selected, kernels);
+		HashChunk(columns, rows, begin, chunk, selected);
 		for (idx_t i = 0; i < chunk; ++i) {
 			out[rows[begin + i]] = selected[i];
 		}

@@ -242,7 +242,7 @@ private:
 	mutable absl::Mutex lock_mutex;
 	//! LRU cache for evictable entries
 
-	SharedLruCache<std::string, ObjectCacheEntry, duckdb::BufferPoolPayload> lru_cache;
+	SharedLruCache<ObjectCacheEntry, duckdb::BufferPoolPayload> lru_cache;
 	//! Separate storage for non-evictable entries (i.e., encryption keys)
 	irs::containers::NodeHashMap<std::string, std::shared_ptr<ObjectCacheEntry>> non_evictable_entries;
 	bool explicit_max_memory = false;

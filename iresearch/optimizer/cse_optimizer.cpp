@@ -72,7 +72,7 @@ static hash_t AddNodes(const Expression &expr, std::vector<CSENodeInfo> &nodes) 
 	return hash;
 }
 
-template <class T, class F>
+template <typename T, typename F>
 static void VisitChildNodes(T &expr, const idx_t position, const std::vector<CSENodeInfo> &nodes, F &&visit) {
 	auto child_position = position + 1;
 	ExpressionIterator::EnumerateChildren(expr, [&](auto &child) {
@@ -109,16 +109,14 @@ void CommonSubExpressionOptimizer::CountExpressions(const Expression &expr, cons
 		const auto &info = state.nodes[position];
 		if (!info.is_volatile) {
 			const ExpressionKey key(expr, info.hash);
-			auto node = state.expression_count.find(key);
-			if (node != state.expression_count.end()) {
+			// first time we encounter this expression, insert this node with [count = 1]
+			// but only if it is not an interior argument of a short circuit sensitive expression.
+			const auto [node, inserted] = conditional ? std::pair(state.expression_count.find(key), false)
+			                                          : state.expression_count.try_emplace(key);
+			if (!inserted && node != state.expression_count.end()) {
 				// we encountered this expression before, increment the occurrence count
 				node->second.count++;
 				return;
-			}
-			// first time we encounter this expression, insert this node with [count = 1]
-			// but only if it is not an interior argument of a short circuit sensitive expression.
-			if (!conditional) {
-				state.expression_count.emplace(key, CSENode());
 			}
 		}
 	}

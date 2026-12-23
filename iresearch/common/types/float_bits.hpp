@@ -29,7 +29,7 @@
 
 namespace duckdb {
 
-template <class T>
+template <typename T>
 struct FloatBits {
 	static_assert(std::is_floating_point_v<T>);
 
@@ -45,7 +45,7 @@ struct FloatBits {
 	}
 };
 
-template <class T>
+template <typename T>
 struct NumericLimits<FloatBits<T>> : NumericLimits<T> {};
 
 } // namespace duckdb

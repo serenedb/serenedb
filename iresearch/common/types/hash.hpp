@@ -30,7 +30,7 @@ namespace duckdb {
 
 inline constexpr hash_t kNullHash = 0xbf58476d1ce4e5b9;
 
-template <class T>
+template <typename T>
 IRS_FORCE_INLINE inline uint64_t WordOf(T value) {
 	static_assert(std::is_arithmetic_v<T> || std::is_enum_v<T>);
 	if constexpr (std::is_enum_v<T>) {
@@ -46,7 +46,7 @@ IRS_FORCE_INLINE inline uint64_t WordOf(T value) {
 	}
 }
 
-template <class T>
+template <typename T>
 IRS_FORCE_INLINE inline hash_t Hash(T value) {
 	return absl::stable_hash::HashWord(WordOf(value));
 }

@@ -17,7 +17,7 @@
 
 namespace duckdb {
 
-template <class KEY, class VALUE>
+template <typename KEY, typename VALUE>
 using arena_unordered_map = irs::containers::NodeHashMap<KEY, VALUE, absl::Hash<KEY>, std::equal_to<KEY>,
                                                          arena_stl_allocator<std::pair<const KEY, VALUE>>>;
 

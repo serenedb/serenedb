@@ -8,8 +8,6 @@
 
 #pragma once
 
-#include <functional>
-
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/exception.hpp"
@@ -17,9 +15,8 @@
 #include <absl/synchronization/mutex.h>
 #include <memory>
 #include <string>
+#include <string_view>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-
-#include <absl/hash/hash.h>
 
 namespace duckdb {
 
@@ -31,12 +28,9 @@ struct DefaultPayload {
 
 // A LRU cache implementation, whose value could be accessed in a shared manner with shared pointer.
 // Notice, it's not thread-safe.
-template <typename Key, typename Val, typename Payload = DefaultPayload>
+template <typename Val, typename Payload = DefaultPayload>
 class SharedLruCache {
 public:
-	using key_type = Key;
-	using mapped_type = std::shared_ptr<Val>;
-
 	// @param max_total_weight_p: Maximum total weight (in relevant unit) of entries. 0 means unlimited.
 	explicit SharedLruCache(idx_t max_total_weight_p) : max_total_weight(max_total_weight_p), current_total_weight(0) {
 	}
@@ -49,12 +43,9 @@ public:
 
 	// Insert `value` with key `key` and explicit memory size. This will replace any previous entry with the same key.
 	template <typename... Types>
-	void Put(Key key, std::shared_ptr<Val> value, Types... constructor_args) {
+	void Put(std::string key, std::shared_ptr<Val> value, Types... constructor_args) {
 		// Remove existing entry if present
-		auto existing_it = entry_map.find(key);
-		if (existing_it != entry_map.end()) {
-			DeleteImpl(existing_it);
-		}
+		Delete(key);
 
 		auto payload = std::make_unique<Payload>(std::forward<Types>(constructor_args)...);
 		auto payload_weight = payload->GetWeight();
@@ -72,14 +63,13 @@ public:
 		new_entry.payload = std::move(payload);
 		new_entry.payload_weight = payload_weight;
 
-		entry_map.emplace(std::cref(lru_list.front()), std::move(new_entry));
+		entry_map.emplace(lru_list.front(), std::move(new_entry));
 		StoreRacy(current_total_weight, current_total_weight + payload_weight);
 	}
 
 	// Delete the entry with key `key`.
 	// Return whether the requested `key` is found in the cache.
-	template <typename K>
-	bool Delete(const K &key) {
+	bool Delete(std::string_view key) {
 		auto it = entry_map.find(key);
 		if (it == entry_map.end()) {
 			return false;
@@ -89,8 +79,7 @@ public:
 	}
 
 	// Look up the entry with key `key`. Return nullptr if not found.
-	template <typename K>
-	std::shared_ptr<Val> Get(const K &key) {
+	std::shared_ptr<Val> Get(std::string_view key) {
 		auto entry_map_iter = entry_map.find(key);
 		if (entry_map_iter == entry_map.end()) {
 			return nullptr;
@@ -150,43 +139,13 @@ private:
 	struct Entry {
 		std::shared_ptr<Val> value;
 		idx_t memory;
-		typename std::list<Key>::iterator lru_iterator;
+		std::list<std::string>::iterator lru_iterator;
 		// Record payload weight, which is used for global weight control.
 		std::unique_ptr<Payload> payload;
 		idx_t payload_weight;
 	};
 
-	using KeyConstReference = std::reference_wrapper<const Key>;
-
-	struct KeyReferenceHash {
-		using is_transparent = void;
-
-		size_t operator()(KeyConstReference key) const {
-			return absl::TableHash(key.get());
-		}
-		template <typename K>
-		size_t operator()(const K &key) const {
-			return absl::TableHash(key);
-		}
-	};
-
-	struct KeyReferenceEqual {
-		using is_transparent = void;
-
-		bool operator()(KeyConstReference lhs, KeyConstReference rhs) const {
-			return lhs.get() == rhs.get();
-		}
-		template <typename K>
-		bool operator()(KeyConstReference lhs, const K &rhs) const {
-			return lhs.get() == rhs;
-		}
-		template <typename K>
-		bool operator()(const K &lhs, KeyConstReference rhs) const {
-			return lhs == rhs.get();
-		}
-	};
-
-	using EntryMap = irs::containers::NodeHashMap<KeyConstReference, Entry, KeyReferenceHash, KeyReferenceEqual>;
+	using EntryMap = irs::containers::NodeHashMap<std::string_view, Entry>;
 
 	void DeleteImpl(typename EntryMap::iterator iter) {
 		auto lru_iterator = iter->second.lru_iterator;
@@ -216,7 +175,7 @@ private:
 	idx_t max_total_weight;
 	idx_t current_total_weight;
 	EntryMap entry_map;
-	std::list<Key> lru_list;
+	std::list<std::string> lru_list;
 };
 
 } // namespace duckdb

@@ -20,7 +20,7 @@ import psycopg
 import pytest
 from fake_azure import FakeAzure
 from fake_s3 import GCS_HOST, FakeS3
-from serened import reserve_port  # type: ignore[import-untyped]
+from serened import SLOWDOWN, reserve_port  # type: ignore[import-untyped]
 
 SERENED_BIN = os.environ.get(
     "SDB_DRV_SERENED_BIN",
@@ -1679,7 +1679,8 @@ def _cancel_while_stalled(server: _Server, fake: FakeS3, written, statement: str
         canceller = threading.Thread(target=cancel)
         canceller.start()
         try:
-            with pytest.raises(psycopg.errors.QueryCanceled):
+            with pytest.raises(psycopg.errors.QueryCanceled,
+                               match="^canceling statement due to user request"):
                 conn.execute(statement)
         finally:
             fake.release.set()
@@ -1746,6 +1747,39 @@ def test_a_canceled_reindex_leaves_the_objects_that_were_there(tmp_path: Path) -
                     "SELECT id, body FROM notes ORDER BY id").fetchall() == [
                         (3, "red fox"), (4, "slow wolf")]
         finally:
+            server.stop()
+
+
+def test_a_time_limit_ends_an_index_build_whose_store_does_not_answer(
+        tmp_path: Path) -> None:
+    source = tmp_path / "notes.parquet"
+    reason = "canceling statement due to statement timeout"
+    with FakeS3() as fake:
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            _create_secret(server, _Store(fake.endpoint, "key", "secret", "bucket"),
+                           f"s3://bucket/limited-{tmp_path.name}")
+            with server.connect() as conn:
+                _create_view_index(conn, source)
+                conn.execute("COPY (SELECT 3 AS id, 'red fox' AS body "
+                             "UNION ALL SELECT 4, 'slow wolf') "
+                             f"TO '{source}' (FORMAT PARQUET)")
+                conn.execute(f"SET statement_timeout = '{SLOWDOWN:g}s'")
+                for statement in ("CREATE INDEX again ON notes_view "
+                                  "USING inverted(id, body) TABLESPACE idx",
+                                  "REINDEX INDEX notes"):
+                    fake.stall("PUT", ".idx")
+                    began = time.monotonic()
+                    with pytest.raises(psycopg.errors.QueryCanceled, match=f"^{reason}"):
+                        conn.execute(statement)
+                    assert time.monotonic() - began < SLOWDOWN + 5
+                    assert fake.stalled.is_set()
+                    fake.release.set()
+                assert conn.execute(
+                    "SELECT error FROM sdb_reindex_runs()").fetchall() == [(reason,)]
+        finally:
+            fake.release.set()
             server.stop()
 
 

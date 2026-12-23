@@ -356,6 +356,10 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
 
 void ThrowWithContext(std::string_view context, const std::exception& exception,
                       std::source_location location) {
+  if (const duckdb::ErrorData cause{exception};
+      cause.Type() == duckdb::ExceptionType::INTERRUPT) {
+    cause.Throw();
+  }
   auto error = ToSqlError(exception);
   error.errmsg = absl::StrCat(context, ": ", error.errmsg);
   error.cursorpos = -1;

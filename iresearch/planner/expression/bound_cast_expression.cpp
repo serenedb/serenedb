@@ -327,6 +327,8 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:
 		return NestedCastFidelity(source_type, target_type);
+	case LogicalTypeId::ENUM:
+		return target == LogicalTypeId::ENUM ? CastFidelity::UNORDERED_VALUE : CastFidelity::NOTHING;
 	case LogicalTypeId::INVALID:
 	case LogicalTypeId::SQLNULL:
 	case LogicalTypeId::UNKNOWN:
@@ -342,7 +344,6 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	case LogicalTypeId::INTEGER_LITERAL:
 	case LogicalTypeId::INTERVAL:
 	case LogicalTypeId::TIME_TZ:
-	case LogicalTypeId::ENUM:
 	case LogicalTypeId::UNION:
 	case LogicalTypeId::VARIANT:
 	case LogicalTypeId::POINTER:
@@ -356,18 +357,21 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 
 bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
 	const auto kept = GetCastFidelity(source_type, target_type);
-	return kept == CastFidelity::DISTINCTNESS || kept == CastFidelity::VALUE;
+	return kept == CastFidelity::DISTINCTNESS || kept == CastFidelity::UNORDERED_VALUE || kept == CastFidelity::VALUE;
 }
 
 bool BoundCastExpression::CastKeepsOrder(const LogicalType &source_type, const LogicalType &target_type) {
 	const auto kept = GetCastFidelity(source_type, target_type);
-	return kept != CastFidelity::NOTHING && kept != CastFidelity::DISTINCTNESS;
+	return kept == CastFidelity::ORDER || kept == CastFidelity::VALUE_OR_ERROR || kept == CastFidelity::VALUE;
 }
 
-bool BoundCastExpression::CanCompareSource(const BoundFunctionExpression &cast_expr) {
+bool BoundCastExpression::CanCompareSource(const BoundFunctionExpression &cast_expr, ExpressionType comparison) {
 	const auto source_type = SourceType(cast_expr);
 	auto &target_type = TargetType(cast_expr);
-	return GetCastFidelity(source_type, target_type) == CastFidelity::VALUE &&
+	const auto kept = GetCastFidelity(source_type, target_type);
+	const bool by_order =
+	    !IsEqualityComparison(comparison) && !IsEqualityComparison(NegateComparisonExpression(comparison));
+	return (kept == CastFidelity::VALUE || (kept == CastFidelity::UNORDERED_VALUE && !by_order)) &&
 	       (!IsTryCast(cast_expr) || !CastCanThrow(source_type, target_type, false));
 }
 

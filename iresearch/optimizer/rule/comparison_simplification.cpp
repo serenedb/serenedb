@@ -183,7 +183,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(LogicalOperator 
 		//! We can do this if the cast itself is invertible and casting the constant is
 		//! invertible in practice.
 		auto &cast_expression = column_ref_expr.Cast<BoundFunctionExpression>();
-		if (!BoundCastExpression::CanCompareSource(cast_expression)) {
+		if (!BoundCastExpression::CanCompareSource(cast_expression, expr.GetExpressionType())) {
 			return nullptr;
 		}
 		const auto source_type = BoundCastExpression::SourceType(cast_expression);

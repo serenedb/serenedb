@@ -31,7 +31,7 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(LogicalOperator &o
 	//! and apply a cast to the constant expressions. We can only do this
 	//! if the semantics do not change, which only happens when BOTH casts
 	//! are invertible.
-	if (!BoundCastExpression::CanCompareSource(cast_expression)) {
+	if (!BoundCastExpression::CanCompareSource(cast_expression, ExpressionType::COMPARE_EQUAL)) {
 		return nullptr;
 	}
 	const auto source_type = BoundCastExpression::SourceType(cast_expression);

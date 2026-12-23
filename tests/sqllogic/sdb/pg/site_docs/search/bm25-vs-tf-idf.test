@@ -239,3 +239,18 @@ BM25	2	River loop guide	0.43435338
 TFIDF	2	River loop guide	2.1932008
 TFIDF	1	Trail running shoes	1.9616585
 TFIDF	3	Hiking shoes	0.98082924
+
+# DOCS_TEST: what_is_bm25
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, title, BM25(movies_idx.tableoid) AS relevance
+FROM movies_idx
+WHERE description @@ 'alien spacecraft galaxy'
+ORDER BY relevance DESC, id
+LIMIT 10;
+----
+id	title	relevance
+7	Star Trek: The Motion Picture	3.703391
+8	Alien	2.2144313

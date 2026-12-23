@@ -6,8 +6,9 @@ redirect_from:
 - /docs/sql/functions/timestamp
 - /docs/sql/functions/timestamptz
 - /docs/sql/functions/interval
-title: "Date and time functions: date_trunc, EXTRACT, intervals and time zones"
-description: "Every SereneDB function and operator for dates, times and intervals, with examples: extract parts with EXTRACT, round with date_trunc and time_bucket, and convert time zones."
+title: "Date and time functions: date_part, EXTRACT"
+sidebar_label: Date and time functions
+description: "Get parts of a date with date_part (datepart) or EXTRACT, round with date_trunc and time_bucket, add intervals and convert time zones in SQL."
 sidebar_position: 7
 split: headings
 ---
@@ -20,6 +21,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 <a id="built-in-timestamp-with-time-zone-functions"></a>
 
 Date and time functions return the current date and time, build date and time values from numbers, and take them apart again. Operators add intervals to dates and timestamps and measure the time between two of them.
+
+To get one part of a value, such as the year or the hour, use [`date_part`](#date_part), also called `datepart`, or [`EXTRACT`](#extractfield-from-timestamp).
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/overview" />
 

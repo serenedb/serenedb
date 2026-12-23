@@ -20,6 +20,8 @@ Create a simple `ENUM` type:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_001" />
 
+[ENUM functions](../functions/enum.md) list the values of such a type and the position of a value.
+
 Create a simple `STRUCT` type:
 
 <SqlLogicTest id="reference/sql/statements/create-type/example_002" />

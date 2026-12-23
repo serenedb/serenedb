@@ -130,6 +130,7 @@ struct ViewFastPath {
   std::optional<CatalogTableRef> catalog_ref;
   // Source-side names post CAST-peel. Empty = by position.
   std::vector<std::string> projection_columns;
+  std::vector<bool> casts;
   std::string function_name;
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.

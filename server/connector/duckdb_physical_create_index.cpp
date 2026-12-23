@@ -250,11 +250,30 @@ SereneDBPhysicalCreateIndex::GetGlobalSinkState(
                               extras->source_index.GetIdentifierName(),
                               "\" vanished mid-refresh"));
     }
-    if (const auto& index = source->Cast<catalog::InvertedIndexEntry>();
-        index.Config()->columns.empty()) {
-      auto config =
-        std::make_shared<catalog::InvertedIndexConfig>(*index.Config());
-      config->columns = used_columns(index);
+    const auto& index = source->Cast<catalog::InvertedIndexEntry>();
+    const auto& stored = *index.Config();
+    auto columns = used_columns(index);
+    if (!absl::c_equal(columns, stored.columns,
+                       [](const auto& lhs, const auto& rhs) {
+                         return lhs.type == rhs.type;
+                       })) {
+      std::shared_ptr<const catalog::InvertedIndexConfig> config;
+      if (extras->Pass() == ReindexPass::Rebuild) {
+        config =
+          BindInvertedIndexConfig(context, index, _relation, _bound_expressions,
+                                  pk_type, std::move(columns), &stored);
+      } else if (stored.columns.empty()) {
+        auto named = std::make_shared<catalog::InvertedIndexConfig>(stored);
+        named->columns = std::move(columns);
+        config = std::move(named);
+      } else {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("a column that index \"", index.name.GetIdentifierName(),
+                  "\" uses changed its type in view \"",
+                  _relation.name.GetIdentifierName(), "\""),
+          ERR_HINT("Drop the index and create it again."));
+      }
       index.StoreConfig(transaction, std::move(config));
       source = _schema_entry.GetEntry(
         transaction, duckdb::CatalogType::INDEX_ENTRY, extras->source_index);

@@ -809,6 +809,28 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   pass_conn.RunPass(target, std::move(info));
 }
 
+bool ColumnTypesChanged(const ReindexTarget& target, const Source& src) {
+  const auto& view = *target.view_info;
+  const auto shown =
+    duckdb::CreateViewInfo::VisibleNames(view.names, view.aliases);
+  const auto& fp = src.fast_path;
+  const auto& bind = src.bind->Cast<duckdb::MultiFileBindData>();
+  auto names = bind.names;
+  duckdb::QueryResult::DeduplicateColumns(names);
+  const auto changed = [&](const catalog::ColumnRecord& column) {
+    const size_t position = absl::c_find(shown, column.name) - shown.begin();
+    if (position == shown.size() || (!fp.casts.empty() && fp.casts[position])) {
+      return false;
+    }
+    const size_t source =
+      fp.projection_columns.empty()
+        ? position
+        : absl::c_find(names, fp.projection_columns[position]) - names.begin();
+    return source < names.size() && bind.types[source] != column.type;
+  };
+  return absl::c_any_of(target.index->Config()->columns, changed);
+}
+
 void RunFullRebuild(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
                     const ReindexTarget& target) {
   PassConnection pass_conn{context, conn_ctx, target};
@@ -932,8 +954,9 @@ ReindexOutcome RunPass(duckdb::ClientContext& context,
   if (manifest) {
     src = ResolveSource(context, target);
   }
-  // No manifest (external-pk index) or no observable source: full rebuild.
-  if (!src) {
+  // No manifest (external-pk index), no observable source, or columns of other
+  // types than the index holds: full rebuild.
+  if (!src || ColumnTypesChanged(target, *src)) {
     RunFullRebuild(context, conn_ctx, target);
     return {};
   }

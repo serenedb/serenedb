@@ -1,0 +1,115 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+
+statement ok
+CREATE SERVER visr_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+
+statement ok
+CREATE SCHEMA visr_${__DATABASE__}.${__DATABASE__}_r;
+
+
+statement ok
+CREATE TABLE visr_${__DATABASE__}.${__DATABASE__}_r.t (id INTEGER, n INTEGER, m INTEGER);
+
+
+statement count 2
+INSERT INTO visr_${__DATABASE__}.${__DATABASE__}_r.t VALUES (1, 5, 50), (2, 7, 70);
+
+
+statement ok
+CREATE VIEW visr_v AS SELECT * FROM visr_${__DATABASE__}.${__DATABASE__}_r.t;
+
+
+statement ok
+CREATE INDEX visr_idx ON visr_v USING inverted(id, n) INCLUDE (m);
+
+
+query
+SELECT id, m FROM visr_idx WHERE n = 5;
+----
+id	m
+1	50
+
+
+statement ok
+ALTER TABLE visr_${__DATABASE__}.${__DATABASE__}_r.t ALTER COLUMN n SET DATA TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE visr_${__DATABASE__}.${__DATABASE__}_r.t ALTER COLUMN m SET DATA TYPE BIGINT;
+
+
+statement ok
+REINDEX INDEX visr_idx;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visr_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+rebuild
+
+
+query
+SELECT id, m, pg_typeof(m) AS type FROM visr_idx WHERE n = 5;
+----
+id	m	type
+1	50	bigint
+
+
+query
+SELECT id FROM visr_idx WHERE n > 6;
+----
+id
+2
+
+
+statement count 2
+INSERT INTO visr_${__DATABASE__}.${__DATABASE__}_r.t VALUES (3, 5, 5000000000), (4, 5000000000, 90);
+
+
+statement ok
+REINDEX INDEX visr_idx;
+
+
+query
+SELECT action, files_added FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'visr_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action	files_added
+delta	1
+
+
+query
+SELECT id, m FROM visr_idx WHERE n = 5 ORDER BY id;
+----
+id	m
+1	50
+3	5000000000
+
+
+query
+SELECT id FROM visr_idx WHERE n > 6 ORDER BY id;
+----
+id
+2
+4
+
+
+statement ok
+DROP VIEW visr_v CASCADE;
+
+
+statement ok
+DROP TABLE visr_${__DATABASE__}.${__DATABASE__}_r.t;
+
+
+statement ok
+DROP SCHEMA visr_${__DATABASE__}.${__DATABASE__}_r;
+
+
+statement ok
+DROP SERVER visr_${__DATABASE__};

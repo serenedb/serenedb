@@ -264,6 +264,9 @@ std::optional<ScorerOptions> TopKScorer(
 duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   duckdb::ClientContext& context, duckdb::Catalog& catalog);
 
+duckdb::optional_ptr<TokenizerCatalogEntry> FindDictionary(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog, duckdb::idx_t oid);
+
 class IndexTokenizers {
  public:
   IndexTokenizers() = default;

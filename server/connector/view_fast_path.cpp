@@ -268,14 +268,14 @@ std::vector<duckdb::LogicalType> CurrentTypes(
 
 ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
                              const duckdb::Identifier& schema,
-                             const duckdb::Identifier& table,
-                             std::vector<std::string> projection_columns) {
+                             const duckdb::Identifier& table, ViewBody& body) {
   ViewFastPath out;
   out.catalog_ref =
     CatalogTableRef{.catalog = catalog.GetName().GetIdentifierName(),
                     .schema = schema.GetIdentifierName(),
                     .table = table.GetIdentifierName()};
-  out.projection_columns = std::move(projection_columns);
+  out.projection_columns = std::move(body.projection_columns);
+  out.casts = std::move(body.casts);
   return out;
 }
 
@@ -335,9 +335,7 @@ std::optional<ViewFastPath> ResolveTableSource(
     auto catalog = duckdb::Catalog::GetCatalogEntry(retriever, name.Catalog());
     if (catalog && catalog->GetCatalogType() == "iceberg") {
       return IcebergFastPath(
-        CatalogFastPath(*catalog, name.Schema(), name.Name(),
-                        std::move(body.projection_columns)),
-        body);
+        CatalogFastPath(*catalog, name.Schema(), name.Name(), body), body);
     }
   }
   SDB_IF_FAILURE("view_index_source_lookup") {
@@ -356,14 +354,14 @@ std::optional<ViewFastPath> ResolveTableSource(
     return std::nullopt;
   }
   auto out = CatalogFastPath(catalog, table.ParentSchema(binder.context).name,
-                             table.name, std::move(body.projection_columns));
+                             table.name, body);
   const auto cat_type = catalog.GetCatalogType();
   if (cat_type == "iceberg") {
     return IcebergFastPath(std::move(out), body);
   }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
-    out.current_types = CurrentTypes(table.GetColumns(), view,
-                                     out.projection_columns, body.casts);
+    out.current_types =
+      CurrentTypes(table.GetColumns(), view, out.projection_columns, out.casts);
     return ExternalFastPath(table, std::move(out), key_columns);
   }
   return std::nullopt;
@@ -439,6 +437,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
   if (!body.all_columns || name != kIcebergScan) {
     out.projection_columns = std::move(body.projection_columns);
   }
+  out.casts = std::move(body.casts);
   out.pk_spec =
     out.is_glob ? GlobPkSpec(row_ids.single_pk_spec) : row_ids.single_pk_spec;
   out.supports_filters = row_ids.supports_filters;

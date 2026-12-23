@@ -372,6 +372,16 @@ duckdb::optional_ptr<duckdb::Catalog> DictionaryCatalog(
   return catalog;
 }
 
+duckdb::optional_ptr<TokenizerCatalogEntry> FindDictionary(
+  duckdb::ClientContext& context, duckdb::Catalog& catalog, duckdb::idx_t oid) {
+  auto dictionaries = DictionaryCatalog(context, catalog);
+  if (!dictionaries) {
+    return nullptr;
+  }
+  return dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
+    dictionaries->GetCatalogTransaction(context), oid);
+}
+
 IndexTokenizers::IndexTokenizers(
   duckdb::ClientContext& context, duckdb::Catalog& catalog,
   std::shared_ptr<const InvertedIndexConfig> config)
@@ -379,17 +389,9 @@ IndexTokenizers::IndexTokenizers(
   if (!catalog.GetAttached().IsTemporary()) {
     return;
   }
-  auto dictionaries = DictionaryCatalog(context, catalog);
   for (const auto& [_, field] : _config->fields) {
-    if (!field.HasTextDictionary()) {
-      continue;
-    }
-    const auto dict =
-      dictionaries
-        ? dictionaries->Cast<SereneDBCatalog>().FindIn<TokenizerCatalogEntry>(
-            dictionaries->GetCatalogTransaction(context), field.text_dictionary)
-        : nullptr;
-    if (!dict) {
+    if (field.HasTextDictionary() &&
+        !FindDictionary(context, catalog, field.text_dictionary)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("text search dictionary with OID ",
                               field.text_dictionary, " does not exist"));

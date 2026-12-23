@@ -1172,7 +1172,8 @@ void ValidateConstantParts(const duckdb::Expression& expr,
 std::shared_ptr<InvertedIndexConfig> DeriveKeys(
   const duckdb::IndexCatalogEntry& entry, duckdb::ClientContext& context,
   duckdb::CatalogEntry& relation,
-  const std::vector<std::unique_ptr<duckdb::Expression>>& exprs) {
+  const std::vector<std::unique_ptr<duckdb::Expression>>& exprs,
+  duckdb::optional_ptr<const InvertedIndexConfig> replaced) {
   const auto* search_table =
     dynamic_cast<const catalog::SearchTableEntry*>(&relation);
   const auto relation_column_ids = KeyColumnIds(relation, entry.column_ids);
@@ -1248,10 +1249,14 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
 
     // A built-in is only a built-in in the parenthesised form, so a bare name
     // is looked up as a dictionary first and may shadow one.
+    const auto* stored =
+      replaced ? replaced->FindEntry(replaced->keys[i].field_id) : nullptr;
     duckdb::optional_ptr<const TokenizerCatalogEntry> dict;
     if (opclass.IsTokenizer()) {
-      dict = ResolveOpclassTokenizer(context, entry.ParentSchema(context),
-                                     opclass.name)
+      dict = (stored ? catalog::FindDictionary(context, entry.catalog,
+                                               stored->text_dictionary)
+                     : ResolveOpclassTokenizer(
+                         context, entry.ParentSchema(context), opclass.name))
                .get();
     }
 
@@ -1288,6 +1293,10 @@ std::shared_ptr<InvertedIndexConfig> DeriveKeys(
     if (auto& ann = field.column_options.ann_info) {
       ann->index_id = record.field_id;
       ann->column_id = bare_column ? record.column_id : record.field_id;
+      if (stored) {
+        ann->sample_factor = stored->column_options.ann_info->sample_factor;
+        ann->posting_size = stored->column_options.ann_info->posting_size;
+      }
     }
 
     keys.emplace_back(std::move(record));
@@ -1318,7 +1327,8 @@ std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
   duckdb::CatalogEntry& relation,
   const std::vector<std::unique_ptr<duckdb::Expression>>& bound_expressions,
   const duckdb::LogicalType& generated_pk_type,
-  std::vector<catalog::ColumnRecord> columns) {
+  std::vector<catalog::ColumnRecord> columns,
+  duckdb::optional_ptr<const catalog::InvertedIndexConfig> replaced) {
   const bool table_backed = relation.type == duckdb::CatalogType::TABLE_ENTRY;
   auto top_k_scorer = catalog::TopKScorer(context, entry.options);
   const auto pk = ResolvePkColumn(
@@ -1326,7 +1336,8 @@ std::shared_ptr<const catalog::InvertedIndexConfig> BindInvertedIndexConfig(
     table_backed || generated_pk_type.id() != duckdb::LogicalTypeId::INVALID,
     generated_pk_type.id() != duckdb::LogicalTypeId::STRUCT,
     generated_pk_type == FileIndexRowNumberStructType());
-  auto config = DeriveKeys(entry, context, relation, bound_expressions);
+  auto config =
+    DeriveKeys(entry, context, relation, bound_expressions, replaced);
   if (const auto* row_group_size =
         catalog::FindOption(entry.options, kRowGroupSizeSetting)) {
     config->row_group_size = row_group_size->GetValue<uint32_t>();

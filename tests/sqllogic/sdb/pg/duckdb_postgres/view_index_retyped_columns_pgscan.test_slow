@@ -1,0 +1,102 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgrt_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgrt_${__DATABASE__}.s${__DATABASE__}_rt;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgrt_en_${__DATABASE__} AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+CALL postgres_execute('pgrt_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_rt.docs (id int PRIMARY KEY, body text, price int, code int)');
+
+
+statement ok
+CALL postgres_execute('pgrt_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_rt.docs VALUES (1, ''red fox'', 5, 10), (2, ''grey owl'', 7, 20)');
+
+
+statement ok
+CREATE VIEW pgrt_docs AS SELECT * FROM pgrt_${__DATABASE__}.s${__DATABASE__}_rt.docs;
+
+
+statement ok
+CREATE INDEX pgrt_docs_idx ON pgrt_docs USING inverted((body::text) pgrt_en_${__DATABASE__}, (upper(code || 'x')) pgrt_en_${__DATABASE__}, price);
+
+
+query
+SELECT id FROM pgrt_docs_idx WHERE body::text @@ 'fox';
+----
+id
+1
+
+
+query
+SELECT id FROM pgrt_docs_idx WHERE upper(code || 'x') @@ '20X';
+----
+id
+2
+
+
+statement ok
+CALL postgres_execute('pgrt_${__DATABASE__}', 'ALTER TABLE s${__DATABASE__}_rt.docs ALTER price TYPE numeric(10,2) USING price + 0.5, ALTER code TYPE text, ALTER body TYPE int USING length(body)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+REINDEX INDEX pgrt_docs_idx;
+
+
+query
+SELECT id, price FROM pgrt_docs_idx WHERE price = 5.5;
+----
+id	price
+1	5.50
+
+
+query
+SELECT id, code FROM pgrt_docs_idx WHERE upper(code || 'x') @@ '20X';
+----
+id	code
+2	20
+
+
+query
+SELECT id, body FROM pgrt_docs_idx WHERE body::text @@ '8';
+----
+id	body
+2	8
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'pgrt_docs_idx'::regclass ORDER BY attnum;
+----
+attname	type
+body	text
+upper	text
+price	numeric(10,2)
+
+
+statement ok
+DROP VIEW pgrt_docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY pgrt_en_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA pgrt_${__DATABASE__}.s${__DATABASE__}_rt CASCADE;
+
+
+statement ok
+DETACH pgrt_${__DATABASE__};

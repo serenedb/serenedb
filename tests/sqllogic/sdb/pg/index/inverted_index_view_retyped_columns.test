@@ -1,0 +1,137 @@
+control substitution on
+
+statement ok
+CREATE SCHEMA ivrt_dicts;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivrt_dicts.ivrt_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 5, 10), (2, 7, 20)) AS t(id, n, code)) TO '${__TEST_DIR__}/ivrt_a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE VIEW ivrt_v AS SELECT * FROM read_csv('${__TEST_DIR__}/ivrt_*.csv');
+
+
+statement ok
+SET search_path = ivrt_dicts, public;
+
+
+statement ok
+CREATE INDEX ivrt_idx ON public.ivrt_v USING inverted(id, n, (upper(code || 'x')) ivrt_en);
+
+
+statement ok
+RESET search_path;
+
+
+query
+SELECT id FROM ivrt_idx WHERE n = 5;
+----
+id
+1
+
+
+query
+SELECT id FROM ivrt_idx WHERE upper(code || 'x') @@ '20X';
+----
+id
+2
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (3, 5.5, 'fox'), (4, 5, '10')) AS t(id, n, code)) TO '${__TEST_DIR__}/ivrt_b.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+REINDEX INDEX ivrt_idx;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivrt_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+rebuild
+
+
+query
+SELECT id, n, pg_typeof(n) AS type FROM ivrt_idx WHERE n = 5 ORDER BY id;
+----
+id	n	type
+1	5	double precision
+4	5	double precision
+
+
+query
+SELECT id, code FROM ivrt_idx WHERE upper(code || 'x') @@ '10X' ORDER BY id;
+----
+id	code
+1	10
+4	10
+
+
+query
+SELECT id FROM ivrt_idx WHERE upper(code || 'x') @@ 'FOXX';
+----
+id
+3
+
+
+statement ok
+COPY (SELECT 5 AS id, 5.25 AS n, 'owl' AS code) TO '${__TEST_DIR__}/ivrt_c.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+REINDEX INDEX ivrt_idx;
+
+
+query
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'ivrt_idx' ORDER BY finish_time DESC LIMIT 1;
+----
+action
+delta
+
+
+query
+SELECT id FROM ivrt_idx WHERE n > 5 ORDER BY id;
+----
+id
+2
+3
+5
+
+
+statement ok
+COPY (SELECT 1 AS id, 5 AS n) TO '${__TEST_DIR__}/ivrtd_a.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+CREATE VIEW ivrt_doubled AS SELECT * REPLACE (n * 2 AS n) FROM read_csv('${__TEST_DIR__}/ivrtd_*.csv');
+
+
+statement ok
+CREATE INDEX ivrt_doubled_idx ON ivrt_doubled USING inverted(id, n);
+
+
+statement ok
+COPY (SELECT 2 AS id, 5.5 AS n) TO '${__TEST_DIR__}/ivrtd_b.csv' (FORMAT csv, HEADER);
+
+
+statement error
+REINDEX INDEX ivrt_doubled_idx;
+----
+db error: ERROR: a column that index "ivrt_doubled_idx" uses changed its type in view "ivrt_doubled"
+HINT: Drop the index and create it again.
+
+
+statement ok
+DROP VIEW ivrt_v, ivrt_doubled CASCADE;
+
+
+statement ok
+DROP SCHEMA ivrt_dicts CASCADE;

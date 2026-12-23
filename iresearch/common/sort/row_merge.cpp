@@ -689,6 +689,19 @@ size_t RowMerge::Scan::Next(std::span<ordering::WordRow> rows) {
               });
 }
 
+size_t RowMerge::Scan::NextWords(std::span<ordering::WordRow> rows) {
+  return Take(rows.size(),
+              [&](size_t at, std::span<const ordering::WordRow> taken) {
+                auto* const to = rows.data() + at;
+                std::copy_n(taken.data(), taken.size(), to);
+                if (_given.count != 0) {
+                  const ordering::InputRows run{_given.input, 0, _given.begin,
+                                                taken.size()};
+                  _source.LoadLocated({&run, 1}, to);
+                }
+              });
+}
+
 template<typename Use>
 size_t RowMerge::Scan::Take(size_t count, Use use) {
   std::array<ordering::WordRow, 256> located;
@@ -762,6 +775,45 @@ std::vector<SpilledPage> RowMerge::Scan::WritePages(
     Forget();
   }
   return writer.Finish();
+}
+
+SortedPiece RowMerge::Scan::WritePiece() {
+  const RowMerge& merge = _source.Merge();
+  const RowFormat& format = merge._format;
+  const size_t count = merge.Rows();
+  SortedPiece piece;
+  piece.size = count;
+  piece.width = format.Width();
+  piece.ranges = merge._ranges;
+  if (format.KeysInRows()) {
+    RowCopier copier{format};
+    piece.rows.push_back(
+      copier.Block(merge._allocator, count, 0, true,
+                   [&](size_t, std::span<ordering::WordRow> rows) {
+                     merge._context.InterruptCheck();
+                     const size_t given = Next(rows);
+                     SDB_ASSERT(given == rows.size());
+                   }));
+    return piece;
+  }
+  piece.addresses = std::make_unique_for_overwrite<uint64_t[]>(count);
+  if (merge._holds_words) {
+    piece.words = std::make_unique_for_overwrite<uint64_t[]>(count);
+    piece.fields = format.StartFields(piece.ranges);
+  }
+  std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
+  for (size_t begin = 0; begin != count;) {
+    merge._context.InterruptCheck();
+    const size_t given = piece.words ? NextWords(rows) : Next(rows);
+    for (size_t i = 0; i < given; ++i) {
+      piece.addresses[begin + i] = rows[i].row;
+    }
+    for (size_t i = 0; piece.words && i < given; ++i) {
+      piece.words[begin + i] = rows[i].word;
+    }
+    begin += given;
+  }
+  return piece;
 }
 
 bool RowMerge::Scan::Fetch() {

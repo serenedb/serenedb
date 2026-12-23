@@ -137,6 +137,8 @@ class RowSorter {
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t SpillStep() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  SortedPieces TakeSmallPieces() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void JoinPieces(Local& local, SortedPieces pieces);
   void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
@@ -162,6 +164,7 @@ class RowSorter {
 
   mutable absl::Mutex _mutex;
   SortedPieces _pieces ABSL_GUARDED_BY(_mutex);
+  size_t _joined ABSL_GUARDED_BY(_mutex) = 0;
   SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
   std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
   size_t _used ABSL_GUARDED_BY(_mutex) = 0;

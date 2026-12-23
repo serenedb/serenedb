@@ -759,6 +759,29 @@ TEST_F(SortTest, ManyPiecesOfNarrowAndWideRows) {
         orders, {0, 1, 3}, 3);
 }
 
+TEST_F(SortTest, SmallPiecesAreJoinedMoreThanOnce) {
+  constexpr size_t kJoinedOnce = 36 * STANDARD_VECTOR_SIZE;
+  constexpr size_t kJoinedTwice = 350 * STANDARD_VECTOR_SIZE;
+  Run("SET threads = 64");
+  _connection.context->config.verify_parallelism = true;
+  std::mt19937_64 rng{21};
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_FIRST}};
+  const auto check = [&](std::vector<LogicalType> types, size_t numbers,
+                         size_t rows) {
+    SCOPED_TRACE(absl::StrCat(types.back().ToString(), ", ", numbers));
+    types.insert(types.end(), numbers, LogicalType::HUGEINT);
+    CheckOnce(MakeTable(types, rows, rng), orders, {0, 1}, 4);
+  };
+  check({LogicalType::UBIGINT, LogicalType::BIGINT}, 0, kJoinedTwice);
+  check({LogicalType::UBIGINT, LogicalType::VARCHAR}, 0, kJoinedTwice);
+  check({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR}, 6,
+        kJoinedOnce);
+  check({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR}, 32,
+        kJoinedOnce);
+  CheckOnce(RepeatingTable(kJoinedTwice, 100), orders, {0, 1}, 4);
+}
+
 TEST_F(SortTest, RowsMovedWithTheirTexts) {
   std::mt19937_64 rng{10};
   const std::vector<LogicalType> types{

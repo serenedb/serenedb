@@ -41,6 +41,7 @@ namespace irs {
 class RowHeap {
  public:
   duckdb::data_ptr_t Take(duckdb::Allocator& allocator, size_t size);
+  void Add(RowHeap&& more);
   void Restart();
 
   size_t Bytes() const { return _bytes; }

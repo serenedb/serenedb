@@ -85,6 +85,7 @@ class RowMerge {
   size_t Rows() const { return _range.end - _range.begin; }
   bool HasRuns() const { return !_runs.empty(); }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
+  SortedPieces TakePieces() { return std::move(_pieces); }
   SpilledRuns TakeRuns() { return std::move(_runs); }
 
   class Scan;
@@ -242,9 +243,11 @@ class RowMerge::Scan {
   void Forget() { _source.Forget(); }
   std::vector<SpilledPage> WritePages(
     size_t page_bytes, std::shared_ptr<duckdb::TemporaryRunFile>& file);
+  SortedPiece WritePiece();
 
  private:
   bool Fetch();
+  size_t NextWords(std::span<ordering::WordRow> rows);
   template<typename Use>
   size_t Take(size_t count, Use use);
   size_t Peek(std::span<duckdb::data_ptr_t> rows) const;

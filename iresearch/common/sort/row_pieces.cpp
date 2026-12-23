@@ -20,6 +20,7 @@
 
 #include "iresearch/common/sorting/row_pieces.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 
 #include <algorithm>
@@ -58,6 +59,12 @@ data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
   }
   _used += size;
   return _blocks[_block].get() + std::exchange(_at, _at + size);
+}
+
+void RowHeap::Add(RowHeap&& more) {
+  absl::c_move(more._blocks, std::back_inserter(_blocks));
+  _bytes += more._bytes;
+  _used += more._used;
 }
 
 void RowHeap::Restart() {

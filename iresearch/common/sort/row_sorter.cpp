@@ -56,6 +56,13 @@ size_t OutputBytes(const std::vector<duckdb::LogicalType>& types) {
     });
 }
 
+size_t BytesOf(std::span<const SortedPiece> pieces) {
+  return absl::c_accumulate(pieces, size_t{0},
+                            [](size_t bytes, const SortedPiece& piece) {
+                              return bytes + piece.Bytes();
+                            });
+}
+
 size_t CachedRows(size_t row_bytes, size_t threads) {
   constexpr size_t kShare = 3;
   constexpr size_t kStep = 64;
@@ -81,14 +88,18 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
 size_t RowSorter::UnitBytes() const {
   constexpr size_t kLeast = size_t{1} << 16;
   constexpr size_t kMost = size_t{1} << 25;
-  constexpr size_t kUnits = 1024;
-  const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
-  size_t cached = CachedBytes(_threads);
+  constexpr size_t kMostOwnCache = size_t{5} << 19;
+  constexpr size_t kUnits = 512;
+  const size_t beside = RowUnit::BytesBesideRow(_format);
+  const size_t row = CollectedRowBytes() + beside;
+  size_t wanted = CachedBytes(_threads);
   if (_format.RowsStay()) {
-    const size_t beside = RowUnit::BytesBesideRow(_format);
-    cached = std::min(cached / beside * (CollectedRowBytes() + beside), kMost);
+    wanted = std::min(wanted / beside * row, kMost);
+  } else {
+    wanted =
+      std::max(wanted, std::min(SortedRows() / kUnits * row,
+                                kMostOwnCache + kSharedCache / _threads));
   }
-  const size_t wanted = std::clamp(sorted / kUnits, cached, kMost);
   return std::clamp(ThreadShare() / 16, kLeast, wanted);
 }
 
@@ -301,9 +312,8 @@ void RowSorter::Finish(Local& local) {
 
 void RowSorter::AddPieces(Local& local) {
   const bool may_cut = _known && local.unit;
-  const size_t bytes = absl::c_accumulate(
-    local.pieces, size_t{0},
-    [](size_t sum, const SortedPiece& piece) { return sum + piece.Bytes(); });
+  const size_t bytes = BytesOf(local.pieces);
+  SortedPieces small;
   {
     const absl::MutexLock lock{&_mutex};
     _used += bytes;
@@ -318,7 +328,12 @@ void RowSorter::AddPieces(Local& local) {
     }
     if (spills) {
       StartSpill(std::max(_used - room, SpillStep()));
+    } else {
+      small = TakeSmallPieces();
     }
+  }
+  if (!small.empty()) {
+    JoinPieces(local, std::move(small));
   }
   Help(local);
   const absl::MutexLock lock{&_mutex};
@@ -327,6 +342,49 @@ void RowSorter::AddPieces(Local& local) {
     return _failed || _spilling == 0 || _used + _spilling <= RoomForPieces();
   };
   _mutex.Await(absl::Condition(&has_room));
+}
+
+SortedPieces RowSorter::TakeSmallPieces() {
+  constexpr size_t kTogether = 16;
+  const size_t most =
+    _context.config.verify_parallelism ? 2 * kTogether : size_t{1} << 11;
+  if (_pieces.size() <= most || !_runs.empty() || !_jobs.empty()) {
+    return {};
+  }
+  const bool has_new = _pieces.size() - _joined >= kTogether;
+  const size_t first = has_new ? _pieces.size() - kTogether : 0;
+  const std::span taken = std::span{_pieces}.subspan(first, kTogether);
+  const size_t bytes = BytesOf(taken);
+  if (_used + bytes > RoomForPieces()) {
+    return {};
+  }
+  _used += bytes;
+  SortedPieces pieces{std::make_move_iterator(taken.begin()),
+                      std::make_move_iterator(taken.end())};
+  const auto begin = _pieces.begin() + static_cast<ptrdiff_t>(first);
+  _pieces.erase(begin, begin + static_cast<ptrdiff_t>(kTogether));
+  _joined -= has_new ? 0 : kTogether;
+  return pieces;
+}
+
+void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
+  const size_t bytes = BytesOf(pieces);
+  SortedPiece joined;
+  {
+    RowMerge merge{_context, _format, std::move(pieces), {}, {}};
+    joined = RowMerge::Scan{merge, 0, local.buffers}.WritePiece();
+    if (joined.addresses) {
+      for (SortedPiece& piece : merge.TakePieces()) {
+        absl::c_move(piece.rows, std::back_inserter(joined.rows));
+        joined.texts.Add(std::move(piece.texts));
+      }
+    }
+  }
+  const absl::MutexLock lock{&_mutex};
+  _used += joined.Bytes();
+  _used -= 2 * bytes;
+  _pieces.push_back(std::move(joined));
+  std::swap(_pieces[_joined++], _pieces.back());
 }
 
 void RowSorter::StartSpill(size_t wanted) {
@@ -342,6 +400,7 @@ void RowSorter::StartSpill(size_t wanted) {
   SortedPieces pieces{std::make_move_iterator(_pieces.begin()),
                       std::make_move_iterator(end)};
   _pieces.erase(_pieces.begin(), end);
+  _joined -= std::min(_joined, count);
   _used -= bytes;
   StartJob(std::move(pieces), {}, bytes);
 }
@@ -526,8 +585,8 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
 
 size_t RowSorter::Merging::SplitForOneReader(duckdb::ClientContext& context) {
   constexpr size_t kLeastAhead = size_t{1} << 23;
-  constexpr size_t kShareAhead = 64;
-  constexpr size_t kOfPiece = size_t{1} << 10;
+  constexpr size_t kShareAhead = 16;
+  constexpr size_t kOfPiece = size_t{1} << 11;
   constexpr size_t kRowOverhead = 16;
   const size_t helpers = std::min(threads, merge->Parts());
   if (helpers < 2) {

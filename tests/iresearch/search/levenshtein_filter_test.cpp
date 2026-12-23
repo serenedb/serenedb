@@ -1237,37 +1237,11 @@ class TermsGenerator : public tests::DocGeneratorBase {
   tests::Document _doc;
 };
 
-std::vector<uint32_t> CodePoints(std::string_view text) {
-  std::vector<uint32_t> chars;
+std::u32string CodePoints(std::string_view text) {
+  std::u32string chars;
   irs::utf8_utils::ToUTF32<true>(irs::ViewCast<irs::byte_type>(text),
                                  std::back_inserter(chars));
   return chars;
-}
-
-size_t RestrictedDamerau(std::span<const uint32_t> lhs,
-                         std::span<const uint32_t> rhs) {
-  const size_t width = rhs.size() + 1;
-  std::vector<size_t> d((lhs.size() + 1) * width);
-  const auto at = [&](size_t i, size_t j) -> size_t& {
-    return d[i * width + j];
-  };
-  for (size_t i = 0; i <= lhs.size(); ++i) {
-    at(i, 0) = i;
-  }
-  for (size_t j = 0; j <= rhs.size(); ++j) {
-    at(0, j) = j;
-  }
-  for (size_t i = 1; i <= lhs.size(); ++i) {
-    for (size_t j = 1; j <= rhs.size(); ++j) {
-      at(i, j) = std::min({at(i - 1, j) + 1, at(i, j - 1) + 1,
-                           at(i - 1, j - 1) + (lhs[i - 1] != rhs[j - 1])});
-      if (i > 1 && j > 1 && lhs[i - 1] == rhs[j - 2] &&
-          lhs[i - 2] == rhs[j - 1]) {
-        at(i, j) = std::min(at(i, j), at(i - 2, j - 2) + 1);
-      }
-    }
-  }
-  return at(lhs.size(), rhs.size());
 }
 
 }  // namespace
@@ -1329,10 +1303,7 @@ TEST_P(ByEditDistanceTestCase, top_terms_are_the_ranked_oracle) {
           }
           const auto chars = CodePoints(term.substr(prefix.size()));
           const auto edits =
-            transpositions
-              ? RestrictedDamerau(chars, target_chars)
-              : irs::EditDistance(chars.data(), chars.size(),
-                                  target_chars.data(), target_chars.size());
+            tests::ReferenceFuzzyDistance(chars, target_chars, transpositions);
           if (edits > distance) {
             continue;
           }

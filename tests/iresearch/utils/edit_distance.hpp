@@ -31,7 +31,6 @@
 #include <iresearch/utils/string_distance.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
-#include <numeric>
 #include <string_view>
 #include <vector>
 
@@ -40,7 +39,8 @@ namespace tests {
 inline int64_t ReferenceEditDistance(const irs::EditCosts& costs,
                                      std::u32string_view a,
                                      std::u32string_view b,
-                                     bool edits_swapped = true) {
+                                     bool edits_swapped = true,
+                                     bool starts_with = false) {
   constexpr int64_t kUnreachable = int64_t{1} << 61;
   const int64_t insertion = std::min(costs.insertion, kUnreachable);
   const int64_t deletion = std::min(costs.deletion, kUnreachable);
@@ -82,51 +82,25 @@ inline int64_t ReferenceEditDistance(const irs::EditCosts& costs,
       at(i, j) = cost;
     }
   }
-  return table.back() < kUnreachable ? table.back() : irs::kImpossible;
+  int64_t distance = table.back();
+  for (size_t i = 0; starts_with && i < a.size(); ++i) {
+    distance = std::min(distance, at(i, b.size()));
+  }
+  return distance < kUnreachable ? distance : irs::kImpossible;
+}
+
+inline size_t ReferenceFuzzyDistance(std::u32string_view term,
+                                     std::u32string_view target,
+                                     bool transpositions,
+                                     bool starts_with = false) {
+  const auto& costs =
+    transpositions ? irs::kDamerauLevenshtein : irs::kLevenshtein;
+  return static_cast<size_t>(
+    ReferenceEditDistance(costs, term, target, false, starts_with));
 }
 
 }  // namespace tests
 namespace irs {
-
-template<typename T, size_t SubstCost = 1>
-inline size_t EditDistance(const T* lhs, size_t lhs_size, const T* rhs,
-                           size_t rhs_size) {
-  SDB_ASSERT(lhs || !lhs_size);
-  SDB_ASSERT(rhs || !rhs_size);
-
-  if (lhs_size > rhs_size) {
-    std::swap(lhs, rhs);
-    std::swap(lhs_size, rhs_size);
-  }
-
-  std::vector<size_t> cost(2 * (lhs_size + 1));
-
-  auto current = cost.begin();
-  auto next = cost.begin() + cost.size() / 2;
-  std::iota(current, next, 0);
-
-  for (size_t j = 1; j <= rhs_size; ++j) {
-    next[0] = j;
-    for (size_t i = 1; i <= lhs_size; ++i) {
-      next[i] = std::min({
-        next[i - 1] + 1,  // deletion
-        current[i] + 1,   // insertion
-        current[i - 1] +
-          (lhs[i - 1] == rhs[j - 1] ? 0 : SubstCost)  // substitution
-      });
-    }
-    std::swap(next, current);
-  }
-
-  return current[lhs_size];
-}
-
-template<typename Char>
-inline size_t EditDistance(basic_string_view<Char> lhs,
-                           basic_string_view<Char> rhs) {
-  return EditDistance(lhs.data(), lhs.size(), rhs.data(), rhs.size());
-}
-
 namespace edit_distance_detail {
 
 inline constexpr uint32_t kInvalidState = 0;

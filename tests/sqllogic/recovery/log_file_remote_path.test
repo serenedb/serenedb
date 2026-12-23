@@ -6,12 +6,18 @@ CALL enable_logging(storage = 'memory');
 statement error Cannot log to 's3://bucket/log\.csv': log files must be on a local disk
 CALL enable_logging('FileSystem', level = 'trace', storage_path = 's3://bucket/log.csv');
 
-foreach path s3://bucket/logs az://container/log.csv https://example.com/log.csv
+statement ok
+SET GLOBAL s3_url_scheme_aliases = ['oss'];
+
+foreach path s3://bucket/logs S3://bucket/log.csv oss://bucket/log.csv az://container/log.csv https://example.com/log.csv
 
 statement error log files must be on a local disk
 CALL enable_logging(storage = 'file', storage_config = {'path': '${path}'});
 
 endloop
+
+statement ok
+RESET GLOBAL s3_url_scheme_aliases;
 
 query
 SELECT value FROM sdb_settings() WHERE name = 'logging_storage';

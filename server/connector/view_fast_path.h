@@ -133,6 +133,11 @@ enum class ViewColumnKind : uint8_t {
   Computed,
 };
 
+struct ViewCast {
+  std::optional<duckdb::LogicalType> inner_type;
+  bool try_cast;
+};
+
 struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
@@ -141,6 +146,7 @@ struct ViewFastPath {
   // Source-side names post CAST-peel. Empty = by position.
   std::vector<std::string> projection_columns;
   std::vector<ViewColumnKind> column_kinds;
+  std::vector<std::vector<ViewCast>> column_casts;
   std::string function_name;
   bool samples_files = false;
   bool fixed_columns = false;
@@ -171,6 +177,11 @@ struct ViewFastPath {
   ViewColumnKind KindOf(duckdb::idx_t view_column) const {
     return column_kinds.empty() ? ViewColumnKind::Plain
                                 : column_kinds[view_column];
+  }
+
+  std::span<const ViewCast> CastsOf(duckdb::idx_t view_column) const {
+    return column_casts.empty() ? std::span<const ViewCast>{}
+                                : column_casts[view_column];
   }
 
   // The stored pk column's type -- what the create sink stages and

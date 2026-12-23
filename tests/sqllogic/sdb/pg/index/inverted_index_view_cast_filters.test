@@ -62,3 +62,63 @@ SELECT id FROM cast_filter_star_i WHERE body @@ 'fox' ORDER BY n DESC LIMIT 2;
 id
 9
 8
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', '0012', '1.7', '007'), (2, 'red owl', 'abc', '2.4', '007'), (3, 'red cat', '7', '9.9', '8')) AS t(id, body, code, price, part))
+TO '${__TEST_DIR__}/cast_chain' (FORMAT parquet, PARTITION_BY (part));
+
+
+statement ok
+CREATE VIEW cast_chain AS
+  SELECT id, body, TRY_CAST(code AS INTEGER) AS n, TRY_CAST(code AS INTEGER)::VARCHAR AS n_text,
+         price::NUMERIC(4, 0)::VARCHAR AS rounded, part::INTEGER::VARCHAR AS part, TRY_CAST(part AS DATE) AS day
+  FROM read_parquet('${__TEST_DIR__}/cast_chain/*/*.parquet', hive_partitioning = true, hive_types = {'part': 'VARCHAR'});
+
+
+statement ok
+CREATE INDEX cast_chain_i ON cast_chain USING inverted(body cast_filter_words);
+
+
+query
+SELECT id, n, n_text, rounded, part, day FROM cast_chain ORDER BY id;
+----
+id	n	n_text	rounded	part	day
+1	12	12	2	7	NULL
+2	NULL	NULL	2	7	NULL
+3	7	7	10	8	NULL
+
+
+query
+SELECT id, n, n_text, rounded, part, day FROM cast_chain_i WHERE body @@ 'red' ORDER BY id;
+----
+id	n	n_text	rounded	part	day
+1	12	12	2	7	NULL
+2	NULL	NULL	2	7	NULL
+3	7	7	10	8	NULL
+
+
+query
+SELECT id, n_text FROM cast_chain_i WHERE body @@ 'red' AND n_text = '12' AND part = '7';
+----
+id	n_text
+1	12
+
+
+statement ok
+CREATE VIEW cast_chain_star AS
+  SELECT * REPLACE (TRY_CAST(code AS INTEGER)::VARCHAR AS code)
+  FROM read_parquet('${__TEST_DIR__}/cast_chain/*/*.parquet');
+
+
+statement ok
+CREATE INDEX cast_chain_star_i ON cast_chain_star USING inverted(body cast_filter_words);
+
+
+query
+SELECT id, code FROM cast_chain_star_i WHERE body @@ 'red' ORDER BY id;
+----
+id	code
+1	12
+2	NULL
+3	7

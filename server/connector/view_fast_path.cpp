@@ -178,6 +178,7 @@ struct ViewBody {
   const duckdb::TableRef& source;
   std::vector<std::string> projection_columns;
   std::vector<ViewColumnKind> column_kinds;
+  std::vector<std::vector<ViewCast>> column_casts;
   bool all_columns = false;
   bool has_limit = false;
 };
@@ -217,6 +218,22 @@ ViewColumnKind KindOf(const duckdb::ParsedExpression& item) {
            : ViewColumnKind::Plain;
 }
 
+std::vector<ViewCast> CastsOf(duckdb::Binder& binder,
+                              const duckdb::ParsedExpression& item) {
+  std::vector<ViewCast> casts;
+  const auto* cur = &item;
+  while (cur->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
+    const auto& cast = cur->Cast<duckdb::CastExpression>();
+    auto& added = casts.emplace_back(std::nullopt, cast.IsTryCast());
+    if (casts.size() > 1) {
+      added.inner_type = binder.BindLogicalType(cast.TargetType());
+    }
+    cur = &cast.Child();
+  }
+  absl::c_reverse(casts);
+  return casts;
+}
+
 bool TwoColumnsNamed(const duckdb::Identifier& name,
                      std::span<const duckdb::Identifier> view_columns) {
   std::vector<duckdb::Identifier> names{name, name};
@@ -224,7 +241,7 @@ bool TwoColumnsNamed(const duckdb::Identifier& name,
   return absl::c_linear_search(view_columns, names.back());
 }
 
-bool PickStarColumns(const duckdb::StarExpression& star,
+bool PickStarColumns(duckdb::Binder& binder, const duckdb::StarExpression& star,
                      std::span<const duckdb::Identifier> view_columns,
                      ViewBody& body) {
   const bool field_star = star.Expression() && !star.IsColumns();
@@ -241,6 +258,7 @@ bool PickStarColumns(const duckdb::StarExpression& star,
   }
   body.projection_columns.reserve(view_columns.size());
   body.column_kinds.reserve(view_columns.size());
+  body.column_casts.reserve(view_columns.size());
   for (const auto& view_column : view_columns) {
     const auto rename = absl::c_find_if(
       star.RenameList(),
@@ -251,6 +269,7 @@ bool PickStarColumns(const duckdb::StarExpression& star,
     if (replace == star.ReplaceList().end()) {
       body.projection_columns.push_back(name.GetIdentifierName());
       body.column_kinds.push_back(ViewColumnKind::Plain);
+      body.column_casts.emplace_back();
       continue;
     }
     const auto* column = SourceColumn(*replace->second);
@@ -258,11 +277,13 @@ bool PickStarColumns(const duckdb::StarExpression& star,
     body.projection_columns.push_back(column ? column->GetIdentifierName()
                                              : replace->second->ToString());
     body.column_kinds.push_back(KindOf(*replace->second));
+    body.column_casts.push_back(CastsOf(binder, *replace->second));
   }
   return true;
 }
 
-std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
+std::optional<ViewBody> GetViewBody(duckdb::Binder& binder,
+                                    const duckdb::CreateViewInfo& view) {
   if (view.query->node->type != duckdb::QueryNodeType::SELECT_NODE) {
     return std::nullopt;
   }
@@ -289,14 +310,15 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
   const auto& first = *select_node.select_list[0];
   if (select_node.select_list.size() == 1 &&
       first.GetExpressionClass() == duckdb::ExpressionClass::STAR) {
-    if (!PickStarColumns(first.Cast<duckdb::StarExpression>(), view.names,
-                         body)) {
+    if (!PickStarColumns(binder, first.Cast<duckdb::StarExpression>(),
+                         view.names, body)) {
       return std::nullopt;
     }
     return body;
   }
   body.projection_columns.reserve(select_node.select_list.size());
   body.column_kinds.reserve(select_node.select_list.size());
+  body.column_casts.reserve(select_node.select_list.size());
   for (const auto& item : select_node.select_list) {
     const auto* column = SourceColumn(*item);
     if (!column) {
@@ -304,6 +326,7 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
     }
     body.projection_columns.push_back(column->GetIdentifierName());
     body.column_kinds.push_back(KindOf(*item));
+    body.column_casts.push_back(CastsOf(binder, *item));
   }
   return body;
 }
@@ -318,6 +341,7 @@ ViewFastPath CatalogFastPath(const duckdb::Catalog& catalog,
                     .table = table.GetIdentifierName()};
   out.projection_columns = std::move(body.projection_columns);
   out.column_kinds = std::move(body.column_kinds);
+  out.column_casts = std::move(body.column_casts);
   return out;
 }
 
@@ -492,6 +516,7 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
     duckdb::FileSystem::HasGlob(out.args[0].GetValue<std::string>());
   out.projection_columns = std::move(body.projection_columns);
   out.column_kinds = std::move(body.column_kinds);
+  out.column_casts = std::move(body.column_casts);
   out.column_aliases = body.source.column_name_alias;
   out.pk_spec =
     out.is_glob ? GlobPkSpec(row_ids.single_pk_spec) : row_ids.single_pk_spec;
@@ -508,13 +533,13 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, duckdb::Catalog& view_catalog,
   const duckdb::CreateViewInfo& view, bool as_owner,
   std::span<const std::string> key_columns) {
-  auto body = GetViewBody(view);
-  if (!body) {
-    return std::nullopt;
-  }
   auto binder = duckdb::Binder::CreateBinder(context);
   binder->SetBodySearchPath(view_catalog, view.GetQualifiedName().Schema(),
                             as_owner);
+  auto body = GetViewBody(*binder, view);
+  if (!body) {
+    return std::nullopt;
+  }
   if (body->source.type == duckdb::TableReferenceType::BASE_TABLE) {
     return ResolveTableSource(*binder, std::move(*body), key_columns);
   }

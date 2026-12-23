@@ -80,16 +80,22 @@ void ViewIndexSourceBase::InitProjection(
   }
   _cast_executors.resize(_scratch_types.size());
   for (size_t c = 0; c < _scratch_types.size(); ++c) {
-    if (_scratch_types[c] == _projected_types[c]) {
+    std::unique_ptr<duckdb::Expression> value =
+      std::make_unique<duckdb::BoundReferenceExpression>(_scratch_types[c], c);
+    const auto column = bind_column_ids[projected_columns[_real_proj_slots[c]]];
+    for (const auto& cast : _fast_path.CastsOf(column)) {
+      value = duckdb::BoundCastExpression::AddCastToType(
+        context, std::move(value),
+        cast.inner_type.value_or(_projected_types[c]), cast.try_cast);
+    }
+    value = duckdb::BoundCastExpression::AddCastToType(
+      context, std::move(value), _projected_types[c]);
+    if (value->GetExpressionClass() == duckdb::ExpressionClass::BOUND_REF) {
       continue;
     }
-    auto ref =
-      std::make_unique<duckdb::BoundReferenceExpression>(_scratch_types[c], c);
-    auto cast_expr = duckdb::BoundCastExpression::AddCastToType(
-      context, std::move(ref), _projected_types[c]);
     auto exec = std::make_unique<duckdb::ExpressionExecutor>(context);
-    exec->AddExpression(*cast_expr);
-    _cast_expressions.push_back(std::move(cast_expr));
+    exec->AddExpression(*value);
+    _cast_expressions.push_back(std::move(value));
     _cast_executors[c] = std::move(exec);
   }
   _tf_target.Initialize(context, _scratch_types);

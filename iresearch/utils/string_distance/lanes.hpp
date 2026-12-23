@@ -848,7 +848,9 @@ class LaneRun {
         return true;
       }
       if constexpr (Kernel::kFindsFewEdits) {
-        if (_kernel.AllowsFewEdits(a, b, at) && AreValid(a, b)) {
+        const bool fits_a_word = _shared && _pattern.size() <= kWordBits;
+        if (!fits_a_word && _kernel.AllowsFewEdits(a, b, at) &&
+            AreValid(a, b)) {
           _kernel.FewEdits(a, b, a_units, b_units, at);
           return true;
         }

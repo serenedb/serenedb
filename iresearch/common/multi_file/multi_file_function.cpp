@@ -60,6 +60,9 @@ public:
 		cardinality = MultiFileCardinality;
 		table_scan_progress = MultiFileProgress;
 		get_partition_data = MultiFileGetPartitionData;
+		is_repeatable = [](optional_ptr<const FunctionData>) {
+			return true;
+		};
 		projection_pushdown = true;
 		pushdown_complex_filter = MultiFileComplexFilterPushdown;
 		get_partition_info = MultiFileGetPartitionInfo;

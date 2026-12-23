@@ -1,5 +1,6 @@
 #include "iresearch/optimizer/cte_inlining.hpp"
 
+#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -15,6 +16,8 @@
 
 #include "iresearch/function/scalar/generic_functions.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 CTEInlining::CTEInlining(Optimizer &optimizer_p) : optimizer(optimizer_p) {
@@ -25,14 +28,13 @@ std::unique_ptr<LogicalOperator> CTEInlining::Optimize(std::unique_ptr<LogicalOp
 		return op;
 	}
 	op->ResolveOperatorTypes();
-	TryInlining(op, false);
+	TryInlining(op);
 	return op;
 }
 
 void CTEInlining::SubtreeInfo::Add(const SubtreeInfo &other, idx_t times) {
 	has_side_effects |= other.has_side_effects;
 	contains_delim_get |= other.contains_delim_get;
-	prevents_inlining |= other.prevents_inlining;
 	base_table_references += other.base_table_references * times;
 }
 
@@ -178,13 +180,23 @@ static bool HasCTEReferenceBelowDelimJoin(const LogicalOperator &op, TableIndex 
 	return false;
 }
 
-static bool PreventsInlining(LogicalOperator &op) {
-	PreventInlining prevent_inlining;
-	prevent_inlining.VisitOperator(op);
-	return prevent_inlining.prevent_inlining;
+static bool ExpressionIsVolatile(const Expression &expr) {
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	    expr.Cast<BoundFunctionExpression>().Function().GetName() == ErrorFun::Name) {
+		return false;
+	}
+	return expr.IsVolatile(ExpressionIsVolatile);
 }
 
-CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op, bool collect_volatility) {
+static bool SubtreeIsVolatile(LogicalOperator &op) {
+	bool is_volatile = false;
+	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expression) {
+		is_volatile = is_volatile || ExpressionIsVolatile(**expression);
+	});
+	return is_volatile || absl::c_any_of(op.children, [](auto &child) { return SubtreeIsVolatile(*child); });
+}
+
+CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
 		// we are in a prepare statement, if we have to copy an operator during inlining,
 		// we have to be careful to use the correct parameter data
@@ -194,33 +206,24 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperato
 
 	// traverse children first, so we can inline the deepest CTEs first
 	if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-		auto entry = cte_scans.find(op->Cast<LogicalMaterializedCTE>().table_index);
-		auto collect_definition_volatility =
-		    collect_volatility || (entry != cte_scans.end() && entry->second.size() > 1);
-		auto definition = TryInlining(op->children[0], collect_definition_volatility);
-		auto body = TryInlining(op->children[1], collect_volatility);
-		return TryInliningCTE(op, definition, body, collect_definition_volatility);
+		auto definition = TryInlining(op->children[0]);
+		auto body = TryInlining(op->children[1]);
+		return TryInliningCTE(op, definition, body);
 	}
 	SubtreeInfo info;
 	for (auto &child : op->children) {
-		info.Add(TryInlining(child, collect_volatility));
+		info.Add(TryInlining(child));
 	}
 	info.has_side_effects |= op->HasOwnSideEffects();
 	info.contains_delim_get |= op->type == LogicalOperatorType::LOGICAL_DELIM_GET;
 	if (op->type == LogicalOperatorType::LOGICAL_GET) {
 		info.base_table_references++;
 	}
-	if (collect_volatility && !info.prevents_inlining) {
-		PreventInlining prevent_inlining;
-		LogicalOperatorVisitor::EnumerateExpressions(
-		    *op, [&](std::unique_ptr<Expression> *expression) { prevent_inlining.VisitExpression(expression); });
-		info.prevents_inlining = prevent_inlining.prevent_inlining;
-	}
 	return info;
 }
 
 CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOperator> &op, const SubtreeInfo &definition,
-                                                     const SubtreeInfo &body, bool knows_volatility) {
+                                                     const SubtreeInfo &body) {
 	auto &cte = op->Cast<LogicalMaterializedCTE>();
 	std::vector<idx_t> scan_ids;
 	auto entry = cte_scans.find(cte.table_index);
@@ -238,7 +241,6 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 	D_ASSERT_V(definition.has_side_effects == cte.children[0]->HasSideEffects());
 	D_ASSERT_V(definition.contains_delim_get == ContainsDelimGet(*cte.children[0]));
 	D_ASSERT_V(definition.base_table_references == CountBaseTableReferences(*cte.children[0]));
-	D_ASSERT_V(!knows_volatility || definition.prevents_inlining == PreventsInlining(*cte.children[0]));
 
 	auto kept = body;
 	kept.Add(definition);
@@ -264,12 +266,12 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 	}
 	if (ref_count == 1) {
 		// this CTE is only referenced once, we can inline it directly without copying
-		Inline(cte, scan_ids, false);
+		Inline(cte, scan_ids, std::nullopt);
 		RemoveCTE(op, true);
 		return kept;
 	}
-	auto inline_copies = [&] {
-		auto copies = Inline(cte, scan_ids, true);
+	auto inline_copies = [&](PlanCopyRows rows) {
+		auto copies = Inline(cte, scan_ids, rows);
 		auto result = body;
 		if (copies < ref_count) {
 			result.Add(definition, copies + 1);
@@ -280,14 +282,13 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 		return result;
 	};
 	if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
+		const bool postgres = Catalog::DefaultCompatibility(optimizer.context) == SqlCompatibility::POSTGRES;
+		if (postgres && SubtreeIsVolatile(*cte.children[0])) {
+			return kept;
+		}
 		// this CTE is referenced multiple times, but we are not allowed to materialize it
 		// we have to inline it if possible
-		return inline_copies();
-	}
-	// check if we can inline this CTE
-	if (knows_volatility ? definition.prevents_inlining : PreventsInlining(*cte.children[0])) {
-		// we cannot inline this CTE, we have to keep it materialized
-		return kept;
+		return inline_copies(PlanCopyRows::MAY_DIFFER);
 	}
 
 	// Prevent inlining if the CTE ends in an aggregate or distinct operator
@@ -296,9 +297,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 		return kept;
 	}
 
-	bool is_cheap_to_inline = op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT ||
-	                          op->children[0]->type == LogicalOperatorType::LOGICAL_CTE_REF ||
-	                          EndsInDummyScan(*op->children[0]);
+	const bool is_cheap_to_inline = EndsInDummyScan(*op->children[0]);
 
 	// Check how many base table references the CTE has
 	auto base_table_references = definition.base_table_references;
@@ -314,7 +313,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 	// and if so, we try to inline the CTE definition.
 	if (is_cheap_to_inline || ContainsLimit(*op->children[1])) {
 		// this CTE is referenced multiple times and has a limit, we want to inline it
-		return inline_copies();
+		return inline_copies(PlanCopyRows::MUST_MATCH);
 	}
 	return kept;
 }
@@ -327,7 +326,8 @@ void CTEInlining::RemoveCTE(std::unique_ptr<LogicalOperator> &op, bool definitio
 	MoveScan(op);
 }
 
-idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<idx_t> &scan_ids, bool requires_copy) {
+idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<idx_t> &scan_ids,
+                          std::optional<PlanCopyRows> copied_rows) {
 	auto &definition = materialized_cte.children[0];
 	idx_t inlined = 0;
 	for (auto scan_id : scan_ids) {
@@ -338,16 +338,14 @@ idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<i
 		D_ASSERT(slot.get() == scans[scan_id].op.get());
 		auto &cteref = slot->Cast<LogicalCTERef>();
 		std::unique_ptr<LogicalProjection> projection;
-		if (requires_copy) {
+		if (copied_rows) {
 			// there are multiple references to the CTE, we need to copy it
 			LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
-			std::unique_ptr<LogicalOperator> copy;
-			try {
-				copy = deep_copy.DeepCopy(definition);
-			} catch (NotImplementedException &ex) {
+			auto copy = deep_copy.TryDeepCopy(*definition, *copied_rows);
+			if (!copy) {
 				// if we have to copy the lhs of a CTE, but we cannot copy the operator, we have to
 				// stop inlining and keep the materialized CTE instead
-				continue;
+				return inlined;
 			}
 			copy->ResolveOperatorTypes();
 			projection = LogicalProjection::CreateResolvedIdentity(cteref.table_index, std::move(copy));
@@ -363,28 +361,6 @@ idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<i
 		inlined++;
 	}
 	return inlined;
-}
-
-void PreventInlining::VisitOperator(LogicalOperator &op) {
-	VisitOperatorExpressions(op);
-	// We can stop checking early if we already know that inlining is not possible
-	if (!prevent_inlining) {
-		VisitOperatorChildren(op);
-	}
-}
-
-void PreventInlining::VisitExpression(std::unique_ptr<Expression> *expression) {
-	auto &expr = *expression;
-
-	if (expr->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-		auto &bound_function = expr->Cast<BoundFunctionExpression>();
-		// if we encounter the ErrorFun function, we still want to inline
-		if (bound_function.Function().GetName() != "error" && expr->IsVolatile()) {
-			prevent_inlining = true;
-		}
-		return;
-	}
-	VisitExpressionChildren(**expression);
 }
 
 } // namespace duckdb

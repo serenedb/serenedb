@@ -41,11 +41,10 @@ materialized and its definition is duplicated in each place it is referenced.
 Inlining is done using the following heuristics:
 
 -   The CTE is not referenced more than once.
--   The CTE does not contain a `VOLATILE` function.
+-   Evaluating the CTE again returns the same rows: it does not contain a `VOLATILE` function, an aggregate, a window function, a `DISTINCT ON`, a `LIMIT`, an `OFFSET`, or a sample without a `REPEATABLE` seed.
 -   The CTE is using `AS NOT MATERIALIZED` and does not use `AS MATERIALIZED`.
--   The CTE does not perform a grouped aggregation.
 
-Materialization can be explicitly activated by defining the CTE using `AS MATERIALIZED` and disabled by using `AS NOT MATERIALIZED`. Note that inlining is not always possible, even if the heuristics are met. For example, if the CTE contains a `read_csv` function, it cannot be inlined.
+Materialization can be explicitly activated by defining the CTE using `AS MATERIALIZED` and disabled by using `AS NOT MATERIALIZED`. A CTE that contains a `VOLATILE` function, such as `random()`, is evaluated once even with `AS NOT MATERIALIZED`, as in PostgreSQL, so every reference reads the same values. Note that inlining is not always possible, even if the heuristics are met. For example, if the CTE contains a `read_csv` function, it cannot be inlined.
 
 Take the following query for example, which invokes the same CTE three times:
 

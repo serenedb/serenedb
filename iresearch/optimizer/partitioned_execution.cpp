@@ -441,10 +441,8 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 	std::vector<std::unique_ptr<LogicalOperator>> children;
 	for (const auto &range : ranges) {
 		LogicalOperatorDeepCopy deep_copy(optimizer.binder, nullptr);
-		std::unique_ptr<LogicalOperator> copy;
-		try {
-			copy = deep_copy.DeepCopy(op);
-		} catch (NotImplementedException &) {
+		auto copy = deep_copy.TryDeepCopy(*op, PlanCopyRows::MAY_DIFFER);
+		if (!copy) {
 			return; // Cannot copy this operator
 		}
 

@@ -1,8 +1,12 @@
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -10,8 +14,41 @@ LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bo
     : binder(binder), parameter_data(parameter_data) {
 }
 
-std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(std::unique_ptr<duckdb::LogicalOperator> &op) {
-	auto copy = op->Copy(binder.context);
+static bool CopyReturnsSameRows(LogicalOperator &op) {
+	StackDepth::Check();
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+	case LogicalOperatorType::LOGICAL_WINDOW:
+		return false;
+	case LogicalOperatorType::LOGICAL_DISTINCT:
+		if (op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT_ON) {
+			return false;
+		}
+		break;
+	case LogicalOperatorType::LOGICAL_GET: {
+		auto &get = op.Cast<LogicalGet>();
+		if (!get.function.HasSerializationCallbacks() && !get.extra_info.file_filters.empty()) {
+			return false;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE &&
+	       absl::c_all_of(op.children, [](auto &child) { return CopyReturnsSameRows(*child); });
+}
+
+std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::TryDeepCopy(LogicalOperator &op, PlanCopyRows rows) {
+	if (rows == PlanCopyRows::MUST_MATCH && !CopyReturnsSameRows(op)) {
+		return nullptr;
+	}
+	std::unique_ptr<LogicalOperator> copy;
+	try {
+		copy = op.Copy(binder.context);
+	} catch (const NotImplementedException &) {
+		return nullptr;
+	}
 	VisitOperator(*copy);
 	TableBindingReplacer replacer(table_idx_replacements, parameter_data);
 	replacer.VisitOperator(*copy);

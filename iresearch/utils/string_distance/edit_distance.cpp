@@ -1573,21 +1573,25 @@ class EditKernel {
   bool SettlesBeforeLanes(std::span<const Unit> pattern,
                           std::span<const Unit> text, bool shared,
                           uint32_t at) {
+    const bool searches = pattern.size() >= kLeastLong;
+    const bool looks_at_head = kOutput != Output::Exact && _heads > 0;
+    if (!searches && !looks_at_head) {
+      return false;
+    }
     const uint64_t most =
       std::min(LimitAt(at), Core::Largest(pattern.size(), text.size()));
     const uint64_t cost =
       LaneRows(pattern.size()) * text.size() / RowsPerColumn(shared);
-    const auto found = _pair.FindFewEdits(pattern, text, most, cost);
-    if (found.settled) {
-      Store(at, found.distance);
-      return true;
-    }
-    if (kOutput == Output::Exact || _heads <= 0) {
-      return false;
+    if (searches) {
+      const auto found = _pair.FindFewEdits(pattern, text, most, cost);
+      if (found.settled) {
+        Store(at, found.distance);
+        return true;
+      }
     }
     const size_t head =
       std::min(pattern.size(), cost / PairRun<Core>::BandCost(most, 1));
-    if (most >= head) {
+    if (!looks_at_head || most >= head) {
       return false;
     }
     const size_t gap = text.size() - pattern.size();
@@ -1639,7 +1643,7 @@ class EditKernel {
   static constexpr int32_t kLengthCost = 1;
   static constexpr int32_t kHeadCost = 5;
   static constexpr int32_t kSettledGain = 16;
-  static constexpr int32_t kHeadFails = 3;
+  static constexpr int32_t kHeadFails = 4;
   static constexpr size_t kRowsPerTry = 128;
 
   static size_t LaneRows(size_t pattern) noexcept {
@@ -1649,11 +1653,17 @@ class EditKernel {
   static size_t RowsPerColumn(bool shared) noexcept {
     constexpr size_t kPairRows = Core::kSwaps == Swaps::None    ? 160
                                  : Core::kSwaps == Swaps::Apart ? 256
-                                                                : 208;
+                                                                : 224;
     return shared ? (HasAvx512() ? 352 : 256) : (HasAvx512() ? kPairRows : 144);
   }
 
-  static bool LanesWin(size_t pattern, uint64_t most, bool shared) noexcept {
+  static bool LanesWin(size_t pattern, size_t text, uint64_t limit,
+                       bool shared) noexcept {
+    if (text < kLeastLong) {
+      return shared || Core::kSwaps != Swaps::None || HasAvx512() ||
+             limit >= text / 4;
+    }
+    const uint64_t most = std::min(limit, Core::Largest(pattern, text));
     return (shared || pattern <= LanePatterns::kMaxUnits) &&
            LaneRows(pattern) <=
              PairRun<Core>::BandCost(most, RowsPerColumn(shared));
@@ -1678,21 +1688,19 @@ class EditKernel {
       Store(at, found.distance);
       return true;
     }
-    if (text.size() > 2 * kWordBits) {
-      const uint64_t most =
-        std::min(limit, Core::Largest(pattern.size(), text.size()));
-      if (LanesWin(pattern.size(), most, shared)) {
-        return pattern.size() >= kLeastLong &&
-               SettlesBeforeLanes(pattern, text, shared, at);
+    if (LanesWin(pattern.size(), text.size(), limit, shared)) {
+      if (pattern.size() >= kLeastLong) {
+        return SettlesBeforeLanes(pattern, text, shared, at);
       }
-    } else if (limit >= text.size() / 4) {
-      return false;
-    } else if (shared || Core::kSwaps != Swaps::None || HasAvx512()) {
+      if (limit >= text.size() / 4) {
+        return false;
+      }
       const bool in_block = shared && limit <= PairRun<Core>::kMostInBlock;
       if (_credit <= 0 || !LookUnrelated(pattern, text) ||
           (in_block && !_pair.BlockExceeds(pattern, text, limit))) {
         _credit -= kHeadCost;
-        return false;
+        return Core::kSwaps == Swaps::None &&
+               SettlesBeforeLanes(pattern, text, shared, at);
       }
       _credit += kSettledGain;
       if (in_block) {

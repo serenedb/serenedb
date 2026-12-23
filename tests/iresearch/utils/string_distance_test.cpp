@@ -507,7 +507,7 @@ TEST_P(StringDistanceTest, strings_a_few_edits_apart_match_a_reference) {
   };
   ForEachBatch(40, {.least = 40, .most = 130, .rows = 20, .edits = 5},
                matches(6));
-  ForEachBatch(12, {.least = 129, .most = 260, .rows = 40, .edits = 60},
+  ForEachBatch(12, {.least = 100, .most = 260, .rows = 40, .edits = 60},
                matches(70));
   ForEachBatch(8, {.least = 260, .most = 600, .rows = 5, .edits = 20},
                matches(16));

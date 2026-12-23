@@ -1297,6 +1297,32 @@ def test_copy_to_stdout_bare_keyword(conn: psycopg.Connection,
         _drop(conn, table_name)
 
 
+@pytest.mark.parametrize("name,row", [
+    ("{db}.{outer}.{inner}.t", b"nested\n"),
+    ("{outer}.{inner}.t", b"nested\n"),
+    ("{db}.{inner}.t", b"top\n"),
+])
+def test_copy_to_stdout_of_a_nested_schema(conn: psycopg.Connection,
+                                           table_name: str, name: str,
+                                           row: bytes) -> None:
+    outer, inner = f"{table_name}_o", f"{table_name}_i"
+    try:
+        with conn.cursor() as cur:
+            for schema, value in [(outer, None), (f"{outer}.{inner}", "nested"),
+                                  (inner, "top")]:
+                cur.execute(f"CREATE SCHEMA {schema}")
+                if value:
+                    cur.execute(f"CREATE TABLE {schema}.t (v TEXT)")
+                    cur.execute(f"INSERT INTO {schema}.t VALUES ('{value}')")
+            table = name.format(db=conn.info.dbname, outer=outer, inner=inner)
+            with cur.copy(f"COPY {table} TO STDOUT") as cp:
+                assert b"".join(bytes(chunk) for chunk in cp) == row
+    finally:
+        with conn.cursor() as cur:
+            cur.execute(f"DROP SCHEMA IF EXISTS {outer} CASCADE")
+            cur.execute(f"DROP SCHEMA IF EXISTS {inner} CASCADE")
+
+
 def test_copy_to_stdout_of_more_columns_than_libpq_reads_fails_first(
         conn: psycopg.Connection) -> None:
     wide = "PIVOT (SELECT i FROM range({}) t(i)) ON i USING count(*)"

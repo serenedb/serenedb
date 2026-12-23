@@ -49,7 +49,7 @@ struct SereneDBCreateIndexInfo final : duckdb::CreateIndexInfo {
   // handle.
   duckdb::Identifier source_index;
 
-  std::vector<std::string> delta_files;
+  std::vector<uint64_t> delta_files;
   // New-file ids are `delta_file_base + listing ordinal` -- the pass scans
   // `WHERE file_index IN (ordinals)` and projects `file_index + base`.
   uint64_t delta_file_base = 0;

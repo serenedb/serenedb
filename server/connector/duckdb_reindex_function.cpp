@@ -812,7 +812,7 @@ void RunDelta(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
   info->delta_file_base = file_base;
   info->delta_files.reserve(files.scan.size());
   for (const auto& file : files.scan) {
-    info->delta_files.push_back(file.path);
+    info->delta_files.push_back(file.file_id - file_base);
   }
   info->manifest = std::move(manifest_next);
   // The narrowed bind would claim a single-file pk: carry the REAL type.
@@ -831,7 +831,8 @@ void RunFullRebuild(duckdb::ClientContext& context, ConnectionContext& conn_ctx,
 // Diff the listing, then delta or full rebuild. Stat regime diffs on stat
 // identity; iceberg diffs against the indexed snapshot's sequence number
 // (data files are write-once -- only deletes above the baseline change a
-// file) and masks dead rows in place when possible.
+// file, and a file added above it is another one, whatever its path) and
+// masks dead rows in place when possible.
 template<typename Observe>
 ReindexOutcome RunRefresh(duckdb::ClientContext& context,
                           ConnectionContext& conn_ctx,
@@ -1213,11 +1214,6 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
       ThrowSourceMoved();
     }
   }
-  irs::containers::FlatHashMap<std::string_view, uint64_t> id_by_path;
-  id_by_path.reserve(info.manifest->entries.size());
-  for (const auto& [id, entry] : info.manifest->entries) {
-    id_by_path.emplace(entry.path, id);
-  }
   const auto files = ListSourceFiles(*mfbd.file_list);
   auto in_expr = std::make_unique<duckdb::BoundOperatorExpression>(
     duckdb::ExpressionType::COMPARE_IN, duckdb::LogicalType::BOOLEAN);
@@ -1225,11 +1221,11 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
   in_children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
     duckdb::LogicalType::UBIGINT, 0ULL));
   irs::containers::ReserveMore(in_children, info.delta_files.size());
-  for (const auto& path : info.delta_files) {
-    const auto it = id_by_path.find(path);
-    SDB_ASSERT(it != id_by_path.end() && it->second >= info.delta_file_base);
-    const auto ordinal = it->second - info.delta_file_base;
-    if (ordinal >= files.size() || files[ordinal].path != path) {
+  const auto& entries = info.manifest->entries;
+  for (const auto ordinal : info.delta_files) {
+    const auto it = entries.find(info.delta_file_base + ordinal);
+    SDB_ASSERT(it != entries.end());
+    if (ordinal >= files.size() || files[ordinal].path != it->second.path) {
       ThrowSourceMoved();
     }
     in_children.push_back(std::make_unique<duckdb::BoundConstantExpression>(

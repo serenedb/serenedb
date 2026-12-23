@@ -44,12 +44,11 @@ void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
 void RegisterReindexFunction(duckdb::DatabaseInstance& db);
 
 // Narrow a delta pass's leaf to the delta files: the driver stamped each
-// one's manifest id as `delta_file_base + its listing ordinal`, so the
-// ordinals come off the statement's manifest; each is verified against THIS
-// bind's listing, then pushed as a `file_index IN (...)` table filter -- the
-// leaf keeps its
-// FULL file list (iceberg keeps its delete state) and the reader skips
-// every other file pre-open.
+// one's manifest id as `delta_file_base + its listing ordinal`. The path the
+// manifest has for each ordinal of the statement is verified against THIS
+// bind's listing, then the ordinals are pushed as a `file_index IN (...)`
+// table filter -- the leaf keeps its FULL file list (iceberg keeps its delete
+// state) and the reader skips every other file pre-open.
 void NarrowScanToDelta(duckdb::LogicalGet& leaf,
                        const SereneDBCreateIndexInfo& info,
                        duckdb::ProjectionIndex file_index_slot);

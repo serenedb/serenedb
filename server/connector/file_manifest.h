@@ -224,49 +224,63 @@ struct StatObserve {
 template<typename Observe>
 FileDiff DiffListing(const Source& src, const search::FileManifest& manifest,
                      Observe& observe) {
-  irs::containers::FlatHashMap<std::string_view,
-                               const search::FileManifestEntry*>
-    by_path;
+  struct Named {
+    const search::FileManifestEntry* entry = nullptr;
+    uint32_t recorded = 0;
+    uint32_t listed = 0;
+    bool dead = false;
+  };
+  irs::containers::FlatHashMap<std::string_view, Named> by_path;
   by_path.reserve(manifest.entries.size());
   for (const auto& [id, e] : manifest.entries) {
-    by_path.emplace(e.path, &e);
+    auto& named = by_path[e.path];
+    named.entry = &e;
+    ++named.recorded;
   }
-  irs::containers::FlatHashSet<std::string_view> live_paths;
-  live_paths.reserve(src.files.size());
+  for (const auto& file : src.files) {
+    ++by_path[file.path].listed;
+  }
 
   FileDiff files;
   files.version = src.version;
   for (size_t i = 0; i < src.files.size(); ++i) {
     const auto& file = src.files[i];
-    live_paths.emplace(file.path);
-    const auto it = by_path.find(file.path);
+    auto& named = by_path.find(file.path)->second;
     search::FileManifestEntry live;
     live.path = file.path;
     // The listing ordinal; BuildNextManifest turns it into the file's id
     // (base + ordinal), which the pass emits as `file_index + base`.
     live.file_id = i;
     observe.Fill(file, live);
-    if (it == by_path.end()) {
+    if (!named.entry) {
       ++files.added;
       files.scan.push_back(std::move(live));
       continue;
     }
-    const auto& entry = *it->second;
-    const bool same = observe.Same(entry, live);
+    const auto& entry = *named.entry;
+    const bool once = named.recorded == 1 && named.listed == 1;
+    const bool same = (once || (named.recorded == named.listed &&
+                                src.table == manifest.table)) &&
+                      observe.Same(entry, live);
     files.changed += !same;
-    if (same || observe.TryMask(i, entry, live)) {
+    if (once && (same || observe.TryMask(i, entry, live))) {
       if (observe.Renews(entry)) {
         live.file_id = entry.file_id;
         files.renewed.push_back(std::move(live));
       }
       continue;
     }
-    files.del_files.push_back(entry.file_id);
+    named.dead |= !same;
     files.scan.push_back(std::move(live));
   }
+  std::erase_if(files.scan, [&](const auto& file) {
+    const auto& named = by_path.find(file.path)->second;
+    return named.entry && !named.dead;
+  });
   for (const auto& [id, entry] : manifest.entries) {
-    if (!live_paths.contains(entry.path)) {
-      ++files.removed;
+    const auto& named = by_path.find(entry.path)->second;
+    files.removed += !named.listed;
+    if (!named.listed || named.dead) {
       files.del_files.push_back(id);
     }
   }

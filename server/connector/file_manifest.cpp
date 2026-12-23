@@ -273,7 +273,8 @@ void IcebergObserve::Fill(const duckdb::OpenFileInfo& file,
 bool IcebergObserve::Same(const search::FileManifestEntry&,
                           const search::FileManifestEntry& live) const {
   const auto task = _list.GetScanPlanner().GetScanTask(live.file_id);
-  return task && absl::c_none_of(task->delete_files, [&](const auto& file) {
+  return task && !IsNew(task->sequence_number) &&
+         absl::c_none_of(task->delete_files, [&](const auto& file) {
            return IsNew(file.sequence_number);
          });
 }
@@ -282,7 +283,7 @@ bool IcebergObserve::TryMask(size_t listing_idx,
                              const search::FileManifestEntry& entry,
                              const search::FileManifestEntry& live) {
   const auto task = _list.GetScanPlanner().GetScanTask(listing_idx);
-  if (!task) {
+  if (!task || IsNew(task->sequence_number)) {
     return false;
   }
   bool positional_new = false;

@@ -986,7 +986,7 @@ bool Geometry::TryFromBinary(const string_t &wkb, string_t &result, StringHeap &
 		return false;
 	}
 	if (result.GetData() == wkb.GetData()) {
-		result = heap.AddBlob(wkb);
+		result = heap.CopyBlob(wkb);
 	}
 	return true;
 }

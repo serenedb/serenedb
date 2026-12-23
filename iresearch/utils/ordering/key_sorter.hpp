@@ -184,18 +184,22 @@ class KeySorter {
     if (sources.empty() || end - begin < 2) {
       return true;
     }
+    const auto next = sources.subspan(1);
     bool in_order = true;
     _values.With(sources.front(), [&](auto word_at) {
       size_t tied = begin;
-      for (size_t row = begin + 1; in_order && row <= end; ++row) {
-        if (row != end && word_at(row) == word_at(tied)) {
+      uint64_t tied_word = word_at(begin);
+      for (size_t row = begin + 1; in_order && row < end; ++row) {
+        const uint64_t word = word_at(row);
+        if (word == tied_word) {
           continue;
         }
         in_order =
-          (row == end || word_at(tied) < word_at(row)) &&
-          (row - tied == 1 || IsInOrder(tied, row, sources.subspan(1)));
+          tied_word < word && (row - tied == 1 || IsInOrder(tied, row, next));
         tied = row;
+        tied_word = word;
       }
+      in_order = in_order && IsInOrder(tied, end, next);
     });
     return in_order;
   }

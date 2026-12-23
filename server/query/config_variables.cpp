@@ -1440,6 +1440,23 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      kCompactionMaxMergesSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UINTEGER,
+        "Limits how much background compaction of tables and of inverted "
+        "indexes over views adds to a busy server: while this many merges of "
+        "any kind run at once, background compaction starts no new one. "
+        "Merges that VACUUM runs and writes of rows held in memory to disk "
+        "count toward the limit but never wait for it. 0 = no limit. Default "
+        "0. Server-global.",
+        [] { return duckdb::Value::UINTEGER(0); },
+        [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+        nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
       kCompactionMaxSegmentsBytesSetting,
       {
         kUserSetting,

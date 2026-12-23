@@ -60,6 +60,8 @@ A merge has to be worth the bytes it rewrites: one that would rewrite more than 
 
 `SET GLOBAL compaction_threads = N` sets the threads of each background merge, at most 1024, and `0` returns to half of `threads`: raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. A merge that finishes starts the next one while there is something to merge.
 
+`SET GLOBAL compaction_max_merges = N` limits how much background compaction adds to a busy server: while N merges of any kind run at once, background compaction starts no new one and no table settles, and the tables held back start, the longest-waiting first, as merges finish. Merges that `VACUUM` runs and writes of a table's in-memory rows to its segments count toward the limit but never wait for it. `0`, the default, sets no limit.
+
 - **Disable** background compaction with `compaction_interval = 0`, in `WITH` at creation or later with [`ALTER TABLE ... SET`](../reference/sql/statements/alter-table.md#set--reset-table-options) for a table and `ALTER INDEX ... SET` for an index on a view. Segments are then merged only when you ask for it, the table is not settled in the background, and the rows it holds in memory reach its segments when they grow to [`segment_memory_max`](#write-memory), at a checkpoint or with `VACUUM (FLUSH_TABLE)`.
 - **Enable** it again, or change how often it runs, the same way with a non-zero interval. `RESET (compaction_interval)` returns to the session default. The change applies to the running background task at once.
 - **Compact manually** at any time, whether background compaction is enabled or not, with `VACUUM (COMPACT_INDEX)` or `VACUUM (COMPACT_TABLE)` -- see [below](#manual-maintenance-with-vacuum).

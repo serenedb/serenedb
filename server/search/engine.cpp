@@ -94,6 +94,12 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
   };
 }
 
+size_t SearchEngine::CompactionMaxMerges() const {
+  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
+                          kCompactionMaxMergesSetting)
+    .GetValue<uint32_t>();
+}
+
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
   return {
     .account = context.GetSchedulerAccount(),
@@ -123,9 +129,11 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
   duckdb::ClientConfig::GetConfig(context).threads = workers.threads;
+  pool._running.fetch_add(1, std::memory_order_relaxed);
 }
 
 MergeContexts::Lease::~Lease() {
+  _pool._running.fetch_sub(1, std::memory_order_relaxed);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
   duckdb::ClientConfig::GetConfig(context).threads.SetInvalid();

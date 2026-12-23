@@ -40,6 +40,7 @@
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/promise.hpp>
@@ -126,6 +127,7 @@ struct Target {
   std::weak_ptr<Store> store;
   size_t compaction_interval = 0;
   Clock::time_point compaction_at;
+  Clock::time_point held_since = Clock::time_point::max();
   Clock::duration backoff{};
   uint64_t generation = 0;
   Tick last_write = 0;
@@ -136,6 +138,7 @@ struct Target {
 struct Due {
   std::shared_ptr<Target> target;
   std::shared_ptr<Store> store;
+  Clock::time_point held_since;
 };
 
 struct Targets {
@@ -259,6 +262,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   uint32_t quiet_claims = 0;
   {
     absl::MutexLock lock{&GetTargets().mutex};
+    target->held_since = Clock::time_point::max();
     NoteWrite(*target, *store, Clock::now());
     quiet_claims = target->quiet_claims;
   }
@@ -392,21 +396,43 @@ Clock::time_point RunMaintenanceTurn(Targets& targets,
           generation != target->generation || now >= target->compaction_at) {
         target->generation = generation;
         target->state = TargetState::Idle;
-        due.push_back({.target = target, .store = store});
+        due.push_back({
+          .target = target,
+          .store = store,
+          .held_since = target->held_since,
+        });
       } else {
         next = std::min(next, target->compaction_at);
       }
     }
   }
-  for (const auto& [target, store] : due) {
+  auto& engine = GetSearchEngine();
+  const auto merges_max = engine.CompactionMaxMerges();
+  if (merges_max != 0) {
+    absl::c_stable_sort(due, [](const Due& lhs, const Due& rhs) {
+      return lhs.held_since < rhs.held_since;
+    });
+  }
+  for (size_t i = 0; i != due.size(); ++i) {
     if (ShouldStop()) {
       break;
     }
+    if (merges_max != 0 && engine.Merges().Running() >= merges_max) {
+      SDB_PARK_ONCE_ON_FAILURE("pause_compaction_held_back");
+      absl::MutexLock lock{&targets.mutex};
+      for (const auto& held : std::span{due}.subspan(i)) {
+        held.target->state = TargetState::Cascade;
+        held.target->held_since = std::min(held.target->held_since, now);
+      }
+      break;
+    }
+    const auto& target = due[i].target;
+    const auto& store = due[i].store;
     try {
       ClaimMerge(target, store);
     } catch (const std::exception& e) {
-      SDB_WARN(SEARCH, "background compaction of Search index '",
-               store->GetId(), "' failed: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(SEARCH, "could not start background compaction of Search index '",
+               store->GetId(), "': ", duckdb::ErrorData{e}.RawMessage());
       absl::MutexLock lock{&targets.mutex};
       target->state = TargetState::Idle;
       BackOff(*target);

@@ -1,0 +1,12 @@
+query
+SELECT md_stats('日本 é').char_count AS wide, md_stats('ab c').char_count AS plain, md_stats('').char_count AS empty
+----
+wide	plain	empty
+4	4	0
+
+query
+SELECT count(*) AS different FROM (VALUES ('# é'), ('日本 é' || chr(10) || '- 🦆'), (repeat('é', 1000)), ('plain')) t(s)
+WHERE md_stats(s).char_count <> length(s) OR md_stats(s, true).char_count <> length(s)
+----
+different
+0

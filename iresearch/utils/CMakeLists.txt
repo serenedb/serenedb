@@ -10,6 +10,7 @@ target_sources(
         crypto_hash.cpp
         fsst.cpp
         fsst12.cpp
+        html_char_ref.cpp
         huge_page_allocator.cpp
         index_utils.cpp
         jaro_winkler.cpp

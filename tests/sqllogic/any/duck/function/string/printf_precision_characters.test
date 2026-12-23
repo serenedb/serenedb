@@ -1,0 +1,21 @@
+show-column-names false
+
+query
+SELECT printf('%.2s', 'é日本'), printf('%.1s', 'é'), printf('%.0s|', 'é'), printf('%.9s', 'é日本'), printf('%.3s', 'abcdef')
+----
+é日	é	|	é日本	abc
+
+query
+SELECT printf('%-5.2s|', 'é日本'), printf('%5.2s|', 'é日本'), printf('%.*s', 2, 'é日本')
+----
+é日   |	   é日|	é日
+
+query
+SELECT printf('%.2s', 'e' || chr(769) || 'x') = 'e' || chr(769)
+----
+t
+
+query
+SELECT count(*) FROM range(100) t(i) WHERE printf('%.3s', 'é日' || i) <> 'é日' || left(i::VARCHAR, 1)
+----
+0

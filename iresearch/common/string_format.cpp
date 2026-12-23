@@ -264,14 +264,17 @@ void AppendPrintfInteger(std::string &out, PrintfInteger value, const PrintfSpec
 }
 
 void AppendPrintfString(std::string &out, std::string_view value, const PrintfSpecs &specs) {
-	if (specs.precision >= 0 && static_cast<idx_t>(specs.precision) < value.size()) {
-		value = value.substr(0, static_cast<idx_t>(specs.precision));
-	}
+	const idx_t limit = specs.precision >= 0 ? static_cast<idx_t>(specs.precision) : value.size();
 	idx_t code_points = 0;
-	for (auto c : value) {
-		if (!irs::utf8_utils::IsContinuation(c)) {
-			code_points++;
+	for (idx_t i = 0; i < value.size(); i++) {
+		if (irs::utf8_utils::IsContinuation(value[i])) {
+			continue;
 		}
+		if (code_points == limit) {
+			value = value.substr(0, i);
+			break;
+		}
+		code_points++;
 	}
 	AppendPadded(out, specs, code_points, [&](std::string &target) { target += value; });
 }

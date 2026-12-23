@@ -41,6 +41,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <span>
 
 #include "connector/common.h"
@@ -364,6 +365,20 @@ std::span<const highlight::Passage> GetPassages(
   return passages;
 }
 
+highlight::HitRange WholeCharacters(std::string_view doc,
+                                    highlight::HitRange hit) noexcept {
+  const auto bytes = irs::ViewCast<irs::byte_type>(doc);
+  const auto* const begin = bytes.data();
+  if (hit.first < bytes.size()) {
+    hit.first = irs::utf8_utils::Prev(begin, begin + hit.first + 1) - begin;
+  }
+  if (hit.second != 0 && hit.second < bytes.size()) {
+    const auto* const last = irs::utf8_utils::Prev(begin, begin + hit.second);
+    hit.second = irs::utf8_utils::Next(last, begin + bytes.size()) - begin;
+  }
+  return hit;
+}
+
 duckdb::string_t RenderHighlightAll(duckdb::Vector& result,
                                     std::string_view doc, HitsView view,
                                     const highlight::HighlightOptions& opts) {
@@ -374,9 +389,9 @@ duckdb::string_t RenderHighlightAll(duckdb::Vector& result,
   size_t pos = 0;
   uint32_t cursor = 0;
   for (size_t i = 0; i < view.size();) {
-    auto [start, end] = view[i++];
+    auto [start, end] = WholeCharacters(doc, view[i++]);
     while (i < view.size() && view[i].first <= end) {
-      end = std::max(end, view[i++].second);
+      end = std::max(end, WholeCharacters(doc, view[i++]).second);
     }
     Append(dst, pos, doc.substr(cursor, start - cursor));
     Append(dst, pos, opts.start_sel);

@@ -1,0 +1,24 @@
+query
+SELECT ts_highlight('éa b', array[0,1], 'HighlightAll=true') AS lead,
+       ts_highlight('éa b', array[1,2], 'HighlightAll=true') AS tail,
+       ts_highlight('éa b', array[1,3], 'HighlightAll=true') AS crossing,
+       ts_highlight('éa b', array[0,1,1,2], 'HighlightAll=true') AS halves;
+----
+lead	tail	crossing	halves
+<b>é</b>a b	<b>é</b>a b	<b>éa</b> b	<b>é</b>a b
+
+
+query
+SELECT ts_highlight('a日本🦆z', array[2,3,5,6,8,9], 'HighlightAll=true') AS inside,
+       ts_highlight('a日本🦆z', array[1,4,11,12], 'HighlightAll=true') AS mixed,
+       ts_highlight('a日本🦆', array[8,200], 'HighlightAll=true') AS past_end;
+----
+inside	mixed	past_end
+a<b>日</b><b>本</b><b>🦆</b>z	a<b>日</b>本🦆<b>z</b>	a日本<b>🦆</b>
+
+
+query
+SELECT ts_highlight('plain text', array[0,2,2,5,6,10], 'HighlightAll=true') AS plain;
+----
+plain
+<b>plain</b> <b>text</b>

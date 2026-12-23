@@ -790,7 +790,7 @@ The width can also come from an argument: `*` takes the next argument and `*n$` 
 
 ### `printf` Syntax
 
-The `printf(format, parameters...)` function formats strings using the [`printf` syntax](https://cplusplus.com/reference/cstdio/printf/).
+The `printf(format, parameters...)` function formats strings using the [`printf` syntax](https://cplusplus.com/reference/cstdio/printf/). The width and the precision of `%s` count characters, not bytes as in C: `%.2s` writes the first two characters.
 
 Format without additional parameters:
 

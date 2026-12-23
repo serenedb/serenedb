@@ -1,0 +1,36 @@
+show-column-names false
+
+query
+SELECT html_unescape('é'), html_unescape('naïve &amp; café'), html_unescape('日本 &lt;b&gt; 🦆')
+----
+é	naïve & café	日本 <b> 🦆
+
+query
+SELECT html_unescape('&notit;'), html_unescape('&copy2024;'), html_unescape('&notinva;'), html_unescape('&ampé;'), html_unescape('&é;')
+----
+¬it;	©2024;	∉	&é;	&é;
+
+query
+SELECT html_unescape('a' || chr(13) || 'b') = 'a' || chr(13) || 'b', html_unescape('a' || chr(1) || chr(127) || 'b') = 'a' || chr(1) || chr(127) || 'b'
+----
+t	t
+
+query
+SELECT html_unescape('&nLt;'), length(html_unescape('&nLt;')), html_unescape('&acE;&bne;')
+----
+≪⃒	2	∾̳=⃥
+
+query
+SELECT html_unescape(html_escape('é <b> "日本" & ''x''')) = 'é <b> "日本" & ''x'''
+----
+t
+
+query
+SELECT html_unescape(NULL) IS NULL, html_unescape('') = '', html_unescape('é' || repeat('x', 40) || '&') = 'é' || repeat('x', 40) || '&'
+----
+t	t	t
+
+query
+SELECT count(*) FROM range(5000) t(i) WHERE html_unescape(CASE WHEN i % 3 = 0 THEN 'é' || i ELSE '&eacute;' || i END) <> 'é' || i
+----
+0

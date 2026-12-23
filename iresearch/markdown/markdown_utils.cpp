@@ -12,6 +12,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -658,7 +659,7 @@ MarkdownStats CalculateStats(std::string_view markdown_str_in, bool exact) {
 		in_word = !is_space;
 	}
 
-	stats.char_count = markdown_str.length();
+	stats.char_count = Utf8CharacterCount(markdown_str.data(), markdown_str.size());
 	stats.line_count = markdown_str.ends_with('\n') || markdown_str.ends_with('\r') ? 1 : 0;
 	size_t line_position = 0;
 	std::string_view line;

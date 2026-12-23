@@ -207,10 +207,14 @@ string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset
 		return SubstringEmptyString(result);
 	}
 
-	// now check if all the characters between 0 and end are ascii characters
-	// note that we scan one further to check for a potential combining diacritics (e.g. i + diacritic is ï)
-	idx_t ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
-	if (irs::utf8_utils::IsAscii(input_data, ascii_end)) {
+	idx_t ascii_start = 0;
+	idx_t ascii_end = input_size;
+	if (offset < 0) {
+		ascii_start = UnsafeNumericCast<idx_t>(std::max<int64_t>(start - 1, 0));
+	} else {
+		ascii_end = std::min<idx_t>(UnsafeNumericCast<idx_t>(end + 1), input_size);
+	}
+	if (irs::utf8_utils::IsAscii(input_data + ascii_start, ascii_end - ascii_start)) {
 		// all characters are ascii, we can just slice the substring
 		return SubstringSlice(input_data, start, end - start);
 	}

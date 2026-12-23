@@ -1676,6 +1676,10 @@ std::string_view Unbackslash(std::string_view text, std::string& scratch) {
   return scratch;
 }
 
+bool IsNullElement(std::string_view raw) {
+  return absl::EqualsIgnoreCase(raw, "NULL");
+}
+
 // Resolve a non-group array leaf to its value, viewing into `raw` when no
 // unescaping is needed and into `scratch` otherwise. `is_null` is set for a
 // bare, unescaped, case-insensitive NULL.
@@ -1690,7 +1694,7 @@ std::string_view ResolveArrayLeaf(std::string_view raw, std::string& scratch,
     return Unbackslash(inner, scratch);
   }
   if (raw.find('\\') == std::string_view::npos) {
-    is_null = absl::EqualsIgnoreCase(raw, "NULL");
+    is_null = IsNullElement(raw);
     return raw;
   }
   return Unbackslash(raw, scratch);
@@ -1888,16 +1892,11 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
   TextScratch scratch{ctx};
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto index = cur + i;
-    if (nested) {
-      if (!DecodeChild(ctx, child_type, VarFormat::Text, elements[i], child,
-                       index)) {
-        return false;
-      }
-      continue;
+    std::string_view val = elements[i];
+    bool is_null = nested && IsNullElement(val);
+    if (!nested) {
+      val = ResolveArrayLeaf(val, *scratch, is_null);
     }
-    bool is_null = false;
-    const std::string_view val =
-      ResolveArrayLeaf(elements[i], *scratch, is_null);
     if (is_null) {
       duckdb::FlatVector::SetNull(child, index, true);
     } else if (!DecodeChild(ctx, child_type, VarFormat::Text, val, child,

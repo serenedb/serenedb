@@ -18,10 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cstring>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <string>
 #include <string_view>
 
@@ -61,6 +64,18 @@ TEST(string_type_test, reads_nothing_past_its_bytes) {
     auto* first = memory.First<char>();
     std::memcpy(first, kText.data(), size);
     ExpectHolds(duckdb::string_t{first, size}, kText.substr(0, size));
+    ASSERT_FALSE(HasFatalFailure()) << size;
+  }
+}
+
+TEST(string_type_test, arena_strings_survive_source_changes) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  for (uint32_t size = 0; size <= kMaxSize; ++size) {
+    const auto text = kText.substr(0, size);
+    std::string source{text};
+    const auto value = arena.MakeString(source);
+    absl::c_fill(source, 'x');
+    ExpectHolds(value, text);
     ASSERT_FALSE(HasFatalFailure()) << size;
   }
 }

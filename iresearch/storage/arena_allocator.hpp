@@ -10,8 +10,10 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/types/string.hpp"
 #include "iresearch/common/arena_containers/arena_ptr.hpp"
+#include "iresearch/common/types/string_type.hpp"
+
+#include <string_view>
 
 namespace duckdb {
 
@@ -107,23 +109,14 @@ public:
 		return arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
 	}
 
-	String MakeString(const char *data, const size_t len) {
-		data_ptr_t mem = nullptr;
-
-		D_ASSERT(len < NumericLimits<uint32_t>::Maximum());
-		const auto size = static_cast<uint32_t>(len);
-		if (!String::CanBeInlined(size)) {
-			// If the string can't be inlined, we allocate it on the arena allocator
-			mem = AllocateAligned(sizeof(char) * size + 1); // +1 for null terminator
-			memcpy(mem, data, size);
-			mem[size] = '\0';
+	string_t MakeString(std::string_view data) {
+		auto result = string_t::Safe(data);
+		if (!result.IsInlined()) {
+			auto *copy = char_ptr_cast(Allocate(data.size()));
+			data.copy(copy, data.size());
+			result.SetPointer(copy);
 		}
-
-		return String::Reference(mem ? reinterpret_cast<char *>(mem) : data, size);
-	}
-
-	String MakeString(const std::string &data) {
-		return MakeString(data.c_str(), data.size());
+		return result;
 	}
 
 private:

@@ -746,6 +746,21 @@ void Store::MaterializePending() {
   }
 }
 
+size_t Store::FitSegment(
+  std::span<const std::shared_ptr<const StoreEntry>> pieces) const {
+  uint64_t docs = 0;
+  const auto inputs_max =
+    _sort.empty() ? std::numeric_limits<size_t>::max() : SortedMergeInputsMax();
+  for (size_t i = 0; i < pieces.size(); ++i) {
+    docs += pieces[i]->Docs();
+    if (docs > irs::doc_limits::kMaxDocs || i == inputs_max) {
+      SDB_ASSERT(i != 0);
+      return i;
+    }
+  }
+  return pieces.size();
+}
+
 VersionOutput Store::WriteOutput(
   std::span<const std::shared_ptr<const StoreEntry>> entries,
   const irs::IndexFieldOptions* options, bool pieces) const {
@@ -837,18 +852,11 @@ bool Store::WriteOutLocked() {
   if (pieces.empty()) {
     return false;
   }
-  bool rest = false;
-  uint64_t docs = 0;
-  for (size_t i = 0; i < pieces.size(); ++i) {
-    docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs ||
-        (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
-      SDB_ASSERT(i != 0);
-      memory.end = pieces[i]->first;
-      pieces.resize(i);
-      rest = true;
-      break;
-    }
+  const auto fit = FitSegment(pieces);
+  const bool rest = fit != pieces.size();
+  if (rest) {
+    memory.end = pieces[fit]->first;
+    pieces.resize(fit);
   }
   const auto field_options = CompactionOptions();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/false);

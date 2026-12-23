@@ -281,17 +281,12 @@ void PendingVersion::Write(Store& writer, const StoreVersion& state) {
         writer.WriteOutput({&entry, 1}, config, /*pieces=*/false));
     }
   }
-  for (size_t begin = 0; begin != pieces.size();) {
-    auto end = begin + 1;
-    uint64_t docs = pieces[begin]->Docs();
-    for (; end != pieces.size() &&
-           docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
-         ++end) {
-      docs += pieces[end]->Docs();
-    }
-    written.outputs.push_back(writer.WriteOutput(
-      {pieces.data() + begin, end - begin}, config, /*pieces=*/true));
-    begin = end;
+  for (std::span<const std::shared_ptr<const StoreEntry>> rest{pieces};
+       !rest.empty();) {
+    const auto fit = writer.FitSegment(rest);
+    written.outputs.push_back(
+      writer.WriteOutput(rest.first(fit), config, /*pieces=*/true));
+    rest = rest.subspan(fit);
   }
   writer.SyncSegments();
   _outputs = std::move(written);

@@ -229,6 +229,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   void Pin(std::span<const uint64_t> ids) { _claims.Pin(ids); }
   void Unpin(std::span<const uint64_t> ids) noexcept { _claims.Unpin(ids); }
   bool LogsStorage() const noexcept { return !_in_memory && !OwnerDropped(); }
+  size_t FitSegment(
+    std::span<const std::shared_ptr<const StoreEntry>> pieces) const;
   VersionOutput WriteOutput(
     std::span<const std::shared_ptr<const StoreEntry>> entries,
     const irs::IndexFieldOptions* options, bool pieces) const;

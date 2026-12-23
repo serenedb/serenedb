@@ -1,0 +1,162 @@
+control substitution on
+
+# A sorted table and its copy share rows still in memory that span more pieces
+# than one merge in key order takes: they are written as several segments, each
+# in key order. A row deleted between two inserts keeps their pieces apart. The
+# fault point lets a merge here take at most 4 pieces.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET sdb_faults = 'sorted_merge_4_inputs_max';
+
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE TABLE live_src (k INT, v INT) SORTED BY (k) WITH (compaction_interval = 0);
+
+
+loop s 0 10
+
+statement ok
+INSERT INTO live_src SELECT ((${s} * 100 + n) * 1237) % 1000, n FROM range(100) t(n);
+
+
+statement ok
+INSERT INTO live_src VALUES (-1, -1);
+
+
+statement ok
+DELETE FROM live_src WHERE k = -1;
+
+
+endloop
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS pieces, count(*) AS n FROM live_src;
+----
+pieces	n
+10	1000
+
+
+statement ok
+CREATE TABLE live_dst SORTED BY (k) WITH (compaction_interval = 0) AS FROM live_src;
+
+
+statement ok
+DELETE FROM live_dst WHERE k % 100 = 0;
+
+
+statement ok
+INSERT INTO live_src SELECT i, i FROM range(1000, 1050) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) live_dst;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) live_src;
+
+
+query
+SELECT t, count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n, sum(k) AS keys
+FROM (
+  SELECT 'src' AS t, rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM live_src
+  UNION ALL
+  SELECT 'dst', rowid >> 32, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) FROM live_dst
+) GROUP BY t ORDER BY t;
+----
+t	units	misordered	n	keys
+dst	3	0	990	495000
+src	4	0	1050	550725
+
+
+statement ok
+VACUUM (COMPACT_TABLE) live_dst;
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units, count(*) AS n FROM live_dst;
+----
+units	n
+1	990
+
+
+# The same with a crash right after the shared rows are written.
+statement ok
+CREATE TABLE crash_src (k INT, v INT) SORTED BY (k) WITH (compaction_interval = 0);
+
+
+loop s 0 10
+
+statement ok
+INSERT INTO crash_src SELECT ((${s} * 100 + n) * 1237) % 1000, n FROM range(100) t(n);
+
+
+statement ok
+INSERT INTO crash_src VALUES (-1, -1);
+
+
+statement ok
+DELETE FROM crash_src WHERE k = -1;
+
+
+endloop
+
+
+query
+SELECT count(DISTINCT rowid >> 32) AS pieces, count(*) AS n FROM crash_src;
+----
+pieces	n
+10	1000
+
+
+statement ok
+CREATE TABLE crash_dst SORTED BY (k) WITH (compaction_interval = 0) AS FROM crash_src;
+
+
+statement ok
+DELETE FROM crash_dst WHERE k % 100 = 0;
+
+
+statement ok
+INSERT INTO crash_src SELECT i, i FROM range(1000, 1050) t(i);
+
+
+statement ok
+SET sdb_faults = 'crash_after_materialize_commit';
+
+
+statement error connection closed
+VACUUM (FLUSH_TABLE) crash_dst;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) crash_src;
+
+
+connection after_crash
+query
+SELECT t, count(DISTINCT unit) AS units, count(*) FILTER (WHERE prev > k) AS misordered, count(*) AS n, sum(k) AS keys
+FROM (
+  SELECT 'src' AS t, rowid >> 32 AS unit, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS prev FROM crash_src
+  UNION ALL
+  SELECT 'dst', rowid >> 32, k, lag(k) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) FROM crash_dst
+) GROUP BY t ORDER BY t;
+----
+t	units	misordered	n	keys
+dst	3	0	990	495000
+src	4	0	1050	550725

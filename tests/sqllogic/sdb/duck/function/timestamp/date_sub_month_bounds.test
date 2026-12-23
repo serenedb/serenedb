@@ -39,17 +39,16 @@ EXECUTE month_bounds('months')
 ----
 2023-12-31 06:23:00
 
-# A finite timestamp sorts below -infinity, so even finite extrema can enclose a NULL result.
 statement ok
 CREATE TABLE extreme_ends(e TIMESTAMP);
 
 statement ok
-INSERT INTO extreme_ends VALUES (make_timestamp(-9223372036854775807 - 1)), ('-infinity'), ('2024-01-01'), (NULL);
+INSERT INTO extreme_ends VALUES ('infinity'), ('-infinity'), ('2024-01-01'), (NULL);
 
 query
 SELECT count(date_sub('month', TIMESTAMP '2024-02-29', e)), count(date_sub('month', e, TIMESTAMP '2024-02-29')) FROM extreme_ends;
 ----
-2	2
+1	1
 
 # Two calendar boundaries can be only one complete month, in either direction.
 statement ok

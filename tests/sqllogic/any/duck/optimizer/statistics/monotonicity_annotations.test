@@ -4,14 +4,14 @@ show-column-names false
 
 # round with a negative precision returns the input when the rounded value overflows
 query
-SELECT round('inf'::DOUBLE, -1), round('-inf'::DOUBLE, -1), round(1.7976931348623157e308, -20) = 1.7976931348623157e308, round_even(1.7976931348623157e308, -20) = 1.7976931348623157e308
+SELECT round('inf'::DOUBLE, -1) = 'inf'::DOUBLE, round('-inf'::DOUBLE, -1) = '-inf'::DOUBLE, round(1.7976931348623157e308, -20) = 1.7976931348623157e308, round_even(1.7976931348623157e308, -20) = 1.7976931348623157e308
 ----
-<REGEX>:(?i)inf(inity)?	-inf(inity)?	t(rue)?	t(rue)?
+t	t	t	t
 
 query
 SELECT round(42::DOUBLE, -1000) = 0, round('inf'::DOUBLE, -1000) = 'inf'::DOUBLE, round('-inf'::DOUBLE, -1000) = '-inf'::DOUBLE, round(42::FLOAT, -1000) = 0
 ----
-<REGEX>:t(rue)?	t(rue)?	t(rue)?	t(rue)?
+t	t	t	t
 
 statement ok
 CREATE TABLE r AS SELECT * FROM (VALUES (1e300::DOUBLE), (1.7976931348623157e308)) t(x);

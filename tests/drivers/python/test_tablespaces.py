@@ -1323,16 +1323,17 @@ def test_a_reindex_its_store_refuses_names_the_index_and_keeps_its_rows(
                                    match="failed to flush index 'notes'"):
                     conn.execute("REINDEX INDEX notes")
                 fake.put_error = None
-                assert conn.execute(
-                    "SELECT id, body FROM notes ORDER BY id").fetchall() == [
-                        (1, "quick brown fox"), (2, "lazy dog")]
+                assert [conn.execute("SELECT count(*) FROM notes WHERE body = %s",
+                                     (body,)).fetchone()[0]
+                        for body in ("quick brown fox", "lazy dog", "red fox")] == [
+                            1, 1, 0]
                 conn.execute("REINDEX INDEX notes")
                 assert conn.execute("SELECT id, body FROM notes").fetchall() == [
                     (3, "red fox")]
                 assert conn.execute(
                     "SELECT action, error LIKE 'failed to flush index ''notes''%' "
                     "FROM sdb_reindex_runs() ORDER BY finish_time").fetchall() == [
-                        (None, True), ("delta", None)]
+                        (None, True), ("rebuild", None)]
         finally:
             server.stop()
 

@@ -183,7 +183,7 @@ class MergePlan {
 
   void Abort() noexcept { _aborted.store(true, std::memory_order_relaxed); }
 
-  MergeMemory& Memory() noexcept { return _memory; }
+  auto& Memory(this auto& self) noexcept { return self._memory; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 

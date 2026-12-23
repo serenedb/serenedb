@@ -539,6 +539,36 @@ TEST_F(EngineMergeExecutorTest, AStartedMergeFinishesWithNoThreadDrivingIt) {
   EXPECT_EQ(before, Rows({&view, 1}));
 }
 
+TEST_F(EngineMergeExecutorTest, AMergeReportsThePartsItPlannedAndFinished) {
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  absl::Notification installed;
+  std::unique_ptr<irs::RunningMerge> merge;
+  std::atomic<bool> partial{false};
+  merge = Start(session, doc_map, out, [&] {
+    installed.WaitForNotification();
+    const auto status = merge->Status();
+    if (status.parts_done < status.parts_planned) {
+      partial.store(true);
+    }
+    return true;
+  });
+  merge->OnFinished(finished.Callback());
+  installed.Notify();
+  ASSERT_TRUE(finished.Await());
+  const auto status = merge->Status();
+  EXPECT_TRUE(partial.load());
+  EXPECT_LT(2, status.parts_planned);
+  EXPECT_EQ(status.parts_planned, status.parts_done);
+  EXPECT_LT(0, status.peak_memory);
+  EXPECT_LE(status.memory, status.peak_memory);
+  const auto merged = merge->Finish();
+  ASSERT_TRUE(merged && merged->segment);
+}
+
 TEST_F(EngineMergeExecutorTest,
        AStartedMergeThatFailsCallsBackAndThrowsOnFinish) {
   const auto reader = _dir.Read();

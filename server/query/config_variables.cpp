@@ -1457,6 +1457,20 @@ constexpr std::pair<std::string_view, VariableDescription>
       },
     },
     {
+      kSdbMergesHistorySizeSetting,
+      {
+        kSuperuserSetting,
+        LogicalTypeId::UBIGINT,
+        "Number of recent merges, across all tables and inverted indexes over "
+        "views, that sdb_merges_history returns; the oldest merge is dropped "
+        "first. 0 keeps none. Default 256. Server-global.",
+        [] { return duckdb::Value::UBIGINT(256); },
+        nullptr,
+        nullptr,
+        duckdb::SetScope::GLOBAL,
+      },
+    },
+    {
       kCompactionMaxSegmentsBytesSetting,
       {
         kUserSetting,

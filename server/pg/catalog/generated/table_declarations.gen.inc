@@ -42,6 +42,8 @@ extern SystemTable gPgType;
 extern SystemTable gSdbContributors;
 extern SystemTable gSdbFlags;
 extern SystemTable gSdbLicenses;
+extern SystemTable gSdbMerges;
+extern SystemTable gSdbMergesHistory;
 extern SystemTable gSdbMetrics;
 extern SystemTable gSdbProgress;
 extern SystemTable gPgConfig;

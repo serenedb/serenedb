@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/indexes/inverted/maintenance
 title: Maintenance & Introspection
-description: "Tune background compaction and write memory for tables and inverted indexes, run VACUUM by hand, and inspect indexes with sdb_indexes() and sdb_metrics."
+description: "Tune background compaction and write memory for tables and inverted indexes, run VACUUM by hand, inspect indexes with sdb_indexes() and sdb_metrics, and follow merges in sdb_merges."
 sidebar_position: 17
 split: headings
 ---
@@ -60,7 +60,7 @@ A merge has to be worth the bytes it rewrites: one that would rewrite more than 
 
 `SET GLOBAL compaction_threads = N` sets the threads of each background merge, at most 1024, and `0` returns to half of `threads`: raise it to finish compaction sooner after a bulk load, lower it to leave more of the machine to queries. A merge that finishes starts the next one while there is something to merge.
 
-`SET GLOBAL compaction_max_merges = N` limits how much background compaction adds to a busy server: while N merges of any kind run at once, background compaction starts no new one and no table settles, and the tables held back start, the longest-waiting first, as merges finish. Merges that `VACUUM` runs and writes of a table's in-memory rows to its segments count toward the limit but never wait for it. `0`, the default, sets no limit. In [`sdb_metrics`](#sdb-metrics), `compaction_active` counts the merges the limit compares against, and `compaction_pending` the tables held back.
+`SET GLOBAL compaction_max_merges = N` limits how much background compaction adds to a busy server: while N merges of any kind run at once, background compaction starts no new one and no table settles, and the tables held back start, the longest-waiting first, as merges finish. Merges that `VACUUM` runs and writes of a table's in-memory rows to its segments count toward the limit but never wait for it. `0`, the default, sets no limit. In [`sdb_metrics`](#sdb-metrics), `compaction_active` counts the merges the limit compares against, and `compaction_pending` the tables held back; [`sdb_merges`](#sdb-merges) lists those merges and tables.
 
 - **Disable** background compaction with `compaction_interval = 0`, in `WITH` at creation or later with [`ALTER TABLE ... SET`](../reference/sql/statements/alter-table.md#set--reset-table-options) for a table and `ALTER INDEX ... SET` for an index on a view. Segments are then merged only when you ask for it, the table is not settled in the background, and the rows it holds in memory reach its segments when they grow to [`segment_memory_max`](#write-memory), at a checkpoint or with `VACUUM (FLUSH_TABLE)`.
 - **Enable** it again, or change how often it runs, the same way with a non-zero interval. `RESET (compaction_interval)` returns to the session default. The change applies to the running background task at once.
@@ -216,6 +216,65 @@ The `avg_*` values are a rolling average over a small window of the most recent 
 <SqlLogicTest id="search/visibility-and-maintenance/sdb_metrics" />
 
 A growing `num_failed_*` or a climbing `avg_consolidation_time_ms` are signs that maintenance is falling behind the write rate -- see [Background intervals](#background-intervals) and [Performance](#performance) for the knobs.
+
+### Merges in `sdb_merges` and `sdb_merges_history` {#sdb-merges}
+
+The `sdb_merges` system table lists the merges running now, one row each, and `sdb_merges_history` the merges that finished. Both cover the tables and inverted indexes on views of the **current database** that the role can see, tagged with their oid in `relation_id` like the rows of `sdb_metrics`. The `origin` column tells what started a merge:
+
+| `origin` | Merge |
+| :--- | :--- |
+| `background` | [Background compaction](#background-compaction) |
+| `vacuum` | `VACUUM (COMPACT_*)` |
+| `rewrite` | The rewrite of the segment with the most deletes and updates, when a table frees [write memory](#write-memory) |
+| `write_out` | The write of the rows a table holds in memory to a segment, on its own or with `VACUUM (FLUSH_*)` |
+| `pieces` | A merge of the rows a table holds in memory into a larger batch, still in memory |
+
+While [`compaction_max_merges`](#background-compaction) holds back the background compaction of a table, `sdb_merges` shows a `waiting` row for that table instead of a `running` one, with `NULL` in the columns of a running merge.
+
+| Column | Description |
+| :--- | :--- |
+| `merge_id` | Id of the segment the merge writes; `NULL` on a `waiting` row |
+| `relation_id` | Oid of the table or inverted index on a view |
+| `origin` | What started the merge, from the table above |
+| `state` | `running`, or `waiting` for a table whose background compaction waits for a free merge |
+| `waiting_since` | When the table started waiting |
+| `started` | When the merge started |
+| `elapsed_ms` | Time since it started, in ms |
+| `threads` | Threads it runs on: `compaction_threads`, or the `threads` of the session for a `VACUUM` merge, and never more than the server's `threads` |
+| `inputs` | Ids of the segments it merges |
+| `input_docs` | Rows of those segments, deleted rows included |
+| `input_live_docs` | Rows of those segments that are not deleted |
+| `input_bytes` | Size of those segments, in bytes |
+| `estimated_bytes` | Expected size of the result: `input_bytes` scaled down by the share of deleted rows |
+| `parts_done` | Parts of the merge finished |
+| `parts_planned` | Parts planned so far; a merge plans the parts of each of its stages when the stage before ends, so this grows while it runs |
+| `memory_bytes` | Memory it holds now, counted against [`memory_limit`](../reference/settings.md#memory-limit) |
+| `peak_memory_bytes` | The most memory it held so far |
+
+`sdb_merges_history` keeps the last [`sdb_merges_history_size`](../reference/settings.md#logging-metrics-and-profiling) merges that finished, 256 by default, counted across all databases, and the oldest goes first. It lives in memory, so a restart empties it. It has the columns of a running merge in `sdb_merges` except `state`, `waiting_since`, `elapsed_ms`, `parts_done`, `parts_planned` and `memory_bytes`, and adds:
+
+| Column | Description |
+| :--- | :--- |
+| `outcome` | `merged`: it finished; `failed`: it ended on the error in `error`; `stopped`: a cancel, a `statement_timeout` or a shutdown stopped it |
+| `finished` | When it ended |
+| `total_ms` | Time from start to end, in ms |
+| `output_docs` | Rows of the segment it wrote, `0` when it wrote none |
+| `output_bytes` | Size of that segment, in bytes |
+| `prepare_ms` | Time spent ordering the rows and planning the merge |
+| `norms_ms` | Time spent writing the norms that scores read |
+| `columns_ms` | Time spent writing the columns |
+| `columns_commit_ms` | Time spent finishing the columns |
+| `ann_ms` | Time spent building vector indexes |
+| `postings_ms` | Time spent writing the terms and postings of inverted indexes |
+| `commit_ms` | Time spent finishing the segment |
+| `peak_memory_bytes` | The most memory it held |
+| `error` | The error that ended a `failed` merge, `NULL` otherwise |
+
+The `*_ms` times other than `total_ms` add up the time every thread of the merge spent on that step, so they can exceed `total_ms`.
+
+`merge_id` is unique while the server runs, but a merge that wrote nothing can see its id used again after a restart: to tell merges apart across restarts, as in logs or in copies of `sdb_merges_history`, use `merge_id` together with `started`. A segment a merge wrote has that merge's `merge_id` as its id, so a later merge lists it in `inputs`. Here `merge_events` receives two writes of 2000 rows, each written to a segment of its own with `VACUUM (FLUSH_TABLE)`, loses 500 rows and is compacted:
+
+<SqlLogicTest id="search/merges/sdb_merges_history" />
 
 ## See also
 

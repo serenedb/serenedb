@@ -67,6 +67,7 @@
 #include "search/compaction_claims.h"
 #include "search/engine.h"
 #include "search/maintenance.h"
+#include "search/merge_registry.h"
 #include "search/store_commit.h"
 #include "search/store_layout.h"
 #include "search/store_replay.h"
@@ -284,7 +285,8 @@ class Store final : public std::enable_shared_from_this<Store>,
   class Merge;
 
   [[nodiscard]] std::shared_ptr<Merge> Claim(
-    const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+    MergeOrigin origin, const irs::CompactionPolicy& policy,
+    irs::MergeProgress progress,
     std::shared_ptr<const irs::IndexFieldOptions> field_options,
     const irs::Workers& workers);
 
@@ -451,8 +453,8 @@ class Store final : public std::enable_shared_from_this<Store>,
 
 class Store::Merge final {
  public:
-  Merge(std::shared_ptr<Store> store, const irs::CompactionPolicy& policy,
-        irs::MergeProgress progress,
+  Merge(std::shared_ptr<Store> store, MergeOrigin origin,
+        const irs::CompactionPolicy& policy, irs::MergeProgress progress,
         std::shared_ptr<const irs::IndexFieldOptions> field_options,
         const irs::Workers& workers);
 
@@ -515,10 +517,12 @@ class Store::Merge final {
   std::vector<irs::SegmentView> _views;
   irs::MergeWriter _merger;
   uint64_t _id = 0;
+  MergeOrigin _origin;
   absl::Status _error;
   MergeDone _done;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;
+  std::optional<MergeRegistry::Entry> _entry;
 };
 
 struct TableSnapshot {

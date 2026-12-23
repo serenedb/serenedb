@@ -43,6 +43,8 @@ constexpr SystemTable* kSystemTables[] = {
   &gSdbContributors,
   &gSdbFlags,
   &gSdbLicenses,
+  &gSdbMerges,
+  &gSdbMergesHistory,
   &gSdbMetrics,
   &gSdbProgress,
 };

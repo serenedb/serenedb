@@ -206,15 +206,26 @@ size_t SortedMergeInputsMax() {
   return irs::kSortedMergeInputsMax;
 }
 
-irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
+irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
                              bool presorted = true) {
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
   const auto workers = engine.BackgroundWorkers(merge.threads);
   const MergeContexts::Lease context{engine.Merges(), merge};
-  auto merged =
-    merger.Flush(*context, id, [] { return true; }, &workers, presorted);
+  const auto running = merger.Start(
+    *context, info.merge_id, [] { return true; }, &workers, presorted);
+  MergeRegistry::Entry entry{engine.Registry(), std::move(info), *running};
+  std::optional<irs::WrittenSegment> merged;
+  try {
+    merged = running->Finish();
+  } catch (const std::exception& e) {
+    entry.Finish(MergeEnd::Failed, 0, 0, duckdb::ErrorData{e}.RawMessage());
+    throw;
+  }
   SDB_ASSERT(merged);
+  const auto& segment = merged->segment;
+  entry.Finish(MergeEnd::Merged, segment ? segment->Docs() : 0,
+               segment ? segment->Bytes() : 0);
   return std::move(*merged);
 }
 
@@ -561,8 +572,8 @@ void Store::RewriteDirtiest() {
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
   Merge::Submit(Claim(
-                  fold, [] { return true; }, std::move(options),
-                  engine.BackgroundWorkers(merge.threads)),
+                  MergeOrigin::Rewrite, fold, [] { return true; },
+                  std::move(options), engine.BackgroundWorkers(merge.threads)),
                 merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
                   if (!outcome.merged) {
                     return;
@@ -590,7 +601,8 @@ bool Store::MergePiecesLocked(
   if (docs < field_options->row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    written = RunMerge(merger, id);
+    written = RunMerge(
+      merger, DescribeMerge(id, _db_id, _id, MergeOrigin::Pieces, views));
     if (written.segment) {
       irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
                             irs::SegmentFileNames(written.segment->Files()));
@@ -680,7 +692,9 @@ bool Store::WriteOutLocked() {
   irs::MergeWriter merger{_writes,
                           MergeOptions(field_options.get(), /*to_disk=*/true)};
   merger.Reset(views);
-  auto written = RunMerge(merger, id, /*presorted=*/false);
+  auto written =
+    RunMerge(merger, DescribeMerge(id, _db_id, _id, MergeOrigin::WriteOut, views),
+             /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);
   }
@@ -838,10 +852,11 @@ void Store::RequestCleanup() noexcept {
 }
 
 std::shared_ptr<Store::Merge> Store::Claim(
-  const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+  MergeOrigin origin, const irs::CompactionPolicy& policy,
+  irs::MergeProgress progress,
   std::shared_ptr<const irs::IndexFieldOptions> field_options,
   const irs::Workers& workers) {
-  return std::make_shared<Merge>(shared_from_this(), policy,
+  return std::make_shared<Merge>(shared_from_this(), origin, policy,
                                  std::move(progress), std::move(field_options),
                                  workers);
 }
@@ -853,7 +868,8 @@ ResultWithTime Store::CompactUnsafe(
   const irs::Workers& workers, const MergeWorkers& merge) {
   MergeOutcome outcome;
   absl::Notification finished;
-  Merge::Submit(Claim(policy, progress, std::move(field_options), workers),
+  Merge::Submit(Claim(MergeOrigin::Vacuum, policy, progress,
+                      std::move(field_options), workers),
                 merge, [&](const MergeOutcome& result) {
                   outcome = result;
                   finished.Notify();
@@ -866,7 +882,7 @@ ResultWithTime Store::CompactUnsafe(
   return {std::move(outcome.status), outcome.time_ms};
 }
 
-Store::Merge::Merge(std::shared_ptr<Store> owner,
+Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
                     const irs::CompactionPolicy& policy,
                     irs::MergeProgress progress,
                     std::shared_ptr<const irs::IndexFieldOptions> field_options,
@@ -878,7 +894,8 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
     _workers{workers},
     _begin{std::chrono::steady_clock::now()},
     _merger{_store->_writes,
-            _store->MergeOptions(_field_options.get(), /*to_disk=*/true)} {
+            _store->MergeOptions(_field_options.get(), /*to_disk=*/true)},
+    _origin{origin} {
   if (!_entered) {
     return;
   }
@@ -928,7 +945,13 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
     self._running = self._merger.Start(
       **self._lease, self._id, [&self] { return self.Progress(); },
       &self._workers);
+    self._entry.emplace(GetSearchEngine().Registry(),
+                        DescribeMerge(self._id, self._store->_db_id,
+                                      self._store->_id, self._origin,
+                                      self._views),
+                        *self._running);
   } catch (const std::exception& e) {
+    self._running.reset();
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));
@@ -956,11 +979,17 @@ bool Store::Merge::Progress() {
 MergeOutcome Store::Merge::Commit() {
   auto& store = *_store;
   MergeOutcome outcome;
+  auto end = MergeEnd::Stopped;
+  uint64_t output_docs = 0;
+  uint64_t output_bytes = 0;
+  std::string error;
   if (_running) {
     SDB_ASSERT(_error.ok());
     try {
       if (auto written = _running->Finish()) {
         SDB_ASSERT(written->segment);
+        output_docs = written->segment->Docs();
+        output_bytes = written->segment->Bytes();
         irs::SyncSegments({&*written, 1});
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
         auto maps =
@@ -971,12 +1000,18 @@ MergeOutcome Store::Merge::Commit() {
         store.CommitReplace(Ids(_entries), Folded(_entries), std::move(added),
                             std::move(maps), 0, /*logged=*/true);
         outcome.merged = true;
+        end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
+      auto message = duckdb::ErrorData{e}.RawMessage();
       _error = absl::InternalError(
-        absl::StrCat("compaction of table ", store._id,
-                     " failed: ", duckdb::ErrorData{e}.RawMessage()));
+        absl::StrCat("compaction of table ", store._id, " failed: ", message));
+      end = MergeEnd::Failed;
+      error = std::move(message);
     }
+  }
+  if (_entry) {
+    _entry->Finish(end, output_docs, output_bytes, std::move(error));
   }
   outcome.status = std::move(_error);
   outcome.time_ms = MillisSince(_begin);

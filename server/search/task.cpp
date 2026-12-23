@@ -35,6 +35,7 @@
 #include <exception>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -276,8 +277,9 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
-    MakeTierPolicy(settings, quiet_claims), [] { return true; },
-    std::move(options), engine.BackgroundWorkers(workers.threads));
+    MergeOrigin::Background, MakeTierPolicy(settings, quiet_claims),
+    [] { return true; }, std::move(options),
+    engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -336,6 +338,32 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   absl::MutexLock lock{&targets.mutex};
   targets.all.push_back(std::move(target));
   targets.count.store(targets.all.size(), std::memory_order_release);
+}
+
+std::vector<WaitingMerge> WaitingMerges(duckdb::idx_t database) {
+  const auto now = Clock::now();
+  const auto wall = duckdb::Timestamp::GetCurrentTimestamp();
+  std::vector<WaitingMerge> waiting;
+  auto& targets = GetTargets();
+  absl::MutexLock lock{&targets.mutex};
+  for (const auto& target : targets.all) {
+    if (target->held_since == Clock::time_point::max() ||
+        target->compaction_interval == 0) {
+      continue;
+    }
+    const auto store = target->store.lock();
+    if (!store || store->GetDatabaseId() != database) {
+      continue;
+    }
+    const auto waited = std::chrono::duration_cast<std::chrono::microseconds>(
+      now - target->held_since);
+    waiting.push_back({
+      .database = database,
+      .relation = store->GetId(),
+      .since = duckdb::timestamp_tz_t{wall.value - waited.count()},
+    });
+  }
+  return waiting;
 }
 
 void WakeMaintenance() noexcept {

@@ -5,6 +5,7 @@ target_sources(
         hot_keys.cpp
         compaction_claims.cpp
         log_entry.cpp
+        merge_registry.cpp
         store.cpp
         store_stats.cpp
         store_version.cpp

@@ -31,6 +31,7 @@ namespace sdb::search {
 
 void AddMaintenanceTarget(const std::shared_ptr<Store>& store);
 yaclib::Future<> MaintenanceLoop();
+std::vector<WaitingMerge> WaitingMerges(duckdb::idx_t database);
 
 void DoCleanup(Store& idx);
 void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released);

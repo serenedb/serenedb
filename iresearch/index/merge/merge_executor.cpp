@@ -312,6 +312,20 @@ void RunningMerge::OnFinished(std::function<void()> callback) {
   _statement->OnFinished(std::move(callback));
 }
 
+MergeStatus RunningMerge::Status() const noexcept {
+  const auto parts = _statement->Parts();
+  const auto& memory = _plan.Memory();
+  // Relaxed loads of two counters: the peak may read stale after the
+  // usage it follows, so clamp to keep memory <= peak.
+  const auto used = memory.Used();
+  return {
+    .parts_done = parts.done,
+    .parts_planned = parts.planned,
+    .memory = used,
+    .peak_memory = std::max(memory.Peak(), used),
+  };
+}
+
 std::optional<WrittenSegment> RunningMerge::Finish() {
   if (!_statement->Finish()) {
     return std::nullopt;

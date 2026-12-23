@@ -198,7 +198,8 @@ t.statement("GRANT SELECT, INSERT ON orders TO conf_reader")
 t.statement("GRANT SELECT ON app.order_totals TO conf_reader")
 
 UNMATCHED = ("('sdb_progress', 'sdb_metrics', 'sdb_flags', 'sdb_contributors', "
-             "'sdb_licenses', 'pg_stat_progress_create_table_as')")
+             "'sdb_licenses', 'sdb_merges', 'sdb_merges_history', "
+             "'pg_stat_progress_create_table_as')")
 
 
 def shape(namespace, differing=""):

@@ -210,6 +210,8 @@ oid	relname	reltablespace	relkind
 16787	pg_stat_progress_create_table_as	0	v
 16788	sdb_licenses	0	r
 16789	sdb_contributors	0	r
+16791	sdb_merges	0	r
+16792	sdb_merges_history	0	r
 
 
 statement ok

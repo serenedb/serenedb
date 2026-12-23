@@ -70,6 +70,7 @@ public:
 
 	//	Sink
 	Sort &sort;
+	idx_t count = 0;
 	std::vector<HashGrouping::Batch> batches;
 	std::optional<ScanPlaces> places;
 
@@ -84,7 +85,7 @@ public:
 private:
 	GlobalSinkState &SortSink(ClientContext &client) ABSL_EXCLUSIVE_LOCKS_REQUIRED(scan_lock) {
 		if (!sort_global) {
-			sort_global = sort.GetGlobalSinkState(client);
+			sort_global = sort.GetGlobalSinkState(client, count);
 		}
 		return *sort_global;
 	}
@@ -410,6 +411,7 @@ void HashedSortGlobalSinkState::CombineLocalPartition(GroupingPartition &local_p
 		if (!hash_group) {
 			hash_group = std::make_unique<HashedSortGroup>(*hashed_sort.sort);
 		}
+		hash_group->count += rows;
 		if (hashed_sort.group_partitions) {
 			AddBatches(group_idx, rows, batch_ends, last_batch);
 		}

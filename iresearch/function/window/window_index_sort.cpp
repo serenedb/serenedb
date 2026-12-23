@@ -71,7 +71,7 @@ WindowIndexSort::WindowIndexSort(ClientContext &client, const std::vector<BoundO
 	}
 
 	sort = std::make_unique<Sort>(client, keys, types, columns);
-	global_sink = sort->GetGlobalSinkState(client);
+	global_sink = sort->GetGlobalSinkState(client, count);
 }
 
 LocalSinkState &WindowIndexSort::AddSink(ExecutionContext &context) {

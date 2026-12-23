@@ -23,7 +23,7 @@ public:
 	};
 
 	FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
-	         bool may_be_ordered, idx_t partition_key_count);
+	         bool may_be_ordered, idx_t partition_key_count, idx_t estimated_cardinality);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -68,6 +68,7 @@ public:
 	Orders orders;
 	const bool may_be_ordered;
 	const idx_t partition_key_count;
+	const idx_t estimated_cardinality;
 	//! Common sort description
 	std::unique_ptr<Sort> sort;
 };

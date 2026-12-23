@@ -84,15 +84,13 @@ public:
 public:
 	IEJoinGlobalState(ClientContext &context, const PhysicalIEJoin &op) : child(1) {
 		tables.resize(2);
-		const auto &lhs_types = op.children[0].get().GetTypes();
 		std::vector<BoundOrderByNode> lhs_order;
 		lhs_order.emplace_back(op.lhs_orders[0].Copy());
-		tables[0] = std::make_unique<GlobalSortedTable>(context, lhs_order, lhs_types, op);
+		tables[0] = std::make_unique<GlobalSortedTable>(context, lhs_order, op.children[0].get(), op);
 
-		const auto &rhs_types = op.children[1].get().GetTypes();
 		std::vector<BoundOrderByNode> rhs_order;
 		rhs_order.emplace_back(op.rhs_orders[0].Copy());
-		tables[1] = std::make_unique<GlobalSortedTable>(context, rhs_order, rhs_types, op);
+		tables[1] = std::make_unique<GlobalSortedTable>(context, rhs_order, op.children[1].get(), op);
 
 		if (op.filter_pushdown) {
 			skip_filter_pushdown = op.filter_pushdown->probe_info.empty();

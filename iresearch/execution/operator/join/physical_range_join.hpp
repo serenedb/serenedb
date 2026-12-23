@@ -63,7 +63,7 @@ public:
 	class GlobalSortedTable {
 	public:
 		GlobalSortedTable(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
-		                  const std::vector<LogicalType> &payload_layout, const PhysicalComparisonJoin &op);
+		                  const PhysicalOperator &input, const PhysicalComparisonJoin &op);
 
 		inline idx_t Count() const {
 			return count;
@@ -96,7 +96,7 @@ public:
 		void Materialize(Pipeline &pipeline, Event &event);
 		//! The hosting operator
 		const PhysicalComparisonJoin &op;
-		const std::vector<LogicalType> payload_types;
+		const PhysicalOperator &input;
 		//! The sort description
 		std::unique_ptr<Sort> sort;
 		//! The shared sort state

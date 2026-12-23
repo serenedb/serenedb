@@ -503,7 +503,7 @@ class SortTest : public ::testing::Test {
                                                    projection, top);
     });
     const auto& sort = *sorted.sort;
-    sorted.sink = sort.GetGlobalSinkState(context);
+    sorted.sink = sort.GetGlobalSinkState(context, _expected_rows);
     OnThreads(threads, [&](size_t worker, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
       auto local = sort.GetLocalSinkState(execution);
@@ -673,7 +673,7 @@ class SortTest : public ::testing::Test {
       sort = std::make_unique<duckdb::Sort>(context, nodes, table.types,
                                             std::vector<duckdb::idx_t>{0, 1});
     });
-    const auto sink = sort->GetGlobalSinkState(context);
+    const auto sink = sort->GetGlobalSinkState(context, _expected_rows);
     duckdb::ThreadContext thread{context};
     duckdb::ExecutionContext execution{context, thread, nullptr};
     const auto local = sort->GetLocalSinkState(execution);
@@ -686,6 +686,7 @@ class SortTest : public ::testing::Test {
 
   duckdb::Connection _connection{irs::Runtime::Get().Db()};
   bool _has_statistics = false;
+  duckdb::idx_t _expected_rows = 0;
   std::function<void()> _after_sink = [] {};
 };
 
@@ -780,6 +781,19 @@ TEST_F(SortTest, SmallPiecesAreJoinedMoreThanOnce) {
   check({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR}, 32,
         kJoinedOnce);
   CheckOnce(RepeatingTable(kJoinedTwice, 100), orders, {0, 1}, 4);
+}
+
+TEST_F(SortTest, FarMoreRowsAreExpectedThanCome) {
+  _expected_rows = std::numeric_limits<duckdb::idx_t>::max();
+  std::mt19937_64 rng{22};
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const size_t rows : {0, 1, 5000, 400000}) {
+    Check(MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT}, rows, rng),
+          orders, {0, 1}, 4);
+  }
+  Check(MakeTable({LogicalType::UBIGINT, LogicalType::VARCHAR}, 50000, rng),
+        orders, {0, 1}, 4);
 }
 
 TEST_F(SortTest, RowsMovedWithTheirTexts) {

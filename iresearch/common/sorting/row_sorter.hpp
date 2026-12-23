@@ -43,10 +43,15 @@ namespace irs {
 class RowSorter {
  public:
   RowSorter(duckdb::ClientContext& context, const RowFormat& format,
-            KnownRows* known);
+            KnownRows* known, size_t expected_rows);
 
   RowSorter(const RowSorter&) = delete;
   RowSorter& operator=(const RowSorter&) = delete;
+
+  struct UnitSize {
+    size_t bytes = 0;
+    size_t rows = 0;
+  };
 
   struct Local {
     explicit Local(RowSorter& sorter)
@@ -55,6 +60,7 @@ class RowSorter {
     }
 
     std::optional<RowUnit> unit;
+    UnitSize unit_size;
     std::vector<KnownRows::Point> points;
     SortedPieces pieces;
     size_t pieces_bytes = 0;
@@ -111,8 +117,11 @@ class RowSorter {
   size_t CollectedRowBytes() const {
     return std::max(RowBytes(), _format.Width());
   }
-  size_t UnitBytes() const;
-  size_t UnitRows() const;
+  size_t HeldRowBytes() const {
+    return HeldCopies() * CollectedRowBytes() +
+           RowUnit::BytesBesideRow(_format);
+  }
+  UnitSize NextUnit() const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -120,7 +129,7 @@ class RowSorter {
   size_t PartRows(size_t pieces, size_t runs) const;
   size_t CountParts(size_t rows, size_t part_rows) const;
 
-  bool IsFull(const RowUnit& unit, size_t chunk_bytes) const;
+  bool IsFull(const Local& local, size_t chunk_bytes) const;
   void SortUnit(Local& local);
   size_t CountUnit(Local& local) const;
   void CutPieces(Local& local);
@@ -153,6 +162,7 @@ class RowSorter {
   duckdb::ClientContext& _context;
   const RowFormat& _format;
   KnownRows* const _known;
+  const size_t _expected_rows;
   duckdb::Allocator& _allocator;
   const size_t _threads;
   const bool _can_spill;

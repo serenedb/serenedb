@@ -99,7 +99,7 @@ ClusteredSort::ClusteredSort(ClientContext &client, const std::vector<std::uniqu
     : SortStrategy(input_types),
       hashed(client, partition_bys, order_bys, input_types, partition_stats, estimated_cardinality, true),
       ordered(client, HashedSort::GenerateOrderings(partition_bys, order_bys, partition_stats), input_types, true,
-              partition_bys.size()) {
+              partition_bys.size(), estimated_cardinality) {
 	D_ASSERT(ordered.payload_types == hashed.payload_types);
 	D_ASSERT(ordered.sort_ids == hashed.sort_ids);
 	payload_types = hashed.payload_types;

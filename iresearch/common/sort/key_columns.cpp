@@ -154,19 +154,23 @@ void KeyColumns::Reserve(size_t rows) {
   if (rows <= _capacity) {
     return;
   }
-  _capacity = std::max(rows, 4 * _capacity);
+  _capacity = rows;
+  const auto grow = [&](auto& values) {
+    values.reserve(rows);
+    values.resize(rows);
+  };
   for (Column& column : _columns) {
     if (column.is_text) {
-      column.texts.resize(_capacity);
+      grow(column.texts);
     }
     for (size_t part = 0; part < column.words_per_row; ++part) {
-      column.words[part].resize(_capacity);
+      grow(column.words[part]);
     }
     if (column.range.has_null) {
       if (column.is_text) {
-        column.nulls.resize(_capacity);
+        grow(column.nulls);
       } else {
-        column.null_ranks.resize(_capacity);
+        grow(column.null_ranks);
       }
     }
   }
@@ -179,7 +183,9 @@ void KeyColumns::Append(const duckdb::DataChunk& keys) {
   if (count == 0) {
     return;
   }
-  Reserve(_rows + count);
+  if (_rows + count > _capacity) {
+    Reserve(std::max(_rows + count, 4 * _capacity));
+  }
   _encoded.Reset();
   for (size_t i = 0; i < _columns.size(); ++i) {
     Column& column = _columns[i];

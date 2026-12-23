@@ -47,8 +47,9 @@ public:
 		irs::KnownRows known;
 	};
 
-	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format, std::unique_ptr<Bound> bound_p)
-	    : bound(std::move(bound_p)), sorter(context, format, bound ? &bound->known : nullptr) {
+	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format, std::unique_ptr<Bound> bound_p,
+	                    const idx_t expected_rows)
+	    : bound(std::move(bound_p)), sorter(context, format, bound ? &bound->known : nullptr, expected_rows) {
 	}
 
 	const std::unique_ptr<Bound> bound;
@@ -80,7 +81,7 @@ public:
 	std::optional<irs::RowSorter::Local> sorted;
 };
 
-std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context, const idx_t expected_rows) const {
 	std::unique_ptr<SortGlobalSinkState::Bound> bound;
 	if (top) {
 		if (top->filter) {
@@ -88,7 +89,7 @@ std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context
 		}
 		bound = std::make_unique<SortGlobalSinkState::Bound>(rows, *top);
 	}
-	return std::make_unique<SortGlobalSinkState>(context, format, std::move(bound));
+	return std::make_unique<SortGlobalSinkState>(context, format, std::move(bound), expected_rows);
 }
 
 std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context) const {

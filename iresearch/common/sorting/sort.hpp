@@ -42,7 +42,7 @@ public:
 	// Sink Interface
 	//===--------------------------------------------------------------------===//
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const;
-	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context) const;
+	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &context, idx_t expected_rows) const;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const;
 	SinkFinalizeType Finalize(ClientContext &context, OperatorSinkFinalizeInput &input) const;

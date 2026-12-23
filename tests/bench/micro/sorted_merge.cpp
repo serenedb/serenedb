@@ -659,7 +659,8 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
       sort = std::make_unique<duckdb::Sort>(context, orders, types,
                                             std::vector<duckdb::idx_t>{1});
     });
-    auto global = sort->GetGlobalSinkState(context);
+    auto global =
+      sort->GetGlobalSinkState(context, kSegments * kRowsPerSegment);
     duckdb::InterruptState interrupt;
     duckdb::DataChunk chunk;
     chunk.Initialize(context, types);

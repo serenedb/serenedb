@@ -389,7 +389,8 @@ struct SortedAggregateFunction {
 		}
 		std::vector<idx_t> arguments(order_bind.argument_count);
 		absl::c_iota(arguments, 0);
-		irs::ParallelSort sort(order_bind.context, order_bind.buffered_types, std::move(keys), arguments);
+		irs::ParallelSort sort(order_bind.context, order_bind.buffered_types, std::move(keys), arguments,
+		                       group.total_capacity);
 
 		std::vector<const ListSegment *> segments;
 		for (const ListSegment *segment = group.first_segment; segment; segment = segment->next) {

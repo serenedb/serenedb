@@ -82,7 +82,8 @@ public:
 };
 
 FullSortGlobalSinkState::FullSortGlobalSinkState(ClientContext &client, const FullSort &full_sort)
-    : client(client), full_sort(full_sort), sort_global(full_sort.sort->GetGlobalSinkState(client)),
+    : client(client), full_sort(full_sort),
+      sort_global(full_sort.sort->GetGlobalSinkState(client, full_sort.estimated_cardinality)),
       ordered(full_sort.may_be_ordered) {
 }
 
@@ -685,8 +686,9 @@ FullSortGlobalSourceState::FullSortGlobalSourceState(FullSortGlobalSinkState &gs
 // FullSort
 //===--------------------------------------------------------------------===//
 FullSort::FullSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &input_types,
-                   bool may_be_ordered, idx_t partition_key_count)
-    : SortStrategy(input_types), may_be_ordered(may_be_ordered), partition_key_count(partition_key_count) {
+                   bool may_be_ordered, idx_t partition_key_count, idx_t estimated_cardinality)
+    : SortStrategy(input_types), may_be_ordered(may_be_ordered), partition_key_count(partition_key_count),
+      estimated_cardinality(estimated_cardinality) {
 	orders.reserve(order_bys.size());
 	for (const auto &order : order_bys) {
 		orders.emplace_back(order.Copy());

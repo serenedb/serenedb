@@ -26,7 +26,7 @@ std::unique_ptr<LocalSinkState> PhysicalOrder::GetLocalSinkState(ExecutionContex
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalOrder::GetGlobalSinkState(ClientContext &context) const {
-	return sort.GetGlobalSinkState(context);
+	return sort.GetGlobalSinkState(context, estimated_cardinality);
 }
 
 SinkResultType PhysicalOrder::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {

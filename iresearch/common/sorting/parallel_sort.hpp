@@ -47,7 +47,8 @@ class ParallelSort {
 
   ParallelSort(duckdb::ClientContext& context,
                std::span<const duckdb::LogicalType> types,
-               std::vector<Key> keys, std::span<const duckdb::idx_t> output);
+               std::vector<Key> keys, std::span<const duckdb::idx_t> output,
+               size_t rows);
 
   ParallelSort(const ParallelSort&) = delete;
   ParallelSort& operator=(const ParallelSort&) = delete;

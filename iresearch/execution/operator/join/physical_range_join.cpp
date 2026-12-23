@@ -50,7 +50,7 @@ PhysicalRangeJoin::LocalSortedTable::LocalSortedTable(ExecutionContext &context,
       join_keys(context.client, global_table.op, child), has_null(0), count(0) {
 	//	Only sort the primary key
 	std::vector<LogicalType> types {join_keys.keys.data[0].GetType()};
-	const auto &payload_types = global_table.payload_types;
+	const auto &payload_types = global_table.input.GetTypes();
 	types.insert(types.end(), payload_types.begin(), payload_types.end());
 	std::vector<bool> is_key(types.size());
 	is_key[0] = true;
@@ -84,9 +84,8 @@ void PhysicalRangeJoin::LocalSortedTable::Sink(ExecutionContext &context, DataCh
 
 PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(ClientContext &client,
                                                         const std::vector<BoundOrderByNode> &order_bys,
-                                                        const std::vector<LogicalType> &payload_types,
-                                                        const PhysicalComparisonJoin &op)
-    : op(op), payload_types(payload_types), has_null(0), count(0) {
+                                                        const PhysicalOperator &input, const PhysicalComparisonJoin &op)
+    : op(op), input(input), has_null(0), count(0) {
 	// Set up the sort. We will materialize keys ourselves, so just set up references.
 	std::vector<BoundOrderByNode> orders;
 	std::vector<LogicalType> input_types;
@@ -99,14 +98,13 @@ PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(ClientContext &client,
 	}
 
 	std::vector<idx_t> projection_map;
-	for (const auto &type : payload_types) {
+	for (const auto &type : input.GetTypes()) {
 		projection_map.emplace_back(input_types.size());
 		input_types.emplace_back(type);
 	}
 
 	sort = std::make_unique<Sort>(client, orders, input_types, projection_map);
-
-	global_sink = sort->GetGlobalSinkState(client);
+	ResetForReuse(client);
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::Combine(ExecutionContext &context, LocalSortedTable &ltable) {
@@ -118,7 +116,7 @@ void PhysicalRangeJoin::GlobalSortedTable::Combine(ExecutionContext &context, Lo
 }
 
 void PhysicalRangeJoin::GlobalSortedTable::ResetForReuse(ClientContext &client) {
-	global_sink = sort->GetGlobalSinkState(client);
+	global_sink = sort->GetGlobalSinkState(client, input.estimated_cardinality);
 	has_null = 0;
 	count = 0;
 	sorted.reset();

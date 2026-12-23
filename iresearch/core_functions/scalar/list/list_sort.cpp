@@ -246,7 +246,7 @@ void SortLongList(const ListSortBindData &info, const Vector &child, const ListT
 	const auto types = ListSortKeyTypes(info);
 	const auto modifiers = ListSortKeyModifiers(info);
 	const std::array<idx_t, 1> position {1};
-	irs::ParallelSort sort(info.context, types, {{0, modifiers[0]}, {1, modifiers[1]}}, position);
+	irs::ParallelSort sort(info.context, types, {{0, modifiers[0]}, {1, modifiers[1]}}, position, list.length);
 	sort.Append(TasksFor(list.length), [&](const idx_t task, const auto &append) {
 		ListSortKeys element_keys(info);
 		DataChunk rows;

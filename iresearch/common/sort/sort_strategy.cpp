@@ -146,7 +146,7 @@ SortStrategy::Factory(ClientContext &client, const std::vector<std::unique_ptr<E
 	}
 	if (!order_bys.empty()) {
 		const bool may_be_ordered = false;
-		return std::make_unique<FullSort>(client, order_bys, payload_types, may_be_ordered, 0);
+		return std::make_unique<FullSort>(client, order_bys, payload_types, may_be_ordered, 0, estimated_cardinality);
 	}
 	return std::make_unique<NaturalSort>(payload_types);
 }
@@ -162,7 +162,7 @@ SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr
 		               estimated_cardinality);
 	}
 	if (partition_bys.empty()) {
-		return std::make_unique<FullSort>(client, order_bys, payload_types, may_be_ordered, 0);
+		return std::make_unique<FullSort>(client, order_bys, payload_types, may_be_ordered, 0, estimated_cardinality);
 	}
 	if (may_be_ordered) {
 		return std::make_unique<ClusteredSort>(client, partition_bys, order_bys, payload_types, partitions_stats,

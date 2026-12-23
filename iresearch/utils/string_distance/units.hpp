@@ -250,11 +250,8 @@ struct UnitCodes<char16_t> {
   Side side = Side::Text;
 
   IRS_FORCE_INLINE char16_t Of(uint32_t character) const noexcept {
-    if (character <= 0xFFFF) [[likely]] {
+    if (character <= 0xFFFF || !codes) [[likely]] {
       return static_cast<char16_t>(character);
-    }
-    if (!codes) {
-      return SupplementaryCodes::kUnknown;
     }
     return side == Side::Pattern ? codes->Add(character)
                                  : codes->Find(character);
@@ -574,7 +571,13 @@ inline void MapCharacters(std::span<const char32_t> characters, char16_t* out,
     simd::Store(out + at,
                 __builtin_convertvector(units, simd::Vec<uint16_t, kBlock>));
   };
-  const size_t known = codes.codes ? codes.codes->count : 0;
+  if (!codes.codes) {
+    for (size_t at = 0; at < characters.size(); at += kBlock) {
+      store(at, simd::Load<Characters>(characters.data() + at));
+    }
+    return;
+  }
+  const size_t known = codes.codes->count;
   if (codes.side == Side::Text && known <= kFewCodes) {
     for (size_t at = 0; at < characters.size(); at += kBlock) {
       const auto block = simd::Load<Characters>(characters.data() + at);

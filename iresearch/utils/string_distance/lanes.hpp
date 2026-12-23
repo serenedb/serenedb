@@ -576,6 +576,11 @@ class LaneRun {
     _codes.Clear();
     const size_t size = Decode(_constant, Side::Pattern, _characters.data());
     _valid = utf8_utils::IsValid(_constant.data(), _constant.size());
+    _head_units = _characters.data();
+    if (_codes.count != 0) {
+      _head_units = _cut_characters.data();
+      DecodeCharacters<char16_t>(_constant, _cut_characters.data(), {});
+    }
     _shared_wide = {std::span<const char16_t>{_characters.data(), size},
                     _wide_tables.data()};
   }
@@ -731,10 +736,11 @@ class LaneRun {
       AddWide(a, b, at);
       return;
     }
-    if (Settles(AsBytes(a), AsBytes(b), at)) {
+    const bool fits = a.size() <= LanePatterns::kMaxUnits;
+    if ((fits || Kernel::kHasLimits) && Settles(AsBytes(a), AsBytes(b), at)) {
       return;
     }
-    if (a.size() > LanePatterns::kMaxUnits) {
+    if (!fits) {
       _kernel.Pair(a, b, at);
       return;
     }
@@ -762,6 +768,9 @@ class LaneRun {
     } else if constexpr (requires {
                            _kernel.SettlesClose(pattern, text, at);
                          }) {
+      if (pattern.size() < Kernel::kLeastLong) [[likely]] {
+        return false;
+      }
       return !_lower && _kernel.SettlesClose(pattern, text, at);
     } else {
       return false;
@@ -773,50 +782,50 @@ class LaneRun {
                                       {.codes = &_codes, .side = side});
   }
 
-  bool HeadsExceedLimit(std::string_view a, size_t a_units, std::string_view b,
-                        size_t b_units, uint32_t at) {
+  bool HeadExceedsLimit(std::string_view a, size_t a_units, std::string_view b,
+                        size_t b_units, size_t head, uint32_t at) {
     constexpr size_t kUsualBytes = 3;
-    constexpr size_t kMostBytes = utf8_utils::kMaxCharSize;
-    constexpr size_t kMostUnits = 1024;
-    constexpr size_t kRoom = kMostBytes * kMostUnits + kDecodeMargin;
     const auto [shorter, longer] = std::minmax(a_units, b_units);
     const size_t gap = longer - shorter;
-    std::array<char16_t, 2 * kRoom> heads;
-    const auto exceeds = [&](size_t head) IRS_FORCE_INLINE {
-      const auto decode = [&](std::string_view text, size_t units, Side side) {
-        char16_t* const out =
-          heads.data() + (side == Side::Pattern ? 0 : kRoom);
-        const size_t most = head + units - shorter;
-        const size_t usual =
-          text.size() > kUsualBytes * units ? kMostBytes : kUsualBytes;
-        const size_t bytes =
-          head <= kWordBits
-            ? usual * most
-            : std::min(usual * most, text.size() * most / units + kBlock);
-        const size_t size =
-          Decode(TakeWindow(_batch.unit, text, bytes), side, out);
-        return std::span<const char16_t>{out, std::min(size, most)};
-      };
-      auto a_head = _shared
-                      ? std::span<const char16_t>{_characters.data(),
-                                                  head + a_units - shorter}
-                      : decode(a, a_units, Side::Pattern);
-      auto b_head = decode(b, b_units, Side::Text);
-      if (a_units > b_units) {
-        std::swap(a_head, b_head);
-      }
-      const size_t reached = std::min(a_head.size() + gap, b_head.size());
-      return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
-                                                   b_head.first(reached), at);
+    const auto window = [&](std::string_view text,
+                            size_t units) IRS_FORCE_INLINE {
+      const size_t most = head + units - shorter;
+      const size_t usual =
+        most * (text.size() > kUsualBytes * units ? utf8_utils::kMaxCharSize
+                                                  : kUsualBytes);
+      return TakeWindow(
+        _batch.unit, text,
+        head <= kWordBits
+          ? usual
+          : std::min(usual, text.size() * most / units + kBlock));
     };
-    size_t head = _kernel.NextHead(shorter, 0, at);
-    while (head != 0 && head + gap <= kMostUnits) {
-      if (exceeds(head)) {
-        return true;
+    const auto a_window = _shared ? std::string_view{} : window(a, a_units);
+    const auto b_window = window(b, b_units);
+    const size_t a_room = a_window.size() + kDecodeMargin;
+    const size_t room = a_room + b_window.size() + kDecodeMargin;
+    if (room > kArenaUnits - _arena_used) {
+      if (room > kArenaUnits) {
+        return false;
       }
-      head = _kernel.NextHead(shorter, head, at);
+      RunWideRows();
     }
-    return false;
+    char16_t* const memory = _arena.data() + _arena_used;
+    const auto decode = [&](std::string_view text, size_t units,
+                            char16_t* out) {
+      const size_t size = DecodeCharacters<char16_t>(text, out, {});
+      return std::span<const char16_t>{out,
+                                       std::min(size, head + units - shorter)};
+    };
+    auto a_head =
+      _shared ? std::span<const char16_t>{_head_units, head + a_units - shorter}
+              : decode(a_window, a_units, memory);
+    auto b_head = decode(b_window, b_units, memory + a_room);
+    if (a_units > b_units) {
+      std::swap(a_head, b_head);
+    }
+    const size_t reached = std::min(a_head.size() + gap, b_head.size());
+    return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
+                                                 b_head.first(reached), at);
   }
 
   bool AreValid(std::string_view a, std::string_view b) const noexcept {
@@ -827,8 +836,10 @@ class LaneRun {
   bool SettlesMiddle(std::string_view a, std::string_view b, uint32_t at) {
     if constexpr (Kernel::kStripsAffixes) {
       using Block = simd::U8x32;
-      if (!_shared || _pattern.size() <= kWordBits ||
-          b.size() < sizeof(Block)) {
+      if (_pattern.size() <= kWordBits) [[likely]] {
+        return false;
+      }
+      if (b.size() < sizeof(Block)) {
         return false;
       }
       const auto differences = [](const char* x,
@@ -862,14 +873,23 @@ class LaneRun {
     if constexpr (Kernel::kHasLimits) {
       if (_kernel.IsTooWide(longer - shorter, at) ||
           _kernel.AreCloseAnyway(a_units, b_units, at) ||
-          SettlesMiddle(a, b, at) ||
-          HeadsExceedLimit(a, a_units, b, b_units, at)) {
+          SettlesMiddle(a, b, at)) {
         return true;
       }
+      for (size_t head = 0;
+           (head = _kernel.NextHead(shorter, head, at)) != 0;) {
+        if (HeadExceedsLimit(a, a_units, b, b_units, head, at)) {
+          return true;
+        }
+      }
       if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&
-          AreValid(a, b) &&
-          _kernel.SettlesFewEdits(a, b, a_units, b_units, at)) {
-        return true;
+          AreValid(a, b)) {
+        const size_t head =
+          _kernel.TryFewEdits(a, b, a_units, b_units, shorter, at);
+        if (head == 0 || (2 * head <= shorter &&
+                          HeadExceedsLimit(a, a_units, b, b_units, head, at))) {
+          return true;
+        }
       }
     } else if (SettlesMiddle(a, b, at)) {
       return true;
@@ -1142,6 +1162,9 @@ class LaneRun {
   std::array<LaneRow, kWindowRows> _rows;
   std::array<uint8_t, SharedPattern::kMaxUnits + kDecodeMargin> _folded;
   std::array<char16_t, SharedPattern::kMaxUnits + kDecodeMargin> _characters;
+  std::array<char16_t, SharedPattern::kMaxUnits + kDecodeMargin>
+    _cut_characters;
+  const char16_t* _head_units = nullptr;
   std::array<Tables, SharedPattern::kTables<uint8_t>> _tables;
   std::array<Tables, SharedPattern::kTables<char16_t>> _wide_tables;
   std::array<char16_t, kArenaUnits> _arena;

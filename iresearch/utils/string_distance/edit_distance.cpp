@@ -1258,6 +1258,7 @@ class EditKernel {
   static constexpr bool kFindsEqual = false;
   static constexpr bool kSharesPattern = true;
   static constexpr size_t kMaxUnits = std::numeric_limits<uint32_t>::max();
+  static constexpr size_t kLeastLong = 256;
 
   EditKernel(const DistanceBatch& batch, const uint64_t* limits, int64_t* out,
              const DistanceCheck<int64_t>& check) noexcept
@@ -1304,19 +1305,20 @@ class EditKernel {
              (shared ? 4 : 1) * limit * limit <= shorter));
   }
 
-  bool SettlesFewEdits(std::string_view a, std::string_view b, size_t a_units,
-                       size_t b_units, uint32_t at) {
+  size_t TryFewEdits(std::string_view a, std::string_view b, size_t a_units,
+                     size_t b_units, size_t shorter, uint32_t at) {
     const auto gap =
       static_cast<int64_t>(b_units) - static_cast<int64_t>(a_units);
     const uint64_t limit = LimitAt(at);
     const uint64_t distance = _pair.template TryWaves<true>(
       AsBytes(a), AsBytes(b), gap, limit,
-      limit <= kFewEdits ? kNoLimit : std::max(2 * limit, kLeastHopeless));
+      limit <= kFewEdits ? kNoLimit
+                         : std::max(5 * shorter / (4 * limit), kLeastHopeless));
     if (distance > limit + 1) {
-      return false;
+      return 3 * limit * shorter / (2 * distance);
     }
     Store(at, distance);
-    return true;
+    return 0;
   }
 
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
@@ -1437,7 +1439,6 @@ class EditKernel {
   }
 
  private:
-  static constexpr size_t kLeastLong = 256;
   static constexpr size_t kLongHead = 128;
   static constexpr int32_t kFirstCredit = 128;
   static constexpr int32_t kLengthCost = 1;

@@ -106,14 +106,14 @@ inline constexpr size_t kInlineWords =
 
 inline std::span<const uint8_t> FoldToBytes(std::span<const char16_t> units,
                                             uint32_t low,
-                                            char16_t* memory) noexcept {
+                                            uint8_t* out) noexcept {
   using Units = simd::Vec<uint16_t, kBlock>;
-  auto* const out = reinterpret_cast<uint8_t*>(memory);
   for (size_t at = 0; at < units.size(); at += kBlock) {
     const auto block = simd::Load<Units>(units.data() + at);
-    const Units folded = block < uint16_t{kNonAscii}
-                           ? block
-                           : block - static_cast<uint16_t>(low - kNonAscii);
+    const Units above = __builtin_elementwise_min(
+      block - static_cast<uint16_t>(low), Units{} + uint16_t{kNonAscii - 1});
+    const Units folded =
+      block < uint16_t{kNonAscii} ? block : above + uint16_t{kNonAscii};
     simd::Store(out + at, __builtin_convertvector(folded, simd::U8x16));
   }
   return {out, units.size()};
@@ -132,8 +132,8 @@ IRS_FORCE_INLINE decltype(auto) WithFolded(std::span<const char16_t> a,
   if (!fits(a) || !fits(b)) {
     return f(a, b);
   }
-  return f(FoldToBytes(a, range.low, a_memory),
-           FoldToBytes(b, range.low, b_memory));
+  return f(FoldToBytes(a, range.low, reinterpret_cast<uint8_t*>(a_memory)),
+           FoldToBytes(b, range.low, reinterpret_cast<uint8_t*>(b_memory)));
 }
 
 template<typename Plan, typename F>

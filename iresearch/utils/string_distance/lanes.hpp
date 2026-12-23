@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -585,8 +586,15 @@ class LaneRun {
       _head_units = _cut_characters.data();
       DecodeCharacters<char16_t>(_constant, _cut_characters.data(), {});
     }
-    _shared_wide = {std::span<const char16_t>{_characters.data(), size},
-                    _wide_tables.data()};
+    const std::span<const char16_t> units{_characters.data(), size};
+    _shared_wide = {units, _wide_tables.data()};
+    UnitRange range;
+    range.Add(units, kNonAscii, 0xFFFF);
+    if (range.high - range.low < kNonAscii - 1) {
+      _low = range.low;
+      FoldToBytes(units, range.low, _folded.data());
+      _shared = {_pattern, _tables.data()};
+    }
   }
 
   bool NeedsDecoding(std::string_view text) const noexcept {
@@ -945,6 +953,9 @@ class LaneRun {
                 std::span<const char16_t>{text, second}, at)) {
       return;
     }
+    if (_low) {
+      FoldToBytes({text, second}, *_low, reinterpret_cast<uint8_t*>(text));
+    }
     const bool swapped = !_shared && first > second;
     const auto [shorter, longer] = std::minmax(first, second);
     _rows[kWindowRows - ++_wide] = {
@@ -1117,14 +1128,15 @@ class LaneRun {
     }
     for (const LaneRow& row : rows.first(folded)) {
       const auto pair = units(row);
-      FoldToBytes(pair, range(pair).low, _arena.data() + row.start);
+      FoldToBytes(pair, range(pair).low,
+                  reinterpret_cast<uint8_t*>(_arena.data() + row.start));
     }
     return folded;
   }
 
   void RunWideRows() {
     const std::span<LaneRow> rows{_rows.data() + kWindowRows - _wide, _wide};
-    const size_t folded = _shared ? 0 : FoldRows(rows);
+    const size_t folded = !_shared ? FoldRows(rows) : _low ? _wide : 0;
     RunRows(rows.first(folded), 1, true);
     RunRows(rows.subspan(folded), sizeof(char16_t), true);
     _wide = 0;
@@ -1188,6 +1200,7 @@ class LaneRun {
   const bool _lower;
   int32_t _middles;
   bool _valid = false;
+  std::optional<uint32_t> _low;
   SharedPattern _shared;
   SharedPattern _shared_wide;
   std::string_view _constant;

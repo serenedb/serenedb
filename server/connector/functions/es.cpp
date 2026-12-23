@@ -73,7 +73,6 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
 #include "connector/common.h"
 #include "connector/inverted_index_bind.h"
 #include "pg/connection_context.h"
@@ -524,13 +523,10 @@ void EsMappingExecute(duckdb::ClientContext& context,
                     ERR_MSG("no such index [", data.index, "]"));
   }
 
-  irs::containers::FlatHashSet<ColumnId> inverted_columns;
+  irs::containers::FlatHashSet<duckdb::column_t> inverted_columns;
   VisitInvertedIndexes(
     context, *table, [&](catalog::InvertedIndexEntry& index) {
-      for (const auto id : index.column_ids) {
-        inverted_columns.insert(
-          TableColumnId(table->GetColumn(duckdb::LogicalIndex{id})));
-      }
+      inverted_columns.insert(index.column_ids.begin(), index.column_ids.end());
     });
 
   sdb::utils::JsonBuilder sb;
@@ -542,7 +538,7 @@ void EsMappingExecute(duckdb::ClientContext& context,
       continue;
     }
     const auto es_type = LogicalToEsType(
-      column.Type(), inverted_columns.contains(TableColumnId(column)));
+      column.Type(), inverted_columns.contains(column.Logical().index));
     if (es_type.empty()) {
       continue;
     }

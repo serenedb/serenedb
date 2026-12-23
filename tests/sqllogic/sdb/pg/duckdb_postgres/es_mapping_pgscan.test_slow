@@ -1,0 +1,33 @@
+control substitution on
+
+# The Elasticsearch mapping of a table in an attached PostgreSQL: no column there is in an inverted index, so its strings are keywords.
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS esa_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CALL postgres_execute('esa_${__DATABASE__}', 'CREATE DATABASE esm_${__DATABASE__} TEMPLATE template0', use_transaction = false);
+
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=esm_${__DATABASE__} user=${PGUSER}' AS esm_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA esm_${__DATABASE__}.es;
+
+
+statement ok
+CALL postgres_execute('esm_${__DATABASE__}', 'CREATE TABLE es.books (_id text PRIMARY KEY, author varchar(20), in_print boolean, published timestamp, rating double precision, title text, year int, _source text)');
+
+
+statement ok
+USE esm_${__DATABASE__};
+
+
+query
+CALL es_mapping('books');
+----
+mappings
+{"properties":{"author":{"type":"keyword"},"in_print":{"type":"boolean"},"published":{"type":"date"},"rating":{"type":"double"},"title":{"type":"keyword"},"year":{"type":"integer"}}}

@@ -65,6 +65,26 @@ Go and Rust	700
 Rust is fast	900
 
 
+# An index made through the attachment belongs to the other server.
+
+statement ok
+CREATE INDEX sdbr_far_idx ON sdbr.public.sdbr_notes USING inverted(title);
+
+
+statement error
+SELECT count(*) FROM sdbr.public.sdbr_far_idx;
+----
+db error: ERROR: Table with name sdbr_far_idx does not exist!
+Did you mean "sdbr_news"?
+
+
+query
+SELECT count(*) FROM sdbr_far_idx WHERE title = 'Zig';
+----
+count
+1
+
+
 statement ok
 DROP VIEW sdbr_news_view CASCADE;
 

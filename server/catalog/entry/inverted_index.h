@@ -95,10 +95,6 @@ struct InvertedIndexFieldLookup {
 // The index type name duckdb stores in IndexCatalogEntry::index_type.
 inline constexpr const char* kInvertedIndexTypeName = "inverted";
 
-inline bool IsInvertedIndex(const duckdb::IndexCatalogEntry& entry) {
-  return entry.index_type == kInvertedIndexTypeName;
-}
-
 // The two built-in opclasses. An opclass written bare resolves against the
 // schema's text search dictionaries first, so a dictionary of either name
 // shadows the built-in; the parenthesised form always selects the built-in.
@@ -381,5 +377,9 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
 
 std::vector<std::reference_wrapper<InvertedIndexEntry>> InvertedIndexEntries(
   BaseCatalog& catalog);
+
+inline bool IsInvertedIndex(const duckdb::IndexCatalogEntry& entry) {
+  return dynamic_cast<const InvertedIndexEntry*>(&entry);
+}
 
 }  // namespace sdb::catalog

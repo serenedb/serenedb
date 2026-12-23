@@ -274,7 +274,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 <SqlLogicTest id="reference/settings/write_log" />
 
-With logging enabled, `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message.
+When the logger records warnings (`enable_logging` is on and `logging_level` is `WARNING` or lower), `warnings_as_errors` makes a `WARNING` from `write_log` fail the statement with the supplied message. The server's own warnings, and one written with `scope := 'database'`, are only recorded.
 
 At the `DEBUG` level, the logger keeps the text of each query as a message of the type `QueryLog`:
 

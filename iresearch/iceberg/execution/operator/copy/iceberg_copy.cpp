@@ -58,7 +58,8 @@ static void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const 
 		try {
 			fs.RemoveFile(file);
 		} catch (std::exception &ex) {
-			DUCKDB_LOG_WARNING(context, "Iceberg COPY cleanup, failed to delete %s: %s", file, ErrorData(ex).Message());
+			DUCKDB_LOG_WARNING(*context.db, "Iceberg COPY cleanup, failed to delete %s: %s", file,
+			                   ErrorData(ex).Message());
 		}
 	}
 }

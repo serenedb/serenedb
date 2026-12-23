@@ -414,7 +414,7 @@ void RemoveFilesBestEffort(ClientContext &context, FileSystem &fs, const std::ve
 		           static_cast<uint64_t>(paths.size()), description);
 	} catch (std::exception &ex) {
 		//! A bulk delete reports one error for the whole batch, so some of these files may well have been removed.
-		DUCKDB_LOG_WARNING(context, "Iceberg Transaction Cleanup, failed to delete one or more of %llu %s(s): %s",
+		DUCKDB_LOG_WARNING(*context.db, "Iceberg Transaction Cleanup, failed to delete one or more of %llu %s(s): %s",
 		                   static_cast<uint64_t>(paths.size()), description, ErrorData(ex).Message());
 	}
 }

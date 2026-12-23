@@ -75,12 +75,11 @@ host all drv_login_limited 127.0.0.1/32 scram-sha-256
 def server(tmp_path_factory):
     root = tmp_path_factory.mktemp("http_login")
     serened = Serened(SERENED_BIN, datadir_root=str(root),
-                      log_path=str(root / "serened.log"),
-                      http=("api=test", "api=test&db=drv_login_limited"))
+                      log_path=str(root / "serened.log"), http="api=test")
     serened.start()
     try:
         with psycopg.connect(serened.dsn(), autocommit=True) as conn:
-            conn.execute("CREATE DATABASE drv_login_limited")
+            conn.execute("CREATE DATABASE drv_login_other")
             for role, options in ROLES.items():
                 conn.execute(f"CREATE ROLE {role} {options}")
                 conn.execute(f"GRANT CONNECT ON DATABASE postgres TO {role}")
@@ -266,20 +265,29 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
     conn.close()
 
 
-@pytest.mark.parametrize("limited, endpoint, role", [
-    ("ROLE drv_login_limited", 0, "drv_login_limited"),
-    ("DATABASE drv_login_limited", 1, "drv_login_scram"),
+def _wait_alone(conn: psycopg.Connection) -> None:
+    deadline = time.monotonic() + 30
+    while conn.execute("SELECT count(*) FROM pg_stat_activity "
+                       "WHERE pid <> pg_backend_pid()").fetchone() != (0,):
+        assert time.monotonic() < deadline, "other sessions stay"
+        time.sleep(0.05)
+
+
+@pytest.mark.parametrize("limited, role", [
+    ("ROLE drv_login_limited", "drv_login_limited"),
+    ("DATABASE postgres", "drv_login_scram"),
 ])
-def test_a_refused_request_leaves_the_connection_limit(server, limited,
-                                                       endpoint, role):
+def test_a_refused_request_leaves_the_connection_limit(server, limited, role):
     first, refused, second = (
-        http.client.HTTPConnection("127.0.0.1", server.http_ports[endpoint],
-                                   timeout=30) for _ in range(3))
+        http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+        for _ in range(3))
 
     def get(conn: http.client.HTTPConnection) -> tuple[int, str]:
         return _get(conn, "/test/session_user", role, PASSWORD)
 
-    with psycopg.connect(server.dsn(), autocommit=True) as admin:
+    with psycopg.connect(server.dsn("drv_login_other"),
+                         autocommit=True) as admin:
+        _wait_alone(admin)
         try:
             admin.execute(f"ALTER {limited} CONNECTION LIMIT 1")
             assert get(first) == (200, role)
@@ -302,14 +310,6 @@ def _connect_http(server: Serened) -> http.client.HTTPConnection:
     if status != 200:
         raise ConnectionRefusedError(body)
     return conn
-
-
-def _wait_alone(conn: psycopg.Connection) -> None:
-    deadline = time.monotonic() + 30
-    while conn.execute("SELECT count(*) FROM pg_stat_activity "
-                       "WHERE pid <> pg_backend_pid()").fetchone() != (0,):
-        assert time.monotonic() < deadline, "other sessions stay"
-        time.sleep(0.05)
 
 
 @pytest.mark.faults

@@ -807,7 +807,8 @@ class LaneRun {
   bool SettlesMiddle(std::string_view a, std::string_view b, uint32_t at) {
     if constexpr (Kernel::kStripsAffixes) {
       using Block = simd::U8x32;
-      if (_pattern.size() <= kWordBits || b.size() < sizeof(Block)) {
+      if (!_shared || _pattern.size() <= kWordBits ||
+          b.size() < sizeof(Block)) {
         return false;
       }
       const auto differences = [](const char* x,
@@ -841,6 +842,7 @@ class LaneRun {
     if constexpr (Kernel::kHasLimits) {
       if (_kernel.IsTooWide(longer - shorter, at) ||
           _kernel.AreCloseAnyway(a_units, b_units, at) ||
+          SettlesMiddle(a, b, at) ||
           HeadsExceedLimit(a, a_units, b, b_units, at)) {
         return true;
       }
@@ -850,6 +852,8 @@ class LaneRun {
           return true;
         }
       }
+    } else if (SettlesMiddle(a, b, at)) {
+      return true;
     }
     if (longer <= Kernel::kMaxUnits && RoomFor(a, b) <= kArenaUnits &&
         (_shared || shorter <= LanePatterns::kMaxUnits)) {
@@ -871,11 +875,9 @@ class LaneRun {
     } else if (!_shared_wide) {
       ShareCharacters();
     }
-    if (_shared && SettlesMiddle(a, b, at)) {
-      return;
-    }
-    if ((Kernel::kHasLimits || std::max(a.size(), b.size()) > kShortBytes) &&
-        SettlesLong(a, b, at)) {
+    const bool counts_units =
+      Kernel::kHasLimits || std::max(a.size(), b.size()) > kShortBytes;
+    if (counts_units ? SettlesLong(a, b, at) : SettlesMiddle(a, b, at)) {
       return;
     }
     if (RoomFor(a, b) > kArenaUnits - _arena_used) {

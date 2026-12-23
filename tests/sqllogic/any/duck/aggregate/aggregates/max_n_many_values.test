@@ -56,6 +56,13 @@ SELECT len(m), m[1], m[30] FROM (SELECT max(v, 50) AS m FROM (SELECT v FROM t OR
 ----
 30	58	0
 
+query
+SELECT count(*), count(*) FILTER (WHERE largest = l[-1:-20:-1] AND least = l[:20])
+FROM (SELECT max(s, 20) OVER w AS largest, arg_min(s, v, 20) OVER w AS least, list_sort(list(s) OVER w) AS l
+      FROM t WHERE i < 2000 WINDOW w AS (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW))
+----
+2000	2000
+
 statement error
 SELECT count(m) FROM (SELECT max(i, 1 + i % 3) OVER (ORDER BY i ROWS BETWEEN 200 PRECEDING AND CURRENT ROW) AS m FROM range(5000) t(i)) q
 ----

@@ -317,8 +317,7 @@ struct ApproxTopKInput {
 		OP::PrepareData(value_vector, value_state, values);
 		if constexpr (HAS_KEY) {
 			auto &sort_keys = key_state.emplace(LogicalType::BLOB, std::max<idx_t>(key_vector.size(), 1));
-			CreateSortKeyHelpers::CreateSortKey(
-			    key_vector, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST), sort_keys);
+			CreateSortKeyHelpers::CreateSortKey(key_vector, OrderModifiers(), sort_keys);
 			sort_keys.ToUnifiedFormat(keys);
 		}
 	}

@@ -17,7 +17,7 @@ i	t	tried
 
 
 query
-SELECT i, strptime(s, ['%Y-%m-%d %H:%M:%S.%n %Z', '%Y-%m-%d %H:%M:%S.%n']) AS t
+SELECT i, strptime(s, ['%Y-%m-%d %H:%M:%S.%n %Z', '%Y-%m-%d %H:%M:%S.%n'])::TEXT AS t
 FROM (VALUES (1, '2024-01-01 12:00:00.000000001 America/New_York'), (2, '2024-01-01 12:00:00.000000001')) AS v (i, s)
 ORDER BY i;
 ----

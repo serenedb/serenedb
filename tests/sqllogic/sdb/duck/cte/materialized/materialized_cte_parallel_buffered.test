@@ -1,6 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
+control substitution on
 
 # description: Test parallel buffered CTE scans with batch indexes
 
@@ -12,13 +10,36 @@ statement ok
 PRAGMA threads=4;
 
 statement ok
-CREATE TABLE cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
+CREATE VIEW cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
 
 statement ok
-CREATE TABLE cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
+CREATE VIEW cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
 
 statement ok
 SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE
+COPY (
+	WITH t AS MATERIALIZED (
+		SELECT * FROM cte_parallel_left
+		UNION ALL
+		SELECT * FROM cte_parallel_right
+	)
+	SELECT i FROM t
+) TO '${__TEST_DIR__}/cte_parallel_plan.parquet' (FORMAT parquet);
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Scan Mode: BATCH.*
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != file_row_number)
+FROM read_parquet('${__TEST_DIR__}/cte_parallel_plan.parquet', file_row_number = true);
+----
+count	count
+1200000	0
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
 
 query
 EXPLAIN ANALYZE
@@ -30,31 +51,43 @@ WITH t AS MATERIALIZED (
 )
 SELECT i FROM t;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Scan Mode: BATCH.*
+
+mode unskip
+
+statement ok
+CREATE TABLE cte_parallel_plan AS
+WITH t AS MATERIALIZED (
+	SELECT * FROM cte_parallel_left
+	UNION ALL
+	SELECT * FROM cte_parallel_right
+)
+SELECT i FROM t;
 
 loop run 0 5
 
-query
+statement count 1200000
 CREATE OR REPLACE TABLE cte_parallel_copy AS
 WITH t AS MATERIALIZED (
 	SELECT * FROM cte_parallel_left
 	UNION ALL
 	SELECT * FROM cte_parallel_right
 )
-SELECT i, i % 97 AS bucket FROM t;
-----
-1200000
+SELECT i, i % 97 AS bucket, row_number() OVER () - 1 AS pos FROM t;
 
 query
 SELECT count(*), min(i), max(i) FROM cte_parallel_copy;
 ----
+count	min	max
 1200000	0	1199999
 
 query
 SELECT count(*)
 FROM cte_parallel_copy
-WHERE i != rowid;
+WHERE i != pos;
 ----
+count
 0
 
 endloop

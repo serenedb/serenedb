@@ -175,7 +175,9 @@ IRS_FORCE_INLINE uint32_t CountTrue(const V& lanes) noexcept {
              MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(lanes)))) /
            kLaneBytes;
   } else {
-    return static_cast<uint32_t>(-__builtin_reduce_add(lanes));
+    using Signed = Vec<std::make_signed_t<Element<V>>, kLanes<V>>;
+    return static_cast<uint32_t>(
+      -__builtin_reduce_add(std::bit_cast<Signed>(lanes)));
   }
 }
 

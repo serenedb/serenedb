@@ -268,7 +268,7 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 	if (!data) {
 		const idx_t expected = opened.handle->GetFileSize();
 		CheckContentSize(path, expected);
-		if (buffer.GetSize() / 2 > MaxValue(expected, KEPT_BUFFER_BYTES)) {
+		if (buffer.GetSize() / 2 > std::max(expected, KEPT_BUFFER_BYTES)) {
 			buffer.Reset();
 		}
 		size = ReadFileToEnd(context, *opened.handle, path, BufferAllocator::Get(context), buffer, expected, 0,
@@ -406,7 +406,7 @@ AsyncResult ReadFileScheduleIO(ClientContext &context, TableFunctionInput &input
 	std::vector<std::unique_ptr<AsyncTask>> reads;
 	reads.reserve((size + RemoteRowSource::CHUNK_BYTES - 1) / RemoteRowSource::CHUNK_BYTES);
 	for (idx_t offset = 0; offset < size; offset += RemoteRowSource::CHUNK_BYTES) {
-		const FileRead read {opened.content.get() + offset, MinValue(RemoteRowSource::CHUNK_BYTES, size - offset),
+		const FileRead read {opened.content.get() + offset, std::min(RemoteRowSource::CHUNK_BYTES, size - offset),
 		                     offset};
 		reads.push_back(std::make_unique<CallbackAsyncTask>(
 		    [&handle = *opened.handle, read, query = QueryContext(context)]() { ReadFileAt(handle, read, query); },

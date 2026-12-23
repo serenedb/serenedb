@@ -1,0 +1,23 @@
+# SereneDB has no SQLite scanner. Attach this server's test database over PostgreSQL to get a foreign table.
+# A private recovery server supplies its own loopback port and accepts the current user without a password.
+statement ok
+SET VARIABLE trigger_dsn = 'host=127.0.0.1 port=' || inet_server_port() || ' user=' || current_user || ' dbname=' || current_database();
+
+statement ok
+ATTACH getvariable('trigger_dsn') AS sqlite_db (TYPE POSTGRES);
+
+statement ok
+CREATE TABLE sqlite_db.my_ext_table (id INTEGER);
+
+statement ok
+CREATE TABLE sqlite_db.my_ext_audit (msg VARCHAR);
+
+statement error
+CREATE TRIGGER trg_on_sqlite AFTER INSERT ON sqlite_db.my_ext_table FOR EACH STATEMENT
+    INSERT INTO sqlite_db.my_ext_audit VALUES ('inserted');
+----
+db error: ERROR: Triggers are not supported for this table type
+
+
+statement ok
+DETACH sqlite_db;

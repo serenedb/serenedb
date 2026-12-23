@@ -695,7 +695,7 @@ int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_byte
 	auto bytes_to_write = nr_bytes;
 	while (bytes_to_write > 0) {
 		auto bytes_to_write_this_call =
-		    MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
+		    std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -1246,9 +1246,9 @@ void UnixMemoryMappedFile::Prefetch(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	for (idx_t at = 0; at < nr_bytes; at += WILL_NEED_CHUNK) {
-		const auto chunk = MinValue(WILL_NEED_CHUNK, nr_bytes - at);
+		const auto chunk = std::min(WILL_NEED_CHUNK, nr_bytes - at);
 #ifdef __APPLE__
 		radvisory advice;
 		advice.ra_offset = NumericCast<off_t>(location + at);
@@ -1264,7 +1264,7 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
@@ -1278,7 +1278,7 @@ std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr
 	if (location >= size) {
 		return {0, 0};
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = AlignValue(location, page);
 	const auto end = (location + nr_bytes) / page * page;
@@ -1308,7 +1308,7 @@ bool UnixMemoryMappedFile::IsCached(idx_t location, idx_t nr_bytes) {
 	if (location >= size) {
 		return true;
 	}
-	nr_bytes = MinValue(nr_bytes, size - location);
+	nr_bytes = std::min(nr_bytes, size - location);
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
@@ -1365,7 +1365,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			if (ftruncate(fd, NumericCast<off_t>(mapping_size)) != 0) {
 				int saved_errno = errno;
@@ -1775,7 +1775,7 @@ static DWORD FSInternalWrite(FileHandle &handle, HANDLE hFile, void *buffer, int
 static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t nr_bytes, idx_t location) {
 	int64_t bytes_written = 0;
 	while (nr_bytes > 0) {
-		auto bytes_to_write = MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
+		auto bytes_to_write = std::min<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
 			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
@@ -2346,7 +2346,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	// needs to be remapped; read-only mappings just span the existing file.
 	idx_t mapping_size;
 	if (open_write) {
-		mapping_size = MaxValue<idx_t>(initial_file_size, options.reserve_size);
+		mapping_size = std::max<idx_t>(initial_file_size, options.reserve_size);
 		if (initial_file_size < mapping_size) {
 			// Sparse so the SetEndOfFile below doesn't allocate the untouched range.
 			DWORD bytes_returned = 0;

@@ -111,14 +111,15 @@ Let's say for example that we wanted to forget about the year 2020 for no partic
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_007" />
 
+The empty string gets the column name `''`. If a value has the same name as a grouping column, the grouping column keeps its name and the pivot column gets a suffix such as `:1`. Use aliases in the `IN` list to choose your own names, for example `IN ('' AS blank, 'NULL' AS literal, NULL AS missing)`.
+
 ### Multiple Expressions per Clause
 
 Multiple columns can be specified in the `ON` and `GROUP BY` clauses, and multiple aggregate expressions can be included in the `USING` clause.
 
 #### Multiple `ON` Columns and `ON` Expressions
 
-Multiple columns can be pivoted out into their own columns.
-SereneDB will find the distinct values in each `ON` clause column and create one new column for all combinations of those values (a Cartesian product).
+SereneDB creates one column for each combination of distinct values from the `ON` columns (a Cartesian product). Combinations such as `('a_b', 'c')` and `('a', 'b_c')` get separate columns even when their generated names coincide.
 
 In the below example, all combinations of unique countries and unique cities receive their own column.
 Some combinations may not be present in the underlying data, so those columns are populated with `NULL` values.

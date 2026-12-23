@@ -72,7 +72,7 @@ void ReleaseClaims(std::span<optional_ptr<BlockMemory>> claimed) {
 
 idx_t BlockBytesOf(const ExternalFileCacheBlocks &blocks, idx_t file_size, idx_t block) {
 	const auto start = blocks.BlockStart(block);
-	return start >= file_size ? 0 : MinValue(blocks.BlockSize(), file_size - start);
+	return start >= file_size ? 0 : std::min(blocks.BlockSize(), file_size - start);
 }
 
 struct BlockRange {
@@ -86,7 +86,7 @@ BlockRange BlocksOf(const ExternalFileCacheBlocks &blocks, idx_t file_size, idx_
 	if (size == 0 || offset >= file_size) {
 		return {0, 0};
 	}
-	return {blocks.BlockOf(offset), blocks.BlockOf(MinValue(offset + size, file_size) - 1) + 1};
+	return {blocks.BlockOf(offset), blocks.BlockOf(std::min(offset + size, file_size) - 1) + 1};
 }
 
 //! Narrows [pins] of the blocks that hold [offset, end) of a file to those bytes
@@ -135,7 +135,7 @@ void ForEachPiece(idx_t count, idx_t max_blocks, FUNC &&callback) {
 	const auto pieces = (count + max_blocks - 1) / max_blocks;
 	const auto piece_blocks = (count + pieces - 1) / pieces;
 	for (idx_t offset = 0; offset < count; offset += piece_blocks) {
-		callback(offset, MinValue(piece_blocks, count - offset));
+		callback(offset, std::min(piece_blocks, count - offset));
 	}
 }
 
@@ -163,7 +163,7 @@ void ExternalFileCacheBlocks::ForEach(FUNC &&callback) {
 ExternalFileCacheBlocks::ExternalFileCacheBlocks(idx_t block_size, idx_t file_size)
     : block_shift(NumericCast<uint8_t>(std::countr_zero(block_size))) {
 	D_ASSERT(IsPowerOfTwo(block_size));
-	auto directory = std::make_unique<Directory>(MaxValue<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
+	auto directory = std::make_unique<Directory>(std::max<idx_t>(1, (BlockCountOf(file_size) + CHUNK - 1) / CHUNK));
 	current.store(directory.get(), std::memory_order_release);
 	absl::MutexLock guard(lock);
 	directories.push_back(std::move(directory));
@@ -178,7 +178,7 @@ ExternalFileCacheSlot &ExternalFileCacheBlocks::Get(idx_t block) {
 	auto directory = current.load(std::memory_order_relaxed);
 	const auto index = block / CHUNK;
 	if (index >= directory->size) {
-		auto grown = std::make_unique<Directory>(MaxValue(index + 1, 2 * directory->size));
+		auto grown = std::make_unique<Directory>(std::max(index + 1, 2 * directory->size));
 		for (idx_t i = 0; i < directory->size; i++) {
 			grown->chunks[i].store(directory->chunks[i].load(std::memory_order_relaxed), std::memory_order_relaxed);
 		}
@@ -268,11 +268,11 @@ void InputFile::ReadOnce(idx_t offset, data_ptr_t target, idx_t nr_bytes) const 
 		// the kernel reads the next windows while this one is copied, and drops each once it is
 		constexpr idx_t WINDOW = 64ULL * 1024 * 1024;
 		constexpr idx_t AHEAD = 2 * WINDOW;
-		Prefetch(offset, MinValue(nr_bytes, AHEAD));
+		Prefetch(offset, std::min(nr_bytes, AHEAD));
 		for (idx_t done = 0; done < nr_bytes;) {
-			const auto window = MinValue(nr_bytes - done, WINDOW);
+			const auto window = std::min(nr_bytes - done, WINDOW);
 			if (done + AHEAD < nr_bytes) {
-				Prefetch(offset + done + AHEAD, MinValue(nr_bytes - done - AHEAD, WINDOW));
+				Prefetch(offset + done + AHEAD, std::min(nr_bytes - done - AHEAD, WINDOW));
 			}
 			memcpy(target + done, data + offset + done, window);
 			Evict(offset + done, window);
@@ -302,9 +302,9 @@ idx_t InputFile::Hint(std::span<FileRange> ranges, idx_t budget) const noexcept 
 			auto to = from + ranges[i].size;
 			for (i++; i < ranges.size() && ranges[i].offset <= to + PageResidency::PAGE_SIZE; i++) {
 				D_ASSERT(ranges[i].offset >= from);
-				to = MaxValue(to, ranges[i].offset + ranges[i].size);
+				to = std::max(to, ranges[i].offset + ranges[i].size);
 			}
-			const auto nr_bytes = MinValue(to - from, budget);
+			const auto nr_bytes = std::min(to - from, budget);
 			budget -= nr_bytes;
 			Hint(from, nr_bytes);
 		}
@@ -313,7 +313,7 @@ idx_t InputFile::Hint(std::span<FileRange> ranges, idx_t budget) const noexcept 
 	idx_t kept = 0;
 	for (; kept < ranges.size() && budget != 0; kept++) {
 		auto &range = ranges[kept];
-		range.size = MinValue(range.size, budget);
+		range.size = std::min(range.size, budget);
 		budget -= range.size;
 	}
 	if (kept != 0) {
@@ -386,7 +386,7 @@ void InputFile::MarkWarm(idx_t offset, idx_t nr_bytes) const noexcept {
 	if (!paged || nr_bytes == 0 || offset >= length) {
 		return;
 	}
-	const auto last = (MinValue(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+	const auto last = (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
 	const auto epoch = PageResidency::Epoch();
 	if (residency.Valid(epoch) || residency.Adopt(epoch)) {
 		residency.Set(offset / PageResidency::PAGE_SIZE, last);
@@ -410,7 +410,7 @@ bool InputFile::IsResidentSlow(idx_t offset, idx_t nr_bytes) const noexcept {
 	if (offset >= length) {
 		return false;
 	}
-	nr_bytes = MinValue(nr_bytes, length - offset);
+	nr_bytes = std::min(nr_bytes, length - offset);
 	if (nr_bytes == 0) {
 		return false;
 	}
@@ -487,7 +487,7 @@ ExternalFileCacheAppender::ExternalFileCacheAppender(std::shared_ptr<InputFile> 
 void ExternalFileCacheAppender::Append(const_data_ptr_t data, idx_t count) {
 	while (count > 0) {
 		const auto window = Window();
-		const auto chunk = MinValue(count, window.size);
+		const auto chunk = std::min(count, window.size);
 		memcpy(window.data, data, chunk);
 		Commit(chunk);
 		data += chunk;
@@ -738,7 +738,7 @@ void ExternalFileCache::SweepFiles() {
 			++entry;
 		}
 	}
-	sweep_at = MaxValue<idx_t>(MIN_SWEEP_RECORDS, 2 * files.size());
+	sweep_at = std::max<idx_t>(MIN_SWEEP_RECORDS, 2 * files.size());
 }
 
 bool ExternalFileCache::TryGetFile(const std::string &path, ExternalFileCacheFileInfo &result) {
@@ -1056,7 +1056,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 	idx_t last = 0;
 	for (idx_t i = 0; i < claimed.size(); i++) {
 		if (claimed[i]) {
-			first = MinValue(first, i);
+			first = std::min(first, i);
 			last = i;
 		}
 	}
@@ -1072,7 +1072,7 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 		}
 	}
 	const auto start = blocks.BlockStart(first_block + first);
-	const auto end = MinValue(file.GetSize(), blocks.BlockStart(first_block + last + 1));
+	const auto end = std::min(file.GetSize(), blocks.BlockStart(first_block + last + 1));
 	auto source = file.Source();
 	std::vector<FileReadTarget> targets;
 	targets.reserve(last - first + 1);
@@ -1288,7 +1288,7 @@ std::vector<FilePin> ExternalFileCache::PinRange(InputFile &file, idx_t offset, 
 			result[block - range.first] = Pin(file, block);
 		}
 	}
-	NarrowPins(*file.blocks, result, offset, MinValue(offset + size, file.GetSize()));
+	NarrowPins(*file.blocks, result, offset, std::min(offset + size, file.GetSize()));
 	return result;
 }
 
@@ -1307,7 +1307,7 @@ std::vector<FilePin> ExternalFileCache::PinRangeOfWhole(InputFile &file, idx_t o
 	for (auto block = range.first; block < range.end; block++) {
 		pins.push_back(std::move(whole[block]));
 	}
-	NarrowPins(*file.blocks, pins, offset, MinValue(offset + size, file_size));
+	NarrowPins(*file.blocks, pins, offset, std::min(offset + size, file_size));
 	return pins;
 }
 
@@ -1429,7 +1429,7 @@ std::vector<FilePin> ExternalFileCache::TryPinRange(InputFile &file, idx_t offse
 		}
 		result.push_back(std::move(pin));
 	}
-	NarrowPins(*file.blocks, result, offset, MinValue(offset + size, file.GetSize()));
+	NarrowPins(*file.blocks, result, offset, std::min(offset + size, file.GetSize()));
 	return result;
 }
 
@@ -1532,11 +1532,11 @@ void ExternalFileCache::Prefetch(InputFile &file, std::span<FileRange> ranges, E
 	for (auto &range : ranges) {
 		if (merged != 0 && range.offset <= ranges[merged - 1].offset + ranges[merged - 1].size + MERGE_GAP) {
 			auto &last = ranges[merged - 1];
-			const auto size = MaxValue(last.size, range.offset + range.size - last.offset);
+			const auto size = std::max(last.size, range.offset + range.size - last.offset);
 			const auto first = blocks.BlockOf(last.offset);
-			const auto last_block = blocks.BlockOf(last.offset + MaxValue<idx_t>(last.size, 1) - 1);
+			const auto last_block = blocks.BlockOf(last.offset + std::max<idx_t>(last.size, 1) - 1);
 			const auto next_block = blocks.BlockOf(range.offset);
-			const auto end_block = MaxValue(last_block, blocks.BlockOf(last.offset + MaxValue<idx_t>(size, 1) - 1));
+			const auto end_block = std::max(last_block, blocks.BlockOf(last.offset + std::max<idx_t>(size, 1) - 1));
 			if (next_block <= last_block + 1 ||
 			    pieces(first, end_block) < pieces(first, last_block) + pieces(next_block, end_block)) {
 				last.size = size;
@@ -1556,7 +1556,7 @@ void ExternalFileCache::MarkUnused(const InputFile &file, idx_t offset, idx_t si
 		return;
 	}
 	const auto &blocks = *file.blocks;
-	const auto end = MinValue(offset + size, file_size);
+	const auto end = std::min(offset + size, file_size);
 	const auto last = end == file_size ? blocks.BlockOf(end - 1) + 1 : blocks.BlockOf(end);
 	for (auto block = blocks.BlockCountOf(offset); block < last; block++) {
 		if (const auto memory = file.blocks->Load(block)) {
@@ -1574,7 +1574,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 			for (idx_t done = 0; done < piece_size;) {
 				const auto in_block = blocks.OffsetInBlock(piece_offset + done);
 				const auto pin = Pin(file, blocks.BlockOf(piece_offset + done));
-				const auto bytes = MinValue(piece_size - done, pin.Size() - in_block);
+				const auto bytes = std::min(piece_size - done, pin.Size() - in_block);
 				memcpy(piece_target + done, pin.Ptr() + in_block, bytes);
 				done += bytes;
 			}
@@ -1594,7 +1594,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	for (idx_t done = 0; done < size; done += piece_bytes) {
 		executor.ScheduleTask(
-		    [&read_piece, piece_offset = offset + done, piece_size = MinValue(piece_bytes, size - done)]() {
+		    [&read_piece, piece_offset = offset + done, piece_size = std::min(piece_bytes, size - done)]() {
 			    read_piece(piece_offset, piece_size);
 		    },
 		    "ExternalFileCacheReadTask");
@@ -1775,7 +1775,7 @@ void ExternalFileCache::ReadSource(InputFile &file, FileHandle &source, std::spa
 idx_t ExternalFileCache::PieceBlocks(const InputFile &file) const {
 	const idx_t piece = file.Info().on_disk ? Settings::Get<ExternalFileCacheLocalMaxBlockSizeSetting>(db)
 	                                        : Settings::Get<ExternalFileCacheRemoteMaxBlockSizeSetting>(db);
-	return MaxValue<idx_t>(1, file.Blocks().BlockOf(MinValue(piece, MAX_REQUEST)));
+	return std::max<idx_t>(1, file.Blocks().BlockOf(std::min(piece, MAX_REQUEST)));
 }
 
 } // namespace duckdb

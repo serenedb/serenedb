@@ -94,6 +94,15 @@ add_library(
     cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/cast_operators_tests.cpp
+    duckdb/common_tests.cpp
+    duckdb/hyperloglog_tests.cpp
+    duckdb/memory_file_system_tests.cpp
+    duckdb/memory_tests.cpp
+    duckdb/number_text_tests.cpp
+    duckdb/page_residency_tests.cpp
+    duckdb/text_parse_tests.cpp
+    duckdb/utf8_tests.cpp
     duckdb/adaptive_filter_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
@@ -116,6 +125,9 @@ add_library(
     formats/column/col_numeric_codec_test.cpp
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
+    formats/block_codecs_tests.cpp
+    formats/copy_fields_tests.cpp
+    formats/csv_encoder_tests.cpp
     formats/docs_slack_test.cpp
     formats/formats_10_tests.cpp
     formats/formats_11_tests.cpp
@@ -170,8 +182,10 @@ add_library(
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
     index/vector_kernels_test.cpp
+    parser/external_resource_tests.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
+    parser/owner_role_tests.cpp
     parser/query_completeness_tests.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp

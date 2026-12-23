@@ -57,12 +57,12 @@ struct Config {
   std::string base;
   std::string account;
   AuthKind auth = AuthKind::Anonymous;
+  bool refreshed = false;
   std::string key;
   std::string sas;
   std::string bearer;
   std::shared_ptr<cloud::TokenSource> tokens;
   http::Options options;
-  bool refreshed = false;
 
   bool SameAuth(const Config& other) const noexcept;
 };

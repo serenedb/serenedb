@@ -67,6 +67,7 @@
 #include "network/http/es/dsl.h"
 #include "network/http/es/indices.h"
 #include "network/http/es/parameters.h"
+#include "network/http/es/settings.h"
 #include "network/http/es/source_filter.h"
 #include "network/http/handler.h"
 #include "network/http/prepared_source.h"
@@ -77,17 +78,6 @@
 
 namespace sdb::network::http::es {
 namespace {
-
-std::optional<std::string> ReadTextBody(const HttpRequest& request,
-                                        http::HttpResponseWriter& writer) {
-  auto body = FlattenBody(request.body);
-  if (!irs::utf8_utils::IsValid(body.data(), body.size())) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
-               "request body must be valid UTF-8");
-    return std::nullopt;
-  }
-  return body;
-}
 
 int64_t TookMs(std::chrono::steady_clock::time_point start) {
   return std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -2608,15 +2598,18 @@ class IndexInfoHandler final : public HttpHandler {
     const auto expression = SqlLiteral(request.Param("index"));
     auto result = co_await RunSql(
       ctx,
-      absl::StrCat("SELECT a.*, i.mappings FROM sdb_es_aliases(", expression,
-                   ", NULL", options, ") a JOIN sdb_es_indices(", expression,
-                   options, ") i USING (index) ORDER BY index, alias"),
+      absl::StrCat("SELECT a.*, i.mappings, i.settings FROM sdb_es_aliases(",
+                   expression, ", NULL", options, ") a JOIN sdb_es_indices(",
+                   expression, options,
+                   ") i USING (index) ORDER BY index, alias"),
       writer);
     if (!result) {
       co_return {};
     }
     const AliasRows rows{*result};
     const ColumnTexts mappings{*result, 4, CellText::kSqlText};
+    const ColumnTexts settings{*result, 5, CellText::kSqlText};
+    const bool flat = QueryFlag(request, "flat_settings", false);
     sdb::utils::JsonBuilder sb;
     sb.StartObject();
     for (size_t row = 0; row < mappings.size();) {
@@ -2625,15 +2618,15 @@ class IndexInfoHandler final : public HttpHandler {
       }
       const auto index = rows.indices[row];
       const auto mapping = mappings[row];
+      const auto setting = settings[row];
       sb.AppendQuoted(index);
       sb.AppendRaw(":{");
       rows.Append(row, sb);
       sb.AppendRaw(R"(,"mappings":)");
       sb.AppendRaw(mapping);
-      sb.AppendRaw(R"(,"settings":{"index":{"number_of_shards":"1",)"
-                   R"("number_of_replicas":"0","provided_name":)");
-      sb.AppendQuoted(index);
-      sb.AppendRaw("}}}");
+      sb.AppendRaw(R"(,"settings":)");
+      AppendSettings(sb, setting, {}, flat);
+      sb.AppendRaw("}");
     }
     sb.EndObject();
     WriteJson(writer, HttpStatus::Ok, sb.View());
@@ -2806,6 +2799,9 @@ std::unique_ptr<HttpHandler> MakeHandler(Endpoint endpoint) {
     case Endpoint::DeleteAlias:
     case Endpoint::UpdateAliases:
       return MakeAliases(endpoint);
+    case Endpoint::GetSettings:
+    case Endpoint::PutSettings:
+      return MakeSettings(endpoint);
   }
   SDB_UNREACHABLE();
 }

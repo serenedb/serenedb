@@ -83,13 +83,13 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | Request | Privilege |
 |---|---|
 | `PUT /<index>`, or the first write to a missing index | `CREATE` on the `es` schema, or on the database while `es` does not exist |
-| `PUT /<index>/_mapping`, or a write that adds a field to the mapping | ownership of the index's table |
+| `PUT /<index>/_mapping`, `PUT /<index>/_settings`, or a write that adds a field to the mapping | ownership of the index's table |
 | creating documents | `INSERT` on the index's table |
 | replacing documents | `INSERT`, `UPDATE` and `SELECT` on the index's table |
 | partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
 | reading documents, searching | `SELECT` on the index's table |
-| `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
+| `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
 | `DELETE /<index>` | ownership of the index's table |
 | adding, changing or removing an alias | ownership of the index's table, plus `CREATE` on the `es` schema for a new alias or ownership of an existing one |
@@ -139,7 +139,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
-- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- `settings` are described in [Settings](#settings).
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
@@ -327,6 +327,31 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_mapping \
 
 A field that exists keeps its type: another one fails with `400 illegal_argument_exception` and changes nothing. Documents written before a field was added have no value for it until they are written again.
 
+### Settings
+
+An index keeps the `settings` it was created with, and `GET /<index>/_settings` returns them. `PUT /<index>/_settings` changes the ones that Elasticsearch can change on an open index. `null` removes a setting:
+
+```bash
+curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles/_settings \
+  -H 'Content-Type: application/json' -d '{"index": {"max_result_window": 50000}}'
+```
+
+```json
+{"acknowledged":true}
+```
+
+| Setting | Effect |
+|---|---|
+| `max_result_window` | the most that `from + size` of a search, or the `size` of a scroll, can be, `10000` by default |
+| `mapping.coerce`, `mapping.ignore_malformed` | see [Values that need care](#values-that-need-care) |
+| `analysis.*` | see [Text analysis](#text-analysis) and [Normalizers](#normalizers) |
+| `similarity.*` | see [Similarity](#similarity) |
+| `refresh_interval` | none: every search sees the documents written before it, also with `-1` |
+| `number_of_shards`, `number_of_replicas`, `codec`, `sort.*`, `mapping.total_fields.limit` | none |
+
+- The other settings of Elasticsearch are kept and have no effect. One that would change what is stored, found or allowed, such as `blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- `preserve_existing=true` sets only what the index doesn't have yet.
+
 ### Text analysis
 
 A `text` field is split into words and lowercased, with no stemming and no stop words, as by Elasticsearch's `standard` analyzer. So `café` finds `Café`, while `cafe` does not, and `run` does not find `running`.
@@ -362,14 +387,16 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
 
 | Request | Answer |
 |---|---|
-| `GET /<index>` | the aliases, the mapping and fixed `settings` |
+| `GET /<index>` | the aliases, the mapping and the settings |
 | `GET /<index>/_mapping` | the mapping, with properties in alphabetical order |
 | `PUT /<index>/_mapping` | adds fields to the mapping |
+| `GET /<index>/_settings` | the [settings](#settings); `/_settings/<names>` picks some, with patterns |
+| `PUT /<index>/_settings` | changes settings |
 | `HEAD /<index>` | `200` if the index exists, `404` if not |
 | `DELETE /<index>` | drops the index with all its documents |
 | `GET /_cat/indices` | one line per index (JSON with `?format=json`); `v` adds the column names and `h=index,docs.count` picks columns |
 
-`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT /<index>/_mapping` takes them too and changes every index or, after an error, none; with `write_index_only=true` it changes only the index that writes through the alias go to. `PUT /<index>` and `DELETE /<index>` take the name of one index.
+`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT /<index>/_mapping` and `PUT /<index>/_settings` take them too and change every index or, after an error, none; with `write_index_only=true` a mapping changes only in the index that writes through the alias go to. `PUT /<index>` and `DELETE /<index>` take the name of one index.
 
 ## Aliases
 

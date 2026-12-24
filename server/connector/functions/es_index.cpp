@@ -770,6 +770,14 @@ std::string EsMappings(duckdb::ClientContext& context,
       sb.AppendRaw(tag->second);
     }
   }
+  if (const auto window = table.tags.find(kEsMaxResultWindowTag);
+      internal && window != table.tags.end()) {
+    if (sb.View().size() > 1) {
+      sb.Comma();
+    }
+    sb.AppendRaw(R"("max_result_window":)");
+    sb.AppendRaw(window->second);
+  }
   bool first = true;
   const auto start_field = [&](std::string_view name) {
     if (!first || sb.View().size() > 1) {
@@ -942,8 +950,8 @@ void CreateEsIndex(duckdb::ClientContext& context,
   const EsSimilarities similarities{mapping.settings.similarities};
   similarities.Store(options->tags);
   CheckEsTemplates(mapping, analyzers, similarities);
-  if (!mapping.settings.json.empty()) {
-    options->tags[std::string{kEsSettingsTag}] = mapping.settings.json;
+  for (const auto& [tag, value] : mapping.settings.tags) {
+    options->tags[tag] = value;
   }
   for (const auto& [tag, value] : mapping.tags) {
     options->tags[std::string{tag}] = value;
@@ -980,13 +988,8 @@ void CreateEsIndex(duckdb::ClientContext& context,
         duckdb::Value{*text_scorers.begin()});
   }
   add_column(kEsSourceColumn, duckdb::LogicalType::VARCHAR);
-  if (!mapping.settings.coerce) {
-    options->tags[std::string{kEsCoerceTag}] = "false";
-  }
-  if (mapping.settings.ignore_malformed) {
-    options->tags[std::string{kEsIgnoreMalformedTag}] = "true";
-  }
-  if (mapping.settings.ignore_malformed || IgnoresMalformed(mapping)) {
+  if (options->tags.contains(std::string{kEsIgnoreMalformedTag}) ||
+      IgnoresMalformed(mapping)) {
     options->columns.AddColumn(IgnoredColumn());
   }
   CheckCopyTargets(index, mapping, options->columns, options->tags);
@@ -1189,6 +1192,23 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   if (!keys.empty()) {
     IndexFields(context, mapped, keys);
   }
+}
+
+void SetEsSettings(duckdb::ClientContext& context,
+                   const duckdb::RoleAccess& role, std::string_view index,
+                   std::string_view body, bool preserve) {
+  duckdb::CatalogEntryRetriever retriever{context, role};
+  auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, index);
+  if (!table) {
+    ThrowNoSuchIndex(index);
+  }
+  auto& db_catalog = table->ParentCatalog();
+  catalog::ThrowIfReadOnly(db_catalog, "a settings change");
+  duckdb::Check<duckdb::AclMode::Own>(context, role, *table).Require();
+  auto changed = table->GetInfo();
+  UpdateEsSettings(index, body, preserve, changed->tags);
+  duckdb::ReplaceDefinitionInfo replace{std::move(changed)};
+  db_catalog.Alter(context, replace);
 }
 
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader) {

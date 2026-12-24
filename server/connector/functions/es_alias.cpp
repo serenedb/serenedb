@@ -54,6 +54,7 @@
 
 #include "connector/common.h"
 #include "connector/functions/es_common.h"
+#include "connector/functions/es_settings.h"
 #include "network/http/es/dsl.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
@@ -715,9 +716,8 @@ std::unique_ptr<duckdb::FunctionData> EsIndicesBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
-  names = {"index", "mappings", "filters"};
-  return_types = {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
-                  duckdb::LogicalType::VARCHAR};
+  names = {"index", "mappings", "filters", "settings"};
+  return_types.assign(names.size(), duckdb::LogicalType::VARCHAR);
   return BindIndices(input);
 }
 
@@ -755,6 +755,10 @@ void EsIndicesExecute(duckdb::ClientContext& context,
     SetString(output.data[0], row, table.name.GetIdentifierName());
     SetString(output.data[1], row, EsMappings(context, table, data.internal));
     SetText(output.data[2], row, filters);
+    SetText(output.data[3], row,
+            data.internal
+              ? std::string{}
+              : EsSettingsJson(table.name.GetIdentifierName(), table.tags));
   }
   output.SetChildCardinality(count);
 }

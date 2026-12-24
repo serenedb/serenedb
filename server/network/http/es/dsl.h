@@ -61,7 +61,9 @@ struct FieldType {
   bool indexed = false;
 };
 
-using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
+struct FieldTypes : irs::containers::NodeHashMap<std::string, FieldType> {
+  int64_t max_result_window = 10000;
+};
 
 // Parses sdb_es_field_types() output
 // ({"properties":{"f":{"type":"text"},...}}).

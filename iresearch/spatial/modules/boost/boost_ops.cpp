@@ -80,20 +80,19 @@ BoostGeometry Collapsed(const BoostPoint &first, const BoostPoint &last) {
 }
 
 template <class G>
-G WithoutRepeatedPoints(const G &geom) {
-	auto out = geom;
-	bg::unique(out);
+G WithoutRepeatedPoints(G geom) {
+	bg::unique(geom);
 	const auto keep_both_ends = [](BoostLinestring &line) {
 		if (line.size() == 1) {
 			line.push_back(line.front());
 		}
 	};
 	if constexpr (std::is_same_v<G, BoostLinestring>) {
-		keep_both_ends(out);
+		keep_both_ends(geom);
 	} else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
-		absl::c_for_each(out, keep_both_ends);
+		absl::c_for_each(geom, keep_both_ends);
 	}
-	return out;
+	return geom;
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -720,7 +719,7 @@ BoostGeometry Simplify(const BoostGeometry &geom, const double tolerance) {
 		    } else {
 			    G out;
 			    bg::simplify(g, out, tolerance);
-			    return BoostGeometry(BoostSingle {WithoutRepeatedPoints(out)});
+			    return BoostGeometry(BoostSingle {WithoutRepeatedPoints(std::move(out))});
 		    }
 	    },
 	    single);
@@ -786,18 +785,20 @@ BoostGeometry Boundary(const BoostGeometry &geom) {
 				    absl::c_for_each(g, [&](const BoostPolygon &poly) { AppendRings(poly, rings); });
 			    }
 			    return rings.empty() ? BoostGeometry(BoostSingle {std::move(rings)}) : Collapse(std::move(rings));
-		    } else if constexpr (DimOfType<G>() == 1) {
+		    } else if constexpr (std::is_same_v<G, BoostLinestring>) {
 			    BoostMultiPoint ends;
-			    const auto add_ends = [&](const BoostLinestring &line) {
+			    if (!g.empty() && !bg::equals(g.front(), g.back())) {
+				    ends.push_back(g.front());
+				    ends.push_back(g.back());
+			    }
+			    return BoostGeometry(BoostSingle {std::move(ends)});
+		    } else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
+			    BoostMultiPoint ends;
+			    for (const auto &line : g) {
 				    if (!line.empty()) {
 					    ends.push_back(line.front());
 					    ends.push_back(line.back());
 				    }
-			    };
-			    if constexpr (std::is_same_v<G, BoostLinestring>) {
-				    add_ends(g);
-			    } else {
-				    absl::c_for_each(g, add_ends);
 			    }
 			    return BoostGeometry(BoostSingle {PointsOfOddCount(ends)});
 		    } else {

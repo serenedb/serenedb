@@ -1,0 +1,117 @@
+# A right has to hold when it is used, also in a transaction that began while
+# the role had it, and changes of a role and of its memberships don't meet.
+
+statement ok
+DROP TABLE IF EXISTS rrt_ledger, rrt_other;
+
+
+statement ok
+DROP ROLE IF EXISTS rrt_writer;
+
+
+statement ok
+DROP ROLE IF EXISTS rrt_readers;
+
+
+statement ok
+CREATE ROLE rrt_readers;
+
+
+statement ok
+CREATE ROLE rrt_writer LOGIN PASSWORD 'rrt_pw' IN ROLE rrt_readers;
+
+
+statement ok
+CREATE TABLE rrt_ledger (v INT);
+
+
+statement ok
+INSERT INTO rrt_ledger VALUES (0);
+
+
+statement ok
+CREATE TABLE rrt_other (v INT);
+
+
+statement ok
+GRANT SELECT, UPDATE ON rrt_ledger TO rrt_writer;
+
+
+statement ok
+GRANT SELECT ON rrt_other TO rrt_readers;
+
+
+connection c_rrt user=rrt_writer password=rrt_pw
+statement ok
+BEGIN;
+
+
+connection c_rrt user=rrt_writer password=rrt_pw
+statement ok
+SELECT 1 FROM rrt_other;
+
+
+statement ok
+REVOKE ALL ON rrt_ledger FROM rrt_writer;
+
+
+connection c_rrt user=rrt_writer password=rrt_pw
+statement error
+UPDATE rrt_ledger SET v = 1;
+----
+db error: ERROR: permission denied for table rrt_ledger<slt:ignore>
+
+
+connection c_rrt user=rrt_writer password=rrt_pw
+statement ok
+ROLLBACK;
+
+
+query
+SELECT v FROM rrt_ledger;
+----
+v
+0
+
+
+connection c_admin
+statement ok
+BEGIN;
+
+
+connection c_admin
+statement ok
+ALTER ROLE rrt_writer CONNECTION LIMIT 7;
+
+
+statement ok
+REVOKE rrt_readers FROM rrt_writer;
+
+
+connection c_admin
+statement ok
+COMMIT;
+
+
+query
+SELECT rolconnlimit, pg_has_role('rrt_writer', 'rrt_readers', 'MEMBER') AS member FROM pg_roles WHERE rolname = 'rrt_writer';
+----
+rolconnlimit	member
+7	f
+
+
+connection c_rrt user=rrt_writer password=rrt_pw
+statement error (permission denied for table rrt_other|relation "rrt_other" does not exist)
+SELECT 1 FROM rrt_other;
+
+
+statement ok
+DROP TABLE rrt_ledger, rrt_other;
+
+
+statement ok
+DROP ROLE rrt_writer;
+
+
+statement ok
+DROP ROLE rrt_readers;

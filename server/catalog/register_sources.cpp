@@ -115,7 +115,7 @@ void AddSourceSecret(duckdb::BuiltinFunctions& loader, const SourceKind& kind) {
   type->module = kind.name;
   type->providers.emplace_back("config", &CreateSourceSecret,
                                std::move(parameters));
-  loader.InSchema(0).Add(Kind::SecretType, kind.secret_type, std::move(type));
+  loader.Add(Kind::SecretType, kind.secret_type, std::move(type));
 }
 
 std::optional<RemotePath> DirectorySchema(const Options& options) {
@@ -165,8 +165,7 @@ void AddSource(duckdb::BuiltinFunctions& loader, SourceKind kind) {
   SDB_ASSERT(wrapper != pg::kForeignDataWrappers.end());
   auto definition = std::make_shared<WrapperDefinition>();
   definition->source = std::move(kind);
-  loader.InSchema(0).Add(Kind::Wrapper, name, definition,
-                         static_cast<Oid>(wrapper->oid));
+  loader.Add(Kind::Wrapper, name, definition, static_cast<Oid>(wrapper->oid));
   AddSourceSecret(loader, definition->source);
   if (definition->source.dialect) {
     RegisterRemoteFunctions(loader, definition->source);

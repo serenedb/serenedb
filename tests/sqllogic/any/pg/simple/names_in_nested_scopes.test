@@ -1,0 +1,194 @@
+# Which of several things with one name a name means: columns before fields, the
+# output before the table in ORDER BY, the table before the output in GROUP BY.
+
+# A table of an enclosing query comes before a field of a nearer column.
+statement ok
+CREATE TYPE nns_i AS (i INT);
+
+
+statement ok
+CREATE TABLE nns_o (i INT);
+
+
+statement ok
+INSERT INTO nns_o VALUES (1);
+
+
+statement ok
+CREATE TABLE nns_t (nns_o nns_i);
+
+
+statement ok
+INSERT INTO nns_t VALUES (ROW(7));
+
+
+query
+SELECT (SELECT nns_o.i FROM nns_t) AS i FROM nns_o;
+----
+i
+1
+
+
+query
+SELECT (nns_o).i FROM nns_t;
+----
+i
+7
+
+
+# Without LATERAL an item of FROM doesn't see the items beside it, but the
+# enclosing query.
+statement ok
+CREATE TABLE nns_q (q1 INT, q2 INT);
+
+
+statement ok
+INSERT INTO nns_q VALUES (1, 2);
+
+
+query
+SELECT (SELECT r FROM (SELECT q1 AS q2) x, (SELECT q2 AS r) y) AS r FROM nns_q;
+----
+r
+2
+
+
+query
+SELECT (SELECT r FROM (SELECT q1 AS q2) x, LATERAL (SELECT q2 AS r) y) AS r FROM nns_q;
+----
+r
+1
+
+
+# ORDER BY sorts by a column of the output first, also when only its name comes
+# from the expression, GROUP BY takes a column of the table first.
+query
+SELECT v::text FROM (VALUES (2.5::float8), (10::float8), (-1::float8)) t (v) ORDER BY v;
+----
+v
+-1
+10
+2.5
+
+
+query
+SELECT v::text AS v FROM (VALUES (2.5::float8), (10::float8), (-1::float8)) t (v) ORDER BY v + 0;
+----
+v
+-1
+2.5
+10
+
+
+query
+SELECT s.name AS s, count(*) AS n FROM (SELECT 1 AS id, 'x' AS name UNION ALL SELECT 2, 'x') s GROUP BY s;
+----
+s	n
+x	2
+
+
+# A view keeps what a name meant when the column that it hid is renamed.
+statement ok
+CREATE TABLE nns_v (x INT, a INT);
+
+
+statement ok
+INSERT INTO nns_v VALUES (1, 20), (2, 10);
+
+
+statement ok
+CREATE VIEW nns_view AS SELECT x AS a FROM nns_v ORDER BY a LIMIT 1;
+
+
+query
+SELECT a FROM nns_view;
+----
+a
+1
+
+
+statement ok
+ALTER TABLE nns_v RENAME COLUMN a TO c;
+
+
+query
+SELECT a FROM nns_view;
+----
+a
+1
+
+
+# Without quotes user is the function, also beside a column of that name.
+statement ok
+CREATE TABLE nns_u ("user" TEXT);
+
+
+statement ok
+INSERT INTO nns_u VALUES ('no role');
+
+
+query
+SELECT user = 'no role' AS is_function, "user" = 'no role' AS is_column FROM nns_u;
+----
+is_function	is_column
+f	t
+
+
+# excluded is an ordinary name outside of ON CONFLICT.
+statement ok
+CREATE TABLE nns_e (k INT PRIMARY KEY, v INT);
+
+
+query
+INSERT INTO nns_e AS excluded VALUES (1, 1) RETURNING excluded.v;
+----
+v
+1
+
+
+query
+UPDATE nns_e AS excluded SET v = 2 RETURNING excluded.v;
+----
+v
+2
+
+
+query
+DELETE FROM nns_e AS excluded RETURNING excluded.k;
+----
+k
+1
+
+
+# A function of ours has the name of nothing else: the call finds the overload
+# that fits, in FROM and in the output.
+statement ok
+CREATE FUNCTION range(a VARCHAR) RETURNS INT LANGUAGE sql AS 'SELECT length(a)';
+
+
+query
+SELECT * FROM range('abc') AS n;
+----
+n
+3
+
+
+statement ok
+CREATE FUNCTION split(a INT, b INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT generate_series(a, b)';
+
+
+query
+SELECT split(1, 3) AS n ORDER BY n;
+----
+n
+1
+2
+3
+
+
+statement ok
+DROP FUNCTION split(INT, INT);
+
+
+statement ok
+DROP FUNCTION range(VARCHAR);

@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "connector/column_id.h"
+#include "connector/functions/tokenizer_functions.h"
 #include "connector/search_sink_writer.hpp"
 #include "engine_context.h"
 #include "index_dir.hpp"
@@ -56,8 +57,9 @@ namespace sdb::test {
 inline constexpr connector::ColumnId kValueColumn{1};
 
 inline search::ColumnTokenizer KeywordTokenizer(irs::field_id) {
-  static const auto kPool = search::PoolOf(irs::analysis::BoundTokenizerOptions{
-    {.config = irs::KeywordTokenizer::Options{}}});
+  static const auto kPool = search::PoolOf(connector::BindOptions(
+    EngineContext(), {.config = irs::KeywordTokenizer::Options{}},
+    duckdb::LogicalType::VARCHAR));
   return {.analyzer =
             irs::analysis::TokenizerPool::Acquire(kPool, EngineContext())};
 }

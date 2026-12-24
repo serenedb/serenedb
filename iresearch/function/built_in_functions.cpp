@@ -57,6 +57,19 @@ Identifier BuiltinName(const Identifier& name) {
   return text.contains(' ') ? name : Identifier{absl::AsciiStrToLower(text)};
 }
 
+constexpr bool IsInSchema(Kind kind) noexcept {
+  switch (kind) {
+    case Kind::SecretType:
+    case Kind::SecretProvider:
+    case Kind::Wrapper:
+    case Kind::Language:
+    case Kind::AccessMethod:
+      return false;
+    default:
+      return true;
+  }
+}
+
 }  // namespace
 
 BuiltinFunctions::BuiltinFunctions(catalog::Builtins& builtins)
@@ -249,30 +262,31 @@ void BuiltinFunctions::AddType(std::string_view name, LogicalType type,
   auto definition = std::make_shared<catalog::BuiltinTypeDefinition>();
   definition->type = std::move(type);
   definition->constructors.name = name;
-  definition->constructors.AddFunction(bind
-                                         ? TypeConstructor::Unchecked(name, bind)
-                                         : TypeConstructor::Identity(name));
+  definition->constructors.AddFunction(
+    bind ? TypeConstructor::Unchecked(name, bind)
+         : TypeConstructor::Identity(name));
   Add(Kind::Type, name, std::move(definition), oid);
 }
 
 void BuiltinFunctions::AddCollation(std::string_view name,
                                     ScalarFunction function, bool combinable,
                                     bool not_required_for_equality) {
-  Add(Kind::Collation, name,
-      std::make_shared<catalog::CollationDefinition>(
-        catalog::CollationDefinition{
-          .function = std::move(function),
-          .combinable = combinable,
-          .not_required_for_equality = not_required_for_equality,
-        }));
+  Add(
+    Kind::Collation, name,
+    std::make_shared<catalog::CollationDefinition>(catalog::CollationDefinition{
+      .function = std::move(function),
+      .combinable = combinable,
+      .not_required_for_equality = not_required_for_equality,
+    }));
 }
 
 void BuiltinFunctions::Add(Kind kind, std::string_view name,
                            std::shared_ptr<catalog::Definition> definition,
                            catalog::Oid oid) {
+  const auto schema = IsInSchema(kind) ? _schema : catalog::Oid{0};
   _state->entries[name].push_back(
-    {.schema = _schema, .kind = kind, .definition = definition});
-  _state->builtins.Add(_schema, kind, std::string{name}, std::move(definition),
+    {.schema = schema, .kind = kind, .definition = definition});
+  _state->builtins.Add(schema, kind, std::string{name}, std::move(definition),
                        oid);
 }
 

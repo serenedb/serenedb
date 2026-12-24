@@ -49,9 +49,15 @@ namespace {
 constexpr std::string_view kDefaultSchema = "default_schema";
 constexpr std::string_view kGoogle = "google";
 constexpr std::string_view kClientOptions[] = {
-  "client_id",         "client_secret",      "uri",
-  "token",             "refresh_token",      "expires_in",
-  "oauth2_scope",      "oauth2_server_uri",  "oauth2_grant_type",
+  "client_id",
+  "client_secret",
+  "uri",
+  "token",
+  "refresh_token",
+  "expires_in",
+  "oauth2_scope",
+  "oauth2_server_uri",
+  "oauth2_grant_type",
   "extra_http_headers",
 };
 constexpr std::string_view kGoogleOptions[] = {
@@ -157,7 +163,7 @@ void AddSecretType(duckdb::BuiltinFunctions& loader) {
                                ParametersOf(kClientOptions));
   type->providers.emplace_back(std::string{kGoogle}, &CreateSecret,
                                ParametersOf(kGoogleOptions));
-  loader.InSchema(0).Add(catalog::Kind::SecretType, kIceberg, std::move(type));
+  loader.Add(catalog::Kind::SecretType, kIceberg, std::move(type));
 }
 
 }  // namespace
@@ -198,24 +204,23 @@ void IcebergUnsafeStructNullDefaultInterpSetting::OnSet(SettingCallbackInfo&,
 }
 
 void RegisterIceberg(BuiltinFunctions& loader) {
-  sdb::catalog::AddSource(
-    loader,
-    {
-      .name = sdb::remote::kIceberg,
-      .secret_type = sdb::remote::kIceberg,
-      .options = sdb::remote::IcebergOptions(),
-      .default_namespace = sdb::remote::DefaultSchema,
-      .parse = sdb::remote::ParseAttached,
-      .make = sdb::remote::MakeSource,
-      .complete = sdb::remote::CompleteIceberg,
-      .fill = sdb::remote::FillIcebergColumn,
-      .max_staleness = absl::ZeroDuration(),
-      .commit = sdb::catalog::CommitKind::AtCommit,
-      .time_travel = true,
-      .reads_files = true,
-      .update_needs_whole_row = true,
-      .parallel_deletes = true,
-    });
+  sdb::catalog::AddSource(loader,
+                          {
+                            .name = sdb::remote::kIceberg,
+                            .secret_type = sdb::remote::kIceberg,
+                            .options = sdb::remote::IcebergOptions(),
+                            .default_namespace = sdb::remote::DefaultSchema,
+                            .parse = sdb::remote::ParseAttached,
+                            .make = sdb::remote::MakeSource,
+                            .complete = sdb::remote::CompleteIceberg,
+                            .fill = sdb::remote::FillIcebergColumn,
+                            .max_staleness = absl::ZeroDuration(),
+                            .commit = sdb::catalog::CommitKind::AtCommit,
+                            .time_travel = true,
+                            .reads_files = true,
+                            .update_needs_whole_row = true,
+                            .parallel_deletes = true,
+                          });
   sdb::remote::AddSecretType(loader);
   RegisterIcebergFunctions(loader);
 }

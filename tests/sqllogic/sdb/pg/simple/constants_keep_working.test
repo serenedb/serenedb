@@ -1,0 +1,134 @@
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 1 AS x UNION ALL SELECT 'abc') s ORDER BY x;
+----
+kind	x
+text	1
+text	abc
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT DATE '2024-01-01' AS x UNION ALL SELECT '2024-01-02' UNION ALL SELECT 'never') s ORDER BY x;
+----
+kind	x
+text	2024-01-01
+text	2024-01-02
+text	never
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT '10' AS x UNION ALL SELECT '9' UNION ALL SELECT 5) s ORDER BY x;
+----
+kind	x
+integer	5
+integer	9
+integer	10
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 2 AS x UNION ALL (SELECT '10' ORDER BY 1 LIMIT 1)) s ORDER BY x;
+----
+kind	x
+text	10
+text	2
+
+
+query
+SELECT pg_typeof(b) AS kind, a, b FROM (SELECT 1 AS a, TIMESTAMP '2024-01-01 10:00' AS b UNION ALL BY NAME SELECT '2023-05-06' AS b, 2 AS a) s ORDER BY b;
+----
+kind	a	b
+timestamp without time zone	2	2023-05-06 00:00:00
+timestamp without time zone	1	2024-01-01 10:00:00
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT '9'::text AS x UNION ALL SELECT 10) s ORDER BY x;
+----
+kind	x
+text	10
+text	9
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 'pg_class'::regclass AS x UNION ALL SELECT 'pg_type') s ORDER BY x::text;
+----
+kind	x
+regclass	pg_class
+regclass	pg_type
+
+
+query
+SELECT pg_typeof(x) AS kind, x FROM (SELECT 'pg_class'::regclass AS x UNION ALL SELECT '(none)') s ORDER BY x;
+----
+kind	x
+text	(none)
+text	pg_class
+
+
+query
+SELECT DATE '2024-01-06' - '5' AS five_days_before, DATE '2024-01-06' - '1 day' AS day_before, TIMESTAMP '2024-01-06 12:00' - '90 minutes' AS earlier, DATE '2024-01-06' + '1' AS day_after;
+----
+five_days_before	day_before	earlier	day_after
+2024-01-01	2024-01-05 00:00:00	2024-01-06 10:30:00	2024-01-07
+
+
+statement error
+SELECT year('2024-03-15');
+----
+<REGEX>:(?s)db error: ERROR: Could not choose a best candidate function for the function call "year\(STRING_LITERAL\)".*
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ckw_words AS split_text(case := 'lower');
+
+
+statement ok
+CREATE TABLE ckw_docs (id INTEGER PRIMARY KEY, body TEXT);
+
+
+statement ok
+CREATE INDEX ckw_index ON ckw_docs USING inverted(id, body ckw_words);
+
+
+statement ok
+INSERT INTO ckw_docs VALUES (1, 'the quick brown fox'), (2, 'lazy dog sleeps'), (3, 'quick fox');
+
+
+statement ok
+VACUUM (REFRESH_TABLE) ckw_docs;
+
+
+query
+SELECT id FROM ckw_index WHERE has_all_tokens(body, '{quick,fox}') ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT id FROM ckw_index WHERE has_all_tokens(body, NULL) ORDER BY id;
+----
+id
+
+
+statement ok
+PREPARE ckw_find AS SELECT id FROM ckw_index WHERE has_all_tokens(body, $1) ORDER BY id;
+
+
+query
+EXECUTE ckw_find('{lazy,dog}');
+----
+id
+2
+
+
+statement ok
+DEALLOCATE ckw_find;
+
+
+statement ok
+DROP TABLE ckw_docs;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY ckw_words;

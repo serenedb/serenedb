@@ -209,10 +209,11 @@ b
 (2,2),(1,1)
 
 
-statement error
-SELECT point '(1,2)' <-> '(3,4)';
+query
+SELECT point '(1,2)' <-> '(3,4)' AS distance;
 ----
-db error: ERROR: Could not choose a best candidate function for the function call "<->(point, STRING_LITERAL)". In order to select one, please add explicit type casts.<slt:ignore>
+distance
+2.8284271247461903
 
 
 statement ok

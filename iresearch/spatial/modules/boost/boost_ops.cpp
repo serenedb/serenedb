@@ -844,11 +844,15 @@ bool IsValid(const BoostGeometry &geom) {
 }
 
 bool IsSimple(const BoostGeometry &geom) {
-	return absl::c_all_of(geom.Parts(), [](BoostSingle part) {
+	return absl::c_all_of(geom.Parts(), [](const BoostSingle &part) {
 		return boost::variant2::visit(
-		    [](auto &g) {
-			    bg::unique(g);
-			    return bg::is_simple(g);
+		    [](const auto &g) {
+			    if (bg::is_simple(g)) {
+				    return true;
+			    }
+			    auto distinct = g;
+			    bg::unique(distinct);
+			    return bg::num_points(distinct) != bg::num_points(g) && bg::is_simple(distinct);
 		    },
 		    part);
 	});

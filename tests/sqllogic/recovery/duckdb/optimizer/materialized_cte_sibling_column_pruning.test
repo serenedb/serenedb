@@ -6,7 +6,7 @@ control substitution on
 # description: CTE input preservation must not prevent pruning unrelated join inputs
 
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 statement ok
 CREATE TABLE v(id INTEGER PRIMARY KEY);
@@ -140,4 +140,4 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
-RESET debug_verify_column_bindings;
+SET sdb_faults = '-verify_column_bindings';

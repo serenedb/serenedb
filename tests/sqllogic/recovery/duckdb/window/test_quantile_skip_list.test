@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test quantile window functions using the skip-list accelerator
 
-statement ok
-SET debug_window_mode='window';
-
 # Widely separated constant frame bounds select the skip-list implementation.
 # Moving the frame exercises incremental removal and insertion, including NULL values.
 query

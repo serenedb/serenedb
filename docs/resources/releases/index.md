@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/releases
-title: Releases
+title: "SereneDB releases and downloads"
+sidebar_label: Releases
 description: "Browse SereneDB database releases published on GitHub. Each stable release ships as a Docker image and through the install script."
 split: page
 sidebar_position: 4
@@ -9,7 +10,7 @@ sidebar_position: 4
 
 import LiveReleases from "@site/src/components/LiveReleases";
 
-# Releases
+# SereneDB releases and downloads
 
 SereneDB releases are published on [GitHub](https://github.com/serenedb/serenedb/releases). This page lists core database releases only; SereneUI releases use `-ui` tags and are not shown here. Each stable release is also available as a Docker image and via the install script. See [Installation](../../get-started/install/index.md) for setup instructions.
 

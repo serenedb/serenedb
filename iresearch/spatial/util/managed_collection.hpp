@@ -121,7 +121,7 @@ void ManagedCollection<T>::Append(ManagedCollectionAppendState &state, const T *
 		// Compute how much we can copy before the block is full or we run out of elements
 		auto remaining_capacity = state.block->item_capacity - state.block->item_count;
 		auto remaining_elements = end - begin;
-		auto to_copy = MinValue<idx_t>(remaining_capacity, remaining_elements);
+		auto to_copy = std::min<idx_t>(remaining_capacity, remaining_elements);
 
 		// Get the writeable pointer to the block
 		auto ptr = state.handle.GetDataMutable() + state.block->item_count * sizeof(T);
@@ -196,7 +196,7 @@ idx_t ManagedCollection<T>::Scan(ManagedCollectionScanState &state, T *begin, T 
 		// Compute how much we can copy before the block is empty or we run out of space
 		const auto remaining_capacity = state.scan_capacity - state.scan_idx;
 		const auto remaining_elements = end - pos;
-		const auto to_copy = MinValue<idx_t>(remaining_capacity, remaining_elements);
+		const auto to_copy = std::min<idx_t>(remaining_capacity, remaining_elements);
 
 		// Get the readable pointer to the block
 		auto ptr = state.handle.Ptr() + state.scan_idx * sizeof(T);

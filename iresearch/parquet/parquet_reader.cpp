@@ -111,10 +111,10 @@ ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const std:
 static idx_t ParquetColumnChunkFileOffset(const duckdb_parquet::ColumnChunk &chunk) {
 	idx_t offset = NumericCast<idx_t>(chunk.meta_data.data_page_offset);
 	if (chunk.meta_data.__isset.dictionary_page_offset) {
-		offset = MinValue<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.dictionary_page_offset));
+		offset = std::min<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.dictionary_page_offset));
 	}
 	if (chunk.meta_data.__isset.index_page_offset) {
-		offset = MinValue<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.index_page_offset));
+		offset = std::min<idx_t>(offset, NumericCast<idx_t>(chunk.meta_data.index_page_offset));
 	}
 	return offset;
 }
@@ -232,7 +232,7 @@ static uint64_t DetermineAcceptedColumnGap(ClientContext &context, ParquetReader
 	Value pinned_gap;
 	context.TryGetCurrentSetting("parquet_prefetch_column_gap", pinned_gap);
 	if (!pinned_gap.IsNull()) {
-		return MinValue<uint64_t>(pinned_gap.GetValue<uint64_t>(), PrefetchCostModel::GAP_MAX);
+		return std::min<uint64_t>(pinned_gap.GetValue<uint64_t>(), PrefetchCostModel::GAP_MAX);
 	}
 	// remote files measure their requests in the file system, local files in the caching file handle
 	NetworkThroughputEstimate estimate;
@@ -292,8 +292,8 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		static constexpr idx_t MAX_PREFETCH_SIZE = 262144;    // Prefetch at most this many bytes
 		idx_t prefetch_size = 8;
 		if (file_handle.IsRemoteFile() && ShouldAndCanPrefetch(context, file_handle)) {
-			prefetch_size = ClampValue(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
-			prefetch_size = MinValue(NextPowerOfTwo(prefetch_size), file_size);
+			prefetch_size = std::clamp(file_size / ESTIMATED_FOOTER_RATIO, MIN_PREFETCH_SIZE, MAX_PREFETCH_SIZE);
+			prefetch_size = std::min(NextPowerOfTwo(prefetch_size), file_size);
 		}
 
 		ResizeableBuffer buf;
@@ -361,7 +361,9 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 			throw InternalException("The footer of \"%s\" was not read in one piece", file_handle.GetPath());
 		}
 		const auto offset = footer_pos - read_head->location;
-		footer->pin = read_head->ShareRange(offset, footer_len);
+		if (!ParquetReader::MetadataCacheEnabled(context)) {
+			footer->pin = read_head->ShareRange(offset, footer_len);
+		}
 		if (footer->pin.IsValid()) {
 			footer->data = footer->pin.Ptr();
 		} else {
@@ -897,38 +899,6 @@ static bool IsGeometryType(const SchemaElement &s_ele, const ParquetFileMetadata
 	return false;
 }
 
-static bool IsVariantType(const SchemaElement &root, const std::vector<ParquetColumnSchema> &children) {
-	if (children.size() < 2) {
-		return false;
-	}
-	//! Names have to be 'metadata' and 'value' respectively
-	//! But apparently some writers can mix the order, so we are more lenient
-	if (children[0].name != "metadata" && children[1].name != "metadata") {
-		return false;
-	}
-	if (children[0].name != "value" && children[1].name != "value") {
-		return false;
-	}
-
-	//! Verify types
-	if (children[0].parquet_type != duckdb_parquet::Type::BYTE_ARRAY) {
-		return false;
-	}
-	if (children[1].parquet_type != duckdb_parquet::Type::BYTE_ARRAY) {
-		return false;
-	}
-	if (children.size() == 3) {
-		auto &typed_value = children[2];
-		if (typed_value.name != "typed_value") {
-			return false;
-		}
-		throw NotImplementedException("Shredded Variants are not supported yet");
-	} else if (children.size() != 2) {
-		return false;
-	}
-	return true;
-}
-
 ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_define, idx_t max_repeat,
                                                         idx_t &next_schema_idx, idx_t &next_file_idx,
                                                         ClientContext &context) {
@@ -1019,10 +989,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		const bool is_list = s_ele.__isset.converted_type && s_ele.converted_type == ConvertedType::LIST;
 		const bool is_map = s_ele.__isset.converted_type && s_ele.converted_type == ConvertedType::MAP;
 		bool is_map_kv = s_ele.__isset.converted_type && s_ele.converted_type == ConvertedType::MAP_KEY_VALUE;
-		bool is_variant = s_ele.__isset.logicalType && s_ele.logicalType.__isset.VARIANT == true;
-		if (!is_variant && parquet_options.variant_legacy_encoding && IsVariantType(s_ele, child_schemas)) {
-			is_variant = true;
-		}
+		const bool is_variant = s_ele.__isset.logicalType && s_ele.logicalType.__isset.VARIANT == true;
 
 		if (!is_map_kv && this_idx > 0) {
 			// check if the parent node of this is a map
@@ -1196,7 +1163,6 @@ void ParquetReader::AddVirtualColumn(column_t virtual_column_id) {
 
 ParquetOptions::ParquetOptions(ClientContext &context) {
 	context.TryGetCurrentSetting("binary_as_string", binary_as_string);
-	context.TryGetCurrentSetting("debug_delta_only_variant_encoding_enabled", variant_legacy_encoding);
 }
 
 ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, ParquetOptions parquet_options_p,
@@ -1237,11 +1203,12 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 			metadata =
 			    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
 		} else {
-			metadata = ObjectCache::GetObjectCache(context_p).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
+			const GlobalObjectCache::Handle session {context_p};
+			metadata = GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(session, file.path);
 			if (!metadata || !metadata->IsValid(*file_handle)) {
 				metadata =
 				    LoadMetadata(context_p, allocator, *file_handle, parquet_options.encryption_config, footer_size);
-				ObjectCache::GetObjectCache(context_p).PutWithTypePrefix<ParquetFileMetadataCache>(file.path, metadata);
+				GlobalObjectCache::Get().Put(session, file.path, metadata);
 			}
 		}
 	} else {
@@ -1281,7 +1248,7 @@ bool ParquetReader::MetadataCacheEnabled(ClientContext &context) {
 
 std::shared_ptr<ParquetFileMetadataCache> ParquetReader::GetMetadataCacheEntry(ClientContext &context,
                                                                           const OpenFileInfo &file) {
-	return ObjectCache::GetObjectCache(context).GetWithTypePrefix<ParquetFileMetadataCache>(file.path);
+	return GlobalObjectCache::Get().Get<ParquetFileMetadataCache>(GlobalObjectCache::Handle {context}, file.path);
 }
 
 ParquetReader::ParquetReader(ClientContext &context_p, ParquetOptions parquet_options_p,
@@ -1366,14 +1333,14 @@ uint64_t ParquetReader::GetGroupSpan(ParquetReaderScanState &state) {
 		// Set the min offset
 		idx_t current_min_offset = NumericLimits<idx_t>::Maximum();
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-			current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
+			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
 		if (column_chunk.meta_data.__isset.index_page_offset) {
-			current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.index_page_offset);
+			current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.index_page_offset);
 		}
-		current_min_offset = MinValue<idx_t>(current_min_offset, column_chunk.meta_data.data_page_offset);
-		min_offset = MinValue<idx_t>(current_min_offset, min_offset);
-		max_offset = MaxValue<idx_t>(max_offset, column_chunk.meta_data.total_compressed_size + current_min_offset);
+		current_min_offset = std::min<idx_t>(current_min_offset, column_chunk.meta_data.data_page_offset);
+		min_offset = std::min<idx_t>(current_min_offset, min_offset);
+		max_offset = std::max<idx_t>(max_offset, column_chunk.meta_data.total_compressed_size + current_min_offset);
 	}
 
 	return max_offset - min_offset;
@@ -1385,12 +1352,12 @@ idx_t ParquetReader::GetGroupOffset(ParquetReaderScanState &state) {
 
 	for (auto &column_chunk : group.columns) {
 		if (column_chunk.meta_data.__isset.dictionary_page_offset) {
-			min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.dictionary_page_offset);
+			min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.dictionary_page_offset);
 		}
 		if (column_chunk.meta_data.__isset.index_page_offset) {
-			min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.index_page_offset);
+			min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.index_page_offset);
 		}
-		min_offset = MinValue<idx_t>(min_offset, column_chunk.meta_data.data_page_offset);
+		min_offset = std::min<idx_t>(min_offset, column_chunk.meta_data.data_page_offset);
 	}
 
 	return min_offset;
@@ -2339,7 +2306,7 @@ AsyncResult ParquetReader::Process(ClientContext &context, ParquetReaderScanStat
 	if (sampling.do_system_sample && !state.resuming_payload) {
 		// the sample skips the vectors it does not keep without decoding them
 		while (state.offset_in_group < group_num_rows) {
-			const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
+			const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
 			if (sampling.is_percentage || !plain_scan) {
 				if (sampling.KeepsVector(state.sample_random)) {
 					break;
@@ -2360,7 +2327,7 @@ AsyncResult ParquetReader::Process(ClientContext &context, ParquetReaderScanStat
 	// Absolute file row of this chunk's first row, captured before offset_in_group advances below, so lookup
 	// consumers can derive each row's file position positionally instead of decoding a file_row_number column.
 	state.chunk_row_base = state.group_offset + state.offset_in_group;
-	auto scan_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
+	auto scan_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, group_num_rows - state.offset_in_group);
 	if (!state.resuming_payload) {
 		result.SetChildCardinality(scan_count);
 	}

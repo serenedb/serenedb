@@ -8,7 +8,7 @@ namespace duckdb {
 void LookupTaskOutput::ResetFound(ClientContext &context, const std::vector<LogicalType> &types, idx_t count) {
 	if (found.ColumnCount() == 0 || found.GetCapacity() < count) {
 		found.Destroy();
-		found.Initialize(context, types, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		found.Initialize(context, types, std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		found_rows.resize(found.GetCapacity());
 	}
 	found.Reset();

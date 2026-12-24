@@ -141,3 +141,57 @@ FROM (VALUES (TIMESTAMPTZ 'infinity', TIMESTAMPTZ '2026-01-01 00:00:00+00')) v(a
 ----
 infinite	infinite_back	missing
 NULL	NULL	NULL
+
+control substitution on
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+statement ok
+CREATE TABLE leap_days AS SELECT * FROM (VALUES (1, TIMESTAMPTZ '2000-02-01 00:00:00-05'), (2, '2000-02-28 23:00:00-05'),
+  (3, '2000-02-29 21:00:00-05')) v(id, ts);
+
+query
+SELECT id, date_sub('month', ts, TIMESTAMPTZ '2001-02-28 22:00:00-05') AS months, date_sub('year', TIMESTAMPTZ '2001-02-28 22:00:00-05', ts) AS years
+FROM leap_days ORDER BY id;
+----
+id	months	years
+1	12	-1
+2	11	0
+3	12	-1
+
+foreach optimizers '' 'statistics_propagation'
+
+statement ok
+SET disabled_optimizers = ${optimizers};
+
+foreach part,year,fewer month,2001,11 quarter,2001,3 year,2001,0 isoyear,2001,0 decade,2010,0 century,2100,0 millennium,3000,0
+
+query
+SELECT id FROM leap_days WHERE date_sub('${part}', ts, TIMESTAMPTZ '${year}-02-28 22:00:00-05') = ${fewer};
+----
+id
+2
+
+query
+SELECT id FROM leap_days WHERE date_sub('${part}', TIMESTAMPTZ '${year}-02-28 22:00:00-05', ts) = -${fewer};
+----
+id
+2
+
+query
+SELECT count(*) AS starts FROM leap_days GROUP BY date_sub('${part}', ts, TIMESTAMPTZ '${year}-02-28 22:00:00-05') ORDER BY 1;
+----
+starts
+1
+2
+
+endloop
+
+endloop
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE leap_days;

@@ -64,6 +64,12 @@ int64_t Subtract(int64_t end, int64_t start) {
 	return SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(end, start);
 }
 
+int64_t MonthNumber(date_t date) {
+	int32_t year, month, day;
+	Date::Convert(date, year, month, day);
+	return year * Interval::MONTHS_PER_YEAR + month - 1;
+}
+
 // This function is an implementation of the "period-crossing" date difference function from T-SQL
 // https://docs.microsoft.com/en-us/sql/t-sql/functions/datediff-transact-sql?view=sql-server-ver15
 struct DateDiff {
@@ -138,12 +144,6 @@ struct DateDiff {
 	}
 
 private:
-	static int64_t MonthNumber(date_t date) {
-		int32_t year, month, day;
-		Date::Convert(date, year, month, day);
-		return year * 12 + month - 1;
-	}
-
 	//	We need to truncate down, not towards 0
 	static int64_t Truncate(int64_t value, int64_t units) {
 		return (value + (value < 0)) / units - (value < 0);
@@ -208,6 +208,12 @@ private:
 		return (int64_t(end_year) - start_year) * Interval::MONTHS_PER_YEAR + end_month - start_month - incomplete;
 	}
 };
+
+void CompletePartsRange(int64_t fewest_months, int64_t most_months, int64_t months_per_part, int64_t &min,
+                        int64_t &max) {
+	min = (fewest_months - (fewest_months > 0)) / months_per_part;
+	max = (most_months + (most_months < 0)) / months_per_part;
+}
 
 struct PlainCount {
 	template <typename Counter, DatePartSpecifier PART, typename T>
@@ -358,6 +364,9 @@ std::unique_ptr<BaseStatistics> PropagateZonedCount(ClientContext &, FunctionSta
 		}
 		min /= micros;
 		max /= micros;
+	} else if constexpr (std::is_same_v<Counter, DateSub> && MonthsPerPart(PART) > 0) {
+		CompletePartsRange(MonthNumber(end->min.date) - MonthNumber(start->max.date),
+		                   MonthNumber(end->max.date) - MonthNumber(start->min.date), MonthsPerPart(PART), min, max);
 	} else {
 		min = Counter::template Count<PART>(start->max, end->min);
 		max = Counter::template Count<PART>(start->min, end->max);

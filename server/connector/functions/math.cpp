@@ -339,50 +339,34 @@ void LogBaseFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                   ERR_MSG("input is out of range"));
 }
 
-class QuarterCircle {
- public:
-  static const QuarterCircle& Get() {
-    static const QuarterCircle kInstance;
-    return kInstance;
-  }
+constexpr double kRadiansPerDegree = 0.0174532925199432957692;
+constexpr double kSin30 = 0.49999999999999994;
+constexpr double kOneMinusCos60 = 0.4999999999999999;
+constexpr double kAsinHalf = 0.5235987755982989;
+constexpr double kAcosHalf = 1.0471975511965979;
+constexpr double kAtanOne = 0.7853981633974483;
 
-  double Sin(double x) const { return x <= 30 ? SinTo30(x) : CosTo60(90 - x); }
-  double Cos(double x) const { return x <= 60 ? CosTo60(x) : SinTo30(90 - x); }
-  double Tan(double x) const { return Sin(x) / Cos(x) / _tan_45; }
-  double Cot(double x) const { return Cos(x) / Sin(x) / _cot_45; }
-  double Asin(double x) const {
-    return x <= 0.5 ? std::asin(x) / _asin_half * 30
-                    : 90 - std::acos(x) / _acos_half * 60;
-  }
-  double Acos(double x) const {
-    return x <= 0.5 ? 90 - std::asin(x) / _asin_half * 30
-                    : std::acos(x) / _acos_half * 60;
-  }
-  double FromRadians(double x) const { return x / _atan_one * 45; }
+double SinTo30(double x) {
+  return std::sin(x * kRadiansPerDegree) / (2 * kSin30);
+}
 
- private:
-  static constexpr double kRadiansPerDegree = 0.0174532925199432957692;
+double CosTo60(double x) {
+  return 1 - (1 - std::cos(x * kRadiansPerDegree)) / (2 * kOneMinusCos60);
+}
 
-  static double AtRuntime(double x) {
-    volatile double value = x;
-    return value;
-  }
+double SinTo90(double x) { return x <= 30 ? SinTo30(x) : CosTo60(90 - x); }
 
-  double SinTo30(double x) const {
-    return std::sin(x * kRadiansPerDegree) / _sin_30 / 2;
-  }
-  double CosTo60(double x) const {
-    return 1 - (1 - std::cos(x * kRadiansPerDegree)) / _one_minus_cos_60 / 2;
-  }
+double CosTo90(double x) { return x <= 60 ? CosTo60(x) : SinTo30(90 - x); }
 
-  double _sin_30 = std::sin(AtRuntime(30) * kRadiansPerDegree);
-  double _one_minus_cos_60 = 1 - std::cos(AtRuntime(60) * kRadiansPerDegree);
-  double _asin_half = std::asin(AtRuntime(0.5));
-  double _acos_half = std::acos(AtRuntime(0.5));
-  double _atan_one = std::atan(AtRuntime(1));
-  double _tan_45 = Sin(45) / Cos(45);
-  double _cot_45 = Cos(45) / Sin(45);
-};
+double PositiveAsin(double x) {
+  return x <= 0.5 ? std::asin(x) / kAsinHalf * 30
+                  : 90 - std::acos(x) / kAcosHalf * 60;
+}
+
+double PositiveAcos(double x) {
+  return x <= 0.5 ? 90 - std::asin(x) / kAsinHalf * 30
+                  : std::acos(x) / kAcosHalf * 60;
+}
 
 struct FoldedAngle {
   double angle;
@@ -391,10 +375,14 @@ struct FoldedAngle {
 };
 
 FoldedAngle FoldAngle(double x) {
-  if (std::isinf(x)) {
-    ThrowInputOutOfRange();
+  const bool within_a_turn = std::abs(x) < 360;
+  if (!within_a_turn) [[unlikely]] {
+    if (std::isinf(x)) {
+      ThrowInputOutOfRange();
+    }
+    x = std::fmod(x, 360);
   }
-  FoldedAngle folded{std::fmod(x, 360)};
+  FoldedAngle folded{x};
   if (folded.angle < 0) {
     folded.angle = -folded.angle;
     folded.below = true;
@@ -412,25 +400,25 @@ FoldedAngle FoldAngle(double x) {
 
 double SinDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = QuarterCircle::Get().Sin(folded.angle);
+  const auto value = SinTo90(folded.angle);
   return folded.below ? -value : value;
 }
 
 double CosDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = QuarterCircle::Get().Cos(folded.angle);
+  const auto value = CosTo90(folded.angle);
   return folded.left ? -value : value;
 }
 
 double TanDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = QuarterCircle::Get().Tan(folded.angle);
+  const auto value = SinTo90(folded.angle) / CosTo90(folded.angle);
   return folded.left != folded.below && value != 0 ? -value : value;
 }
 
 double CotDegrees(double x) {
   const auto folded = FoldAngle(x);
-  const auto value = QuarterCircle::Get().Cot(folded.angle);
+  const auto value = CosTo90(folded.angle) / SinTo90(folded.angle);
   return folded.left != folded.below && value != 0 ? -value : value;
 }
 
@@ -438,23 +426,20 @@ double AsinDegrees(double x) {
   if (x < -1 || x > 1) {
     ThrowInputOutOfRange();
   }
-  return x < 0 ? -QuarterCircle::Get().Asin(-x) : QuarterCircle::Get().Asin(x);
+  return x < 0 ? -PositiveAsin(-x) : PositiveAsin(x);
 }
 
 double AcosDegrees(double x) {
   if (x < -1 || x > 1) {
     ThrowInputOutOfRange();
   }
-  return x < 0 ? 90 + QuarterCircle::Get().Asin(-x)
-               : QuarterCircle::Get().Acos(x);
+  return x < 0 ? 90 + PositiveAsin(-x) : PositiveAcos(x);
 }
 
-double AtanDegrees(double x) {
-  return QuarterCircle::Get().FromRadians(std::atan(x));
-}
+double AtanDegrees(double x) { return std::atan(x) / kAtanOne * 45; }
 
 double Atan2Degrees(double y, double x) {
-  return QuarterCircle::Get().FromRadians(std::atan2(y, x));
+  return std::atan2(y, x) / kAtanOne * 45;
 }
 
 template<double (*F)(double)>

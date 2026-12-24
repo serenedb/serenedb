@@ -473,8 +473,8 @@ void StatementPreprocessor::PreprocessInternal(ClientContextLock &lock, std::vec
 				chained_transaction_state = IN_ACTIVE_TRANSACTION;
 				break;
 			}
-			if (transaction_stmt.info->type == TransactionType::COMMIT ||
-			    transaction_stmt.info->type == TransactionType::ROLLBACK) {
+			if (!transaction_stmt.info->chain && (transaction_stmt.info->type == TransactionType::COMMIT ||
+			                                      transaction_stmt.info->type == TransactionType::ROLLBACK)) {
 				chained_transaction_state = NOT_IN_ACTIVE_TRANSACTION;
 			}
 			new_statements.push_back(std::move(statements[i]));

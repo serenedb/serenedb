@@ -41,7 +41,7 @@ std::string TransactionInfo::ToString() const {
 			                        magic_enum::enum_name(modifier));
 		}
 	}();
-	return absl::StrCat(statement, access_mode, ";");
+	return absl::StrCat(statement, access_mode, chain ? " AND CHAIN" : "", ";");
 }
 
 std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
@@ -50,6 +50,7 @@ std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
 	result->invalidation_policy = invalidation_policy;
 	result->auto_rollback = auto_rollback;
 	result->isolation_level = isolation_level;
+	result->chain = chain;
 	return result;
 }
 

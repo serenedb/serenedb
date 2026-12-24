@@ -56,6 +56,7 @@ public:
 	bool auto_rollback;
 	//! Isolation level from BEGIN/START TRANSACTION ISOLATION LEVEL
 	TransactionIsolationLevel isolation_level = TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION;
+	bool chain = false;
 
 public:
 	void Serialize(Serializer &serializer) const override;

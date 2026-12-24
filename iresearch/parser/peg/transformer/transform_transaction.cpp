@@ -57,18 +57,31 @@ TransactionModifierType PEGTransformerFactory::TransformReadWrite(PEGTransformer
 	return TransactionModifierType::TRANSACTION_READ_WRITE;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommitTransaction(PEGTransformer &transformer,
-                                                                           const bool &has_result,
-                                                                           const bool &has_result_1) {
-	// has_result_1 is the optional AND [NO] CHAIN clause: serenedb commits without
-	// re-opening, so it is a parse-only no-op (matches PG for non-chained callers).
-	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::COMMIT));
+bool PEGTransformerFactory::TransformChainClause(PEGTransformer &transformer, const bool &chain_or_no_chain) {
+	return chain_or_no_chain;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer,
-                                                                             const bool &has_result,
-                                                                             const bool &has_result_1) {
-	// has_result_1 is the optional AND [NO] CHAIN clause: parse-only no-op.
-	return std::make_unique<TransactionStatement>(std::make_unique<TransactionInfo>(TransactionType::ROLLBACK));
+bool PEGTransformerFactory::TransformNoChain(PEGTransformer &transformer) {
+	return false;
+}
+
+bool PEGTransformerFactory::TransformChain(PEGTransformer &transformer) {
+	return true;
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformCommitTransaction(PEGTransformer &transformer, const bool &has_result,
+                                                  const std::optional<bool> &chain_clause) {
+	auto info = std::make_unique<TransactionInfo>(TransactionType::COMMIT);
+	info->chain = chain_clause.value_or(false);
+	return std::make_unique<TransactionStatement>(std::move(info));
+}
+
+std::unique_ptr<SQLStatement>
+PEGTransformerFactory::TransformRollbackTransaction(PEGTransformer &transformer, const bool &has_result,
+                                                    const std::optional<bool> &chain_clause) {
+	auto info = std::make_unique<TransactionInfo>(TransactionType::ROLLBACK);
+	info->chain = chain_clause.value_or(false);
+	return std::make_unique<TransactionStatement>(std::move(info));
 }
 } // namespace duckdb

@@ -230,7 +230,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
   // After an explicit BEGIN/COMMIT/ROLLBACK ran: track ownership, and if it
   // closed the transaction drop the portals it owned.
-  void AfterTxnStatement();
+  void AfterTxnStatement(std::optional<duckdb::transaction_t> block_before);
 
   yaclib::Task<bool> Authenticate();
   bool AuthFailed(hba::Method method);

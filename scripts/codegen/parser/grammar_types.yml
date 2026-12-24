@@ -1311,6 +1311,10 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
+    - ChainClause
+    - ChainOrNoChain
+    - NoChain
+    - Chain
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -2315,8 +2319,6 @@ excluded_rules:
   - OverClause
   - PrefixExpression
   - ShowSettingAlias
-  - ChainClause
-  - NoChain
   - DeferrableClause
   - Deferrable
   - NotDeferrable

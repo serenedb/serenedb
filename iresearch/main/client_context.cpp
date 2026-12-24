@@ -1067,7 +1067,46 @@ bool ClientContext::InterruptPending() const {
 	return IsInterrupted() || DeadlinePassed(query_deadline);
 }
 
+namespace {
+
+struct TransactionCharacteristics {
+	TransactionIsolationLevel isolation_level;
+	bool read_only;
+	TransactionInvalidationPolicy invalidation_policy;
+	bool auto_rollback;
+};
+
+void OpenTransactionBlock(ClientContext &context, const TransactionCharacteristics &characteristics) {
+	auto &transaction = context.transaction;
+	// Set isolation level before starting the transaction
+	transaction.SetIsolationLevel(characteristics.isolation_level);
+	transaction.SetAutoCommit(false);
+	if (characteristics.read_only) {
+		transaction.SetReadOnly();
+	}
+	transaction.SetInvalidationPolicy(characteristics.invalidation_policy);
+	transaction.SetAutoRollback(characteristics.auto_rollback);
+	if (Settings::Get<ImmediateTransactionModeSetting>(context)) {
+		auto databases = DatabaseManager::Get(context).GetDatabases(context);
+		for (auto &attached : databases) {
+			if (ValidChecker::IsInvalidated(*attached)) {
+				continue;
+			}
+			transaction.ActiveTransaction().GetTransaction(*attached);
+		}
+	}
+}
+
+} // namespace
+
 void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info) {
+	std::optional<TransactionCharacteristics> chained;
+	if (info.chain && !transaction.IsAutoCommit()) {
+		chained = {.isolation_level = transaction.GetIsolationLevel(),
+		           .read_only = transaction.ActiveTransaction().IsReadOnly(),
+		           .invalidation_policy = transaction.GetInvalidationPolicy(),
+		           .auto_rollback = transaction.GetAutoRollback()};
+	}
 	auto type = info.type;
 	if (type == TransactionType::COMMIT && transaction.HasActiveTransaction() &&
 	    ValidChecker::IsInvalidated(ActiveTransaction())) {
@@ -1093,23 +1132,10 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		} else if (info.modifier == TransactionModifierType::TRANSACTION_READ_WRITE) {
 			read_only = false;
 		}
-		// Set isolation level before starting the transaction
-		transaction.SetIsolationLevel(isolation);
-		transaction.SetAutoCommit(false);
-		if (read_only) {
-			transaction.SetReadOnly();
-		}
-		transaction.SetInvalidationPolicy(info.invalidation_policy);
-		transaction.SetAutoRollback(info.auto_rollback);
-		if (Settings::Get<ImmediateTransactionModeSetting>(*this)) {
-			auto databases = DatabaseManager::Get(*this).GetDatabases(*this);
-			for (auto &attached : databases) {
-				if (ValidChecker::IsInvalidated(*attached)) {
-					continue;
-				}
-				transaction.ActiveTransaction().GetTransaction(*attached);
-			}
-		}
+		OpenTransactionBlock(*this, {.isolation_level = isolation,
+		                             .read_only = read_only,
+		                             .invalidation_policy = info.invalidation_policy,
+		                             .auto_rollback = info.auto_rollback});
 		break;
 	}
 	case TransactionType::COMMIT:
@@ -1141,6 +1167,9 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	}
 	default:
 		throw NotImplementedException("Unrecognized transaction type!");
+	}
+	if (chained) {
+		OpenTransactionBlock(*this, *chained);
 	}
 }
 

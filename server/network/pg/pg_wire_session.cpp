@@ -858,11 +858,13 @@ std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
   return _txn_state->Commit();
 }
 
-void PgWireSession::AfterTxnStatement() {
+void PgWireSession::AfterTxnStatement(
+  std::optional<duckdb::transaction_t> block_before) {
   // BEGIN hands the block to the user (the Sync must not resolve it);
   // COMMIT/ROLLBACK closes it, which drops the portals it owned.
   _txn_state->TrackTxnStatement();
-  if (_txn_state->Closed()) {
+  const bool chained = block_before && _txn_state->Block() != block_before;
+  if (chained || _txn_state->Closed()) {
     _proto.DropTxnPortals();
   }
 }
@@ -1234,6 +1236,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
     wire->discard_rows = !step.ends_raw;
+    const auto block_before = _txn_state->Block();
     ClosingPending pending;
     auto result =
       co_await DriveStatementToResult(std::move(statement), pending, wire);
@@ -1257,7 +1260,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       WriteCommandTag(tag, *result, return_type);
     }
     if (step.type == duckdb::StatementType::TRANSACTION_STATEMENT) {
-      AfterTxnStatement();
+      AfterTxnStatement(block_before);
     }
   }
   co_return {};
@@ -2429,6 +2432,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
       const bool commit_rolls_back = _txn_state->StatusByte() == 'E' &&
                                      portal.stmt->Unbound() &&
                                      IsCommit(*portal.stmt->Unbound());
+      const auto block_before = _txn_state->Block();
       auto result = co_await DriveToResult(
         prepared, portal.bind_info.param_values, exec.pending, nullptr);
       if (commit_rolls_back) {
@@ -2448,7 +2452,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
           duckdb::StatementType::TRANSACTION_STATEMENT) {
         // COMMIT/ROLLBACK closes the block and drops the portals it owned
         // (incl. this one); portal dangles after, hence the co_return.
-        AfterTxnStatement();
+        AfterTxnStatement(block_before);
       }
       co_return {};
     }

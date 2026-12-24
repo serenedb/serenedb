@@ -466,6 +466,13 @@ class ImplicitTxnState {
     _open = true;
   }
 
+  std::optional<duckdb::transaction_t> Block() const {
+    if (_txn.IsAutoCommit() || !_txn.HasActiveTransaction()) {
+      return std::nullopt;
+    }
+    return _txn.ActiveTransaction().global_transaction_id;
+  }
+
   // After a TRANSACTION_STATEMENT: a still-open transaction is a user BEGIN
   // (hand ownership over), otherwise COMMIT/ROLLBACK closed it.
   void TrackTxnStatement() {

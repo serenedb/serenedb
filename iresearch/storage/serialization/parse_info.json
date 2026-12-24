@@ -1631,6 +1631,11 @@
         "id": 203,
         "name": "auto_rollback",
         "type": "bool"
+      },
+      {
+        "id": 16584,
+        "name": "chain",
+        "type": "bool"
       }
     ]
   },

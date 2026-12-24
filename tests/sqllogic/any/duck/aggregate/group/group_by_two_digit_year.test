@@ -1,4 +1,4 @@
-control show-column-names false
+show-column-names false
 
 
 statement ok

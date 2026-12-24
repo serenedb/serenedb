@@ -218,23 +218,50 @@ TEST_F(PrintTest, ATableWithEverything) {
     ") SORTED BY (id ASC NULLS LAST) WITH (compaction_interval = 0)";
   const std::string foreign =
     "CONSTRAINT again FOREIGN KEY (twice) REFERENCES public.orders(id)";
-  const std::string check =
-    "ALTER TABLE public.orders ADD CHECK (public.rate(id)) NOT VALID";
-  EXPECT_EQ(Create(object),
-            before + ", " + foreign + after + ";\n" + check);
+  const std::string check = "ADD CHECK (public.rate(id)) NOT VALID";
+  EXPECT_EQ(Create(object), before + ", " + foreign + after +
+                              ";\nALTER TABLE public.orders " + check);
   EXPECT_EQ(Create(object, Script::BeforeRows), before + after);
   const auto view = View();
   const Printer printer{view, kShop};
-  EXPECT_EQ(printer.AfterRows(*object),
-            "ALTER TABLE public.orders ADD " + foreign + ";\n" + check + ";\n");
+  EXPECT_EQ(
+    printer.AfterRows(*object),
+    "ALTER TABLE public.orders ADD " + foreign + ", " + check + ";\n");
   EXPECT_EQ(printer.ConstraintDefinition(*object, Stored(31)),
             "NOT NULL note");
   EXPECT_EQ(printer.ConstraintDefinition(*object, Stored(14)),
             "PRIMARY KEY (id)");
-  EXPECT_EQ(printer.ConstraintOf(*object, Stored(14)), "PRIMARY KEY(id)");
-  EXPECT_EQ(printer.KeyIndex(*object, object->As<TableDefinition>().constraints[1]),
+  const auto& key = object->As<TableDefinition>().constraints[1];
+  EXPECT_EQ(printer.ConstraintOf(*object, key), "PRIMARY KEY(id)");
+  EXPECT_EQ(printer.KeyIndex(*object, key),
             "CREATE UNIQUE INDEX orders_pkey ON public.orders USING inverted "
             "(id)");
+}
+
+TEST_F(PrintTest, AKeyKeepsHowItsCheckModeWasWritten) {
+  auto table = Orders();
+  auto& key = table.constraints[1];
+  key.check_mode = duckdb::ConstraintCheckMode::IMMEDIATE;
+  table.constraints.push_back({
+    .oid = Stored(32),
+    .index = Stored(33),
+    .type = Constraint::Type::Unique,
+    .check_mode = duckdb::ConstraintCheckMode::DEFERRED,
+    .name = "orders_id_note_key",
+    .columns = {kId, kNote},
+  });
+  EXPECT_EQ(Create(Make(kOrders, kPublicSchemaOid, "orders", std::move(table))),
+            "CREATE TABLE public.orders(id BIGINT PRIMARY KEY IMMEDIATE, note "
+            "public.mood, UNIQUE(id, note) DEFERRED)");
+}
+
+TEST_F(PrintTest, TemporaryObjects) {
+  const auto view = View();
+  const auto& mine = view.Get(OfSession(2));
+  EXPECT_EQ((Printer{view, kShop}.Create(mine)),
+            "CREATE TEMPORARY TABLE pg_temp.\"Mine\"()");
+  EXPECT_EQ((Printer{view, OfSession(1)}.Create(mine)),
+            "CREATE TABLE \"Mine\"()");
 }
 
 TEST_F(PrintTest, SequencesTypesAndSchemas) {
@@ -247,10 +274,10 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
     Make(Stored(40), kPublicSchemaOid, "numbers", std::move(sequence));
   EXPECT_EQ(Create(numbers),
             "CREATE SEQUENCE public.numbers INCREMENT BY 1 MINVALUE 1 MAXVALUE "
-            "100 START WITH 1 NO CYCLE OWNED BY public.orders.id");
+            "100 START 1 NO CYCLE OWNED BY public.orders.id");
   EXPECT_EQ(Create(numbers, Script::BeforeRows),
             "CREATE SEQUENCE public.numbers INCREMENT BY 1 MINVALUE 1 MAXVALUE "
-            "100 START WITH 1 NO CYCLE");
+            "100 START 1 NO CYCLE");
   const auto view = View();
   EXPECT_EQ((Printer{view, kShop}.AfterRows(*numbers)),
             "ALTER SEQUENCE public.numbers OWNED BY public.orders.id;\n");
@@ -266,15 +293,21 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
   positive.domain.emplace();
   positive.domain->not_null = true;
   positive.domain->default_value = duckdb::ConstantExpression::Integer(1);
-  positive.domain->checks = {{
-    .oid = Stored(43),
-    .name = "is_rated",
-    .expression = Call("rate", kRate, Listed(ColumnRef({"value"}))),
-  }};
+  const auto rated = [](Oid oid, std::string name, bool validated) {
+    return DomainCheck{
+      .oid = oid,
+      .name = std::move(name),
+      .expression = Call("rate", kRate, Listed(ColumnRef({"value"}))),
+      .validated = validated,
+    };
+  };
+  positive.domain->checks = {rated(Stored(43), "is_rated", true),
+                             rated(Stored(45), "later", false)};
   EXPECT_EQ(
     Create(Make(Stored(42), kPublicSchemaOid, "positive", std::move(positive))),
     "CREATE DOMAIN public.positive AS INTEGER DEFAULT 1 NOT NULL CONSTRAINT "
-    "is_rated CHECK(public.rate(VALUE))");
+    "is_rated CHECK(public.rate(VALUE));\nALTER DOMAIN public.positive ADD "
+    "CONSTRAINT later CHECK (public.rate(VALUE)) NOT VALID");
   EXPECT_EQ(Create(Make<SchemaDefinition>(Stored(44), kShop, "extra")),
             "CREATE SCHEMA extra");
 }
@@ -287,10 +320,10 @@ TEST_F(PrintTest, FunctionsAndMacros) {
   function.search_path = "\"$user\", public, lake.sales";
   function.body = "SELECT '$function$'";
   EXPECT_EQ(Create(Make(Stored(50), kPublicSchemaOid, "f", function)),
-            "CREATE FUNCTION public.f(x bigint)\n RETURNS text\n LANGUAGE "
-            "sql\n IMMUTABLE STRICT SECURITY DEFINER\n SET search_path TO "
-            "'$user', 'public', lake.sales\nAS $functionx$SELECT "
-            "'$function$'$functionx$");
+            "CREATE OR REPLACE FUNCTION public.f(x bigint)\n RETURNS text\n "
+            "LANGUAGE sql\n IMMUTABLE STRICT SECURITY DEFINER\n SET "
+            "search_path TO '$user', 'public', lake.sales\nAS "
+            "$functionx$SELECT '$function$'$functionx$");
 
   FunctionDefinition procedure;
   procedure.type = FunctionDefinition::Type::Procedure;
@@ -305,8 +338,9 @@ TEST_F(PrintTest, FunctionsAndMacros) {
   };
   procedure.body = "SELECT 1";
   EXPECT_EQ(Create(Make(Stored(51), kPublicSchemaOid, "p", procedure)),
-            "CREATE PROCEDURE public.p(IN x public.mood, INOUT y integer "
-            "DEFAULT 3)\n LANGUAGE sql\nAS $procedure$SELECT 1$procedure$");
+            "CREATE OR REPLACE PROCEDURE public.p(IN x public.mood, INOUT y "
+            "integer DEFAULT 3)\n LANGUAGE sql\nAS $procedure$SELECT "
+            "1$procedure$");
 
   FunctionDefinition table = Rate();
   table.returns_set = true;
@@ -317,6 +351,10 @@ TEST_F(PrintTest, FunctionsAndMacros) {
   const Printer printer{view, kShop};
   EXPECT_EQ(printer.Result(*rows), "TABLE(i integer, s text)");
   EXPECT_EQ(printer.Arguments(*rows, true), "x bigint");
+  table.parameters.push_back({.name = "i", .mode = Parameter::Mode::Out});
+  EXPECT_EQ(
+    printer.Result(*Make(Stored(54), kPublicSchemaOid, "outs", table)),
+    "SETOF record");
 
   FunctionDefinition macro;
   macro.type = FunctionDefinition::Type::ScalarMacro;
@@ -342,6 +380,7 @@ TEST_F(PrintTest, IndexesFollowTheirRelation) {
       .options = {{"m", duckdb::Value::INTEGER(32)},
                   {"metric", duckdb::Value{"cosine"}}},
     },
+    {.column = kId, .method = "plain"},
   };
   index.included = {
     {.column = kId},
@@ -354,8 +393,71 @@ TEST_F(PrintTest, IndexesFollowTheirRelation) {
   EXPECT_EQ(Create(Make(Stored(60), kOrders, "search", std::move(index))),
             "CREATE UNIQUE INDEX search ON \"Sales\".invoices USING inverted "
             "(note \"Sales\".words, public.rate(number), note hnsw (m = 32, "
-            "metric = 'cosine')) INCLUDE (number, note included (distinct = "
-            "'exact')) WITH (reindex_interval = 5)");
+            "metric = 'cosine'), number plain ()) INCLUDE (number, note "
+            "included (distinct = 'exact')) WITH (reindex_interval = 5)");
+}
+
+TEST_F(PrintTest, ADictionaryIsAChainOfStages) {
+  const auto pipe = [](std::unique_ptr<duckdb::ParsedExpression> left,
+                       std::unique_ptr<duckdb::ParsedExpression> right) {
+    auto call = Call("|", 0, Listed(std::move(left), std::move(right)));
+    call->IsOperatorMutable() = true;
+    return call;
+  };
+  DictionaryDefinition dictionary;
+  dictionary.stages = pipe(pipe(Call("a", 0, {}), Call("b", 0, {})),
+                           pipe(Call("c", 0, {}), Call("d", 0, {})));
+  dictionary.features = std::to_underlying(irs::IndexFeatures::Freq |
+                                           irs::IndexFeatures::Pos);
+  EXPECT_EQ(Create(Make(Stored(62), kSales, "chain", std::move(dictionary))),
+            "CREATE TEXT SEARCH DICTIONARY \"Sales\".chain AS a() | b() | "
+            "(c() | d()) WITH (frequency, position)");
+}
+
+TEST_F(PrintTest, RolesAndTheirRights) {
+  constexpr auto kAlice = Stored(80);
+  constexpr auto kBob = Stored(81);
+  Put(Make<RoleDefinition>(kAlice, 0, "alice"));
+  Put(Make<RoleDefinition>(kBob, 0, "Bob"));
+  EXPECT_EQ(Create(Make<MembershipDefinition>(
+              Stored(82), 0, "",
+              {.role = kAlice, .member = kBob, .grantor = kAlice})),
+            "GRANT alice TO \"Bob\" WITH ADMIN FALSE, INHERIT TRUE, SET TRUE "
+            "GRANTED BY alice");
+  EXPECT_EQ(
+    Create(Make<SettingDefinition>(
+      Stored(83), 0, "",
+      {
+        .database = kShop,
+        .role = kAlice,
+        .values = {{"search_path", "a, \"b c\""}, {"threads", "4"}},
+      })),
+    "ALTER ROLE alice IN DATABASE shop SET search_path TO 'a', 'b c';\n"
+    "ALTER ROLE alice IN DATABASE shop SET threads TO '4'");
+  EXPECT_EQ(Create(Make<SettingDefinition>(
+              Stored(84), 0, "",
+              {.database = kShop, .values = {{"search_path", ""}}})),
+            "ALTER DATABASE shop SET search_path TO ''");
+  auto defaults = MakeObject<DefaultPrivilegesDefinition>(
+    Stored(85), 0, "",
+    {.role = kAlice, .schema = kSales, .objects = Kind::Table});
+  defaults.header.grants_given = true;
+  defaults.header.grants = {
+    {.role = kPublic, .rights = AclMode::Select},
+    {
+      .role = kBob,
+      .rights = AclMode::Select | AclMode::Insert,
+      .options = AclMode::Insert,
+    },
+  };
+  EXPECT_EQ(
+    Create(std::make_shared<const Object>(std::move(defaults))),
+    "ALTER DEFAULT PRIVILEGES FOR ROLE alice IN SCHEMA \"Sales\" GRANT SELECT "
+    "ON TABLES TO PUBLIC;\n"
+    "ALTER DEFAULT PRIVILEGES FOR ROLE alice IN SCHEMA \"Sales\" GRANT SELECT "
+    "ON TABLES TO \"Bob\";\n"
+    "ALTER DEFAULT PRIVILEGES FOR ROLE alice IN SCHEMA \"Sales\" GRANT INSERT "
+    "ON TABLES TO \"Bob\" WITH GRANT OPTION");
 }
 
 TEST_F(PrintTest, ATriggerNamesTheColumnsOfToday) {
@@ -378,16 +480,19 @@ TEST_F(PrintTest, AJobComesAfterTheRowsAndKeepsItsPath) {
   job.work = "SELECT 'x'";
   job.search_path = "sales, public";
   job.suspended = true;
+  const std::string text =
+    "CREATE JOB public.nightly EVERY INTERVAL '1 day' SUSPENDED AS ";
+  EXPECT_EQ(Create(Make(Stored(90), kPublicSchemaOid, "nightly", job)),
+            text + "SELECT 'x'");
+  job.quoted = true;
+  const std::string quoted = text + "'SELECT ''x'''";
   const auto nightly =
     Make(Stored(90), kPublicSchemaOid, "nightly", std::move(job));
-  const std::string text =
-    "CREATE JOB public.nightly EVERY INTERVAL '1 day' SUSPENDED AS 'SELECT "
-    "''x'''";
-  EXPECT_EQ(Create(nightly), text);
+  EXPECT_EQ(Create(nightly), quoted);
   EXPECT_EQ(Create(nightly, Script::BeforeRows), "");
   const auto view = View();
   EXPECT_EQ((Printer{view, kShop}.AfterRows(*nightly)),
-            "SET search_path TO 'sales', 'public';\n" + text +
+            "SET search_path TO 'sales', 'public';\n" + quoted +
               ";\nSET search_path TO '';\n");
 }
 
@@ -464,8 +569,8 @@ TEST_F(PrintTest, AParameterBehindTheNameOfItsFunction) {
   auto function = Rate();
   function.body = StoredExpression{ColumnRef({"rate", "x"}, kRate, 1)};
   EXPECT_EQ(Create(Make(kRate, kPublicSchemaOid, "worth", std::move(function))),
-            "CREATE FUNCTION public.worth(x bigint)\n RETURNS text\n LANGUAGE "
-            "sql\nRETURN worth.x");
+            "CREATE OR REPLACE FUNCTION public.worth(x bigint)\n RETURNS "
+            "text\n LANGUAGE sql\nRETURN worth.x");
 }
 
 TEST_F(PrintTest, StringsThatNameAnObject) {
@@ -490,11 +595,38 @@ TEST_F(PrintTest, StringsThatNameAnObject) {
 TEST_F(PrintTest, CommentsOfAnObjectAndItsParts) {
   auto orders = MakeObject(kOrders, kPublicSchemaOid, "orders", Orders());
   orders.header.comment = "it's here";
-  orders.header.parts = {{.oid = kNote, .comment = "text"}, {.oid = kId}};
+  orders.header.parts = {
+    {.oid = kNote, .comment = "text"},
+    {.oid = kId},
+    {.oid = Stored(14), .comment = "key"},
+    {.oid = Stored(15), .comment = "index"},
+  };
   const auto view = View();
-  EXPECT_EQ((Printer{view, kShop}.Comments(orders)),
+  const Printer printer{view, kShop};
+  EXPECT_EQ(printer.Comments(orders),
             "COMMENT ON TABLE public.orders IS 'it''s here';\n"
-            "COMMENT ON COLUMN public.orders.note IS 'text';\n");
+            "COMMENT ON COLUMN public.orders.note IS 'text';\n"
+            "COMMENT ON CONSTRAINT orders_pkey ON public.orders IS 'key';\n"
+            "COMMENT ON INDEX public.orders_pkey IS 'index';\n");
+
+  auto rate = MakeObject(kRate, kPublicSchemaOid, "rate", Rate());
+  rate.header.comment = "r";
+  EXPECT_EQ(printer.Comments(rate),
+            "COMMENT ON FUNCTION public.rate(bigint) IS 'r';\n");
+
+  TypeDefinition positive;
+  positive.type = LogicalType::INTEGER;
+  positive.domain.emplace();
+  positive.domain->not_null = true;
+  positive.domain->not_null_oid = Stored(46);
+  positive.domain->not_null_name = "positive_not_null";
+  auto domain =
+    MakeObject(Stored(42), kPublicSchemaOid, "positive", std::move(positive));
+  domain.header.parts = {{.oid = Stored(46), .comment = "n"}};
+  EXPECT_EQ(printer.Comments(domain),
+            "COMMENT ON CONSTRAINT positive_not_null ON DOMAIN public.positive "
+            "IS 'n';\n");
+  EXPECT_EQ(printer.ConstraintDefinition(domain, Stored(46)), "NOT NULL");
 }
 
 }  // namespace

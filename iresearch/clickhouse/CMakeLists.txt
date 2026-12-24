@@ -4,7 +4,6 @@ build_extension_library(
   clickhouse_dialect.cpp
   clickhouse_session.cpp
   clickhouse_source.cpp
-  clickhouse_statement.cpp
   clickhouse_types.cpp
   clickhouse_writer.cpp
 )

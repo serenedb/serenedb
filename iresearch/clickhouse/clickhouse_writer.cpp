@@ -23,7 +23,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/common/string_util.hpp>
+#include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -66,11 +66,11 @@ std::vector<duckdb::Identifier> NamesOf(const catalog::RemoteObject& object,
 
 class Insert final : public catalog::RemoteSink {
  public:
-  Insert(ClickHouseChannel channel, const catalog::RemoteObject& object,
+  Insert(const ClickHouseChannel& channel, const catalog::RemoteObject& object,
          std::span<const uint32_t> columns)
-    : _channel{std::move(channel)},
+    : _channel{channel},
       _writer{_channel.context, SentTypes(object, columns),
-              NamesOf(object, columns), _channel.settings->compression} {
+              NamesOf(object, columns), _channel.settings.compression} {
     const auto& own = OwnOf(object);
     _checked.reserve(columns.size());
     std::string names;
@@ -83,6 +83,7 @@ class Insert final : public catalog::RemoteSink {
     _sql = absl::StrCat("INSERT INTO ", own.from, columns.empty() ? "" : " (",
                         names, columns.empty() ? "" : ")", " FORMAT ",
                         columns.empty() ? "JSONEachRow" : "ArrowStream");
+    irs::aws::AppendUriEncoded(_params, _sql, true);
     if (!columns.empty()) {
       _sent.Initialize(_channel.context, SentTypes(object, columns));
     }
@@ -125,22 +126,22 @@ class Insert final : public catalog::RemoteSink {
       return;
     }
     ClickHouseExecute(
-      _channel,
-      {
-        .op = "inserting",
-        .sql = _sql,
-        .params = absl::StrCat("&query=", duckdb::StringUtil::URLEncode(_sql)),
-        .body = _empty_rows.empty()
-                  ? _writer.Body()
-                  : std::vector<std::span<const char>>{_empty_rows},
-        .writes = true,
-      });
+      _channel, {
+                  .op = "inserting",
+                  .sql = _sql,
+                  .params = _params,
+                  .body = _empty_rows.empty()
+                            ? _writer.Body()
+                            : std::vector<std::span<const char>>{_empty_rows},
+                  .writes = true,
+                });
     _writer.Clear();
     _empty_rows.clear();
   }
 
-  ClickHouseChannel _channel;
+  const ClickHouseChannel _channel;
   std::string _sql;
+  std::string _params = "&query=";
   std::vector<const ClickHouseType*> _checked;
   duckdb::DataChunk _sent;
   ClickHouseArrowWriter _writer;
@@ -150,9 +151,9 @@ class Insert final : public catalog::RemoteSink {
 
 class Mutation final : public catalog::RemoteSink {
  public:
-  Mutation(ClickHouseChannel channel, const catalog::RemoteObject& object,
+  Mutation(const ClickHouseChannel& channel, const catalog::RemoteObject& object,
            const catalog::WriteRequest& request)
-    : _channel{std::move(channel)},
+    : _channel{channel},
       _object{object},
       _given{request.given.begin(), request.given.end()},
       _defaults{request.defaults.begin(), request.defaults.end()},
@@ -269,7 +270,7 @@ class Mutation final : public catalog::RemoteSink {
     }
   }
 
-  ClickHouseChannel _channel;
+  const ClickHouseChannel _channel;
   const catalog::RemoteObject& _object;
   std::vector<uint32_t> _given;
   std::vector<uint32_t> _defaults;
@@ -281,12 +282,12 @@ class Mutation final : public catalog::RemoteSink {
 }  // namespace
 
 std::unique_ptr<catalog::RemoteSink> ClickHouseWrite(
-  ClickHouseChannel channel, const catalog::RemoteObject& object,
+  const ClickHouseChannel& channel, const catalog::RemoteObject& object,
   const catalog::WriteRequest& request) {
   if (request.kind == catalog::WriteKind::Insert) {
-    return std::make_unique<Insert>(std::move(channel), object, request.given);
+    return std::make_unique<Insert>(channel, object, request.given);
   }
-  return std::make_unique<Mutation>(std::move(channel), object, request);
+  return std::make_unique<Mutation>(channel, object, request);
 }
 
 }  // namespace sdb::remote

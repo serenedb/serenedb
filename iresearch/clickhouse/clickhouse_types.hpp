@@ -47,9 +47,17 @@ enum class ClickHouseTime : uint8_t {
 };
 
 struct ClickHouseEnum {
-  explicit ClickHouseEnum(std::vector<std::pair<int16_t, std::string>> entries);
+  static constexpr int32_t kUnknown = -1;
 
-  std::vector<int16_t> values;
+  struct Entry {
+    int16_t value;
+    std::string label;
+  };
+
+  explicit ClickHouseEnum(std::span<const Entry> entries);
+
+  int32_t first = 0;
+  std::vector<int32_t> positions;
   duckdb::Vector labels;
 };
 
@@ -57,7 +65,7 @@ struct ClickHouseType {
   duckdb::LogicalType type;
   std::string wire;
   ClickHouseTime time = ClickHouseTime::None;
-  std::shared_ptr<const ClickHouseEnum> labels;
+  std::unique_ptr<const ClickHouseEnum> labels;
   std::vector<ClickHouseType> children;
 };
 
@@ -73,7 +81,6 @@ struct ClickHouseOwn final : SqlOwn {
   SqlVirtualColumn row_id_column;
 };
 
-std::optional<ClickHouseType> ParseClickHouseType(std::string_view text);
 void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
                          std::string name, std::string type,
                          bool binary_as_blob);
@@ -91,6 +98,7 @@ void CheckClickHouseRange(const ClickHouseType& type, duckdb::Vector& vector,
                           duckdb::idx_t count);
 
 duckdb::LogicalType ClickHouseSendType(const duckdb::LogicalType& type);
+duckdb::LogicalType ClickHouseStoredType(const duckdb::LogicalType& type);
 std::string ClickHouseTypeName(const duckdb::LogicalType& type, bool nullable);
 std::string ClickHouseLiteral(const duckdb::Value& value);
 

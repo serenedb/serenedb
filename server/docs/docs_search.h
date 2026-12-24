@@ -29,10 +29,6 @@
 
 #include "docs/docs_index_data.h"
 
-namespace duckdb {
-
-}
-
 namespace sdb::docs {
 
 struct Entry {

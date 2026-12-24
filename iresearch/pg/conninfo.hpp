@@ -151,7 +151,7 @@ struct ConnInfo {
 };
 
 struct ConnInfoValue {
-  std::string name;
+  std::string_view name;
   std::string value;
 };
 

@@ -655,10 +655,12 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableFunction(
 	return std::move(result);
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableSubquery(PEGTransformer &transformer,
-                                                                          const std::optional<bool> &lateral,
-                                                                          std::unique_ptr<TableRef> subquery_reference) {
-	return subquery_reference;
+std::unique_ptr<TableRef>
+PEGTransformerFactory::TransformNearestTableSubquery(
+  PEGTransformer&, const std::optional<bool>& lateral,
+  std::unique_ptr<TableRef> subquery) {
+  subquery->Cast<SubqueryRef>().lateral = lateral.value_or(false);
+  return subquery;
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestBaseTableRef(
@@ -1387,22 +1389,24 @@ PEGTransformerFactory::TransformDistinctOnTargets(PEGTransformer &transformer,
 	return expression;
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(PEGTransformer &transformer,
-                                                                   const std::optional<Identifier> &table_alias_colon,
-                                                                   const std::optional<bool> &lateral,
-                                                                   std::unique_ptr<TableRef> subquery_reference,
-                                                                   const std::optional<TableAlias> &table_alias) {
-	if (table_alias_colon && table_alias) {
-		throw ParserException("Table reference %s cannot have two aliases", subquery_reference->ToString());
-	}
-	if (table_alias_colon) {
-		subquery_reference->alias = *table_alias_colon;
-	}
-	if (table_alias) {
-		subquery_reference->alias = table_alias->name;
-		subquery_reference->column_name_alias = table_alias->column_name_alias;
-	}
-	return subquery_reference;
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
+  PEGTransformer&, const std::optional<Identifier>& table_alias_colon,
+  const std::optional<bool>& lateral, std::unique_ptr<TableRef> subquery,
+  const std::optional<TableAlias>& table_alias) {
+  if (table_alias_colon && table_alias) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Table reference ", subquery->ToString(),
+                            " cannot have two aliases"));
+  }
+  subquery->Cast<SubqueryRef>().lateral = lateral.value_or(false);
+  if (table_alias_colon) {
+    subquery->alias = *table_alias_colon;
+  }
+  if (table_alias) {
+    subquery->alias = table_alias->name;
+    subquery->column_name_alias = table_alias->column_name_alias;
+  }
+  return subquery;
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(PEGTransformer &transformer,

@@ -26,8 +26,10 @@
 #include <absl/strings/str_join.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <utility>
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/parser/parsed_data/alter_role_info.hpp"
 
 namespace duckdb {
 namespace {
@@ -38,29 +40,19 @@ bool IsMacro(Type type) {
   return type == Type::ScalarMacro || type == Type::TableMacro;
 }
 
-std::string ParameterToString(const ParsedParameter& parameter) {
-  using Mode = sdb::catalog::Parameter::Mode;
-  std::vector<std::string> parts;
-  if (parameter.mode != Mode::In) {
-    parts.push_back(
-      absl::AsciiStrToUpper(magic_enum::enum_name(parameter.mode)));
+std::string MacroBody(const ParsedFunction& macro) {
+  if (const auto* expression =
+        std::get_if<std::shared_ptr<const ParsedExpression>>(&macro.body)) {
+    return absl::StrCat("(", (*expression)->ToString(), ")");
   }
-  if (!parameter.name.empty()) {
-    parts.push_back(SQLIdentifier::ToString(parameter.name));
-  }
-  if (parameter.type) {
-    parts.push_back(parameter.type->ToString());
-  }
-  if (parameter.default_value) {
-    parts.push_back(
-      absl::StrCat("DEFAULT ", parameter.default_value->ToString()));
-  }
-  return absl::StrJoin(parts, " ");
+  const auto& queries =
+    std::get<std::vector<std::shared_ptr<const QueryNode>>>(macro.body);
+  return absl::StrCat("TABLE (", queries.front()->ToString(), ")");
 }
 
 }  // namespace
 
-std::string FunctionAttributes::ToString() const {
+std::string FunctionAttributes::Flags() const {
   std::string sql;
   if (volatility) {
     absl::StrAppend(&sql, " ",
@@ -73,28 +65,54 @@ std::string FunctionAttributes::ToString() const {
     absl::StrAppend(&sql, " SECURITY ",
                     *security_definer ? "DEFINER" : "INVOKER");
   }
-  if (search_path) {
-    absl::StrAppend(&sql, " SET search_path TO ",
-                    SQLString::ToString(*search_path));
-  } else if (current_search_path) {
-    absl::StrAppend(&sql, " SET search_path FROM CURRENT");
-  } else if (reset_search_path) {
-    absl::StrAppend(&sql, " RESET search_path");
-  }
   return sql;
 }
 
-std::string ParsedFunction::ToString(Type type) const {
-  auto sql = absl::StrCat(
-    "(",
-    absl::StrJoin(parameters, ", ",
-                  [](std::string* out, const ParsedParameter& parameter) {
-                    out->append(ParameterToString(parameter));
-                  }),
-    ")");
+std::string FunctionAttributes::SearchPath() const {
+  if (!search_path && !current_search_path && !reset_search_path) {
+    return {};
+  }
+  const SettingChange change{
+    .name = "search_path",
+    .value = search_path,
+    .from_current = current_search_path,
+  };
+  return absl::StrCat(" ", change.ToString());
+}
+
+std::string FunctionAttributes::ToString() const {
+  return absl::StrCat(Flags(), SearchPath());
+}
+
+std::string ParsedFunction::Arguments(Type type,
+                                      std::string_view before_default) const {
+  using Mode = sdb::catalog::Parameter::Mode;
+  return absl::StrJoin(
+    parameters, ", ", [&](std::string* out, const ParsedParameter& parameter) {
+      std::string_view space;
+      const auto add = [&](std::string_view part) {
+        absl::StrAppend(out, std::exchange(space, " "), part);
+      };
+      if (parameter.mode != Mode::In || type == Type::Procedure) {
+        add(absl::AsciiStrToUpper(magic_enum::enum_name(parameter.mode)));
+      }
+      if (!parameter.name.empty()) {
+        add(SQLIdentifier::ToString(parameter.name));
+      }
+      if (parameter.type) {
+        add(parameter.type->ToString());
+      }
+      if (parameter.default_value && !before_default.empty()) {
+        absl::StrAppend(out, before_default,
+                        parameter.default_value->ToString());
+      }
+    });
+}
+
+std::string ParsedFunction::Returns() const {
   if (returns_table) {
-    absl::StrAppend(
-      &sql, " RETURNS TABLE (",
+    return absl::StrCat(
+      "TABLE(",
       absl::StrJoin(result, ", ",
                     [](std::string* out, const ParsedResultColumn& column) {
                       absl::StrAppend(out,
@@ -102,31 +120,45 @@ std::string ParsedFunction::ToString(Type type) const {
                                       column.type.ToString());
                     }),
       ")");
-  } else if (!result.empty()) {
-    absl::StrAppend(&sql, " RETURNS ", returns_set ? "SETOF " : "",
-                    result.front().type.ToString());
   }
-  if (!IsMacro(type)) {
-    absl::StrAppend(&sql, " LANGUAGE sql");
+  return result.empty()
+           ? std::string{}
+           : absl::StrCat(returns_set ? "SETOF " : "",
+                          result.size() > 1 ? "record"
+                                            : result.front().type.ToString());
+}
+
+std::string ParsedFunction::ToString(Type type) const {
+  if (IsMacro(type)) {
+    return absl::StrCat("(", Arguments(type, " := "), ")",
+                        attributes.ToString(), " AS ", MacroBody(*this));
   }
-  absl::StrAppend(&sql, attributes.ToString());
+  auto sql = absl::StrCat("(", Arguments(type, " DEFAULT "), ")\n");
+  const auto add_line = [&](std::string_view keyword, std::string_view line) {
+    if (!line.empty()) {
+      absl::StrAppend(&sql, keyword, line, "\n");
+    }
+  };
+  add_line(" RETURNS ", Returns());
+  add_line(" LANGUAGE ", "sql");
+  add_line({}, attributes.Flags());
+  add_line({}, attributes.SearchPath());
   std::visit(
     absl::Overload{
       [&](std::string_view text) {
-        absl::StrAppend(&sql, " AS ", SQLString::ToString(text));
+        std::string tag = type == Type::Procedure ? "$procedure" : "$function";
+        while (text.contains(tag)) {
+          tag.push_back('x');
+        }
+        absl::StrAppend(&sql, "AS ", tag, "$", text, tag, "$");
       },
       [&](const std::shared_ptr<const ParsedExpression>& expression) {
-        absl::StrAppend(&sql, IsMacro(type) ? " AS " : " RETURN ",
-                        expression->ToString());
+        absl::StrAppend(&sql, "RETURN ", expression->ToString());
       },
       [&](const std::vector<std::shared_ptr<const QueryNode>>& queries) {
-        if (IsMacro(type)) {
-          absl::StrAppend(&sql, " AS TABLE ", queries.front()->ToString());
-          return;
-        }
-        absl::StrAppend(&sql, " BEGIN ATOMIC ");
+        absl::StrAppend(&sql, "BEGIN ATOMIC\n");
         for (const auto& query : queries) {
-          absl::StrAppend(&sql, query->ToString(), "; ");
+          absl::StrAppend(&sql, " ", query->ToString(), ";\n");
         }
         absl::StrAppend(&sql, "END");
       },
@@ -140,7 +172,7 @@ std::string CreateFunctionInfo::ToString() const {
     Head(IsMacro(type)             ? "MACRO"
          : type == Type::Procedure ? "PROCEDURE"
                                    : "FUNCTION"),
-    " ",
+    IsMacro(type) ? " " : "",
     absl::StrJoin(overloads, ", ",
                   [&](std::string* out, const ParsedFunction& overload) {
                     out->append(overload.ToString(type));

@@ -21,39 +21,11 @@
 #include "pg/catalog/functions/functions.h"
 
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <memory>
 #include <utility>
 
 namespace sdb::pg {
-
-void RegisterScalars(duckdb::BuiltinFunctions& loader,
-                     duckdb::init_local_state_t init,
-                     std::span<const SystemScalar> functions) {
-  for (const auto& [name, arguments, result, function, stability, fallible] :
-       functions) {
-    duckdb::ScalarFunction scalar{name,    arguments, result, function,
-                                  nullptr, nullptr,   init};
-    scalar.SetStability(stability);
-    if (fallible) {
-      scalar.SetFallible();
-    }
-    loader.AddFunction(std::move(scalar));
-  }
-}
-
-void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view name,
-                    duckdb::FunctionStability stability,
-                    duckdb::init_local_state_t init,
-                    std::span<const duckdb::ScalarFunction> functions) {
-  duckdb::ScalarFunctionSet set{std::string{name}};
-  for (auto function : functions) {
-    function.SetStability(stability);
-    if (init) {
-      function.SetInitStateCallback(init);
-    }
-    set.AddFunction(std::move(function));
-  }
-  loader.AddFunction(std::move(set));
-}
+namespace {
 
 std::unique_ptr<duckdb::Expression> BindNull(
   duckdb::FunctionBindExpressionInput& input) {
@@ -61,9 +33,32 @@ std::unique_ptr<duckdb::Expression> BindNull(
     duckdb::Value{input.bound_function.GetReturnType()});
 }
 
+}  // namespace
+
+void RegisterScalars(duckdb::BuiltinFunctions& loader,
+                     std::span<const SystemScalar> functions) {
+  for (auto [name, function, stability, fallible] : functions) {
+    function.name = name;
+    function.SetStability(stability);
+    if (fallible) {
+      function.SetFallible();
+    }
+    loader.AddFunction(std::move(function));
+  }
+}
+
+duckdb::ScalarFunction NullScalar(std::vector<duckdb::LogicalType> arguments,
+                                  duckdb::LogicalType result) {
+  duckdb::ScalarFunction function{std::move(arguments), std::move(result),
+                                  nullptr};
+  function.SetBindExpressionCallback(BindNull);
+  return function;
+}
+
 void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterMiscFunctions(loader);
   RegisterSessionFunctions(loader);
+  RegisterStatisticsFunctions(loader);
   RegisterDescriptionFunctions(loader);
   RegisterObjectAddressFunctions(loader);
   RegisterAclFunctions(loader);

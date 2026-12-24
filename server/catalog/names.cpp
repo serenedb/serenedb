@@ -317,18 +317,22 @@ std::string WrapperGrantsName(Oid wrapper) {
   return name;
 }
 
+ColumnNames NamesOfColumns(const TableDefinition& table) {
+  ColumnNames names;
+  names.reserve(table.columns.size());
+  for (const auto& column : table.columns) {
+    names.emplace(column.oid, column.name);
+  }
+  return names;
+}
+
 std::string DefaultConstraintName(const Header& header,
-                                  const TableDefinition& table,
+                                  const ColumnNames& names,
                                   const Constraint& constraint) {
-  const auto name_of = [&](Oid oid) -> const std::string* {
-    const auto it = absl::c_find_if(
-      table.columns, [&](const Column& column) { return column.oid == oid; });
-    return it == table.columns.end() ? nullptr : &it->name;
-  };
   const auto columns = [&] {
     return absl::StrJoin(constraint.columns, "_",
                          [&](std::string* out, Oid column) {
-                           out->append(*name_of(column));
+                           out->append(names.at(column));
                          });
   };
   switch (constraint.type) {
@@ -342,17 +346,18 @@ std::string DefaultConstraintName(const Header& header,
     case Foreign:
       return absl::StrCat(header.name, "_", columns(), "_fkey");
     case Check: {
-      const std::string* only = nullptr;
+      auto only = names.end();
       for (const auto used : UsesOf(*constraint.check)) {
-        if (const auto* name = name_of(used)) {
-          if (only) {
+        if (const auto it = names.find(used); it != names.end()) {
+          if (only != names.end()) {
             return absl::StrCat(header.name, "_check");
           }
-          only = name;
+          only = it;
         }
       }
-      return only ? absl::StrCat(header.name, "_", *only, "_check")
-                  : absl::StrCat(header.name, "_check");
+      return only == names.end()
+               ? absl::StrCat(header.name, "_check")
+               : absl::StrCat(header.name, "_", only->second, "_check");
     }
   }
 }

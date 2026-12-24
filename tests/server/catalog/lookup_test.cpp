@@ -198,15 +198,15 @@ class LookupTest : public ::testing::Test {
         return NameOf(nullptr);
       }
       const auto* local = std::get_if<LocalRelation>(&*found);
-      return NameOf(local ? local->object.get()
-                          : std::get<SystemRelation>(*found).object.get());
+      return NameOf(local ? local->object
+                          : std::get<SystemRelation>(*found).object);
     });
   }
 
   std::string Any(const Lookup& names, NameSet set,
                   std::string_view text) const {
     const auto name = duckdb::QualifiedName::Parse(text);
-    return Answer([&] { return NameOf(names.Find(set, {.name = name}).get()); });
+    return Answer([&] { return NameOf(names.Find(set, {.name = name})); });
   }
 
   std::string Functions(const Lookup& names, std::string_view text,
@@ -215,7 +215,7 @@ class LookupTest : public ::testing::Test {
     return Answer([&] {
       return absl::StrJoin(
         names.FindFunctions({.name = name}, arguments), " ",
-        [&](std::string* out, const ObjectPtr& function) {
+        [&](std::string* out, const Object* function) {
           absl::StrAppend(out, Printer{_view, kShop}.Signature(*function));
         });
     });
@@ -224,9 +224,9 @@ class LookupTest : public ::testing::Test {
   std::string Target(const Lookup& names, std::string_view text,
                      bool temporary = false) const {
     const auto name = duckdb::QualifiedName::Parse(text);
-    return Answer([&] -> std::string {
-      const auto schema = names.SchemaToCreateIn({.name = name}, temporary);
-      return NameOf(_view.Find(schema).get());
+    return Answer([&] {
+      const auto target = names.WhereToCreate({.name = name}, temporary);
+      return NameOf(_view.Find(target.schema).get());
     });
   }
 
@@ -338,8 +338,8 @@ TEST_F(LookupTest, BuiltinTypesThatPostgresLacksComeLast) {
 }
 
 TEST_F(LookupTest, FunctionsByNumberAndNamesOfArguments) {
-  const std::vector<std::string> b{"b"};
-  const std::vector<std::string> d{"d"};
+  const std::vector<std::string_view> b{"b"};
+  const std::vector<std::string_view> d{"d"};
   const auto names = With("public, sales");
   constexpr std::string_view kPublicOne = "public.f(integer)";
   constexpr std::string_view kSales =
@@ -355,7 +355,10 @@ TEST_F(LookupTest, FunctionsByNumberAndNamesOfArguments) {
   EXPECT_EQ(Functions(names, "g", {.count = 1}), "");
   const std::vector<LogicalType> two{LogicalType::INTEGER,
                                      LogicalType::INTEGER};
-  EXPECT_EQ(Functions(names, "f", {.types = &two}), kSales);
+  EXPECT_EQ(Functions(names, "f", {.types = &two}),
+            "sales.f(integer, integer)");
+  const std::vector<LogicalType> text{LogicalType::VARCHAR};
+  EXPECT_EQ(Functions(names, "f", {.types = &text}), "");
 }
 
 TEST_F(LookupTest, WhereANewObjectGoes) {
@@ -464,7 +467,7 @@ TEST_F(LookupTest, StoredReferencesDoNotLookAtNames) {
     return Answer([&] {
       const auto relation = With("").GetRelation(
         duckdb::Reference{.oid = oid}, seen, {}, nullptr);
-      return NameOf(std::get<LocalRelation>(relation).object.get());
+      return NameOf(std::get<LocalRelation>(relation).object);
     });
   };
   EXPECT_EQ(get(Stored(41)), "shop.sales.orders");

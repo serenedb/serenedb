@@ -20,22 +20,27 @@
 
 #pragma once
 
+#include <cstdint>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/parser/sql_statement.hpp>
 #include <memory>
-#include <string>
+#include <span>
+#include <vector>
 
-#include "catalog/object.h"
-#include "catalog/source.h"
+#include "catalog/log.h"
+#include "catalog/transactions.h"
+#include "catalog/version.h"
+#include "search/store.h"
 
-namespace sdb::remote {
+namespace sdb::search {
 
-std::string ClickHouseStatement(duckdb::ClientContext& context,
-                                const catalog::Object& server,
-                                const duckdb::SQLStatement& statement,
-                                const catalog::RemotePath& target,
-                                const catalog::RemoteObject* object);
-std::shared_ptr<catalog::RemoteObject> PlannedClickHouseTable(
-  const duckdb::SQLStatement& create, const catalog::RemotePath& target);
+std::vector<std::shared_ptr<Store>> StoresOf(
+  const catalog::CatalogVersion& version);
+bool RecoverSearchStorages(duckdb::ClientContext& context,
+                           std::span<const std::shared_ptr<Store>> tables);
+void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores);
+std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view);
+std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables);
+std::vector<catalog::RecordBuffer> SnapshotRecords(
+  std::span<const TableSnapshot> tables, duckdb::ClientContext* context);
 
-}  // namespace sdb::remote
+}  // namespace sdb::search

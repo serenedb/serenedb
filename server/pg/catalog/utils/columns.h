@@ -30,14 +30,17 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
+#include "catalog/builtin.h"
 #include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/print.h"
 #include "catalog/view.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
 
@@ -108,12 +111,35 @@ std::vector<std::string> KeyAttributeNames(const catalog::Object& table,
 
 struct Attribute {
   std::string name;
-  catalog::Oid part = 0;
+  catalog::Oid oid = 0;
 };
 
-std::vector<Attribute> AttributesOf(duckdb::ClientContext& context,
-                                    const catalog::CatalogView& view,
-                                    const Relation& relation);
+using AttributeKey = std::variant<std::string_view, int32_t>;
+
+std::vector<Attribute> ComputedAttributes(const Session& session,
+                                          const Relation& relation);
+
+template<typename Each>
+auto WithAttributes(const Session& session, const Relation& relation,
+                    Each&& each) {
+  const auto& object = *relation.object;
+  if (!relation.key) {
+    if (const auto* table = object.If<catalog::TableDefinition>()) {
+      return each(table->columns);
+    }
+    if (const auto* system = object.If<catalog::SystemTableDefinition>()) {
+      return each(system->columns);
+    }
+    if (object.header.kind == catalog::Kind::View) {
+      return each(ViewColumns(*session.context, object));
+    }
+  }
+  return each(ComputedAttributes(session, relation));
+}
+
+std::optional<catalog::Oid> FindAttribute(const Session& session,
+                                          const Relation& relation,
+                                          const AttributeKey& key);
 
 const catalog::Constraint* FindConstraint(const catalog::TableDefinition& table,
                                           catalog::Oid oid);

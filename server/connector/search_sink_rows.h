@@ -75,6 +75,7 @@ class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
               duckdb::DataChunk& rows);
+  void Seal();
   void Combine(duckdb::ClientContext& context, SearchSinkTable& table);
 
  private:

@@ -22,23 +22,16 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
-#include <iresearch/function/replacement_scan.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/main/builtins.hpp>
-#include <iresearch/main/config.hpp>
 #include <iresearch/markdown/markdown_utils.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parsed_data/create_schema_info.hpp>
-#include <iresearch/parser/parsed_data/create_table_function_info.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -60,6 +53,7 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/builtin.h"
 #include "docs/docs_search.h"
 
 namespace sdb::docs {
@@ -533,40 +527,11 @@ void Pushdown(duckdb::ClientContext&, duckdb::LogicalGet& get,
   }
 }
 
-std::unique_ptr<duckdb::TableRef> ReplaceDocsTable(
-  duckdb::ClientContext&, duckdb::ReplacementScanInput& input) {
-  if (input.name.Schema() != irs::StaticStrings::kDocsSchema) {
-    return nullptr;
-  }
-  const auto& name = input.name.Name();
-  const auto table = absl::c_find_if(kTables, [&](const Table& candidate) {
-    return candidate.arguments.empty() && name == candidate.name;
-  });
-  if (table == kTables.end()) {
-    return nullptr;
-  }
-  auto ref = std::make_unique<duckdb::TableFunctionRef>();
-  ref->function = std::make_unique<duckdb::FunctionExpression>(
-    duckdb::QualifiedName{
-      {duckdb::Identifier{std::string_view{irs::StaticStrings::kDocsSchema}}},
-      duckdb::Identifier{table->name}},
-    std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
-  return std::move(ref);
-}
-
 }  // namespace
 
-void RegisterDocsFunctions() {
-  const duckdb::Identifier schema{
-    std::string_view{irs::StaticStrings::kDocsSchema}};
-  duckdb::CreateSchemaInfo schema_info;
-  schema_info.SetQualifiedName(
-    duckdb::QualifiedName(schema_info.GetQualifiedName().Catalog(), schema,
-                          schema_info.GetQualifiedName().Name()));
-  schema_info.internal = true;
-  auto data = duckdb::CatalogTransaction::GetSystemTransaction(db);
-  duckdb::Catalog::GetSystemCatalog(db).CreateSchema(data, schema_info);
-  duckdb::BuiltinFunctions loader{db};
+void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins) {
+  auto loader = builtins.InSchema(catalog::Builtins::Get().AddSchema(
+    std::string{irs::StaticStrings::kDocsSchema}, 0));
   for (const auto& table : kTables) {
     duckdb::TableFunctionSet set{duckdb::Identifier{table.name}};
     for (auto arity = std::min<size_t>(table.arguments.size(), 1);
@@ -585,18 +550,13 @@ void RegisterDocsFunctions() {
       function.function_info = std::make_shared<TableInfo>(table);
       set.AddFunction(std::move(function));
     }
-    duckdb::CreateTableFunctionInfo info{std::move(set)};
-    info.SetQualifiedName(
-      duckdb::QualifiedName(info.GetQualifiedName().Catalog(), schema,
-                            info.GetQualifiedName().Name()));
-    info.on_conflict = duckdb::OnCreateConflict::ALTER_ON_CONFLICT;
-    loader.AddFunction(std::move(info));
+    loader.AddFunction(std::move(set));
+    if (table.arguments.empty()) {
+      loader.AddView(table.name, absl::StrCat("SELECT * FROM ",
+                                              irs::StaticStrings::kDocsSchema,
+                                              ".", table.name, "()"));
+    }
   }
 }
 
 }  // namespace sdb::docs
-
-std::unique_ptr<duckdb::TableRef> duckdb::ScanDocsTable(
-  duckdb::ClientContext& context, duckdb::ReplacementScanInput& input) {
-  return sdb::docs::ReplaceDocsTable(context, input);
-}

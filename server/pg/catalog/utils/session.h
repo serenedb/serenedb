@@ -30,9 +30,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "catalog/lookup.h"
 #include "catalog/object.h"
+#include "catalog/oid.h"
 #include "catalog/rights.h"
 #include "catalog/role_graph.h"
 #include "catalog/view.h"
@@ -71,6 +73,7 @@ struct Session {
   mutable std::optional<
     irs::containers::FlatHashMap<uint64_t, const catalog::Object*>>
     tables_of_columns;
+  mutable std::optional<std::vector<catalog::Oid>> other_temporary_schemas;
 };
 
 inline Session MakeSession(duckdb::ClientContext* context,

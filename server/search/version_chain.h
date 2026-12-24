@@ -29,7 +29,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <utility>
 #include <vector>
 
 #include "catalog/oid.h"
@@ -75,18 +74,16 @@ class VersionChain final {
     const catalog::WalkGuard guard{walks};
     return Seen(snapshot);
   }
+  std::shared_ptr<const State> Shared(Tick snapshot,
+                                      catalog::WalkCounters& walks) const {
+    const catalog::WalkGuard guard{walks};
+    return Seen(snapshot).state;
+  }
 
   std::shared_ptr<const State> Latest(catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
-    return Head().state;
+    return _head.load(std::memory_order_acquire)->state;
   }
-
-  template<typename Read>
-  decltype(auto) ReadLatest(catalog::WalkCounters& walks, Read&& read) const {
-    const catalog::WalkGuard guard{walks};
-    return std::forward<Read>(read)(*Head().state);
-  }
-
   std::shared_ptr<const State> Latest(Tick held,
                                       catalog::WalkCounters& walks) const {
     const catalog::WalkGuard guard{walks};
@@ -95,12 +92,6 @@ class VersionChain final {
       return {std::shared_ptr<const State>{}, head.state.get()};
     }
     return head.state;
-  }
-
-  std::shared_ptr<const State> Shared(Tick snapshot,
-                                      catalog::WalkCounters& walks) const {
-    const catalog::WalkGuard guard{walks};
-    return Seen(snapshot).state;
   }
 
   const Version<State>& Head() const noexcept {

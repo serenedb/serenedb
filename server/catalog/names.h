@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -50,8 +51,12 @@ std::string MembershipName(Oid role, Oid member, Oid grantor);
 std::string SettingName(Oid role);
 std::string DefaultPrivilegesName(Oid role, Oid schema, Kind objects);
 std::string WrapperGrantsName(Oid wrapper);
+
+using ColumnNames = irs::containers::FlatHashMap<Oid, std::string_view>;
+
+ColumnNames NamesOfColumns(const TableDefinition& table);
 std::string DefaultConstraintName(const Header& header,
-                                  const TableDefinition& table,
+                                  const ColumnNames& names,
                                   const Constraint& constraint);
 
 void CheckNewNames(const CatalogView& view, const Object& object);

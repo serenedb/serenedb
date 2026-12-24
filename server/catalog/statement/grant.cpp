@@ -177,17 +177,17 @@ void GiveGrants(Header& header, Oid owner) {
 
 }  // namespace
 
-void ChangeGrants(Change& change, const ObjectPtr& object,
+void ChangeGrants(Change& change, const Object& object,
                   const GrantRequest& request, const RoleAccess& grantor) {
   RefusePublicOption(request);
-  const auto owner = change.View().OwnerOf(*object);
-  if (IsBuiltin(object->header.oid) || (owner == 0 && !grantor.superuser)) {
+  const auto owner = change.View().OwnerOf(object);
+  if (IsBuiltin(object.header.oid) || (owner == 0 && !grantor.superuser)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-                    ERR_MSG("permission denied for ", NounOf(*object), " ",
-                            object->header.name));
+                    ERR_MSG("permission denied for ", NounOf(object), " ",
+                            object.header.name));
   }
-  const Granting granting{change, *object, request, grantor};
-  const auto columns = ColumnNamesOf(*object);
+  const Granting granting{change, object, request, grantor};
+  const auto columns = ColumnNamesOf(object);
   for (const auto& named : request.columns) {
     if (absl::c_none_of(columns, [&](const ColumnName& column) {
           return column.name == named.column;
@@ -195,10 +195,11 @@ void ChangeGrants(Change& change, const ObjectPtr& object,
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
         ERR_MSG("column \"", named.column, "\" of relation \"",
-                object->header.name, "\" does not exist"));
+                object.header.name, "\" does not exist"));
     }
   }
-  auto header = change.Find(object->header.oid)->header;
+  const auto& now = *change.Find(object.header.oid);
+  auto header = now.header;
   if (request.rights != AclMode::NoRights) {
     GiveGrants(header, owner);
     granting.OnObject(header, request.rights);
@@ -221,27 +222,25 @@ void ChangeGrants(Change& change, const ObjectPtr& object,
     }
   }
   DropEmptyParts(header);
-  change.Put(*change.Find(object->header.oid), std::move(header));
+  change.Put(now, std::move(header));
 }
 
-ObjectPtr GrantsOfWrapper(const Change& change, Oid wrapper, Oid oid) {
-  const auto name = WrapperGrantsName(wrapper);
+const Object& GrantsOfWrapper(Change& change, const Object& wrapper) {
+  const auto name = WrapperGrantsName(wrapper.header.oid);
   const auto existing = change.View().Stored().Find(
     NameView{0, NameSet::WrapperGrants, name});
   if (existing != 0) {
-    return change.Find(existing);
+    return *change.Find(existing);
   }
-  auto grants = std::make_shared<Object>();
-  grants->header = {
-    .oid = oid,
-    .owner = change.View().Get(wrapper).header.owner,
-    .kind = Kind::WrapperGrants,
-    .name = change.View().Get(wrapper).header.name,
-  };
   auto definition = std::make_shared<WrapperGrantsDefinition>();
-  definition->wrapper = wrapper;
-  grants->definition = std::move(definition);
-  return grants;
+  definition->wrapper = wrapper.header.oid;
+  return change.Put({
+    .header = {.oid = change.NewOid(false),
+               .owner = wrapper.header.owner,
+               .kind = Kind::WrapperGrants,
+               .name = wrapper.header.name},
+    .definition = std::move(definition),
+  });
 }
 
 void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
@@ -254,25 +253,25 @@ void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
                                          NameSet::DefaultPrivileges, name});
   const auto initial = of.schema == 0 ? OwnGrants(of.objects, of.role)
                                       : std::vector<Grant>{};
-  auto object = std::make_shared<Object>();
-  if (existing != 0) {
-    *object = *change.Find(existing);
-  } else {
-    object->header = {
-      .oid = of.oid,
-      .parent = of.database,
-      .kind = Kind::DefaultPrivileges,
-      .grants_given = true,
-      .grants = initial,
-    };
+  auto object = [&] -> Object {
+    if (existing != 0) {
+      return *change.Find(existing);
+    }
     auto definition = std::make_shared<DefaultPrivilegesDefinition>();
     definition->role = of.role;
     definition->schema = of.schema;
     definition->objects = of.objects;
-    object->definition = std::move(definition);
-  }
+    return {
+      .header = {.oid = change.NewOid(false),
+                 .parent = of.database,
+                 .kind = Kind::DefaultPrivileges,
+                 .grants_given = true,
+                 .grants = initial},
+      .definition = std::move(definition),
+    };
+  }();
   for (const auto grantee : request.grantees) {
-    ApplyGrant(object->header.grants,
+    ApplyGrant(object.header.grants,
                {
                  .grantee = grantee,
                  .grantor = of.role,
@@ -283,7 +282,7 @@ void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
                },
                of.role, view.Stored().Roles(), of.database);
   }
-  if (!absl::c_is_permutation(object->header.grants, initial)) {
+  if (!absl::c_is_permutation(object.header.grants, initial)) {
     change.Put(std::move(object));
   } else if (existing != 0) {
     change.Drop(existing);

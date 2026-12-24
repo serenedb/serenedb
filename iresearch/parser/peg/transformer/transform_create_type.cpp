@@ -21,11 +21,11 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 
-#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -57,14 +57,15 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeFromType(
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeComposite(
   PEGTransformer& transformer, const child_list_t<LogicalType>& fields) {
-  identifier_set_t seen;
+  irs::containers::FlatHashSet<std::string_view> seen;
+  seen.reserve(fields.size());
   std::vector<std::unique_ptr<ParsedExpression>> children;
   children.reserve(fields.size());
   for (const auto& [name, type] : fields) {
     if (!seen.insert(name).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-                      ERR_MSG("column \"", name.GetIdentifierName(),
-                              "\" specified more than once"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("column \"", name, "\" specified more than once"));
     }
     children.push_back(UnboundType::GetTypeExpression(type)->Copy());
     children.back()->SetAlias(name);
@@ -86,13 +87,11 @@ std::unique_ptr<CreateInfo>
 PEGTransformerFactory::TransformEnumStringLiteralList(
   PEGTransformer& transformer,
   const std::optional<std::vector<std::string>>& literals) {
-  const size_t count = literals ? literals->size() : 0;
-  Vector values{LogicalType::VARCHAR, count};
-  auto writer = FlatVector::Writer<string_t>(values, count);
-  for (size_t i = 0; i != count; ++i) {
-    writer.WriteValue(string_t{(*literals)[i]});
+  std::vector<std::string_view> labels;
+  if (literals) {
+    labels.assign(literals->begin(), literals->end());
   }
-  return TypeOf(LogicalType::ENUM(values, count));
+  return TypeOf(EnumOf(labels));
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(

@@ -48,6 +48,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/stored_definition.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -59,7 +60,7 @@ using sdb::catalog::Column;
 using sdb::catalog::ColumnNamed;
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;
-using sdb::catalog::ObjectPtr;
+using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableDefinition;
 using sdb::connector::ColumnOf;
@@ -74,8 +75,7 @@ void ForEachColumnPath(const ParsedExpression& expression,
     case ExpressionClass::COLUMN_REF: {
       const auto& path =
         expression.Cast<ColumnRefExpression>().ColumnNames();
-      if (!absl::c_linear_search(parameters,
-                                 path.front().GetIdentifierName())) {
+      if (!absl::c_linear_search(parameters, path.front())) {
         visit(path);
       }
       return;
@@ -89,10 +89,8 @@ void ForEachColumnPath(const ParsedExpression& expression,
       }
       const auto before = parameters.size();
       for (const auto& name : names) {
-        parameters.push_back(name.get()
-                               .Cast<ColumnRefExpression>()
-                               .GetColumnName()
-                               .GetIdentifierName());
+        parameters.push_back(
+          name.get().Cast<ColumnRefExpression>().GetColumnName());
       }
       ForEachColumnPath(lambda.Right(), parameters, visit);
       parameters.resize(before);
@@ -124,7 +122,7 @@ const Column& ForeignKeyColumn(const TableDefinition& table,
   if (!column) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-      ERR_MSG("column \"", name.GetIdentifierName(),
+      ERR_MSG("column \"", name,
               "\" referenced in foreign key constraint does not exist"));
   }
   return *column;
@@ -145,7 +143,7 @@ const Constraint& ReferencedKey(const TableDefinition& parent,
                       ERR_MSG("there is no primary key for referenced table \"",
                               table, "\""));
     }
-    if (key->deferred) {
+    if (key->IsDeferred()) {
       throw_deferred("primary key");
     }
     return *key;
@@ -155,7 +153,7 @@ const Constraint& ReferencedKey(const TableDefinition& parent,
     if (!key.IsKey() || !absl::c_is_permutation(key.columns, columns)) {
       continue;
     }
-    if (!key.deferred) {
+    if (!key.IsDeferred()) {
       return key;
     }
     deferred = &key;
@@ -189,7 +187,7 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
   auto& column = _definition->columns.emplace_back(Column{
     .oid = oid != 0 ? oid : number,
     .storage = number,
-    .name = parsed.name.GetIdentifierName(),
+    .name = std::string{parsed.name},
     .type = parsed.type.id() == LogicalTypeId::ANY
               ? parsed.type
               : BindStoredType(_binder, parsed.type, session_object),
@@ -224,13 +222,20 @@ void TableBuilder::AddSerial(Column& column) {
     FunctionExpression::Builtin(Identifier{"nextval"}, std::move(arguments));
   column.content = Column::Content::Default;
   AddNotNull(column.oid);
-  sequences.push_back(std::make_shared<const sdb::catalog::Object>(
-    std::move(header), std::move(definition)));
-  _change.PutNamed(sequences.back());
+  sequences.push_back(
+    _change.PutNamed({std::move(header), std::move(definition)}));
 }
 
 void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
   enum class State : uint8_t { Waiting, Entered, Done };
+  const std::span added{_definition->columns.end() - columns.size(),
+                        columns.size()};
+  irs::containers::FlatHashMap<std::string_view, size_t> generated;
+  for (size_t i = 0; i != columns.size(); ++i) {
+    if (columns[i].IsGenerated()) {
+      generated.emplace(columns[i].name, i);
+    }
+  }
   std::vector<State> states(columns.size(), State::Waiting);
   std::vector<std::string_view> parameters;
   const auto add = [&](this const auto& self, size_t i) -> void {
@@ -241,8 +246,7 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
     if (states[i] == State::Entered) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-        ERR_MSG("cannot use generated column \"",
-                parsed.name.GetIdentifierName(),
+        ERR_MSG("cannot use generated column \"", parsed.name,
                 "\" in column generation expression"),
         ERR_DETAIL("This would cause the generated column to depend on its own "
                    "value."));
@@ -252,33 +256,20 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
       ForEachColumnPath(
         *parsed.value, parameters, [&](const std::vector<Identifier>& path) {
           for (const auto& name : path) {
-            const auto it =
-              absl::c_find_if(columns, [&](const ParsedColumn& other) {
-                return other.name == name;
-              });
-            if (it != columns.end()) {
-              if (it->IsGenerated()) {
-                self(it - columns.begin());
-              }
+            if (const auto it = generated.find(name); it != generated.end()) {
+              self(it->second);
               return;
             }
           }
         });
     }
-    SetValue(*absl::c_find_if(_definition->columns,
-                              [&](const Column& column) {
-                                return column.name ==
-                                       parsed.name.GetIdentifierName();
-                              }),
-             *parsed.value);
+    SetValue(added[i], *parsed.value);
     states[i] = State::Done;
   };
   for (size_t i = 0; i != columns.size(); ++i) {
     add(i);
   }
-  for (const auto& parsed : columns) {
-    sdb::catalog::CheckColumnCodec(*ColumnNamed(*_definition, parsed.name));
-  }
+  absl::c_for_each(added, sdb::catalog::CheckColumnCodec);
 }
 
 void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
@@ -295,7 +286,7 @@ void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
   auto stored = Store(
     _binder, {.place = place, .holder = _table, .target = column.type}, value);
   if (!session_object) {
-    session_object = std::move(stored.session_object);
+    session_object = stored.session_object.get();
   }
   if (column.type.id() == LogicalTypeId::ANY) {
     column.type = std::move(stored.types.front());
@@ -349,8 +340,7 @@ void TableBuilder::AddConstraint(const ParsedConstraint& parsed) {
       if (column.content == Column::Content::Virtual) {
         ThrowOnVirtual("not-null constraints");
       }
-      AddNotNull(column.oid, parsed.name.GetIdentifierName(),
-                 parsed.validated);
+      AddNotNull(column.oid, std::string{parsed.name}, parsed.validated);
       return;
     }
     case Check:
@@ -373,13 +363,13 @@ void TableBuilder::AddCheck(const ParsedConstraint& parsed) {
                        .target = LogicalType::BOOLEAN},
                       *parsed.check);
   if (!session_object) {
-    session_object = std::move(stored.session_object);
+    session_object = stored.session_object.get();
   }
   _definition->constraints.push_back({
     .oid = NewOid(),
     .type = Constraint::Type::Check,
     .validated = parsed.validated,
-    .name = parsed.name.GetIdentifierName(),
+    .name = std::string{parsed.name},
     .check = std::move(stored.tree),
   });
 }
@@ -395,16 +385,16 @@ void TableBuilder::AddKey(const ParsedConstraint& parsed) {
     .oid = NewOid(),
     .index = NewOid(),
     .type = parsed.type,
-    .deferred = parsed.deferred,
-    .name = parsed.name.GetIdentifierName(),
+    .check_mode = parsed.check_mode,
+    .name = std::string{parsed.name},
   };
   key.columns.reserve(parsed.columns.size());
   for (const auto& name : parsed.columns) {
     const auto* column = ColumnNamed(*_definition, name);
     if (!column) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("column \"", name.GetIdentifierName(),
-                              "\" named in key does not exist"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("column \"", name, "\" named in key does not exist"));
     }
     if (column->content == Column::Content::Virtual) {
       ThrowOnVirtual(primary ? "primary keys" : "unique constraints");
@@ -425,7 +415,7 @@ void TableBuilder::AddKey(const ParsedConstraint& parsed) {
   _definition->constraints.push_back(std::move(key));
 }
 
-const sdb::catalog::Object& TableBuilder::Referenced(
+const Object& TableBuilder::Referenced(
   const sdb::catalog::Relation& relation, const QualifiedName& written) const {
   const auto* local = std::get_if<sdb::catalog::LocalRelation>(&relation);
   if (std::holds_alternative<sdb::catalog::RemoteRelation>(relation) ||
@@ -438,8 +428,7 @@ const sdb::catalog::Object& TableBuilder::Referenced(
   if (!local || local->part != 0 ||
       local->object->header.kind != Kind::Table) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("referenced relation \"",
-                            written.name.GetIdentifierName(),
+                    ERR_MSG("referenced relation \"", written.name,
                             "\" is not a table"));
   }
   const auto& parent = *local->object;
@@ -482,9 +471,11 @@ void TableBuilder::CheckReferencedTypes(const Constraint& key,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("foreign key constraint \"",
-              key.name.empty() ? sdb::catalog::DefaultConstraintName(
-                                   _table.header, *_definition, key)
-                               : key.name,
+              key.name.empty()
+                ? sdb::catalog::DefaultConstraintName(
+                    _table.header, sdb::catalog::NamesOfColumns(*_definition),
+                    key)
+                : key.name,
               "\" cannot be implemented"),
       ERR_DETAIL("Key columns \"", own.name,
                  "\" of the referencing table and \"", other.name,
@@ -508,7 +499,7 @@ void TableBuilder::AddReference(const ParsedConstraint& parsed) {
     .referenced_table = parent.header.oid,
     .type = Constraint::Type::Foreign,
     .validated = parsed.validated,
-    .name = parsed.name.GetIdentifierName(),
+    .name = std::string{parsed.name},
   };
   for (const auto& name : parsed.columns) {
     const auto& column = ForeignKeyColumn(*_definition, name);
@@ -557,9 +548,7 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
                       ERR_MSG("SORTED BY takes column names, not \"",
                               expression.ToString(), "\""));
     }
-    const auto& name = expression.Cast<ColumnRefExpression>()
-                         .GetColumnName()
-                         .GetIdentifierName();
+    const auto& name = expression.Cast<ColumnRefExpression>().GetColumnName();
     const auto* column = ColumnNamed(*_definition, name);
     if (!column) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
@@ -584,7 +573,7 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
     }
     const auto [type, nulls] =
       _binder.ResolveOrder({parsed.order, parsed.nulls, nullptr});
-    auto tree = std::make_shared<ColumnRefExpression>(Identifier{name});
+    auto tree = std::make_shared<ColumnRefExpression>(name);
     tree->column = column->oid;
     keys.push_back({
       .expression = std::move(tree),

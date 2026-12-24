@@ -82,8 +82,7 @@ void TakeParameters(ParsedFunction& function,
     }
     if (!parameter.name.empty() && !names.insert(parameter.name).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-                      ERR_MSG("Duplicate parameter '",
-                              parameter.name.GetIdentifierName(),
+                      ERR_MSG("Duplicate parameter '", parameter.name,
                               "' in macro definition"));
     }
     if (parameter.mode != ParameterMode::Out) {
@@ -92,7 +91,7 @@ void TakeParameters(ParsedFunction& function,
                         ERR_MSG("Parameter without a default follows "
                                 "parameter with a default"));
       }
-      had_default |= parameter.default_value != nullptr;
+      had_default = had_default || parameter.default_value;
     }
     function.parameters.push_back(std::move(parameter));
   }

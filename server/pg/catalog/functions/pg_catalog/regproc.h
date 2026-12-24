@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/common/types.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
@@ -47,6 +48,7 @@ std::string QualifiedOutName(const Session& session, catalog::Oid schema,
 
 OutText FormatTypeOut(const Session& session, uint64_t oid,
                       std::optional<int32_t> typmod);
+OutText FormatTypeOut(const Session& session, const duckdb::LogicalType& type);
 std::string TypeIdentity(const Session& session, uint64_t oid);
 std::string ProcIdentity(const Session& session, uint64_t oid);
 

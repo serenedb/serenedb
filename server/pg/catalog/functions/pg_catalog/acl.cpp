@@ -30,7 +30,6 @@
 #include <array>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -256,31 +255,21 @@ Requested ParsePrivileges(std::string_view text, AclMode allowed) {
   return requested;
 }
 
-void MakeAclItemFunction(duckdb::DataChunk& args,
-                         duckdb::ExpressionState& state,
-                         duckdb::Vector& result) {
-  const auto& view = state.GetContext().View();
+std::string MakeAclItem(duckdb::ClientContext& context, uint64_t grantee,
+                        uint64_t grantor, std::string_view privileges,
+                        bool grant_option) {
+  auto rights = AclMode::NoRights;
+  for (const std::string_view token : absl::StrSplit(privileges, ',')) {
+    rights |= ModeOf(absl::StripAsciiWhitespace(token), catalog::kGrantable);
+  }
   std::string text;
-  duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int64_t,
-                                    duckdb::string_t, bool>(
-    args, result,
-    [&](int64_t grantee, int64_t grantor, duckdb::string_t privileges,
-        bool grant_option) {
-      auto rights = AclMode::NoRights;
-      for (const std::string_view token :
-           absl::StrSplit(privileges.AsView(), ',')) {
-        rights |=
-          ModeOf(absl::StripAsciiWhitespace(token), catalog::kGrantable);
-      }
-      text.clear();
-      AppendAcl(text,
-                {.role = static_cast<Oid>(grantee),
-                 .grantor = static_cast<Oid>(grantor),
-                 .rights = rights,
-                 .options = grant_option ? rights : AclMode::NoRights},
-                view);
-      return duckdb::StringVector::AddString(result, text);
-    });
+  AppendAcl(text,
+            {.role = static_cast<Oid>(grantee),
+             .grantor = static_cast<Oid>(grantor),
+             .rights = rights,
+             .options = grant_option ? rights : AclMode::NoRights},
+            context.View());
+  return text;
 }
 
 struct Target {
@@ -321,7 +310,6 @@ bool Holds(const catalog::CatalogView& view, const catalog::RoleAccess& role,
 }
 
 using Given = std::variant<std::string_view, uint64_t>;
-using Column = std::variant<std::string_view, int16_t>;
 
 struct RelationTarget {
   Relation relation;
@@ -366,10 +354,6 @@ bool OwnerOnly(const Relation& relation) {
   return relation.key || kind == Kind::Index || kind == Kind::Type;
 }
 
-std::string_view NameOf(const Relation& relation) {
-  return relation.key ? relation.key->name : relation.object->header.name;
-}
-
 Target OfRelation(const RelationTarget& found) {
   if (found.server) {
     return {.object = found.server, .needs = AclMode::Usage};
@@ -381,13 +365,13 @@ Target OfRelation(const RelationTarget& found) {
 }
 
 std::optional<Target> OfTable(const Session& session, const Given& given,
-                              const Column*) {
+                              const AttributeKey*) {
   const auto found = FindRelation(session, given);
   return found ? std::optional{OfRelation(*found)} : std::nullopt;
 }
 
 std::optional<Target> OfAnyColumn(const Session& session, const Given& given,
-                                  const Column*) {
+                                  const AttributeKey*) {
   const auto found = FindRelation(session, given);
   if (!found) {
     return std::nullopt;
@@ -397,23 +381,8 @@ std::optional<Target> OfAnyColumn(const Session& session, const Given& given,
   return target;
 }
 
-template<typename Columns, typename Name>
-std::optional<size_t> PositionOf(const Columns& columns, const Column& asked,
-                                 const Name& name_of) {
-  if (const auto* number = std::get_if<int16_t>(&asked)) {
-    return *number >= 1 && static_cast<size_t>(*number) <= columns.size()
-             ? std::optional<size_t>{*number - 1}
-             : std::nullopt;
-  }
-  const auto it = absl::c_find_if(columns, [&](const auto& column) {
-    return name_of(column) == std::get<std::string_view>(asked);
-  });
-  return it == columns.end() ? std::nullopt
-                             : std::optional<size_t>{it - columns.begin()};
-}
-
 std::optional<Target> OfColumn(const Session& session, const Given& given,
-                               const Column* asked) {
+                               const AttributeKey* asked) {
   const auto found = FindRelation(session, given);
   if (!found) {
     return std::nullopt;
@@ -423,38 +392,11 @@ std::optional<Target> OfColumn(const Session& session, const Given& given,
     return target;
   }
   const auto& relation = found->relation;
-  const auto& object = *relation.object;
-  const auto pick = [&](const auto& columns) {
-    const auto position =
-      PositionOf(columns, *asked,
-                 [](const auto& column) -> std::string_view {
-                   return column.name;
-                 });
-    if (position) {
+  if (const auto column = FindAttribute(session, relation, *asked)) {
+    if (*column != 0) {
       target.of_columns = true;
-      target.column = columns[*position].oid;
+      target.column = *column;
     }
-    return static_cast<bool>(position);
-  };
-  const bool exists = [&] {
-    if (!OwnerOnly(relation)) {
-      if (const auto* table = object.If<catalog::TableDefinition>()) {
-        return pick(table->columns);
-      }
-      if (const auto* system = object.If<catalog::SystemTableDefinition>()) {
-        return pick(system->columns);
-      }
-      if (object.header.kind == Kind::View) {
-        return pick(ViewColumns(*session.context, object));
-      }
-    }
-    return static_cast<bool>(
-      PositionOf(AttributesOf(*session.context, session.View(), relation),
-                 *asked, [](const Attribute& attribute) -> std::string_view {
-                   return attribute.name;
-                 }));
-  }();
-  if (exists) {
     return target;
   }
   if (const auto* name = std::get_if<std::string_view>(asked)) {
@@ -466,7 +408,7 @@ std::optional<Target> OfColumn(const Session& session, const Given& given,
 }
 
 std::optional<Target> OfSequence(const Session& session, const Given& given,
-                                 const Column*) {
+                                 const AttributeKey*) {
   const auto found = FindRelation(session, given);
   if (!found) {
     return std::nullopt;
@@ -521,7 +463,7 @@ const Object* FindObject(const Session& session, Kind kind,
 
 template<Kind K>
 std::optional<Target> OfObject(const Session& session, const Given& given,
-                               const Column*) {
+                               const AttributeKey*) {
   const auto* object = FindObject(session, K, given);
   if (!object) {
     return std::nullopt;
@@ -533,7 +475,7 @@ std::optional<Target> OfObject(const Session& session, const Given& given,
 }
 
 std::optional<Target> OfLanguage(const Session& session, const Given& given,
-                                 const Column*) {
+                                 const AttributeKey*) {
   return FindObject(session, Kind::Language, given)
            ? std::optional{Target{.everyone = AclMode::Usage}}
            : std::nullopt;
@@ -547,7 +489,7 @@ uint64_t OidOf(const Session& session, RegKind kind, const Given& given) {
 }
 
 std::optional<Target> OfFunction(const Session& session, const Given& given,
-                                 const Column*) {
+                                 const AttributeKey*) {
   const auto oid = OidOf(session, RegKind::Procedure, given);
   if (const auto* builtin = BuiltinFunctions::Get().Find(oid)) {
     return Target{.object = builtin->object, .everyone = AclMode::Execute};
@@ -557,7 +499,7 @@ std::optional<Target> OfFunction(const Session& session, const Given& given,
 }
 
 std::optional<Target> OfType(const Session& session, const Given& given,
-                             const Column*) {
+                             const AttributeKey*) {
   const auto oid = OidOf(session, RegKind::Type, given);
   const Target everyone{.everyone = AclMode::Usage};
   if (!TypeExists(session, oid)) {
@@ -570,12 +512,13 @@ std::optional<Target> OfType(const Session& session, const Given& given,
            : everyone;
 }
 
-std::optional<Target> OfParameter(const Session&, const Given&, const Column*) {
+std::optional<Target> OfParameter(const Session&, const Given&,
+                                  const AttributeKey*) {
   return Target{};
 }
 
 std::optional<Target> OfLargeObject(const Session&, const Given&,
-                                    const Column*) {
+                                    const AttributeKey*) {
   return std::nullopt;
 }
 
@@ -583,7 +526,7 @@ struct PrivilegeKind {
   std::string_view name;
   AclMode allowed = AclMode::NoRights;
   std::optional<Target> (*find)(const Session&, const Given&,
-                                const Column*) = nullptr;
+                                const AttributeKey*) = nullptr;
   bool superuser_first = false;
   bool of_column = false;
 };
@@ -624,8 +567,12 @@ constexpr PrivilegeKind kLargeObjectPrivilege{
 #include "pg/catalog/generated/object_classes.gen.inc"
 
 std::optional<std::span<const Grant>> AclOf(const Session& session,
-                                            uint64_t classid, uint64_t objid,
-                                            int32_t objsubid) {
+                                            const ObjectAddress& address) {
+  const auto [classid, objid, objsubid] = address;
+  if (!absl::c_linear_search(kAclClasses, classid)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("unrecognized class ID: ", classid));
+  }
   if (classid == kPgProcTable) {
     if (const auto* builtin = BuiltinFunctions::Get().Find(objid)) {
       return GrantsOf(*builtin);
@@ -646,47 +593,24 @@ std::optional<std::span<const Grant>> AclOf(const Session& session,
   if (classid != kPgClassTable || objsubid == 0) {
     return GrantsOf(*object);
   }
-  if (!std::in_range<int16_t>(objsubid)) {
-    return std::nullopt;
-  }
-  const Column number = static_cast<int16_t>(objsubid);
-  const auto column = OfColumn(session, objid, &number);
-  return column && column->column ? GrantsOf(*object, *column->column)
-                                  : std::nullopt;
+  const auto column = FindAttribute(session, {.object = object}, objsubid);
+  return column && *column != 0 ? GrantsOf(*object, *column) : std::nullopt;
 }
 
 void PgGetAclFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       duckdb::Vector& result) {
   const auto& session = SessionOf(state);
-  const auto classids = args.data[0].Values<int64_t>();
-  const auto objids = args.data[1].Values<int64_t>();
-  const auto objsubids = args.data[2].Values<int32_t>();
-  const auto count = args.size();
   auto writer =
-    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(result,
-                                                                         count);
+    duckdb::FlatVector::Writer<duckdb::VectorListType<duckdb::string_t>>(
+      result, args.size());
   std::string text;
-  for (duckdb::idx_t row = 0; row < count; ++row) {
-    const auto classid = classids[row];
-    const auto objid = objids[row];
-    const auto objsubid = objsubids[row];
-    if (!classid.IsValid() || !objid.IsValid() || !objsubid.IsValid()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto oid = static_cast<uint64_t>(classid.GetValue());
-    if (!absl::c_linear_search(kAclClasses, oid)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("unrecognized class ID: ", oid));
-    }
-    if (const auto acl =
-          AclOf(session, oid, static_cast<uint64_t>(objid.GetValue()),
-                objsubid.GetValue())) {
+  ForEachObject(args, [&](const std::optional<ObjectAddress>& object) {
+    if (const auto acl = object ? AclOf(session, *object) : std::nullopt) {
       WriteAclTexts(writer, *acl, session.View(), text);
     } else {
       writer.WriteNull();
     }
-  }
+  });
 }
 
 struct RoleModes {
@@ -755,8 +679,8 @@ Given GivenAt(const duckdb::UnifiedVectorFormat& argument,
   return OidAt(argument, index);
 }
 
-Column ColumnAt(const duckdb::UnifiedVectorFormat& argument,
-                duckdb::idx_t index) {
+AttributeKey ColumnAt(const duckdb::UnifiedVectorFormat& argument,
+                      duckdb::idx_t index) {
   if (ByName(argument)) {
     return NameAt(argument, index).AsView();
   }
@@ -866,7 +790,7 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     if (!_kind.find) {
       return DecideRole(access, text, RoleOf(arguments.object, object));
     }
-    std::optional<Column> asked;
+    std::optional<AttributeKey> asked;
     if (arguments.column) {
       asked = ColumnAt(*arguments.column, column);
     }
@@ -987,34 +911,52 @@ void RegisterPrivilegeFunctions(
   const auto info = std::make_shared<PrivilegeKindInfo>(kind);
   const std::array<std::vector<duckdb::LogicalType>, 3> roles{
     {{duckdb::LogicalType::VARCHAR}, {OID()}, {}}};
-  std::vector<duckdb::ScalarFunction> functions;
+  std::vector<SystemScalar> functions;
   functions.reserve(shapes.size() * roles.size());
   for (const auto& objects : shapes) {
     for (const auto& role : roles) {
       auto arguments = role;
       arguments.insert(arguments.end(), objects.begin(), objects.end());
       arguments.emplace_back(duckdb::LogicalType::VARCHAR);
-      auto& function = functions.emplace_back(std::move(arguments),
-                                              duckdb::LogicalType::BOOLEAN,
-                                              ExecutePrivilegeCheck);
+      duckdb::ScalarFunction function{std::move(arguments),
+                                      duckdb::LogicalType::BOOLEAN,
+                                      ExecutePrivilegeCheck,
+                                      nullptr,
+                                      nullptr,
+                                      InitPrivilegeCheck};
       function.SetExtraFunctionInfo(info);
-      function.SetFallible();
+      functions.push_back({
+        .name = kind.name,
+        .function = std::move(function),
+        .fallible = true,
+      });
     }
   }
-  RegisterScalar(loader, kind.name,
-                 duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-                 InitPrivilegeCheck, functions);
+  RegisterScalars(loader, functions);
 }
 
 }  // namespace
 
 void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
-  constexpr auto kStable = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
-  RegisterScalar(loader, "acldefault", kStable, nullptr,
-                 {duckdb::ScalarFunction{{irs::pg::CHAR(), OID()},
-                                         duckdb::LogicalType::LIST(ACLITEM()),
-                                         AclDefaultFunction,
-                                         AclDefaultBind}});
+  const auto acl = duckdb::LogicalType::LIST(ACLITEM());
+  RegisterScalars(
+    loader,
+    {
+      {"acldefault", duckdb::ScalarFunction{{irs::pg::CHAR(), OID()},
+                                            acl,
+                                            AclDefaultFunction,
+                                            AclDefaultBind}},
+      {.name = "makeaclitem",
+       .function = Scalar<&MakeAclItem>(
+         {OID(), OID(), duckdb::LogicalType::VARCHAR,
+          duckdb::LogicalType::BOOLEAN},
+         ACLITEM()),
+       .fallible = true},
+      {.name = "pg_get_acl",
+       .function = SessionScalar({OID(), OID(), duckdb::LogicalType::INTEGER},
+                                 acl, PgGetAclFunction),
+       .fallible = true},
+    });
   duckdb::TableFunction function{
     "aclexplode", {duckdb::LogicalType::LIST(ACLITEM())},
     nullptr,      AclExplodeBind,
@@ -1037,17 +979,6 @@ void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
                              std::span{objects}.first(1));
   RegisterPrivilegeFunctions(loader, kLargeObjectPrivilege,
                              std::span{objects}.last(1));
-  duckdb::ScalarFunction make_aclitem{
-    {OID(), OID(), duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BOOLEAN},
-    ACLITEM(),
-    MakeAclItemFunction};
-  make_aclitem.SetFallible();
-  RegisterScalar(loader, "makeaclitem", kStable, nullptr, {make_aclitem});
-  RegisterScalar(
-    loader, "pg_get_acl", kStable, InitSession,
-    {duckdb::ScalarFunction{{OID(), OID(), duckdb::LogicalType::INTEGER},
-                            duckdb::LogicalType::LIST(ACLITEM()),
-                            PgGetAclFunction}});
 }
 
 }  // namespace sdb::pg

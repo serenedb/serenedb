@@ -467,7 +467,7 @@ std::shared_ptr<const RemoteObject> Descriptions::Keep(
   auto object =
     described ? std::make_shared<const RemoteObject>(std::move(*described))
               : nullptr;
-  const auto it = _entries.find(RemoteNameView{entry.name});
+  const auto it = _entries.find(entry.name);
   if (as_of.question < entry.answer.question || it == _entries.end() ||
       it->get() != &entry) {
     return object;
@@ -523,7 +523,7 @@ bool Descriptions::Holds(RemoteCall& call, RemoteSession& session,
     if (it->second->answer.time >= absl::Now() - max_staleness) {
       return true;
     }
-    entry = *_entries.find(RemoteNameView{it->second->name});
+    entry = *_entries.find(it->second->name);
   }
   const auto described =
     Get(call, session, entry->name, entry->at.get(), max_staleness);

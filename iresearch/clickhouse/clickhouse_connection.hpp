@@ -61,7 +61,7 @@ struct ClickHouseSettings {
 struct ClickHouseChannel {
   duckdb::ClientContext& context;
   const catalog::Object& server;
-  std::shared_ptr<const ClickHouseSettings> settings;
+  const ClickHouseSettings& settings;
 };
 
 struct ClickHouseRequest {
@@ -96,7 +96,7 @@ class ClickHouseExchange final {
   [[noreturn]] void ThrowUnanswered();
 
   ClickHouseChannel _channel;
-  std::string _op;
+  std::string_view _op;
   std::string _sql;
   std::string _id;
   std::string _url;
@@ -106,7 +106,6 @@ class ClickHouseExchange final {
   irs::http::Options _options;
   irs::http::Request _request;
   irs::http::BodyReader _reader;
-  bool _writes;
 };
 
 uint64_t ClickHouseExecute(const ClickHouseChannel& channel,

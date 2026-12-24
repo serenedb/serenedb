@@ -30,8 +30,10 @@
 
 #include "catalog/builtin.h"
 #include "catalog/instance_directory.h"
+#include "catalog/search_path.h"
 #include "catalog/source.h"
 #include "catalog/transaction.h"
+#include "catalog/transactions.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/tables/tables.h"
 
@@ -68,11 +70,43 @@ const Object* FindRole(const catalog::CatalogView& view,
   return builtin.Find(builtin.Find(key)).get();
 }
 
-std::string_view RoleName(const catalog::CatalogView& view, Oid role) {
-  const auto& object = view.Find(role);
+std::string_view RoleName(const catalog::CatalogView& view, uint64_t role) {
+  if (!std::in_range<Oid>(role)) {
+    return {};
+  }
+  const auto& object = view.Find(static_cast<Oid>(role));
   return object && object->header.kind == Kind::Role
            ? std::string_view{object->header.name}
            : std::string_view{};
+}
+
+duckdb::idx_t TablespaceOf(const catalog::DatabaseDefinition& database) {
+  return database.tablespace != 0 ? database.tablespace : kPgDefaultTablespace;
+}
+
+bool IsOtherTemporarySchema(const Session& session, uint64_t oid) {
+  if (!std::in_range<Oid>(oid) || !catalog::IsSession(static_cast<Oid>(oid)) ||
+      session.View().Session().Find(static_cast<Oid>(oid))) {
+    return false;
+  }
+  auto& schemas = session.other_temporary_schemas;
+  if (!schemas) {
+    schemas.emplace();
+    auto& transactions = catalog::Transactions::Get();
+    for (const auto& other : transactions.Sessions()) {
+      if (!other.objects) {
+        continue;
+      }
+      const auto version =
+        other.objects->chain.Latest(transactions.SharedWalks());
+      if (const auto schema = version->Find(
+            NameView{0, NameSet::Schemas, catalog::kTemporarySchema})) {
+        schemas->push_back(schema);
+      }
+    }
+    absl::c_sort(*schemas);
+  }
+  return absl::c_binary_search(*schemas, oid);
 }
 
 const Object* FindShown(const Session& session, uint64_t oid) {

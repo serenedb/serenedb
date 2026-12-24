@@ -50,11 +50,9 @@ class ConnectionPool final
   class Lease final {
    public:
     Lease() = default;
-    Lease(std::shared_ptr<ConnectionPool> pool,
-          std::unique_ptr<Connection> connection, absl::Time opened) noexcept
-      : _pool{std::move(pool)},
-        _connection{std::move(connection)},
-        _opened{opened} {}
+    Lease(ConnectionPool& pool, std::unique_ptr<Connection> connection,
+          absl::Time opened) noexcept
+      : _pool{&pool}, _connection{std::move(connection)}, _opened{opened} {}
     Lease(Lease&& other) noexcept = default;
     Lease& operator=(Lease&& other) noexcept {
       std::swap(_pool, other._pool);
@@ -68,12 +66,14 @@ class ConnectionPool final
       }
     }
 
-    explicit operator bool() const noexcept { return _connection != nullptr; }
+    explicit operator bool() const noexcept {
+      return static_cast<bool>(_connection);
+    }
     Connection& operator*() const noexcept { return *_connection; }
     Connection* operator->() const noexcept { return _connection.get(); }
 
    private:
-    std::shared_ptr<ConnectionPool> _pool;
+    ConnectionPool* _pool = nullptr;
     std::unique_ptr<Connection> _connection;
     absl::Time _opened;
   };
@@ -129,8 +129,7 @@ class ConnectionPool final
         _idle.pop_back();
       }
       if (idle.connection->Alive()) {
-        return {this->shared_from_this(), std::move(idle.connection),
-                idle.opened};
+        return {*this, std::move(idle.connection), idle.opened};
       }
       Forget();
     }
@@ -139,7 +138,7 @@ class ConnectionPool final
   template<typename Open>
   Lease Opened(Open& open) ABSL_LOCKS_EXCLUDED(_mutex) {
     absl::Cleanup failed = [&] { Forget(); };
-    Lease lease{this->shared_from_this(), open(), absl::Now()};
+    Lease lease{*this, open(), absl::Now()};
     std::move(failed).Cancel();
     return lease;
   }

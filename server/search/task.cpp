@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/task.h"
+#include "task.h"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -60,6 +60,8 @@ namespace {
 using Clock = std::chrono::steady_clock;
 
 constexpr Clock::duration kPoll = std::chrono::milliseconds{100};
+// Upper bound for the empty-compaction backoff: don't hammer compaction while
+// the index is idle, but resume promptly once work appears.
 constexpr Clock::duration kMaxCompactionBackoff = std::chrono::seconds{30};
 constexpr double kBusySingletonRemovals = 0.2;
 constexpr double kIdleSingletonRemovals = 0.1;
@@ -77,6 +79,8 @@ bool ShouldStop() noexcept {
   return lifecycle::IsStopping() || GetSearchEngine().IsStopping();
 }
 
+// Background compaction policy (the TieredMergePolicy analog), built per
+// target from its WITH-configured settings.
 irs::CompactionPolicy MakeTierPolicy(const TasksSettings& settings,
                                      uint32_t quiet_claims) {
   irs::index_utils::CompactionTier unbounded;
@@ -146,7 +150,7 @@ Targets& GetTargets() {
 }
 
 void NoteWrite(Target& target, const Store& store, Clock::time_point now) {
-  const auto write = store.State()->written;
+  const auto write = store.LastWrite();
   if (write == target.last_write) {
     return;
   }
@@ -263,7 +267,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   }
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
-  auto merge = store->ClaimMerge(
+  auto merge = store->Claim(
     MakeTierPolicy(settings, quiet_claims), [] { return true; },
     engine.BackgroundWorkers(workers.threads));
   {
@@ -319,7 +323,7 @@ void AddMaintenanceTarget(const std::shared_ptr<Store>& store) {
   target->compaction_interval = settings.compaction_interval_msec;
   target->compaction_at = now + ToDuration(target->compaction_interval);
   target->generation = store->CompactionGeneration();
-  target->last_write = store->State()->written;
+  target->last_write = store->LastWrite();
   auto& targets = GetTargets();
   absl::MutexLock lock{&targets.mutex};
   targets.all.push_back(std::move(target));

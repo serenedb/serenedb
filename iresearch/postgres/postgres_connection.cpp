@@ -92,7 +92,7 @@ duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
 PostgresConnection::PostgresConnection(duckdb::ClientContext& context,
                                        const catalog::Object& server,
                                        const irs::pg::ConnInfo& info,
-                                       const std::string& token) {
+                                       std::string_view token) {
   Enter(context, server);
   irs::pg::StartupOptions options;
   options.oauth_token = token;
@@ -150,6 +150,17 @@ void PostgresConnection::Do(std::string_view sql, Statement&& statement) {
   }
 }
 
+template<typename Statement>
+irs::pg::Result PostgresConnection::DoAlone(std::string_view sql,
+                                            Statement&& statement) {
+  if (!_before.empty()) {
+    Run(std::exchange(_before, {}));
+  }
+  irs::pg::Result result;
+  Do(sql, [&](std::string_view sent) { return statement(sent, result); });
+  return result;
+}
+
 irs::pg::Result PostgresConnection::Run(std::string_view sql) {
   irs::pg::Result result;
   Do(sql, [&](std::string_view sent) { return _wire.Execute(sent, &result); });
@@ -159,14 +170,9 @@ irs::pg::Result PostgresConnection::Run(std::string_view sql) {
 irs::pg::Result PostgresConnection::Run(std::string_view sql,
                                         const irs::pg::Parameters& parameters,
                                         bool binary) {
-  if (!_before.empty()) {
-    Run(std::exchange(_before, {}));
-  }
-  irs::pg::Result result;
-  Do(sql, [&](std::string_view sent) {
+  return DoAlone(sql, [&](std::string_view sent, irs::pg::Result& result) {
     return _wire.Execute(sent, parameters, binary ? 1 : 0, result);
   });
-  return result;
 }
 
 std::vector<irs::pg::Result> PostgresConnection::RunAll(std::string_view sql) {
@@ -176,12 +182,9 @@ std::vector<irs::pg::Result> PostgresConnection::RunAll(std::string_view sql) {
 }
 
 irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
-  if (!_before.empty()) {
-    Run(std::exchange(_before, {}));
-  }
-  irs::pg::Result result;
-  Do(sql, [&](std::string_view sent) { return _wire.Describe(sent, result); });
-  return result;
+  return DoAlone(sql, [&](std::string_view sent, irs::pg::Result& result) {
+    return _wire.Describe(sent, result);
+  });
 }
 
 void PostgresConnection::CopyOut(std::string_view sql) {

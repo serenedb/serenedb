@@ -99,11 +99,6 @@ struct StoreDelta {
 
 bool Empty(const StoreDelta& delta) noexcept;
 
-struct LogSection {
-  catalog::Oid relation = 0;
-  StoreDelta delta;
-};
-
 struct SegmentPatch {
   uint64_t segment = 0;
   std::vector<irs::FieldPatch> fields;

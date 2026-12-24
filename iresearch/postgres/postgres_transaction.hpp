@@ -24,7 +24,9 @@
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/source.h"
@@ -60,12 +62,15 @@ class PostgresTransaction final {
   void ChangesAnything() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
     _changes_anything = !_read_only;
   }
+  uint64_t Change(duckdb::ClientContext& context,
+                  const catalog::RemotePath& path, std::string_view sql)
+    ABSL_LOCKS_EXCLUDED(_mutex);
 
   std::string Share(duckdb::ClientContext& context,
                     const catalog::RemoteObject& object)
     ABSL_LOCKS_EXCLUDED(_mutex);
   PostgresPool::Lease Reader(duckdb::ClientContext& context,
-                             const std::string& snapshot, bool always);
+                             std::string_view snapshot, bool always);
   PostgresPool::Lease Outside(duckdb::ClientContext& context)
     ABSL_LOCKS_EXCLUDED(_mutex);
   void Fetch(duckdb::ClientContext& context,

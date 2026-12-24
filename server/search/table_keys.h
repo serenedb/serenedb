@@ -32,6 +32,7 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/view.h"
 #include "connector/column_id.h"
@@ -40,10 +41,17 @@
 
 namespace sdb::search {
 
+struct ReferencingKey {
+  const catalog::Object* table = nullptr;
+  const catalog::Constraint* constraint = nullptr;
+};
+
 std::vector<irs::field_id> ConflictArbiters(
   const catalog::CatalogView& view, const catalog::Object& table,
   std::span<const connector::ColumnId> target);
 
+// Whether a row is gone: deleted by a commit, or removed by the transaction
+// asking.
 struct RowMasks {
   const irs::DocumentMask* deleted = nullptr;
   const irs::DocumentMask* removed = nullptr;
@@ -84,6 +92,7 @@ class KeyProbe {
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
+  // Visits the live rows holding `key` until `visit` returns false.
   void ForEach(std::string_view key,
                absl::FunctionRef<bool(const KeyHolder&)> visit) const;
   void ForEachSorted(
@@ -108,6 +117,9 @@ struct KeyRange {
   std::string_view to;
 };
 
+// The keys of the live rows of `segments` under `field`, in ascending order:
+// `visit` sees each key with the number of live rows holding it, and stops the
+// walk by returning false.
 void ForEachSegmentKey(
   std::span<const KeyProbe::Segment> segments, irs::field_id field,
   absl::FunctionRef<bool(std::string_view key, size_t rows)> visit,

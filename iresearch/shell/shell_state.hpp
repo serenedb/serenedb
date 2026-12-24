@@ -17,6 +17,7 @@
 #include <span>
 #include <thread>
 #include <absl/synchronization/mutex.h>
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/sql_statement.hpp"
@@ -53,7 +54,6 @@ enum class RenderMode : uint32_t {
 	LINE = 0,  /* One column per line.  Blank line between records */
 	COLUMN,    /* One record per line in neat columns */
 	LIST,      /* One record per line with a separator */
-	SEMI,      /* Same as RenderMode::List but append ";" to each line */
 	HTML,      /* Generate an XHTML table */
 	INSERT,    /* Generate SQL "insert" statements */
 	QUOTE,     /* Quote values as for SQL */
@@ -134,8 +134,6 @@ struct CommandLineOption {
 	metadata_command_t pre_init_callback;
 	metadata_command_t post_init_callback;
 	const char *description;
-	//! Whether one more argument is consumed when the next one is not an option itself
-	bool optional_argument;
 };
 
 struct MetadataCommand {
@@ -186,7 +184,6 @@ public:
 	int lineno = 0;                           /* Line number of last line read from in */
 	FILE *in = nullptr;                       /* Read commands from this stream */
 	FILE *out = nullptr;                      /* Write results here */
-	int nErr = 0;                             /* Number of errors seen */
 	RenderMode mode = RenderMode::LINE;       /* An output mode setting */
 	RenderMode modePrior = RenderMode::LINE;  /* Saved mode */
 	RenderMode cMode = RenderMode::LINE;      /* temporary output mode for the current query */
@@ -329,6 +326,8 @@ public:
 	**   .prompt main continue
 	*/
 	static constexpr idx_t MAX_PROMPT_SIZE = 20;
+	std::string current_database;
+	std::string current_schema;
 	std::unique_ptr<Prompt> main_prompt;
 	//! Continuation prompt
 	char continuePrompt[MAX_PROMPT_SIZE];
@@ -376,8 +375,8 @@ public:
 	bool ImportData(const std::vector<std::string> &args);
 	bool SetOutputFile(const std::vector<std::string> &args, OutputCommand output_command);
 	bool ReadFromFile(const std::string &file);
-	bool DisplaySchemas(const std::vector<std::string> &args);
-	MetadataResult DisplayEntries(const std::vector<std::string> &args, char type);
+	MetadataResult DisplaySchemas(const std::vector<std::string> &args);
+	MetadataResult DisplayIndexes(const std::vector<std::string> &args);
 	MetadataResult DisplayTables(const std::vector<std::string> &args);
 	MetadataResult DisplayManual(const std::vector<std::string> &args);
 	void ShowConfiguration();
@@ -416,8 +415,10 @@ public:
 	int RunInitialCommand(const char *sql, bool bail);
 
 	SuccessState ExecuteSQL(const std::string &zSql);
-	void Dump(std::span<const std::string> patterns);
+	void Dump(std::span<const std::string> names);
+	void PrintDefinitions(std::optional<std::string_view> pattern, bool format);
 	void OpenDB();
+	void ReadCurrentPlace();
 
 	void SetOrClearFlag(ShellFlags mFlag, const std::string &zArg);
 	bool ShellHasFlag(ShellFlags flag) {

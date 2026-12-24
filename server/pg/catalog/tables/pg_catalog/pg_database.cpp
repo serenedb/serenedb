@@ -59,10 +59,8 @@ class PgDatabase final : public SystemTableScan<kPgDatabaseSql> {
     Col<"encoding">(kAlways<kUtf8Encoding>), Col<"datlocprovider">(kAlways<'c'>),
     Col<"datallowconn">(kField<&DatabaseDefinition::allow_connections>),
     Col<"datconnlimit">(kField<&DatabaseDefinition::connection_limit>),
-    Col<"dattablespace">([](const auto& database) -> duckdb::idx_t {
-      const auto tablespace =
-        database.template As<DatabaseDefinition>().tablespace;
-      return tablespace != 0 ? tablespace : kPgDefaultTablespace;
+    Col<"dattablespace">([](const auto& database) {
+      return TablespaceOf(database.template As<DatabaseDefinition>());
     }),
     Col<"datcollate">(kLocale), Col<"datctype">(kLocale), Col<"datacl">(kAcl));
 

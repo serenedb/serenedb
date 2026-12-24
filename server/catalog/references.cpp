@@ -250,6 +250,7 @@ void Visit(Is<TypeDefinition> auto& type, auto& visitor) {
     return;
   }
   visitor.Type(type.type);
+  visitor.Part(type.domain->not_null_oid);
   visitor.Tree(type.domain->default_value);
   for (auto& check : type.domain->checks) {
     visitor.Part(check.oid);
@@ -270,7 +271,7 @@ void Visit(Is<FunctionDefinition> auto& function, auto& visitor) {
     visitor.Type(column.type);
   }
   std::visit(absl::Overload{
-               [](const std::string&) {},
+               [](std::string_view) {},
                [&](Is<StoredExpression> auto& body) { visitor.Tree(body); },
                [&](Is<std::vector<StoredQuery>> auto& body) {
                  for (auto& query : body) {

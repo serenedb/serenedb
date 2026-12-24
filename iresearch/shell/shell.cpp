@@ -46,7 +46,6 @@
 #include <stdlib.h>
 #include "iresearch/logging/log_storage.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/main/statement_iterator.hpp"
 #include <string.h>
 #include <stdio.h>
 #include <assert.h>
@@ -118,6 +117,7 @@
 #include "catalog/kind.h"
 #include "catalog/lookup.h"
 #include "catalog/session.h"
+#include "connector/relation_plan.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -643,6 +643,19 @@ static char *local_getline(char *&zLine, FILE *in) {
 	return zLine;
 }
 
+void ShellState::ReadCurrentPlace() {
+	auto &context = *conn->context;
+	if (context.Session().Aborted()) {
+		return;
+	}
+	context.RunFunctionInTransaction([&] {
+		const auto &place = context.View().Find(context.Session().Place());
+		current_database = place ? place->header.name : std::string();
+		const auto schemas = sdb::catalog::SessionLookup(context).SchemasOnPath(false);
+		current_schema = schemas.empty() ? std::string() : schemas.front();
+	});
+}
+
 /*
 ** Retrieve a single line of input text.
 **
@@ -662,6 +675,9 @@ char *ShellState::OneInputLine(FILE *in, char *&zPrior, int isContinuation) {
 		// use local_getline when reading from a file
 		// don't print prompt in this scenario
 		return local_getline(zPrior, in);
+	}
+	if (!isContinuation) {
+		ReadCurrentPlace();
 	}
 
 #ifdef HAVE_LINENOISE
@@ -802,8 +818,6 @@ std::string ShellState::ModeToString(RenderMode mode) {
 		}
 	}
 	switch (mode) {
-	case RenderMode::SEMI:
-		return "semi";
 	case RenderMode::EXPLAIN:
 		return "explain";
 	case RenderMode::DESCRIBE:
@@ -1146,7 +1160,7 @@ bool IsOfInstance(const duckdb::SQLStatement &statement) {
 	case duckdb::StatementType::ALTER_STATEMENT:
 		return AltersInstance(*statement.Cast<duckdb::AlterStatement>().info);
 	case duckdb::StatementType::DROP_STATEMENT:
-		return IsOfInstance(duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info->type));
+		return IsOfInstance(duckdb::KindOf(statement.Cast<duckdb::DropStatement>().info.type));
 	default:
 		return false;
 	}
@@ -2150,57 +2164,32 @@ bool ShellState::ReadFromFile(const std::string &file) {
 	return ProcessInputFile(input, InputMode::FILE) == 0;
 }
 
-bool ShellState::DisplaySchemas(const std::vector<std::string> &args) {
-	const char *zName = nullptr;
-	bool bDebug = 0;
-	// statements are pretty-printed using the SQL formatter by default
-	bool bFormat = true;
-	SuccessState rc = SuccessState::SUCCESS;
-
-	for (idx_t ii = 1; ii < args.size(); ii++) {
-		// --indent (and its alias --format) pretty-prints the statements using the SQL formatter (the default)
-		if (optionMatch(args[ii], "indent") || optionMatch(args[ii], "format")) {
-			bFormat = true;
-			// --no-indent (and its alias --no-format) prints the statements as they are stored
-		} else if (optionMatch(args[ii], "no-indent") || optionMatch(args[ii], "no-format")) {
-			bFormat = false;
-		} else if (optionMatch(args[ii], "debug")) {
-			bDebug = true;
-		} else if (!args[ii].empty() && args[ii][0] == '-') {
-			Print(PrintOutput::STDERR,
-			      absl::StrCat("Error: unknown option \"", args[ii],
-			                   "\"\nUsage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n"));
-			return false;
-		} else if (zName == 0) {
-			zName = args[ii].c_str();
+MetadataResult ShellState::DisplaySchemas(const std::vector<std::string> &args) {
+	std::optional<std::string_view> pattern;
+	bool format = true;
+	for (const auto &arg : std::span(args).subspan(1)) {
+		if (optionMatch(arg, "indent") || optionMatch(arg, "format")) {
+			format = true;
+		} else if (optionMatch(arg, "no-indent") || optionMatch(arg, "no-format")) {
+			format = false;
+		} else if (arg.starts_with('-')) {
+			Print(PrintOutput::STDERR, absl::StrCat("Error: unknown option \"", arg,
+			                                        "\"\nUsage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n"));
+			return MetadataResult::FAIL;
+		} else if (!pattern) {
+			pattern = arg;
 		} else {
 			Print(PrintOutput::STDERR, "Usage: .schema ?--indent|--no-indent? ?LIKE-PATTERN?\n");
-			return false;
+			return MetadataResult::FAIL;
 		}
 	}
-	auto renderer = GetRenderer(RenderMode::SEMI);
-	renderer->show_header = false;
-
-	// by default the stored SQL is pretty-printed through the SQL formatter function
-	// (unless --no-indent/--no-format was passed)
-	const bool bGlob = zName && (strchr(zName, '*') != 0 || strchr(zName, '?') != 0 || strchr(zName, '[') != 0);
-	const std::string sSelect = absl::StrCat(
-	    bFormat ? "SELECT sdb_format_sql(sql) FROM " : "SELECT sql FROM ", SchemaObjectsSQL(), " WHERE ",
-	    zName ? (strchr(zName, '.') ? "lower(printf('%s.%s',sname,tbl_name))" : "lower(tbl_name)") : "",
-	    zName ? (bGlob ? " GLOB " : " LIKE ") : "", zName ? SQLString::ToString(zName) : "",
-	    zName && !bGlob ? " ESCAPE '\\' " : "", zName ? " AND " : "",
-	    "type!='meta' AND sql IS NOT NULL ORDER BY name");
-	if (bDebug) {
-		Print(absl::StrCat("SQL: ", sSelect, ";\n"));
-	} else {
-		rc = RenderQuery(*renderer, sSelect, PagerMode::PAGER_OFF);
+	try {
+		PrintDefinitions(pattern, format);
+	} catch (const std::exception &ex) {
+		PrintDatabaseError(ErrorData(ex));
+		return MetadataResult::FAIL;
 	}
-	if (rc == SuccessState::FAILURE) {
-		Print(PrintOutput::STDERR, "Error: querying schema information\n");
-		return false;
-	} else {
-		return true;
-	}
+	return MetadataResult::SUCCESS;
 }
 
 namespace {
@@ -2231,49 +2220,30 @@ MetadataResult ShellState::DisplayTables(const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	// FIXME: copy pasted from below
-	// Parse the filter pattern to check for schema qualification
-	const std::string_view filter_pattern = args.size() > 1 ? args[1] : std::string_view {};
-	std::string schema_filter;
-	std::string table_filter = absl::StrCat("%", filter_pattern, "%");
-
-	// Parse the filter pattern to check for schema qualification
-	try {
-		auto components = duckdb::QualifiedName::ParseComponents(filter_pattern);
-		if (components.size() >= 2) {
-			// e.g : "schema.table" or "schema.%"
-			schema_filter = absl::StrCat("%", components[0].GetIdentifierName(), "%");
-			table_filter = absl::StrCat("%", components[1].GetIdentifierName(), "%");
-		}
-	} catch (const duckdb::ParserException &) {
-		// If parsing fails, treat as a simple table pattern
-	}
-	std::string schema_filter_str;
-	std::string name_filter;
-	if (!table_filter.empty()) {
-		name_filter = absl::StrCat(" AND columns.table_name ILIKE ", SQLString::ToString(table_filter));
-	}
-	if (!schema_filter.empty()) {
-		schema_filter_str = absl::StrCat(" AND columns.schema_name ILIKE ", SQLString::ToString(schema_filter));
-	}
-	auto &con = *conn;
+	const std::string_view pattern = args.size() > 1 ? args[1] : std::string_view {};
+	const auto matches = [](std::string_view column, std::string_view part) {
+		return absl::StrCat(" AND columns.", column, " ILIKE ", SQLString::ToString(absl::StrCat("%", part, "%")));
+	};
+	const auto parts = duckdb::QualifiedName::SplitParts(pattern);
+	const bool with_schema = parts && parts->size() >= 2;
+	const auto filter = with_schema ? absl::StrCat(matches("schema_name", parts->end()[-2]),
+	                                               matches("table_name", parts->back()))
+	                                : matches("table_name", pattern);
 	auto query = absl::StrCat(R"(
 SELECT columns.database_name, columns.schema_name, columns.table_name, list(
 	struct_pack(column_name, data_type, is_primary_key := c.column_index IS NOT NULL) order by column_index),
-	t.estimated_size AS estimated_size, t.table_oid AS table_oid
+	t.estimated_size AS estimated_size, t.table_name AS is_table
 FROM sdb_columns() columns
-LEFT JOIN sdb_tables() t USING (table_oid)
+LEFT JOIN sdb_tables() t USING (database_name, schema_name, table_name)
 LEFT JOIN (
-	SELECT table_oid, UNNEST(constraint_column_indexes)+1 column_index
+	SELECT database_name, schema_name, table_name, UNNEST(constraint_column_indexes)+1 column_index
 	FROM sdb_constraints()
 	WHERE constraint_type='PRIMARY KEY') c
-USING (table_oid, column_index)
+USING (database_name, schema_name, table_name, column_index)
 WHERE NOT columns.internal)",
-	                          schema_filter_str, name_filter, R"(
-GROUP BY ALL;
-)");
+	                          filter, " GROUP BY ALL");
 
-	auto query_result = con.Query(query);
+	auto query_result = conn->Query(query);
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return MetadataResult::FAIL;
@@ -2331,43 +2301,28 @@ MetadataResult ShellState::DisplayManual(const std::vector<std::string> &args) {
 		return MetadataResult::PRINT_USAGE;
 	}
 	auto &con = *conn;
-	// the argument is a function name, optionally qualified: NAME, SCHEMA.NAME or DATABASE.SCHEMA.NAME;
-	// quoted components ("my.func") are handled by the standard qualified-name parsing
-	duckdb::QualifiedName qname;
-	try {
-		qname = duckdb::QualifiedName::Parse(args[1]);
-	} catch (const std::exception &ex) {
-		Print(PrintOutput::STDERR, absl::StrCat("'", args[1], "' is not a valid function name - ",
-		                                        ErrorData(ex).RawMessage().c_str(), "\n"));
-		return MetadataResult::FAIL;
-	}
-	if (qname.Path().size() > 3) {
-		// duckdb_functions() only reports the innermost schema, so a nested schema path cannot be matched here
+	const auto parts = duckdb::QualifiedName::SplitParts(args[1]);
+	if (!parts || parts->empty() || parts->size() > 3) {
 		Print(PrintOutput::STDERR,
 		      absl::StrCat("'", args[1],
 		                   "' is not a valid function name - expected NAME, SCHEMA.NAME or DATABASE.SCHEMA.NAME\n"));
 		return MetadataResult::FAIL;
 	}
-	// missing qualifiers match everything
-	std::string name_pattern = qname.Name().GetIdentifierName();
-	std::string schema_pattern = qname.Schema().empty() ? "%" : qname.Schema().GetIdentifierName();
-	std::string database_pattern = qname.Catalog().empty() ? "%" : qname.Catalog().GetIdentifierName();
+	const auto pattern = [&](size_t from_end) {
+		return duckdb::Value(from_end < parts->size() ? (*parts)[parts->size() - 1 - from_end].GetIdentifierName()
+		                                              : std::string("%"));
+	};
+	const auto name_pattern = pattern(0);
+	const auto schema_pattern = pattern(1);
+	const auto database_pattern = pattern(2);
 
-	// each part is used directly as a case-insensitive LIKE pattern: a plain word matches exactly,
-	// while wildcards ("%abs") are honored. A pattern may resolve to several distinct functions - each
-	// is rendered as its own manual entry
-	auto prepared = con.Prepare(R"(
+	auto query_result = con.Query(R"(
 SELECT function_name, function_type, return_type, parameters, parameter_types, varargs, description, examples,
        database_name, schema_name
 FROM sdb_functions()
-WHERE database_name ILIKE ? AND schema_name ILIKE ? AND function_name ILIKE ?
-ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)");
-	if (prepared->HasError()) {
-		PrintDatabaseError(prepared->GetError());
-		return MetadataResult::FAIL;
-	}
-	// note: pass C strings - the variadic Execute maps std::string to BLOB
-	auto query_result = prepared->Execute(database_pattern.c_str(), schema_pattern.c_str(), name_pattern.c_str());
+WHERE coalesce(database_name, '') ILIKE $1 AND schema_name ILIKE $2 AND function_name ILIKE $3
+ORDER BY function_name, function_type, database_name, schema_name, length(parameter_types), parameter_types)",
+	                              database_pattern, schema_pattern, name_pattern);
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return MetadataResult::FAIL;
@@ -2379,7 +2334,8 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 		ManualItem item;
 		item.function_name = row.GetValue<std::string>(0);
 		item.function_type = row.GetValue<std::string>(1);
-		item.schema_path = absl::StrCat(row.GetValue<std::string>(8), ".", row.GetValue<std::string>(9));
+		item.schema_path = absl::StrCat(row.IsNull(8) ? "" : absl::StrCat(row.GetValue<std::string>(8), "."),
+		                                row.GetValue<std::string>(9));
 		item.return_type = row.IsNull(2) ? std::string() : row.GetValue<std::string>(2);
 		item.parameters = ManualStringList(row.GetBaseValue(3));
 		item.parameter_types = ManualStringList(row.GetBaseValue(4));
@@ -2393,33 +2349,23 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 		Print(PrintOutput::STDERR, absl::StrCat("No function matches '", args[1], "'\n"));
 		// suggest similarly-named functions within the same qualifiers (typo tolerance) via
 		// Jaro-Winkler similarity
-		auto suggest_prepared = con.Prepare(R"(
+		auto suggested = con.Query(R"(
 SELECT name FROM (
-  SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower(?))) AS score
+  SELECT min(function_name) AS name, max(jaro_winkler_similarity(lower(function_name), lower($1))) AS score
   FROM sdb_functions()
-  WHERE database_name ILIKE ? AND schema_name ILIKE ?
+  WHERE coalesce(database_name, '') ILIKE $2 AND schema_name ILIKE $3
   GROUP BY lower(function_name)
 )
 WHERE score >= 0.7
 ORDER BY score DESC, name
-LIMIT 5)");
-		if (!suggest_prepared->HasError()) {
-			auto suggest_result =
-			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
-			if (!suggest_result->HasError()) {
-				std::vector<std::string> suggestions;
-				suggestions.reserve(suggest_result->RowCount());
-				for (auto &row : *suggest_result) {
-					suggestions.push_back(row.GetValue<std::string>(0));
-				}
-				if (!suggestions.empty()) {
-					Print(PrintOutput::STDERR,
-					      absl::StrCat("\nDid you mean:\n",
-					                   absl::StrJoin(suggestions, "", [](std::string *out, const std::string &suggestion) {
-						                   absl::StrAppend(out, "\t", suggestion, "\n");
-					                   })));
-				}
+LIMIT 5)",
+		                           name_pattern, database_pattern, schema_pattern);
+		if (!suggested->HasError() && suggested->RowCount() != 0) {
+			std::string suggestions = "\nDid you mean:\n";
+			for (auto &row : *suggested) {
+				absl::StrAppend(&suggestions, "\t", row.GetValue<std::string>(0), "\n");
 			}
+			Print(PrintOutput::STDERR, suggestions);
 		}
 		return MetadataResult::SUCCESS;
 	}
@@ -2469,100 +2415,15 @@ LIMIT 5)");
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult ShellState::DisplayEntries(const std::vector<std::string> &args, char type) {
-	std::string s;
-
+MetadataResult ShellState::DisplayIndexes(const std::vector<std::string> &args) {
 	if (args.size() > 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-
-	// Parse the filter pattern to check for schema qualification
-	std::string filter_pattern = args.size() > 1 ? args[1] : "%";
-	std::string schema_filter = "";
-	std::string table_filter = filter_pattern;
-
-	// Parse the filter pattern to check for schema qualification
-	try {
-		auto components = duckdb::QualifiedName::ParseComponents(filter_pattern);
-		if (components.size() >= 2) {
-			// e.g : "schema.table" or "schema.%"
-			schema_filter = components[0].GetIdentifierName();
-			table_filter = components[1].GetIdentifierName();
-			// e.g : "schema."
-			if (table_filter.empty()) {
-				table_filter = "%";
-			}
-		}
-	} catch (const duckdb::ParserException &) {
-		// If parsing fails, treat as a simple table pattern
-		schema_filter = "";
-		table_filter = filter_pattern;
-	}
-
-	// Use DuckDB's system tables instead of SQLite's sqlite_schema
-	if (type == 't') {
-		std::string schema_filter_str;
-		std::string name_filter = "WHERE ao.name LIKE ?1";
-		if (!schema_filter.empty()) {
-			schema_filter_str = "\n  WHERE schema_name LIKE ?1";
-			name_filter = "WHERE ao.name LIKE ?2";
-		}
-		s = absl::Substitute(R"(
-WITH all_objects AS (
-  SELECT schema_name, table_name as name FROM sdb_tables$0
-  UNION ALL
-  SELECT schema_name, view_name as name FROM sdb_views$0
-),
-name_counts AS (
-  SELECT name, COUNT(*) as count FROM all_objects
-  GROUP BY name
-),
-disambiguated AS (
-  SELECT
-    CASE
-      WHEN nc.count > 1 THEN ao.schema_name || '.' || ao.name
-      ELSE ao.name
-    END as display_name
-  FROM all_objects ao
-  JOIN name_counts nc ON ao.name = nc.name
-  $1
-)
-SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
-)",
-		                     schema_filter_str, name_filter);
-	} else {
-		s = absl::StrCat("SELECT name FROM ", SchemaObjectsSQL(), " WHERE type='index' AND tbl_name LIKE ?1");
-	}
-
-	auto &con = *conn;
-	auto prepared = con.Prepare(s);
-	if (prepared->HasError()) {
-		PrintDatabaseError(prepared->GetError());
-		return MetadataResult::FAIL;
-	}
-
-	std::vector<duckdb::Value> bind_values;
-
-	if (type == 't') {
-		// Bind parameters for the new DuckDB query
-		if (!schema_filter.empty()) {
-			bind_values.emplace_back(schema_filter);
-			bind_values.emplace_back(table_filter);
-		} else {
-			bind_values.emplace_back(filter_pattern);
-		}
-	} else {
-		// Original binding for indexes
-		if (args.size() > 1) {
-			bind_values.emplace_back(args[1]);
-		} else {
-			bind_values.emplace_back("%");
-		}
-	}
-
-	auto query_result = prepared->Execute(bind_values);
+	auto query_result = conn->Query("SELECT index_name FROM sdb_indexes WHERE table_name LIKE $1 ORDER BY index_name",
+	                                duckdb::Value(args.size() > 1 ? args[1] : "%"));
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
+		return MetadataResult::FAIL;
 	}
 	std::vector<std::string> result;
 	result.reserve(query_result->RowCount());
@@ -2609,19 +2470,8 @@ SuccessState ShellState::ChangeDirectory(const std::string &path) {
 	return SuccessState::SUCCESS;
 }
 
-std::string ShellState::SchemaObjectsSQL() const {
-	return "(SELECT 'table' AS type, schema_name AS sname, table_name AS name, table_name AS tbl_name, sql "
-	       "FROM sdb_tables "
-	       "UNION ALL SELECT 'view', schema_name, view_name, view_name, sql FROM sdb_views "
-	       "UNION ALL SELECT 'index', schema_name, index_name, table_name, sql FROM sdb_indexes) schema_objects";
-}
-
 SuccessState ShellState::ShowDatabases() {
-	OpenDB();
-
-	auto &con = *conn;
-	auto query_result =
-	    con.Query("SELECT database_name, path FROM sdb_databases() WHERE NOT internal ORDER BY database_oid");
+	auto query_result = conn->Query("SELECT database_name, type FROM sdb_databases() ORDER BY database_name");
 	if (query_result->HasError()) {
 		PrintDatabaseError(query_result->GetError());
 		return SuccessState::FAILURE;
@@ -2630,12 +2480,10 @@ SuccessState ShellState::ShowDatabases() {
 	result.table_name = "databases";
 	result.columns.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
-		ShellColumnInfo column;
-		// database name
-		column.column_name = row.GetValue<std::string>(0);
-		// database file
-		column.column_type = row.IsNull(1) ? "(memory)" : row.GetValue<std::string>(1);
-		result.columns.push_back(std::move(column));
+		result.columns.push_back({
+		    .column_name = row.GetValue<std::string>(0),
+		    .column_type = row.GetValue<std::string>(1),
+		});
 	}
 	std::vector<ShellTableInfo> result_list;
 	result_list.push_back(std::move(result));
@@ -3715,12 +3563,11 @@ static void CollectScanEstimates(duckdb::ClientContext &context, duckdb::Logical
                                  std::vector<ScanEstimate> &scans) {
 	if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
 		auto &get = op.Cast<duckdb::LogicalGet>();
-		ScanEstimate scan;
-		auto table = get.GetTable();
-		scan.name =
-		    table ? table->name.GetIdentifierName() : absl::AsciiStrToLower(get.function.GetName().GetIdentifierName());
-		scan.rows = get.EstimateCardinality(context);
-		scans.push_back(std::move(scan));
+		scans.push_back({
+		    .name = std::string(get.relation ? sdb::connector::NameOf(*get.relation)
+		                                     : get.function.GetName().GetIdentifierName()),
+		    .rows = get.EstimateCardinality(context),
+		});
 	}
 	for (auto &child : op.children) {
 		CollectScanEstimates(context, *child, scans);
@@ -4017,10 +3864,6 @@ int RunShell(int argc, char **argv, ShellSubcommand subcommand) {
 				}
 				arguments.emplace_back(argv[++i]);
 			}
-		}
-		if (option.optional_argument && i + 1 < argc && argv[i + 1][0] != '-') {
-			// an optional argument is only consumed when it is not an option itself
-			arguments.emplace_back(argv[++i]);
 		}
 		if (option.pre_init_callback) {
 			// invoke the pre-init callback (if any)

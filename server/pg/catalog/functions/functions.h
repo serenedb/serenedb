@@ -36,8 +36,11 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
+#include "catalog/oid.h"
+#include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
@@ -53,29 +56,29 @@ extern const std::span<const SystemMacro> kInformationSchemaMacros;
 
 struct SystemScalar {
   std::string_view name;
-  std::vector<duckdb::LogicalType> arguments;
-  duckdb::LogicalType result;
-  duckdb::scalar_function_t function;
+  duckdb::ScalarFunction function;
   duckdb::FunctionStability stability =
     duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
   bool fallible = false;
 };
 
 void RegisterScalars(duckdb::BuiltinFunctions& loader,
-                     duckdb::init_local_state_t init,
                      std::span<const SystemScalar> functions);
-void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view name,
-                    duckdb::FunctionStability stability,
-                    duckdb::init_local_state_t init,
-                    std::span<const duckdb::ScalarFunction> functions);
 
-std::unique_ptr<duckdb::Expression> BindNull(
-  duckdb::FunctionBindExpressionInput& input);
+duckdb::ScalarFunction NullScalar(std::vector<duckdb::LogicalType> arguments,
+                                  duckdb::LogicalType result);
 
 inline std::unique_ptr<duckdb::FunctionLocalState> InitSession(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression& expr,
   duckdb::FunctionData*) {
   return std::make_unique<SessionState>(state.GetContext(), expr.Scope().get());
+}
+
+inline duckdb::ScalarFunction SessionScalar(
+  std::vector<duckdb::LogicalType> arguments, duckdb::LogicalType result,
+  duckdb::scalar_function_t function) {
+  return {std::move(arguments), std::move(result), std::move(function), nullptr,
+          nullptr,              InitSession};
 }
 
 inline const Session& SessionOf(duckdb::ExpressionState& state) {
@@ -85,11 +88,29 @@ inline const Session& SessionOf(duckdb::ExpressionState& state) {
 }
 
 template<typename T>
-auto Given(const T& value) {
-  if constexpr (std::is_same_v<T, duckdb::string_t>) {
-    return value.AsView();
+struct StoredOf {
+  using Type = T;
+};
+
+template<>
+struct StoredOf<std::string_view> {
+  using Type = duckdb::string_t;
+};
+
+template<>
+struct StoredOf<uint64_t> {
+  using Type = int64_t;
+};
+
+template<typename T>
+using StoredAs = typename StoredOf<T>::Type;
+
+template<typename T>
+T FromStored(const StoredAs<T>& stored) {
+  if constexpr (std::is_same_v<T, std::string_view>) {
+    return stored.AsView();
   } else {
-    return value;
+    return static_cast<T>(stored);
   }
 }
 
@@ -97,6 +118,11 @@ template<typename T>
 auto Answer(duckdb::Vector& result, const T& value) {
   if constexpr (std::is_convertible_v<const T&, std::string_view>) {
     return duckdb::StringVector::AddString(result, std::string_view{value});
+  } else if constexpr (std::is_same_v<T, OutText>) {
+    return duckdb::StringVector::AddString(result, AsView(value));
+  } else if constexpr (std::is_same_v<T, uint64_t> ||
+                       std::is_same_v<T, catalog::Oid>) {
+    return static_cast<int64_t>(value);
   } else {
     return value;
   }
@@ -118,24 +144,102 @@ struct AnswerOf<std::optional<T>> {
   using Type = T;
 };
 
-template<auto Of, typename... Args>
-void SessionFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                     duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
+template<typename... Args, typename Of>
+void Call(duckdb::DataChunk& args, duckdb::Vector& result, const Of& of) {
   if constexpr (sizeof...(Args) == 0) {
-    result.Reference(duckdb::Value{Of(session)}, duckdb::count_t(args.size()));
+    result.Reference(duckdb::Value{of()}.WithType(result.GetType()),
+                     duckdb::count_t(args.size()));
   } else {
-    const auto of = [&](Args... given) {
-      return Answer(result, Of(session, Given(given)...));
+    const auto row = [&](const StoredAs<Args>&... stored) {
+      return Answer(result, of(FromStored<Args>(stored)...));
     };
-    using Out =
-      typename AnswerOf<std::invoke_result_t<decltype(of), Args...>>::Type;
+    using Out = typename AnswerOf<
+      std::invoke_result_t<decltype(row), const StoredAs<Args>&...>>::Type;
     if constexpr (sizeof...(Args) == 1) {
-      duckdb::UnaryExecutor::Execute<Args..., Out>(args.data[0], result,
-                                                   args.size(), of);
+      duckdb::UnaryExecutor::Execute<StoredAs<Args>..., Out>(
+        args.data[0], result, args.size(), row);
     } else {
-      duckdb::VariadicExecutor::Execute<Out, Args...>(args, result, of);
+      duckdb::VariadicExecutor::Execute<Out, StoredAs<Args>...>(args, result,
+                                                                row);
     }
+  }
+}
+
+template<typename T>
+struct ScalarCall;
+
+template<typename R, bool Safe, typename... Args>
+struct ScalarCall<R (*)(Args...) noexcept(Safe)> {
+  static constexpr duckdb::init_local_state_t kInit = nullptr;
+
+  template<auto Of>
+  static void Run(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                  duckdb::Vector& result) {
+    Call<Args...>(args, result, Of);
+  }
+};
+
+template<typename R, bool Safe, typename... Args>
+struct ScalarCall<R (*)(duckdb::ClientContext&, Args...) noexcept(Safe)> {
+  static constexpr duckdb::init_local_state_t kInit = nullptr;
+
+  template<auto Of>
+  static void Run(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                  duckdb::Vector& result) {
+    Call<Args...>(args, result, [&](const Args&... given) {
+      return Of(state.GetContext(), given...);
+    });
+  }
+};
+
+template<typename R, bool Safe, typename... Args>
+struct ScalarCall<R (*)(const Session&, Args...) noexcept(Safe)> {
+  static constexpr duckdb::init_local_state_t kInit = InitSession;
+
+  template<auto Of>
+  static void Run(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                  duckdb::Vector& result) {
+    const auto& session = SessionOf(state);
+    Call<Args...>(args, result, [&](const Args&... given) {
+      return Of(session, given...);
+    });
+  }
+};
+
+template<auto Of>
+duckdb::ScalarFunction Scalar(std::vector<duckdb::LogicalType> arguments,
+                              duckdb::LogicalType result) {
+  using Function = ScalarCall<decltype(Of)>;
+  return {std::move(arguments),
+          std::move(result),
+          Function::template Run<Of>,
+          nullptr,
+          nullptr,
+          Function::kInit};
+}
+
+struct ObjectAddress {
+  uint64_t classid = 0;
+  uint64_t objid = 0;
+  int32_t objsubid = 0;
+};
+
+template<typename Write>
+void ForEachObject(duckdb::DataChunk& args, Write&& write) {
+  const auto classids = args.data[0].Values<int64_t>();
+  const auto objids = args.data[1].Values<int64_t>();
+  const auto objsubids = args.data[2].Values<int32_t>();
+  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
+    const auto classid = classids[row];
+    const auto objid = objids[row];
+    const auto objsubid = objsubids[row];
+    std::optional<ObjectAddress> object;
+    if (classid.IsValid() && objid.IsValid() && objsubid.IsValid()) {
+      object = {.classid = static_cast<uint64_t>(classid.GetValue()),
+                .objid = static_cast<uint64_t>(objid.GetValue()),
+                .objsubid = objsubid.GetValue()};
+    }
+    write(object);
   }
 }
 
@@ -191,6 +295,7 @@ void RegisterRegprocFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterSequenceFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterSessionFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterStatisticsFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterWidthBucketFunctions(duckdb::BuiltinFunctions& loader);
 

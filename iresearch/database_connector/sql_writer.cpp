@@ -21,7 +21,6 @@
 #include "iresearch/database_connector/sql_writer.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/enums/expression_type.hpp>
@@ -33,7 +32,7 @@
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
-#include <iresearch/parser/statement/update_statement.hpp>
+#include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -114,8 +113,8 @@ std::string SubjectOf(const SqlDialect& dialect, std::string_view column,
       const auto subject = SubjectOf(dialect, column, parent);
       std::string out;
       if (!subject.empty()) {
-        dialect.AppendField(out, subject,
-                            duckdb::StructType::GetChildName(type, field));
+        dialect.append_field(out, subject,
+                             duckdb::StructType::GetChildName(type, field));
       }
       return out;
     }
@@ -124,10 +123,22 @@ std::string SubjectOf(const SqlDialect& dialect, std::string_view column,
   }
 }
 
-void AppendCollated(const SqlDialect& dialect, std::string& out,
-                    std::string_view constant) {
-  absl::StrAppend(&out, constant, " COLLATE ");
-  dialect.AppendName(out, dialect.TextCollation());
+bool AppendConstant(const SqlDialect& dialect, std::string& out,
+                    const duckdb::Value& value, bool collated) {
+  if (!dialect.append_constant(out, value)) {
+    return false;
+  }
+  if (collated) {
+    out += " COLLATE ";
+    AppendName(dialect, out, dialect.text_collation);
+  }
+  return true;
+}
+
+bool ComparesText(const SqlDialect& dialect,
+                  const duckdb::LogicalType& type) noexcept {
+  return type.id() == duckdb::LogicalTypeId::VARCHAR &&
+         !dialect.text_collation.empty();
 }
 
 bool AppendComparison(const SqlDialect& dialect, std::string& out,
@@ -135,36 +146,32 @@ bool AppendComparison(const SqlDialect& dialect, std::string& out,
                       const duckdb::Value& value) {
   const auto comparison = ComparisonOperator(type);
   if (comparison.empty() ||
-      (IsNullComparison(type) && !dialect.ComparesNulls())) {
+      (IsNullComparison(type) && !dialect.compares_nulls)) {
     return false;
   }
-  if (value.type().id() != duckdb::LogicalTypeId::VARCHAR ||
-      dialect.TextCollation().empty()) {
-    absl::StrAppend(&out, subject, comparison);
-    return dialect.AppendConstant(out, value);
-  }
-  std::string constant;
-  if (!dialect.AppendConstant(constant, value)) {
-    return false;
-  }
-  const bool equal = type == duckdb::ExpressionType::COMPARE_EQUAL;
-  if (equal) {
-    absl::StrAppend(&out, "(", subject, comparison, constant, " AND ");
+  const bool collated = ComparesText(dialect, value.type());
+  const bool twice =
+    collated && type == duckdb::ExpressionType::COMPARE_EQUAL;
+  if (twice) {
+    absl::StrAppend(&out, "(", subject, comparison);
+    if (!AppendConstant(dialect, out, value, false)) {
+      return false;
+    }
+    out += " AND ";
   }
   absl::StrAppend(&out, subject, comparison);
-  AppendCollated(dialect, out, constant);
-  absl::StrAppend(&out, equal ? ")" : "");
+  if (!AppendConstant(dialect, out, value, collated)) {
+    return false;
+  }
+  out += twice ? ")" : "";
   return true;
 }
 
-bool AppendIn(const SqlDialect& dialect, std::string& out,
-              std::string_view subject,
-              std::span<const std::unique_ptr<duckdb::Expression>> values) {
-  const bool collated =
-    !dialect.TextCollation().empty() &&
-    values.front()->GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR;
-  std::string collated_list;
-  absl::StrAppend(&out, collated ? "(" : "", subject, " IN (");
+using Constants = std::span<const std::unique_ptr<duckdb::Expression>>;
+
+bool AppendList(const SqlDialect& dialect, std::string& out,
+                std::string_view subject, Constants values, bool collated) {
+  absl::StrAppend(&out, subject, " IN (");
   std::string_view separator;
   for (const auto& entry : values) {
     if (entry->GetExpressionClass() !=
@@ -173,21 +180,30 @@ bool AppendIn(const SqlDialect& dialect, std::string& out,
     }
     const auto& value =
       entry->Cast<duckdb::BoundConstantExpression>().GetValue();
-    std::string constant;
-    if (!HasLiteral(value.type()) || !dialect.AppendConstant(constant, value)) {
+    out += std::exchange(separator, ", ");
+    if (!HasLiteral(value.type()) ||
+        !AppendConstant(dialect, out, value, collated)) {
       return false;
     }
-    absl::StrAppend(&out, separator, constant);
-    if (collated) {
-      absl::StrAppend(&collated_list, separator);
-      AppendCollated(dialect, collated_list, constant);
-    }
-    separator = ", ";
   }
-  absl::StrAppend(&out, ")");
-  if (collated) {
-    absl::StrAppend(&out, " AND ", subject, " IN (", collated_list, "))");
+  out += ")";
+  return true;
+}
+
+bool AppendIn(const SqlDialect& dialect, std::string& out,
+              std::string_view subject, Constants values) {
+  if (!ComparesText(dialect, values.front()->GetReturnType())) {
+    return AppendList(dialect, out, subject, values, false);
   }
+  out += "(";
+  if (!AppendList(dialect, out, subject, values, false)) {
+    return false;
+  }
+  out += " AND ";
+  if (!AppendList(dialect, out, subject, values, true)) {
+    return false;
+  }
+  out += ")";
   return true;
 }
 
@@ -235,7 +251,7 @@ class ConflictWriter {
         const auto type = comparison.GetExpressionType();
         const auto name = ComparisonOperator(type);
         return !name.empty() &&
-               (!IsNullComparison(type) || _dialect.ComparesNulls()) &&
+               (!IsNullComparison(type) || _dialect.compares_nulls) &&
                Text("(") && Append(comparison.Left()) && Text(name) &&
                Append(comparison.Right()) && Text(")");
       }
@@ -278,9 +294,9 @@ class ConflictWriter {
         (names.size() == 2 && !excluded && names.front() != _table)) {
       return false;
     }
-    _dialect.AppendName(_out, excluded ? "excluded" : _table);
-    absl::StrAppend(&_out, ".");
-    _dialect.AppendName(_out, names.back());
+    AppendName(_dialect, _out, excluded ? "excluded" : _table);
+    _out += ".";
+    AppendName(_dialect, _out, names.back());
     return true;
   }
 
@@ -292,7 +308,7 @@ class ConflictWriter {
       case duckdb::LiteralKind::NUMERIC:
         return Text(literal.ToString());
       case duckdb::LiteralKind::STRING:
-        _dialect.AppendText(_out, literal.text);
+        AppendText(_dialect, _out, literal.text);
         return true;
       default:
         return false;
@@ -363,31 +379,49 @@ class ConflictWriter {
 
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape) {
-  out.reserve(out.size() + text.size() + 2);
-  out.push_back(quote);
-  for (const char c : text) {
-    if (c == quote) {
-      out.push_back(escape == Escape::Double ? quote : '\\');
-    } else if (c == '\\' && escape == Escape::Backslash) {
-      out.push_back('\\');
-    }
-    out.push_back(c);
+  if (escape == Escape::Double) {
+    duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, text, quote);
+    return;
   }
-  out.push_back(quote);
+  out += quote;
+  for (const char c : text) {
+    if (c == quote || c == '\\') {
+      out += '\\';
+    }
+    out += c;
+  }
+  out += quote;
 }
 
-void AppendHex(std::string& out, std::string_view bytes) {
-  absl::StrAppend(&out, absl::BytesToHexString(bytes));
+void AppendName(const SqlDialect& dialect, std::string& out,
+                std::string_view name) {
+  AppendQuoted(out, name, dialect.name_quote, dialect.escape);
+}
+
+void AppendText(const SqlDialect& dialect, std::string& out,
+                std::string_view text) {
+  AppendQuoted(out, text, '\'', dialect.escape);
 }
 
 void AppendPath(const SqlDialect& dialect, std::string& out,
                 std::span<const std::string> path) {
   std::string_view separator;
   for (const auto& name : path) {
-    absl::StrAppend(&out, separator);
-    dialect.AppendName(out, name);
-    separator = ".";
+    out += std::exchange(separator, ".");
+    AppendName(dialect, out, name);
   }
+}
+
+std::string QuotedName(const SqlDialect& dialect, std::string_view name) {
+  std::string out;
+  AppendName(dialect, out, name);
+  return out;
+}
+
+std::string QuotedText(const SqlDialect& dialect, std::string_view text) {
+  std::string out;
+  AppendText(dialect, out, text);
+  return out;
 }
 
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
@@ -457,10 +491,10 @@ bool AppendOnConflict(const SqlDialect& dialect, std::string& out,
   if (!conflict.indexed_columns.empty()) {
     std::string_view separator = " (";
     for (const auto& column : conflict.indexed_columns) {
-      absl::StrAppend(&out, std::exchange(separator, ", "));
-      dialect.AppendName(out, column);
+      out += std::exchange(separator, ", ");
+      AppendName(dialect, out, column);
     }
-    absl::StrAppend(&out, ")");
+    out += ")";
   }
   if (conflict.condition) {
     absl::StrAppend(&out, " WHERE ");
@@ -478,9 +512,9 @@ bool AppendOnConflict(const SqlDialect& dialect, std::string& out,
   const auto& update = *conflict.set_info;
   std::string_view separator = " DO UPDATE SET ";
   for (size_t i = 0; i != update.columns.size(); ++i) {
-    absl::StrAppend(&out, std::exchange(separator, ", "));
-    dialect.AppendName(out, update.columns[i]);
-    absl::StrAppend(&out, " = ");
+    out += std::exchange(separator, ", ");
+    AppendName(dialect, out, update.columns[i]);
+    out += " = ";
     if (!writer.Append(*update.expressions[i])) {
       return false;
     }

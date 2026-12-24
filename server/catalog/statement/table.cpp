@@ -70,7 +70,7 @@ constexpr auto kTableOptions = std::to_array<TableOption>({
 });
 
 const TableOption& RequireOption(std::string_view name) {
-  const auto* it =
+  const auto it =
     absl::c_find_if(kTableOptions, [&](const TableOption& option) {
       return option.name == name;
     });
@@ -280,12 +280,13 @@ void NameConstraints(const Change& change, const Header& header,
   }
   const auto after = change.After();
   const auto& version = after.VersionOf(header.oid);
+  const auto columns = NamesOfColumns(table);
   for (auto& constraint : table.constraints) {
     if (!constraint.name.empty()) {
       continue;
     }
     constraint.name =
-      FirstFree(DefaultConstraintName(header, table, constraint),
+      FirstFree(DefaultConstraintName(header, columns, constraint),
                 [&](std::string_view name) {
                   if (names.contains(name)) {
                     return true;
@@ -338,9 +339,7 @@ void RenameConstraint(Change& change, const Object& table,
       break;
     }
   }
-  auto renamed = std::make_shared<Object>(table);
-  renamed->definition = std::move(definition);
-  change.PutNamed(std::move(renamed));
+  change.PutNamed({table.header, std::move(definition), table.running});
 }
 
 void RefuseUsedRowType(const Change& change, const Object& table) {
@@ -351,7 +350,7 @@ void RefuseUsedRowType(const Change& change, const Object& table) {
   const auto& view = change.View();
   const auto refuse_users_of = [&](Oid type) {
     view.ForEachReference(type, [&](const ReferenceKey& key) {
-      const auto& user = change.Find(key.object);
+      const auto* user = change.Find(key.object);
       const auto* definition = user ? user->If<TableDefinition>() : nullptr;
       const auto* column =
         definition ? connector::ColumnOf(*definition, key.part) : nullptr;

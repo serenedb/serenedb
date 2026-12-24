@@ -30,7 +30,7 @@
 namespace sdb::catalog {
 
 struct Dropped {
-  ObjectPtr object;
+  const Object* object = nullptr;
   Oid part = 0;
   bool default_only = false;
 };
@@ -38,8 +38,6 @@ struct Dropped {
 void Drop(Change& change, std::span<const Dropped> targets, bool cascade);
 void DropReplaced(Change& change, const Object& replaced,
                   std::span<const Dropped> targets);
-
-ObjectPtr Without(const Object& object, std::span<const Dropped> parts);
 
 bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type, Oid object);

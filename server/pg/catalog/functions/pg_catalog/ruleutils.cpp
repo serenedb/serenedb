@@ -24,14 +24,10 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/vector_operations/binary_executor.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
-#include <iresearch/common/vector_operations/variadic_executor.hpp>
-#include <iresearch/function/scalar_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -58,27 +54,26 @@ Printer PrinterOf(const Session& session, const Object& object) {
   return {view, view.PlaceOf(object)};
 }
 
-Definition NonEmptyText(std::string text) {
-  return text.empty() ? std::nullopt : Definition{std::move(text)};
-}
-
-const Object* FindFunction(const Session& session, int64_t oid) {
-  const auto* function =
-    FindShown(session, static_cast<uint64_t>(oid), Kind::Function);
+const Object* FindFunction(const Session& session, uint64_t oid) {
+  const auto* function = FindShown(session, oid, Kind::Function);
   return function && !catalog::IsBuiltin(function->header.oid) ? function
                                                                : nullptr;
 }
 
-Definition ViewDefinition(const Session& session, int64_t oid) {
-  const auto* view = FindShown(session, static_cast<uint64_t>(oid), Kind::View);
+Definition ViewDefinition(const Session& session, uint64_t oid) {
+  const auto* view = FindShown(session, oid, Kind::View);
   if (!view) {
     return std::nullopt;
   }
   return absl::StrCat(PrinterOf(session, *view).ViewQuery(*view), ";");
 }
 
-Definition RuleDefinition(const Session& session, int64_t oid) {
-  const auto* view = FindShownOwner(session, static_cast<uint64_t>(oid));
+Definition ViewDefinitionByName(const Session& session, std::string_view name) {
+  return ViewDefinition(session, *RegIn(session, RegKind::Class, name, nullptr));
+}
+
+Definition RuleDefinition(const Session& session, uint64_t oid) {
+  const auto* view = FindShownOwner(session, oid);
   if (!view || view->header.kind != Kind::View ||
       view->As<catalog::ViewDefinition>().rule != oid) {
     return std::nullopt;
@@ -110,9 +105,9 @@ std::string_view WithoutParentheses(std::string_view text) {
   return text;
 }
 
-Definition ConstraintDefinition(const Session& session, int64_t oid,
+Definition ConstraintDefinition(const Session& session, uint64_t oid,
                                 bool pretty) {
-  const auto* owner = FindShownOwner(session, static_cast<uint64_t>(oid));
+  const auto* owner = FindShownOwner(session, oid);
   if (!owner || (owner->header.kind != Kind::Table &&
                  !(owner->header.kind == Kind::Type &&
                    owner->As<catalog::TypeDefinition>().domain))) {
@@ -128,16 +123,16 @@ Definition ConstraintDefinition(const Session& session, int64_t oid,
     return absl::StrCat(kCheck, WithoutParentheses(inside),
                         std::string_view{text}.substr(end));
   }
-  return NonEmptyText(std::move(text));
+  return NonEmpty(std::move(text));
 }
 
-Definition PlainConstraint(const Session& session, int64_t oid) {
+Definition PlainConstraint(const Session& session, uint64_t oid) {
   return ConstraintDefinition(session, oid, false);
 }
 
-Definition IndexDefinition(const Session& session, int64_t oid,
-                           int64_t column) {
-  const auto relation = FindRelation(session, static_cast<uint64_t>(oid));
+Definition IndexPart(const Session& session, uint64_t oid, int64_t column,
+                     bool) {
+  const auto relation = FindRelation(session, oid);
   if (!relation ||
       (!relation.key && relation.object->header.kind != Kind::Index)) {
     return std::nullopt;
@@ -160,16 +155,19 @@ Definition IndexDefinition(const Session& session, int64_t oid,
                                  : std::string{};
 }
 
-Definition TriggerDefinition(const Session& session, int64_t oid) {
-  const auto* trigger =
-    FindShown(session, static_cast<uint64_t>(oid), Kind::Trigger);
+Definition IndexDefinition(const Session& session, uint64_t oid) {
+  return IndexPart(session, oid, 0, false);
+}
+
+Definition TriggerDefinition(const Session& session, uint64_t oid) {
+  const auto* trigger = FindShown(session, oid, Kind::Trigger);
   if (!trigger) {
     return std::nullopt;
   }
   return PrinterOf(session, *trigger).Create(*trigger);
 }
 
-Definition FunctionDefinition(const Session& session, int64_t oid) {
+Definition FunctionDefinition(const Session& session, uint64_t oid) {
   const auto* function = FindFunction(session, oid);
   if (!function) {
     return std::nullopt;
@@ -177,7 +175,7 @@ Definition FunctionDefinition(const Session& session, int64_t oid) {
   return absl::StrCat(PrinterOf(session, *function).Create(*function), "\n");
 }
 
-Definition SqlBody(const Session& session, int64_t oid) {
+Definition SqlBody(const Session& session, uint64_t oid) {
   const auto* function = FindFunction(session, oid);
   if (!function) {
     return std::nullopt;
@@ -188,8 +186,8 @@ Definition SqlBody(const Session& session, int64_t oid) {
            : std::nullopt;
 }
 
-Definition FunctionArgDefault(const Session& session, int64_t oid,
-                              int64_t argument) {
+Definition ArgumentDefault(const Session& session, uint64_t oid,
+                           int64_t argument) {
   const auto* function = FindFunction(session, oid);
   if (!function || argument < 1) {
     return std::nullopt;
@@ -205,95 +203,40 @@ Definition FunctionArgDefault(const Session& session, int64_t oid,
 }
 
 template<bool Defaults>
-Definition Arguments(const Session& session, const Object& function) {
-  return PrinterOf(session, function).Arguments(function, Defaults);
-}
-
-Definition Result(const Session& session, const Object& function) {
-  return NonEmptyText(PrinterOf(session, function).Result(function));
-}
-
-Definition BuiltinArguments(const Session& session,
-                            const BuiltinFunction& builtin) {
-  return absl::StrJoin(builtin.argtypes, ", ",
+Definition Arguments(const Session& session, uint64_t oid) {
+  if (const auto* function = FindFunction(session, oid)) {
+    return PrinterOf(session, *function).Arguments(*function, Defaults);
+  }
+  const auto* builtin = BuiltinFunctions::Get().Find(oid);
+  if (!builtin) {
+    return std::nullopt;
+  }
+  return absl::StrJoin(builtin->argtypes, ", ",
                        [&](std::string* out, duckdb::idx_t type) {
                          out->append(RegOut(session, RegKind::Type, type));
                        });
 }
 
-Definition BuiltinResult(const Session& session,
-                         const BuiltinFunction& builtin) {
-  const auto type = RegOut(session, RegKind::Type, builtin.rettype);
-  return builtin.retset ? absl::StrCat("SETOF ", type) : std::string{type};
-}
-
-std::optional<duckdb::string_t> Emit(duckdb::Vector& result,
-                                     const Definition& definition) {
-  if (!definition) {
+Definition Result(const Session& session, uint64_t oid) {
+  if (const auto* function = FindFunction(session, oid)) {
+    return NonEmpty(PrinterOf(session, *function).Result(*function));
+  }
+  const auto* builtin = BuiltinFunctions::Get().Find(oid);
+  if (!builtin) {
     return std::nullopt;
   }
-  return duckdb::StringVector::AddString(result, *definition);
+  return absl::StrCat(builtin->retset ? "SETOF " : "",
+                      RegOut(session, RegKind::Type, builtin->rettype));
 }
 
-template<auto Builder>
-void OidFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                 duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
-    args.data[0], result, args.size(),
-    [&](int64_t oid) { return Emit(result, Builder(session, oid)); });
+template<auto Of, typename Ignored>
+Definition Ignoring(const Session& session, uint64_t oid, Ignored) {
+  return Of(session, oid);
 }
 
-template<typename Arg, auto Builder>
-void OidArgFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                    duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  duckdb::BinaryExecutor::Execute<int64_t, Arg, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(), [&](int64_t oid, Arg arg) {
-      if constexpr (requires { Builder(session, oid, arg); }) {
-        return Emit(result, Builder(session, oid, arg));
-      } else {
-        return Emit(result, Builder(session, oid));
-      }
-    });
-}
-
-template<auto Own, auto Builtin>
-Definition AboutFunction(const Session& session, int64_t oid) {
-  if (const auto* function = FindFunction(session, oid)) {
-    return Own(session, *function);
-  }
-  const auto* builtin =
-    oid > 0 ? BuiltinFunctions::Get().Find(static_cast<duckdb::idx_t>(oid))
-            : nullptr;
-  return builtin ? Builtin(session, *builtin) : std::nullopt;
-}
-
-template<typename... Pretty>
-void ViewDefinitionByName(duckdb::DataChunk& args,
-                          duckdb::ExpressionState& state,
-                          duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  duckdb::VariadicExecutor::Execute<duckdb::string_t, duckdb::string_t,
-                                    Pretty...>(
-    args, result, [&](duckdb::string_t name, Pretty...) {
-      const auto oid = *RegIn(session, RegKind::Class, name.AsView(), nullptr);
-      return Emit(result, ViewDefinition(session, static_cast<int64_t>(oid)));
-    });
-}
-
-void IndexDefinitionColumn(duckdb::DataChunk& args,
-                           duckdb::ExpressionState& state,
-                           duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int64_t, bool>(
-    args, result, [&](int64_t oid, int64_t column, bool) {
-      return Emit(result, IndexDefinition(session, oid, column));
-    });
-}
-
-Definition WholeIndex(const Session& session, int64_t oid) {
-  return IndexDefinition(session, oid, 0);
+Definition PrettyViewByName(const Session& session, std::string_view name,
+                            bool) {
+  return ViewDefinitionByName(session, name);
 }
 
 }  // namespace
@@ -343,70 +286,45 @@ void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {
   const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
-  const auto bigint = duckdb::LogicalType::BIGINT;
-  const auto add = [&](std::string_view name,
-                       std::span<const duckdb::ScalarFunction> functions) {
-    RegisterScalar(loader, name,
-                   duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-                   InitSession, functions);
-  };
-  const auto with_pretty = [&]<auto Builder>(std::string_view name) {
-    add(name, std::array{
-                duckdb::ScalarFunction{{oid}, text, OidFunction<Builder>},
-                duckdb::ScalarFunction{
-                  {oid, boolean}, text, OidArgFunction<bool, Builder>},
-              });
-  };
-
-  duckdb::ScalarFunction by_name{{text}, text, ViewDefinitionByName<>};
-  by_name.SetFallible();
-  duckdb::ScalarFunction by_name_pretty{
-    {text, boolean}, text, ViewDefinitionByName<bool>};
-  by_name_pretty.SetFallible();
-  with_pretty.template operator()<ViewDefinition>("pg_get_viewdef");
-  add("pg_get_viewdef",
-      std::array{
-        duckdb::ScalarFunction{
-          {oid, bigint}, text, OidArgFunction<int64_t, ViewDefinition>},
-        by_name,
-        by_name_pretty,
-      });
-  with_pretty.template operator()<RuleDefinition>("pg_get_ruledef");
-  with_pretty.template operator()<TriggerDefinition>("pg_get_triggerdef");
-  add("pg_get_constraintdef",
-      std::array{
-        duckdb::ScalarFunction{{oid}, text, OidFunction<PlainConstraint>},
-        duckdb::ScalarFunction{
-          {oid, boolean}, text, OidArgFunction<bool, ConstraintDefinition>},
-      });
-  add("pg_get_indexdef",
-      std::array{
-        duckdb::ScalarFunction{{oid}, text, OidFunction<WholeIndex>},
-        duckdb::ScalarFunction{
-          {oid, bigint, boolean}, text, IndexDefinitionColumn},
-      });
-  const auto about = [&]<auto Builder>(std::string_view name) {
-    add(name,
-        std::array{duckdb::ScalarFunction{{oid}, text, OidFunction<Builder>}});
-  };
-  about.template operator()<FunctionDefinition>("pg_get_functiondef");
-  about.template operator()<SqlBody>("pg_get_function_sqlbody");
-  about.template operator()<AboutFunction<Arguments<true>, BuiltinArguments>>(
-    "pg_get_function_arguments");
-  about.template operator()<AboutFunction<Arguments<false>, BuiltinArguments>>(
-    "pg_get_function_identity_arguments");
-  about.template operator()<AboutFunction<Result, BuiltinResult>>(
-    "pg_get_function_result");
-  add("pg_get_function_arg_default",
-      std::array{duckdb::ScalarFunction{
-        {oid, bigint}, text, OidArgFunction<int64_t, FunctionArgDefault>}});
-  for (const std::string_view name :
-       {"pg_get_partkeydef", "pg_get_partition_constraintdef",
-        "pg_get_statisticsobjdef", "pg_get_statisticsobjdef_columns"}) {
-    duckdb::ScalarFunction function{{oid}, text, nullptr};
-    function.SetBindExpressionCallback(BindNull);
-    add(name, std::array{function});
-  }
+  const auto int8 = duckdb::LogicalType::BIGINT;
+  RegisterScalars(
+    loader,
+    {
+      {"pg_get_viewdef", Scalar<&ViewDefinition>({oid}, text)},
+      {"pg_get_viewdef",
+       Scalar<&Ignoring<&ViewDefinition, bool>>({oid, boolean}, text)},
+      {"pg_get_viewdef",
+       Scalar<&Ignoring<&ViewDefinition, int64_t>>({oid, int8}, text)},
+      {.name = "pg_get_viewdef",
+       .function = Scalar<&ViewDefinitionByName>({text}, text),
+       .fallible = true},
+      {.name = "pg_get_viewdef",
+       .function = Scalar<&PrettyViewByName>({text, boolean}, text),
+       .fallible = true},
+      {"pg_get_ruledef", Scalar<&RuleDefinition>({oid}, text)},
+      {"pg_get_ruledef",
+       Scalar<&Ignoring<&RuleDefinition, bool>>({oid, boolean}, text)},
+      {"pg_get_triggerdef", Scalar<&TriggerDefinition>({oid}, text)},
+      {"pg_get_triggerdef",
+       Scalar<&Ignoring<&TriggerDefinition, bool>>({oid, boolean}, text)},
+      {"pg_get_constraintdef", Scalar<&PlainConstraint>({oid}, text)},
+      {"pg_get_constraintdef",
+       Scalar<&ConstraintDefinition>({oid, boolean}, text)},
+      {"pg_get_indexdef", Scalar<&IndexDefinition>({oid}, text)},
+      {"pg_get_indexdef", Scalar<&IndexPart>({oid, int8, boolean}, text)},
+      {"pg_get_functiondef", Scalar<&FunctionDefinition>({oid}, text)},
+      {"pg_get_function_sqlbody", Scalar<&SqlBody>({oid}, text)},
+      {"pg_get_function_arguments", Scalar<&Arguments<true>>({oid}, text)},
+      {"pg_get_function_identity_arguments",
+       Scalar<&Arguments<false>>({oid}, text)},
+      {"pg_get_function_result", Scalar<&Result>({oid}, text)},
+      {"pg_get_function_arg_default",
+       Scalar<&ArgumentDefault>({oid, int8}, text)},
+      {"pg_get_partkeydef", NullScalar({oid}, text)},
+      {"pg_get_partition_constraintdef", NullScalar({oid}, text)},
+      {"pg_get_statisticsobjdef", NullScalar({oid}, text)},
+      {"pg_get_statisticsobjdef_columns", NullScalar({oid}, text)},
+    });
 }
 
 }  // namespace sdb::pg

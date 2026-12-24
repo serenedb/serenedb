@@ -86,7 +86,7 @@ struct ArgumentNames {
   static constexpr uint32_t kUnknown = std::numeric_limits<uint32_t>::max();
 
   uint32_t count = kUnknown;
-  std::span<const std::string> names;
+  std::span<const std::string_view> names;
   const std::vector<duckdb::LogicalType>* types = nullptr;
 };
 

@@ -231,9 +231,21 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 
 // ColumnReference <- CatalogReservedSchemaTableColumnName / SchemaReservedTableColumnName / TableReservedColumnName /
 // NestedColumnName
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformColumnReference(PEGTransformer &transformer,
-                                                                             std::unique_ptr<ColumnRefExpression> child) {
-	return std::move(child);
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformColumnReference(
+  PEGTransformer& transformer, std::unique_ptr<ColumnRefExpression> child,
+  optional_idx location) {
+  if (!child->IsQualified()) {
+    const auto& first = transformer.token_iterator.GetToken(0);
+    const bool quoted =
+      first.text.data()[location.GetIndex() - first.offset] == '"';
+    if (auto function = quoted ? nullptr
+                               : FunctionExpression::OfKeyword(
+                                   child->GetColumnName())) {
+      return function;
+    }
+  }
+  return child;
 }
 
 std::unique_ptr<ColumnRefExpression> PEGTransformerFactory::TransformNestedColumnName(
@@ -3281,14 +3293,10 @@ PEGTransformerFactory::TransformReplaceEntryList(PEGTransformer &transformer,
 }
 
 std::pair<std::string, std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformReplaceEntry(PEGTransformer &transformer, std::unique_ptr<ParsedExpression> expression,
-                                             std::unique_ptr<ParsedExpression> column_reference) {
-	if (column_reference->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-		throw InternalException("Expected a column reference in the replace entry");
-	}
-	auto &col_ref = column_reference->Cast<ColumnRefExpression>();
-	auto column_name = col_ref.GetColumnName();
-	return std::make_pair(column_name.GetIdentifierName(), std::move(expression));
+PEGTransformerFactory::TransformReplaceEntry(
+  PEGTransformer&, std::unique_ptr<ParsedExpression> expression,
+  std::unique_ptr<ColumnRefExpression> name) {
+  return {std::string{name->GetColumnName()}, std::move(expression)};
 }
 
 ExpressionType PEGTransformerFactory::TransformIsDistinctFromOp(PEGTransformer &transformer, const bool &has_result) {

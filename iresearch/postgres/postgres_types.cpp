@@ -213,7 +213,7 @@ duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
       (row.kind != 0 && row.kind != 'e' && row.kind != 'c')) {
     return AsText(type);
   }
-  const auto named = find(row.schema, row.name);
+  const auto* named = find(row.schema, row.name);
   if (!named) {
     return AsText(type);
   }

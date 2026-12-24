@@ -54,6 +54,11 @@ namespace duckdb {
 using SharedExpression = std::shared_ptr<const ParsedExpression>;
 using ParameterMode = sdb::catalog::Parameter::Mode;
 
+struct OptionClause {
+  Identifier name;
+  SharedExpression value;
+};
+
 struct NullClause {};
 
 struct DefaultClause {
@@ -120,6 +125,11 @@ struct AlterSequenceClause {
   SequenceOptions options;
   std::optional<int64_t> restart_with;
   bool restart = false;
+};
+
+struct JobBodyClause {
+  std::string script;
+  bool quoted = false;
 };
 
 struct TriggerEventClause {

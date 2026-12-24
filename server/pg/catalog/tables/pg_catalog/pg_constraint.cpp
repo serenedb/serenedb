@@ -188,8 +188,9 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
       return row.constraint.type == Constraint::Type::Primary ? 'p' : 'u';
     }),
     Col<"condeferrable">(
-      [](const auto& row) { return row.constraint.deferred; }),
-    Col<"condeferred">([](const auto& row) { return row.constraint.deferred; }),
+      [](const auto& row) { return row.constraint.IsDeferred(); }),
+    Col<"condeferred">(
+      [](const auto& row) { return row.constraint.IsDeferred(); }),
     Col<"conindid">([](const auto& row) { return row.constraint.index; }),
     Col<"connoinherit">(kAlways<true>), kColumns);
 

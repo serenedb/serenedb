@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
@@ -207,6 +208,7 @@ struct MacroArgumentScan {
 };
 
 struct MacroBodyUse {
+  std::vector<Identifier> names;
   identifier_map_t<MacroParameterUse> parameters;
   bool is_volatile = false;
   bool lambda_body = true;
@@ -257,7 +259,6 @@ struct BodyScope {
   bool unchecked = false;
   bool restricted = false;
   bool trigger_body = false;
-  qualified_name_map_t<MacroFunctionLookup> functions;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
   irs::containers::NodeHashMap<sdb::catalog::Oid, Value> constants;
@@ -270,7 +271,7 @@ struct ViewOutput {
 };
 
 struct NamedText {
-  std::string_view text;
+  std::string text;
   ObjectMark reference;
   uint32_t node = 0;
 };
@@ -360,6 +361,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
                      const sdb::catalog::Acting& acting);
   const sdb::catalog::RoleAccess& OwnerOf(const sdb::catalog::Object& object);
   void Enter(BodyScope& body) { scope = &body; }
+  [[nodiscard]] auto Inside(BodyScope& body) {
+    return absl::Cleanup{
+      [this, outer = std::exchange(scope, &body)] { scope = outer; }};
+  }
   void EnterTrigger(const sdb::catalog::Object& trigger);
 
   optional_ptr<DefinitionRecorder> GetRecorder() const {
@@ -404,6 +409,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                const Reference& reference,
                                const sdb::catalog::ArgumentNames& arguments,
                                QueryLocation location);
+  FoundFunctions FindFunctions(const FunctionExpression& call);
   const sdb::catalog::Object& GetObject(sdb::catalog::NameSet set,
                                         const QualifiedName& name,
                                         const Reference& reference,
@@ -424,10 +430,19 @@ class Binder : public std::enable_shared_from_this<Binder> {
     sdb::catalog::AclMode target = sdb::catalog::AclMode::NoRights);
   WriteTarget TargetOf(TableBinding& binding);
 
+  void NoteText(const ConstantExpression& constant);
+  [[nodiscard]] auto TextsOfCall() {
+    return absl::Cleanup{[&texts = global_binder_state->named_texts,
+                          outermost = global_binder_state->named_texts.empty()] {
+      if (outermost) {
+        texts.clear();
+      }
+    }};
+  }
+
   void BindLogicalType(LogicalType& type);
-  LogicalType BindLogicalType(const ParsedExpression& type_expr);
-  static LogicalType TypeOfDay(const sdb::catalog::CatalogView& view,
-                               const LogicalType& type);
+  LogicalType BindLogicalType(const TypeExpression& type);
+  LogicalType BindLogicalType(const ParsedExpression& expression);
 
   static std::span<const sdb::catalog::ViewColumn> ColumnsOfView(
     ClientContext& context, const sdb::catalog::Object& view);
@@ -540,6 +555,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   Binder(ClientContext& context, std::shared_ptr<Binder> parent,
          BinderType binder_type);
 
+  const NamedText* KnownText(std::string_view text,
+                             bool inside_of_constant = false) const;
   sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
                                           const sdb::catalog::Object& object,
                                           sdb::catalog::AclMode use);

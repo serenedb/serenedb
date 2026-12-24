@@ -124,7 +124,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateViewStmt(
   if (if_not_exists) {
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
   }
-  info->secure = secure.has_value();
+  info->secure = secure.value_or(false);
   if (columns) {
     info->columns = StringsToIdentifiers(*columns);
   }

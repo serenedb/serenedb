@@ -730,6 +730,12 @@ class UseGramPreviewEmitter:
     def identifier_var_name(self, rule_name):
         return to_snake_case(rule_name)
 
+    def transform_call(self, rule_name, arg_names):
+        args = ["transformer", *arg_names]
+        if self.rule_types[rule_name].pass_location:
+            args.append("process.parse_result.location.GetOffset()")
+        return f"\tauto result = Transform{rule_name}({', '.join(args)});"
+
     def transform_arg_expr(self, rule_name, var_name):
         if self.by_value(rule_name):
             return f"std::move({var_name})"
@@ -961,7 +967,7 @@ class UseGramPreviewEmitter:
             else:
                 lines.append(f"\tauto child = process.TakeResult<{child_cpp_type}>(0);")
             child_arg = "std::move(child)" if child_cpp_type.startswith("std::unique_ptr<") else "child"
-            lines.append(f"\tauto result = Transform{rule_name}(transformer, {child_arg});")
+            lines.append(self.transform_call(rule_name, [child_arg]))
         elif cpp_type == "std::string":
             lines.append("\tstd::string result;")
             lines.append("\tif (process.child_results[0]) {")
@@ -1309,10 +1315,7 @@ class UseGramPreviewEmitter:
                 arg_names.append(self.transform_arg_expr(arg.rule_name, var_name))
             else:
                 raise NotImplementedError(f"unsupported finalize argument: {type(arg).__name__}")
-        transform_args = ["transformer"] + arg_names
-        if self.rule_types[rule_name].pass_location:
-            transform_args.append("process.parse_result.location.GetOffset()")
-        lines.append(f"\tauto result = Transform{rule_name}({', '.join(transform_args)});")
+        lines.append(self.transform_call(rule_name, arg_names))
         lines.append(f"\treturn {typed_result_expr(cpp_type, 'result')};")
         lines.append("}")
         return lines

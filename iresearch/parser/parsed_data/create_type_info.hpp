@@ -22,7 +22,9 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/common/types.hpp"
@@ -46,5 +48,7 @@ struct CreateTypeInfo final
   std::shared_ptr<const QueryNode> values;
   std::optional<ParsedDomain> domain;
 };
+
+LogicalType EnumOf(std::span<const std::string_view> labels);
 
 }  // namespace duckdb

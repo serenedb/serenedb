@@ -70,10 +70,15 @@ Oid GrantorOfMembership(const Change& change, const Object& role,
                         const Object* granted_by, bool revoke);
 void ChangeMembership(Change& change, const MembershipChange& membership);
 
+struct SettingText {
+  std::string name;
+  std::string value;
+};
+
 struct SettingsChange {
   Oid database = 0;
   Oid role = 0;
-  std::vector<std::pair<std::string, std::string>> set;
+  std::vector<SettingText> set;
   std::vector<std::string> reset;
 };
 

@@ -134,7 +134,7 @@ class Builtins final {
   Oid Add(Header header, std::shared_ptr<const Definition> definition);
   void Close();
 
-  bool Closed() const noexcept { return _version != nullptr; }
+  bool Closed() const noexcept { return static_cast<bool>(_version); }
   const CatalogVersion& Version() const noexcept {
     SDB_ASSERT(_version);
     return *_version;

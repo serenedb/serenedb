@@ -46,17 +46,16 @@ struct GrantRequest {
   bool cascade = false;
 };
 
-void ChangeGrants(Change& change, const ObjectPtr& object,
+void ChangeGrants(Change& change, const Object& object,
                   const GrantRequest& request, const RoleAccess& grantor);
 
-ObjectPtr GrantsOfWrapper(const Change& change, Oid wrapper, Oid oid);
+const Object& GrantsOfWrapper(Change& change, const Object& wrapper);
 
 struct DefaultGrantRequest {
   Oid database = 0;
   Oid role = 0;
   Oid schema = 0;
   Kind objects = Kind::None;
-  Oid oid = 0;
 };
 
 void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,

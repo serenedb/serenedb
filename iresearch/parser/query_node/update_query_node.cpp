@@ -33,18 +33,8 @@ bool UpdateQueryNode::Equals(const QueryNode *other_p) const {
 	if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
 		return false;
 	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	if (prioritize_table_when_binding != other.prioritize_table_when_binding) {
-		return false;
-	}
-	return true;
+	return ParsedExpression::ListEquals(returning_list, other.returning_list) &&
+	       prioritize_table_when_binding == other.prioritize_table_when_binding;
 }
 
 std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {

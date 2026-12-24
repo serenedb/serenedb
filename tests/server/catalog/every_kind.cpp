@@ -165,7 +165,7 @@ TableDefinition Table() {
       .referenced_table = kTable,
       .referenced_key = Stored(104),
       .type = Constraint::Type::Foreign,
-      .deferred = true,
+      .check_mode = duckdb::ConstraintCheckMode::DEFERRED,
       .name = "orders_body_fkey",
       .columns = {kBody},
       .referenced_columns = {kId},

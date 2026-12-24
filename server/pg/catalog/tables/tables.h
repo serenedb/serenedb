@@ -31,6 +31,7 @@
 #include "pg/catalog/engine/builtin_functions.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/oids.h"
+#include "pg/catalog/utils/lookup.h"
 
 namespace sdb::pg {
 
@@ -72,12 +73,6 @@ inline constexpr auto kAcl = [](const catalog::Object& object,
 
 template<auto Value>
 inline constexpr auto kAlways = [](const auto&) { return Value; };
-
-template<typename T>
-std::optional<T> NonEmpty(T value) {
-  return std::ranges::empty(value) ? std::nullopt
-                                   : std::optional<T>{std::move(value)};
-}
 
 template<const auto& Rows>
 SystemRows<std::ranges::range_value_t<decltype(Rows)>> LoadStatic(SystemScan&) {

@@ -21,6 +21,7 @@
 #include "search/search_analyzer_impl.h"
 
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
@@ -53,17 +54,17 @@ constexpr NamedFeature kFeatures[] = {
   {irs::IndexFeatures::Norm, irs::Type<irs::Norm>::name()},
 };
 
-std::string FeatureNames(irs::IndexFeatures features) {
-  std::string out;
+}  // namespace
+
+std::vector<std::string_view> Features::Names() const {
+  std::vector<std::string_view> names;
   for (const auto& [feature, name] : kFeatures) {
-    if (irs::IsSubsetOf(feature, features)) {
-      absl::StrAppend(&out, out.empty() ? "" : ", ", name);
+    if (HasFeatures(feature)) {
+      names.push_back(name);
     }
   }
-  return out;
+  return names;
 }
-
-}  // namespace
 
 bool Features::Add(std::string_view feature_name) {
   for (const auto& [feature, name] : kFeatures) {
@@ -127,13 +128,17 @@ void Features::Validate(std::string_view type) const {
   }();
 
   if (!irs::IsSubsetOf(_index_features, supported_features)) {
-    const auto supported = FeatureNames(supported_features);
+    const Features supported{supported_features};
+    const Features unsupported{_index_features & ~supported_features};
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Unsupported index features are specified: ",
-              FeatureNames(_index_features & ~supported_features)),
+              absl::StrJoin(unsupported.Names(), ", ")),
       ERR_HINT(type, " supports ",
-               supported.empty() ? "no index features" : supported, "."));
+               supported.Names().empty()
+                 ? "no index features"
+                 : absl::StrJoin(supported.Names(), ", "),
+               "."));
   }
 }
 

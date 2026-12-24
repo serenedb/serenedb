@@ -27,6 +27,7 @@
 
 #include <magic_enum/magic_enum.hpp>
 
+#include "catalog/search_path.h"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
@@ -124,7 +125,8 @@ std::string AlterTableInfo::ToString(const Action& action) {
           path(add.parent), add.parent.empty() ? "" : ".",
           add.column.ToString());
         for (const auto& constraint : add.constraints) {
-          absl::StrAppend(&sql, " ", constraint.ToString(true));
+          absl::StrAppend(
+            &sql, " ", constraint.ToString(ParsedConstraint::Place::Column));
         }
         return sql;
       },
@@ -163,7 +165,8 @@ std::string AlterTableInfo::ToString(const Action& action) {
             : std::string{});
       },
       [&](const AddConstraint& add) {
-        return absl::StrCat("ADD ", add.constraint.ToString());
+        return absl::StrCat(
+          "ADD ", add.constraint.ToString(ParsedConstraint::Place::Alone));
       },
       [&](const ValidateConstraint& validate) {
         return absl::StrCat("VALIDATE CONSTRAINT ",
@@ -242,8 +245,23 @@ std::string SettingChange::ToString() const {
   if (!value) {
     return absl::StrCat("RESET ", SQLIdentifier::ToString(name));
   }
-  return absl::StrCat("SET ", SQLIdentifier::ToString(name), " TO ",
-                      SQLString::ToString(*value));
+  const auto path = name == "search_path"
+                      ? sdb::catalog::ParseSearchPath(*value)
+                      : sdb::catalog::SearchPath{};
+  return absl::StrCat(
+    "SET ", SQLIdentifier::ToString(name), " TO ",
+    path.entries.empty()
+      ? SQLString::ToString(*value)
+      : absl::StrJoin(
+          path.entries, ", ",
+          [](std::string* out, const sdb::catalog::PathEntry& entry) {
+            if (entry.place.empty()) {
+              out->append(SQLString::ToString(entry.schema));
+            } else {
+              absl::StrAppend(out, SQLIdentifier::ToString(entry.place), ".",
+                              SQLIdentifier::ToString(entry.schema));
+            }
+          }));
 }
 
 std::string AlterSettingsInfo::ToString() const {
@@ -370,7 +388,8 @@ std::string AlterDomainInfo::ToString() const {
         },
         [](const DropNotNull&) { return std::string{"DROP NOT NULL"}; },
         [](const AddConstraint& add) {
-          return absl::StrCat("ADD ", add.constraint.ToString());
+          return absl::StrCat(
+            "ADD ", add.constraint.ToString(ParsedConstraint::Place::Alone));
         },
         [](const DropConstraint& drop) {
           return absl::StrCat("DROP CONSTRAINT ",

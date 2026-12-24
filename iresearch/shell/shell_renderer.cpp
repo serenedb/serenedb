@@ -1721,17 +1721,6 @@ public:
 	}
 };
 
-class ModeSemiRenderer : public RowRenderer {
-public:
-	explicit ModeSemiRenderer(ShellState &state) : RowRenderer(state) {
-	}
-
-	void RenderRow(PrintStream &out, ResultMetadata &result, RowData &row) override {
-		/* .schema and .fullschema output */
-		out.PrintSQL(absl::StrCat(row.data[0].AsView(), "\n"));
-	}
-};
-
 //===--------------------------------------------------------------------===//
 // DuckBox Renderer
 //===--------------------------------------------------------------------===//
@@ -2005,8 +1994,6 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
 		return std::make_unique<ModeJsonRenderer>(*this, false);
 	case RenderMode::INSERT:
 		return std::make_unique<ModeInsertRenderer>(*this);
-	case RenderMode::SEMI:
-		return std::make_unique<ModeSemiRenderer>(*this);
 	case RenderMode::COLUMN:
 		return std::make_unique<ModeColumnRenderer>(*this);
 	case RenderMode::TABLE:

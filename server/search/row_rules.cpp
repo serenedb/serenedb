@@ -52,17 +52,11 @@
 namespace sdb::search {
 namespace {
 
-using MaskPtr = std::shared_ptr<const irs::DocumentMask>;
-
-MaskPtr Finished(irs::DocumentMaskBuilder&& docs) {
-  return std::make_shared<const irs::DocumentMask>(std::move(docs).Finish());
-}
-
 class Unseen {
  public:
   struct Rows {
     bool all = false;
-    MaskPtr some;
+    std::optional<irs::DocumentMask> some;
   };
 
   Unseen(const StoreVersion& now, const StoreVersion& seen) : _now{now} {
@@ -121,7 +115,7 @@ class Unseen {
                      });
       }
     }
-    return docs.Empty() ? Rows{} : Rows{.some = Finished(std::move(docs))};
+    return docs.Empty() ? Rows{} : Rows{.some = std::move(docs).Finish()};
   }
 
   const StoreVersion& _now;
@@ -280,9 +274,6 @@ class RuleExecutor {
 std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
                                    const StoreVersion& seen) {
   std::vector<RowsToCheck> changed;
-  if (now.tick == seen.tick) {
-    return changed;
-  }
   Unseen unseen{now, seen};
   const auto segments = now.Segments();
   for (size_t i = 0; i != now.entries.size(); ++i) {
@@ -306,7 +297,7 @@ std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
     }
     if (!docs.Empty()) {
       changed.push_back(
-        {.segment = segments[i], .rows = Finished(std::move(docs))});
+        {.segment = segments[i], .rows = std::move(docs).Finish()});
     }
   }
   return changed;
@@ -320,7 +311,8 @@ uint64_t CountRows(std::span<const RowsToCheck> rows) noexcept {
   return count;
 }
 
-void ScanRows(duckdb::ClientContext& context, const RowsToCheck& rows,
+void ScanRows(duckdb::ClientContext& context, const irs::SegmentView& segment,
+              const irs::DocumentMask* rows,
               std::span<const connector::ColumnId> columns,
               const std::vector<duckdb::LogicalType>& types,
               absl::FunctionRef<void(duckdb::DataChunk& chunk)> visit) {
@@ -328,8 +320,7 @@ void ScanRows(duckdb::ClientContext& context, const RowsToCheck& rows,
   irs::ColFilterStateCache filter_states;
   duckdb::DataChunk chunk;
   chunk.Initialize(duckdb::Allocator::Get(context), types);
-  const auto& segment = rows.segment;
-  if (!rows.rows) {
+  if (!rows) {
     duckdb::SelectionVector live{STANDARD_VECTOR_SIZE +
                                  irs::doc_limits::kDocsSlack};
     connector::ScanLiveRows(
@@ -361,7 +352,7 @@ void ScanRows(duckdb::ClientContext& context, const RowsToCheck& rows,
     visit(chunk);
     count = 0;
   };
-  irs::DocumentMask::Cursor cursor{*rows.rows};
+  irs::DocumentMask::Cursor cursor{*rows};
   std::array<irs::doc_id_t, STANDARD_VECTOR_SIZE> batch;
   while (const auto read = cursor.Read(batch)) {
     for (const uint64_t row : std::span{batch}.first(read)) {
@@ -385,7 +376,9 @@ void CheckRules(duckdb::ClientContext& context, const catalog::Object& table,
   const auto bound = BindRules(context, table, rules);
   irs::On(context)(rows.size(), [&](size_t i) {
     RuleExecutor executor{context, table, bound, check};
-    ScanRows(context, rows[i], bound.columns, bound.types,
+    const auto& [segment, some] = rows[i];
+    ScanRows(context, segment, some ? &*some : nullptr, bound.columns,
+             bound.types,
              [&](duckdb::DataChunk& chunk) { executor.Check(chunk); });
   });
 }

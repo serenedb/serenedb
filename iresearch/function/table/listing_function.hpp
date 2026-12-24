@@ -132,6 +132,16 @@ struct ListedCell<T> {
 };
 
 template <>
+struct ListedCell<double> {
+	static LogicalType Type() {
+		return LogicalType::DOUBLE;
+	}
+	static void Write(Vector &vector, idx_t row, double value) {
+		FlatVector::GetDataMutable<double>(vector)[row] = value;
+	}
+};
+
+template <>
 struct ListedCell<Value> {
 	static void Write(Vector &vector, idx_t row, const Value &value) {
 		vector.SetValue(row, value);

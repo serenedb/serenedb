@@ -21,6 +21,7 @@
 #include "catalog/lookup.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -50,8 +51,6 @@
 
 namespace sdb::catalog {
 namespace {
-
-using irs::StaticStrings;
 
 struct SchemaPlace {
   const CatalogVersion* version = nullptr;
@@ -143,7 +142,7 @@ std::span<const PathEntry> EntriesOf(const NameScope& scope) noexcept {
 
 bool IsBuiltinEntry(const PathEntry& entry) noexcept {
   return entry.type == PathEntry::Type::Schema && entry.place.empty() &&
-         entry.schema == StaticStrings::kPgCatalogSchema;
+         entry.schema == irs::StaticStrings::kPgCatalogSchema;
 }
 
 bool IsTemporaryEntry(const PathEntry& entry) noexcept {
@@ -199,7 +198,7 @@ bool Takes(const duckdb::FunctionSignature& signature,
           arguments.count - arguments.names.size() <=
             signature.GetPositionalParameterCount()) &&
          (signature.GetKwargs() ||
-          absl::c_all_of(arguments.names, [&](const std::string& name) {
+          absl::c_all_of(arguments.names, [&](std::string_view name) {
             return signature.GetParameterIndexByName(name).IsValid();
           }));
 }
@@ -547,7 +546,7 @@ void Search::ForEachSchema(NameSet set, Visit&& visit) {
     return;
   }
   if (absl::c_none_of(entries, IsBuiltinEntry) &&
-      visit(*Builtin(StaticStrings::kPgCatalogSchema, _scope.place))) {
+      visit(*Builtin(irs::StaticStrings::kPgCatalogSchema, _scope.place))) {
     return;
   }
   for (const auto& entry : entries) {
@@ -635,7 +634,7 @@ const Object* Search::ObjectIn(const SchemaPlace& in, NameSet set) {
 const Object* Search::BuiltinObject(NameSet set) const {
   if (_name.temporary || !_name.place.empty() ||
       !(_name.schema.empty() ||
-        _name.schema == StaticStrings::kPgCatalogSchema)) {
+        _name.schema == irs::StaticStrings::kPgCatalogSchema)) {
     return nullptr;
   }
   return Builtins::Get().Find(set, _name.name);
@@ -793,7 +792,7 @@ Functions Search::FindFunctions(const ArgumentNames& arguments) {
     }
     return before != 0 || !IsBuiltin(schema) || Lookups().IsSystem();
   });
-  return found.empty() ? others : found;
+  return found.empty() ? std::move(others) : std::move(found);
 }
 
 Functions Search::FindExactly(std::span<const duckdb::LogicalType> types) {
@@ -852,9 +851,9 @@ std::vector<std::string> Search::SchemasOnPath(bool implicit) {
   const auto entries = EntriesOf(_scope);
   const bool has_temporary = _scope.session_objects && Temporary();
   std::vector<std::string> names;
-  irs::containers::FlatHashSet<std::pair<Oid, std::string_view>> listed;
+  absl::btree_set<NameView> listed;
   const auto list = [&](Oid place, std::string_view name) {
-    if (listed.emplace(place, name).second) {
+    if (listed.insert({place, NameSet::Schemas, name}).second) {
       names.emplace_back(name);
     }
   };
@@ -863,7 +862,7 @@ std::vector<std::string> Search::SchemasOnPath(bool implicit) {
     list(0, kTemporarySchema);
   }
   if (implicit && absl::c_none_of(entries, IsBuiltinEntry)) {
-    list(_scope.place, StaticStrings::kPgCatalogSchema);
+    list(_scope.place, irs::StaticStrings::kPgCatalogSchema);
   }
   bool is_target = _scope.session_objects;
   for (const auto& entry : entries) {

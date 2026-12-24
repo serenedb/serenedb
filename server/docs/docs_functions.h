@@ -20,12 +20,10 @@
 
 #pragma once
 
-namespace duckdb {
-
-}
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::docs {
 
-void RegisterDocsFunctions();
+void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins);
 
 }  // namespace sdb::docs

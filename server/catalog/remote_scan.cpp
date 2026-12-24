@@ -474,7 +474,7 @@ std::unique_ptr<RemoteScanData> DataFor(
   auto data = std::make_unique<RemoteScanData>();
   data->server = &server;
   data->object = std::move(object);
-  data->filters = SourceKindOf(server).dialect->PushesFilters(context);
+  data->filters = SourceKindOf(server).dialect->pushes_filters(context);
   return data;
 }
 

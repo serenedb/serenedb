@@ -45,6 +45,7 @@ class Change final {
                   const RunScope* scope = nullptr)
     : _context{context}, _names{RunLookup(context, scope)} {}
 
+  duckdb::ClientContext& Context() const noexcept { return _context; }
   Lookup& Names() noexcept { return _names; }
   const Lookup& Names() const noexcept { return _names; }
   const CatalogView& View() const noexcept { return _names.View(); }

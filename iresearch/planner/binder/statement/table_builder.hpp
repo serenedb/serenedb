@@ -54,8 +54,8 @@ class TableBuilder final {
   void SetSort(std::span<const ParsedSortKey> sort);
   void NameConstraints();
 
-  std::vector<sdb::catalog::ObjectPtr> sequences;
-  sdb::catalog::ObjectPtr session_object;
+  std::vector<sdb::catalog::Object> sequences;
+  const sdb::catalog::Object* session_object = nullptr;
 
  private:
   void AddSerial(sdb::catalog::Column& column);

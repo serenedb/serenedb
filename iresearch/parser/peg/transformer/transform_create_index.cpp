@@ -49,7 +49,7 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   if (if_not_exists) {
     info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
   }
-  info->unique = unique.has_value();
+  info->unique = unique.value_or(false);
   info->relation = relation->GetQualifiedName();
   if (method) {
     info->method = absl::AsciiStrToLower(method->GetIdentifierName());
@@ -139,14 +139,13 @@ OpclassClause PEGTransformerFactory::TransformIndexOpclass(
 
 ParsedOptions PEGTransformerFactory::TransformIndexOpclassOptions(
   PEGTransformer& transformer,
-  std::optional<std::vector<std::pair<Identifier, SharedExpression>>> options) {
+  std::optional<std::vector<OptionClause>> options) {
   return options
            ? TransformRelOptionList(transformer, std::move(*options))
            : ParsedOptions{};
 }
 
-std::pair<Identifier, SharedExpression>
-PEGTransformerFactory::TransformIndexOpclassOption(
+OptionClause PEGTransformerFactory::TransformIndexOpclassOption(
   PEGTransformer& transformer, std::string name,
   std::optional<std::unique_ptr<ParsedExpression>> value) {
   return {Identifier{std::move(name)},
@@ -159,15 +158,13 @@ ParsedOptions PEGTransformerFactory::TransformWithList(
 }
 
 ParsedOptions PEGTransformerFactory::TransformRelOptionList(
-  PEGTransformer& transformer,
-  std::vector<std::pair<Identifier, SharedExpression>> options) {
+  PEGTransformer& transformer, std::vector<OptionClause> options) {
   ParsedOptions result;
   for (auto& [name, value] : options) {
-    auto key = absl::AsciiStrToLower(name.GetIdentifierName());
+    auto key = absl::AsciiStrToLower(name);
     if (!result.try_emplace(std::move(key), std::move(value)).second) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("conflicting or redundant options: \"",
-                              name.GetIdentifierName(),
+                      ERR_MSG("conflicting or redundant options: \"", name,
                               "\" specified more than once"));
     }
   }
@@ -188,8 +185,7 @@ bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer& transformer) {
   return false;
 }
 
-std::pair<Identifier, SharedExpression>
-PEGTransformerFactory::TransformRelOption(
+OptionClause PEGTransformerFactory::TransformRelOption(
   PEGTransformer& transformer, const Identifier& name,
   std::optional<std::unique_ptr<ParsedExpression>> value) {
   return {name,

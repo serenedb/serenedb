@@ -36,9 +36,12 @@
 #include <vector>
 #include <yaclib/algo/wait_group.hpp>
 
-namespace sdb::search {
+namespace sdb {
+namespace search {
 
 class Store;
+
+class SearchEngine;
 
 const irs::Workers& BuildWorkers();
 
@@ -97,7 +100,7 @@ class SearchEngine final {
 
   void StartTasks(const std::shared_ptr<Store>& store);
 
-  bool IsStopping() const noexcept { return _runtime.IsStopping(); }
+  bool IsStopping() const noexcept;
 
   irs::Workers BackgroundWorkers(size_t width) const noexcept {
     return {
@@ -129,4 +132,5 @@ class SearchEngine final {
 
 inline SearchEngine& GetSearchEngine() { return *SearchEngine::gInstance; }
 
-}  // namespace sdb::search
+}  // namespace search
+}  // namespace sdb

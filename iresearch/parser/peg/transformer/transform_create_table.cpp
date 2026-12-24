@@ -90,11 +90,13 @@ std::string NounOf(Kind kind) {
 }
 
 ParsedConstraint KeyOf(ConstraintType type,
-                       const std::vector<std::string>& columns,
-                       const std::optional<bool>& deferred) {
-  ParsedConstraint key{.type = type, .deferred = deferred.value_or(false)};
-  key.columns = StringsToIdentifiers(columns);
-  return key;
+                       std::span<const std::string> columns,
+                       std::optional<ConstraintCheckMode> check_mode) {
+  return {
+    .type = type,
+    .check_mode = check_mode.value_or(ConstraintCheckMode::DEFAULT),
+    .columns = {columns.begin(), columns.end()},
+  };
 }
 
 uint8_t CompressionLevelOf(
@@ -182,9 +184,9 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
             ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("both default and generation expression specified for "
                     "column \"",
-                    column.name.GetIdentifierName(), "\""));
+                    column.name, "\""));
         }
-        two_defaults |= column.value != nullptr;
+        two_defaults = two_defaults || column.value;
         column.value = std::move(value.value);
         column.content = sdb::catalog::Column::Content::Default;
       },
@@ -516,21 +518,23 @@ ColumnClause PEGTransformerFactory::TransformNotNullConstraint(
 }
 
 ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
-  PEGTransformer&, const std::optional<bool>& deferred) {
-  return KeyOf(ConstraintType::Unique, {}, deferred);
+  PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
+  return KeyOf(ConstraintType::Unique, {}, check_mode);
 }
 
 ColumnClause PEGTransformerFactory::TransformPrimaryKeyConstraint(
-  PEGTransformer&, const std::optional<bool>& deferred) {
-  return KeyOf(ConstraintType::Primary, {}, deferred);
+  PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
+  return KeyOf(ConstraintType::Primary, {}, check_mode);
 }
 
-bool PEGTransformerFactory::TransformImmediateConstraint(PEGTransformer&) {
-  return false;
+ConstraintCheckMode PEGTransformerFactory::TransformImmediateConstraint(
+  PEGTransformer&) {
+  return ConstraintCheckMode::IMMEDIATE;
 }
 
-bool PEGTransformerFactory::TransformDeferredConstraint(PEGTransformer&) {
-  return true;
+ConstraintCheckMode PEGTransformerFactory::TransformDeferredConstraint(
+  PEGTransformer&) {
+  return ConstraintCheckMode::DEFERRED;
 }
 
 ColumnClause PEGTransformerFactory::TransformDefaultValue(
@@ -627,14 +631,14 @@ ParsedConstraint PEGTransformerFactory::TransformTopCheckConstraint(
 
 ParsedConstraint PEGTransformerFactory::TransformTopPrimaryKeyConstraint(
   PEGTransformer&, const std::vector<std::string>& columns,
-  const std::optional<bool>& deferred) {
-  return KeyOf(ConstraintType::Primary, columns, deferred);
+  const std::optional<ConstraintCheckMode>& check_mode) {
+  return KeyOf(ConstraintType::Primary, columns, check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopUniqueConstraint(
   PEGTransformer&, const std::vector<std::string>& columns,
-  const std::optional<bool>& deferred) {
-  return KeyOf(ConstraintType::Unique, columns, deferred);
+  const std::optional<ConstraintCheckMode>& check_mode) {
+  return KeyOf(ConstraintType::Unique, columns, check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopForeignKeyConstraint(

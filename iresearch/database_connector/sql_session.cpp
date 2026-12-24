@@ -29,6 +29,8 @@
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
+#include <iresearch/parser/parsed_data/create_table_info.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
@@ -96,6 +98,14 @@ const SqlOwn& OwnOf(const catalog::RemoteObject& object) noexcept {
   return static_cast<const SqlOwn&>(*object.own);
 }
 
+const SqlVirtualColumn* FindVirtual(const SqlOwn& own,
+                                    duckdb::column_t column) {
+  const auto it =
+    absl::c_find_if(own.virtual_columns,
+                    [&](const auto& known) { return known.column == column; });
+  return it == own.virtual_columns.end() ? nullptr : &*it;
+}
+
 std::string Conditions(const SqlDialect& dialect,
                        const catalog::RemoteObject& object,
                        const catalog::ReadRequest& request) {
@@ -129,21 +139,31 @@ std::string SelectFrom(const SqlDialect& dialect,
       if (!duckdb::IsVirtualColumn(column)) {
         return SelectOf(object, static_cast<uint32_t>(column));
       }
-      const auto it =
-        absl::c_find_if(own.virtual_columns, [&](const auto& known) {
-          return known.column == column;
-        });
-      return it == own.virtual_columns.end() ? dialect.NoColumn() : it->select;
+      const auto* known = FindVirtual(own, column);
+      return known ? known->select : dialect.no_column;
     }();
-    absl::StrAppend(&out, separator, select);
-    separator = ", ";
+    absl::StrAppend(&out, std::exchange(separator, ", "), select);
   }
-  absl::StrAppend(&out, columns.empty() ? dialect.NoColumn() : "", " FROM ",
+  absl::StrAppend(&out, columns.empty() ? dialect.no_column : "", " FROM ",
                   own.from);
   return out;
 }
 
 }  // namespace
+
+bool AppendOrder(const SqlDialect& dialect, std::string& out,
+                 const catalog::RemoteObject& object,
+                 const catalog::RemoteOrder& order) {
+  const auto& column = object.columns[order.column];
+  return dialect.append_order(out,
+                              {
+                                .column = OwnOf(object).columns[order.column].name,
+                                .type = column.type,
+                                .remote_type = column.remote_type,
+                                .descending = order.descending,
+                                .nulls_first = order.nulls_first,
+                              });
+}
 
 std::string OrderText(const SqlDialect& dialect,
                       const catalog::RemoteObject& object,
@@ -151,13 +171,10 @@ std::string OrderText(const SqlDialect& dialect,
   std::string out;
   std::string_view separator = "ORDER BY ";
   for (const auto& key : order) {
-    const auto& column = object.columns[key.column];
-    absl::StrAppend(&out, separator);
-    [[maybe_unused]] const bool ordered = dialect.AppendOrder(
-      out, OwnOf(object).columns[key.column].name, column.type,
-      column.remote_type, key.order, key.nulls);
+    out += std::exchange(separator, ", ");
+    [[maybe_unused]] const bool ordered =
+      AppendOrder(dialect, out, object, key);
     SDB_ASSERT(ordered);
-    separator = ", ";
   }
   return out;
 }
@@ -191,13 +208,14 @@ bool AppendColumnFilter(const SqlDialect& dialect, std::string& out,
                         const catalog::RemoteObject& object,
                         duckdb::column_t column,
                         const duckdb::Expression& filter) {
+  const auto& own = OwnOf(object);
   if (duckdb::IsVirtualColumn(column)) {
-    return (column == duckdb::COLUMN_IDENTIFIER_ROW_ID ||
-            column == duckdb::COLUMN_IDENTIFIER_CTID) &&
-           dialect.AppendRowIdFilter(out, filter);
+    const auto* known = FindVirtual(own, column);
+    return known && known->filters &&
+           AppendFilter(*known->filters, out, known->select, filter);
   }
   return object.columns[column].comparable &&
-         AppendFilter(dialect, out, OwnOf(object).columns[column].name, filter);
+         AppendFilter(dialect, out, own.columns[column].name, filter);
 }
 
 void SetQueryColumns(const SqlDialect& dialect,
@@ -209,12 +227,8 @@ void SetQueryColumns(const SqlDialect& dialect,
   });
   own.columns.reserve(query.columns.size());
   for (size_t i = 0; i != query.columns.size(); ++i) {
-    std::string name;
-    if (distinct) {
-      dialect.AppendName(name, query.columns[i].name);
-    } else {
-      absl::StrAppend(&name, "c", i);
-    }
+    auto name = distinct ? QuotedName(dialect, query.columns[i].name)
+                         : absl::StrCat("c", i);
     auto select = casts.empty() ? name : absl::StrCat(name, casts[i]);
     own.columns.push_back(
       {.name = std::move(name), .select = std::move(select)});
@@ -256,6 +270,22 @@ void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out) {
   out.SetChildCardinality(1);
 }
 
+catalog::RemoteObject SqlSession::Planned(catalog::RemoteCall&,
+                                          const duckdb::SQLStatement& create,
+                                          const catalog::RemotePath& target) {
+  const auto& table = create.Cast<duckdb::CreateStatement>()
+                        .info->Cast<duckdb::CreateTableInfo>();
+  catalog::RemoteObject planned{.path = target};
+  planned.columns.reserve(table.columns.size());
+  for (const auto& column : table.columns) {
+    planned.columns.push_back({
+      .name = column.name.GetIdentifierName(),
+      .type = _dialect.stored_type(column.type),
+    });
+  }
+  return planned;
+}
+
 std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
   catalog::RemoteCall& call, const catalog::RemoteObject& object,
   const catalog::ReadRequest& request) {
@@ -263,7 +293,7 @@ std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
   std::string snapshot;
   if (request.query &&
       (object.columns.empty() ||
-       (request.query->plain && !_dialect.NestsEverything()))) {
+       (request.query->plain && !_dialect.nests_everything))) {
     statements.push_back(object.text);
   } else {
     const auto conditions = Conditions(_dialect, object, request);
@@ -289,18 +319,16 @@ std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
   }
   const auto readers =
     std::clamp<size_t>(request.readers, 1, statements.size());
-  std::shared_ptr<SharedRead> shared{new SharedRead{
-    .session = *this,
-    .read =
-      {
-        .context = call.session,
-        .object = object,
-        .columns = {request.columns.begin(), request.columns.end()},
-        .query = request.query,
-        .snapshot = std::move(snapshot),
-      },
-    .statements = std::move(statements),
-  }};
+  const auto shared = std::make_shared<SharedRead>(
+    *this,
+    SqlRead{
+      .context = call.session,
+      .object = object,
+      .columns = {request.columns.begin(), request.columns.end()},
+      .query = request.query,
+      .snapshot = std::move(snapshot),
+    },
+    std::move(statements));
   std::vector<std::unique_ptr<catalog::RemoteRows>> rows;
   rows.reserve(readers);
   for (size_t i = 0; i != readers; ++i) {

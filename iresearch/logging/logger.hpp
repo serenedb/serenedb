@@ -1,191 +1,101 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/logging/logger.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/logging/log_type.hpp"
-#include "iresearch/common/types.hpp"
+#include <atomic>
+#include <memory>
+#include <string_view>
+
 #include "iresearch/common/string_util.hpp"
-#include <iresearch/common/types/string_type.hpp>
+#include "iresearch/logging/log_type.hpp"
+#include "iresearch/logging/logging.hpp"
 
 namespace duckdb {
-class TableDescription;
-class DataChunk;
-class LogManager;
-class ColumnDataCollection;
-class ThreadContext;
+
+class ClientContext;
 class FileOpener;
-class LogStorage;
-class ExecutionContext;
-struct FileHandle;
+class LogManager;
 
-//! Internal
-#define DUCKDB_LOG_INTERNAL(SOURCE, TYPE, LEVEL, ...)                                                                  \
-	{                                                                                                                  \
-		auto &logger_ref_ = Logger::Get(SOURCE);                                                                       \
-		if (logger_ref_.LogEnabled() && logger_ref_.ShouldLog(TYPE, LEVEL)) {                                          \
-			logger_ref_.WriteLog(TYPE, LEVEL, __VA_ARGS__);                                                            \
-		}                                                                                                              \
-	}
+class Logger final {
+ public:
+  Logger(LogManager& manager, const std::atomic<const LogConfig*>& config,
+         const LoggingContext& context) noexcept
+    : _manager{manager}, _config{config}, _origin{context} {}
 
-//! Default Loggers
-#define DUCKDB_LOG_TRACE(SOURCE, ...)                                                                                  \
-	DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_TRACE, __VA_ARGS__)
-#define DUCKDB_LOG_DEBUG(SOURCE, ...)                                                                                  \
-	DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_DEBUG, __VA_ARGS__)
-#define DUCKDB_LOG_INFO(SOURCE, ...) DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_INFO, __VA_ARGS__)
-#define DUCKDB_LOG_WARNING(SOURCE, ...)                                                                                \
-	DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_WARNING, __VA_ARGS__)
-#define DUCKDB_LOG_ERROR(SOURCE, ...)                                                                                  \
-	DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_ERROR, __VA_ARGS__)
-#define DUCKDB_LOG_FATAL(SOURCE, ...)                                                                                  \
-	DUCKDB_LOG_INTERNAL(SOURCE, DefaultLogType::NAME, LogLevel::LOG_FATAL, __VA_ARGS__)
+  Logger(const Logger&) = delete;
+  Logger& operator=(const Logger&) = delete;
 
-//! LogType based loggers
-#define DUCKDB_LOG(SOURCE, LOG_TYPE_CLASS, ...)                                                                        \
-	DUCKDB_LOG_INTERNAL(SOURCE, LOG_TYPE_CLASS::NAME, LOG_TYPE_CLASS::LEVEL,                                           \
-	                    LOG_TYPE_CLASS::ConstructLogMessage(__VA_ARGS__))
+  static Logger& Get(const ClientContext& context) noexcept;
+  static Logger& Get(const FileOpener& opener);
+  static Logger& Get(const std::shared_ptr<Logger>& logger) noexcept {
+    return *logger;
+  }
 
-//! Main logging interface
-class Logger {
-public:
-	DUCKDB_API explicit Logger(LogManager &manager) : manager(manager) {
-	}
+  bool ShouldLog(std::string_view type, LogLevel level) const noexcept {
+    return _config.load(std::memory_order_acquire)->ShouldLog(type, level);
+  }
 
-	DUCKDB_API virtual ~Logger() = default;
+  void WriteLog(std::string_view type, LogLevel level,
+                std::string_view message);
 
-	// Main Logging interface. In most cases the macros above should be used instead of calling these directly
-	DUCKDB_API virtual bool ShouldLog(std::string_view log_type, LogLevel log_level) = 0;
-	DUCKDB_API void WriteLog(std::string_view log_type, LogLevel log_level, std::string_view message);
+  template<typename Arg, typename... Args>
+  void WriteLog(std::string_view type, LogLevel level, std::string_view format,
+                const Arg& arg, const Args&... args) {
+    WriteLog(type, level, StringUtil::Format(format, arg, args...));
+  }
 
-	// Inline gate so DUCKDB_LOG_INTERNAL skips the virtual ShouldLog dispatch when this logger is
-	// disabled (the shared NopLogger used when logging is off, the common case).
-	bool LogEnabled() const noexcept {
-		return log_enabled.load(std::memory_order_relaxed);
-	}
+  void Flush();
 
-	// const char* disambiguates a no-extra-arg call from the format template below; string_view
-	// covers std::string / string_view callers. (string_t callers pass a view explicitly.)
-	DUCKDB_API void WriteLog(std::string_view log_type, LogLevel log_level, const char *message) {
-		WriteLog(log_type, log_level, std::string_view(message));
-	}
-
-	// Syntactic sugar for formatted strings
-	template <typename... ARGS>
-	void WriteLog(std::string_view log_type, LogLevel log_level, const char *format_string, const ARGS &...params) {
-		auto formatted_string = StringUtil::Format(format_string, params...);
-		WriteLog(log_type, log_level, std::string_view(formatted_string));
-	}
-
-	DUCKDB_API virtual void Flush() = 0;
-
-	DUCKDB_API static Logger &Get(const ClientContext &client_context);
-	DUCKDB_API static Logger &Get(const FileOpener &opener);
-	DUCKDB_API static Logger &Get(const std::shared_ptr<Logger> &logger);
-
-	template <class T>
-	static void Flush(T &log_context_source) {
-		Get(log_context_source).Flush();
-	}
-
-	DUCKDB_API virtual bool IsThreadSafe() = 0;
-	DUCKDB_API virtual bool IsMutable() {
-		return false;
-	};
-	DUCKDB_API virtual void UpdateConfig(LogConfig &new_config) {
-		throw InternalException("Cannot update the config of this logger!");
-	}
-	DUCKDB_API virtual const LogConfig &GetConfig() const = 0;
-
-protected:
-	virtual void WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view message) = 0;
-
-protected:
-	LogManager &manager;
-	// Lock-free gate read by LogEnabled(). NopLogger leaves it false; enabled loggers set it true.
-	std::atomic<bool> log_enabled = false;
+ private:
+  LogManager& _manager;
+  const std::atomic<const LogConfig*>& _config;
+  LogOrigin _origin;
 };
 
-// Thread-safe logger
-class ThreadSafeLogger : public Logger {
-public:
-	explicit ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, LoggingContext &context_p, LogManager &manager);
-	explicit ThreadSafeLogger(std::shared_ptr<const LogConfig> config_p, RegisteredLoggingContext context_p,
-	                          LogManager &manager);
+}  // namespace duckdb
 
-	// Main Logger API
-	bool ShouldLog(std::string_view log_type, LogLevel log_level) override;
-	void WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view message) override;
+#define DUCKDB_LOG_INTERNAL(SOURCE, TYPE, LEVEL, ...)       \
+  {                                                         \
+    auto& sdb_logger_ = ::duckdb::Logger::Get(SOURCE);      \
+    if (sdb_logger_.ShouldLog(TYPE, LEVEL)) [[unlikely]] {  \
+      sdb_logger_.WriteLog(TYPE, LEVEL, __VA_ARGS__);       \
+    }                                                       \
+  }
 
-	void Flush() override;
-	bool IsThreadSafe() override {
-		return true;
-	}
-	const LogConfig &GetConfig() const override {
-		return *config;
-	}
+#define DUCKDB_LOG_TRACE(SOURCE, ...)                         \
+  DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
+                      ::duckdb::LogLevel::LOG_TRACE, __VA_ARGS__)
+#define DUCKDB_LOG_DEBUG(SOURCE, ...)                         \
+  DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
+                      ::duckdb::LogLevel::LOG_DEBUG, __VA_ARGS__)
+#define DUCKDB_LOG_INFO(SOURCE, ...)                          \
+  DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
+                      ::duckdb::LogLevel::LOG_INFO, __VA_ARGS__)
+#define DUCKDB_LOG_WARNING(SOURCE, ...)                       \
+  DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
+                      ::duckdb::LogLevel::LOG_WARNING, __VA_ARGS__)
+#define DUCKDB_LOG_ERROR(SOURCE, ...)                         \
+  DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
+                      ::duckdb::LogLevel::LOG_ERROR, __VA_ARGS__)
 
-protected:
-	const std::shared_ptr<const LogConfig> config;
-	absl::Mutex lock;
-	LoggingContext context;
-	std::atomic<idx_t> context_id;
-};
-
-// Thread-safe Logger with mutable log settings
-class MutableLogger : public Logger {
-public:
-	explicit MutableLogger(LogConfig &config_p, RegisteredLoggingContext context_p, LogManager &manager);
-
-	// Main Logger API
-	bool ShouldLog(std::string_view log_type, LogLevel log_level) override;
-	void WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view message) override;
-
-	void Flush() override;
-	bool IsThreadSafe() override {
-		return true;
-	}
-	bool IsMutable() override {
-		return true;
-	}
-	const LogConfig &GetConfig() const override {
-		return config;
-	}
-	void UpdateConfig(LogConfig &new_config) override;
-
-protected:
-	// Atomics for lock-free log setting checks (enabled lives in the base as log_enabled)
-	std::atomic<LogMode> mode;
-	std::atomic<LogLevel> level;
-
-	absl::Mutex lock;
-	LogConfig config;
-	const RegisteredLoggingContext context;
-};
-
-// For when logging is disabled: NOPs everything
-class NopLogger : public Logger {
-public:
-	explicit NopLogger(LogManager &manager) : Logger(manager) {
-	}
-	bool ShouldLog(std::string_view log_type, LogLevel log_level) override {
-		return false;
-	}
-	void WriteLogInternal(std::string_view log_type, LogLevel log_level, std::string_view message) override {};
-	void Flush() override {
-	}
-	bool IsThreadSafe() override {
-		return true;
-	}
-	const LogConfig &GetConfig() const override {
-		throw InternalException("Called GetConfig on NopLogger");
-	}
-};
-
-} // namespace duckdb
+#define DUCKDB_LOG(SOURCE, TYPE, ...)                 \
+  DUCKDB_LOG_INTERNAL(SOURCE, TYPE::NAME, TYPE::LEVEL, \
+                      TYPE::ConstructLogMessage(__VA_ARGS__))

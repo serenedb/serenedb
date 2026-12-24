@@ -173,11 +173,12 @@ std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
     .location = ref.query_location,
   };
   if (ref.name.place.empty()) {
-    return ShowTablesQuery(lookup.GetPlace(asked)->header.name);
+    return ShowTablesQuery(
+      lookup.Get(sdb::catalog::NameSet::Places, asked).header.name);
   }
-  const auto schema = lookup.GetSchema(asked);
-  return ShowTablesQuery(ref.name.place.GetIdentifierName(),
-                         schema->header.name);
+  return ShowTablesQuery(
+    ref.name.place,
+    lookup.Get(sdb::catalog::NameSet::Schemas, asked).header.name);
 }
 
 }  // namespace

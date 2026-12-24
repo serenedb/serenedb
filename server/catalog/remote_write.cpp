@@ -57,7 +57,7 @@ namespace sdb::catalog {
 namespace {
 
 struct Creation {
-  std::unique_ptr<const duckdb::SQLStatement> statement;
+  std::shared_ptr<const duckdb::SQLStatement> statement;
   RemotePath target;
 };
 
@@ -672,7 +672,7 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
 
 duckdb::PhysicalOperator& CreateRemote(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
-  const Object& server, std::unique_ptr<const duckdb::SQLStatement> create,
+  const Object& server, std::shared_ptr<const duckdb::SQLStatement> create,
   RemotePath target, duckdb::PhysicalOperator& child) {
   auto& session = context.Transaction().Remote(context, server);
   auto call = CallOf(context, server);

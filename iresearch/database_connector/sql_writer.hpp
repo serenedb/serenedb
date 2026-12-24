@@ -21,7 +21,7 @@
 #pragma once
 
 #include <iresearch/database_connector/sql_dialect.hpp>
-#include <iresearch/parser/statement/insert_statement.hpp>
+#include <iresearch/parser/parsed_data/write_info.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <span>
 #include <string>
@@ -29,16 +29,16 @@
 
 namespace sdb::remote {
 
-enum class Escape : uint8_t {
-  Double,
-  Backslash,
-};
-
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape);
-void AppendHex(std::string& out, std::string_view bytes);
+void AppendName(const SqlDialect& dialect, std::string& out,
+                std::string_view name);
+void AppendText(const SqlDialect& dialect, std::string& out,
+                std::string_view text);
 void AppendPath(const SqlDialect& dialect, std::string& out,
                 std::span<const std::string> path);
+std::string QuotedName(const SqlDialect& dialect, std::string_view name);
+std::string QuotedText(const SqlDialect& dialect, std::string_view text);
 
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter);

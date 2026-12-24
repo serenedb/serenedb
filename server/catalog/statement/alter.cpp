@@ -105,16 +105,12 @@ void Reown(Header& header, Oid before, Oid after) {
 std::vector<const Object*> OwnedSequences(const Change& change,
                                           const Object& table) {
   std::vector<const Object*> sequences;
-  change.View().ForEachReference(
-    table.header.oid, [&](const ReferenceKey& key) {
-      if (key.kind != Kind::Sequence ||
-          (!sequences.empty() &&
-           sequences.back()->header.oid == key.object)) {
-        return;
-      }
+  const auto oid = table.header.oid;
+  change.View().VersionOf(oid).ForEachReference(
+    oid, Kind::Sequence, [&](const ReferenceKey& key) {
       const auto* sequence = change.Find(key.object);
-      if (sequence &&
-          sequence->As<SequenceDefinition>().table == table.header.oid) {
+      if (sequence && sequence->As<SequenceDefinition>().table == oid &&
+          !absl::c_linear_search(sequences, sequence)) {
         sequences.push_back(sequence);
       }
     });
@@ -158,14 +154,9 @@ void SetSchema(Change& change, const Object& object, const Object& schema) {
   }
   std::vector<const Object*> moving;
   if (object.header.kind == Kind::Table || object.header.kind == Kind::View) {
-    view.ForEachReference(object.header.oid, [&](const ReferenceKey& key) {
-      if (key.kind != Kind::Index) {
-        return;
-      }
-      if (const auto* index = change.Find(key.object);
-          index && index->header.parent == object.header.oid) {
-        CheckNamesIn(change, *index, schema);
-      }
+    const auto oid = object.header.oid;
+    view.VersionOf(oid).ForEachIndex(oid, [&](const Object& index) {
+      CheckNamesIn(change, index, schema);
     });
     moving = OwnedSequences(change, object);
   }

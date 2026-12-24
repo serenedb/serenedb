@@ -46,6 +46,7 @@ struct CreateJobInfo final
   ParsedSchedule schedule;
   std::string script;
   bool suspended = false;
+  bool quoted = false;
 };
 
 }  // namespace duckdb

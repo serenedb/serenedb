@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <span>
 #include <utility>
@@ -33,7 +34,7 @@
 
 namespace sdb::search {
 
-class SegmentClaims {
+class CompactionClaims {
  public:
   class [[nodiscard]] Claim {
    public:
@@ -50,26 +51,26 @@ class SegmentClaims {
     bool Empty() const noexcept { return _segments.empty(); }
 
    private:
-    friend class SegmentClaims;
+    friend class CompactionClaims;
 
-    Claim(SegmentClaims* claims, irs::Compaction segments) noexcept
+    Claim(CompactionClaims* claims, irs::Compaction segments) noexcept
       : _claims{claims}, _segments{std::move(segments)} {}
 
     void Release() noexcept;
 
-    SegmentClaims* _claims = nullptr;
+    CompactionClaims* _claims = nullptr;
     irs::Compaction _segments;
   };
 
-  using Usable = absl::FunctionRef<bool(size_t position)>;
+  using Wanted = absl::FunctionRef<bool(size_t segment)>;
 
   Claim Select(const irs::CompactionPolicy& policy,
                std::span<const irs::SegmentView> segments, size_t inputs_max,
-               Usable usable);
+               Wanted wanted);
   Claim Take(std::span<const irs::SegmentView> segments, uint64_t bytes_max,
-             Usable wanted);
+             Wanted wanted);
   bool AnyClaimed(std::span<const irs::SegmentView> segments,
-                  Usable wanted) const;
+                  Wanted wanted) const;
 
  private:
   mutable absl::Mutex _mutex;

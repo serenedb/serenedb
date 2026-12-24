@@ -21,12 +21,14 @@
 #include "iresearch/clickhouse/clickhouse_dialect.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
 #include <iresearch/clickhouse/clickhouse_types.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/database_connector/sql_writer.hpp>
+#include <iresearch/main/settings.hpp>
 
 namespace sdb::remote {
 namespace {
@@ -60,22 +62,9 @@ bool IsText(std::string_view remote_type) noexcept {
          remote_type.starts_with("FixedString(");
 }
 
-}  // namespace
-
-void ClickHouseDialect::AppendName(std::string& out,
-                                   std::string_view name) const {
-  AppendQuoted(out, name, '`', Escape::Backslash);
-}
-
-void ClickHouseDialect::AppendText(std::string& out,
-                                   std::string_view text) const {
-  AppendQuoted(out, text, '\'', Escape::Backslash);
-}
-
-bool ClickHouseDialect::AppendConstant(std::string& out,
-                                       const duckdb::Value& value) const {
+bool AppendConstant(std::string& out, const duckdb::Value& value) {
   if (value.IsNull()) {
-    absl::StrAppend(&out, "NULL");
+    out += "NULL";
     return true;
   }
   const auto& type = value.type();
@@ -91,12 +80,12 @@ bool ClickHouseDialect::AppendConstant(std::string& out,
                       duckdb::DecimalType::GetScale(type), ")");
       return true;
     case duckdb::LogicalTypeId::BLOB:
-      absl::StrAppend(&out, "unhex('");
-      AppendHex(out, duckdb::StringValue::Get(value));
-      absl::StrAppend(&out, "')");
+      absl::StrAppend(&out, "unhex('",
+                      absl::BytesToHexString(duckdb::StringValue::Get(value)),
+                      "')");
       return true;
     case duckdb::LogicalTypeId::VARCHAR:
-      AppendText(out, duckdb::StringValue::Get(value));
+      AppendText(kClickHouseDialect, out, duckdb::StringValue::Get(value));
       return true;
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
@@ -105,46 +94,35 @@ bool ClickHouseDialect::AppendConstant(std::string& out,
       if (!type.IsNumeric() && type.id() != duckdb::LogicalTypeId::BOOLEAN) {
         return false;
       }
-      absl::StrAppend(&out, value.ToSQLString());
+      out += value.ToSQLString();
       return true;
   }
 }
 
-void ClickHouseDialect::AppendField(std::string& out, std::string_view parent,
-                                    std::string_view name) const {
+void AppendField(std::string& out, std::string_view parent,
+                 std::string_view name) {
   absl::StrAppend(&out, "tupleElement(", parent, ", ");
-  AppendText(out, name);
-  absl::StrAppend(&out, ")");
+  AppendText(kClickHouseDialect, out, name);
+  out += ")";
 }
 
-void ClickHouseDialect::AppendType(std::string& out,
-                                   const duckdb::LogicalType& type) const {
-  absl::StrAppend(&out, ClickHouseTypeName(type, true));
-}
-
-bool ClickHouseDialect::AppendOrder(std::string& out, std::string_view column,
-                                    const duckdb::LogicalType& type,
-                                    std::string_view remote_type,
-                                    duckdb::OrderType order,
-                                    duckdb::OrderByNullType nulls) const {
-  const bool descending = order == duckdb::OrderType::DESCENDING;
-  const bool nulls_first = nulls == duckdb::OrderByNullType::NULLS_FIRST;
-  const std::string_view direction = descending ? " DESC" : " ASC";
+bool AppendOrder(std::string& out, const SqlOrder& order) {
   const auto append = [&](std::string_view before, std::string_view after) {
-    absl::StrAppend(&out, before, column, after, direction,
-                    nulls_first ? " NULLS FIRST" : " NULLS LAST");
+    absl::StrAppend(&out, before, order.column, after,
+                    order.descending ? " DESC" : " ASC",
+                    order.nulls_first ? " NULLS FIRST" : " NULLS LAST");
   };
-  switch (type.id()) {
+  switch (order.type.id()) {
     case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
-      if (descending != nulls_first) {
+      if (order.descending != order.nulls_first) {
         append("isNaN(", ")");
-        absl::StrAppend(&out, ", ");
+        out += ", ";
       }
       append("", "");
       return true;
     case duckdb::LogicalTypeId::VARCHAR:
-      if (IsText(remote_type)) {
+      if (IsText(order.remote_type)) {
         append("", "");
       } else {
         append("toString(", ")");
@@ -153,29 +131,57 @@ bool ClickHouseDialect::AppendOrder(std::string& out, std::string_view column,
     case duckdb::LogicalTypeId::UUID:
       append("toString(", ")");
       return true;
-    case duckdb::LogicalTypeId::STRUCT:
-    case duckdb::LogicalTypeId::LIST:
-    case duckdb::LogicalTypeId::MAP:
-      if (OrdersDifferently(type)) {
+    default:
+      if (OrdersDifferently(order.type)) {
         return false;
       }
-      [[fallthrough]];
-    default:
       append("", "");
       return true;
   }
 }
 
-std::string ClickHouseName(std::string_view name) {
-  std::string out;
-  kClickHouseDialect.AppendName(out, name);
-  return out;
-}
+}  // namespace
 
-std::string ClickHouseText(std::string_view text) {
-  std::string out;
-  kClickHouseDialect.AppendText(out, text);
-  return out;
-}
+constinit const SqlDialect kClickHouseDialect{
+  .name_quote = '`',
+  .escape = Escape::Backslash,
+  .no_column = "false",
+  .nests_everything = true,
+  .append_constant = AppendConstant,
+  .append_field = AppendField,
+  .append_order = AppendOrder,
+  .pushes_filters =
+    duckdb::Settings::Get<duckdb::ChExperimentalFilterPushdownSetting,
+                          duckdb::ClientContext>,
+  .pushes_order = duckdb::Settings::Get<duckdb::ChOrderPushdownSetting,
+                                        duckdb::ClientContext>,
+  .stored_type = ClickHouseStoredType,
+  .type_name = ClickHouseTypeName,
+  .syntax =
+    {
+      .schema = "DATABASE",
+      .stored = " MATERIALIZED ",
+      .stored_end = "",
+      .computed = " ALIAS ",
+      .computed_end = "",
+      .security_invoker = " SQL SECURITY INVOKER",
+      .change_column = "MODIFY COLUMN ",
+      .set_type = " ",
+      .set_default = " DEFAULT ",
+      .drop_default = " REMOVE DEFAULT",
+      .engine = " ENGINE = MergeTree",
+      .literal = ClickHouseLiteral,
+      .constraints = false,
+      .conversions = false,
+      .cascades = false,
+      .serials = false,
+      .indexes = false,
+      .types = false,
+      .replaces_tables = true,
+      .conditional_views = true,
+      .renames_by_path = true,
+      .comments_by_alter = true,
+    },
+};
 
 }  // namespace sdb::remote

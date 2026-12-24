@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <magic_enum/magic_enum.hpp>
 #include <span>
 
 #include "catalog/definition.h"
@@ -266,7 +267,7 @@ constexpr std::tuple kConstraintColumns{
       [](const auto& row) {
         const auto& view = *row.schema->view;
         return catalog::Printer{view, view.PlaceOf(*row.object)}.ConstraintOf(
-          *row.object, row.constraint->oid);
+          *row.object, *row.constraint);
       }},
   Col{"expression",
       [](const auto& row) {
@@ -298,8 +299,8 @@ constexpr std::tuple kConstraintColumns{
                  : std::vector<std::string_view>{};
       }},
   Col{"constraint_check_mode",
-      [](const auto& row) -> std::string_view {
-        return row.constraint->deferred ? "DEFERRED" : "IMMEDIATE";
+      [](const auto& row) {
+        return magic_enum::enum_name(row.constraint->check_mode);
       }},
 };
 

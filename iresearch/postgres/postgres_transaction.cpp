@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <iresearch/common/types/value.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -97,6 +98,15 @@ void PostgresTransaction::Changes(const catalog::RemotePath& path) {
   }
 }
 
+uint64_t PostgresTransaction::Change(duckdb::ClientContext& context,
+                                     const catalog::RemotePath& path,
+                                     std::string_view sql) {
+  const duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&_mutex};
+  Changes(path);
+  return Use(context, nullptr).Run(sql).AffectedRows();
+}
+
 bool PostgresTransaction::Shares(const catalog::RemoteObject& object) const {
   if (_changes_anything || !_source.SharesSnapshots()) {
     return false;
@@ -128,7 +138,7 @@ std::string PostgresTransaction::Share(duckdb::ClientContext& context,
 }
 
 PostgresPool::Lease PostgresTransaction::Reader(duckdb::ClientContext& context,
-                                                const std::string& snapshot,
+                                                std::string_view snapshot,
                                                 bool always) {
   auto reader = always ? _source.Take(context, *_state.server)
                        : _source.TryTake(context, *_state.server);

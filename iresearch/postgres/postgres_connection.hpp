@@ -43,7 +43,7 @@ class PostgresConnection final {
  public:
   PostgresConnection(duckdb::ClientContext& context,
                      const catalog::Object& server,
-                     const irs::pg::ConnInfo& info, const std::string& token);
+                     const irs::pg::ConnInfo& info, std::string_view token);
 
   irs::pg::Connection& Wire() noexcept { return _wire; }
   duckdb::ClientContext& Context() const noexcept { return *_context; }
@@ -70,6 +70,8 @@ class PostgresConnection final {
  private:
   template<typename Statement>
   void Do(std::string_view sql, Statement&& statement);
+  template<typename Statement>
+  irs::pg::Result DoAlone(std::string_view sql, Statement&& statement);
 
   irs::pg::Connection _wire;
   duckdb::ClientContext* _context;

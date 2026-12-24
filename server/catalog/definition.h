@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/enums/compression_type.hpp>
+#include <iresearch/common/enums/constraint_check_mode.hpp>
 #include <iresearch/common/enums/job_schedule_kind.hpp>
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/enums/trigger_type.hpp>
@@ -42,7 +43,6 @@
 #include <memory>
 #include <optional>
 #include <string>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -207,6 +207,9 @@ struct Constraint {
   bool IsKey() const noexcept {
     return type == Type::Unique || type == Type::Primary;
   }
+  bool IsDeferred() const noexcept {
+    return check_mode == duckdb::ConstraintCheckMode::DEFERRED;
+  }
 
   Oid oid = 0;
   Oid index = 0;
@@ -214,7 +217,7 @@ struct Constraint {
   Oid referenced_key = 0;
   Type type = Type::NotNull;
   bool validated = true;
-  bool deferred = false;
+  duckdb::ConstraintCheckMode check_mode = duckdb::ConstraintCheckMode::DEFAULT;
   std::string name;
   std::vector<Oid> columns;
   std::vector<Oid> referenced_columns;
@@ -424,6 +427,7 @@ struct JobDefinition : Definition {
   Oid place = 0;
   std::string search_path;
   bool suspended = false;
+  bool quoted = false;
 };
 
 template<typename... D>
@@ -440,9 +444,7 @@ struct DefinitionAxis : irs::Axis<D::kKind...> {
       }
       return index;
     }();
-    return std::forward<F>(f)
-      .template
-      operator()<std::tuple_element_t<kIndex, std::tuple<D...>>>();
+    return std::forward<F>(f).template operator()<D...[kIndex]>();
   }
 };
 

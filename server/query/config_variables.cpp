@@ -386,8 +386,8 @@ void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
   ParseCreateroleSelfGrant(value.ToString());
 }
 
-catalog::ObjectPtr RoleNamed(duckdb::ClientContext& ctx,
-                             std::string_view name) {
+const catalog::Object& RoleNamed(duckdb::ClientContext& ctx,
+                                 std::string_view name) {
   const duckdb::QualifiedName written{duckdb::Identifier{name}};
   return catalog::SessionLookup(ctx).Get(catalog::NameSet::Roles,
                                          {.name = written});
@@ -432,21 +432,21 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
     value = duckdb::Value{"none"};
     return;
   }
-  const auto role = RoleNamed(ctx, name);
-  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), *role,
+  const auto& role = RoleNamed(ctx, name);
+  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), role,
                       catalog::AclMode::SetRole)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
-  ConnectionContext::Get(ctx).SetCurrentRole(role->header.oid);
+  ConnectionContext::Get(ctx).SetCurrentRole(role.header.oid);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                             duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
-  const auto role = RoleNamed(ctx, name)->header.oid;
+  const auto role = RoleNamed(ctx, name).header.oid;
   if (const auto login = ctx.Session().LoggedIn().role; role != login) {
     catalog::Check(ctx.Role(login),
                    catalog::StatementRule::SetSessionAuthorization)

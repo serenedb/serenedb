@@ -138,17 +138,14 @@ public:
 	void ExpandSqlFunctionBody(DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                           std::unique_ptr<ParsedExpression> &expr, optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
-	bool PrefersRoutine(FunctionExpression &function, const sdb::catalog::Object &builtin,
-	                    std::span<const sdb::catalog::Object *const> behind, idx_t depth);
 	std::unique_ptr<TableRef> BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
 	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	bool BindsAnywhere(const ParsedExpression &argument);
 	bool BindAnywhere(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	void FoldArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
-	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, const sdb::catalog::Object &function,
-	                                          idx_t positional,
-	                                          DummyBinding &binding, std::vector<std::unique_ptr<ParsedExpression>> &arguments,
-	                                          std::vector<FunctionArgument> &call_arguments);
+	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, idx_t positional, const DummyBinding &binding,
+	                                               std::vector<std::unique_ptr<ParsedExpression>> &arguments,
+	                                               std::vector<FunctionArgument> &call_arguments);
 	void ShareAliasReferences(std::unique_ptr<ParsedExpression> &expr, SelectBindState &bind_state);
 
 	//! The target type that should result from the binder. If the result is not of this type, a cast to this type will
@@ -295,13 +292,12 @@ protected:
 	BindResult BindExpression(ConstantExpression &expr, idx_t depth);
 	BindResult BindExpression(FunctionExpression &expr, idx_t depth, std::unique_ptr<ParsedExpression> &expr_ptr);
 	BindResult BindExpression(TypeExpression &expr, idx_t depth);
-	LogicalType BindTypeExpression(TypeExpression &type_expr);
 
 	BindResult BindExpression(LambdaExpression &expr, idx_t depth, const std::vector<LogicalType> &function_child_types,
 	                          optional_ptr<bind_lambda_function_t> bind_lambda_function,
 	                          optional_ptr<BindLambdaContext> bind_lambda_context);
 	BindResult BindExpression(OperatorExpression &expr, idx_t depth);
-	BindResult BindOperatorAsFunction(OperatorExpression &op, const Identifier &function_name,
+	BindResult BindOperatorAsFunction(OperatorExpression &op, std::string_view builtin,
 	                                  std::vector<std::unique_ptr<Expression>> children);
 	BindResult BindExpression(ParameterExpression &expr, idx_t depth);
 	BindResult BindExpression(SubqueryExpression &expr, idx_t depth);
@@ -325,6 +321,13 @@ protected:
 	BindResult BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message);
 
 	FoundFunctions FindFunctions(FunctionExpression &function);
+	std::span<const sdb::catalog::Object *const> RoutinesToCall(const FunctionExpression &function,
+	                                                            const FoundFunctions &found, idx_t depth);
+	bool CallReturnsSet(const FunctionExpression &function, std::span<const sdb::catalog::Object *const> routines,
+	                    idx_t depth);
+	BindResult BindCall(const sdb::catalog::Object &function,
+	                    std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments, bool is_operator,
+	                    QueryLocation location);
 
 protected:
 	virtual BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth);
@@ -346,9 +349,14 @@ protected:
 	UnfoldedRoutine UnfoldMacroExpression(FunctionExpression &function,
 	                                      std::span<const sdb::catalog::Object *const> overloads,
 	                                      std::unique_ptr<ParsedExpression> &expr, idx_t depth);
-	const MacroFunctionLookup &LookupMacroFunction(const FunctionExpression &function);
+	MacroFunctionLookup LookupMacroFunction(const FunctionExpression &function);
 	const MacroBodyUse &GetMacroBodyUse(const sdb::catalog::Object &function);
-	bool InlinesQueryBody(ParsedExpression &body);
+	bool InlinesQueryBody(const ParsedExpression &item);
+	bool IsAggregate(const FunctionExpression &function);
+	bool HasAggregate(const ParsedExpression &expr);
+	std::unique_ptr<ParsedExpression> LiteralOf(const Expression &bound);
+	std::unique_ptr<ParsedExpression> KeepBound(std::unique_ptr<Expression> bound);
+	[[noreturn]] static void ThrowNoModifiers(const sdb::catalog::Header &function, QueryLocation location);
 	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function,
 	                                       std::span<const sdb::catalog::Object *const> overloads,
 	                                       std::vector<std::optional<MacroArgumentScan>> &scans);

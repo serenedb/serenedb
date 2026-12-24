@@ -145,6 +145,16 @@ std::string NoSingleMatch(Binder& binder,
 
 }  // namespace
 
+WrittenArguments::WrittenArguments(std::span<const FunctionArgument> arguments,
+                                   uint32_t more)
+  : count{static_cast<uint32_t>(arguments.size()) + more} {
+  for (const auto& argument : arguments) {
+    if (argument.HasName()) {
+      names.push_back(argument.GetName());
+    }
+  }
+}
+
 Identifier NameOf(const catalog::Parameter& parameter, idx_t position) {
   return parameter.name.empty() ? Identifier{absl::StrCat("$", position + 1)}
                                 : Identifier{parameter.name};
@@ -158,6 +168,14 @@ std::vector<LogicalType> InputTypesOf(
     types.push_back(parameter.type.value_or(LogicalType::UNKNOWN));
   }
   return types;
+}
+
+bool TakesTypes(std::span<const catalog::Object* const> overloads) {
+  return absl::c_any_of(overloads, [](const catalog::Object* function) {
+    return std::ranges::any_of(
+      InputsOf(function->As<catalog::FunctionDefinition>()),
+      [](const auto& parameter) { return !!parameter.type; });
+  });
 }
 
 LogicalType ResultTypeOf(const catalog::FunctionDefinition& function) {
@@ -234,12 +252,7 @@ RoutineCall ChooseRoutine(Binder& binder,
                           const RoutineArguments& how) {
   RoutineCall result;
   const auto& name = overloads.front()->header.name;
-  const bool typed =
-    absl::c_any_of(overloads, [](const catalog::Object* function) {
-      return std::ranges::any_of(
-        InputsOf(function->As<catalog::FunctionDefinition>()),
-        [](const auto& parameter) { return !!parameter.type; });
-    });
+  const bool typed = TakesTypes(overloads);
 
   ExpressionBinder expression_binder{binder, binder.context};
   expression_binder.lambda_bindings = how.lambda_bindings;

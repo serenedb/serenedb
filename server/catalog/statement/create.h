@@ -33,9 +33,9 @@
 namespace sdb::catalog {
 
 struct NewObject {
-  Header header;
-  std::shared_ptr<const Definition> definition;
-  std::vector<ObjectPtr> together;
+  Object object;
+  std::vector<Object> together;
+  std::shared_ptr<const Definition> before;
   std::string notice;
   duckdb::OnCreateConflict on_conflict =
     duckdb::OnCreateConflict::ERROR_ON_CONFLICT;
@@ -45,10 +45,10 @@ Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
                  std::string name, Oid owner = 0);
 void MakeTemporarySchema(Change& change, Oid& schema);
 
-ObjectPtr NameHolder(const Change& change, const Object& created);
-ObjectPtr ReplacedBy(const Change& change, const Object& created);
+const Object* NameHolder(const Change& change, const Object& created);
+const Object* ReplacedBy(const Change& change, const Object& created);
 std::string AlreadyExists(const Object& holder, std::string_view name);
 
-ObjectPtr Create(Change& change, const NewObject& created);
+const Object* Create(Change& change, NewObject created);
 
 }  // namespace sdb::catalog

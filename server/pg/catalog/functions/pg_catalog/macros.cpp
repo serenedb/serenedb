@@ -244,7 +244,7 @@ constexpr SystemMacro kMacros[] = {
    R"(() AS TABLE
       SELECT 0::BIGINT AS wal_records,
              0::BIGINT AS wal_fpi,
-             0::BIGINT AS wal_bytes,
+             0::NUMERIC AS wal_bytes,
              0::BIGINT AS wal_buffers_full,
              NULL::TIMESTAMPTZ AS stats_reset)"},
 
@@ -327,12 +327,6 @@ constexpr SystemMacro kMacros[] = {
    "(s VARCHAR, sep VARCHAR) AS unnest(string_to_array(s, sep))"},
   {"pg_catalog", "string_to_table",
    "(s VARCHAR, sep VARCHAR, null_string VARCHAR) AS unnest(string_to_array(s, sep, null_string))"},
-  {"pg_catalog", "string_to_table",
-   R"((s VARCHAR, sep VARCHAR) AS TABLE
-      SELECT unnest(string_to_array(s, sep)) AS string_to_table)"},
-  {"pg_catalog", "string_to_table",
-   R"((s VARCHAR, sep VARCHAR, null_string VARCHAR) AS TABLE
-      SELECT unnest(string_to_array(s, sep, null_string)) AS string_to_table)"},
   {"pg_catalog", "textlen", "(s VARCHAR) AS CAST(length(s) AS INTEGER)"},
   {"pg_catalog", "similar_escape",
    R"((pattern VARCHAR, esc VARCHAR) AS
@@ -383,7 +377,6 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog", "pg_is_wal_replay_paused", "() AS false"},
 
   {"pg_catalog", "pg_relation_is_publishable", "(a) AS false"},
-  {"pg_catalog", "pg_partition_ancestors", "(relid) AS CAST(relid AS regclass)"},
   {"pg_catalog", "pg_partition_ancestors",
    "(relid) AS TABLE SELECT CAST(relid AS regclass) AS relid"},
   {"pg_catalog", "pg_indexam_progress_phasename", "(a, b) AS CAST(NULL AS TEXT)"},
@@ -440,15 +433,11 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog", "pg_safe_snapshot_blocking_pids",
    "(pid INTEGER) AS CASE WHEN pid IS NOT NULL THEN '{}'::INTEGER[] END"},
   {"pg_catalog", "pg_available_wal_summaries",
-   R"(()
-      RETURNS TABLE("tli" bigint, "start_lsn" pg_lsn, "end_lsn" pg_lsn)
-      LANGUAGE SQL
-      BEGIN ATOMIC
-        SELECT NULL::bigint, NULL::pg_lsn, NULL::pg_lsn WHERE false;
-      END;)"},
-  {"pg_catalog", "pg_my_temp_schema", "() AS 0::oid"},
-  {"pg_catalog", "pg_is_other_temp_schema",
-   "(a) AS CASE WHEN a IS NOT NULL THEN false END"},
+   R"(() AS TABLE
+      SELECT NULL::bigint AS tli,
+             NULL::pg_lsn AS start_lsn,
+             NULL::pg_lsn AS end_lsn
+      WHERE false)"},
   {"pg_catalog", "make_interval",
    R"((years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0,
        days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0,

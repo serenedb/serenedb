@@ -65,9 +65,8 @@ struct PostgresOwn final : SqlOwn {
   bool plain_table = false;
 };
 
-using FindPostgresType =
-  absl::FunctionRef<std::shared_ptr<const catalog::RemoteObject>(
-    std::string_view schema, std::string_view name)>;
+using FindPostgresType = absl::FunctionRef<const catalog::RemoteObject*(
+  std::string_view schema, std::string_view name)>;
 
 duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
                                  FindPostgresType find);

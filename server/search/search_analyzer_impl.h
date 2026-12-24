@@ -34,6 +34,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace sdb::search {
 
@@ -59,7 +60,7 @@ class Features final {
     return (_index_features & features) == features;
   }
 
-  std::string Names() const;
+  std::vector<std::string_view> Names() const;
 
   constexpr bool operator==(const Features& rhs) const noexcept = default;
   constexpr auto operator<=>(const Features& rhs) const noexcept = default;

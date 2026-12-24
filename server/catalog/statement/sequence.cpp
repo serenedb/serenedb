@@ -177,11 +177,9 @@ void RestartSequence(Change& change, const Object& sequence,
   const auto value = with.value_or(definition->start);
   CheckInBounds("RESTART", value, *definition);
   definition->counter = change.NewOid(IsSession(sequence.header.oid));
-  auto restarted = std::make_shared<Object>(sequence);
-  restarted->running = std::make_shared<Counter>(
-    definition->counter, CounterValue{.last = value}, false);
-  restarted->definition = std::move(definition);
-  change.Put(std::move(restarted));
+  auto counter = std::make_shared<Counter>(definition->counter,
+                                           CounterValue{.last = value}, false);
+  change.Put({sequence.header, std::move(definition), std::move(counter)});
 }
 
 }  // namespace sdb::catalog

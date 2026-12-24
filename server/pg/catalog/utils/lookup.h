@@ -23,8 +23,10 @@
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -38,12 +40,20 @@
 
 namespace sdb::pg {
 
+template<typename T>
+std::optional<T> NonEmpty(T value) {
+  return std::ranges::empty(value) ? std::nullopt
+                                   : std::optional<T>{std::move(value)};
+}
+
 catalog::CatalogView ViewOf(duckdb::ClientContext& context,
                             catalog::Oid place);
 
 const catalog::Object* FindRole(const catalog::CatalogView& view,
                                 std::string_view name);
-std::string_view RoleName(const catalog::CatalogView& view, catalog::Oid role);
+std::string_view RoleName(const catalog::CatalogView& view, uint64_t role);
+duckdb::idx_t TablespaceOf(const catalog::DatabaseDefinition& database);
+bool IsOtherTemporarySchema(const Session& session, uint64_t oid);
 
 const catalog::Object* FindShown(const Session& session, uint64_t oid);
 const catalog::Object* FindShown(const Session& session, uint64_t oid,
@@ -56,6 +66,10 @@ struct Relation {
   const catalog::Object* object = nullptr;
   const catalog::Constraint* key = nullptr;
 };
+
+inline std::string_view NameOf(const Relation& relation) {
+  return relation.key ? relation.key->name : relation.object->header.name;
+}
 
 Relation FindRelation(const Session& session, uint64_t oid);
 const catalog::Object* FindTableOfColumn(const Session& session, uint64_t oid);

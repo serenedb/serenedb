@@ -114,12 +114,10 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionRefresh(
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
-  PEGTransformer& transformer, std::pair<Identifier, SharedExpression> option) {
-  std::vector<std::pair<Identifier, SharedExpression>> options;
-  options.push_back(std::move(option));
+  PEGTransformer& transformer, OptionClause option) {
   auto info = Alter(Action::Skip);
-  info->options =
-    OptionsOf(TransformRelOptionList(transformer, std::move(options)));
+  info->options = OptionsOf(
+    TransformRelOptionList(transformer, {{std::move(option)}}));
   return info;
 }
 

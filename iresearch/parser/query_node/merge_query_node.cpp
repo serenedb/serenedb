@@ -74,15 +74,7 @@ bool MergeQueryNode::Equals(const QueryNode *other_p) const {
 			}
 		}
 	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	return true;
+	return ParsedExpression::ListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> MergeQueryNode::Copy() const {

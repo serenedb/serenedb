@@ -34,8 +34,8 @@
 #include "catalog/transactions.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
-#include "search/recovery.h"
 #include "search/task.h"
+#include "search/wal_recovery.h"
 
 namespace sdb::search {
 namespace {
@@ -59,7 +59,7 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
     },
     _merge_account{_build_workers.scheduler.CreateAccount(
       duckdb::SchedulerClass::FOREGROUND)} {
-  if (!gInstance) {
+  if (gInstance == nullptr) {
     gInstance = this;
   }
 }
@@ -175,5 +175,7 @@ void SearchEngine::StartTasks(const std::shared_ptr<Store>& store) {
   }
   AddMaintenanceTarget(store);
 }
+
+bool SearchEngine::IsStopping() const noexcept { return _runtime.IsStopping(); }
 
 }  // namespace sdb::search

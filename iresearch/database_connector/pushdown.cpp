@@ -24,6 +24,7 @@
 
 #include <functional>
 #include <iresearch/database_connector/sql_dialect.hpp>
+#include <iresearch/database_connector/sql_session.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/column_binding_replacer.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
@@ -50,12 +51,6 @@ struct FoundScan {
   const SqlDialect& dialect;
 };
 
-bool IsOn(duckdb::ClientContext& context, std::string_view setting) {
-  duckdb::Value value;
-  return context.TryGetCurrentSetting(duckdb::Identifier{setting}, value) &&
-         !value.IsNull() && duckdb::BooleanValue::Get(value);
-}
-
 std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
                                   duckdb::LogicalOperator& start) {
   std::reference_wrapper<duckdb::LogicalOperator> current = start;
@@ -74,7 +69,7 @@ std::optional<FoundScan> FindScan(duckdb::ClientContext& context,
   const auto& dialect = *catalog::SourceKindOf(*data.server).dialect;
   if (data.limit || data.offset != 0 || !data.order.empty() ||
       data.object->columns.empty() || (data.query && data.query->plain) ||
-      !IsOn(context, dialect.OrderSetting())) {
+      !dialect.pushes_order(context)) {
     return std::nullopt;
   }
   return FoundScan{.get = get, .data = data, .dialect = dialect};
@@ -125,21 +120,14 @@ std::optional<std::vector<catalog::RemoteOrder>> OrderOf(
     if (!column) {
       return std::nullopt;
     }
-    const auto& described = scan.data.object->columns[*column];
-    const auto direction = order.type == duckdb::OrderType::DESCENDING
-                             ? duckdb::OrderType::DESCENDING
-                             : duckdb::OrderType::ASCENDING;
-    const auto nulls =
-      order.null_order != duckdb::OrderByNullType::ORDER_DEFAULT
-        ? order.null_order
-      : direction == duckdb::OrderType::ASCENDING
-        ? duckdb::OrderByNullType::NULLS_LAST
-        : duckdb::OrderByNullType::NULLS_FIRST;
-    if (!scan.dialect.AppendOrder(text, described.name, described.type,
-                                  described.remote_type, direction, nulls)) {
+    const auto& key = result.emplace_back(catalog::RemoteOrder{
+      .column = *column,
+      .descending = order.type == duckdb::OrderType::DESCENDING,
+      .nulls_first = order.null_order == duckdb::OrderByNullType::NULLS_FIRST,
+    });
+    if (!AppendOrder(scan.dialect, text, *scan.data.object, key)) {
       return std::nullopt;
     }
-    result.push_back({.column = *column, .order = direction, .nulls = nulls});
   }
   return result;
 }

@@ -437,6 +437,12 @@ FoundFunctions Binder::FindFunctions(
   return result;
 }
 
+FoundFunctions Binder::FindFunctions(const FunctionExpression& call) {
+  return FindFunctions(call.GetQualifiedName(), call.reference,
+                       WrittenArguments{call.GetArguments()},
+                       call.GetQueryLocation());
+}
+
 const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
                                 const Reference& reference,
                                 QueryLocation location) {
@@ -460,14 +466,34 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   return *object;
 }
 
+void Binder::NoteText(const ConstantExpression& constant) {
+  auto& texts = global_binder_state->named_texts;
+  const auto& literal = constant.GetLiteral();
+  if (literal.kind == LiteralKind::STRING &&
+      (constant.reference || GetRecorder() || !texts.empty())) {
+    texts.push_back({literal.text, constant.reference, constant.node});
+  }
+}
+
+const NamedText* Binder::KnownText(std::string_view text,
+                                   bool inside_of_constant) const {
+  const NamedText* around = nullptr;
+  for (const auto& known :
+       std::views::reverse(global_binder_state->named_texts)) {
+    if (known.text == text) {
+      return &known;
+    }
+    if (inside_of_constant && !around && absl::StrContains(known.text, text)) {
+      around = &known;
+    }
+  }
+  return around;
+}
+
 const Object* Binder::FindNamed(NameSet set, std::string_view text,
                                 sdb::catalog::AclMode use) {
-  const auto constant =
-    absl::c_find_if(global_binder_state->named_texts, [&](const auto& known) {
-      return absl::StrContains(known.text, text);
-    });
-  const bool known = constant != global_binder_state->named_texts.end();
-  if (known && constant->reference) {
+  const auto* constant = KnownText(text);
+  if (constant && constant->reference) {
     const auto& object = GetObject(set, QualifiedName{text},
                                    {.oid = constant->reference.oid,
                                     .builtin = constant->reference.builtin},
@@ -479,7 +505,7 @@ const Object* Binder::FindNamed(NameSet set, std::string_view text,
   }
   const auto* object = scope->lookup.Find(
     set, {.name = QualifiedName::Parse(text), .use = use});
-  if (auto recorder = GetRecorder(); object && recorder && known) {
+  if (auto recorder = GetRecorder(); object && recorder && constant) {
     recorder->Mark(constant->node, *object);
   }
   return object;
@@ -496,12 +522,8 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
 
 sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
                                                 sdb::catalog::AclMode use) {
-  const auto constant =
-    absl::c_find_if(global_binder_state->named_texts, [&](const auto& known) {
-      return known.text == text;
-    });
-  const bool known = constant != global_binder_state->named_texts.end();
-  if (known && constant->reference) {
+  const auto* constant = KnownText(text);
+  if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
     SeenRelation seen;
     if (builtin != Kind::None) {
@@ -521,10 +543,13 @@ sdb::catalog::Relation Binder::GetNamedRelation(std::string_view text,
   }
   auto relation = scope->lookup.GetRelation(
     {.name = QualifiedName::Parse(text), .use = use});
-  if (auto recorder = GetRecorder(); recorder && known) {
+  if (auto recorder = GetRecorder(); recorder && constant) {
     if (const auto* local =
           std::get_if<sdb::catalog::LocalRelation>(&relation)) {
       recorder->Mark(constant->node, *local->object);
+    } else if (const auto* system =
+                 std::get_if<sdb::catalog::SystemRelation>(&relation)) {
+      recorder->Mark(constant->node, *system->object);
     }
   }
   return relation;

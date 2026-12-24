@@ -50,6 +50,8 @@ constexpr size_t kMinRead = 16 * 1024;
 constexpr size_t kDirectWrite = 64 * 1024;
 constexpr size_t kFlushBacklog = 256 * 1024;
 constexpr uint32_t kMaxMessage = std::numeric_limits<int32_t>::max();
+constexpr auto kLookInterval = std::chrono::milliseconds{100};
+constexpr auto kCancelLimit = std::chrono::seconds{5};
 constexpr std::string_view kNoConnection = "no connection to the server";
 
 uint64_t CopyPayload(std::string_view front) noexcept {
@@ -268,14 +270,12 @@ bool Result::AddRow(std::string_view payload) {
   return true;
 }
 
-Connection::Connection()
-  : _stream{std::make_unique<network::Stream>(AsyncRuntime::Get().IoPool().Next())} {
-}
+Connection::Connection() : _stream{AsyncRuntime::Get().IoPool().Next()} {}
 
 Connection::~Connection() { Close(); }
 
 bool Connection::IsOpen() const noexcept {
-  return _stream->IsOpen() && !_broken;
+  return _stream.IsOpen() && !_broken;
 }
 
 void Connection::Interrupt() noexcept {
@@ -286,7 +286,7 @@ void Connection::Interrupt() noexcept {
   }
 }
 
-void Connection::Wake() noexcept { _stream->Wake(); }
+void Connection::Wake() noexcept { _stream.Wake(); }
 
 void Connection::ResetError() noexcept {
   _error = {};
@@ -319,7 +319,7 @@ void Connection::ConnectFailed(std::string_view identity, std::string message,
 bool Connection::Lost(bool sending) {
   _broken = true;
   _transaction = 0;
-  const auto& ec = _stream->ErrorCode();
+  const auto& ec = _stream.ErrorCode();
   if (!ec || IsClosedError(ec)) {
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kServerClosed});
   } else {
@@ -332,16 +332,16 @@ bool Connection::Lost(bool sending) {
 }
 
 void Connection::Close() noexcept {
-  if (_stream->IsOpen() && !_broken) {
+  if (_stream.IsOpen() && !_broken) {
     constexpr char kTerminate[] = {PQ_MSG_TERMINATE, 0, 0, 0, 4};
     const asio_ns::const_buffer piece{kTerminate, sizeof(kTerminate)};
-    (void)_stream->Write({&piece, 1});
+    (void)_stream.Write({&piece, 1});
   }
   {
     absl::MutexLock lock{&_socket_mutex};
     _socket = -1;
   }
-  _stream->Close();
+  _stream.Close();
   _out.Clear();
   _flushed = _out.TotalCommitted();
   _in.Clear();
@@ -352,21 +352,82 @@ void Connection::Close() noexcept {
   _transaction = 0;
 }
 
+bool Connection::Alive() {
+  return IsOpen() && _copy == 0 && _in.Backlog() == 0 && _stream.Alive();
+}
+
+bool Connection::Cancel() {
+  if (_backend_key.empty() || !IsOpen()) {
+    return false;
+  }
+  auto host = _host;
+  if (!_address.empty()) {
+    host.hostaddr = _address;
+  }
+  Connection request;
+  bool plain = !_stream.IsTls();
+  if (request.Reach(*_conninfo, host, network::Clock::now() + kCancelLimit,
+                    plain) != Outcome::Connected) {
+    return false;
+  }
+  WriteCancelRequest(request._out, _backend_key);
+  const bool sent = request.Flush();
+  if (sent) {
+    char closed = 0;
+    (void)request._stream.ReadSome({&closed, 1});
+  }
+  request._broken = true;
+  return sent;
+}
+
+template<typename Wait>
+network::Stream::Status Connection::Watch(Deadline until, Wait&& wait) {
+  for (;;) {
+    if (_give_up == kForever && _watched->InterruptPending()) {
+      const bool sent = Cancel();
+      _give_up = network::Clock::now();
+      if (sent) {
+        _give_up += kCancelLimit;
+      }
+    }
+    const auto now = network::Clock::now();
+    const auto last = std::min(_connect_until, _give_up);
+    if (now >= last) {
+      return network::Stream::Status::Failed;
+    }
+    const auto look = std::min({until, last, now + kLookInterval});
+    const auto status = wait(look);
+    if (status != network::Stream::Status::Again || look == until) {
+      return status;
+    }
+  }
+}
+
+bool Connection::Send() {
+  const bool sent =
+    _watched ? Watch(kForever,
+                     [&](Deadline until) {
+                       return _stream.WriteUntil(until);
+                     }) == network::Stream::Status::Done
+             : _stream.Write();
+  return sent || Lost(true);
+}
+
 bool Connection::Flush() {
   if (_out.TotalCommitted() == _flushed) {
     return true;
   }
-  auto& pieces = _stream->Outgoing();
+  auto& pieces = _stream.Outgoing();
   pieces.clear();
   for (const auto piece : _out.Written()) {
     if (!piece.empty()) {
       pieces.emplace_back(piece.data(), piece.size());
     }
   }
-  const bool written = _stream->Write();
+  const bool sent = Send();
   _out.Clear();
   _flushed = _out.TotalCommitted();
-  return written || Lost(true);
+  return sent;
 }
 
 bool Connection::TakeFrame(char& type, std::string_view& payload) {
@@ -397,9 +458,12 @@ bool Connection::TakeFrame(char& type, std::string_view& payload) {
 }
 
 bool Connection::Fill() {
+  if (_watched) {
+    return FillUntil(kForever) == CopyStatus::Data;
+  }
   const auto space = _in.Reserve(kMinRead);
   const auto read =
-    _stream->ReadSome({reinterpret_cast<char*>(space.data()), space.size()});
+    _stream.ReadSome({reinterpret_cast<char*>(space.data()), space.size()});
   if (read <= 0) {
     return Lost(false);
   }
@@ -416,14 +480,16 @@ CopyStatus Connection::FillUntil(Deadline until, size_t rows) {
                              space.size()};
   size_t read = 0;
   CopyRows counted{_copy_left, rows};
-  const auto status = rows > 1 && _in.Backlog() == 0
-                        ? _stream->ReadUntil(into, until, read,
-                                             [&](std::span<const char> got) {
-                                               return counted(got);
-                                             })
-                        : _stream->ReadUntil(into, until, read);
+  const auto receive = [&](Deadline deadline) {
+    return rows > 1 && _in.Backlog() == 0
+             ? _stream.ReadUntil(
+                 into, deadline, read,
+                 [&](std::span<const char> got) { return counted(got); })
+             : _stream.ReadUntil(into, deadline, read);
+  };
+  const auto status = _watched ? Watch(until, receive) : receive(until);
   if (rows > 1) {
-    _stream->HoldReads();
+    _stream.HoldReads();
   }
   switch (status) {
     case irs::network::Stream::Status::Done:
@@ -453,11 +519,11 @@ bool Connection::Open(const ConnHost& host) {
     if (path.front() == '@') {
       path.front() = '\0';
     }
-    return _stream->ConnectUnix(path);
+    return _stream.ConnectUnix(path);
   }
   uint16_t port = 0;
   (void)absl::SimpleAtoi(host.port, &port);
-  return _stream->Connect(host.hostaddr.empty() ? host.host : host.hostaddr,
+  return _stream.Connect(host.hostaddr.empty() ? host.host : host.hostaddr,
                           port);
 }
 
@@ -471,7 +537,7 @@ void Connection::Configure(const ConnInfo& conninfo) {
     asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_KEEPINTVL>;
   using Count =
     asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_KEEPCNT>;
-  auto& socket = _stream->Lowest();
+  auto& socket = _stream.Lowest();
   asio_ns::error_code ignored;
   socket.set_option(asio_ns::socket_base::keep_alive{true}, ignored);
   if (conninfo.keepalives_idle > 0) {
@@ -512,7 +578,7 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
     const auto mark = _text.size();
     WriteSslRequest(_out);
     char answer = 0;
-    if (!Flush() || !_stream->ReadExactly({&answer, 1})) {
+    if (!Flush() || !_stream.ReadExactly({&answer, 1})) {
       _text.resize(mark);
       ConnectFailed(identity, std::string{kServerClosed},
                     ERRCODE_CONNECTION_FAILURE);
@@ -548,8 +614,8 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
     .min_version = settings.min_version,
     .max_version = settings.max_version,
   };
-  if (!_stream->StartTls(host.host, port, options)) {
-    ConnectFailed(identity, _stream->Error(), ERRCODE_CONNECTION_FAILURE);
+  if (!_stream.StartTls(host.host, port, options)) {
+    ConnectFailed(identity, _stream.Error(), ERRCODE_CONNECTION_FAILURE);
     return false;
   }
   return true;
@@ -562,9 +628,9 @@ Outcome Connection::RunHandshake(const ConnInfo& conninfo, const ConnHost& host,
     host,
     _options,
     tls,
-    tls ? network::EndPointBinding(SSL_get0_peer_certificate(_stream->Tls()))
+    tls ? network::EndPointBinding(SSL_get0_peer_certificate(_stream.Tls()))
         : std::string{},
-    tls && _stream->CertificateRequested()};
+    tls && _stream.CertificateRequested()};
   shake.Start(_out);
   const auto identity = ServerIdentity(host, _address);
   const auto mark = _text.size();
@@ -586,6 +652,7 @@ Outcome Connection::RunHandshake(const ConnInfo& conninfo, const ConnHost& host,
     if (step == Handshake::Step::Ready) {
       _transaction = payload.empty() ? 'I' : payload.front();
       _parameters = shake.Parameters();
+      _backend_key = shake.BackendKey();
       _server_version = shake.ServerVersion();
       ResetError();
       return CheckSession(conninfo, host);
@@ -627,13 +694,13 @@ Outcome Connection::CheckSession(const ConnInfo& conninfo,
   return Outcome::Connected;
 }
 
-Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
-                            Encryption encryption) {
+Outcome Connection::Reach(const ConnInfo& conninfo, const ConnHost& host,
+                          Deadline deadline, bool& plain) {
   {
     absl::MutexLock lock{&_socket_mutex};
     _socket = -1;
   }
-  _stream->Close();
+  _stream.Close();
   if (_interrupted.load(std::memory_order_acquire)) {
     ClientError(ERRCODE_CONNECTION_FAILURE, "connection attempt interrupted");
     return Outcome::Stop;
@@ -645,13 +712,12 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   _copy_left = 0;
   _broken = false;
   _address.clear();
-  const auto deadline = conninfo.connect_timeout.count() > 0
-                          ? network::Clock::now() + conninfo.connect_timeout
-                          : network::Clock::time_point::max();
-  _stream->SetTimeouts(network::Clock::duration::max(), deadline);
+  _backend_key.clear();
+  _connect_until = deadline;
+  _stream.SetTimeouts(network::Clock::duration::max(), deadline);
   if (!Open(host)) {
-    const auto& ec = _stream->ErrorCode();
-    if (_stream->TimedOut()) {
+    const auto& ec = _stream.ErrorCode();
+    if (_stream.TimedOut()) {
       ConnectFailed(ServerIdentity(host, {}), "timeout expired",
                     ERRCODE_CONNECTION_FAILURE);
     } else if (IsResolveError(ec)) {
@@ -680,16 +746,16 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
   }
   {
     absl::MutexLock lock{&_socket_mutex};
-    _socket = _stream->Lowest().native_handle();
+    _socket = _stream.Lowest().native_handle();
     if (_interrupted.load(std::memory_order_acquire)) {
       ::shutdown(_socket, SHUT_RDWR);
     }
   }
-  _address = RemoteAddress(_stream->Lowest());
+  _address = RemoteAddress(_stream.Lowest());
   if (!host.IsUnixSocket()) {
     Configure(conninfo);
   } else if (!conninfo.requirepeer.empty()) {
-    const auto uid = PeerUid(_stream->Lowest());
+    const auto uid = PeerUid(_stream.Lowest());
     const auto peer = uid ? UserName(*uid) : std::string{};
     if (peer != conninfo.requirepeer) {
       ConnectFailed(
@@ -701,9 +767,19 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
       return Outcome::Stop;
     }
   }
+  return plain || NegotiateTls(conninfo, host, plain) ? Outcome::Connected
+                                                      : Outcome::NextEncryption;
+}
+
+Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
+                            Encryption encryption) {
+  const auto deadline = conninfo.connect_timeout.count() > 0
+                          ? network::Clock::now() + conninfo.connect_timeout
+                          : kForever;
   bool plain = encryption == Encryption::Plain;
-  if (!plain && !NegotiateTls(conninfo, host, plain)) {
-    return Outcome::NextEncryption;
+  if (const auto reached = Reach(conninfo, host, deadline, plain);
+      reached != Outcome::Connected) {
+    return reached;
   }
   auto outcome = RunHandshake(conninfo, host, !plain);
   if (outcome == Outcome::NextEncryption && encryption == Encryption::Tls &&
@@ -711,7 +787,8 @@ Outcome Connection::Attempt(const ConnInfo& conninfo, const ConnHost& host,
     outcome = Outcome::Stop;
   }
   if (outcome == Outcome::Connected) {
-    _stream->SetTimeouts(network::Clock::duration::max());
+    _stream.SetTimeouts(network::Clock::duration::max());
+    _connect_until = kForever;
     _host = host;
   }
   return outcome;
@@ -740,7 +817,7 @@ bool Connection::Connect(const ConnInfo& conninfo,
       absl::MutexLock lock{&_socket_mutex};
       _socket = -1;
     }
-    _stream->Close();
+    _stream.Close();
     _broken = false;
     return false;
   }
@@ -758,6 +835,7 @@ bool Connection::Reset() {
 
 bool Connection::Begin() {
   ResetError();
+  _give_up = kForever;
   if (!IsOpen()) {
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{kNoConnection});
     return false;
@@ -1094,11 +1172,11 @@ bool Connection::PutCopyData(std::string_view data) {
   header[0] = PQ_MSG_COPY_DATA;
   absl::big_endian::Store32(header + kFrameTag,
                             static_cast<uint32_t>(data.size() + kInt32));
-  const asio_ns::const_buffer pieces[] = {
-    {header, sizeof(header)},
-    {data.data(), data.size()},
-  };
-  return _stream->Write(pieces) || Lost(true);
+  auto& pieces = _stream.Outgoing();
+  pieces.clear();
+  pieces.emplace_back(header, sizeof(header));
+  pieces.emplace_back(data.data(), data.size());
+  return Send();
 }
 
 bool Connection::EndCopyIn(Result* result) {

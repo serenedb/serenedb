@@ -1,169 +1,138 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/config.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/storage/storage_info.hpp"
-#include "iresearch/common/allocator.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/enums/thread_pin_mode.hpp"
-#include "iresearch/common/enums/compression_type.hpp"
-#include "iresearch/common/enums/optimizer_type.hpp"
-#include "iresearch/common/enums/order_type.hpp"
-#include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/common/file_system.hpp"
-#include <set>
-#include "iresearch/common/types/value.hpp"
+#include <absl/base/thread_annotations.h>
+#include <absl/synchronization/mutex.h>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
 #include <vector>
-#include "iresearch/common/winapi.hpp"
-#include "iresearch/main/setting_info.hpp"
-#include "iresearch/logging/logging.hpp"
-#include "iresearch/main/user_settings.hpp"
-#include "iresearch/common/storage_compatibility.hpp"
+
+#include "iresearch/common/constants.hpp"
+#include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
+#include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/common/file_system.hpp"
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/storage_compatibility.hpp"
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/logging/logging.hpp"
+#include "iresearch/main/setting_info.hpp"
+#include "iresearch/main/user_settings.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 
-struct DBConfig;
-struct SettingLookupResult;
-
-//! NOTE: DBConfigOptions is mostly deprecated.
-//! If you want to add a setting that can be set by the user, add it as a generic setting to `settings.json`.
-//! See e.g. "http_proxy" (HTTPProxySetting) as an example
 struct DBConfigOptions {
-	//! The maximum memory used by the database system (in bytes). Default: 80% of System available memory
-	idx_t maximum_memory = DConstants::INVALID_INDEX;
-	//! The maximum size of the 'temp_directory' folder when set (in bytes). Default: 90% of available disk space.
-	idx_t maximum_swap_space = DConstants::INVALID_INDEX;
-	//! The disk space copies of evicted external file cache blocks may take (in bytes). Default: half of the swap
-	//! space.
-	idx_t external_file_cache_spill_size = DConstants::INVALID_INDEX;
-	idx_t external_file_cache_min_memory = DConstants::INVALID_INDEX;
-	//! The maximum amount of CPU threads used by the database system. Default: all available.
-	idx_t maximum_threads = DConstants::INVALID_INDEX;
-	//! HTTP client limit derived from thread counts unless configured
-	idx_t http_client_pool_capacity = DConstants::INVALID_INDEX;
-	//! Whether or not to create and use a temporary directory to store intermediates that do not fit in memory
-	bool use_temporary_directory = true;
-	//! Directory to store temporary structures that do not fit in memory
-	std::string temporary_directory;
-	StorageCompatibility storage_compatibility = StorageCompatibility::SereneDBLatest();
-	//! The set of disabled optimizers (default empty)
-	std::set<OptimizerType> disabled_optimizers;
-	//! Debug setting - how to initialize  blocks in the storage layer when allocating
-	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
-	//! The set of user-provided options
-	case_insensitive_map_t<Value> user_options;
-	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
-	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
-	//! Metadata from DuckDB callers
-	std::string custom_user_agent;
-	std::string client_name;
-	//! HTTP proxy host (defaults to the HTTP_PROXY environment variable when unset)
-	std::string http_proxy;
-	//! Paths that are explicitly allowed, even if enable_external_access is false
-	irs::containers::NodeHashSet<std::string> allowed_paths;
-	//! Directories that are explicitly allowed, even if enable_external_access is false
-	std::set<std::string> allowed_directories;
-	//! Additional configuration options that are allowed to be changed even when the configuration is locked
-	case_insensitive_set_t allowed_configs;
-	//! The log configuration
-	LogConfig log_config = LogConfig();
-	//! Physical memory that the block allocator is allowed to use (this memory is never freed and cannot be reduced)
-	idx_t block_allocator_size = 0;
-	//! Whether to print bindings when printing the plan (debug mode only)
-	static bool debug_print_bindings; // NOLINT: debug setting
-	//! The global verification mode
-	static DebugVerificationMode global_verification_mode; // NOLINT: debug setting
+  static constexpr idx_t kBulkDeallocationFlushThreshold = 512ULL << 20;
+
+  bool use_temporary_directory = true;
+  std::string temporary_directory;
+  std::string client_name;
+  idx_t maximum_memory = DConstants::INVALID_INDEX;
+  idx_t maximum_swap_space = DConstants::INVALID_INDEX;
+  idx_t maximum_threads = DConstants::INVALID_INDEX;
+  idx_t block_allocator_size = 0;
+  idx_t external_file_cache_spill_size = DConstants::INVALID_INDEX;
+  idx_t external_file_cache_min_memory = DConstants::INVALID_INDEX;
+  idx_t http_client_pool_capacity = DConstants::INVALID_INDEX;
+  idx_t allocator_bulk_deallocation_flush_threshold =
+    kBulkDeallocationFlushThreshold;
+  StorageCompatibility storage_compatibility =
+    StorageCompatibility::SereneDBLatest();
+  LogConfig log_config;
+  irs::containers::FlatHashSet<uint32_t> allowed_configs;
+  irs::containers::FlatHashMap<uint32_t, Value> start_values;
+
+  inline static bool debug_print_bindings = false;
+  inline static DebugVerificationMode global_verification_mode =
+    DebugVerificationMode::NONE;
 };
 
 struct DBConfig {
-public:
-	explicit DBConfig(void (*configure)(DBConfig &) = nullptr);
-	DUCKDB_API ~DBConfig();
+ public:
+  explicit DBConfig(void (*configure)(DBConfig&) = nullptr);
 
-	std::unique_ptr<FileSystem> file_system;
-	//! Database configuration options
-	DBConfigOptions options;
-	//! Database configuration variables as controlled by SET
-	GlobalUserSettings user_settings;
-	case_insensitive_set_t credential_settings;
+  static DBConfig& GetConfig(const ClientContext& context);
 
-public:
-	DUCKDB_API static DBConfig &GetConfig(ClientContext &context);
-	DUCKDB_API static const DBConfig &GetConfig(const ClientContext &context);
-	DUCKDB_API static std::vector<ConfigurationOption> GetOptions();
-	DUCKDB_API static std::vector<ConfigurationAlias> GetAliases();
-	DUCKDB_API static idx_t GetOptionCount();
-	DUCKDB_API static idx_t GetAliasCount();
-	DUCKDB_API static std::vector<Identifier> GetOptionNames();
+  static std::span<const ConfigurationOption> GetOptions();
+  static std::span<const ConfigurationAlias> GetAliases();
+  static std::vector<Identifier> GetOptionNames();
+  static const ConfigurationOption* GetOptionByName(std::string_view name);
 
-	//! Fetch an option by index. Returns a pointer to the option, or nullptr if out of range
-	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByIndex(idx_t index);
-	//! Fetcha n alias by index, or nullptr if out of range
-	DUCKDB_API static optional_ptr<const ConfigurationAlias> GetAliasByIndex(idx_t index);
-	//! Fetch an option by name. Returns a pointer to the option, or nullptr if none exists.
-	DUCKDB_API static optional_ptr<const ConfigurationOption> GetOptionByName(const Identifier &name);
-	DUCKDB_API void SetOption(const ConfigurationOption &option, const Value &value);
-	DUCKDB_API void SetOption(const Identifier &name, Value value);
-	DUCKDB_API void SetOption(idx_t setting_index, Value value);
-	DUCKDB_API void SetOptionByName(const Identifier &name, const Value &value);
-	DUCKDB_API void ResetOption(const ConfigurationOption &option);
-	DUCKDB_API void ResetGenericOption(idx_t setting_index);
-	DUCKDB_API optional_idx TryGetSettingIndex(const Identifier &name,
-	                                           optional_ptr<const ConfigurationOption> &option) const;
-	static LogicalType ParseLogicalType(std::string_view type);
+  void SetOption(const ConfigurationOption& option, const Value& value);
+  void SetOptionByName(std::string_view name, const Value& value);
+  void ResetOption(const ConfigurationOption& option);
+  SettingLookupResult TryGetCurrentSetting(std::string_view name,
+                                           Value& result) const;
 
-	DUCKDB_API void CheckLock(const Identifier &name);
+  static LogicalType ParseLogicalType(std::string_view type);
+  static idx_t ParseMemoryLimit(std::string_view text);
+  static std::optional<idx_t> ParseMemoryLimitSlurm(std::string_view text);
 
-	DUCKDB_API static idx_t ParseMemoryLimit(const std::string &arg);
+  static idx_t GetSystemMaxThreads(FileSystem& files);
+  static idx_t GetSystemMaxAsyncThreads(FileSystem& files);
+  static idx_t GetSystemAvailableMemory(FileSystem& files);
+  static idx_t DefaultMaxMemory(FileSystem& files);
+  idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
+  void SetDefaultTempDirectory();
 
-	//! Sets the disabled compression methods
-	DUCKDB_API void SetDisabledCompressionMethods(const std::vector<CompressionType> &disabled_compression_methods);
-	//! Returns a list of disabled compression methods
-	DUCKDB_API std::vector<CompressionType> GetDisabledCompressionMethods() const;
+  OrderType ResolveOrder(ClientContext& context, OrderType order) const;
+  OrderByNullType ResolveNullOrder(ClientContext& context, OrderType order,
+                                   OrderByNullType nulls) const;
+  std::string UserAgent() const;
 
-	static idx_t GetSystemMaxThreads(FileSystem &fs);
-	static idx_t GetSystemMaxAsyncThreads(FileSystem &fs);
-	idx_t GetHTTPPoolCapacity(int64_t async_threads) const;
-	static idx_t GetSystemAvailableMemory(FileSystem &fs);
-	static optional_idx ParseMemoryLimitSlurm(const std::string &arg);
-	static idx_t DefaultMaxMemory(FileSystem &fs);
-	void SetDefaultTempDirectory();
+  std::vector<CompressionType> GetDisabledCompressionMethods() const;
+  void SetDisabledCompressionMethods(std::vector<CompressionType> methods);
 
-	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;
-	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
-	std::string UserAgent() const;
+  void CheckLock(const ConfigurationOption* option,
+                 std::string_view name) const;
 
-	//! Returns the value of a setting currently. If the setting is not set by the user, returns the default value.
-	SettingLookupResult TryGetCurrentSetting(const Identifier &key, Value &result) const;
-	//! Returns the value of a setting set by the user currently
-	SettingLookupResult TryGetCurrentUserSetting(idx_t setting_index, Value &result) const;
-	//! Returns the default value of an option
-	static SettingLookupResult TryGetDefaultValue(optional_ptr<const ConfigurationOption> option, Value &result);
+  bool CanAccessFile(std::string_view path, FileType type) const;
+  std::string SanitizeAllowedPath(std::string_view path) const;
+  void SetAllowedDirectories(std::span<const Value> directories);
+  void AddAllowedDirectory(std::string_view path);
+  void SetAllowedPaths(std::span<const Value> paths);
+  std::vector<std::string> GetAllowedDirectories() const;
+  std::vector<std::string> GetAllowedPaths() const;
 
-	bool CanAccessFile(const std::string &path, FileType type);
-	void AddAllowedConfig(const Identifier &config_name);
-	void AddAllowedDirectory(const std::string &path);
-	void AddAllowedPath(const std::string &path);
-	std::vector<std::string> GetAllowedDirectories() const;
-	std::vector<std::string> GetAllowedPaths() const;
-	std::string SanitizeAllowedPath(const std::string &path) const;
+  std::unique_ptr<FileSystem> file_system;
+  DBConfigOptions options;
+  GlobalUserSettings user_settings;
 
-private:
-	mutable absl::Mutex config_lock;
-	//! Guards allowed_paths and allowed_directories, which a running instance can extend while files are being opened
-	mutable absl::Mutex allowed_paths_lock;
-	mutable absl::Mutex disabled_compression_lock;
-	std::vector<CompressionType> disabled_compression_methods;
+ private:
+  absl::Mutex _set_mutex;
+  mutable absl::Mutex _mutex;
+  std::vector<CompressionType> _disabled_compression ABSL_GUARDED_BY(_mutex);
+  irs::containers::FlatHashSet<std::string> _allowed_paths
+    ABSL_GUARDED_BY(_mutex);
+  std::vector<std::string> _allowed_directories ABSL_GUARDED_BY(_mutex);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -144,7 +144,7 @@ std::span<const catalog::SourceOption> PostgresOptions() {
     ERR_HINT("Valid values are ", valid, "."));
 }
 
-PostgresIsolation IsolationOf(const std::string& value) {
+PostgresIsolation IsolationOf(std::string_view value) {
   if (absl::EqualsIgnoreCase(value, "read committed")) {
     return PostgresIsolation::ReadCommitted;
   }
@@ -158,16 +158,16 @@ PostgresIsolation IsolationOf(const std::string& value) {
                "\"read committed\", \"repeatable read\", \"serializable\"");
 }
 
-std::optional<bool> TextProtocolOf(const std::string& value) {
-  if (absl::EqualsIgnoreCase(value, "auto")) {
+std::optional<bool> TextProtocolOf(const duckdb::Value& value) {
+  const std::string_view text = duckdb::StringValue::Get(value);
+  if (absl::EqualsIgnoreCase(text, "auto")) {
     return std::nullopt;
   }
-  const auto text =
-    duckdb::Value{value}.DefaultTryCastAs(duckdb::LogicalType::BOOLEAN);
-  if (!text) {
-    ThrowInvalid(kTextProtocol, value, "\"true\", \"false\", \"auto\"");
+  const auto flag = value.DefaultTryCastAs(duckdb::LogicalType::BOOLEAN);
+  if (!flag) {
+    ThrowInvalid(kTextProtocol, text, "\"true\", \"false\", \"auto\"");
   }
-  return duckdb::BooleanValue::Get(*text);
+  return duckdb::BooleanValue::Get(*flag);
 }
 
 absl::Duration DurationOf(const duckdb::Value& value) {
@@ -237,7 +237,7 @@ PostgresSettings::PostgresSettings(const catalog::Options& options,
     } else if (option.name == kIsolation) {
       isolation = IsolationOf(value.ToString());
     } else if (option.name == kTextProtocol) {
-      text_protocol = TextProtocolOf(value.ToString());
+      text_protocol = TextProtocolOf(value);
     } else if (option.name == kBinaryCopy) {
       binary_copy = duckdb::BooleanValue::Get(value);
     } else if (option.name == kStandard) {
@@ -281,7 +281,7 @@ std::unique_ptr<catalog::RemoteSession> PostgresSource::Begin(
   if (Version() == 0) {
     Connect(call);
   }
-  return std::make_unique<PostgresSession>(*this, read_only);
+  return BeginPostgres(*this, read_only);
 }
 
 bool PostgresSource::UsesText() const noexcept {

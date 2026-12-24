@@ -869,10 +869,8 @@ OutText ClassOut(const Session& session, uint64_t oid) {
   if (!relation) {
     return absl::StrCat(oid);
   }
-  const auto& object = *relation.object;
-  return ShortestName(session, session.View().SchemaOf(object),
-                      NameSet::Relations,
-                      relation.key ? relation.key->name : object.header.name);
+  return ShortestName(session, session.View().SchemaOf(*relation.object),
+                      NameSet::Relations, NameOf(relation));
 }
 
 std::optional<uint64_t> ClassIn(const Session& session, std::string_view text,
@@ -1518,6 +1516,10 @@ OutText FormatTypeOut(const Session& session, uint64_t oid,
            : OutText{absl::StrCat(name, "(", *typmod, ")")};
 }
 
+OutText FormatTypeOut(const Session& session, const duckdb::LogicalType& type) {
+  return FormatTypeOut(session, irs::pg::CatalogTypeOid(type), std::nullopt);
+}
+
 std::string_view RegOut(const Session& session, RegKind kind, uint64_t oid) {
   if (oid == kInvalidOid) {
     return kind == RegKind::Oper || kind == RegKind::Operator ? "0" : "-";
@@ -1579,10 +1581,8 @@ std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   if (!relation) {
     return std::nullopt;
   }
-  const auto& object = *relation.object;
-  return session.lookup.LeadsTo(
-    session.View().SchemaOf(object), NameSet::Relations,
-    relation.key ? relation.key->name : object.header.name);
+  return session.lookup.LeadsTo(session.View().SchemaOf(*relation.object),
+                                NameSet::Relations, NameOf(relation));
 }
 
 std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid) {
@@ -1627,72 +1627,44 @@ std::optional<bool> DictionaryIsVisible(const Session& session, uint64_t oid) {
 namespace {
 
 template<RegKind Kind>
-void ToRegFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
-                   duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
+std::optional<uint64_t> ToReg(const Session& session, std::string_view text) {
   irs::pg::SqlErrorData error;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t text) -> std::optional<int64_t> {
-      const auto oid = RegIn(session, Kind, text.AsView(), &error);
-      if (!oid) {
-        return std::nullopt;
-      }
-      return static_cast<int64_t>(*oid);
-    });
+  return RegIn(session, Kind, text, &error);
 }
 
-void ToRegtypmodFunction(duckdb::DataChunk& args,
-                         duckdb::ExpressionState& state,
-                         duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
+std::optional<int32_t> ToTypmod(const Session& session, std::string_view text) {
   irs::pg::SqlErrorData error;
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
-    args.data[0], result, args.size(),
-    [&](duckdb::string_t text) -> std::optional<int32_t> {
-      const auto type = ResolveType(session, text.AsView(), &error);
-      if (!type) {
-        return std::nullopt;
-      }
-      return type->typmod;
-    });
+  const auto type = ResolveType(session, text, &error);
+  return type ? std::optional{type->typmod} : std::nullopt;
 }
 
-struct ToReg {
-  std::string_view name;
-  duckdb::LogicalType type;
-  duckdb::scalar_function_t function;
-};
+template<auto Of>
+SystemScalar FromText(std::string_view name, duckdb::LogicalType type) {
+  return {
+    .name = name,
+    .function = Scalar<Of>({duckdb::LogicalType::VARCHAR}, std::move(type)),
+    .fallible = true,
+  };
+}
 
 }  // namespace
 
 void RegisterRegprocFunctions(duckdb::BuiltinFunctions& loader) {
-  for (const auto& [name, type, function] : {
-         ToReg{"to_regproc", irs::pg::REGPROC(), ToRegFunction<RegKind::Proc>},
-         ToReg{"to_regprocedure", irs::pg::REGPROCEDURE(),
-               ToRegFunction<RegKind::Procedure>},
-         ToReg{"to_regoper", irs::pg::REGOPER(), ToRegFunction<RegKind::Oper>},
-         ToReg{"to_regoperator", irs::pg::REGOPERATOR(),
-               ToRegFunction<RegKind::Operator>},
-         ToReg{"to_regclass", irs::pg::REGCLASS(),
-               ToRegFunction<RegKind::Class>},
-         ToReg{"to_regtype", irs::pg::REGTYPE(), ToRegFunction<RegKind::Type>},
-         ToReg{"to_regcollation", irs::pg::REGCOLLATION(),
-               ToRegFunction<RegKind::Collation>},
-         ToReg{"to_regrole", irs::pg::REGROLE(), ToRegFunction<RegKind::Role>},
-         ToReg{"to_regnamespace", irs::pg::REGNAMESPACE(),
-               ToRegFunction<RegKind::Namespace>},
-         ToReg{"to_regtypemod", duckdb::LogicalType::INTEGER,
-               ToRegtypmodFunction},
-       }) {
-    duckdb::ScalarFunction scalar{
-      {duckdb::LogicalType::VARCHAR}, type, function};
-    scalar.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-    scalar.SetFallible();
-    RegisterScalar(loader, name,
-                   duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-                   InitSession, {scalar});
-  }
+  using enum RegKind;
+  RegisterScalars(
+    loader,
+    {
+      FromText<&ToReg<Proc>>("to_regproc", irs::pg::REGPROC()),
+      FromText<&ToReg<Procedure>>("to_regprocedure", irs::pg::REGPROCEDURE()),
+      FromText<&ToReg<Oper>>("to_regoper", irs::pg::REGOPER()),
+      FromText<&ToReg<Operator>>("to_regoperator", irs::pg::REGOPERATOR()),
+      FromText<&ToReg<Class>>("to_regclass", irs::pg::REGCLASS()),
+      FromText<&ToReg<Type>>("to_regtype", irs::pg::REGTYPE()),
+      FromText<&ToReg<Collation>>("to_regcollation", irs::pg::REGCOLLATION()),
+      FromText<&ToReg<Role>>("to_regrole", irs::pg::REGROLE()),
+      FromText<&ToReg<Namespace>>("to_regnamespace", irs::pg::REGNAMESPACE()),
+      FromText<&ToTypmod>("to_regtypemod", duckdb::LogicalType::INTEGER),
+    });
 }
 
 }  // namespace sdb::pg

@@ -43,6 +43,7 @@ struct SqlColumn {
 struct SqlVirtualColumn {
   duckdb::column_t column;
   std::string_view select;
+  const SqlDialect* filters = nullptr;
 };
 
 struct SqlOwn : catalog::RemoteOwn {
@@ -56,6 +57,9 @@ struct SqlParts {
   std::string snapshot;
 };
 
+bool AppendOrder(const SqlDialect& dialect, std::string& out,
+                 const catalog::RemoteObject& object,
+                 const catalog::RemoteOrder& order);
 std::string OrderText(const SqlDialect& dialect,
                       const catalog::RemoteObject& object,
                       std::span<const catalog::RemoteOrder> order);
@@ -93,20 +97,20 @@ class SqlSession : public catalog::RemoteSession {
   explicit SqlSession(const SqlDialect& dialect) noexcept
     : _dialect{dialect} {}
 
+  catalog::RemoteObject Planned(catalog::RemoteCall& call,
+                                const duckdb::SQLStatement& create,
+                                const catalog::RemotePath& target) final;
   std::vector<std::unique_ptr<catalog::RemoteRows>> Read(
     catalog::RemoteCall& call, const catalog::RemoteObject& object,
     const catalog::ReadRequest& request) final;
 
   virtual std::unique_ptr<SqlCursor> Open(const SqlRead& read, bool first) = 0;
 
- protected:
+ private:
   virtual SqlParts Split(catalog::RemoteCall& call,
                          const catalog::RemoteObject& object,
                          uint32_t readers) = 0;
 
-  const SqlDialect& Dialect() const noexcept { return _dialect; }
-
- private:
   const SqlDialect& _dialect;
 };
 

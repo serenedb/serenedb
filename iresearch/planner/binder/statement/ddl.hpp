@@ -37,6 +37,9 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parser/parsed_data/alter_info.hpp"
+#include "iresearch/parser/parsed_data/alter_object_info.hpp"
+#include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_database_info.hpp"
 #include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
 #include "iresearch/parser/parsed_data/create_function_info.hpp"
@@ -83,6 +86,8 @@ BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info);
 BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info);
 BoundStatement BindCreateView(Binder& binder, CreateViewInfo& info);
 
+BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info);
+
 BoundStatement BindCommand(Binder& binder,
                            std::unique_ptr<const Command> command,
                            std::unique_ptr<LogicalOperator> rows = nullptr);
@@ -121,6 +126,8 @@ BoundStatement BindChange(Binder& binder, std::string_view name, F make) {
 
 std::shared_ptr<Binder> BinderToRun(ClientContext& context,
                                     const sdb::catalog::RunScope* scope);
+void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
+                  SQLStatement&& statement);
 
 BoundStatement BindNotice(Binder& binder, std::string_view name,
                           std::string message);
@@ -129,11 +136,14 @@ BoundStatement BindCreate(Binder& binder, std::string_view name,
 BoundStatement BindRedefine(
   Binder& binder, std::string_view name, const sdb::catalog::Object& object,
   std::shared_ptr<const sdb::catalog::Definition> after);
+BoundStatement BindDropPart(Binder& binder, std::string_view name,
+                            const sdb::catalog::Object& object,
+                            sdb::catalog::Oid part, bool default_only = false);
 
 struct FoundTarget {
-  sdb::catalog::ObjectPtr object;
+  const sdb::catalog::Object* object = nullptr;
   sdb::catalog::Oid part = 0;
-  sdb::catalog::ObjectPtr server;
+  const sdb::catalog::Object* server = nullptr;
   std::vector<std::string> path;
   std::string missing;
 };
@@ -148,16 +158,22 @@ struct SoughtTarget {
 };
 
 FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought);
-std::vector<sdb::catalog::ObjectPtr> FindRoutines(Binder& binder,
-                                                  const SoughtTarget& sought,
-                                                  std::string* missing);
+FoundTarget FindTarget(Binder& binder, const AlterTarget& target,
+                       sdb::catalog::AclMode use);
+sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
+                                     std::string* missing);
 FoundTarget FindTrigger(Binder& binder, const QualifiedName& table,
                         const Identifier& name, bool if_exists);
 
+const sdb::catalog::Object* PlaceOfSchema(Binder& binder,
+                                          const QualifiedName& schema);
+const sdb::catalog::Object& CurrentPlace(Binder& binder);
 const sdb::catalog::Object& CurrentDatabase(Binder& binder,
                                             std::string_view statement);
-sdb::catalog::ObjectPtr FindRole(Binder& binder, const RoleSpec& role,
-                                 bool if_exists = false);
+void RequireInstance(Binder& binder, std::string_view statement,
+                     std::string_view instead);
+const sdb::catalog::Object* FindRole(Binder& binder, const RoleSpec& role,
+                                     bool if_exists = false);
 std::vector<sdb::catalog::Oid> GranteesOf(Binder& binder,
                                           const std::vector<RoleSpec>& roles);
 
@@ -175,7 +191,7 @@ sdb::catalog::Options EvaluateOptions(Binder& binder,
 
 struct NewPlace {
   sdb::catalog::CreateTarget in;
-  sdb::catalog::ObjectPtr session_object;
+  const sdb::catalog::Object* session_object = nullptr;
   std::string notice;
   bool explicit_schema = false;
 };
@@ -193,6 +209,16 @@ std::optional<BoundStatement> SkipExisting(Binder& binder,
                                            sdb::catalog::Oid scope);
 BoundStatement SendCreate(Binder& binder, std::string_view command,
                           const CreateInfo& info, const NewPlace& place);
+
+template<typename Tree>
+auto StoreTree(Binder& binder, const StoredIn& in, const Tree& parsed,
+               const sdb::catalog::Object*& session_object) {
+  auto stored = Store(binder, in, parsed);
+  if (!session_object) {
+    session_object = stored.session_object.get();
+  }
+  return stored;
+}
 
 template<typename Make>
 auto MakeIn(Binder& binder, NewPlace& place, std::string_view noun,
@@ -218,7 +244,7 @@ void CheckColumnNames(Names&& names) {
 }
 
 LogicalType BindStoredType(Binder& binder, LogicalType type,
-                           sdb::catalog::ObjectPtr& session_object);
+                           const sdb::catalog::Object*& session_object);
 sdb::catalog::Oid TablespaceFor(Binder& binder, const Identifier& written,
                                 sdb::catalog::Oid database,
                                 std::string_view refusal = {});

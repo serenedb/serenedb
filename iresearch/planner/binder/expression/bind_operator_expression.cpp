@@ -8,10 +8,10 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/function/function_binder.hpp"
+
+#include "catalog/builtin.h"
+#include "catalog/kind.h"
 
 #include <absl/strings/str_cat.h>
 
@@ -95,43 +95,15 @@ BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 	return BindResult("GROUPING function is not supported here");
 }
 
-//! Bind an operator that is really a call to a scalar function, over children this binder has
-//! already bound. The name is resolved exactly as a written function call would be, so that the
-//! search path and the binder's catalog-lookup callback still apply.
-//! This repeats the tail of BindFunction (catalog lookup, BindScalarFunction, the rebind flag) because
-//! that one starts from parsed arguments and would bind these children a second time - keep the two in
-//! step. Unlike BindFunction it accepts only a scalar function: a macro shadowing the operator's
-//! backing name (say, a user macro called struct_extract) cannot be handed already-bound children, so
-//! it is reported rather than invoked.
-BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, const Identifier &function_name,
+BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, std::string_view builtin,
                                                     std::vector<std::unique_ptr<Expression>> children) {
-	if (binder.GetBindingMode() == BindingMode::EXTRACT_NAMES ||
-	    binder.GetBindingMode() == BindingMode::EXTRACT_QUALIFIED_NAMES) {
-		return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
+	std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
+	arguments.reserve(children.size());
+	for (auto &child : children) {
+		arguments.emplace_back(Identifier(), std::move(child));
 	}
-	auto &func = *GetCatalogEntry(AclMode::NoRights,
-	                              EntryLookupInfo(CatalogType::SCALAR_FUNCTION_ENTRY, QualifiedName(function_name),
-	                                              QueryErrorContext(op.GetQueryLocation())),
-	                              OnEntryNotFound::THROW_EXCEPTION);
-	if (func.type != CatalogType::SCALAR_FUNCTION_ENTRY) {
-		throw BinderException(op, "%s is not a scalar function", function_name.GetIdentifierName());
-	}
-
-	ErrorData error;
-	FunctionBinder function_binder(binder);
-	auto result = function_binder.BindScalarFunction(func.Cast<ScalarFunctionCatalogEntry>(), std::move(children),
-	                                                 error, false, &binder);
-	if (!result) {
-		error.AddQueryLocation(op);
-		error.Throw();
-	}
-	if (result->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-		auto &bound_function = result->Cast<BoundFunctionExpression>();
-		if (bound_function.Function().GetStability() == FunctionStability::CONSISTENT_WITHIN_QUERY) {
-			binder.SetAlwaysRequireRebind();
-		}
-	}
-	return BindResult(std::move(result));
+	const auto *function = sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::ScalarFunction, builtin);
+	return BindCall(*function, std::move(arguments), false, op.GetQueryLocation());
 }
 
 //! GROUPING cannot go through DispatchToScope: it is not bound by the scope's BindExpression but by its
@@ -204,7 +176,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	}
 
 	// some operators are really scalar functions over the same children
-	std::string function_name;
+	std::string_view function_name;
 	switch (op.GetExpressionType()) {
 	case ExpressionType::OPERATOR_UNPACK:
 		return BindResult("UNPACK not allowed here, should have been resolved earlier");
@@ -309,7 +281,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		break;
 	}
 	if (!function_name.empty()) {
-		return BindOperatorAsFunction(op, Identifier(function_name), std::move(children));
+		return BindOperatorAsFunction(op, function_name, std::move(children));
 	}
 	if ((operator_type == ExpressionType::COMPARE_IN || operator_type == ExpressionType::COMPARE_NOT_IN) &&
 	    children.size() == 1) {

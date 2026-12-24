@@ -57,8 +57,10 @@ void AddBody(std::string& context, const sdb::catalog::Object& body) {
 
 void ThrowInBody(const irs::SqlException& error,
                  const sdb::catalog::Object& body) {
+  if (error.error().cursorpos > 0) {
+    throw;
+  }
   auto data = error.error();
-  data.cursorpos = -1;
   AddBody(data.context, body);
   throw irs::SqlException{std::move(data), error.location()};
 }
@@ -76,9 +78,10 @@ void ThrowInBody(const Exception& error, const sdb::catalog::Object& body) {
     default:
       break;
   }
+  if (data.ExtraInfo().contains("position")) {
+    throw;
+  }
   auto info = data.ExtraInfo();
-  info.erase("position");
-  info.erase("location");
   AddBody(info["context"], body);
   throw Exception{info, data.Type(), data.RawMessage()};
 }

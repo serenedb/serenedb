@@ -42,6 +42,8 @@ class HavingBinder;
 
 std::unique_ptr<ParsedExpression> StructField(
   std::unique_ptr<ParsedExpression> base, const Identifier& field);
+void QualifyParameters(Binder& binder, const DummyBinding& parameters,
+                       std::unique_ptr<ParsedExpression>& body);
 
 class ColumnQualifier final {
  public:
@@ -61,7 +63,9 @@ class ColumnQualifier final {
                           std::vector<identifier_set_t>& lambda_params,
                           bool within_function = false);
   FoundFunctions QualifyFunction(FunctionExpression& function);
+  std::vector<Identifier> RowNames(const ParsedExpression& expression);
 
+  optional_ptr<const DummyBinding> body_parameters;
   bool report_errors = true;
 
  private:
@@ -73,8 +77,10 @@ class ColumnQualifier final {
     const ColumnRefExpression& column, ErrorData& error);
   std::unique_ptr<ParsedExpression> ResolveQualified(
     const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error);
+  std::unique_ptr<ParsedExpression> ResolveInBody(
+    const ColumnRefExpression& column, uint32_t& used_parts);
   std::unique_ptr<ParsedExpression> ResolveParameter(
-    const ColumnRefExpression& column);
+    const ColumnRefExpression& column, const DummyBinding& parameters);
   bool IsColumnOfEnclosingTable(std::span<const Identifier> parts) const;
   std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ReferenceTo(

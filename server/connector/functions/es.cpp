@@ -394,7 +394,7 @@ bool CreateEsIndex(duckdb::ClientContext& context,
   const auto lookup = catalog::RunLookup(context, scope);
 
   const duckdb::QualifiedName schema{duckdb::Identifier{kEsSchema}};
-  if (!lookup.FindSchema({.name = schema})) {
+  if (!lookup.Find(catalog::NameSet::Schemas, {.name = schema})) {
     auto info = std::make_unique<duckdb::CreateSchemaInfo>();
     info->name = schema;
     RunStatement(context, scope, duckdb::CreateStatement{std::move(info)});

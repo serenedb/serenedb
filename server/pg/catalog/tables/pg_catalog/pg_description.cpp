@@ -39,12 +39,14 @@ constexpr Kind kInPgClass[] = {Kind::Table, Kind::View, Kind::Index,
                                Kind::Sequence};
 constexpr Kind kConstrained[] = {Kind::Table, Kind::Type};
 constexpr Kind kTriggers[] = {Kind::Trigger};
+constexpr Kind kServers[] = {Kind::Server};
 
 constexpr SystemKinds kClasses[] = {
   {kPgNamespaceTable, kSchemas},      {kPgClassTable, kInPgClass},
   {kPgTypeTable, kTypes},             {kPgProcTable, kFunctions},
   {kPgTsDictTable, kDictionaries},    {kPgTriggerTable, kTriggers},
-  {kPgConstraintTable, kConstrained},
+  {kPgConstraintTable, kConstrained}, {kPgForeignServerTable, kServers},
+  {kPgSubscriptionTable, kSubscriptions},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -83,6 +85,16 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
       .scope = SystemScope::Schemas,
       .kinds = kCommented,
       .indexes = kIndexes,
+    },
+    CatalogSource{
+      .scope = SystemScope::Place,
+      .kinds = kSubscriptions,
+      .indexes = kIndexes,
+    },
+    CatalogSource{
+      .scope = SystemScope::Instance,
+      .kinds = kServers,
+      .indexes = kIndexes,
     }};
 
   static constexpr auto kDescription = Shape<kSql, const Description>(
@@ -112,15 +124,18 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
     if constexpr (std::is_same_v<D, catalog::TableDefinition>) {
       Columns(object, definition.columns);
       for (const auto& constraint : definition.constraints) {
-        OfConstraint(object, constraint.oid);
+        OfPart(object, constraint.oid, kPgConstraintTable);
+        if (constraint.index != 0) {
+          OfPart(object, constraint.index, kPgClassTable);
+        }
       }
     } else if constexpr (std::is_same_v<D, catalog::ViewDefinition>) {
       Columns(object, ViewColumns(Context(), object));
     } else if constexpr (std::is_same_v<D, catalog::TypeDefinition>) {
       if (definition.domain) {
-        OfConstraint(object, definition.domain->not_null_oid);
+        OfPart(object, definition.domain->not_null_oid, kPgConstraintTable);
         for (const auto& check : definition.domain->checks) {
-          OfConstraint(object, check.oid);
+          OfPart(object, check.oid, kPgConstraintTable);
         }
       }
     }
@@ -140,10 +155,10 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
     }
   }
 
-  void OfConstraint(const Object& owner, Oid constraint) {
-    if (const auto* part = PartOf(owner, constraint);
+  void OfPart(const Object& owner, Oid oid, duckdb::idx_t classoid) {
+    if (const auto* part = PartOf(owner, oid);
         part && !part->comment.empty()) {
-      Emit<kDescription>({constraint, kPgConstraintTable, 0, part->comment});
+      Emit<kDescription>({oid, classoid, 0, part->comment});
     }
   }
 };

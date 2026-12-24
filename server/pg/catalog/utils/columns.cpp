@@ -205,20 +205,14 @@ std::vector<std::string> KeyAttributeNames(const Object& table,
   return names;
 }
 
-std::vector<Attribute> AttributesOf(duckdb::ClientContext& context,
-                                    const catalog::CatalogView& view,
-                                    const Relation& relation) {
+std::vector<Attribute> ComputedAttributes(const Session& session,
+                                          const Relation& relation) {
   using catalog::Kind;
   std::vector<Attribute> attributes;
   const auto add = [&](auto&& names) {
+    attributes.reserve(std::size(names));
     for (auto& name : names) {
       attributes.emplace_back(std::string{std::move(name)});
-    }
-  };
-  const auto add_columns = [&](const auto& columns) {
-    attributes.reserve(columns.size());
-    for (const auto& column : columns) {
-      attributes.emplace_back(column.name, column.oid);
     }
   };
   const auto& object = *relation.object;
@@ -227,20 +221,11 @@ std::vector<Attribute> AttributesOf(duckdb::ClientContext& context,
     return attributes;
   }
   switch (object.header.kind) {
-    case Kind::Table:
-      add_columns(object.As<catalog::TableDefinition>().columns);
-      break;
-    case Kind::SystemTable:
-      add_columns(object.As<catalog::SystemTableDefinition>().columns);
-      break;
-    case Kind::View:
-      add_columns(ViewColumns(context, object));
-      break;
     case Kind::Sequence:
       add(kSequenceColumns);
       break;
     case Kind::Index:
-      add(IndexAttributeNames(view, object));
+      add(IndexAttributeNames(session.View(), object));
       break;
     case Kind::Type: {
       const auto& type = object.As<catalog::TypeDefinition>().type;
@@ -259,6 +244,23 @@ std::vector<Attribute> AttributesOf(duckdb::ClientContext& context,
       break;
   }
   return attributes;
+}
+
+std::optional<Oid> FindAttribute(const Session& session,
+                                 const Relation& relation,
+                                 const AttributeKey& key) {
+  return WithAttributes(
+    session, relation, [&](const auto& columns) -> std::optional<Oid> {
+      if (const auto* number = std::get_if<int32_t>(&key)) {
+        return *number >= 1 && static_cast<size_t>(*number) <= columns.size()
+                 ? std::optional{columns[*number - 1].oid}
+                 : std::nullopt;
+      }
+      const auto it = absl::c_find_if(columns, [&](const auto& column) {
+        return column.name == std::get<std::string_view>(key);
+      });
+      return it == columns.end() ? std::nullopt : std::optional{it->oid};
+    });
 }
 
 const catalog::Constraint* FindConstraint(const catalog::TableDefinition& table,

@@ -44,7 +44,6 @@ using sdb::catalog::Change;
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;
 using sdb::catalog::NewObject;
-using sdb::catalog::ObjectPtr;
 using sdb::catalog::TableDefinition;
 
 namespace {
@@ -90,13 +89,12 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
   MakeTemporarySchema(change, place.in.schema);
   auto header = NewHeader(change, Kind::Table,
                           change.NewOid(place.in.temporary), place.in.schema,
-                          info.name.name.GetIdentifierName());
+                          std::string{info.name.name});
   TableDefinition empty;
-  ObjectPtr old;
-  if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-    old = ReplacedBy(change,
-                     {header, std::make_shared<const TableDefinition>()});
-  }
+  const auto* old =
+    info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT
+      ? ReplacedBy(change, {header, std::make_shared<const TableDefinition>()})
+      : nullptr;
   const auto* before = old ? &old->As<TableDefinition>() : nullptr;
   if (before) {
     header.oid = old->header.oid;
@@ -108,7 +106,7 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     empty.array_type = change.NewOid(place.in.temporary);
   }
   TableBuilder table{binder, change, std::move(header), empty};
-  change.PutNamed(std::make_shared<const sdb::catalog::Object>(table.Table()));
+  change.PutNamed(table.Table());
   for (const auto& column : columns) {
     const auto* same =
       before ? sdb::catalog::ColumnNamed(*before, column.name) : nullptr;
@@ -138,12 +136,12 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     place.in.temporary ? "temporary objects cannot be placed in a tablespace"
                        : "");
   if (!place.session_object) {
-    place.session_object = std::move(table.session_object);
+    place.session_object = table.session_object;
   }
   return {
-    .header = table.Table().header,
-    .definition = table.Table().definition,
+    .object = table.Table(),
     .together = std::move(table.sequences),
+    .before = old ? old->definition : nullptr,
     .on_conflict = info.on_conflict,
   };
 }
@@ -177,7 +175,7 @@ BoundStatement CreateOnServer(Binder& binder, const CreateTableInfo& info,
     }
   }
   std::vector<std::string> path{place.in.remote_schema,
-                                info.name.name.GetIdentifierName()};
+                                std::string{info.name.name}};
   if (!rows) {
     return SendToServer(binder, kCreateTable, server, std::move(path),
                         std::move(statement));
@@ -207,9 +205,9 @@ BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info) {
   } else if (info.query &&
              info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT &&
              binder.GetLookup().FindRelation(Asked{.name = info.name})) {
-    return BindNotice(binder, kCreateTable,
-                      absl::StrCat("relation \"", name.GetIdentifierName(),
-                                   "\" already exists, skipping"));
+    return BindNotice(
+      binder, kCreateTable,
+      absl::StrCat("relation \"", name, "\" already exists, skipping"));
   }
   if (!info.partition.empty() && !place.in.server) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -237,7 +235,7 @@ BoundStatement BindCreateTable(Binder& binder, CreateTableInfo& info) {
   if (!rows) {
     return BindCreate(binder, kCreateTable, std::move(created));
   }
-  Writes(binder, created.header.oid);
+  Writes(binder, created.object.header.oid);
   return FillTable(binder, std::move(created), std::move(rows));
 }
 

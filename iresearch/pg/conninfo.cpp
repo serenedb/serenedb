@@ -861,6 +861,19 @@ bool NamesServerFiles(std::string_view conninfo) {
   });
 }
 
+std::vector<ConnInfoValue> ConnInfoValues(std::string_view conninfo) {
+  auto values = ParseValues(conninfo);
+  std::vector<ConnInfoValue> named;
+  named.reserve(static_cast<size_t>(absl::c_count_if(
+    values, [](const auto& value) { return static_cast<bool>(value); })));
+  for (size_t i = 0; i != values.size(); ++i) {
+    if (values[i]) {
+      named.emplace_back(kKeywords[i].name, std::move(*values[i]));
+    }
+  }
+  return named;
+}
+
 ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
   auto values = ParseValues(conninfo);
   ApplyDefaults(values, use_defaults);

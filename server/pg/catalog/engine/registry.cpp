@@ -184,12 +184,12 @@ void AddStubs(duckdb::BuiltinFunctions& loader) {
         }
         arguments.emplace_back(SystemColumnType(argument));
       }
-      auto result = SystemColumnType(stub.result);
-      const bool zero = result.IsNumeric();
-      duckdb::ScalarFunction function{std::move(arguments), std::move(result),
-                                      nullptr};
+      auto function =
+        NullScalar(std::move(arguments), SystemColumnType(stub.result));
       function.SetStability(stub.stability);
-      function.SetBindExpressionCallback(zero ? BindZero : BindNull);
+      if (function.GetReturnType().IsNumeric()) {
+        function.SetBindExpressionCallback(BindZero);
+      }
       set.AddFunction(std::move(function));
     }
     loader.AddFunction(std::move(set));

@@ -316,8 +316,10 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
       _after{std::move(plan.after)} {}
 
   ~CopySink() final {
-    absl::MutexLock lock{&_transaction.Mutex()};
-    _transaction.Leave(*this);
+    if (_connection) {
+      absl::MutexLock lock{&_transaction.Mutex()};
+      _transaction.Leave(*this);
+    }
   }
 
   void Write(duckdb::DataChunk& rows) final {
@@ -348,25 +350,30 @@ class CopySink final : public catalog::RemoteSink, public ConnectionUser {
   uint64_t Finish() final {
     const duckdb::TaskScheduler::BlockingScope blocking;
     absl::MutexLock lock{&_transaction.Mutex()};
-    if (!_connection) {
-      return 0;
+    if (_connection) {
+      _transaction.Leave(*this);
+      LetGo();
     }
-    _connection = &_transaction.Use(_context, this);
-    LetGo();
-    _transaction.Leave(*this);
-    return _after.empty() ? _rows : _connection->Run(_after).AffectedRows();
+    if (_rows == 0 || _after.empty()) {
+      return _rows;
+    }
+    return _transaction.Use(_context, nullptr).Run(_after).AffectedRows();
   }
 
   void LetGo() final {
+    auto& connection = *std::exchange(_connection, nullptr);
     if (std::exchange(_copying, false)) {
-      if (!_writer.End(_connection->Wire())) {
-        _connection->Throw(_copy);
+      if (!_writer.End(connection.Wire())) {
+        connection.Throw(_copy);
       }
-      _rows += _connection->EndCopyIn(_copy);
+      _rows += connection.EndCopyIn(_copy);
     }
   }
 
-  void Abandon() noexcept final { _copying = false; }
+  void Abandon() noexcept final {
+    _connection = nullptr;
+    _copying = false;
+  }
 
  private:
   duckdb::ClientContext& _context;
@@ -442,10 +449,7 @@ class InsertSink final : public catalog::RemoteSink {
     sql.append(_tail);
     _sent = _values.TotalCommitted();
     _values.Clear();
-    const duckdb::TaskScheduler::BlockingScope blocking;
-    absl::MutexLock lock{&_transaction.Mutex()};
-    _transaction.Changes(_path);
-    _rows += _transaction.Use(_context, nullptr).Run(sql).AffectedRows();
+    _rows += _transaction.Change(_context, _path, sql);
   }
 
   duckdb::ClientContext& _context;
@@ -510,10 +514,7 @@ class DeleteSink final : public catalog::RemoteSink {
                        "}'::tid[])");
     _ids.clear();
     _part_ids.clear();
-    const duckdb::TaskScheduler::BlockingScope blocking;
-    absl::MutexLock lock{&_transaction.Mutex()};
-    _transaction.Changes(_path);
-    _rows += _transaction.Use(_context, nullptr).Run(sql).AffectedRows();
+    _rows += _transaction.Change(_context, _path, sql);
   }
 
   duckdb::ClientContext& _context;

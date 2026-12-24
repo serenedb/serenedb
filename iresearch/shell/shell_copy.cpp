@@ -140,8 +140,8 @@ public:
 
 } // namespace
 
-void RegisterCopyFileSystem(duckdb::DatabaseInstance &db) {
-	duckdb::FileSystem::GetFileSystem(db).RegisterSubSystem(std::make_unique<ShellCopyFileSystem>());
+std::unique_ptr<duckdb::FileSystem> MakeCopyFileSystem() {
+	return std::make_unique<ShellCopyFileSystem>();
 }
 
 } // namespace duckdb_shell

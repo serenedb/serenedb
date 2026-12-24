@@ -48,7 +48,7 @@ namespace {
 class ClickHouseSource final : public catalog::Source {
  public:
   explicit ClickHouseSource(const catalog::Options& options)
-    : _settings{std::make_shared<const ClickHouseSettings>(options)} {}
+    : _settings{options} {}
 
   void Connect(catalog::RemoteCall& call) final {
     ClickHouseExecute({call.session, call.server, _settings},
@@ -57,11 +57,11 @@ class ClickHouseSource final : public catalog::Source {
 
   std::unique_ptr<catalog::RemoteSession> Begin(catalog::RemoteCall&,
                                                 bool) final {
-    return std::make_unique<ClickHouseSession>(_settings);
+    return BeginClickHouse(_settings);
   }
 
  private:
-  const std::shared_ptr<const ClickHouseSettings> _settings;
+  const ClickHouseSettings _settings;
 };
 
 std::span<const catalog::SourceOption> ClickHouseOptions() {

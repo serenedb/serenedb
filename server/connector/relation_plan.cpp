@@ -172,7 +172,7 @@ std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
     }
     key.constraint = constraint.oid;
     key.primary = constraint.type == catalog::Constraint::Type::Primary;
-    key.deferred = constraint.deferred;
+    key.deferred = constraint.IsDeferred();
   }
   catalog::Oid last = 0;
   relation.version->ForEachReference(

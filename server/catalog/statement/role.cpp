@@ -180,9 +180,9 @@ void RevokeMembership(Change& change, const MembershipChange& membership) {
     planner.Revoke(static_cast<size_t>(it - granted.begin()), only_options);
   }
   for (size_t i = 0; i < granted.size(); ++i) {
-    const auto& object = granted[i].object;
+    const auto& object = *granted[i].object;
     if (planner.plans[i] == RevokePlan::Whole) {
-      change.Drop(object->header.oid);
+      change.Drop(object.header.oid);
       continue;
     }
     const bool named = granted[i].object == it->object;
@@ -200,7 +200,7 @@ void RevokeMembership(Change& change, const MembershipChange& membership) {
     if (named && membership.set) {
       definition->set_option = false;
     }
-    change.Put(*object, std::move(definition));
+    change.Put(object, std::move(definition));
   }
 }
 
@@ -238,12 +238,8 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
     definition->role = role;
     definition->member = member;
     definition->grantor = membership.grantor;
-    const auto& of_member = change.Find(member);
     definition->inherit_option =
-      Has((of_member ? *of_member : view.Get(member))
-            .As<RoleDefinition>()
-            .options,
-          RoleOption::Inherit);
+      Has(membership.member.As<RoleDefinition>().options, RoleOption::Inherit);
   }
   definition->admin_option =
     membership.admin.value_or(definition->admin_option);
@@ -251,9 +247,10 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
     membership.inherit.value_or(definition->inherit_option);
   definition->set_option = membership.set.value_or(definition->set_option);
   if (it == granted.end()) {
-    change.Put(std::make_shared<Object>(
-      Header{.oid = change.NewOid(false), .kind = Kind::Membership},
-      std::move(definition)));
+    change.Put({
+      .header = {.oid = change.NewOid(false), .kind = Kind::Membership},
+      .definition = std::move(definition),
+    });
     return;
   }
   const auto& before = *it->membership;
@@ -280,7 +277,7 @@ class RoleUses {
         return;
       }
       last = key.object;
-      if (const auto& object = change.Find(key.object)) {
+      if (const auto* object = change.Find(key.object)) {
         Add(*object, dropped);
       }
     });

@@ -27,6 +27,7 @@
 
 #include "catalog/definition.h"
 #include "iresearch/common/enums/compression_type.hpp"
+#include "iresearch/common/enums/constraint_check_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
@@ -56,11 +57,21 @@ struct ParsedColumn {
 };
 
 struct ParsedConstraint {
-  std::string ToString(bool of_column = false) const;
+  enum class Place : uint8_t {
+    Column,
+    Table,
+    Alone,
+  };
+
+  bool IsDeferred() const noexcept {
+    return check_mode == ConstraintCheckMode::DEFERRED;
+  }
+
+  std::string ToString(Place place) const;
 
   sdb::catalog::Constraint::Type type = sdb::catalog::Constraint::Type::NotNull;
-  bool deferred = false;
   bool validated = true;
+  ConstraintCheckMode check_mode = ConstraintCheckMode::DEFAULT;
   Identifier name;
   std::vector<Identifier> columns;
   std::shared_ptr<const ParsedExpression> check;

@@ -298,7 +298,7 @@ bool PlanUses::HasRights(const CatalogView& view) const {
 bool PlanUses::SameRemotes(duckdb::ClientContext& context) const {
   return absl::c_all_of(_remotes, [&](const UsedRemote& used) {
     const auto& server = context.View().Find(used.server);
-    return server && HoldsRemote(context, server, used.number);
+    return server && HoldsRemote(context, *server, used.number);
   });
 }
 
@@ -319,7 +319,7 @@ bool PlanUses::SameData(duckdb::ClientContext& context) const {
          absl::c_all_of(_written_in_place, [&](const WrittenInPlace& used) {
            const LocalRelation table{
              .version = &view.VersionOf(used.table),
-             .object = view.Find(used.table),
+             .object = view.Find(used.table).get(),
            };
            return connector::UpdatesInPlace(context, table, used.columns);
          });

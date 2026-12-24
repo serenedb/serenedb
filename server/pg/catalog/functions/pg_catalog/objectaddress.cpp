@@ -59,12 +59,6 @@ struct ObjectIdentity {
   std::optional<std::string> identity;
 };
 
-struct ObjectAddress {
-  uint64_t classid;
-  uint64_t objid;
-  int32_t objsubid;
-};
-
 #include "pg/catalog/generated/object_classes.gen.inc"
 
 ObjectIdentity Missing(std::string_view type) {
@@ -106,28 +100,12 @@ std::string RelationText(const Session& session, const Relation& relation) {
 std::optional<std::string> AttributeName(const Session& session,
                                          const Relation& relation,
                                          int32_t attnum) {
-  if (attnum < 1) {
-    return std::nullopt;
-  }
-  const auto at = [&](const auto& columns) {
-    const auto index = static_cast<size_t>(attnum - 1);
-    return index < columns.size()
-             ? std::optional<std::string>{columns[index].name}
-             : std::nullopt;
-  };
-  const auto& object = *relation.object;
-  if (!relation.key) {
-    if (const auto* table = object.If<catalog::TableDefinition>()) {
-      return at(table->columns);
-    }
-    if (const auto* system = object.If<catalog::SystemTableDefinition>()) {
-      return at(system->columns);
-    }
-    if (object.header.kind == Kind::View) {
-      return at(ViewColumns(*session.context, object));
-    }
-  }
-  return at(AttributesOf(*session.context, session.View(), relation));
+  return WithAttributes(
+    session, relation, [&](const auto& columns) -> std::optional<std::string> {
+      return attnum >= 1 && static_cast<size_t>(attnum) <= columns.size()
+               ? std::optional<std::string>{columns[attnum - 1].name}
+               : std::nullopt;
+    });
 }
 
 ObjectIdentity IdentifyRelation(const Session& session, uint64_t oid,
@@ -137,12 +115,12 @@ ObjectIdentity IdentifyRelation(const Session& session, uint64_t oid,
     return Missing("relation");
   }
   const auto& object = *relation.object;
-  const auto& name = relation.key ? relation.key->name : object.header.name;
+  const auto name = NameOf(relation);
   ObjectIdentity identity{
     .type = std::string{NounOf(relation)},
     .description = RelationText(session, relation),
     .schema = SchemaNameOf(session, object),
-    .name = name,
+    .name = std::string{name},
     .identity =
       QualifiedOutName(session, session.View().SchemaOf(object), name),
   };
@@ -451,41 +429,11 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
            : std::optional{IdentifyNamed(session, *named, objid)};
 }
 
-template<typename Write>
-void ForEachObject(duckdb::DataChunk& args, Write&& write) {
-  const auto classids = args.data[0].Values<int64_t>();
-  const auto objids = args.data[1].Values<int64_t>();
-  const auto objsubids = args.data[2].Values<int32_t>();
-  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto classid = classids[row];
-    const auto objid = objids[row];
-    const auto objsubid = objsubids[row];
-    if (!classid.IsValid() || !objid.IsValid() || !objsubid.IsValid()) {
-      write(std::optional<ObjectAddress>{});
-      continue;
-    }
-    write(std::optional{
-      ObjectAddress{.classid = static_cast<uint64_t>(classid.GetValue()),
-                    .objid = static_cast<uint64_t>(objid.GetValue()),
-                    .objsubid = objsubid.GetValue()}});
-  }
-}
-
-void PgDescribeObjectFunction(duckdb::DataChunk& args,
-                              duckdb::ExpressionState& state,
-                              duckdb::Vector& result) {
-  const auto& session = SessionOf(state);
-  auto writer =
-    duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  ForEachObject(args, [&](const std::optional<ObjectAddress>& object) {
-    const auto identity =
-      object ? IdentifyObject(session, *object) : std::nullopt;
-    if (!identity || !identity->description) {
-      writer.WriteNull();
-      return;
-    }
-    writer.WriteValue(duckdb::string_t{*identity->description});
-  });
+std::optional<std::string> DescribeObject(const Session& session,
+                                          uint64_t classid, uint64_t objid,
+                                          int32_t objsubid) {
+  auto identity = IdentifyObject(session, {classid, objid, objsubid});
+  return identity ? std::move(identity->description) : std::nullopt;
 }
 
 void PgIdentifyObjectFunction(duckdb::DataChunk& args,
@@ -524,21 +472,24 @@ void PgIdentifyObjectFunction(duckdb::DataChunk& args,
 }  // namespace
 
 void RegisterObjectAddressFunctions(duckdb::BuiltinFunctions& loader) {
-  constexpr auto kStable = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY;
   const auto oid = irs::pg::OID();
   const auto int4 = duckdb::LogicalType::INTEGER;
   const auto text = duckdb::LogicalType::VARCHAR;
-  RegisterScalar(
-    loader, "pg_describe_object", kStable, InitSession,
-    {duckdb::ScalarFunction{{oid, oid, int4}, text, PgDescribeObjectFunction}});
-  duckdb::ScalarFunction identify_object{
+  auto identify_object = SessionScalar(
     {oid, oid, int4},
     duckdb::LogicalType::STRUCT(
       {{"type", text}, {"schema", text}, {"name", text}, {"identity", text}}),
-    PgIdentifyObjectFunction};
+    PgIdentifyObjectFunction);
   identify_object.GetSignature().SetRecordResult();
-  RegisterScalar(loader, "pg_identify_object", kStable, InitSession,
-                 {identify_object});
+  RegisterScalars(loader,
+                  {
+                    {.name = "pg_describe_object",
+                     .function = Scalar<&DescribeObject>({oid, oid, int4}, text),
+                     .fallible = true},
+                    {.name = "pg_identify_object",
+                     .function = std::move(identify_object),
+                     .fallible = true},
+                  });
 }
 
 }  // namespace sdb::pg

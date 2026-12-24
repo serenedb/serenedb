@@ -20,22 +20,17 @@
 
 #pragma once
 
-#include <iresearch/common/identifier.hpp>
 #include <iresearch/database_connector/sql_dialect.hpp>
-#include <iresearch/parser/parsed_expression.hpp>
-#include <iresearch/parser/query_node.hpp>
-#include <span>
+#include <iresearch/parser/sql_statement.hpp>
 #include <string>
 
-#include "catalog/object.h"
+#include "catalog/source.h"
 
 namespace sdb::remote {
 
-std::string LocalText(const SqlDialect& dialect, const catalog::Object& server,
-                      const duckdb::ParsedExpression& expression);
-std::string LocalText(const SqlDialect& dialect, const catalog::Object& server,
-                      const duckdb::QueryNode& query);
-std::string JoinNames(const SqlDialect& dialect,
-                      std::span<const duckdb::Identifier> names);
+std::string StatementText(const SqlDialect& dialect,
+                          const catalog::RemoteCall& call,
+                          const duckdb::SQLStatement& statement,
+                          const catalog::RemotePath& target);
 
 }  // namespace sdb::remote

@@ -172,9 +172,9 @@ class Closure {
     const auto of =
       subject.part ? subject.part : subject.object->header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
-      const auto& referring = _change.Find(key.object);
+      const auto* referring = _change.Find(key.object);
       if (referring && key.object != subject.object->header.oid) {
-        dependents.push_back(DependentOf(subject, referring, key.part));
+        dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
     absl::c_stable_sort(dependents,
@@ -184,31 +184,31 @@ class Closure {
     return dependents;
   }
 
-  Dependent DependentOf(const Dropped& subject, const ObjectPtr& referring,
+  Dependent DependentOf(const Dropped& subject, const Object& referring,
                         Oid part) const {
     const auto& view = _change.View();
-    if (GoesAlong(*referring, subject) ||
-        (!_places.empty() && _places.contains(view.PlaceOf(*referring)))) {
-      return {{referring}, true};
+    if (GoesAlong(referring, subject) ||
+        (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
+      return {{&referring}, true};
     }
     const auto oid = subject.object->header.oid;
-    if (const auto* table = referring->If<TableDefinition>();
+    if (const auto* table = referring.If<TableDefinition>();
         table && part != 0) {
       const auto* column = connector::ColumnOf(*table, part);
-      return {{referring, part,
+      return {{&referring, part,
                column && column->content == Column::Content::Default &&
                  !Uses(view, column->type, oid)}};
     }
-    if (const auto* type = referring->If<TypeDefinition>();
-        type && type->domain && referring->header.parent != oid) {
+    if (const auto* type = referring.If<TypeDefinition>();
+        type && type->domain && referring.header.parent != oid) {
       if (part != 0) {
-        return {{referring, part}};
+        return {{&referring, part}};
       }
       if (!Uses(view, type->type, oid)) {
-        return {{referring, referring->header.oid, true}};
+        return {{&referring, referring.header.oid, true}};
       }
     }
-    return {{referring}};
+    return {{&referring}};
   }
 
   void AppendOwn(std::vector<Dependent>& to, const Dropped& subject) const {
@@ -258,66 +258,112 @@ std::string DescribeDropped(const Lookup& names, const Dropped& what) {
                                  : what.part));
 }
 
-struct Shown {
-  std::vector<const Closure::Edge*> edges;
-  size_t hidden = 0;
-};
-
-Shown ShownTo(const Change& change, const Closure& closure) {
+template<typename OfEdge, typename OfHidden>
+std::vector<std::string> LinesOf(const Change& change, const Closure& closure,
+                                 const OfEdge& of_edge,
+                                 const OfHidden& of_hidden) {
   Observer observer{change.View(), change.Role()};
   irs::containers::FlatHashSet<Oid> hidden;
-  Shown shown;
-  shown.edges.reserve(closure.cascades.size());
+  std::vector<std::string> lines;
+  lines.reserve(closure.cascades.size() + 1);
   for (const auto& edge : closure.cascades) {
     if (observer.Sees(*edge.what.object)) {
-      shown.edges.push_back(&edge);
+      lines.push_back(of_edge(edge));
     } else {
       hidden.insert(edge.what.object->header.oid);
     }
   }
-  shown.hidden = hidden.size();
-  return shown;
+  if (!hidden.empty()) {
+    lines.push_back(of_hidden(hidden.size()));
+  }
+  return lines;
 }
 
 std::string DescribeObstacles(const Change& change, const Closure& closure,
                               std::string_view subject) {
   const auto& names = change.Names();
-  const auto shown = ShownTo(change, closure);
-  std::vector<std::string> lines;
-  lines.reserve(shown.edges.size() + 1);
-  for (const auto* edge : shown.edges) {
-    lines.push_back(absl::StrCat(DescribeDropped(names, edge->what),
-                                 " depends on ",
-                                 DescribeDropped(names, edge->on)));
-  }
-  if (shown.hidden != 0) {
-    lines.push_back(absl::StrCat(
-      OtherObjects(shown.hidden),
-      shown.hidden == 1 ? " depends on " : " depend on ", subject));
-  }
-  return absl::StrJoin(lines, "\n");
+  return absl::StrJoin(
+    LinesOf(
+      change, closure,
+      [&](const Closure::Edge& edge) {
+        return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
+                            DescribeDropped(names, edge.on));
+      },
+      [&](size_t hidden) {
+        return absl::StrCat(OtherObjects(hidden),
+                            hidden == 1 ? " depends on " : " depend on ",
+                            subject);
+      }),
+    "\n");
 }
 
 void NoticeCascade(Change& change, const Closure& closure) {
-  const auto& names = change.Names();
-  const auto shown = ShownTo(change, closure);
-  std::vector<std::string> lines;
-  lines.reserve(shown.edges.size() + 1);
-  for (const auto* edge : shown.edges) {
-    lines.push_back(
-      absl::StrCat("drop cascades to ", DescribeDropped(names, edge->what)));
-  }
-  if (shown.hidden != 0) {
-    lines.push_back(
-      absl::StrCat("drop cascades to ", OtherObjects(shown.hidden)));
-  }
+  constexpr std::string_view kCascades = "drop cascades to ";
+  auto lines = LinesOf(
+    change, closure,
+    [&](const Closure::Edge& edge) {
+      return absl::StrCat(kCascades,
+                          DescribeDropped(change.Names(), edge.what));
+    },
+    [&](size_t hidden) {
+      return absl::StrCat(kCascades, OtherObjects(hidden));
+    });
   if (lines.size() == 1) {
     change.Notice(std::move(lines.front()));
   } else if (!lines.empty()) {
-    change.Notice(
-      absl::StrCat("drop cascades to ", lines.size(), " other objects"),
-      absl::StrJoin(lines, "\n"));
+    change.Notice(absl::StrCat(kCascades, OtherObjects(lines.size())),
+                  absl::StrJoin(lines, "\n"));
   }
+}
+
+Object Without(Object object, std::span<const Dropped> parts) {
+  const auto is_dropped = [&](Oid oid, bool default_only = false) {
+    return oid != 0 && absl::c_any_of(parts, [&](const Dropped& dropped) {
+             return dropped.part == oid && dropped.default_only == default_only;
+           });
+  };
+  if (const auto* before = object.If<TableDefinition>()) {
+    std::erase_if(object.header.parts, [&](const Part& part) {
+      const auto constraint =
+        absl::c_find_if(before->constraints, [&](const Constraint& candidate) {
+          return candidate.index == part.oid;
+        });
+      return is_dropped(part.oid) || (constraint != before->constraints.end() &&
+                                      is_dropped(constraint->oid));
+    });
+    auto table = std::make_shared<TableDefinition>(*before);
+    std::erase_if(table->columns, [&](const Column& column) {
+      return is_dropped(column.oid);
+    });
+    for (auto& column : table->columns) {
+      if (is_dropped(column.oid, true)) {
+        column.value.reset();
+        column.content = Column::Content::Plain;
+      }
+    }
+    std::erase_if(table->constraints, [&](const Constraint& constraint) {
+      return is_dropped(constraint.oid);
+    });
+    object.definition = std::move(table);
+    return object;
+  }
+  auto type = std::make_shared<TypeDefinition>(object.As<TypeDefinition>());
+  auto& domain = *type->domain;
+  std::erase_if(domain.checks, [&](const DomainCheck& check) {
+    return is_dropped(check.oid);
+  });
+  if (is_dropped(domain.not_null_oid)) {
+    domain.not_null = false;
+    domain.not_null_oid = 0;
+    domain.not_null_name.clear();
+  }
+  if (is_dropped(object.header.oid, true)) {
+    domain.default_value.reset();
+  }
+  std::erase_if(object.header.parts,
+                [&](const Part& part) { return is_dropped(part.oid); });
+  object.definition = std::move(type);
+  return object;
 }
 
 void Remove(Change& change, const Closure& closure) {
@@ -389,52 +435,6 @@ void DropReplaced(Change& change, const Object& replaced,
                     ERR_DETAIL(DescribeObstacles(change, closure, subject)));
   }
   Remove(change, closure);
-}
-
-ObjectPtr Without(const Object& object, std::span<const Dropped> parts) {
-  const auto is_dropped = [&](Oid oid, bool default_only = false) {
-    return oid != 0 && absl::c_any_of(parts, [&](const Dropped& dropped) {
-             return dropped.part == oid && dropped.default_only == default_only;
-           });
-  };
-  auto after = std::make_shared<Object>(object);
-  if (const auto* before = object.If<TableDefinition>()) {
-    auto table = std::make_shared<TableDefinition>(*before);
-    std::erase_if(table->columns, [&](const Column& column) {
-      return is_dropped(column.oid);
-    });
-    for (auto& column : table->columns) {
-      if (is_dropped(column.oid, true)) {
-        column.value.reset();
-        column.content = Column::Content::Plain;
-      }
-    }
-    std::erase_if(table->constraints, [&](const Constraint& constraint) {
-      return is_dropped(constraint.oid);
-    });
-    std::erase_if(after->header.parts, [&](const Part& part) {
-      const auto constraint =
-        absl::c_find_if(before->constraints, [&](const Constraint& candidate) {
-          return candidate.index == part.oid;
-        });
-      return is_dropped(part.oid) || (constraint != before->constraints.end() &&
-                                      is_dropped(constraint->oid));
-    });
-    after->definition = std::move(table);
-  } else {
-    auto type =
-      std::make_shared<TypeDefinition>(object.As<TypeDefinition>());
-    std::erase_if(type->domain->checks, [&](const DomainCheck& check) {
-      return is_dropped(check.oid);
-    });
-    if (is_dropped(object.header.oid, true)) {
-      type->domain->default_value.reset();
-    }
-    std::erase_if(after->header.parts,
-                  [&](const Part& part) { return is_dropped(part.oid); });
-    after->definition = std::move(type);
-  }
-  return after;
 }
 
 }  // namespace sdb::catalog

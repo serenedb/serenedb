@@ -40,7 +40,7 @@ namespace {
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateJobStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
   const QualifiedName& name, ParsedSchedule schedule,
-  const std::optional<bool>& suspended, std::string script) {
+  const std::optional<bool>& suspended, JobBodyClause body) {
   auto info = std::make_unique<CreateJobInfo>();
   info->name = name;
   if (if_not_exists) {
@@ -48,11 +48,12 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateJobStmt(
   }
   info->schedule = std::move(schedule);
   info->suspended = suspended.value_or(false);
-  info->script = std::move(script);
+  info->script = std::move(body.script);
+  info->quoted = body.quoted;
   return info;
 }
 
-std::string PEGTransformerFactory::TransformJobStatement(
+JobBodyClause PEGTransformerFactory::TransformJobStatement(
   PEGTransformer& transformer, std::unique_ptr<SQLStatement> statement,
   optional_idx location) {
   transformer.PivotEntryCheck("job");
@@ -74,10 +75,10 @@ std::string PEGTransformerFactory::TransformJobStatement(
   }
   const auto* begin = tokens.GetToken(first).text.data();
   const auto& end = tokens.GetToken(last).text;
-  return {begin, end.data() + end.size()};
+  return {.script = {begin, end.data() + end.size()}};
 }
 
-std::string PEGTransformerFactory::TransformJobScript(
+JobBodyClause PEGTransformerFactory::TransformJobScript(
   PEGTransformer& transformer, std::string script) {
   Parser parser{transformer.options};
   parser.ParseQuery(script);
@@ -89,7 +90,7 @@ std::string PEGTransformerFactory::TransformJobScript(
       })) {
     Refuse("cannot have parameters");
   }
-  return script;
+  return {.script = std::move(script), .quoted = true};
 }
 
 ParsedSchedule PEGTransformerFactory::TransformJobEvery(

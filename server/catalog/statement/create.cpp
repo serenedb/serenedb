@@ -136,69 +136,60 @@ void CheckFunction(Change& change, const Object& old,
   }
 }
 
-void DropFormerParts(Change& change, const ObjectPtr& old,
+void DropFormerParts(Change& change, const Object& old,
                      const TableDefinition& after) {
   const auto& view = change.View();
-  const auto& before = old->As<TableDefinition>();
+  const auto& before = old.As<TableDefinition>();
+  const auto oid = old.header.oid;
   std::vector<Dropped> targets;
   for (const auto& column : before.columns) {
     if (!connector::ColumnOf(after, column.oid)) {
-      targets.emplace_back(old, column.oid);
+      targets.emplace_back(&old, column.oid);
     }
   }
   for (const auto& constraint : before.constraints) {
-    targets.emplace_back(old, constraint.oid);
+    targets.emplace_back(&old, constraint.oid);
   }
-  view.ForEachReference(old->header.oid, [&](const ReferenceKey& key) {
-    const auto& user = view.Find(key.object);
-    const auto* sequence = user->If<SequenceDefinition>();
-    if ((key.kind == Kind::Index || key.kind == Kind::Trigger ||
-         (sequence && sequence->table == old->header.oid)) &&
-        (sequence || user->header.parent == old->header.oid)) {
-      targets.emplace_back(user);
+  view.ForEachReference(oid, [&](const ReferenceKey& key) {
+    const auto& user = view.Get(key.object);
+    const auto* sequence = user.If<SequenceDefinition>();
+    if (sequence ? sequence->table == oid
+                 : user.header.parent == oid && (key.kind == Kind::Index ||
+                                                 key.kind == Kind::Trigger)) {
+      targets.emplace_back(&user);
     }
   });
-  DropReplaced(change, *old, targets);
+  DropReplaced(change, old, targets);
 }
 
-ObjectPtr ReplaceTable(Change& change, const ObjectPtr& old,
-                       const NewObject& created) {
-  const auto& definition =
-    static_cast<const TableDefinition&>(*created.definition);
-  RefuseUsedRowType(change, *old);
-  DropFormerParts(change, old, definition);
-  auto table = std::make_shared<Object>(old->header, created.definition);
-  table->header.comment.clear();
-  std::erase_if(table->header.parts, [&](const Part& part) {
-    return part.grants.empty() || !connector::ColumnOf(definition, part.oid);
+Header ReplaceTable(Change& change, const Object& old,
+                    const TableDefinition& after) {
+  RefuseUsedRowType(change, old);
+  DropFormerParts(change, old, after);
+  auto header = old.header;
+  header.comment.clear();
+  std::erase_if(header.parts, [&](const Part& part) {
+    return part.grants.empty() || !connector::ColumnOf(after, part.oid);
   });
-  for (auto& part : table->header.parts) {
+  for (auto& part : header.parts) {
     part.comment.clear();
   }
   change.BindUsersAgain(
-    *old, absl::StrCat("cannot replace ", Describe(change.Names(), *old)));
-  return table;
+    old, absl::StrCat("cannot replace ", Describe(change.Names(), old)));
+  return header;
 }
 
-ObjectPtr NewVersion(const Object& old, const NewObject& created) {
-  auto object = std::make_shared<Object>(old);
-  object->definition = created.definition;
-  return object;
-}
-
-ObjectPtr InPlaceOf(Change& change, const ObjectPtr& old,
-                    const NewObject& created) {
-  const Dropped target{old};
-  DropReplaced(change, *old, {&target, 1});
-  auto object = std::make_shared<Object>(created.header, created.definition);
-  if (created.header.kind != Kind::Schema) {
-    if (object->header.owner != 0) {
-      object->header.owner = change.View().OwnerOf(*old);
+Header InPlaceOf(Change& change, const Object& old, Header header) {
+  const Dropped target{&old};
+  DropReplaced(change, old, {&target, 1});
+  if (header.kind != Kind::Schema) {
+    if (header.owner != 0) {
+      header.owner = change.View().OwnerOf(old);
     }
-    object->header.grants = old->header.grants;
-    object->header.grants_given = old->header.grants_given;
+    header.grants = old.header.grants;
+    header.grants_given = old.header.grants_given;
   }
-  return object;
+  return header;
 }
 
 Oid HolderOf(const Change& change, const Object& created) {
@@ -207,36 +198,44 @@ Oid HolderOf(const Change& change, const Object& created) {
   return view.VersionOf(created.header.oid).Find(names.front().key);
 }
 
-ObjectPtr Replacement(Change& change, const ObjectPtr& old,
-                      const NewObject& created) {
+Object Replacement(Change& change, const Object& old, Object created) {
   switch (created.header.kind) {
     case Kind::Table:
-      return ReplaceTable(change, old, created);
+      created.header =
+        ReplaceTable(change, old, created.As<TableDefinition>());
+      break;
     case Kind::View:
-      CheckView(change.Names(), old->As<ViewDefinition>(),
-                static_cast<const ViewDefinition&>(*created.definition));
-      return NewVersion(*old, created);
+      CheckView(change.Names(), old.As<ViewDefinition>(),
+                created.As<ViewDefinition>());
+      created.header = old.header;
+      break;
     case Kind::Function:
-      CheckFunction(change, *old,
-                    static_cast<const FunctionDefinition&>(*created.definition));
-      return NewVersion(*old, created);
+      CheckFunction(change, old, created.As<FunctionDefinition>());
+      created.header = old.header;
+      break;
     case Kind::Secret:
+      created.header = old.header;
+      return created;
     case Kind::Server:
-      return NewVersion(*old, created);
+      created.header = old.header;
+      break;
     default:
-      return InPlaceOf(change, old, created);
+      created.header = InPlaceOf(change, old, std::move(created.header));
+      return created;
   }
+  created.running = old.running;
+  return created;
 }
 
 }  // namespace
 
-ObjectPtr NameHolder(const Change& change, const Object& created) {
-  return change.View().Holding(HolderOf(change, created));
+const Object* NameHolder(const Change& change, const Object& created) {
+  return change.View().Holding(HolderOf(change, created)).get();
 }
 
-ObjectPtr ReplacedBy(const Change& change, const Object& created) {
+const Object* ReplacedBy(const Change& change, const Object& created) {
   const auto oid = HolderOf(change, created);
-  auto old = change.View().Holding(oid);
+  const auto* old = change.View().Holding(oid).get();
   if (!old) {
     return nullptr;
   }
@@ -259,35 +258,40 @@ std::string AlreadyExists(const Object& holder, std::string_view name) {
                       ", skipping");
 }
 
-ObjectPtr Create(Change& change, const NewObject& created) {
-  auto object = std::make_shared<Object>(created.header, created.definition);
-  MakeTemporarySchema(change, object->header.parent);
-  ObjectPtr put = std::move(object);
+const Object* Create(Change& change, NewObject created) {
+  auto& object = created.object;
+  MakeTemporarySchema(change, object.header.parent);
   switch (created.on_conflict) {
     case duckdb::OnCreateConflict::IGNORE_ON_CONFLICT:
-      if (const auto holder = NameHolder(change, *put)) {
-        change.Notice(AlreadyExists(*holder, created.header.name));
+      if (const auto* holder = NameHolder(change, object)) {
+        change.Notice(AlreadyExists(*holder, object.header.name));
         return nullptr;
       }
       break;
-    case duckdb::OnCreateConflict::REPLACE_ON_CONFLICT:
-      if (const auto old = ReplacedBy(change, *put)) {
-        put = Replacement(change, old, created);
+    case duckdb::OnCreateConflict::REPLACE_ON_CONFLICT: {
+      const auto* old = ReplacedBy(change, object);
+      const auto kind = object.header.kind;
+      if ((kind == Kind::Table || kind == Kind::View) &&
+          (old ? old->definition : nullptr) != created.before) {
+        ThrowConcurrentUpdate(object.header.name);
+      }
+      if (old) {
+        object = Replacement(change, *old, std::move(object));
       }
       break;
+    }
     case duckdb::OnCreateConflict::ERROR_ON_CONFLICT:
       break;
   }
-  change.PutNamed(put);
-  for (const auto& together : created.together) {
-    auto other = std::make_shared<Object>(*together);
-    MakeTemporarySchema(change, other->header.parent);
-    change.PutNamed(std::move(other));
+  const auto& put = change.PutNamed(std::move(object));
+  for (auto& together : created.together) {
+    MakeTemporarySchema(change, together.header.parent);
+    change.PutNamed(std::move(together));
   }
   if (!created.notice.empty()) {
-    change.Notice(created.notice);
+    change.Notice(std::move(created.notice));
   }
-  return put;
+  return &put;
 }
 
 void MakeTemporarySchema(Change& change, Oid& schema) {
@@ -298,13 +302,13 @@ void MakeTemporarySchema(Change& change, Oid& schema) {
     schema = existing;
     return;
   }
-  change.Put(std::make_shared<const Object>(Object{
+  change.Put({
     .header = {.oid = schema,
                .owner = change.Role().role,
                .kind = Kind::Schema,
                .name = std::string{kTemporarySchema}},
     .definition = std::make_shared<const SchemaDefinition>(),
-  }));
+  });
 }
 
 Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,

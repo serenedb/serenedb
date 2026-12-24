@@ -62,7 +62,8 @@ class Printer final {
   std::string Comments(const Object& object) const;
 
   std::string ViewQuery(const Object& view) const;
-  std::string ConstraintOf(const Object& object, Oid constraint) const;
+  std::string ConstraintOf(const Object& table,
+                           const Constraint& constraint) const;
   std::string ConstraintDefinition(const Object& object, Oid constraint) const;
   std::string KeyIndex(const Object& table, const Constraint& key) const;
   std::string IndexElement(const Object& index, size_t position) const;

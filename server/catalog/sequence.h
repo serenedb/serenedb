@@ -120,6 +120,10 @@ class SequenceCache final {
   int64_t Current(const Object& sequence) const ABSL_LOCKS_EXCLUDED(_mutex);
   int64_t Last(duckdb::ClientContext& context) const
     ABSL_LOCKS_EXCLUDED(_mutex);
+  Oid LastUsed() const ABSL_LOCKS_EXCLUDED(_mutex) {
+    absl::MutexLock lock{&_mutex};
+    return _last_used;
+  }
   void Set(duckdb::ClientContext& context, const Object& sequence,
            int64_t value, bool called) ABSL_LOCKS_EXCLUDED(_mutex);
   void Clear() ABSL_LOCKS_EXCLUDED(_mutex);

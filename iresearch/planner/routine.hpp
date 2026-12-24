@@ -20,13 +20,18 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
+#include <cstdint>
 #include <memory>
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -42,6 +47,18 @@ namespace duckdb {
 
 class Binder;
 class ExpressionBinder;
+
+struct WrittenArguments {
+  explicit WrittenArguments(std::span<const FunctionArgument> arguments,
+                            uint32_t more = 0);
+
+  operator sdb::catalog::ArgumentNames() const {
+    return {.count = count, .names = names};
+  }
+
+  uint32_t count;
+  absl::InlinedVector<std::string_view, 4> names;
+};
 
 struct RoutineArguments {
   optional_ptr<std::vector<DummyBinding>> lambda_bindings;
@@ -69,9 +86,16 @@ inline bool IsMacro(const sdb::catalog::FunctionDefinition& function) noexcept {
          function.type == Type::TableMacro;
 }
 
+inline bool ReturnsSet(
+  const sdb::catalog::FunctionDefinition& function) noexcept {
+  return function.returns_set ||
+         function.type == sdb::catalog::FunctionDefinition::Type::TableMacro;
+}
+
 Identifier NameOf(const sdb::catalog::Parameter& parameter, idx_t position);
 std::vector<LogicalType> InputTypesOf(
   const sdb::catalog::FunctionDefinition& function);
+bool TakesTypes(std::span<const sdb::catalog::Object* const> overloads);
 LogicalType ResultTypeOf(const sdb::catalog::FunctionDefinition& function);
 
 LogicalType WithoutModifiers(const LogicalType& type);

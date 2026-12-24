@@ -23,6 +23,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -48,6 +49,8 @@ struct ParsedResultColumn {
 };
 
 struct FunctionAttributes {
+  std::string Flags() const;
+  std::string SearchPath() const;
   std::string ToString() const;
 
   std::optional<sdb::catalog::FunctionDefinition::Volatility> volatility;
@@ -59,7 +62,11 @@ struct FunctionAttributes {
 };
 
 struct ParsedFunction {
-  std::string ToString(sdb::catalog::FunctionDefinition::Type type) const;
+  using Type = sdb::catalog::FunctionDefinition::Type;
+
+  std::string Arguments(Type type, std::string_view before_default) const;
+  std::string Returns() const;
+  std::string ToString(Type type) const;
 
   std::vector<ParsedParameter> parameters;
   std::vector<ParsedResultColumn> result;

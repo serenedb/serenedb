@@ -30,7 +30,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/table_column.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -39,8 +38,8 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/secret/secret.hpp>
+#include <iresearch/parser/parsed_data/write_info.hpp>
 #include <iresearch/parser/sql_statement.hpp>
-#include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -166,8 +165,8 @@ struct RemoteOrder {
   bool operator==(const RemoteOrder&) const = default;
 
   uint32_t column = 0;
-  duckdb::OrderType order = duckdb::OrderType::ASCENDING;
-  duckdb::OrderByNullType nulls = duckdb::OrderByNullType::NULLS_LAST;
+  bool descending = false;
+  bool nulls_first = false;
 };
 
 struct ReadRequest {
@@ -364,7 +363,7 @@ class Descriptions final {
   struct ByName {
     using is_transparent = void;
 
-    static const RemoteNameView& Of(const RemoteNameView& name) noexcept {
+    static RemoteNameView Of(const RemoteNameView& name) noexcept {
       return name;
     }
     static RemoteNameView Of(const EntryPtr& entry) noexcept {

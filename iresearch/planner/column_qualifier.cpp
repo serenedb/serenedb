@@ -42,21 +42,6 @@ namespace {
 
 constexpr uint32_t kTableNameParts = 3;
 
-sdb::catalog::ArgumentNames ArgumentsOf(const FunctionExpression& function,
-                                        std::vector<std::string>& names,
-                                        uint32_t more = 0) {
-  names.clear();
-  for (const auto& argument : function.GetArguments()) {
-    if (argument.HasName()) {
-      names.push_back(argument.GetName().GetIdentifierName());
-    }
-  }
-  return {
-    .count = static_cast<uint32_t>(function.GetArguments().size()) + more,
-    .names = names,
-  };
-}
-
 }  // namespace
 
 std::unique_ptr<ParsedExpression> StructField(
@@ -67,6 +52,14 @@ std::unique_ptr<ParsedExpression> StructField(
   children.push_back(ConstantExpression::String(field.GetIdentifierName()));
   return std::make_unique<OperatorExpression>(ExpressionType::STRUCT_EXTRACT,
                                               std::move(children));
+}
+
+void QualifyParameters(Binder& binder, const DummyBinding& parameters,
+                       std::unique_ptr<ParsedExpression>& body) {
+  ColumnQualifier qualifier{binder};
+  qualifier.body_parameters = parameters;
+  std::vector<identifier_set_t> lambda_params;
+  qualifier.QualifyColumnNames(body, lambda_params);
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ReferenceTo(
@@ -122,6 +115,31 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
   return FunctionExpression::Builtin("struct_pack", std::move(fields));
 }
 
+std::vector<Identifier> ColumnQualifier::RowNames(
+  const ParsedExpression& expression) {
+  std::vector<Identifier> names;
+  if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+    return names;
+  }
+  const auto column = expression.Copy();
+  auto& name = column->Cast<ColumnRefExpression>();
+  ErrorData error;
+  const auto row = QualifyColumnName(name, error);
+  if (!row || row->GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return names;
+  }
+  const auto binding = _binder.bind_context.GetBinding(
+    QualifiedName::FromParts(name.ColumnNames()), error);
+  const auto& shown = binding->GetColumnDisplayNames();
+  names.reserve(shown.size());
+  for (idx_t i = 0; i < shown.size(); ++i) {
+    if (binding->ShownByStar(i)) {
+      names.push_back(shown[i]);
+    }
+  }
+  return names;
+}
+
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column, ErrorData& error) {
   auto& scope = _binder.bind_context;
@@ -165,19 +183,33 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveParameter(
-  const ColumnRefExpression& column) {
-  const auto& parameters = _binder.macro_binding;
+  const ColumnRefExpression& column, const DummyBinding& parameters) {
   const auto& parts = column.ColumnNames();
-  if (column.MacroParameter().IsValid() || !parameters ||
-      !(parts[0] == parameters->dummy_name ||
-        (column.column != 0 && column.column == parameters->function)) ||
-      !parameters->HasMatchingBinding(parts[1])) {
+  if (column.MacroParameter().IsValid() ||
+      !(parts[0] == parameters.dummy_name ||
+        (column.column != 0 && column.column == parameters.function)) ||
+      !parameters.HasMatchingBinding(parts[1])) {
     return nullptr;
   }
   if (auto recorder = _binder.GetRecorder()) {
-    recorder->Column(column.node, parameters->function, 1);
+    recorder->Column(column.node, parameters.function, 1);
   }
-  return ReferenceTo(column, *parameters, parts[1], 1);
+  return ReferenceTo(column, parameters, parts[1], 1);
+}
+
+std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveInBody(
+  const ColumnRefExpression& column, uint32_t& used_parts) {
+  if (column.IsQualified()) {
+    used_parts = 2;
+    if (auto parameter = ResolveParameter(column, *body_parameters)) {
+      return parameter;
+    }
+  }
+  used_parts = 1;
+  const auto& name = column.ColumnNames().front();
+  return body_parameters->HasMatchingBinding(name)
+           ? ReferenceTo(column, *body_parameters, name, 0)
+           : nullptr;
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
@@ -221,9 +253,11 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
       error = std::move(missing);
     }
   }
-  if (auto parameter = ResolveParameter(column)) {
-    used_parts = 2;
-    return parameter;
+  if (_binder.macro_binding) {
+    if (auto parameter = ResolveParameter(column, *_binder.macro_binding)) {
+      used_parts = 2;
+      return parameter;
+    }
   }
   ErrorData unused;
   if (auto base = ResolveUnqualified(column, unused)) {
@@ -261,7 +295,7 @@ bool ColumnQualifier::IsColumnOfEnclosingTable(
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::Resolve(
   ColumnRefExpression& column, ErrorData& error) {
-  if (!column.IsQualified()) {
+  if (!body_parameters && !column.IsQualified()) {
     if (!column.MacroParameter().IsValid()) {
       if (column.IsMacroArgument()) {
         return column.Copy();
@@ -275,7 +309,9 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::Resolve(
     return resolved ? std::move(resolved) : WholeRow(column);
   }
   uint32_t used_parts = 0;
-  auto resolved = ResolveQualified(column, used_parts, error);
+  auto resolved = body_parameters
+                    ? ResolveInBody(column, used_parts)
+                    : ResolveQualified(column, used_parts, error);
   if (resolved) {
     const auto& parts = column.ColumnNames();
     for (auto i = used_parts; i < parts.size(); ++i) {
@@ -328,7 +364,7 @@ void ColumnQualifier::QualifyColumnNames(
     }
     case ExpressionType::POSITIONAL_REFERENCE: {
       auto& position = expression->Cast<PositionalReferenceExpression>();
-      if (position.GetAlias().empty() && !within_function) {
+      if (position.GetAlias().empty() && !within_function && !body_parameters) {
         idx_t count = 0;
         const auto column =
           _binder.bind_context.TryPositionToColumn(position, count);
@@ -386,17 +422,14 @@ void ColumnQualifier::QualifyColumnNamesInLambda(
 
 FoundFunctions ColumnQualifier::QualifyFunction(FunctionExpression& function) {
   SDB_ASSERT(!ExpressionBinder::IsUnnestFunction(function.FunctionName()));
-  std::vector<std::string> names;
   const auto& written = function.GetQualifiedName();
-  auto found = _binder.FindFunctions(written, function.reference,
-                                     ArgumentsOf(function, names),
-                                     function.GetQueryLocation());
+  auto found = _binder.FindFunctions(function);
   if (found || function.reference || written.temporary ||
       written.schema.empty()) {
     return found;
   }
   found = _binder.FindFunctions(written.name, function.reference,
-                                ArgumentsOf(function, names, 1),
+                                WrittenArguments{function.GetArguments(), 1},
                                 function.GetQueryLocation());
   if (!found) {
     return found;

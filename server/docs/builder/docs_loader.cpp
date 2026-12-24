@@ -23,24 +23,22 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
+#include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
 #include <cerrno>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <exception>
-#include <iresearch/catalog/catalog_search_path.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -54,14 +52,16 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/cluster.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
+#include "catalog/definition.h"
+#include "catalog/lookup.h"
+#include "catalog/object.h"
+#include "catalog/oid.h"
+#include "catalog/transactions.h"
+#include "catalog/version.h"
 #include "docs/builder/docs_data.h"
 #include "docs/docs_index_data.h"
-#include "pg/catalog/oids.h"
 #include "pg/connection_context.h"
+#include "search/layout.h"
 #include "search/store.h"
 
 namespace sdb::docs {
@@ -255,19 +255,74 @@ struct Image {
   bool Complete() const noexcept { return !docs.empty() && !objects.empty(); }
 };
 
-std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
-                                   std::string_view database,
-                                   std::string_view table);
+std::string DescribeLayout(const catalog::Object& table,
+                           const search::Layout& layout) {
+  const auto* config = layout.CommittedConfig();
+  std::string text;
+  for (const auto& column : table.As<catalog::TableDefinition>().columns) {
+    absl::StrAppend(&text, column.name, " ", column.storage);
+    if (const auto* field =
+          config ? config->FindColumnInfo(column.storage) : nullptr;
+        field && field->IsTermDict()) {
+      absl::StrAppend(&text, " ", config->TermField(column.storage));
+    }
+    absl::StrAppend(&text, "\n");
+  }
+  if (config) {
+    for (const auto& key : config->keys) {
+      if (!key.expression.empty()) {
+        absl::StrAppend(&text, "content_text - ", key.field, "\n");
+      }
+    }
+  }
+  return text;
+}
 
-class Loader {
+std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
+                                   std::string_view table_name) {
+  std::vector<IndexBlob> image;
+  context.RunFunctionInTransaction([&] {
+    const duckdb::QualifiedName name{duckdb::Identifier{kSchema},
+                                     duckdb::Identifier{table_name}};
+    const auto& table = catalog::SessionLookup(context).Get(
+      catalog::NameSet::Relations, {.name = name});
+    auto& store = table.RunningAs<search::Store>();
+    store.Settle();
+    const auto& root = store.Root();
+    auto& fs = irs::Runtime::Get().InternalFiles();
+    const auto add = [&](std::string_view file) {
+      image.emplace_back(std::string{file}, irs::ReadWhole<std::string>(
+                                              context, fs,
+                                              fs.JoinPath(root, file)));
+    };
+    const auto state = store.State();
+    std::vector<const irs::Segment*> segments;
+    segments.reserve(state->entries.size());
+    for (const auto& entry : state->entries) {
+      SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
+                 "the documentation table ", table_name,
+                 " keeps rows in memory or deletes after settling");
+      const auto& segment = *entry->segment;
+      absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
+      segments.push_back(&segment);
+    }
+    image.emplace_back(std::string{kSegmentsFile},
+                       irs::WriteSegmentList(segments));
+    image.emplace_back(std::string{kLayoutFile},
+                       DescribeLayout(table, *store.CurrentLayout()));
+  });
+  absl::c_sort(image, [](const IndexBlob& lhs, const IndexBlob& rhs) {
+    return lhs.name < rhs.name;
+  });
+  return image;
+}
+
+class Loader final {
  public:
-  Loader(std::string_view database, duckdb::idx_t database_id,
-         std::span<const Doc> docs)
-    : _system{{.user = irs::StaticStrings::kDefaultUser,
-               .role = pg::kRootUser,
-               .database = database,
-               .database_id = database_id},
-              {.what = "embedded docs in database", .name = database}},
+  Loader(catalog::Oid database, std::span<const Doc> docs)
+    : _system{{.login = LoginAs(catalog::kBootstrapRole, database)},
+              {.what = "embedded docs in database",
+               .name = irs::StaticStrings::kDefaultDatabase}},
       _docs{docs} {}
 
   Image Build() {
@@ -281,12 +336,13 @@ class Loader {
       return {};
     }
     auto& context = *_system.conn->context;
-    const auto& database = ConnectionContext::Get(context).GetDatabase();
-    return {ExportImage(context, database, "docs"),
-            ExportImage(context, database, "objects")};
+    return {
+      .docs = ExportImage(context, "docs"),
+      .objects = ExportImage(context, "objects"),
+    };
   }
 
-  bool Run(const std::string& sql) {
+  bool Run(std::string_view sql) {
     auto result = _system.conn->Query(sql);
     if (!result->HasError()) {
       return true;
@@ -354,105 +410,28 @@ class Loader {
 };
 
 Image BuildImage(std::span<const Doc> docs) {
-  std::string name;
-  duckdb::idx_t oid = 0;
-  if (!catalog::ReadEntry<duckdb::DatabaseEntry>(
-        irs::StaticStrings::kDefaultDatabase,
-        [&](const duckdb::DatabaseEntry& database) {
-          name = database.name.GetIdentifierName();
-          oid = database.oid;
-        })) {
+  const auto database =
+    catalog::FindDatabase(*catalog::Transactions::Get().Published(),
+                          irs::StaticStrings::kDefaultDatabase);
+  if (database == 0) {
     SDB_ERROR(STARTUP,
               "cannot build the docs index: default database not found");
     return {};
   }
-  const auto begin = std::chrono::steady_clock::now();
+  const auto begin = absl::Now();
   try {
-    Loader loader{name, oid, docs};
+    Loader loader{database, docs};
     auto image = loader.Build();
     if (image.Complete()) {
-      SDB_INFO(STARTUP, "embedded docs indexed in database \"", name, "\" in ",
-               absl::FormatDuration(
-                 absl::FromChrono(std::chrono::steady_clock::now() - begin)));
+      SDB_INFO(STARTUP, "embedded docs indexed in ",
+               absl::FormatDuration(absl::Now() - begin));
     }
     return image;
   } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index in database \"", name,
-              "\": ", duckdb::ErrorData{e}.RawMessage());
+    SDB_ERROR(STARTUP, "cannot build the docs index: ",
+              duckdb::ErrorData{e}.RawMessage());
     return {};
   }
-}
-
-std::string DescribeLayout(const catalog::SearchTableEntry& table) {
-  const auto config = table.Storage()->Config();
-  std::string layout;
-  for (const auto& column : table.GetColumns().Logical()) {
-    const auto id = connector::TableColumnId(column);
-    absl::StrAppend(&layout, column.Name().GetIdentifierName(), " ", id);
-    if (const auto* entry = config ? config->FindColumnInfo(id) : nullptr;
-        entry && entry->IsTermDict()) {
-      absl::StrAppend(&layout, " ", config->TermField(id));
-    }
-    absl::StrAppend(&layout, "\n");
-  }
-  if (config) {
-    for (const auto& key : config->keys) {
-      if (!key.normalized_expression.empty()) {
-        absl::StrAppend(&layout, "content_text - ", key.field_id, "\n");
-      }
-    }
-  }
-  return layout;
-}
-
-std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
-                                   std::string_view database,
-                                   std::string_view table_name) {
-  std::vector<IndexBlob> image;
-  context.RunFunctionInTransaction([&] {
-    const auto entry = duckdb::Catalog::GetEntry<duckdb::TableCatalogEntry>(
-      context,
-      duckdb::QualifiedName{duckdb::Identifier{database},
-                            duckdb::Identifier{kSchema},
-                            duckdb::Identifier{table_name}},
-      duckdb::OnEntryNotFound::RETURN_NULL);
-    const auto* table =
-      dynamic_cast<const catalog::SearchTableEntry*>(entry.get());
-    if (!table) {
-      SDB_ERROR(STARTUP, "cannot build the docs index: ", kSchema, ".",
-                table_name, " is not a table in the catalog");
-      return;
-    }
-    auto& store = *table->Storage();
-    store.Settle();
-    const auto& root = store.Root();
-    auto& fs =
-      irs::Runtime::Get().InternalFiles();
-    const auto add = [&](std::string_view file) {
-      image.push_back({.name = std::string{file},
-                       .bytes = irs::ReadWhole<std::string>(
-                         context, fs, fs.JoinPath(root, file))});
-    };
-    const auto state = store.State();
-    std::vector<const irs::Segment*> segments;
-    segments.reserve(state->entries.size());
-    for (const auto& entry : state->entries) {
-      SDB_ENSURE(!entry->piece && (!entry->deleted || entry->deleted->Empty()),
-                 "the documentation table ", table_name,
-                 " keeps rows in memory or deletes after settling");
-      const auto& segment = *entry->segment;
-      absl::c_for_each(irs::SegmentFileNames(segment.Files()), add);
-      segments.push_back(&segment);
-    }
-    image.push_back({.name = std::string{kSegmentsFile},
-                     .bytes = irs::WriteSegmentList(segments)});
-    image.push_back(
-      {.name = std::string{kLayoutFile}, .bytes = DescribeLayout(*table)});
-  });
-  absl::c_sort(image, [](const IndexBlob& lhs, const IndexBlob& rhs) {
-    return lhs.name < rhs.name;
-  });
-  return image;
 }
 
 template<typename T>

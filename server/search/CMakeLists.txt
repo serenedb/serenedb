@@ -1,17 +1,15 @@
 target_sources(
     sereneserver
     PRIVATE
-        conflict_arbiter.cpp
+        compaction_claims.cpp
         engine.cpp
         hot_keys.cpp
         index_config.cpp
         layout.cpp
         log_entry.cpp
-        recovery.cpp
         row_rules.cpp
         scorer_options.cpp
         search_analyzer_impl.cpp
-        segment_claims.cpp
         store.cpp
         store_commit.cpp
         store_replay.cpp
@@ -19,6 +17,6 @@ target_sources(
         store_version.cpp
         table_keys.cpp
         task.cpp
+        wal_recovery.cpp
         writes.cpp
-        writes_keys.cpp
 )

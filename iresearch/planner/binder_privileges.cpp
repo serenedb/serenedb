@@ -58,7 +58,7 @@ const Object* GrantedOn(const sdb::catalog::CatalogView& view,
                                              : &object;
   }
   const auto* system = std::get_if<sdb::catalog::SystemRelation>(&relation);
-  return system ? system->object.get() : nullptr;
+  return system ? system->object : nullptr;
 }
 
 template<typename Matches>

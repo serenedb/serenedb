@@ -39,6 +39,7 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -337,15 +338,14 @@ class TypeParser {
       result.type = LogicalType::VARCHAR;
       result.wire = "String";
     } else if (name == "Enum8" || name == "Enum16") {
-      std::vector<std::pair<int16_t, std::string>> entries;
+      std::vector<ClickHouseEnum::Entry> entries;
       do {
         auto label = Label();
         Expect('=');
         entries.emplace_back(static_cast<int16_t>(Number()), std::move(label));
       } while (Next());
       result.type = LogicalType::VARCHAR;
-      result.labels =
-        std::make_shared<const ClickHouseEnum>(std::move(entries));
+      result.labels = std::make_unique<const ClickHouseEnum>(entries);
     } else {
       Fail();
     }
@@ -464,18 +464,22 @@ void MapLabels(const ClickHouseEnum& labels, Vector& source, Vector& target,
     duckdb::FlatVector::GetData<duckdb::string_t>(labels.labels);
   auto* out = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(target);
   auto& validity = duckdb::FlatVector::ValidityMutable(target);
+  const auto* positions = labels.positions.data();
+  const auto known = static_cast<uint32_t>(labels.positions.size());
+  const auto first = labels.first;
   for (idx_t row = 0; row != count; ++row) {
     const auto index = format.sel->get_index(row);
     if (!format.validity.RowIsValid(index)) {
       validity.SetInvalid(row);
       continue;
     }
-    const int16_t value = values[index];
-    const auto it = absl::c_lower_bound(labels.values, value);
-    out[row] =
-      it != labels.values.end() && *it == value
-        ? names[it - labels.values.begin()]
-        : duckdb::StringVector::AddString(target, absl::StrCat(value));
+    const auto at = static_cast<uint32_t>(int32_t{values[index]} - first);
+    const auto position =
+      at < known ? positions[at] : ClickHouseEnum::kUnknown;
+    out[row] = position != ClickHouseEnum::kUnknown
+                 ? names[position]
+                 : duckdb::StringVector::AddString(
+                     target, absl::StrCat(int32_t{values[index]}));
   }
   duckdb::StringVector::AddHeapReference(target, labels.labels);
 }
@@ -495,27 +499,29 @@ std::string Literals(const std::vector<duckdb::Value>& values) {
 
 }  // namespace
 
-std::optional<ClickHouseType> ParseClickHouseType(std::string_view text) {
-  return TypeParser{text}.Parse();
-}
-
-ClickHouseEnum::ClickHouseEnum(
-  std::vector<std::pair<int16_t, std::string>> entries)
+ClickHouseEnum::ClickHouseEnum(std::span<const Entry> entries)
   : labels{LogicalType::VARCHAR, std::max<idx_t>(entries.size(), 1)} {
-  absl::c_sort(entries);
+  if (entries.empty()) {
+    return;
+  }
+  const auto [low, high] =
+    absl::c_minmax_element(entries, [](const Entry& left, const Entry& right) {
+      return left.value < right.value;
+    });
+  first = low->value;
+  positions.assign(high->value - first + 1, kUnknown);
   auto* names = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(labels);
-  values.reserve(entries.size());
-  for (const auto& [value, label] : entries) {
-    names[values.size()] = duckdb::StringVector::AddString(labels, label);
-    values.push_back(value);
+  for (size_t i = 0; i != entries.size(); ++i) {
+    names[i] = duckdb::StringVector::AddString(labels, entries[i].label);
+    positions[entries[i].value - first] = static_cast<int32_t>(i);
   }
 }
 
 void AddClickHouseColumn(catalog::RemoteObject& object, ClickHouseOwn& own,
                          std::string name, std::string type,
                          bool binary_as_blob) {
-  auto quoted = ClickHouseName(name);
-  auto parsed = ParseClickHouseType(type);
+  auto quoted = QuotedName(kClickHouseDialect, name);
+  auto parsed = TypeParser{type}.Parse();
   const bool blob =
     binary_as_blob && (type == "String" || type.starts_with("FixedString("));
   auto logical = blob     ? LogicalType{LogicalType::BLOB}
@@ -685,6 +691,11 @@ LogicalType ClickHouseSendType(const LogicalType& type) {
   }
 }
 
+LogicalType ClickHouseStoredType(const LogicalType& type) {
+  const auto parsed = TypeParser{ClickHouseTypeName(type, true)}.Parse();
+  return parsed ? parsed->type : LogicalType{LogicalType::VARCHAR};
+}
+
 std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
   const auto child_name = [](const LogicalType& child) {
     return ClickHouseTypeName(child, !IsCompound(child));
@@ -741,7 +752,8 @@ std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
         for (idx_t i = 0; i != size; ++i) {
           absl::StrAppend(
             &text, i == 0 ? "" : ", ",
-            ClickHouseText(duckdb::EnumType::GetString(type, i).AsView()),
+            QuotedText(kClickHouseDialect,
+                       duckdb::EnumType::GetString(type, i).AsView()),
             " = ", i + 1);
         }
         return absl::StrCat(text, ")");
@@ -754,8 +766,9 @@ std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
         for (idx_t i = 0; i != duckdb::StructType::GetChildCount(type); ++i) {
           absl::StrAppend(
             &text, i == 0 ? "" : ", ",
-            ClickHouseName(duckdb::StructType::GetChildName(type, i)), " ",
-            child_name(duckdb::StructType::GetChildType(type, i)));
+            QuotedName(kClickHouseDialect,
+                       duckdb::StructType::GetChildName(type, i)),
+            " ", child_name(duckdb::StructType::GetChildType(type, i)));
         }
         return absl::StrCat(text, ")");
       }
@@ -773,7 +786,7 @@ std::string ClickHouseTypeName(const LogicalType& type, bool nullable) {
 
 std::string ClickHouseLiteral(const duckdb::Value& value) {
   std::string out;
-  if (kClickHouseDialect.AppendConstant(out, value)) {
+  if (kClickHouseDialect.append_constant(out, value)) {
     return out;
   }
   switch (value.type().id()) {
@@ -800,7 +813,7 @@ std::string ClickHouseLiteral(const duckdb::Value& value) {
       return absl::StrCat("fromUnixTimestamp64Micro(", timestamp.value, ")");
     }
     case LogicalTypeId::UUID:
-      return absl::StrCat("toUUID(", ClickHouseText(value.ToString()), ")");
+      return absl::StrCat("toUUID('", value.ToString(), "')");
     case LogicalTypeId::LIST:
       return absl::StrCat("[", Literals(duckdb::ListValue::GetChildren(value)),
                           "]");
@@ -821,7 +834,7 @@ std::string ClickHouseLiteral(const duckdb::Value& value) {
                       }),
         ")");
     default:
-      return ClickHouseText(value.ToString());
+      return QuotedText(kClickHouseDialect, value.ToString());
   }
 }
 

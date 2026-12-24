@@ -533,7 +533,6 @@ Expression:
     - AtTimeZoneExpressionTail
     - PrefixExpression
     - ConstantLiteral
-    - ColumnReference
     - Parameter
     - AnonymousParameter
     - QuestionMarkNumberedParameter
@@ -1450,8 +1449,6 @@ String:
     - RealType
     - SmallintType
     - AlterGroupAction
-    - JobBody
-    - JobScript
     - MacroOrFunction
     - MemberOptionName
     - PasswordEncryption
@@ -1550,9 +1547,6 @@ Bool:
     - GeneratedColumnType
     - VirtualGeneratedColumn
     - StoredGeneratedColumn
-    - ConstraintTiming
-    - ImmediateConstraint
-    - DeferredConstraint
     - KeyActions
     - UpdateFirstKeyActions
     - DeleteFirstKeyActions
@@ -1705,6 +1699,14 @@ Value:
     - TrueLiteral
     - FalseLiteral
     - IsLiteralValue
+
+ConstraintCheckMode:
+  type: "ConstraintCheckMode"
+  by_value: false
+  rules:
+    - ConstraintTiming
+    - ImmediateConstraint
+    - DeferredConstraint
 
 TriggerTiming:
   type: "TriggerTiming"
@@ -1978,21 +1980,27 @@ overrides:
   ColIdType: "std::pair<Identifier, LogicalType>"
   ColIdTypeList: "child_list_t<LogicalType>"
   # create_job.gram
+  JobBody:
+    type: "JobBodyClause"
+    by_value: true
+  JobScript:
+    type: "JobBodyClause"
+    by_value: true
   JobStatement:
-    type: "std::string"
+    type: "JobBodyClause"
     by_value: true
     pass_location: true
   # create_place.gram
   ServerOption: "ServerOption"
   # create_index.gram
   RelOption:
-    type: "std::pair<Identifier, SharedExpression>"
+    type: "OptionClause"
     by_value: true
   IndexOpclass:
     type: "OpclassClause"
     by_value: true
   IndexOpclassOption:
-    type: "std::pair<Identifier, SharedExpression>"
+    type: "OptionClause"
     by_value: true
   # create_macro.gram
   MacroDefinition:
@@ -2057,6 +2065,10 @@ overrides:
     by_value: true
     pass_location: true
   AnyAllOperator: "std::pair<std::string, bool>"
+  ColumnReference:
+    type: "std::unique_ptr<ParsedExpression>"
+    by_value: true
+    pass_location: true
   CaseWhenThen:
     type: "CaseCheck"
     by_value: true

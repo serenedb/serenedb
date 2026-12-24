@@ -28,7 +28,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -41,14 +41,15 @@ namespace sdb::search {
 
 struct RowsToCheck {
   irs::SegmentView segment;
-  std::shared_ptr<const irs::DocumentMask> rows;
+  std::optional<irs::DocumentMask> rows;
 };
 
 std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
                                    const StoreVersion& seen);
 uint64_t CountRows(std::span<const RowsToCheck> rows) noexcept;
 
-void ScanRows(duckdb::ClientContext& context, const RowsToCheck& rows,
+void ScanRows(duckdb::ClientContext& context, const irs::SegmentView& segment,
+              const irs::DocumentMask* rows,
               std::span<const connector::ColumnId> columns,
               const std::vector<duckdb::LogicalType>& types,
               absl::FunctionRef<void(duckdb::DataChunk& chunk)> visit);

@@ -30,8 +30,8 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/common/arrow/arrow_schema_util.hpp>
-#include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/database_connector/query_log.hpp>
@@ -55,6 +55,8 @@ using duckdb::idx_t;
 using duckdb::LogicalTypeId;
 
 constexpr size_t kErrorBytes = 64 << 10;
+constexpr size_t kLongStatement = 64 << 10;
+constexpr size_t kStatementElements = 500'000;
 constexpr idx_t kBatchRows = 32 * STANDARD_VECTOR_SIZE;
 constexpr idx_t kBlockRows = 1 << 20;
 constexpr idx_t kBlockBytes = 16 << 20;
@@ -162,13 +164,19 @@ ArrowIpcCodec CodecOf(ClickHouseCompression compression) {
 std::string UrlOf(const ClickHouseChannel& channel,
                   const ClickHouseRequest& request, std::string_view id) {
   auto url = absl::StrCat(
-    channel.settings->url, "&output_format_arrow_compression_method=",
-    CompressionMethod(request.bulk ? channel.settings->compression
+    channel.settings.url, "&output_format_arrow_compression_method=",
+    CompressionMethod(request.bulk ? channel.settings.compression
                                    : ClickHouseCompression::None),
     "&query_id=", id, request.params);
   if (request.bulk) {
     absl::StrAppend(&url, "&max_block_size=", kBlockRows,
                     "&preferred_block_size_bytes=", kBlockBytes);
+  }
+  if (const auto size = request.sql.size(); size > kLongStatement) {
+    const auto elements = std::max(size, kStatementElements);
+    absl::StrAppend(&url, "&max_query_size=", size + 1,
+                    "&max_ast_elements=", elements,
+                    "&max_expanded_ast_elements=", elements);
   }
   duckdb::Value timeout;
   if (request.timed &&
@@ -298,13 +306,14 @@ ClickHouseSettings::ClickHouseSettings(const catalog::Options& options) {
     port = secure ? 8443 : 8123;
   }
   const bool bracket = host.contains(':');
-  url = absl::StrCat(
-    secure ? "https://" : "http://", bracket ? "[" : "", host,
-    bracket ? "]" : "", ":", port,
-    "/?database=", duckdb::StringUtil::URLEncode(database),
-    "&default_format=ArrowStream&output_format_arrow_string_as_string=1"
-    "&output_format_arrow_low_cardinality_as_dictionary=1"
-    "&input_format_null_as_default=0");
+  url =
+    absl::StrCat(secure ? "https://" : "http://", bracket ? "[" : "", host,
+                 bracket ? "]" : "", ":", port,
+                 "/?default_format=ArrowStream"
+                 "&output_format_arrow_string_as_string=1"
+                 "&output_format_arrow_low_cardinality_as_dictionary=1"
+                 "&input_format_null_as_default=0&database=");
+  irs::aws::AppendUriEncoded(url, database, true);
 }
 
 ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
@@ -315,8 +324,8 @@ ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
     _id{duckdb::UUID::ToString(duckdb::UUID::GenerateRandomUUID())},
     _url{UrlOf(channel, request, _id)},
     _content_type{request.content_type},
-    _headers{{{"X-ClickHouse-User", channel.settings->user},
-              {"X-ClickHouse-Key", channel.settings->password},
+    _headers{{{"X-ClickHouse-User", channel.settings.user},
+              {"X-ClickHouse-Key", channel.settings.password},
               {"Content-Type", _content_type}}},
     _body{request.body.empty() ? std::vector<std::span<const char>>{_sql}
                                : request.body},
@@ -326,9 +335,9 @@ ClickHouseExchange::ClickHouseExchange(const ClickHouseChannel& channel,
       .url = _url,
       .headers = std::span{_headers}.first(_content_type.empty() ? 2 : 3),
       .body = _body,
+      .once = request.writes,
     },
-    _reader{_request, _options},
-    _writes{request.writes} {
+    _reader{_request, _options} {
   const auto start = absl::Now();
   const bool answered = [&] {
     const duckdb::TaskScheduler::BlockingScope blocking;
@@ -390,14 +399,14 @@ void ClickHouseExchange::Cancel() const {
           sql = absl::StrCat("KILL QUERY WHERE query_id = '", _id,
                              "' ASYNC")] {
       const irs::http::Header headers[] = {
-        {"X-ClickHouse-User", settings->user},
-        {"X-ClickHouse-Key", settings->password},
+        {"X-ClickHouse-User", settings.user},
+        {"X-ClickHouse-Key", settings.password},
       };
       const std::span<const char> body[] = {sql};
       irs::http::Fetch(
         {
           .method = irs::http::Method::Post,
-          .url = settings->url,
+          .url = settings.url,
           .headers = headers,
           .body = body,
         },
@@ -412,10 +421,14 @@ void ClickHouseExchange::ThrowUnanswered() {
     Cancel();
   }
   _channel.context.InterruptCheck();
+  if (result.interrupted) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
+  }
   if (result.unsent) {
     catalog::ThrowCannotConnect(_channel.server, result.error);
   }
-  if (_writes) {
+  if (_request.once) {
     catalog::ThrowNotConfirmed(_channel.server, "statement");
   }
   catalog::ThrowConnectionLost(_channel.server, result.error);

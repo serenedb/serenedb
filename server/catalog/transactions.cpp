@@ -39,9 +39,9 @@
 
 #include "catalog/record.h"
 #include "catalog/sequence.h"
-#include "search/recovery.h"
 #include "search/task.h"
 #include "search/version_chain.tpp"
+#include "search/wal_recovery.h"
 #include "server/utils/lifecycle.h"
 
 namespace sdb::catalog {
@@ -64,7 +64,7 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
     }
     checkpoint.covered = std::max(end.value_or(0), log.Covered());
     SDB_PARK_ONCE_ON_FAILURE("pause_cover_before_collect");
-    tables = search::CaptureStores(view);
+    tables = search::CaptureSnapshot(view);
     for (const auto& [store, _] : tables) {
       if (store->IsBroken()) {
         return absl::FailedPreconditionError(absl::StrCat(
@@ -79,10 +79,10 @@ absl::StatusOr<std::optional<Transactions::Checkpoint>> Capture(
   }
   checkpoint.oids = transactions.PeekOid();
   SDB_PARK_ONCE_ON_FAILURE("pause_cover_after_collect");
-  auto rows = search::RowRecords(tables, context);
+  auto rows = search::SnapshotRecords(tables, context);
   irs::containers::ReserveMore(checkpoint.records, rows.size());
   absl::c_move(rows, std::back_inserter(checkpoint.records));
-  checkpoint.file_ids = search::SegmentsOf(tables);
+  checkpoint.file_ids = search::SnapshotFileIds(tables);
   log.Sync(checkpoint.covered);
   return checkpoint;
 }

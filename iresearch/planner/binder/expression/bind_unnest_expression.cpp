@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -16,10 +15,10 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -109,6 +108,13 @@ static std::unique_ptr<Expression> ExpandStructFields(ClientContext &context, st
 		}
 	}
 	return std::make_unique<BoundExpandedExpression>(std::move(struct_expressions));
+}
+
+static void NameFields(std::span<const std::unique_ptr<Expression>> fields, std::span<const Identifier> names) {
+	SDB_ASSERT(names.empty() || names.size() == fields.size());
+	for (idx_t i = 0; i < names.size(); i++) {
+		fields[i]->SetAlias(names[i]);
+	}
 }
 
 void SelectBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
@@ -300,6 +306,8 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 
 	// Single-arg unnest: supports recursive, struct unnest, etc.
 	UnnestLevelGuard unnest_level_guard(unnest_level);
+	const auto row_names =
+	    max_depth == 1 ? ColumnQualifier(binder).RowNames(args[0].GetExpression()) : std::vector<Identifier> {};
 	auto child = expression_binder.BindChild(args[0].GetExpressionMutable(), depth, error);
 	if (error.HasError()) {
 		return BindResult(std::move(error));
@@ -389,6 +397,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	// now perform struct unnests, if any
 	if (struct_unnests > 0) {
 		unnest_expr = ExpandStructFields(context, std::move(unnest_expr), struct_unnests, keep_parent_names);
+		NameFields(unnest_expr->Cast<BoundExpandedExpression>().GetChildren(), row_names);
 	}
 	if (set_returning && unnest_expr->GetReturnType().id() == LogicalTypeId::STRUCT &&
 	    StructType::GetChildCount(unnest_expr->GetReturnType()) == 1) {
@@ -462,8 +471,11 @@ BindResult SelectBinder::BindStar(StarExpression &expr, idx_t depth, bool root_e
 		return BindResult(BinderException(
 		    expr, "Cannot extract field from expression \"%s\" because it is not a struct", expr.ToString()));
 	}
+	const auto row_names = ColumnQualifier(binder).RowNames(*parsed);
 	if (!struct_expr->HasSubquery()) {
-		return BindResult(ExpandStructFields(context, std::move(struct_expr), 1, false));
+		auto expanded = ExpandStructFields(context, std::move(struct_expr), 1, false);
+		NameFields(expanded->Cast<BoundExpandedExpression>().GetChildren(), row_names);
+		return BindResult(std::move(expanded));
 	}
 	const auto type = struct_expr->GetReturnType();
 	const bool tuple = type.id() == LogicalTypeId::TUPLE;
@@ -484,6 +496,7 @@ BindResult SelectBinder::BindStar(StarExpression &expr, idx_t depth, bool root_e
 		                       : CreateBoundStructExtract(context, std::move(source), children[i].second,
 		                                                  {children[i].first.GetIdentifierName()}, false));
 	}
+	NameFields(fields, row_names);
 	return BindResult(std::make_unique<BoundExpandedExpression>(std::move(fields)));
 }
 

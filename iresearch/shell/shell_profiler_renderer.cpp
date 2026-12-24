@@ -239,32 +239,15 @@ static std::string WriteProfileAndOpen(ShellState &state, const std::string &htm
 //! extension (and a catalog query), so it lives in the CLI rather than in core's HTMLTreeRenderer.
 class ShellHTMLTreeRenderer : public duckdb::HTMLTreeRenderer {
 protected:
-	std::string FormatSQL(const std::string &sql) override {
-		auto &state = ShellState::Get();
-		if (sql.empty() || !state.conn) {
+	std::string FormatSQL(const std::string &sql) final {
+		if (sql.empty()) {
 			return sql;
 		}
-		auto &context = *state.conn->context;
-		try {
-			duckdb::Connection con(*context.db);
-			auto prepared = con.Prepare("SELECT sdb_format_sql($1)");
-			if (!prepared || prepared->HasError()) {
-				return sql;
-			}
-			std::vector<duckdb::Value> params;
-			params.emplace_back(sql);
-			auto result = prepared->Execute(params);
-			if (!result || result->HasError()) {
-				return sql;
-			}
-			auto chunk = result->Fetch();
-			if (!chunk || chunk->size() == 0 || chunk->GetValue(0, 0).IsNull()) {
-				return sql;
-			}
-			return chunk->GetValue(0, 0).ToString();
-		} catch (const std::exception &) {
-			return sql;
-		}
+		duckdb::Connection connection;
+		std::string formatted;
+		const auto result = ShellState::Get().ExecuteSQLSingleValue(
+		    connection, absl::StrCat("SELECT sdb_format_sql(", SQLString::ToString(sql), ")"), formatted);
+		return result == ExecuteSQLSingleValueResult::SUCCESS ? formatted : sql;
 	}
 };
 

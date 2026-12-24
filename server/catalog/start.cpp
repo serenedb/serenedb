@@ -61,8 +61,8 @@
 #include "catalog/search_path.h"
 #include "catalog/transactions.h"
 #include "network/credentials.h"
-#include "search/recovery.h"
 #include "search/store.h"
+#include "search/wal_recovery.h"
 
 namespace sdb::catalog {
 namespace {
@@ -651,13 +651,13 @@ void StartCatalog(const CatalogStart& start) {
   const auto stores = search::StoresOf(*version);
   bool tidy = true;
   context.RunFunctionInTransaction(
-    [&] { tidy = search::RecoverStores(context, stores); });
+    [&] { tidy = search::RecoverSearchStorages(context, stores); });
   if (sweep) {
     tidy = RemoveOrphans(listings, paths) && tidy;
   }
   ReleaseDroppedLocations();
   EndStorageWork(tidy);
-  search::PreloadSegments(stores);
+  search::PreloadLocalSegments(stores);
 }
 
 void LogStop() {
@@ -736,7 +736,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
     object->running = store;
     stores.push_back(std::move(store));
   }
-  search::RecoverStores(context, stores);
+  search::RecoverSearchStorages(context, stores);
   for (const auto& store : stores) {
     store->RequireReadable();
   }

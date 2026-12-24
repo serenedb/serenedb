@@ -77,13 +77,13 @@ void Clear(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
   if (const auto& name = input.bind_data->Cast<ClearedServer>().name;
       !name.empty()) {
     const duckdb::QualifiedName asked{duckdb::Identifier{name}};
-    const auto server =
-      lookup.GetPlace({.name = asked, .use = AclMode::Usage});
-    if (server->header.kind != Kind::Server) {
+    const auto& server =
+      lookup.Get(NameSet::Places, {.name = asked, .use = AclMode::Usage});
+    if (server.header.kind != Kind::Server) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                       ERR_MSG("\"", name, "\" is not a foreign server"));
     }
-    server->RunningAs<RunningServer>().Forget();
+    server.RunningAs<RunningServer>().Forget();
   } else {
     const auto forget = [&](std::string_view, const ObjectPtr& place) {
       if (place->header.kind == Kind::Server && lookup.Sees(*place)) {

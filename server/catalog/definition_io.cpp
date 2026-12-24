@@ -42,7 +42,7 @@ concept Tree = std::is_same_v<T, ParsedExpression> || std::is_same_v<T, QueryNod
 template<typename Context, Tree T>
 void SerdeWrite(Context ctx, const std::shared_ptr<const T>& tree) {
   auto& sink = ctx.io();
-  sink.OnNullableBegin(tree != nullptr);
+  sink.OnNullableBegin(static_cast<bool>(tree));
   if (tree) {
     sink.OnObjectBegin();
     tree->Serialize(sink);

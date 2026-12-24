@@ -23,41 +23,67 @@
 #include <iresearch/common/enums/order_type.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/planner/expression.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <string>
 #include <string_view>
 
 namespace sdb::remote {
 
-class SqlDialect {
- public:
-  virtual ~SqlDialect() = default;
+enum class Escape : uint8_t {
+  Double,
+  Backslash,
+};
 
-  virtual void AppendName(std::string& out, std::string_view name) const = 0;
-  virtual void AppendText(std::string& out, std::string_view text) const = 0;
-  virtual bool AppendConstant(std::string& out,
-                              const duckdb::Value& value) const = 0;
-  virtual void AppendField(std::string& out, std::string_view parent,
-                           std::string_view name) const = 0;
-  virtual void AppendType(std::string& out,
-                          const duckdb::LogicalType& type) const = 0;
-  virtual bool AppendOrder(std::string& out, std::string_view column,
-                           const duckdb::LogicalType& type,
-                           std::string_view remote_type,
-                           duckdb::OrderType order,
-                           duckdb::OrderByNullType nulls) const = 0;
-  virtual bool AppendRowIdFilter(std::string& out,
-                                 const duckdb::Expression& filter) const {
-    return false;
-  }
+struct SqlOrder {
+  std::string_view column;
+  const duckdb::LogicalType& type;
+  std::string_view remote_type;
+  bool descending = false;
+  bool nulls_first = false;
+};
 
-  virtual std::string_view NoColumn() const noexcept { return "NULL"; }
-  virtual std::string_view TextCollation() const noexcept { return {}; }
-  virtual bool ComparesNulls() const noexcept { return false; }
-  virtual bool NestsEverything() const noexcept { return false; }
-  virtual bool EscapesBackslash() const noexcept { return false; }
-  virtual std::string_view OrderSetting() const noexcept = 0;
-  virtual std::string_view FilterSetting() const noexcept = 0;
+struct SqlSyntax {
+  std::string_view schema = "SCHEMA";
+  std::string_view stored = " GENERATED ALWAYS AS (";
+  std::string_view stored_end = ") STORED";
+  std::string_view computed = " GENERATED ALWAYS AS (";
+  std::string_view computed_end = ")";
+  std::string_view security_invoker = " WITH (security_invoker = true)";
+  std::string_view change_column = "ALTER COLUMN ";
+  std::string_view set_type = " TYPE ";
+  std::string_view set_default = " SET DEFAULT ";
+  std::string_view drop_default = " DROP DEFAULT";
+  std::string_view engine;
+  std::string (*literal)(const duckdb::Value& value) = nullptr;
+  bool constraints = true;
+  bool conversions = true;
+  bool cascades = true;
+  bool serials = true;
+  bool indexes = true;
+  bool types = true;
+  bool replaces_tables = false;
+  bool conditional_views = false;
+  bool renames_by_path = false;
+  bool comments_by_alter = false;
+};
+
+struct SqlDialect {
+  char name_quote = '"';
+  Escape escape = Escape::Double;
+  std::string_view no_column = "NULL";
+  std::string_view text_collation;
+  bool compares_nulls = false;
+  bool nests_everything = false;
+  bool (*append_constant)(std::string& out, const duckdb::Value& value);
+  void (*append_field)(std::string& out, std::string_view parent,
+                       std::string_view name) = nullptr;
+  bool (*append_order)(std::string& out, const SqlOrder& order) = nullptr;
+  bool (*pushes_filters)(const duckdb::ClientContext& context) = nullptr;
+  bool (*pushes_order)(const duckdb::ClientContext& context) = nullptr;
+  duckdb::LogicalType (*stored_type)(const duckdb::LogicalType& type) = nullptr;
+  std::string (*type_name)(const duckdb::LogicalType& type,
+                           bool nullable) = nullptr;
+  SqlSyntax syntax;
 };
 
 }  // namespace sdb::remote

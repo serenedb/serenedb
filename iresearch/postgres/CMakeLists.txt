@@ -6,7 +6,6 @@ build_extension_library(
   postgres_reader.cpp
   postgres_session.cpp
   postgres_source.cpp
-  postgres_statement.cpp
   postgres_transaction.cpp
   postgres_types.cpp
   postgres_writer.cpp)

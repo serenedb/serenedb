@@ -23,6 +23,7 @@
 #include "iresearch/main/client_context_state.hpp"
 #include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/external_dependencies.hpp"
+#include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/table_description.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
@@ -44,7 +45,6 @@ class CopyOutputGate;
 class DatabaseInstance;
 class FileOpener;
 class LogicalOperator;
-class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
 class SQLStatement;
@@ -65,11 +65,6 @@ class Connection;
 class PhysicalTransaction;
 class RegisteredStateManager;
 struct TransactionInfo;
-
-struct StatementSignature {
-	std::vector<Identifier> names;
-	std::vector<LogicalType> types;
-};
 
 //! Interrupt state for the client context
 enum class ClientInterruptState : uint8_t { NOT_INTERRUPTED, INTERRUPTED, INTERRUPTS_SUPPRESSED };

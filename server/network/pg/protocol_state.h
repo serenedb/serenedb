@@ -26,7 +26,6 @@
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>

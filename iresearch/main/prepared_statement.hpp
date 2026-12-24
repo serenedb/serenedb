@@ -29,7 +29,11 @@ namespace duckdb {
 class LogicalOperator;
 class ClientContext;
 class SQLStatement;
-struct StatementSignature;
+
+struct StatementSignature {
+	std::vector<Identifier> names;
+	std::vector<LogicalType> types;
+};
 
 //! The metadata of a prepared statement, as it was prepared
 struct PreparedStatementInfo {

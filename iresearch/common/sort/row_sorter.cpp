@@ -306,7 +306,7 @@ void RowSorter::Finish(Local& local) {
   }
   local.unit.reset();
   _collecting.fetch_sub(1, std::memory_order_relaxed);
-  if (!local.pieces.empty()) {
+  if (!local.pieces.empty() || local.pieces_bytes != 0) {
     AddPieces(local);
   }
   MakeRoomToMerge();

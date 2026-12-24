@@ -50,17 +50,18 @@ public:
 				operation(unit);
 			}
 		} catch (std::exception &ex) {
-			absl::MutexLock guard(lock);
+			const absl::MutexLock guard(lock);
 			error = ErrorData(ex);
+			step.is_over = true;
 			throw;
 		}
 
-		absl::MutexLock guard(lock);
-		step.finished += finished;
-		const auto done = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
-			return error.HasError() || step.finished >= units;
-		};
-		lock.Await(absl::Condition(&done));
+		{
+			const absl::MutexLock guard(lock);
+			step.finished += finished;
+			step.is_over = step.is_over || step.finished >= units;
+		}
+		const absl::ReaderMutexLock guard(lock, absl::Condition(&step.is_over));
 		if (error.HasError()) {
 			error.Throw();
 		}
@@ -70,6 +71,7 @@ private:
 	struct Step {
 		std::atomic<idx_t> started {0};
 		idx_t finished = 0;
+		bool is_over = false;
 	};
 
 	absl::Mutex lock;

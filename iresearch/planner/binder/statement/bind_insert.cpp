@@ -576,8 +576,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	const auto unknown = [&](const ColumnDefinition &column) {
 		return omitted(column) && column.Category() == TableColumnType::REMOTE_DEFAULT;
 	};
-	// set up the columns on which to join
-	std::vector<std::vector<Identifier>> all_distinct_on_columns;
 	if (on_conflict_info.indexed_columns.empty()) {
 		if (arbiters.empty()) {
 			throw BinderException("There are no UNIQUE/PRIMARY KEY constraints that refer to this table, specify ON "
@@ -596,7 +594,8 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 			if (!key.contains(column.Physical().index) || !omitted(column)) {
 				continue;
 			}
-			if (unknown(column) && column.DefaultSQL().IsNull()) {
+			if (unknown(column) && column.DefaultSQL().IsNull() &&
+			    !table.catalog.Supports(RemoteCapability::UNIQUE_KEYS)) {
 				throw BinderException("ON CONFLICT cannot check the key column \"%s\": the INSERT leaves it to the "
 				                      "default of an attached table",
 				                      column.Name().GetIdentifierName());
@@ -609,7 +608,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		std::vector<std::unique_ptr<ParsedExpression>> join_conditions;
 		for (auto &indexed_columns : arbiters) {
 			std::vector<std::unique_ptr<ParsedExpression>> and_children;
-			std::vector<Identifier> distinct_on_columns;
 			for (auto &column : columns.Physical()) {
 				if (!indexed_columns.count(column.Physical().index)) {
 					continue;
@@ -622,10 +620,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 				auto new_condition =
 				    std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL, std::move(lhs), std::move(rhs));
 				and_children.push_back(std::move(new_condition));
-				distinct_on_columns.emplace_back(column.Name());
-			}
-			if (!per_row) {
-				all_distinct_on_columns.push_back(std::move(distinct_on_columns));
 			}
 			join_conditions.push_back(ConjunctionExpression::Conjoin(std::move(and_children)));
 		}
@@ -642,9 +636,6 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 		merge_into->node->join_condition = std::move(join_condition);
 	} else {
-		if (!per_row && !arbiters.empty()) {
-			all_distinct_on_columns.emplace_back(on_conflict_info.indexed_columns);
-		}
 		merge_into->node->using_columns = on_conflict_info.indexed_columns;
 	}
 
@@ -695,12 +686,17 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		}
 	}
 	// push DISTINCT ON(unique_columns)
-	for (auto &distinct_on_columns : all_distinct_on_columns) {
+	if (per_row) {
+		arbiters.clear();
+	}
+	for (auto &key : arbiters) {
 		auto distinct_stmt = std::make_unique<SelectStatement>();
 		auto select_node = std::make_unique<SelectNode>();
 		auto distinct = std::make_unique<DistinctModifier>();
-		for (auto &col : distinct_on_columns) {
-			distinct->distinct_on_targets.push_back(ProposedValue(columns.GetColumn(col), true));
+		for (auto &column : columns.Physical()) {
+			if (key.contains(column.Physical().index)) {
+				distinct->distinct_on_targets.push_back(ProposedValue(column, true));
+			}
 		}
 		select_node->modifiers.push_back(std::move(distinct));
 		select_node->select_list.push_back(std::make_unique<StarExpression>());

@@ -24,10 +24,10 @@ DROP TEXT SEARCH DICTIONARY hov_sparse;
 
 
 query
-SELECT cardinality(classify_text('banana bread', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2147483647)) =
-       cardinality(classify_text('banana bread', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 1000000)) AS labels,
-       cardinality(find_nearest_words('salt', model_location := '${RESOURCES}/tests/iresearch/model_skipgram_tiny.bin', top_k := 2147483647)) =
-       cardinality(find_nearest_words('salt', model_location := '${RESOURCES}/tests/iresearch/model_skipgram_tiny.bin', top_k := 1000000)) AS words;
+SELECT cardinality(classify_text('banana bread', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2147483647)) =
+       cardinality(classify_text('banana bread', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 1000000)) AS labels,
+       cardinality(find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin', top_k := 2147483647)) =
+       cardinality(find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_skipgram_tiny.bin', top_k := 1000000)) AS words;
 ----
 labels	words
 t	t

@@ -6,7 +6,6 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/single_row_check.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
@@ -207,6 +206,19 @@ static bool IsMultiColumnComparison(const BoundSubqueryExpression &expr) {
 		}
 	}
 	return false;
+}
+
+static std::unique_ptr<Expression> CheckSingleRow(ClientContext &context, std::unique_ptr<Expression> row_count,
+                                                  std::unique_ptr<Expression> value) {
+	auto several_rows = BoundComparisonExpression::Create(ExpressionType::COMPARE_GREATERTHAN, std::move(row_count),
+	                                                      std::make_unique<BoundConstantExpression>(Value::BIGINT(1)));
+	std::vector<std::unique_ptr<Expression>> message;
+	message.push_back(std::make_unique<BoundConstantExpression>(
+	    Value("More than one row returned by a subquery used as an expression - scalar subqueries can only "
+	          "return a single row.")));
+	auto error = BindBuiltinScalarFunction(context, ErrorFun::Name, std::move(message));
+	error->SetReturnType(value->GetReturnType());
+	return std::make_unique<BoundCaseExpression>(std::move(several_rows), std::move(error), std::move(value));
 }
 
 static std::unique_ptr<Expression> PlanUncorrelatedSubquery(Binder &binder, BoundSubqueryExpression &expr,

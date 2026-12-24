@@ -12,7 +12,6 @@
 
 namespace duckdb {
 
-class RecursiveCTEKeyedLocalState;
 struct RecursiveCTEKeyDeltaState;
 struct AuxiliaryDataSet;
 class StringHeap;

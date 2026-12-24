@@ -29,7 +29,6 @@ add_library_unity(
   binder_privileges.cpp
   bind_context.cpp
   planner.cpp
-  single_row_check.cpp
   statement_preprocessor.cpp
   logical_operator_deep_copy.cpp
   logical_operator_visitor.cpp

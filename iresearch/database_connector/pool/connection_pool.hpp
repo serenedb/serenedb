@@ -14,11 +14,8 @@
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pooled_connection.hpp"
 #include "iresearch/database_connector/pool/thread_local_connection_cache.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-
-namespace duckdb {
-class ClientContext;
-} // namespace duckdb
 
 namespace dbconnector {
 namespace pool {

@@ -13,7 +13,6 @@
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pool_exception.hpp"
-#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 

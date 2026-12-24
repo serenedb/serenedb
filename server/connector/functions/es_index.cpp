@@ -22,6 +22,7 @@
 #include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <simdjson.h>
 
@@ -124,20 +125,6 @@ std::string KeywordKeySql(std::string_view column, const EsFieldMapping& field,
       ? KeywordSql(column, limit)
       : duckdb::SQLIdentifier::ToString(duckdb::Identifier{column}),
     normalization);
-}
-
-// Of a column, without its subfields.
-EsFieldMapping ColumnMapping(const duckdb::ColumnDefinition& column,
-                             std::string_view type) {
-  EsFieldMapping field{.type = std::string{type}};
-  for (const auto& [tag, value] : column.Tags()) {
-    std::string_view parameter = tag;
-    if (tag != kEsTypeTag && !tag.starts_with(kEsFieldsTag) &&
-        absl::ConsumePrefix(&parameter, kEsParameterTag)) {
-      field.parameters.emplace(parameter, value);
-    }
-  }
-  return field;
 }
 
 duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
@@ -720,6 +707,7 @@ constexpr auto kEsFixedParameters = std::to_array<std::string_view>({
   "index_options",
   "norms",
   "normalizer",
+  "null_value",
   "similarity",
   "store",
 });
@@ -811,7 +799,7 @@ std::string EsMappings(duckdb::ClientContext& context,
     sb.AppendRaw(R"(:{"type":")");
     sb.AppendRaw(es_type);
     sb.AppendRaw('"');
-    const auto field = ColumnMapping(column, es_type);
+    const auto field = EsColumnMapping(column, es_type);
     for (const auto& [parameter, value] : field.parameters) {
       if (value != kEsNoIgnoreAbove) {
         AppendEsParameter(sb, parameter, value);
@@ -869,6 +857,52 @@ std::string_view CheckScorers(std::string_view name,
     similarities.ScorerOf(absl::StrCat(name, ".", sub), mapping);
   }
   return similarities.ScorerOf(name, field);
+}
+
+bool IgnoresMalformed(const EsTypeMapping& mapping) {
+  return absl::c_any_of(mapping.properties, [](const auto& entry) {
+    return entry.second.Get("ignore_malformed") == "true";
+  });
+}
+
+duckdb::ColumnDefinition IgnoredColumn() {
+  return {duckdb::Identifier{kEsIgnoredColumn},
+          duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR)};
+}
+
+// `columns` and `tags` are those of the index once it has the mapping.
+void CheckCopyTargets(std::string_view index, const EsTypeMapping& mapping,
+                      const duckdb::ColumnList& columns, const EsTags& tags) {
+  const auto refuse = [](auto... reason) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(reason...));
+  };
+  for (const auto& [name, field] : mapping.properties) {
+    for (const auto& target : EsCopyTargets(field.Get("copy_to"))) {
+      if (target == name) {
+        RefuseEsMapping(absl::StrCat("[copy_to] on field [", name,
+                                     "] is not supported yet: it names the "
+                                     "field itself"));
+      }
+      if (absl::c_any_of(tags, [&](const auto& tag) {
+            return tag.first.starts_with(kEsDisabledTag) &&
+                   tag.second == target;
+          })) {
+        refuse("Cannot copy to field [", target,
+               "] since it is mapped as an object");
+      }
+      const std::pair<std::string_view, std::string_view> path =
+        absl::StrSplit(target, absl::MaxSplits('.', 1));
+      const duckdb::Identifier column{path.first};
+      if (!path.second.empty() && columns.ColumnExists(column) &&
+          columns.GetColumn(column).Tags().contains(
+            absl::StrCat(kEsFieldsTag, path.second))) {
+        refuse("[copy_to] may not be used to copy to a multi-field: [", target,
+               "]");
+      }
+      ValidateEsFieldName(index, target);
+    }
+  }
 }
 
 }  // namespace
@@ -946,6 +980,16 @@ void CreateEsIndex(duckdb::ClientContext& context,
         duckdb::Value{*text_scorers.begin()});
   }
   add_column(kEsSourceColumn, duckdb::LogicalType::VARCHAR);
+  if (!mapping.settings.coerce) {
+    options->tags[std::string{kEsCoerceTag}] = "false";
+  }
+  if (mapping.settings.ignore_malformed) {
+    options->tags[std::string{kEsIgnoreMalformedTag}] = "true";
+  }
+  if (mapping.settings.ignore_malformed || IgnoresMalformed(mapping)) {
+    options->columns.AddColumn(IgnoredColumn());
+  }
+  CheckCopyTargets(index, mapping, options->columns, options->tags);
 
   auto bound = binder->BindCreateTableInfo(std::move(options));
   binder->RequirePlacement(db_catalog, bound->Base(), nullptr);
@@ -1043,7 +1087,10 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Mapper for [", path,
                   "] conflicts with existing mapper: Cannot update parameter [",
-                  parameter, "] from [", was, "] to [", is, "]"));
+                  parameter, "] from [",
+                  absl::StripSuffix(absl::StripPrefix(was, "\""), "\""),
+                  "] to [",
+                  absl::StripSuffix(absl::StripPrefix(is, "\""), "\""), "]"));
       }
     };
     if (type == "text") {
@@ -1055,7 +1102,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       }
     }
     CheckScorers(name, field, similarities);
-    auto existing = ColumnMapping(column, type);
+    auto existing = EsColumnMapping(column, type);
     if (existing.Get("ignore_above").empty() &&
         !indexed.HasField(column, existing, analyzers)) {
       existing.parameters["index"] = "false";
@@ -1096,8 +1143,8 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       set(std::move(tag), EsFieldJson(mapping));
     }
     for (const std::string_view parameter :
-         {"analyzer", "doc_values", "meta", "norms", "search_analyzer",
-          "search_quote_analyzer"}) {
+         {"analyzer", "coerce", "copy_to", "doc_values", "ignore_malformed",
+          "meta", "norms", "search_analyzer", "search_quote_analyzer"}) {
       set(absl::StrCat(kEsParameterTag, parameter),
           std::string{field.Get(parameter)});
     }
@@ -1125,6 +1172,10 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     duckdb::ReplaceDefinitionInfo replace{std::move(changed)};
     db_catalog.Alter(context, replace);
   }
+  if (IgnoresMalformed(mapping) &&
+      !table->ColumnExists(duckdb::Identifier{kEsIgnoredColumn})) {
+    added.push_back(IgnoredColumn());
+  }
   const duckdb::AlterEntryData target{
     duckdb::QualifiedName{db_catalog.GetName(), duckdb::Identifier{kEsSchema},
                           duckdb::Identifier{index}},
@@ -1133,9 +1184,10 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     duckdb::AddColumnInfo alter{target, std::move(column), false, {}};
     db_catalog.Alter(context, alter);
   }
+  auto& mapped = *FindEsTable(duckdb::AclMode::NoRights, retriever, index);
+  CheckCopyTargets(index, mapping, mapped.GetColumns(), mapped.tags);
   if (!keys.empty()) {
-    IndexFields(
-      context, *FindEsTable(duckdb::AclMode::NoRights, retriever, index), keys);
+    IndexFields(context, mapped, keys);
   }
 }
 

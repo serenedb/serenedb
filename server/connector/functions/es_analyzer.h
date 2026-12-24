@@ -35,8 +35,6 @@ namespace sdb::connector {
 // The analyzer of text fields.
 inline constexpr std::string_view kEsStandardDictionary = "words_lowercase";
 
-using EsTags = decltype(duckdb::CreateInfo::tags);
-
 struct EsSetting {
   std::string text;
   // Of an array, which has no text.

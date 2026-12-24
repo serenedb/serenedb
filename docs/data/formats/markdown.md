@@ -112,7 +112,7 @@ A section's `content` is its Markdown as written in the file, from its first blo
 | `content`       | `VARCHAR`               | The text of the block: the text of a heading, of a paragraph without formatting or of an inline part, the code of a code block, a table as JSON, the frontmatter as written. `NULL` for a block whose text is in the rows inside it, such as a list. |
 | `level`         | `INTEGER`               | The nesting depth: `1` at the top of the document, one more inside each enclosing block.                                                                                                           |
 | `encoding`      | `VARCHAR`               | `text`, `json` for a table, `yaml` or `toml` for the frontmatter.                                                                                                                                   |
-| `attributes`    | `MAP(VARCHAR, VARCHAR)` | `heading_level` and `id` (as `section_id` of `read_markdown_sections`) of a heading, `language` of a code block and its whole `info_string` when it goes on past the language, `list_type` (`bullet` or `ordered`) of a list, `role` (`frontmatter`) of the frontmatter.                                         |
+| `attributes`    | `MAP(VARCHAR, VARCHAR)` | `heading_level` and `id` (as `section_id` of `read_markdown_sections`) of a heading, `language` of a code block and its whole `info_string` when it goes on past the language, `list_type` (`bullet` or `ordered`) of a list, `markdown` of a table with formatting in its cells or aligned columns, the table as Markdown, `role` (`frontmatter`) of the frontmatter. |
 | `element_order` | `INTEGER`               | The position of the row in its file, counted from 0.                                                                                                                                                |
 
 With this `blocks.md`:
@@ -129,7 +129,7 @@ SELECT 1;
 
 <SqlLogicTest id="data/formats/markdown/example_005" />
 
-[`md_blocks_to_md`](../../reference/sql/functions/markdown.md#blocks) turns blocks back into Markdown.
+[`md_blocks_to_md`](../../reference/sql/functions/markdown.md#blocks) turns blocks back into Markdown that says the same: plain text is escaped where it would read as formatting. The `content` of a table holds the plain text of its cells; a cell whose text you don't change is written with the formatting it has in the `markdown` attribute.
 
 ## Reading Several Files
 

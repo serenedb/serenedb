@@ -160,4 +160,12 @@ private:
 	static void ParsePandocTable(const JSONNode *root, std::vector<std::string> &headers, std::vector<std::vector<std::string>> &rows);
 };
 
+namespace markdown_utils {
+
+struct MarkdownBlock;
+
+std::string RenderInlinesToMarkdown(JSONTreeParser &parser, const std::vector<MarkdownBlock> &inlines);
+
+} // namespace markdown_utils
+
 } // namespace duckdb

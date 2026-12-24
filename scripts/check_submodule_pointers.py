@@ -424,12 +424,12 @@ def check(path: str, override_sha: str | None, rev: str | None) -> str:
     return status
 
 
-def fetch(work: str, url: str, sha: str) -> str | None:
+def fetch(work: str, url: str, *shas: str) -> str | None:
     error = ""
     for attempt in range(FETCH_ATTEMPTS):
         time.sleep(2 * attempt)
         proc = subprocess.Popen(
-            ["git", "-C", work, "fetch", "-q", "--depth", "1", "--filter=tree:0", url, sha],
+            ["git", "-C", work, "fetch", "-q", "--depth", "1", "--filter=tree:0", url, *shas],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,

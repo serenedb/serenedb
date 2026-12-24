@@ -59,7 +59,7 @@ ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Five need more, and the
+Bump the submodule pointer onto a newer version branch. Six need more, and the
 directories kept as DuckDB keeps them are ported change by change.
 
 A commit that leaves files out is not rebased onto the newer upstream but made
@@ -81,6 +81,10 @@ spellings, through a private include path. The answers to scale factors 10 and
 `linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
 `.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
 and so do we.
+
+## boost
+
+`third_party/boost` has the libraries that this repository's boost includes reach, each whole, so that another header of one of them needs no import. `scripts/update_boost.py` takes them from a boost release and commits in the submodule. Run it after the first `#include` of a library that isn't there, after the last one of a library went, and with a version to update boost (`scripts/update_boost.py 1.93.0`). `--from` takes them from a directory instead: an unpacked release, or a checkout of the boost monorepo after `./b2 headers`.
 
 ## PostgreSQL
 

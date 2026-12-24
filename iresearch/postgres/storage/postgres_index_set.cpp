@@ -62,7 +62,7 @@ optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndexEntry(PostgresTransactio
 	info.table = Identifier(table_name);
 	info.SetIndexName(Identifier(index_name));
 	auto index_entry = std::make_shared<PostgresIndexEntry>(catalog, schema, info, table_name);
-	index_entry->internal = backs_constraint;
+	index_entry->backs_constraint = backs_constraint;
 	return CreateEntry(transaction, std::move(index_entry));
 }
 

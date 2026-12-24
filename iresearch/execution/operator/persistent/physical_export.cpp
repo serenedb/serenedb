@@ -481,7 +481,7 @@ void PhysicalExport::ExtractEntries(ClientContext &context, std::vector<std::ref
 			result.custom_types.push_back(entry);
 		});
 		schema.Scan(context, CatalogType::INDEX_ENTRY, [&](CatalogEntry &entry) {
-			if (entry.internal) {
+			if (entry.internal || entry.Cast<IndexCatalogEntry>().backs_constraint) {
 				return;
 			}
 			result.indexes.push_back(entry);

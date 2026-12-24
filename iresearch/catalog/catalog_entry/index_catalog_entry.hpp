@@ -46,6 +46,7 @@ public:
 	//! Per-column opclass options, parallel to column_opclasses
 	std::vector<std::optional<case_insensitive_map_t<Value>>> column_opclass_options;
 	idx_t table_oid;
+	bool backs_constraint = false;
 
 public:
 	using CatalogEntry::GetInfo;

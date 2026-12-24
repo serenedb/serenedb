@@ -723,6 +723,7 @@ FOX = {"match": {"title": "fox"}}
 DOG = {"match": {"title": "dog"}}
 VERNE = {"term": {"author": "verne"}}
 SINCE_1950 = {"range": {"year": {"gte": 1950}}}
+UNMAPPED = {"term": {"missing_field": "x"}}
 
 
 def test_search_bool(conn, corpus):
@@ -751,6 +752,9 @@ def test_search_bool(conn, corpus):
     ({"should": FOX, "filter": SINCE_1950}, ["2", "3"]),
     ({"should": DOG, "filter": SINCE_1950, "minimum_should_match": 1}, ["2"]),
     ({"should": [], "minimum_should_match": 0}, ["1", "2", "3"]),
+    ({"should": [FOX, UNMAPPED]}, ["1"]),
+    ({"should": [UNMAPPED, VERNE]}, ["3"]),
+    ({"should": UNMAPPED}, []),
 ])
 def test_search_bool_minimum_should_match(conn, corpus, groups, expected):
     query = {"query": {"bool": groups}}

@@ -471,6 +471,9 @@ Clause TranslateBool(JsonValue value, const Scope& scope) {
     std::vector<std::string> options;
     options.reserve(should.size());
     for (auto& clause : should) {
+      if (clause.sql == kMatchNone) {
+        continue;
+      }
       (clause.uses_match ? any_match : any_filter) = true;
       out.uses_match |= clause.uses_match;
       options.push_back(absl::StrCat("(", clause.sql, ")"));
@@ -478,7 +481,9 @@ Clause TranslateBool(JsonValue value, const Scope& scope) {
     if (any_match && any_filter) {
       Fail("[should] mixing full-text and filter clauses is not supported yet");
     }
-    parts.push_back(absl::StrCat("(", absl::StrJoin(options, " OR "), ")"));
+    parts.push_back(options.empty()
+                      ? std::string{kMatchNone}
+                      : absl::StrCat("(", absl::StrJoin(options, " OR "), ")"));
   }
   out.sql = parts.empty() ? "TRUE" : absl::StrJoin(parts, " AND ");
   return out;

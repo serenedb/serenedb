@@ -52,6 +52,27 @@ HINT: Write a lambda as "lambda x: x + 1".
 
 
 statement error
+SELECT COLUMNS((c, d) -> c LIKE 'n%') FROM (SELECT 1 AS n, 2 AS m);
+----
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
+
+
+query
+SELECT COLUMNS((json('{"cols": ["n"]}') -> 'cols')::VARCHAR[]) FROM (SELECT 1 AS n, 2 AS m);
+----
+n
+1
+
+
+query
+SELECT COLUMNS((row('["m"]'::JSON) -> 0)::VARCHAR[]) FROM (SELECT 1 AS n, 2 AS m);
+----
+m
+2
+
+
+statement error
 SELECT ts_lexize(filter_tokens(x -> length(x) > 2), 'abc');
 ----
 db error: ERROR: Referenced column "x" was not found because the FROM clause is missing
@@ -125,6 +146,12 @@ n	doc
 1	{"a": [1, 2], "b": null}
 
 
+statement error
+SELECT COLUMNS((arrow_docs.doc -> 'cols')::VARCHAR[]) FROM arrow_docs;
+----
+db error: ERROR: Failed to bind "arrow_docs.doc" - COLUMNS expression can only contain lambda parameters
+
+
 statement ok
 CREATE MACRO pick_columns(cfg) AS TABLE
 SELECT COLUMNS((cfg -> 'cols')::VARCHAR[]) FROM (SELECT 1 AS a, 2 AS b, 3 AS c);
@@ -153,10 +180,11 @@ CREATE MACRO long_tokens(tokens, cfg) AS filter_tokens(tokens, (cfg -> 'min')::i
 
 
 query
-SELECT long_tokens(['a', 'bb', 'ccc'], '{"min": 2}'::JSON) AS from_json, filter_tokens(['a', 'bb', 'ccc'], (row(3) -> 0)::int) AS from_row;
+SELECT long_tokens(['a', 'bb', 'ccc'], '{"min": 2}'::JSON) AS from_json, filter_tokens(['a', 'bb', 'ccc'], (row(3) -> 0)::int) AS from_row,
+  filter_tokens(['a', 'bb', 'ccc'], (row() -> 0)::int) AS from_empty_row;
 ----
-from_json	from_row
-{bb,ccc}	{ccc}
+from_json	from_row	from_empty_row
+{bb,ccc}	{ccc}	{a,bb,ccc}
 
 
 statement error

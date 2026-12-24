@@ -61,12 +61,15 @@ struct EsTypeMapping {
   std::optional<std::string> dynamic;
   // From the settings of a new index, by name.
   std::map<std::string, std::string> analyzers;
-  std::string meta;
+  // The other parameters, by the tag that keeps them, as JSON.
+  std::map<std::string_view, std::string> tags;
 };
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
 // Numbered, with the name as the value: tag names ignore case.
 inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
+inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
+inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
 inline constexpr std::string_view kEsDisabledType = "object";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
@@ -83,6 +86,13 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
 [[noreturn]] void RefuseEsMapping(std::string_view reason);
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
+
+class EsAnalyzers;
+
+// Refuses `dynamic_templates` that can't map any value in an index with the
+// analyzers.
+void CheckEsTemplates(const EsTypeMapping& mapping,
+                      const EsAnalyzers& analyzers);
 
 bool HasEsValue(simdjson::ondemand::value value);
 

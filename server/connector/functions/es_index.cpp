@@ -418,12 +418,20 @@ void EsMappingExecute(duckdb::ClientContext& context,
     sb.AppendRaw(R"("dynamic":)");
     sb.AppendQuoted(tag == table->tags.end() ? "false" : tag->second);
   }
-  if (const auto tag = table->tags.find(kEsMetaTag); tag != table->tags.end()) {
-    if (sb.View().size() > 1) {
-      sb.Comma();
+  static constexpr auto kParameters =
+    std::to_array<std::pair<std::string_view, std::string_view>>({
+      {R"("_meta":)", kEsMetaTag},
+      {R"("date_detection":)", kEsDateDetectionTag},
+      {R"("dynamic_templates":)", kEsTemplatesTag},
+    });
+  for (const auto& [parameter, name] : kParameters) {
+    if (const auto tag = table->tags.find(name); tag != table->tags.end()) {
+      if (sb.View().size() > 1) {
+        sb.Comma();
+      }
+      sb.AppendRaw(parameter);
+      sb.AppendRaw(tag->second);
     }
-    sb.AppendRaw(R"("_meta":)");
-    sb.AppendRaw(tag->second);
   }
   bool first = true;
   const auto start_field = [&](std::string_view name) {
@@ -641,8 +649,9 @@ void CreateEsIndex(duckdb::ClientContext& context,
   options->tags[std::string{kEsDynamicTag}] = mapping.dynamic.value_or("");
   const EsAnalyzers analyzers{mapping.analyzers};
   analyzers.Store(options->tags);
-  if (!mapping.meta.empty()) {
-    options->tags[std::string{kEsMetaTag}] = mapping.meta;
+  CheckEsTemplates(mapping, analyzers);
+  for (const auto& [tag, value] : mapping.tags) {
+    options->tags[std::string{tag}] = value;
   }
   std::vector<TextColumn> text_columns;
 
@@ -786,10 +795,11 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
       definition().tags[std::string{kEsDynamicTag}] = *mapping.dynamic;
     }
   }
-  if (!mapping.meta.empty()) {
-    const auto tag = table->tags.find(kEsMetaTag);
-    if (tag == table->tags.end() || tag->second != mapping.meta) {
-      definition().tags[std::string{kEsMetaTag}] = mapping.meta;
+  CheckEsTemplates(mapping, analyzers);
+  for (const auto& [name, value] : mapping.tags) {
+    const auto tag = table->tags.find(name);
+    if (tag == table->tags.end() || tag->second != value) {
+      definition().tags[std::string{name}] = value;
     }
   }
   if (changed) {

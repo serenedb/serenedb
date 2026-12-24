@@ -26,7 +26,9 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 #include <simdutf.h>
 
@@ -49,9 +51,11 @@
 #include <utility>
 #include <vector>
 
+#include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
 #include "server/utils/simdjson_sink.h"
+#include "utils/json_builder.h"
 
 namespace sdb::connector {
 namespace {
@@ -222,7 +226,8 @@ void CheckFormat(std::string_view field, std::string_view format) {
 }
 
 EsFieldMapping ParseField(std::string_view name,
-                          simdjson::ondemand::value value) {
+                          simdjson::ondemand::value value,
+                          std::string_view default_type) {
   if (value.type() != JsonType::object) {
     RefuseEsMapping(
       absl::StrCat("Expected map for property [fields] on field [", name, "]"));
@@ -285,8 +290,8 @@ EsFieldMapping ParseField(std::string_view name,
       others.insert_or_assign(std::move(other), std::string{Token(given)});
     }
   }
-  if (object && field.type.empty()) {
-    field.type = kEsDisabledType;
+  if (field.type.empty()) {
+    field.type = object ? kEsDisabledType : default_type;
   }
   if (field.type == kEsDisabledType && !disabled) {
     RefuseEsMapping(absl::StrCat("the object [", name,
@@ -391,13 +396,23 @@ void ParseRootParameter(std::string_view key, simdjson::ondemand::value value,
     if (!token.starts_with('{')) {
       RefuseEsMapping("[_meta] must be an object");
     }
-    out.meta = token;
+    out.tags[kEsMetaTag] = token;
+    return;
+  }
+  if (key == "date_detection") {
+    const auto detect = Unquoted(token);
+    if (detect != "true" && detect != "false") {
+      RefuseEsMapping("Could not convert [date_detection] to boolean");
+    }
+    out.tags[kEsDateDetectionTag] = detect;
+    return;
+  }
+  if (key == "dynamic_templates") {
+    out.tags[kEsTemplatesTag] = token;
     return;
   }
   static constexpr auto kDefaults = std::to_array<Default>({
-    {"date_detection", "true"},
     {"dynamic_date_formats", "[]"},
-    {"dynamic_templates", "[]"},
     {"enabled", "true"},
     {"numeric_detection", "false"},
     {"runtime", "{}"},
@@ -419,22 +434,232 @@ bool IsJsonFloat(std::string_view token) {
   return token.find_first_of(".eE") != std::string_view::npos;
 }
 
-EsFieldMapping InferField(simdjson::ondemand::value value,
-                          const EsFieldValue& read) {
-  switch (read.type) {
-    case JsonType::boolean:
-      return {.type = "boolean"};
-    case JsonType::number:
-      return {.type = IsJsonFloat(value.raw_json_token()) ? "float" : "long"};
-    case JsonType::string:
-      if (const auto format = DetectEsDate(read.text)) {
-        return {.type = "date", .format = std::string{*format}};
-      }
-      return {.type = "text", .fields = {{"keyword", "256"}}};
-    default:
-      return {.type = std::string{kEsDisabledType}};
+struct MatchType {
+  std::string_view name;
+  std::string_view mapped;
+};
+
+// What match_mapping_type calls a value, and the type it gets by default.
+constexpr auto kMatchTypes = std::to_array<MatchType>({
+  {"boolean", "boolean"},
+  {"date", "date"},
+  {"double", "float"},
+  {"long", "long"},
+  {"string", "text"},
+  {"binary", ""},
+  {"object", ""},
+});
+
+class DynamicTemplates {
+ public:
+  explicit DynamicTemplates(std::string_view text) {
+    try {
+      Parse(text);
+    } catch (const simdjson::simdjson_error& error) {
+      RefuseEsMapping(
+        absl::StrCat("[dynamic_templates] is malformed: ", error.what()));
+    }
   }
-}
+
+  // The mapping of the first template that matches a field.
+  std::optional<EsFieldMapping> Find(std::string_view name,
+                                     const MatchType& type) const {
+    const auto matches = [&](const Template& candidate) {
+      const auto any = [&](std::string_view condition, bool otherwise) {
+        const auto it = candidate.conditions.find(condition);
+        if (it == candidate.conditions.end()) {
+          return otherwise;
+        }
+        const auto text =
+          condition.ends_with("_mapping_type") ? type.name : name;
+        return absl::c_any_of(it->second, [&](std::string_view pattern) {
+          return MatchesPattern(pattern, text);
+        });
+      };
+      return any("match", true) && any("path_match", true) &&
+             any("match_mapping_type", true) && !any("unmatch", false) &&
+             !any("path_unmatch", false) && !any("unmatch_mapping_type", false);
+    };
+    const auto it = absl::c_find_if(_templates, matches);
+    if (it == _templates.end()) {
+      return std::nullopt;
+    }
+    return Map(*it, name, type);
+  }
+
+  void Check(const EsAnalyzers& analyzers) const {
+    for (const auto& entry : _templates) {
+      std::string reason;
+      const auto types = entry.conditions.find("match_mapping_type");
+      const auto fits = [&](const MatchType& type) {
+        if (types != entry.conditions.end() &&
+            absl::c_none_of(types->second, [&](std::string_view pattern) {
+              return MatchesPattern(pattern, type.name);
+            })) {
+          return false;
+        }
+        try {
+          const auto field = Map(entry, entry.name, type);
+          if (field.type == "text") {
+            analyzers.DictionaryOf(entry.name, field);
+          }
+          return true;
+        } catch (const irs::SqlException& error) {
+          if (reason.empty()) {
+            reason = error.error().errmsg;
+          }
+          return false;
+        }
+      };
+      if (absl::c_none_of(kMatchTypes, fits)) {
+        RefuseEsMapping(absl::StrCat("dynamic template [", entry.name,
+                                     "] is not supported: ", reason));
+      }
+    }
+  }
+
+ private:
+  struct Template {
+    std::string name;
+    std::map<std::string, std::vector<std::string>, std::less<>> conditions;
+    std::string mapping;
+  };
+
+  static bool MatchesPattern(std::string_view pattern, std::string_view text) {
+    const std::vector<std::string_view> parts = absl::StrSplit(pattern, '*');
+    if (parts.size() == 1) {
+      return pattern == text;
+    }
+    if (!absl::ConsumePrefix(&text, parts.front()) ||
+        !absl::ConsumeSuffix(&text, parts.back())) {
+      return false;
+    }
+    for (const auto part : std::span{parts}.subspan(1, parts.size() - 2)) {
+      const auto at = text.find(part);
+      if (at == std::string_view::npos) {
+        return false;
+      }
+      text.remove_prefix(at + part.size());
+    }
+    return true;
+  }
+
+  static EsFieldMapping Map(const Template& entry, std::string_view name,
+                            const MatchType& type) {
+    utils::JsonBuilder quoted;
+    quoted.AppendQuoted(name);
+    const auto mapping =
+      absl::StrReplaceAll(entry.mapping, {{"{name}", Unquoted(quoted.View())},
+                                          {"{dynamic_type}", type.mapped},
+                                          {"{dynamicType}", type.mapped}});
+    try {
+      utils::JsonParser json;
+      if (const auto ec = json.Parse(mapping); ec != simdjson::SUCCESS) {
+        RefuseEsMapping(simdjson::error_message(ec));
+      }
+      simdjson::ondemand::value value = json.Document().get_value();
+      return ParseField(name, value, type.mapped);
+    } catch (const simdjson::simdjson_error& error) {
+      RefuseEsMapping(error.what());
+    }
+  }
+
+  static std::vector<std::string> ReadPatterns(
+    simdjson::ondemand::value value) {
+    const auto read = [](simdjson::ondemand::value item) {
+      return item.type() == JsonType::string
+               ? std::string{std::string_view{item.get_string()}}
+               : std::string{Token(item)};
+    };
+    if (value.type() != JsonType::array) {
+      return {read(value)};
+    }
+    std::vector<std::string> patterns;
+    for (auto item : value.get_array()) {
+      patterns.push_back(read(item.value()));
+    }
+    return patterns;
+  }
+
+  void Parse(std::string_view text) {
+    constexpr std::string_view kSyntax =
+      "Dynamic template syntax error. An array of named objects is expected.";
+    static constexpr auto kConditions = std::to_array<std::string_view>({
+      "match",
+      "match_mapping_type",
+      "path_match",
+      "path_unmatch",
+      "unmatch",
+      "unmatch_mapping_type",
+    });
+    utils::JsonParser json;
+    if (json.Parse(text) != simdjson::SUCCESS ||
+        json.Document().type() != JsonType::array) {
+      RefuseEsMapping(kSyntax);
+    }
+    for (auto item : json.Document().get_array()) {
+      simdjson::ondemand::value named = item.value();
+      if (named.type() != JsonType::object) {
+        RefuseEsMapping(kSyntax);
+      }
+      Template entry;
+      size_t names = 0;
+      for (auto definition : named.get_object()) {
+        ++names;
+        entry.name = std::string_view{definition.unescaped_key()};
+        for (auto parameter : definition.value().get_object()) {
+          const std::string key{std::string_view{parameter.unescaped_key()}};
+          simdjson::ondemand::value value = parameter.value();
+          if (key == "mapping") {
+            entry.mapping = Token(value);
+          } else if (absl::c_binary_search(kConditions, key)) {
+            entry.conditions.insert_or_assign(key, ReadPatterns(value));
+          } else if (key == "runtime" || key == "match_pattern") {
+            if (Unquoted(Token(value)) != "simple") {
+              RefuseEsMapping(absl::StrCat("[", key, "] of dynamic template [",
+                                           entry.name,
+                                           "] is not supported yet"));
+            }
+          } else {
+            RefuseEsMapping(
+              absl::StrCat("Illegal dynamic template parameter: [", key, "]"));
+          }
+        }
+      }
+      if (names != 1) {
+        RefuseEsMapping("A dynamic template must be defined with a name");
+      }
+      if (entry.mapping.empty()) {
+        RefuseEsMapping(absl::StrCat("template [", entry.name,
+                                     "] must have either mapping or runtime "
+                                     "set"));
+      }
+      CheckTypes(entry);
+      _templates.push_back(std::move(entry));
+    }
+  }
+
+  static void CheckTypes(const Template& entry) {
+    for (const auto& [condition, patterns] : entry.conditions) {
+      if (!condition.ends_with("_mapping_type")) {
+        continue;
+      }
+      for (const auto& pattern : patterns) {
+        if (pattern != "*" &&
+            absl::c_none_of(kMatchTypes, [&](const MatchType& type) {
+              return type.name == pattern;
+            })) {
+          RefuseEsMapping(absl::StrCat(
+            "No field type matched on [", pattern,
+            "], possible values are [object, string, long, double, boolean, "
+            "date, binary]"));
+        }
+      }
+    }
+  }
+
+  std::vector<Template> _templates;
+};
 
 class FieldDiscovery {
  public:
@@ -452,6 +677,14 @@ class FieldDiscovery {
                     return absl::StartsWith(tag.first, kEsFieldsTag);
                   });
       }
+    }
+    if (const auto tag = table->tags.find(kEsDateDetectionTag);
+        tag != table->tags.end()) {
+      _detects_dates = tag->second == "true";
+    }
+    if (const auto tag = table->tags.find(kEsTemplatesTag);
+        tag != table->tags.end()) {
+      _templates.emplace(tag->second);
     }
     _disabled = EsDisabledFields(*table);
     _count += _disabled.size();
@@ -505,7 +738,7 @@ class FieldDiscovery {
                     "]: [", name, "] makes it an object"));
         }
         auto field = top.size() == name.size()
-                       ? InferField(value, read)
+                       ? InferField(name, value, read)
                        : EsFieldMapping{.type = std::string{kEsDisabledType}};
         if (field.type == kEsDisabledType) {
           _disabled.emplace(top);
@@ -557,6 +790,40 @@ class FieldDiscovery {
     std::optional<EsDateFormat> format;
   };
 
+  EsFieldMapping InferField(std::string_view name,
+                            simdjson::ondemand::value value,
+                            const EsFieldValue& read) const {
+    if (read.type == JsonType::array || read.type == JsonType::object) {
+      return {.type = std::string{kEsDisabledType}};
+    }
+    const auto format = read.type == JsonType::string && _detects_dates
+                          ? DetectEsDate(read.text)
+                          : std::nullopt;
+    const std::string_view matched =
+      read.type == JsonType::boolean        ? "boolean"
+      : read.type == JsonType::string       ? (format ? "date" : "string")
+      : IsJsonFloat(value.raw_json_token()) ? "double"
+                                            : "long";
+    const auto& type = *absl::c_find_if(
+      kMatchTypes, [&](const auto& entry) { return entry.name == matched; });
+    if (_templates) {
+      if (auto field = _templates->Find(name, type)) {
+        if (format && field->type == "date" && field->format.empty()) {
+          field->format = *format;
+        }
+        return *std::move(field);
+      }
+    }
+    EsFieldMapping field{.type = std::string{type.mapped}};
+    if (format) {
+      field.format = *format;
+    }
+    if (field.type == "text") {
+      field.fields.emplace("keyword", "256");
+    }
+    return field;
+  }
+
   [[noreturn]] void ThrowMalformed() const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("failed to parse document for index [", _index,
@@ -569,6 +836,8 @@ class FieldDiscovery {
   irs::containers::FlatHashSet<std::string> _disabled;
   irs::containers::FlatHashSet<std::string> _seen;
   EsTypeMapping _mapping;
+  std::optional<DynamicTemplates> _templates;
+  bool _detects_dates = true;
   size_t _count = 0;
 };
 
@@ -709,13 +978,21 @@ EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {
       for (auto property : value.get_object()) {
         const std::string name{std::string_view{property.unescaped_key()}};
         out.properties.insert_or_assign(name,
-                                        ParseField(name, property.value()));
+                                        ParseField(name, property.value(), {}));
       }
     } else {
       ParseRootParameter(key, value, out);
     }
   }
   return out;
+}
+
+void CheckEsTemplates(const EsTypeMapping& mapping,
+                      const EsAnalyzers& analyzers) {
+  if (const auto it = mapping.tags.find(kEsTemplatesTag);
+      it != mapping.tags.end()) {
+    DynamicTemplates{it->second}.Check(analyzers);
+  }
 }
 
 bool HasEsValue(simdjson::ondemand::value value) {

@@ -135,7 +135,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
-- `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
+- `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
@@ -172,6 +172,24 @@ An index does not have to be declared. The first write creates a missing index, 
 | `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
 
 A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
+
+`"date_detection": false` in `mappings` maps every new string as text. `dynamic_templates` picks the mapping of new fields by their name and value. The first template that matches wins:
+
+```json
+{
+  "date_detection": false,
+  "dynamic_templates": [
+    {"message": {"match": "message", "mapping": {"type": "text"}}},
+    {"strings": {"match_mapping_type": "string", "mapping": {"type": "keyword", "ignore_above": 1024}}}
+  ]
+}
+```
+
+- The conditions are `match`, `unmatch`, `path_match`, `path_unmatch`, `match_mapping_type` and `unmatch_mapping_type`, with one value or a list. `*` in a name stands for any characters.
+- `{name}` and `{dynamic_type}` in the `mapping` stand for the name of the field and the type it would get.
+- A template cannot map objects, arrays and the fields in them.
+- `"match_pattern": "regex"`, `runtime`, and a `mapping` that no value could use fail with `400 mapper_parsing_exception`.
+- `PUT /<index>/_mapping` with `dynamic_templates` replaces all templates. Fields that exist keep their mapping.
 
 ### Date formats
 

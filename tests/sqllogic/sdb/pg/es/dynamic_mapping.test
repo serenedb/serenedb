@@ -146,8 +146,25 @@ CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic":"sometimes"}}');
 statement error (?i)type \[long\] on field \[t.raw\] is not supported yet
 CALL es_create_index('slt_dyn_bad', '{"mappings":{"properties":{"t":{"type":"text","fields":{"raw":{"type":"long"}}}}}}');
 
-statement error (?i)\[dynamic_templates\] is not supported yet
-CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic_templates":[{"s":{"mapping":{"type":"keyword"}}}]}}');
+statement error (?i)dynamic template \[s\] is not supported: .*No handler for type \[ip\]
+CALL es_create_index('slt_dyn_bad', '{"mappings":{"dynamic_templates":[{"s":{"mapping":{"type":"ip"}}}]}}');
+
+statement ok
+CALL es_create_index('slt_dyn_templates', '{"mappings":{"date_detection":false,"dynamic_templates":[{"s":{"match_mapping_type":"string","mapping":{"type":"keyword"}}}]}}');
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('slt_dyn_templates', '{"index":{"_id":"1"}}
+{"a":"x y","b":"2026-03-26","c":1}
+');
+
+query
+CALL es_mapping('slt_dyn_templates');
+----
+mappings
+{"date_detection":false,"dynamic_templates":[{"s":{"match_mapping_type":"string","mapping":{"type":"keyword"}}}],"properties":{"a":{"type":"keyword"},"b":{"type":"keyword"},"c":{"type":"long"}}}
+
+statement ok
+CALL es_drop_index('slt_dyn_templates');
 
 statement ok
 CALL es_drop_index('slt_dyn');

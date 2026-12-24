@@ -3489,7 +3489,7 @@ def test_an_index_without_the_tag_keeps_folding_accents(conn, analyzed):
         pg.execute(f"CREATE TABLE es.{analyzed} (_id TEXT PRIMARY KEY, _source TEXT)")
     fields = {"t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"},
               "w": {"type": "text", "analyzer": "whitespace"}}
-    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": fields})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
     assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
                     {"t": "Café", "s": "Café", "w": "Café", "late": "Café"})[0] == 201
     for field in ("t", "s", "late"):
@@ -3503,6 +3503,7 @@ def test_old_and_new_indices_in_one_statement(conn, analyzed):
     try:
         with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
             pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+            assert _request(conn, "PUT", f"/{old}/_mapping", {"dynamic": True})[0] == 200
             for index in (old, analyzed):
                 assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"t": "Café"})[0] == 201
             both = " UNION ALL ".join(
@@ -3595,6 +3596,76 @@ def test_analyzers_refused(conn, field, reason):
 def test_analyzer_definitions_refused(conn, analyzer, reason):
     _refused(_request(conn, "PUT", f"/{STRICT}_m", {
         "settings": {"analysis": {"analyzer": {"a": analyzer}}}}), reason)
+
+
+TEXT = {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}}
+SLASH = {"type": "date", "format": "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis"}
+DETECTED = {"s": TEXT, "n": {"type": "long"}, "f": {"type": "float"}, "b": {"type": "boolean"},
+            "d": {"type": "date"}, "sl": SLASH, "x_y": TEXT}
+
+
+@pytest.mark.parametrize("mappings, changed", [
+    ({"dynamic_templates": []}, {}),
+    ({"date_detection": False}, {"d": TEXT, "sl": TEXT}),
+    ({"date_detection": False, "dynamic_templates": [{"strings_as_keyword": {
+        "match_mapping_type": "string", "mapping": {"type": "keyword", "ignore_above": 1024}}}]},
+     dict.fromkeys(("s", "d", "sl", "x_y"), {"type": "keyword", "ignore_above": 1024})),
+    ({"dynamic_templates": [
+        {"message_field": {"path_match": "s", "match_mapping_type": "string",
+                           "mapping": {"type": "text", "norms": False}}},
+        {"string_fields": {"match": "*", "match_mapping_type": "string",
+                           "mapping": {"norms": False, **TEXT}}}]},
+     {"s": {"type": "text"}}),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "*", "mapping": {"store": False}}}]},
+     {"s": {"type": "text"}, "x_y": {"type": "text"}}),
+    ({"dynamic_templates": [
+        {"a": {"match": ["n", "f*"], "unmatch": "foo", "mapping": {"type": "{dynamic_type}"}}},
+        {"b": {"match": "*_*", "mapping": {"type": "keyword", "meta": {"was": "{name}"}}}}]},
+     {"x_y": {"type": "keyword", "meta": {"was": "x_y"}}}),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "date", "mapping": {"type": "keyword"}}}]},
+     {"d": {"type": "keyword"}, "sl": {"type": "keyword"}}),
+    ({"dynamic_templates": [{"a": {"unmatch_mapping_type": ["long", "date"], "path_unmatch": "x*",
+                                   "mapping": {"type": "keyword"}}}]},
+     dict.fromkeys(("s", "f", "b"), {"type": "keyword"})),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "long", "mapping": {"type": "integer"}}},
+                            {"b": {"match_mapping_type": "string",
+                                   "mapping": {"type": "text", "analyzer": "whitespace"}}}]},
+     {"n": {"type": "integer"}, **dict.fromkeys(("s", "x_y"), {"type": "text", "analyzer": "whitespace"})}),
+])
+def test_dynamic_templates(conn, analyzed, mappings, changed):
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": mappings})[0] == 200
+    document = {"s": "a b", "n": 1, "f": 1.5, "b": True, "d": "2026-03-26", "sl": "2026/03/26", "x_y": "q"}
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", document)[0] == 201
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping == {**mappings, "properties": {**DETECTED, **changed}}
+
+
+def test_dynamic_templates_are_replaced(conn, analyzed):
+    def templates(name, type_):
+        return {"dynamic_templates": [{name: {"match": f"{name}*", "mapping": {"type": type_}}}]}
+
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": templates("a", "keyword")})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", templates("z", "long"))[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", {"z1": "abc"})[0] == 400
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", {"z1": "7", "a1": "abc"})[0] == 201
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping == {**templates("z", "long"), "properties": {"z1": {"type": "long"}, "a1": TEXT}}
+
+
+@pytest.mark.parametrize("template, reason", [
+    ({"match": "x"}, "template [a] must have either mapping or runtime set"),
+    ({"match_mapping_type": "text", "mapping": {"type": "keyword"}}, "No field type matched on [text]"),
+    ({"match": "x", "nope": 1, "mapping": {"type": "keyword"}}, "Illegal dynamic template parameter: [nope]"),
+    ({"match": "x", "mapping": {"type": "nope"}}, "dynamic template [a] is not supported"),
+    ({"match": "x", "mapping": {"type": "text", "analyzer": "nope"}}, "dynamic template [a] is not supported"),
+    ({"match": "x", "match_pattern": "regex", "mapping": {"type": "keyword"}}, "[match_pattern]"),
+    ({"match": "x", "runtime": {}}, "[runtime] of dynamic template [a] is not supported yet"),
+])
+def test_dynamic_templates_refused(conn, template, reason):
+    name = STRICT + "_m"
+    _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"dynamic_templates": [{"a": template}]}}),
+             reason, kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
 
 
 def test_indices_created_at_once_share_an_analyzer(conn):

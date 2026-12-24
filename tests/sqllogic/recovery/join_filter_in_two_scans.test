@@ -1,0 +1,51 @@
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE jf_left AS SELECT i AS k, i * 1000000007 AS wide, i AS v FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE jf_right AS SELECT i AS k, i * 1000000007 AS wide, i * 2 AS w FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE jf_small AS SELECT i * 7 AS k, i * 7 * 1000000007 AS wide FROM range(5) t(i);
+
+statement ok
+SET disabled_optimizers = 'join_order,build_side_probe_side';
+
+statement ok
+BEGIN;
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*) AS matches, sum(v) AS left_sum, sum(w) AS right_sum
+FROM jf_left JOIN jf_right ON jf_left.k = jf_right.k JOIN jf_small ON jf_small.k = jf_left.k;
+----
+matches	left_sum	right_sum
+5	70	140
+
+query
+SELECT count(*) AS matches, sum(v) AS left_sum, sum(w) AS right_sum
+FROM jf_left JOIN jf_right ON jf_left.wide = jf_right.wide JOIN jf_small ON jf_small.wide = jf_left.wide;
+----
+matches	left_sum	right_sum
+5	70	140
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT info.kind AS kind, count(*) AS published
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalHashJoin' AND event = 'PublishRuntimeFilter'
+GROUP BY ALL
+ORDER BY kind;
+----
+kind	published
+BLOOM_FILTER	3
+PREFIX_RANGE	3
+
+statement ok
+COMMIT;

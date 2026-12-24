@@ -151,7 +151,7 @@ public:
 	}
 	//! Marks the filter as handed to a probe-side consumer: it must stay immutable afterwards
 	void MarkPublished() {
-		D_ASSERT(initialized && sealed);
+		D_ASSERT(initialized && sealed && !published);
 		published = true;
 	}
 
@@ -230,7 +230,7 @@ public:
 		return published;
 	}
 	void MarkPublished() {
-		D_ASSERT(IsInitialized());
+		D_ASSERT(IsInitialized() && !published);
 		published = true;
 	}
 	static bool SupportedType(const LogicalType &type);

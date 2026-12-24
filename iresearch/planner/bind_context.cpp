@@ -431,9 +431,11 @@ Identifier BindContext::GetColumnDisplayName(ColumnRefExpression &colref) {
 		}
 		return matches.empty() ? nullptr : &matches.front().get();
 	});
-	column_t column_index;
-	if (!is_table || !binding->TryGetBindingIndex(column_name, column_index) ||
-	    column_index >= binding->GetColumnCount() ||
+	if (!is_table) {
+		return column_name;
+	}
+	const auto column_index = binding->GetBindingIndex(column_name);
+	if (column_index >= binding->GetColumnCount() ||
 	    binding->GetColumnNames()[column_index].GetIdentifierName() != column_name.GetIdentifierName()) {
 		return column_name;
 	}

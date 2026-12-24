@@ -17,7 +17,6 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
-#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/query_node/list.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
@@ -471,22 +470,6 @@ void Binder::AddReplacementScan(const Identifier &table_name, std::unique_ptr<Ta
 	}
 }
 
-// FIXME: this is extremely naive
-void VerifyNotExcluded(const ParsedExpression &root_expr) {
-	ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
-	    root_expr, [&](const ColumnRefExpression &column_ref) {
-		    if (!column_ref.IsQualified()) {
-			    return;
-		    }
-		    // the table qualifier is the component directly before the column name
-		    auto &names = column_ref.ColumnNames();
-		    if (names[names.size() - 2] == "excluded") {
-			    throw NotImplementedException(
-			        "'excluded' qualified columns are not supported in the RETURNING clause yet");
-		    }
-	    });
-}
-
 void Binder::BindDeleteReturningColumns(TableCatalogEntry &table, LogicalGet &get, std::vector<idx_t> &return_columns) {
 	// Build a mapping from storage column index to scan chunk index for RETURNING.
 	// This allows the delete to pass columns through from the scan instead of
@@ -587,7 +570,6 @@ BoundStatement Binder::BindReturning(QueryNode &node, std::vector<std::unique_pt
 	BoundStatement result;
 	binder->ExpandStarExpressions(returning_list, new_returning_list);
 	for (auto &returning_expr : new_returning_list) {
-		VerifyNotExcluded(*returning_expr);
 		auto name = returning_expr->GetColumnName();
 		auto expr = returning_binder.Bind(returning_expr, &result_type);
 		result.names.emplace_back(std::move(name));

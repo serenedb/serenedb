@@ -379,13 +379,6 @@ void EnumTypeInfo::Serialize(Serializer &serializer) const {
 	                     [&](Serializer::List &list, idx_t i) { list.WriteElement(strings[i]); });
 }
 
-std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
-	// create a templated copy so that the value lookup map is rebuilt - the dictionary itself is shared
-	auto result = CreateTypeInfo(values_insert_order, dict_size);
-	CopyBaseInfo(*result);
-	return result;
-}
-
 //===--------------------------------------------------------------------===//
 // ArrayTypeInfo
 //===--------------------------------------------------------------------===//

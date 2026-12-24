@@ -105,7 +105,7 @@ public:
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer &source);
-	std::unique_ptr<LogicalTypeInfo> Copy() const override;
+	std::unique_ptr<LogicalTypeInfo> Copy() const override = 0;
 
 protected:
 	// Equalities are only used in enums with different catalog entries

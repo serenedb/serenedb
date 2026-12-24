@@ -2,8 +2,9 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/charconv.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 
 #include <algorithm>
 #include <cstdlib>
@@ -3679,19 +3680,21 @@ bool wkt_reader::match_number(double &val) {
 	if (pos == end || (*pos != '+' && *pos != '-' && *pos != '.' && !absl::ascii_isdigit(*pos))) {
 		return false;
 	}
-	std::string_view number {pos, static_cast<size_t>(end - pos)};
-	if (absl::ConsumePrefix(&number, "+") && number.starts_with('-')) {
-		return false;
-	}
-	const auto parsed = absl::from_chars(number.data(), end, val);
-	if (parsed.ec == std::errc::result_out_of_range) {
-		if (std::abs(val) == std::numeric_limits<double>::max()) {
-			val = std::copysign(std::numeric_limits<double>::infinity(), val);
+	const bool negative = *pos == '-';
+	std::string_view digits {pos, static_cast<size_t>(end - pos)};
+	digits.remove_prefix(negative || *pos == '+');
+	if (absl::StartsWithIgnoreCase(digits, "0x")) {
+		pos = absl::from_chars(digits.data(), end, val).ptr;
+		val = negative ? -val : val;
+	} else {
+		constexpr fast_float::parse_options kSyntax {fast_float::chars_format::general |
+		                                             fast_float::chars_format::allow_leading_plus};
+		const auto parsed = fast_float::from_chars_advanced(pos, end, val, kSyntax);
+		if (parsed.ec != std::errc {} && parsed.ec != std::errc::result_out_of_range) {
+			return false;
 		}
-	} else if (parsed.ec != std::errc {}) {
-		return false;
+		pos = parsed.ptr;
 	}
-	pos = parsed.ptr;
 	match_ws();
 	return true;
 }

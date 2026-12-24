@@ -1,3 +1,5 @@
+control substitution on
+
 onlyif duckdb
 statement ok
 LOAD spatial
@@ -9,3 +11,22 @@ SELECT ST_AsText(ST_GeomFromText('POINT (1e400 -1e400)')) AS too_large,
 ----
 too_large	too_small	spellings
 POINT (inf -inf)	POINT (0 1.7976931348623157e+308)	LINESTRING (0.5 5, 150 -0.3)
+
+
+query
+SELECT ST_AsText(ST_GeomFromText('LINESTRING (0x1A -0X1p4, +0x.8 -0, +7 -inf)')) AS hexadecimal;
+----
+hexadecimal
+LINESTRING (26 -16, 0.5 -0, 7 -inf)
+
+
+foreach number +-1 -+1 +-0x1 0x 1e -e5
+
+
+statement error
+SELECT ST_GeomFromText('POINT (${number} 1)');
+----
+<REGEX>:(?s).*Expected number at position.*
+
+
+endloop

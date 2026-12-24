@@ -66,6 +66,7 @@
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
+#include "search/merge_registry.h"
 
 namespace {
 
@@ -565,6 +566,40 @@ TEST_F(EngineMergeExecutorTest, AMergeReportsThePartsItPlannedAndFinished) {
   EXPECT_EQ(status.parts_planned, status.parts_done);
   EXPECT_LT(0, status.peak_memory);
   EXPECT_LE(status.memory, status.peak_memory);
+  const auto merged = merge->Finish();
+  ASSERT_TRUE(merged && merged->segment);
+}
+
+TEST_F(EngineMergeExecutorTest,
+       ARegistryEntryDroppedUnfinishedUnlistsOnlyItself) {
+  const auto reader = _dir.Read();
+  auto doc_map = DocMapOf(reader);
+  const auto out = MemoryDir();
+  const tests::merge::MergeSession session{4};
+  Finished finished;
+  const auto merge = Start(session, doc_map, out);
+  merge->OnFinished(finished.Callback());
+  constexpr duckdb::idx_t kDatabase = 7;
+  search::MergeRegistry registry;
+  std::optional<search::MergeRegistry::Entry> first;
+  std::optional<search::MergeRegistry::Entry> second;
+  first.emplace(registry,
+                search::MergeInfo{
+                  .merge_id = 1, .database = kDatabase, .relation = 10},
+                *merge);
+  second.emplace(registry,
+                 search::MergeInfo{
+                   .merge_id = 2, .database = kDatabase, .relation = 20},
+                 *merge);
+  ASSERT_EQ(size_t{2}, registry.Running(kDatabase).size());
+  first.reset();
+  const auto rows = registry.Running(kDatabase);
+  ASSERT_EQ(size_t{1}, rows.size());
+  EXPECT_EQ(uint64_t{2}, rows[0].info.merge_id);
+  EXPECT_EQ(duckdb::idx_t{20}, rows[0].info.relation);
+  second.reset();
+  EXPECT_TRUE(registry.Running(kDatabase).empty());
+  ASSERT_TRUE(finished.Await());
   const auto merged = merge->Finish();
   ASSERT_TRUE(merged && merged->segment);
 }

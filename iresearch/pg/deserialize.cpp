@@ -1471,17 +1471,33 @@ T* Out(duckdb::Vector& vec) {
 // the child type's decoder; -1 length (binary) or is_null (text) -> NULL slot.
 // Nested decoding always targets a Vector child, so it routes through the
 // VectorSink decoders.
+class ChildDecoder {
+ public:
+  ChildDecoder(DeserializeContext& ctx, const duckdb::LogicalType& type,
+               VarFormat format)
+    : _ctx{ctx},
+      _decode{GetDeserialization<VectorSink>(type, format)},
+      _whole_fields{std::exchange(ctx.string_t_fields, false)} {}
+  ~ChildDecoder() { _ctx.string_t_fields = _whole_fields; }
+  ChildDecoder(const ChildDecoder&) = delete;
+  ChildDecoder& operator=(const ChildDecoder&) = delete;
+
+  bool operator()(std::string_view body, duckdb::Vector& child,
+                  duckdb::idx_t index) const {
+    VectorSink sink{child, index};
+    return _decode != nullptr && _decode(_ctx, body, sink);
+  }
+
+ private:
+  DeserializeContext& _ctx;
+  DeserializationFunction<VectorSink> _decode;
+  bool _whole_fields;
+};
+
 bool DecodeChild(DeserializeContext& ctx, const duckdb::LogicalType& child_type,
                  VarFormat format, std::string_view body, duckdb::Vector& child,
                  duckdb::idx_t index) {
-  const auto fn = GetDeserialization<VectorSink>(child_type, format);
-  if (fn == nullptr) {
-    return false;
-  }
-  VectorSink sink{child, index};
-  const bool whole_fields = std::exchange(ctx.string_t_fields, false);
-  absl::Cleanup restore = [&] { ctx.string_t_fields = whole_fields; };
-  return fn(ctx, body, sink);
+  return ChildDecoder{ctx, child_type, format}(body, child, index);
 }
 
 // Resolve (and cache, per type+format) the field deserializers of a record-like
@@ -1958,6 +1974,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
     return false;
   }
   auto& child = slots->child;
+  const ChildDecoder decode{ctx, child_type, VarFormat::Text};
   TextScratch scratch{ctx};
   for (duckdb::idx_t i = 0; i < count; ++i) {
     const auto index = slots->first + i;
@@ -1968,8 +1985,7 @@ bool DeserializeTextList(DeserializeContext& ctx, std::string_view data,
     }
     if (is_null) {
       duckdb::FlatVector::SetNull(child, index, true);
-    } else if (!DecodeChild(ctx, child_type, VarFormat::Text, val, child,
-                            index)) {
+    } else if (!decode(val, child, index)) {
       return false;
     }
   }

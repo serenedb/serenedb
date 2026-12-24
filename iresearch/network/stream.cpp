@@ -21,7 +21,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
 #include <absl/time/time.h>
@@ -42,6 +45,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/await.hpp>
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/network/ssl_context.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -139,51 +143,82 @@ int CertificateRequestIndex() {
   return index;
 }
 
-struct Tls {
-  absl::Mutex mutex;
-  containers::FlatHashMap<std::string, SSL_CTX*> contexts
-    ABSL_GUARDED_BY(mutex);
-  containers::FlatHashMap<std::string, SSL_SESSION*> sessions
-    ABSL_GUARDED_BY(mutex);
-
-  static Tls& Get() {
-    static absl::NoDestructor<Tls> tls;
-    return *tls;
+class Sessions {
+ public:
+  ~Sessions() {
+    for (const auto& [peer, session] : _by_peer) {
+      SSL_SESSION_free(session);
+    }
   }
 
-  SSL_CTX* Context(const TlsOptions& options, std::string& key,
-                   std::string& error);
+  static void AddTo(SSL_CTX* context) {
+    SSL_CTX_set_ex_data(context, Index(), new Sessions);
+  }
+  static Sessions& Of(const SSL_CTX* context) {
+    return *static_cast<Sessions*>(SSL_CTX_get_ex_data(context, Index()));
+  }
 
-  SSL_SESSION* FindSession(const std::string& peer) {
-    absl::MutexLock lock{&mutex};
-    auto it = sessions.find(peer);
-    return it == sessions.end() || it->second == nullptr
+  SSL_SESSION* Find(const std::string& peer) {
+    absl::MutexLock lock{&_mutex};
+    auto it = _by_peer.find(peer);
+    return it == _by_peer.end() || it->second == nullptr
              ? nullptr
              : SSL_SESSION_dup(it->second);
   }
 
-  void StoreSession(const std::string& peer, SSL_SESSION* session) {
-    absl::MutexLock lock{&mutex};
-    auto [it, inserted] = sessions.try_emplace(peer, session);
+  void Store(const std::string& peer, SSL_SESSION* session) {
+    absl::MutexLock lock{&_mutex};
+    auto [it, inserted] = _by_peer.try_emplace(peer, session);
     if (!inserted) {
       const bool resumes = it->second != nullptr;
       SSL_SESSION_free(resumes ? std::exchange(it->second, session) : session);
     }
   }
 
-  void ForgetSession(const std::string& peer) {
-    absl::MutexLock lock{&mutex};
-    if (auto it = sessions.find(peer);
-        it != sessions.end() && it->second != nullptr) {
+  void Forget(const std::string& peer) {
+    absl::MutexLock lock{&_mutex};
+    if (auto it = _by_peer.find(peer);
+        it != _by_peer.end() && it->second != nullptr) {
       SSL_SESSION_free(it->second);
-      sessions.erase(it);
+      _by_peer.erase(it);
     }
   }
 
   void StopResuming(const std::string& peer) {
-    absl::MutexLock lock{&mutex};
-    SSL_SESSION_free(std::exchange(sessions[peer], nullptr));
+    absl::MutexLock lock{&_mutex};
+    SSL_SESSION_free(std::exchange(_by_peer[peer], nullptr));
   }
+
+ private:
+  static int Index() {
+    static const int index = SSL_CTX_get_ex_new_index(
+      0, nullptr, nullptr, nullptr,
+      [](void*, void* sessions, CRYPTO_EX_DATA*, int, long, void*) {
+        delete static_cast<Sessions*>(sessions);
+      });
+    return index;
+  }
+
+  absl::Mutex _mutex;
+  containers::FlatHashMap<std::string, SSL_SESSION*> _by_peer
+    ABSL_GUARDED_BY(_mutex);
+};
+
+struct Tls {
+  struct Entry {
+    uint64_t version;
+    SslContext context;
+  };
+
+  absl::Mutex mutex;
+  containers::FlatHashMap<std::string, Entry> contexts ABSL_GUARDED_BY(mutex);
+
+  static Tls& Get() {
+    static absl::NoDestructor<Tls> tls;
+    return *tls;
+  }
+
+  SslContext Context(const TlsOptions& options, std::string& error);
 };
 
 }  // namespace
@@ -221,7 +256,7 @@ struct TlsGlue {
       return 0;
     }
     if (auto* copy = SSL_SESSION_dup(session)) {
-      Tls::Get().StoreSession(stream->_peer, copy);
+      Sessions::Of(SSL_get_SSL_CTX(ssl)).Store(stream->_peer, copy);
     }
     return 0;
   }
@@ -245,8 +280,7 @@ int KeyPassword(char* buffer, int size, int, void* data) {
   return static_cast<int>(length);
 }
 
-bool AppendFile(std::string& key, std::string_view path) {
-  absl::StrAppend(&key, "|", path);
+bool AddFile(uint64_t& version, std::string_view path) {
   if (path.empty()) {
     return true;
   }
@@ -255,26 +289,40 @@ bool AppendFile(std::string& key, std::string_view path) {
     return false;
   }
   const auto modified = ModificationTime(info);
-  absl::StrAppend(&key, ":", info.st_ino, ":", info.st_size, ":",
-                  modified.tv_sec, ".", modified.tv_nsec);
+  version = absl::HashOf(version, info.st_ino, info.st_size, modified.tv_sec,
+                         modified.tv_nsec);
   return true;
 }
 
-void AppendDirectory(std::string& key, std::string_view path) {
-  absl::StrAppend(&key, "|", path);
-  if (path.empty()) {
+bool IsRevocationList(std::string_view name) {
+  constexpr size_t kHashDigits = 8;
+  if (name.size() < kHashDigits) {
+    return false;
+  }
+  auto number = name.substr(kHashDigits);
+  return absl::ConsumePrefix(&number, ".r") && !number.empty() &&
+         absl::c_all_of(number, absl::ascii_isdigit) &&
+         absl::c_all_of(name.substr(0, kHashDigits), absl::ascii_isxdigit);
+}
+
+void AddRevocationLists(uint64_t& version, std::string_view directory) {
+  if (directory.empty()) {
     return;
   }
-  std::vector<std::string> files;
+  uint64_t lists = 0;
   std::error_code ec;
-  for (std::filesystem::directory_iterator it{std::filesystem::path{path}, ec};
+  for (std::filesystem::directory_iterator it{std::filesystem::path{directory},
+                                              ec};
        !ec && it != std::filesystem::directory_iterator{}; it.increment(ec)) {
-    std::ignore = AppendFile(files.emplace_back(), it->path().native());
+    const std::string_view path = it->path().native();
+    const auto name = path.substr(path.rfind('/') + 1);
+    if (IsRevocationList(name)) {
+      uint64_t list = absl::HashOf(name);
+      std::ignore = AddFile(list, path);
+      lists += list;
+    }
   }
-  absl::c_sort(files);
-  for (const auto& file : files) {
-    key += file;
-  }
+  version = absl::HashOf(version, lists);
 }
 
 std::string LastSslError() {
@@ -283,42 +331,24 @@ std::string LastSslError() {
   return reason;
 }
 
-SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
-                      std::string& error) {
-  key = absl::StrCat(options.verify ? "1" : "0", options.min_version, ".",
-                     options.max_version, "|", options.key_password);
-  if (!AppendFile(key, options.verify ? options.ca_file : std::string_view{})) {
-    error =
-      absl::StrCat("SSL: error setting certificate verify locations: CAfile: ",
-                   options.ca_file);
-    return nullptr;
-  }
-  const bool crl_found = AppendFile(key, options.crl_file);
-  AppendDirectory(key, options.crl_dir);
-  if (!AppendFile(key, options.cert_file)) {
-    error = absl::StrCat("could not open certificate file \"",
-                         options.cert_file, "\"");
-    return nullptr;
-  }
-  if (!AppendFile(key, options.key_file)) {
-    error = absl::StrCat("could not open private key file \"", options.key_file,
-                         "\"");
-    return nullptr;
-  }
-  absl::MutexLock lock{&mutex};
-  if (auto it = contexts.find(key); it != contexts.end()) {
-    return it->second;
-  }
-  SSL_CTX* context = SSL_CTX_new(TLS_client_method());
-  if (context == nullptr) {
+bool IsAlert(unsigned long error) {
+  return ERR_GET_LIB(error) == ERR_LIB_SSL && ERR_GET_RFLAGS(error) == 0 &&
+         ERR_GET_REASON(error) >= SSL_AD_REASON_OFFSET;
+}
+
+SslContext MakeContext(const TlsOptions& options, bool crl_found,
+                       std::string& error) {
+  SslContext made{SSL_CTX_new(TLS_client_method())};
+  if (!made) {
     error = "SSL: could not create a context";
     return nullptr;
   }
-  const auto fail = [&](std::string message) -> SSL_CTX* {
-    SSL_CTX_free(context);
+  const auto fail = [&](std::string message) -> SslContext {
     error = std::move(message);
     return nullptr;
   };
+  SSL_CTX* const context = made.get();
+  Sessions::AddTo(context);
   SSL_CTX_set_min_proto_version(
     context, options.min_version != 0 ? options.min_version : TLS1_2_VERSION);
   if (options.max_version != 0) {
@@ -390,12 +420,45 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
                                options.key_file, "\": ", LastSslError()));
     }
   }
-  contexts.emplace(key, context);
-  return context;
+  return made;
 }
 
-}  // namespace
-namespace {
+SslContext Tls::Context(const TlsOptions& options, std::string& error) {
+  const auto ca_file = options.verify ? options.ca_file : std::string_view{};
+  uint64_t version = 0;
+  if (!AddFile(version, ca_file)) {
+    error = absl::StrCat(
+      "SSL: error setting certificate verify locations: CAfile: ", ca_file);
+    return nullptr;
+  }
+  const bool crl_found = AddFile(version, options.crl_file);
+  AddRevocationLists(version, options.crl_dir);
+  if (!AddFile(version, options.cert_file)) {
+    error = absl::StrCat("could not open certificate file \"",
+                         options.cert_file, "\"");
+    return nullptr;
+  }
+  if (!AddFile(version, options.key_file)) {
+    error = absl::StrCat("could not open private key file \"", options.key_file,
+                         "\"");
+    return nullptr;
+  }
+  const auto key = absl::StrCat(
+    options.verify ? "1" : "0", options.min_version, ".", options.max_version,
+    "|", options.key_password, "|", ca_file, "|", options.crl_file, "|",
+    options.crl_dir, "|", options.cert_file, "|", options.key_file);
+  absl::MutexLock lock{&mutex};
+  auto it = contexts.find(key);
+  if (it == contexts.end() || it->second.version != version) {
+    auto context = MakeContext(options, crl_found, error);
+    if (!context) {
+      return nullptr;
+    }
+    it =
+      contexts.insert_or_assign(key, Entry{version, std::move(context)}).first;
+  }
+  return ShareContext(it->second.context);
+}
 
 bool WouldBlock(int error) noexcept {
   return error == EAGAIN || error == EWOULDBLOCK || error == EINTR;
@@ -724,12 +787,11 @@ bool Stream::StartSsl(SSL_CTX* context) {
 
 bool Stream::StartTls(std::string_view host, uint16_t port,
                       const TlsOptions& options) {
-  std::string key;
-  SSL_CTX* context = Tls::Get().Context(options, key, _error);
-  if (context == nullptr || !StartSsl(context)) {
+  const auto context = Tls::Get().Context(options, _error);
+  if (!context || !StartSsl(context.get())) {
     return false;
   }
-  _peer = absl::StrCat(key, "|", host, ":", port);
+  _peer = absl::StrCat(host, ":", port);
   std::string name{host};
   asio_ns::error_code not_ip;
   asio_ns::ip::make_address(name, not_ip);
@@ -751,8 +813,9 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
                                  SSL_get0_param(_ssl), name.c_str())) != 1) {
     return Fail(absl::StrCat("SSL: could not check the host \"", host, "\""));
   }
+  auto& sessions = Sessions::Of(context.get());
   bool resumes = false;
-  if (auto* session = Tls::Get().FindSession(_peer)) {
+  if (auto* session = sessions.Find(_peer)) {
     auto* certificate = SSL_SESSION_get0_peer(session);
     resumes =
       (!verify_host ||
@@ -764,9 +827,9 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
   }
   absl::Cleanup forget = [&] {
     if (resumes && _refused) {
-      Tls::Get().StopResuming(_peer);
+      sessions.StopResuming(_peer);
     } else if (resumes) {
-      Tls::Get().ForgetSession(_peer);
+      sessions.Forget(_peer);
     }
   };
   SSL_set_connect_state(_ssl);
@@ -925,7 +988,7 @@ Stream::Status Stream::TryHandshake() {
   ERR_clear_error();
   _io_errno = 0;
   const int result = SSL_do_handshake(_ssl);
-  _refused = ERR_GET_REASON(ERR_peek_error()) >= SSL_AD_REASON_OFFSET;
+  _refused = IsAlert(ERR_peek_error());
   return result == 1 ? Status::Done : RunTls(result);
 }
 

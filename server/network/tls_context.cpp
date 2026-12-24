@@ -159,8 +159,7 @@ ListenerTls::~ListenerTls() {
 
 SslContext ListenerTls::Current() const {
   absl::ReaderMutexLock lock{&_mutex};
-  SSL_CTX_up_ref(_context.get());
-  return SslContext{_context.get()};
+  return irs::network::ShareContext(_context);
 }
 
 std::string ListenerTls::Reload() {

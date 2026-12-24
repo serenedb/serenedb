@@ -33,6 +33,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -152,6 +153,13 @@ class StreamTlsTest : public ::testing::Test {
     return path.string();
   }
 
+  std::string RevocationList(int number) const {
+    const auto hash = X509_NAME_hash_ex(X509_get_subject_name(_authority.cert),
+                                        nullptr, nullptr, nullptr);
+    return _dir / "crls" /
+           absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r", number);
+  }
+
   void Serve(void (*configure)(SSL_CTX*)) {
     _server.emplace([](const std::string&,
                        const std::string&) { return http::test::Reply{}; },
@@ -218,14 +226,10 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
 
-  const auto hash = X509_NAME_hash_ex(X509_get_subject_name(_authority.cert),
-                                      nullptr, nullptr, nullptr);
   const auto crl_dir = (_dir / "crls").string();
-  const auto lists = std::filesystem::path{crl_dir} /
-                     absl::StrCat(absl::Hex(hash, absl::kZeroPad8), ".r");
   const http::test::Certificate other;
   ASN1_INTEGER_set(X509_get_serialNumber(other.cert), 3);
-  const auto first = Write(absl::StrCat(lists.string(), 0), [&](FILE* out) {
+  const auto first = Write(RevocationList(0), [&](FILE* out) {
     return _authority.Revoke(other.cert, out, 60);
   });
   options.crl_file = {};
@@ -234,7 +238,14 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
   ASSERT_TRUE(Handshake(options)) << _error;
   ASSERT_TRUE(Handshake(options)) << _error;
   EXPECT_TRUE(_resumed);
-  const auto second = Write(absl::StrCat(lists.string(), 1), [&](FILE* out) {
+  for (const auto* const name : {"ca.pem", "0123abcd.0", "0123abcd.r",
+                                 "0123abcd.rx", "0123abcg.r0", "123abcd.r0"}) {
+    Write(_dir / "crls" / name,
+          [&](FILE* out) { return PEM_write_X509(out, _authority.cert) > 0; });
+    ASSERT_TRUE(Handshake(options)) << _error;
+    EXPECT_TRUE(_resumed) << name;
+  }
+  const auto second = Write(RevocationList(1), [&](FILE* out) {
     return _authority.Revoke(_leaf.cert, out);
   });
   EXPECT_FALSE(Handshake(options));
@@ -247,6 +258,39 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
   std::filesystem::last_write_time(first, written + std::chrono::seconds{1});
   EXPECT_FALSE(Handshake(options));
   EXPECT_EQ(_error, "SSL certificate problem: certificate revoked");
+}
+
+TEST_F(StreamTlsTest, AChangedRevocationListLeavesNoContextBehind) {
+  static std::atomic<int> contexts{0};
+  static const int index = SSL_CTX_get_ex_new_index(
+    0, nullptr,
+    [](void*, void*, CRYPTO_EX_DATA* data, int index, long, void*) {
+      CRYPTO_set_ex_data(data, index, &contexts);
+      ++contexts;
+    },
+    nullptr,
+    [](void*, void* counted, CRYPTO_EX_DATA*, int, long, void*) {
+      contexts -= counted != nullptr;
+    });
+  ASSERT_GE(index, 0);
+  const auto crl_dir = (_dir / "crls").string();
+  const TlsOptions options{.ca_file = _ca, .crl_dir = crl_dir};
+  const http::test::Certificate other;
+  ASN1_INTEGER_set(X509_get_serialNumber(other.cert), 3);
+  const auto written = std::filesystem::last_write_time(_ca);
+  int known = 0;
+  for (int change = 0; change != 4; ++change) {
+    const auto list = Write(RevocationList(0), [&](FILE* out) {
+      return _authority.Revoke(other.cert, out, change);
+    });
+    std::filesystem::last_write_time(list,
+                                     written + std::chrono::seconds{change});
+    ASSERT_TRUE(Handshake(options)) << _error;
+    if (change == 0) {
+      known = contexts;
+    }
+    EXPECT_EQ(contexts, known);
+  }
 }
 
 TEST_F(StreamTlsTest, AMissingRevocationDirectoryFailsOnlyItsOwnConnections) {

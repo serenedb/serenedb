@@ -1,0 +1,47 @@
+control substitution on
+
+# Both data files have a deletion vector in the same Puffin file. Their old paths
+# identify the matching vectors even though all three files have moved.
+statement ok
+SET VARIABLE vector_tasks = (
+    SELECT list(task) FROM (
+        SELECT * FROM iceberg_scan_plan(
+            '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/multi_blob_deletion_vectors/warehouse/default/multi_blob_deletion_vectors',
+            allow_moved_paths = true
+        )
+    ) task
+);
+
+# The source manifest identifies a delete by its original path. Both readers must open the relocated files.
+query
+SELECT count(*) AS tasks,
+       bool_and(t.file_path <> t.original_file_path) AS moved,
+       bool_and(t.delete_files[1].referenced_data_file = t.original_file_path) AS matched
+FROM unnest(getvariable('vector_tasks')) AS tasks(t);
+----
+tasks	moved	matched
+2	t	t
+
+query
+SELECT id, source FROM iceberg_scan_tasks(getvariable('vector_tasks')) ORDER BY id;
+----
+id	source
+1	first
+3	first
+5	second
+
+# Without the old path of its data file, a task can't tell which rows its deletion vector removes.
+statement ok
+SET VARIABLE renamed_tasks = (
+    SELECT list(task) FROM (
+        SELECT * EXCLUDE (original_file_path) FROM iceberg_scan_plan(
+            '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/multi_blob_deletion_vectors/warehouse/default/multi_blob_deletion_vectors',
+            allow_moved_paths = true
+        )
+    ) task
+);
+
+statement error
+SELECT id, source FROM iceberg_scan_tasks(getvariable('renamed_tasks')) ORDER BY id;
+----
+db error: ERROR: iceberg_scan_tasks delete file "<slt:ignore>" belongs to data file "<slt:ignore>", not "<slt:ignore>": pass the original_file_path of the plan

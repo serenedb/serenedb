@@ -56,7 +56,7 @@ copy (
 
 # runs fine when disabled
 statement ok
-set debug_enable_caching_operators=false;
+SET sdb_faults = 'disable_caching_operators';
 
 statement ok
 copy (

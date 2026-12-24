@@ -207,7 +207,7 @@ public:
 		if (count < PREFETCH_MIN_COUNT || word_count * sizeof(uint64_t) < PREFETCH_MIN_BYTES) {
 			return false;
 		}
-		const auto step = MaxValue<idx_t>(count / 16, 1);
+		const auto step = std::max<idx_t>(count / 16, 1);
 		idx_t min_word = word_count;
 		idx_t max_word = 0;
 		for (idx_t i = 0; i < count; i += step) {
@@ -216,8 +216,8 @@ public:
 				continue;
 			}
 			const auto word_idx = UnsafeNumericCast<idx_t>((distance >> shift) >> WORD_SHIFT);
-			min_word = MinValue(min_word, word_idx);
-			max_word = MaxValue(max_word, word_idx);
+			min_word = std::min(min_word, word_idx);
+			max_word = std::max(max_word, word_idx);
 			if (max_word - min_word >= PREFETCH_MIN_BYTES / sizeof(uint64_t)) {
 				return true;
 			}
@@ -265,7 +265,7 @@ public:
 		const auto bucket_shift = shift;
 		idx_t found_count = 0;
 		for (idx_t offset = 0; offset < count; offset += STANDARD_VECTOR_SIZE) {
-			const auto batch_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
+			const auto batch_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, count - offset);
 			for (idx_t i = 0; i < batch_count; i++) {
 				U distance;
 				const uint32_t valid = read(offset + i, distance);
@@ -452,8 +452,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_TRUE;
 		}
 
-		const auto adjusted_lb = NumericConverter<T>::Convert(MaxValue<T>(lb, bitmap_min));
-		const auto adjusted_ub = NumericConverter<T>::Convert(MinValue<T>(ub, bitmap_max));
+		const auto adjusted_lb = NumericConverter<T>::Convert(std::max<T>(lb, bitmap_min));
+		const auto adjusted_ub = NumericConverter<T>::Convert(std::min<T>(ub, bitmap_max));
 		return bitmap.LookupRange(adjusted_lb, adjusted_ub);
 	}
 
@@ -524,8 +524,8 @@ public:
 			return FilterPropagateResult::FILTER_ALWAYS_FALSE;
 		}
 
-		lower_bound_comparable = MaxValue<uint32_t>(lower_bound_comparable, bitmap_min);
-		upper_bound_comparable = MinValue<uint32_t>(upper_bound_comparable, bitmap_max);
+		lower_bound_comparable = std::max<uint32_t>(lower_bound_comparable, bitmap_min);
+		upper_bound_comparable = std::min<uint32_t>(upper_bound_comparable, bitmap_max);
 		return bitmap.LookupRange(lower_bound_comparable, upper_bound_comparable);
 	}
 

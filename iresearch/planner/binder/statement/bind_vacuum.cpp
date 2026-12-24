@@ -142,12 +142,12 @@ BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
 		case VacuumScope::INDEX: {
 			const bool table = options.scope == VacuumScope::TABLE;
 			const auto type = table ? CatalogType::TABLE_ENTRY : CatalogType::INDEX_ENTRY;
-			BindSchemaOrCatalog(entry_retriever, name);
-			auto entry =
-			    entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, name), OnEntryNotFound::RETURN_NULL);
-			const auto database = !name.Catalog().empty() ? name.Catalog()
-			                      : entry                 ? entry->ParentCatalog().GetName()
-			                                              : DatabaseManager::GetDefaultDatabase(context);
+			const auto resolved = BindTableName(name);
+			auto entry = entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(type, resolved),
+			                                      OnEntryNotFound::RETURN_NULL);
+			const auto database = entry                        ? entry->ParentCatalog().GetName()
+			                      : resolved.Catalog().empty() ? DatabaseManager::GetDefaultDatabase(context)
+			                                                   : resolved.Catalog();
 			catalog = VacuumDatabase(context, entry_retriever, database);
 			if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
 				THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),

@@ -42,7 +42,7 @@ double ParquetDecimalUtils::ReadDecimalValue(const_data_ptr_t pointer, idx_t siz
 	bool positive = (*pointer & 0x80) == 0;
 	for (idx_t i = 0; i < size; i += sizeof(uint64_t)) {
 		// the trailing chunk can hold fewer than 8 bytes - scale by the bytes actually consumed
-		auto byte_size = MinValue<idx_t>(sizeof(uint64_t), size - i);
+		auto byte_size = std::min<idx_t>(sizeof(uint64_t), size - i);
 		uint64_t input = 0;
 		for (idx_t k = 0; k < byte_size; k++) {
 			auto byte = pointer[i + k];

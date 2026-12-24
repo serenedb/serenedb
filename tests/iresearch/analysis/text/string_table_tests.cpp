@@ -367,8 +367,7 @@ TEST(stopword_set_tests, owns_long_words) {
   EXPECT_TRUE(set.Contains(Term(kLong)));
   EXPECT_FALSE(set.Contains(std::string_view{"fox"}));
   EXPECT_FALSE(set.Contains(kBeyondSso.substr(0, 13)));
-  EXPECT_GT(set.GetEstimatedCacheMemory().GetIndex(),
-            kLong.size() + kBeyondSso.size());
+  EXPECT_GT(set.GetEstimatedCacheMemory(), kLong.size() + kBeyondSso.size());
 }
 
 }  // namespace

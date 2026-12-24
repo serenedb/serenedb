@@ -58,7 +58,7 @@ namespace {
 class SegmentKeyReader final : public duckdb::PresortedMergeReader {
  public:
   SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
-                   duckdb::ObjectCache* cache)
+                   const duckdb::GlobalObjectCache::Scope* cache)
     : _cs{&reader.Base().Reader()}, _cache{cache} {
     for (const auto& key : keys) {
       _columns.emplace_back(
@@ -84,7 +84,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
           column.point =
             std::make_unique<ColumnReader::PointReader>(*_cs, *column.reader);
           if (_cache) {
-            column.point->SetCache(_cache);
+            column.point->SetCache(duckdb::GlobalObjectCache::Handle{*_cache});
           }
         }
         auto& value = column.value.Reset();
@@ -143,7 +143,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     if (!column.probe.ctx) {
       auto ctx = std::make_shared<ReadContext>(*_cs);
       if (_cache) {
-        ctx->SetCache(_cache);
+        ctx->SetCache(duckdb::GlobalObjectCache::Handle{*_cache});
       }
       column.probe = column.reader->InitScan(std::move(ctx));
       column.probe_scratch.emplace(column.type);
@@ -161,14 +161,14 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
   }
 
   const SegmentReader* _cs;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   std::vector<std::unique_ptr<Column>> _columns;
 };
 
 class SegmentKeys final : public duckdb::PresortedMergeInput {
  public:
   SegmentKeys(const SegmentView& reader, std::span<const KeyColumn> keys,
-              duckdb::ObjectCache* cache)
+              const duckdb::GlobalObjectCache::Scope* cache)
     : _reader{reader}, _keys{keys}, _cache{cache} {}
 
   duckdb::idx_t Count() const final { return _reader.Docs(); }
@@ -180,7 +180,7 @@ class SegmentKeys final : public duckdb::PresortedMergeInput {
  private:
   const SegmentView& _reader;
   std::span<const KeyColumn> _keys;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
 };
 
 class SortedRunsItem final : public MergeItem {
@@ -188,7 +188,8 @@ class SortedRunsItem final : public MergeItem {
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
                  const std::vector<duckdb::LogicalType>& types,
                  std::vector<duckdb::OrderModifiers> modifiers, uint64_t rows,
-                 duckdb::ObjectCache* cache, MergeOrder& order)
+                 const duckdb::GlobalObjectCache::Scope* cache,
+                 MergeOrder& order)
     : _doc_map{doc_map},
       _keys{std::move(keys)},
       _cache{cache},
@@ -318,7 +319,7 @@ class SortedRunsItem final : public MergeItem {
 
   MergeDocMap& _doc_map;
   std::vector<KeyColumn> _keys;
-  duckdb::ObjectCache* _cache;
+  const duckdb::GlobalObjectCache::Scope* _cache;
   MergeOrder& _order;
   uint64_t _rows;
   std::optional<duckdb::RowSort> _sort;

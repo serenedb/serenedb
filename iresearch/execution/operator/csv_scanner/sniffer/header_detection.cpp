@@ -103,7 +103,7 @@ static void ReplaceNames(std::vector<Identifier> &detected_names, CSVStateMachin
 	if (!options.columns_set) {
 		if (file_options.hive_partitioning || file_options.union_by_name || options.multi_file_reader) {
 			// Just do the replacement
-			for (idx_t i = 0; i < MinValue<idx_t>(detected_names.size(), options.name_list.size()); i++) {
+			for (idx_t i = 0; i < std::min<idx_t>(detected_names.size(), options.name_list.size()); i++) {
 				detected_names[i] = options.name_list[i];
 			}
 			return;
@@ -310,7 +310,7 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
 		    best_header_row.size(), [&](idx_t col) -> const std::string & { return best_header_row[col].value; },
 		    [&](idx_t col, std::string &&name) { best_header_row[col].value = std::move(name); }, [](idx_t) { return true; },
 		    "_");
-		detected_names.reserve(MaxValue<idx_t>(best_header_row.size(), dialect_options.num_cols));
+		detected_names.reserve(std::max<idx_t>(best_header_row.size(), dialect_options.num_cols));
 		for (auto &header : best_header_row) {
 			detected_names.emplace_back(header.value);
 		}

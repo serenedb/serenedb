@@ -500,5 +500,51 @@ PROJECTION (est=400) Projections: id, n
 
 
 
+# With an inequality, or an expensive value of both sides, each distinct outer value is still handled once.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, x.id FROM sj_few f, LATERAL (SELECT p.id FROM sj_plain p WHERE p.grp = f.grp AND p.v > f.ref) x;
+----
+QUERY PLAN
+CTE (est=2000000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, ref, id
+  PROJECTION (est=2000000) Projections: #1, #0
+    HASH_JOIN (est=2000000) Join Type: INNER; Conditions: grp = grp, v > ref
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v, id
+      HASH_JOIN (est=1000) Join Type: INNER; Conditions: grp IS NOT DISTINCT FROM grp, ref IS NOT DISTINCT FROM ref
+        CTE_SCAN (est=2000) CTE Index: 17
+        PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
+          PROJECTION (est=2000) Projections: #0, #1
+            FILTER (est=2000) Expression: (#[0.1] <= 2)
+              CTE_SCAN (est=2000) CTE Index: 17
+
+
+query
+EXPLAIN (FORMAT compact) SELECT (SELECT max(levenshtein(k.name, w.grp::TEXT)) FROM sj_keyed k WHERE k.id = w.id) AS d, (SELECT levenshtein(k.name, w.grp::TEXT) FROM sj_keyed k WHERE k.id = w.id) AS e FROM sj_wide w;
+----
+QUERY PLAN
+CTE (est=300) CTE Name: __correlated_rows_35; Table Index: 35; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=300) CTE Name: __correlated_rows_28; Table Index: 28; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
+    HASH_JOIN (est=300) Join Type: LEFT; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
+      CTE_SCAN (est=300) CTE Index: 28
+      PERFECT_HASH_GROUP_BY (est=75) Groups: #0, #1; Aggregates: max(#2)
+        PROJECTION (est=150) Projections: grp, id, levenshtein(name, CAST(grp AS VARCHAR))
+          HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
+            IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+            PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+              PROJECTION (est=300) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=300) CTE Index: 28
+  HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
+    CTE_SCAN (est=300) CTE Index: 35
+    PROJECTION (est=150) Projections: levenshtein(name, CAST(grp AS VARCHAR)), grp, id
+      HASH_JOIN (est=150) Join Type: INNER; Conditions: CAST(id AS BIGINT) = id
+        IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+        PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+          PROJECTION (est=300) Projections: #[29.1], #[29.0]
+            CTE_SCAN (est=300) CTE Index: 35
+
+
+
 statement ok
 DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

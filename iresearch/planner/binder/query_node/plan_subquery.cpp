@@ -494,18 +494,32 @@ bool IsNullWithoutRow(const Expression &expr) {
 
 void VisitExpensiveInnerValues(std::unique_ptr<Expression> &expr,
                                const std::function<void(std::unique_ptr<Expression> &)> &visit) {
-	static constexpr idx_t EXPENSIVE = 100;
 	bool reads_inner = false;
 	bool reads_outer = false;
 	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*expr, [&](const BoundColumnRefExpression &colref) {
 		(colref.Depth() > 0 ? reads_outer : reads_inner) = true;
 	});
-	if (reads_inner && !reads_outer && ExpressionHeuristics::Cost(*expr) >= EXPENSIVE) {
+	if (reads_inner && !reads_outer && ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE) {
 		visit(expr);
 		return;
 	}
 	ExpressionIterator::EnumerateChildren(
 	    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpensiveInnerValues(child, visit); });
+}
+
+bool ComparesSidesExpensively(const Expression &expr) {
+	bool reads_inner = false;
+	bool reads_outer = false;
+	idx_t children_cost = 0;
+	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) {
+		children_cost += ExpressionHeuristics::Cost(child);
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    child,
+		    [&](const BoundColumnRefExpression &colref) { (colref.Depth() > 0 ? reads_outer : reads_inner) = true; });
+	});
+	return (reads_inner && reads_outer &&
+	        ExpressionHeuristics::Cost(expr) >= children_cost + ExpressionHeuristics::EXPENSIVE) ||
+	       ExpressionIterator::AnyChild(expr, ComparesSidesExpensively);
 }
 
 std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, LogicalOperator &plan,
@@ -525,7 +539,7 @@ std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, Log
 	    projected, [&](const BoundColumnRefExpression &colref) {
 		    frees_keys |= colref.Depth() > 0 && !outer.columns.contains(colref.Binding());
 	    });
-	frees_keys = frees_keys && outer.is_complete;
+	frees_keys = frees_keys && outer.is_complete && !ComparesSidesExpensively(projected);
 	const bool finds_a_row = PlanReturnsExactlyOneRow(*plan.children[0]);
 	if (!frees_keys && (finds_a_row || !projected.CanThrow())) {
 		return nullptr;

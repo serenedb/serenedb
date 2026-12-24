@@ -13,6 +13,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -2523,16 +2524,69 @@ private:
 		       });
 	}
 
-	bool ComparesWithKey(const Expression &left, const Expression &right) const {
-		const auto reads_keys = [&](const Expression &expr) {
-			bool reads_keys = false;
-			ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-			    expr, [&](const BoundColumnRefExpression &column) {
-				    reads_keys = reads_keys || keys.contains(column.Binding());
-			    });
-			return reads_keys;
-		};
-		return reads_keys(left) != reads_keys(right);
+	bool ReadsKeys(const Expression &expr) const {
+		bool reads_keys = false;
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    expr, [&](const BoundColumnRefExpression &column) {
+			    reads_keys = reads_keys || keys.contains(column.Binding());
+		    });
+		return reads_keys;
+	}
+
+	bool ReadsOnlyKeys(const Expression &expr) const {
+		bool reads_other = false;
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    expr, [&](const BoundColumnRefExpression &column) {
+			    reads_other = reads_other || !keys.contains(column.Binding());
+		    });
+		return !reads_other;
+	}
+
+	bool AcceptCondition(const Expression &expr) {
+		if (!ReadsKeys(expr) || ReadsOnlyKeys(expr)) {
+			return true;
+		}
+		if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+			return !ExpressionIterator::AnyChild(expr,
+			                                     [&](const Expression &child) { return !AcceptCondition(child); });
+		}
+		if (expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
+			return false;
+		}
+		auto &comparison = expr.Cast<BoundFunctionExpression>();
+		return AcceptEquality(BoundComparisonExpression::Left(comparison),
+		                      BoundComparisonExpression::Right(comparison));
+	}
+
+	bool AcceptEquality(const Expression &left, const Expression &right) {
+		const bool compares_sides =
+		    (ReadsOnlyKeys(left) && !ReadsKeys(right)) || (ReadsOnlyKeys(right) && !ReadsKeys(left));
+		has_equality = has_equality || compares_sides;
+		return compares_sides;
+	}
+
+	bool AcceptConditions(LogicalOperator &op) {
+		if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+			return absl::c_none_of(op.expressions, [&](const std::unique_ptr<Expression> &expr) {
+				return ReadsKeys(*expr) && ExpressionHeuristics::Cost(*expr) >= ExpressionHeuristics::EXPENSIVE;
+			});
+		}
+		if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
+			return absl::c_all_of(op.expressions,
+			                      [&](const std::unique_ptr<Expression> &expr) { return AcceptCondition(*expr); });
+		}
+		if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+			return true;
+		}
+		return absl::c_all_of(op.Cast<LogicalComparisonJoin>().conditions, [&](const JoinCondition &condition) {
+			if (!condition.IsComparison()) {
+				return AcceptCondition(condition.GetJoinExpression());
+			}
+			if (!ReadsKeys(condition.GetLHS()) && !ReadsKeys(condition.GetRHS())) {
+				return true;
+			}
+			return condition.IsEquality() && AcceptEquality(condition.GetLHS(), condition.GetRHS());
+		});
 	}
 
 	bool FindKeys(std::unique_ptr<LogicalOperator> &op) {
@@ -2565,20 +2619,10 @@ private:
 			path.pop_back();
 			return false;
 		}
-		if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-			for (auto &condition : op->Cast<LogicalComparisonJoin>().conditions) {
-				has_equality |= condition.IsEquality() && ComparesWithKey(condition.GetLHS(), condition.GetRHS());
-			}
-		} else if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
-			for (auto &expr : op->expressions) {
-				if (BoundComparisonExpression::IsComparison(*expr) &&
-				    expr->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
-					auto &comparison = expr->Cast<BoundFunctionExpression>();
-					has_equality |= ComparesWithKey(BoundComparisonExpression::Left(comparison),
-					                                BoundComparisonExpression::Right(comparison));
-				}
-			}
-		} else if (is_projection) {
+		if (!AcceptConditions(*op)) {
+			return false;
+		}
+		if (is_projection) {
 			const auto outputs = op->GetColumnBindings();
 			for (idx_t i = 0; i < outputs.size(); i++) {
 				ColumnBinding source;

@@ -5,7 +5,6 @@
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
-#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"

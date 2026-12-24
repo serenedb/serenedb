@@ -94,6 +94,14 @@ idx_t EstimateKeys(ClientContext &context, LogicalComparisonJoin &join, idx_t si
 	return stats ? std::min(rows, CountKeys(join, side, *stats).value_or(rows)) : rows;
 }
 
+bool HasMostlyDistinctValues(ClientContext &context, LogicalComparisonJoin &join, const JoinCondition &condition) {
+	RelationStatsExtractor stats_extractor(context);
+	const auto stats = stats_extractor.Extract(*join.children[0]);
+	const auto distinct_count = stats ? MaxDistinctCount(condition.GetLHS(), *stats) : std::nullopt;
+	return distinct_count && distinct_count->source != DistinctCountSource::CARDINALITY &&
+	       distinct_count->distinct_count > stats->cardinality / 2;
+}
+
 bool HasManyOuterRows(ClientContext &context, LogicalComparisonJoin &join, idx_t inner_rows_per_outer_row) {
 	return join.children[0]->EstimateCardinality(context) >=
 	       join.children[1]->EstimateCardinality(context) / inner_rows_per_outer_row;
@@ -271,7 +279,8 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 			GroupInnerSide(op, inequality.GetIndex(), key_count.GetIndex());
 		} else if (HasSmallerOuterSide(join)) {
 			RestrictInnerSide(op);
-		} else if (inequality.IsValid() &&
+		} else if (inequality.IsValid() && null_is_false.contains(join.mark_index) &&
+		           !HasMostlyDistinctValues(optimizer.context, join, join.conditions[inequality.GetIndex()]) &&
 		           join.children[1]->EstimateCardinality(optimizer.context) >= MIN_RESTRICTED_ROWS &&
 		           HasManyOuterRows(optimizer.context, join, 4)) {
 			SearchDistinctOuterKeys(op);

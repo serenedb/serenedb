@@ -135,7 +135,9 @@ An `OUT` parameter is a column of the result and an `INOUT` parameter is both an
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_048" />
 
-An argument list after the name moves that overload alone, and the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. The move needs ownership of the overload and the `CREATE` privilege on the target schema, which must not already hold a function or procedure with the same name and arguments. Moving a function into the schema it is already in changes nothing. A function that another object depends on can't be moved.
+An argument list after the name moves that overload alone, and the function's only overload when the list is left out; with several overloads and no list, the statement fails with `function name "..." is not unique`. The move needs ownership of the overload and the `CREATE` privilege on the target schema, which must not already hold a function or procedure with the same name and arguments. Moving a function into the schema it is already in changes nothing.
+
+After `SET SCHEMA` or `RENAME TO`, the objects that call the function call it by its new name: views, other functions, trigger bodies, domains, and the defaults, `CHECK` constraints and generated columns of tables. A function that an index expression calls can't be moved or renamed: the statement fails with `cannot rename macro function "..." because other objects depend on it`.
 
 ## Overloading
 

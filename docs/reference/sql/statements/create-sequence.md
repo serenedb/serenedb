@@ -107,7 +107,7 @@ With `CACHE`, each session takes that many numbers at once and hands them out fr
 
 `ALTER SEQUENCE ... SET SCHEMA` moves a sequence to another schema, with its current value. It needs the `CREATE` privilege on the target schema, and fails when that schema already has a relation of the same name.
 
-A sequence that a table owns, such as the sequence of a `SERIAL` column, moves only with its table, through [`ALTER TABLE ... SET SCHEMA`](./alter-table.md#set-schema). A sequence that a column default uses moves on its own, and the default follows it.
+A sequence that a table owns, such as the sequence of a `SERIAL` column, moves only with its table, through [`ALTER TABLE ... SET SCHEMA`](./alter-table.md#set-schema). Any other sequence moves on its own, and the column defaults, `CHECK` constraints, domains and views that use it follow it.
 
 <SqlLogicTest id="sql/statements/create_sequence/set_schema/example_021" />
 

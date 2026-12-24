@@ -744,11 +744,12 @@ size_t DecodeCharacters(std::string_view text, Unit* out,
                ? simdutf::convert_utf8_to_utf32(text.data(), text.size(), out)
                : DecodeWindows(text, out, codes);
     } else {
+      const bool is_short = text.size() <= 2 * kBlock;
       const bool in_blocks = text.size() <= (HasAvx512() ? kBlock : kLong);
       const bool supplementary =
-        text.size() > kBlock &&
+        !(is_short && in_blocks) &&
         HasSupplementary(in_blocks ? text.substr(0, kBlock) : text);
-      if (supplementary && text.size() > 2 * kBlock) {
+      if (supplementary && !is_short) {
         return DecodeWindows(text, out, codes);
       }
       if (supplementary || in_blocks) {

@@ -590,7 +590,7 @@ class LaneRun {
     _shared_wide = {units, _wide_tables.data()};
     UnitRange range;
     range.Add(units, kNonAscii, 0xFFFF);
-    if (range.high - range.low < kNonAscii - 1) {
+    if (size > kBlock && range.high - range.low < kNonAscii - 1) {
       _low = range.low;
       FoldToBytes(units, range.low, _folded.data());
       _shared = {_pattern, _tables.data()};

@@ -1,0 +1,84 @@
+control substitution on
+
+statement ok
+CREATE TABLE geo_zm (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'), j JSON);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY geo_zm_dict AS encode_geojson();
+
+
+statement ok
+CREATE INDEX geo_zm_idx ON geo_zm USING inverted(id, geo geo_zm_dict, j geo_zm_dict);
+
+
+statement ok
+INSERT INTO geo_zm VALUES
+  (1, 'POINT(1 1)', '{"type":"Point","coordinates":[1,1]}'),
+  (2, 'POINT Z (1 1 5)', '{"type":"Point","coordinates":[1,1,5]}'),
+  (3, 'POINT M (1 1 5)', '{"type":"Point","coordinates":[1,1,5,7]}'),
+  (4, 'POINT ZM (1 1 5 7)', '{"type":"MultiPoint","coordinates":[[1,1,5],[8,8,5]]}'),
+  (5, 'LINESTRING Z (0 0 1, 2 2 1)', '{"type":"LineString","coordinates":[[0,0,1],[2,2,1]]}'),
+  (6, 'POLYGON Z ((0 0 3, 2 0 3, 2 2 3, 0 2 3, 0 0 3))', '{"type":"Polygon","coordinates":[[[0,0,3],[2,0,3],[2,2,3],[0,2,3],[0,0,3]]]}'),
+  (7, 'MULTIPOINT Z (1 1 5, 8 8 5)', '{"type":"MultiLineString","coordinates":[[[0,0,1],[2,2,1]],[[5,5,1],[6,6,1]]]}'),
+  (8, 'MULTILINESTRING M ((0 0 1, 2 2 1), (5 5 1, 6 6 1))', '{"type":"MultiPolygon","coordinates":[[[[0,0,3],[2,0,3],[2,2,3],[0,2,3],[0,0,3]]]]}'),
+  (9, 'MULTIPOLYGON ZM (((0 0 3 4, 2 0 3 4, 2 2 3 4, 0 2 3 4, 0 0 3 4)))', NULL),
+  (10, 'POINT Z (8 8 1)', '{"type":"Point","coordinates":[8,8,1]}'),
+  (11, 'LINESTRING ZM (8 8 1 1, 9 9 1 1)', '{"type":"LineString","coordinates":[[8,8,1],[9,9,1]]}');
+
+
+statement ok
+CREATE TABLE geo_zm_plain AS SELECT * FROM geo_zm;
+
+
+foreach source geo_zm_idx geo_zm_plain
+
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM ${source} WHERE ST_Intersects(geo, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84'));
+----
+ids
+1,2,3,4,5,6,7,8,9
+
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM ${source} WHERE ST_Intersects(geo, 'POLYGON Z ((0.5 0.5 9, 1.5 0.5 9, 1.5 1.5 9, 0.5 1.5 9, 0.5 0.5 9))'::GEOMETRY('OGC:CRS84'));
+----
+ids
+1,2,3,4,5,6,7,8,9
+
+
+endloop
+
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j, 'POLYGON((0.5 0.5, 1.5 0.5, 1.5 1.5, 0.5 1.5, 0.5 0.5))'::GEOMETRY('OGC:CRS84'));
+----
+ids
+1,2,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Intersects(j, '{"type":"Polygon","coordinates":[[[0.5,0.5,9],[1.5,0.5,9],[1.5,1.5,9],[0.5,1.5,9],[0.5,0.5,9]]]}');
+----
+ids
+1,2,3,4,5,6,7,8
+
+
+query
+SELECT string_agg(id::text, ',' ORDER BY id) AS ids FROM geo_zm_idx WHERE ST_Distance_Centroid(geo, 'POINT Z (1 1 5)'::GEOMETRY('OGC:CRS84')) < 10;
+----
+ids
+1,2,3,4
+
+
+statement ok
+DROP TABLE geo_zm;
+
+
+statement ok
+DROP TABLE geo_zm_plain;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY geo_zm_dict;

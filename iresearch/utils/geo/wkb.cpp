@@ -34,6 +34,7 @@
 #include <memory>
 #include <utility>
 
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/geo/s2/multi_point_region.hpp"
@@ -44,10 +45,6 @@
 namespace irs::geo {
 namespace {
 
-// EWKB type-flag bits (PostGIS extension).
-constexpr uint32_t kEwkbSridFlag = 0x20000000;
-constexpr uint32_t kEwkbZFlag = 0x80000000;
-constexpr uint32_t kEwkbMFlag = 0x40000000;
 constexpr int32_t kCRS84Srid = 4326;
 constexpr size_t kWkbHeaderSize = sizeof(uint8_t) + sizeof(uint32_t);
 constexpr size_t kWkbPointSize = 2 * sizeof(double);
@@ -62,9 +59,6 @@ enum class WkbType : uint32_t {
   MultiLineString = 5,
   MultiPolygon = 6,
   GeometryCollection = 7,
-
-  Min = Point,
-  Max = GeometryCollection,
 };
 
 // Byte-oriented cursor with typed little-/big-endian fixed-size readers.
@@ -129,6 +123,14 @@ class WkbCursor {
     return true;
   }
 
+  bool Skip(size_t size) noexcept {
+    if (Remaining() < size) {
+      return false;
+    }
+    _ptr += size;
+    return true;
+  }
+
   bool Empty() const noexcept { return _ptr >= _end; }
 
   size_t Remaining() const noexcept { return static_cast<size_t>(_end - _ptr); }
@@ -172,7 +174,8 @@ class WkbReader {
   // WKB coordinate order is (lng, lat).
   bool ReadLatLng(S2LatLng& out) noexcept {
     double lng, lat;
-    if (!ReadDouble(lng) || !ReadDouble(lat)) {
+    if (!ReadDouble(lng) || !ReadDouble(lat) ||
+        !_cursor->Skip(_point_size - kWkbPointSize)) {
       return false;
     }
     out = S2LatLng::FromDegrees(lat, lng).Normalized();
@@ -181,8 +184,13 @@ class WkbReader {
 
   WkbCursor& cursor() noexcept { return *_cursor; }
 
+  size_t PointSize() const noexcept { return _point_size; }
+
+  void SetPointSize(size_t size) noexcept { _point_size = size; }
+
  private:
   WkbCursor* _cursor;
+  size_t _point_size = kWkbPointSize;
 };
 
 // Reads the byte-order byte from the cursor (1 = LE, 0 = BE per OGC),
@@ -209,25 +217,19 @@ void WithGeometryReader(WkbCursor& cursor, Func&& func) {
 // Read the type word + optional SRID and return the bare geometry type.
 // The byte-order byte is consumed by WithGeometryReader before this is
 // called -- the templated reader's Byteswap value already reflects it.
-// Rejects Z/M dimensions and non-CRS84 SRIDs.
+// Rejects non-CRS84 SRIDs.
 template<typename R>
 void ReadHeader(R& r, WkbType& type) {
   uint32_t raw_type;
   if (!r.ReadU32(raw_type)) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated type word"));
   }
-  if ((raw_type & (kEwkbZFlag | kEwkbMFlag)) != 0) {
-    THROW_SQL_ERROR(ERR_MSG("WKB: Z/M dimensions not supported (CRS84 is 2D)"));
-  }
-  const bool has_srid = (raw_type & kEwkbSridFlag) != 0;
-  const uint32_t bare = raw_type & 0x000000FF;  // ISO WKB PointZ=1001 also
-                                                // lands here after masking,
-                                                // but Z/M check above rejects.
-  if (bare < std::to_underlying(WkbType::Min) ||
-      bare > std::to_underlying(WkbType::Max)) {
+  const duckdb::WKBTypeWord word{raw_type};
+  if (!word.IsKnown()) {
     THROW_SQL_ERROR(ERR_MSG("WKB: unsupported geometry type"));
   }
-  if (has_srid) {
+  r.SetPointSize(word.Dimensions() * sizeof(double));
+  if (word.has_srid) {
     uint32_t srid;
     if (!r.ReadU32(srid)) {
       THROW_SQL_ERROR(ERR_MSG("WKB: truncated SRID"));
@@ -237,7 +239,7 @@ void ReadHeader(R& r, WkbType& type) {
         ERR_MSG("WKB: only SRID 4326 (CRS84) is supported; got ", srid));
     }
   }
-  type = static_cast<WkbType>(bare);
+  type = static_cast<WkbType>(word.type_id);
 }
 
 template<typename R>
@@ -250,7 +252,7 @@ void ReadPoint(R& r, S2LatLng& out) {
 template<typename R>
 void ReadLineStringVertices(R& r, std::vector<S2LatLng>& cache) {
   uint32_t count;
-  if (!r.ReadCount(count, kWkbPointSize)) {
+  if (!r.ReadCount(count, r.PointSize())) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated LineString vertex count"));
   }
   cache.clear();
@@ -282,14 +284,14 @@ template<typename R>
 void ReadPolygonLoops(R& r, std::vector<std::unique_ptr<S2Loop>>& out) {
   uint32_t ring_count;
   if (!r.ReadCount(ring_count,
-                   sizeof(uint32_t) + kMinRingVertices * kWkbPointSize)) {
+                   sizeof(uint32_t) + kMinRingVertices * r.PointSize())) {
     THROW_SQL_ERROR(ERR_MSG("WKB: truncated Polygon ring count"));
   }
   irs::containers::ReserveMore(out, ring_count);
   S2Loop* first = nullptr;
   for (uint32_t i = 0; i < ring_count; ++i) {
     uint32_t vcount;
-    if (!r.ReadCount(vcount, kWkbPointSize) ||
+    if (!r.ReadCount(vcount, r.PointSize()) ||
         !std::in_range<int32_t>(vcount)) {
       THROW_SQL_ERROR(
         ERR_MSG("WKB: truncated Polygon ring-", i, " vertex count"));

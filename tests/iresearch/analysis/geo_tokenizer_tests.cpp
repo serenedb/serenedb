@@ -576,11 +576,27 @@ TEST(GeoTokenizerTests, rejects_malformed_points) {
                             GeoJsonTokenizer::Coding::S2Point);
   for (const char* bad :
        {"[01,2]", "[1.,2]", "[.5,2]", "[+1,2]", "[1e,2]", "[NaN,2]", "[1,2",
-        "[1,2,3]", "[1]", "[1 2]", R"({"type":"Point","coordinates":[1,2])",
-        R"({"type":"Point","coordinates":[1,2,3]})",
+        "[1,2,\"3\"]", "[1]", "[1 2]", R"({"type":"Point","coordinates":[1,2])",
+        R"({"type":"Point","coordinates":[1]})",
         R"({"type":"Point","coordinates":[1e400,2]})"}) {
     SCOPED_TRACE(bad);
     EXPECT_FALSE(AnalyzeGeo(*stream, bad).has_value());
+  }
+}
+
+TEST(GeoTokenizerTests, ignores_numbers_after_the_latitude) {
+  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
+                            GeoJsonTokenizer::Coding::S2Point);
+  const auto flat = AnalyzeGeo(*stream, "[1,2]");
+  ASSERT_TRUE(flat.has_value());
+  for (const char* json :
+       {"[1,2,3]", "[1,2,3,4]", R"({"type":"Point","coordinates":[1,2,3]})",
+        R"({"type":"Point","coordinates":[1,2,3,4]})"}) {
+    SCOPED_TRACE(json);
+    const auto analysis = AnalyzeGeo(*stream, json);
+    ASSERT_TRUE(analysis.has_value());
+    EXPECT_EQ(flat->terms, analysis->terms);
+    EXPECT_EQ(flat->store, analysis->store);
   }
 }
 

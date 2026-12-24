@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
@@ -62,6 +63,7 @@
 #include "connector/primary_key.h"
 #include "connector/term_dict.h"
 #include "pg/connection_context.h"
+#include "pg/sql_utils.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "search/scorer_options.h"
@@ -695,12 +697,20 @@ std::vector<std::string> InvertedIndexEntry::Opclasses(
     if (!dictionary) {
       continue;
     }
-    auto& schema = dictionary->ParentSchema(transaction);
-    auto name = schema.oid == ParentSchema(transaction).oid
-                  ? duckdb::QualifiedName{dictionary->name}
-                  : schema.GetQualifiedName(dictionary->name);
+    const auto& schema = dictionary->ParentSchema(transaction);
+    auto name = schema.GetQualifiedName(dictionary->name);
     name.StripCatalog();
-    opclasses[i] = name.ToString();
+    auto written = duckdb::QualifiedName::Parse(opclasses[i]);
+    written.StripCatalog();
+    const bool in_own_schema = schema.oid == ParentSchema(transaction).oid;
+    if (written == name ||
+        (in_own_schema && written == duckdb::QualifiedName{dictionary->name})) {
+      continue;
+    }
+    opclasses[i] = absl::StrJoin(
+      name.Path(), ".", [](std::string* out, const duckdb::Identifier& part) {
+        out->append(pg::QuoteIdentifier(part.GetIdentifierName()));
+      });
   }
   return opclasses;
 }

@@ -1,0 +1,108 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE edn_src_${__DATABASE__};
+
+
+statement ok
+USE edn_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA o;
+
+
+statement ok
+CREATE SCHEMA o.i;
+
+
+statement ok
+CREATE FUNCTION o.i.f(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 100';
+
+
+statement ok
+CREATE DOMAIN o.i.dm AS int DEFAULT o.i.f(3) CHECK (o.i.f(VALUE) > 0);
+
+
+statement ok
+ALTER DOMAIN o.i.dm ADD CONSTRAINT small CHECK (o.i.f(VALUE) < 1000) NOT VALID;
+
+
+statement ok
+CREATE TABLE o.i.t (id serial, a int DEFAULT o.i.f(1), d o.i.dm, CHECK (o.i.f(id) > 0));
+
+
+statement ok
+CREATE INDEX nested ON o.i.t (o.i.f(a));
+
+
+statement ok
+CREATE SEQUENCE s;
+
+
+statement ok
+CREATE VIEW numbers AS SELECT nextval('edn_src_${__DATABASE__}.public.s') AS n;
+
+
+statement ok
+CREATE FUNCTION total() RETURNS bigint LANGUAGE sql AS 'SELECT count(*) FROM edn_src_${__DATABASE__}.o.i.t';
+
+
+statement count 1
+INSERT INTO o.i.t DEFAULT VALUES;
+
+
+statement ok
+EXPORT DATABASE edn_src_${__DATABASE__} TO '${__TEST_DIR__}/edn';
+
+
+query
+SELECT parse_filename(filename) AS file, contains(content, 'edn_src') AS names_source FROM read_text('${__TEST_DIR__}/edn/*.sql') ORDER BY file;
+----
+file	names_source
+load.sql	f
+schema.sql	f
+
+
+statement ok
+CREATE DATABASE edn_dst_${__DATABASE__};
+
+
+statement ok
+USE edn_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/edn';
+
+
+statement ok
+DROP DATABASE edn_src_${__DATABASE__};
+
+
+statement count 1
+INSERT INTO o.i.t DEFAULT VALUES;
+
+
+query
+SELECT id, a, d FROM o.i.t ORDER BY id;
+----
+id	a	d
+1	101	103
+2	101	103
+
+
+query
+SELECT n, total() AS total FROM numbers;
+----
+n	total
+1	2
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE edn_dst_${__DATABASE__};

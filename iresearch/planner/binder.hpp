@@ -366,8 +366,8 @@ public:
 	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
-	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
-	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
+	                                                   bool inherit_default);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 
@@ -397,6 +397,8 @@ public:
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, ColumnDefinition &column);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, CreateTableInfo &info);
 	void QualifyUserFunctions(const SchemaCatalogEntry &home, DomainInfo &info);
+	static void QualifyWithDatabase(ClientContext &context, const SchemaCatalogEntry &home,
+	                                ParsedExpression &expression);
 	void BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain_name, DomainInfo &info,
 	                    const LogicalType &base_type, LogicalDependencyList &dependencies);
 	static std::vector<std::unique_ptr<BoundConstraint>>
@@ -913,8 +915,6 @@ private:
 	std::shared_ptr<Binder> CreateBinderWithSearchPath(const Identifier &catalog_name, const Identifier &schema_name);
 	static std::unique_ptr<ParsedExpression> QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
 	                                                           std::unique_ptr<ParsedExpression> expression);
-	static void RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
-	                                   const Identifier &target);
 
 	bool DebugAggregateStateExportVerify(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> &root);
 

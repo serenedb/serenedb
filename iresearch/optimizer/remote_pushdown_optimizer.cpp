@@ -11,6 +11,7 @@
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -1370,229 +1371,6 @@ std::unique_ptr<TableRef> RemotePushdownOptimizer::CreateRemoteFunctionRef(Catal
 	return result.catalog->RemoteExecute(binder.context, std::move(node));
 }
 
-CatalogQualifier::CatalogQualifier(ClientContext &context_p, Catalog &catalog_p)
-    : name(catalog_p.GetName()), context(context_p), catalog(catalog_p) {
-}
-
-bool CatalogQualifier::IsCatalogAlone(const Identifier &qualifier) const {
-	if (!IsCatalog(qualifier)) {
-		return false;
-	}
-	return !catalog || catalog->Compatibility() != SqlCompatibility::POSTGRES ||
-	       !catalog.get_mutable()->CheckAmbiguousCatalogOrSchema(*context.get_mutable(), qualifier);
-}
-
-//! Drop the catalog qualifier from a name. A two-part name (e.g. "rpc.t") parses as schema.name, so the
-//! catalog being pushed to can sit in either slot
-static void StripCatalogFromName(QualifiedName &name, const CatalogQualifier &catalog_name) {
-	if (catalog_name.IsCatalog(name.Catalog())) {
-		name.StripCatalog();
-	} else if (name.Catalog().empty() && catalog_name.IsCatalogAlone(name.Schema())) {
-		name = QualifiedName(Identifier(), Identifier(), name.Name());
-	}
-}
-
-void RemotePushdownOptimizer::StripCatalogName(TableRef &ref, const CatalogQualifier &catalog_name) {
-	StackDepth::Check();
-	if (ref.type == TableReferenceType::BASE_TABLE) {
-		StripCatalogFromName(ref.Cast<BaseTableRef>().GetQualifiedNameMutable(), catalog_name);
-	}
-	const auto strip = [&](auto &child) {
-		StripCatalogName(child, catalog_name);
-	};
-	ParsedExpressionIterator::EnumerateChildren(
-	    ref, {[&](std::unique_ptr<ParsedExpression> &child) { strip(*child); }, strip, strip});
-}
-
-void RemotePushdownOptimizer::StripCatalogName(ParsedExpression &expr, const CatalogQualifier &catalog_name) {
-	StackDepth::Check();
-	if (expr.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-		auto &col_ref = expr.Cast<ColumnRefExpression>();
-		// Strip the catalog prefix from qualified column references, keeping everything after it.
-		// Require at least 3 names: a 2-part ref like "rpc.field" is either table.col or struct-column.field —
-		// not catalog-qualified — so stripping would be wrong.
-		// For 3-part  catalog.table.col        → table.col
-		// For 4-part  catalog.schema.table.col → schema.table.col
-		// Only the catalog is dropped: the parser keeps arbitrarily deep refs in a single ColumnRef, so trailing
-		// names may be struct fields (catalog.table.s.a.b → table.s.a.b) and must be preserved.
-		auto &column_names = col_ref.ColumnNames();
-		if (column_names.size() == 3 ? catalog_name.IsCatalogAlone(column_names[0])
-		                             : column_names.size() > 3 && catalog_name.IsCatalog(column_names[0])) {
-			auto &names = col_ref.ColumnNamesMutable();
-			names.erase(names.begin());
-		}
-		return;
-	}
-	if (expr.GetExpressionClass() == ExpressionClass::SUBQUERY) {
-		auto &subq = expr.Cast<SubqueryExpression>();
-		StripCatalogName(*subq.SubqueryMutable()->node, catalog_name);
-		if (subq.GetChild()) {
-			StripCatalogName(*subq.GetChildMutable(), catalog_name);
-		}
-		return;
-	}
-	// Strip catalog prefix from explicitly-qualified function/window/type calls.
-	// Also handle 2-part names (schema.func/type) where the schema is actually the remote catalog name
-	// (e.g. "rpc.my_func()" parsed as schema="rpc", catalog="").
-	if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
-		auto &func = expr.Cast<FunctionExpression>();
-		if (catalog_name.IsCatalog(func.GetQualifiedName().Catalog())) {
-			func.SetQualifiedName(
-			    QualifiedName(Identifier(), func.GetQualifiedName().Schema(), func.GetQualifiedName().Name()));
-		} else if (func.GetQualifiedName().Catalog().empty() &&
-		           catalog_name.IsCatalogAlone(func.GetQualifiedName().Schema())) {
-			func.SetQualifiedName(
-			    QualifiedName(func.GetQualifiedName().Catalog(), Identifier(), func.GetQualifiedName().Name()));
-		}
-		// Fall through to EnumerateChildren to also strip catalog refs inside arguments
-	} else if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
-		auto &win = expr.Cast<WindowExpression>();
-		if (catalog_name.IsCatalog(win.GetQualifiedName().Catalog())) {
-			win.SetQualifiedName(
-			    QualifiedName(Identifier(), win.GetQualifiedName().Schema(), win.GetQualifiedName().Name()));
-		} else if (win.GetQualifiedName().Catalog().empty() &&
-		           catalog_name.IsCatalogAlone(win.GetQualifiedName().Schema())) {
-			win.SetQualifiedName(
-			    QualifiedName(win.GetQualifiedName().Catalog(), Identifier(), win.GetQualifiedName().Name()));
-		}
-		// Fall through to EnumerateChildren to strip catalog refs inside partitions/orders/children
-	} else if (expr.GetExpressionClass() == ExpressionClass::CAST) {
-		// The cast target is not an expression child, so EnumerateChildren only visits the value being cast -
-		// strip the catalog from the target type expression separately.
-		auto &cast_expr = expr.Cast<CastExpression>();
-		StripCatalogName(cast_expr.TargetTypeMutable(), catalog_name);
-		// Fall through to EnumerateChildren to strip catalog refs inside the cast argument
-	} else if (expr.GetExpressionClass() == ExpressionClass::TYPE) {
-		// TypeExpression (used as a type argument) may carry catalog/schema qualifiers.
-		auto &type_expr = expr.Cast<TypeExpression>();
-		if (catalog_name.IsCatalog(type_expr.GetCatalog())) {
-			type_expr.SetCatalog("");
-		} else if (type_expr.GetCatalog().empty() && catalog_name.IsCatalogAlone(type_expr.GetSchema())) {
-			type_expr.SetSchema("");
-		}
-		// Fall through to EnumerateChildren to strip catalog refs inside type parameters
-	}
-	ParsedExpressionIterator::EnumerateChildren(
-	    expr, [&](ParsedExpression &child) { StripCatalogName(child, catalog_name); });
-}
-
-void RemotePushdownOptimizer::StripCatalogName(QueryNode &node, const CatalogQualifier &catalog_name) {
-	StackDepth::Check();
-	if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-		StripCatalogFromName(node.Cast<InsertQueryNode>().qualified_name, catalog_name);
-	}
-	const auto strip = [&](auto &child) {
-		StripCatalogName(child, catalog_name);
-	};
-	ParsedExpressionIterator::EnumerateChildren(
-	    node, {[&](std::unique_ptr<ParsedExpression> &child) { strip(*child); }, strip, strip});
-}
-
-void RemotePushdownOptimizer::StripCatalogName(CreateInfo &info, const CatalogQualifier &catalog_name) {
-	if (info.type == CatalogType::SCHEMA_ENTRY) {
-		// the name is [catalog, parent schemas..., new schema, <empty name>] - the catalog is only ever
-		// the leading component, so the two-part fallback below must not be applied
-		if (catalog_name.IsCatalog(info.Cast<CreateSchemaInfo>().SchemaCatalog())) {
-			info.StripCatalogQualification();
-		}
-		return;
-	}
-	auto name = info.GetQualifiedName();
-	StripCatalogFromName(name, catalog_name);
-	info.SetQualifiedName(std::move(name));
-	// a definition body is shipped verbatim, so any catalog qualifier the user wrote in it still has to go
-	switch (info.type) {
-	case CatalogType::TABLE_ENTRY: {
-		auto &table_info = info.Cast<CreateTableInfo>();
-		if (table_info.query) {
-			StripCatalogName(*table_info.query->node, catalog_name);
-		}
-		break;
-	}
-	case CatalogType::VIEW_ENTRY: {
-		auto &view_info = info.Cast<CreateViewInfo>();
-		if (view_info.query) {
-			StripCatalogName(*view_info.query->node, catalog_name);
-		}
-		break;
-	}
-	case CatalogType::TYPE_ENTRY: {
-		auto &type_info = info.Cast<CreateTypeInfo>();
-		if (type_info.query && type_info.query->type == StatementType::SELECT_STATEMENT) {
-			StripCatalogName(*type_info.query->Cast<SelectStatement>().node, catalog_name);
-		}
-		break;
-	}
-	case CatalogType::INDEX_ENTRY: {
-		auto &index_info = info.Cast<CreateIndexInfo>();
-		for (auto &expr : index_info.parsed_expressions) {
-			StripCatalogName(*expr, catalog_name);
-		}
-		for (auto &expr : index_info.expressions) {
-			StripCatalogName(*expr, catalog_name);
-		}
-		break;
-	}
-	case CatalogType::MACRO_ENTRY:
-	case CatalogType::TABLE_MACRO_ENTRY: {
-		auto &macro_info = info.Cast<CreateMacroInfo>();
-		for (auto &macro : macro_info.macros) {
-			for (auto &default_param : macro->default_parameters) {
-				StripCatalogName(*default_param.second, catalog_name);
-			}
-			if (macro->type == MacroType::SCALAR_MACRO) {
-				StripCatalogName(*macro->Cast<ScalarMacroFunction>().expression, catalog_name);
-			} else if (macro->type == MacroType::TABLE_MACRO) {
-				StripCatalogName(*macro->Cast<TableMacroFunction>().query_node, catalog_name);
-			}
-		}
-		break;
-	}
-	default:
-		break;
-	}
-}
-
-void RemotePushdownOptimizer::StripCatalogName(AlterInfo &info, const CatalogQualifier &catalog_name) {
-	auto name = info.GetQualifiedName();
-	StripCatalogFromName(name, catalog_name);
-	info.SetQualifiedName(std::move(name));
-}
-
-void RemotePushdownOptimizer::StripCatalogName(SQLStatement &statement, const CatalogQualifier &catalog_name) {
-	switch (statement.type) {
-	case StatementType::SELECT_STATEMENT:
-		StripCatalogName(*statement.Cast<SelectStatement>().node, catalog_name);
-		break;
-	case StatementType::INSERT_STATEMENT:
-		StripCatalogName(*statement.Cast<InsertStatement>().node, catalog_name);
-		break;
-	case StatementType::DELETE_STATEMENT:
-		StripCatalogName(*statement.Cast<DeleteStatement>().node, catalog_name);
-		break;
-	case StatementType::UPDATE_STATEMENT:
-		StripCatalogName(*statement.Cast<UpdateStatement>().node, catalog_name);
-		break;
-	case StatementType::MERGE_INTO_STATEMENT:
-		StripCatalogName(*statement.Cast<MergeIntoStatement>().node, catalog_name);
-		break;
-	case StatementType::CREATE_STATEMENT:
-		StripCatalogName(*statement.Cast<CreateStatement>().info, catalog_name);
-		break;
-	case StatementType::DROP_STATEMENT: {
-		for (auto &object : statement.Cast<DropStatement>().info->objects) {
-			StripCatalogFromName(object.name, catalog_name);
-		}
-		break;
-	}
-	case StatementType::ALTER_STATEMENT:
-		StripCatalogName(*statement.Cast<AlterStatement>().info, catalog_name);
-		break;
-	default:
-		break;
-	}
-}
-
 std::unique_ptr<QueryNode> GetNodeFromStatement(SQLStatement &statement) {
 	switch (statement.type) {
 	case StatementType::SELECT_STATEMENT:
@@ -1624,7 +1402,7 @@ void RemotePushdownOptimizer::FinishPushdown(std::unique_ptr<SQLStatement> &stat
 		return;
 	}
 	// Strip the catalog name so the remote server doesn't recursively re-push
-	StripCatalogName(*statement, result.catalog->GetName());
+	DatabaseRenamer(result.catalog->GetName()).Rename(*statement);
 	auto node = GetNodeFromStatement(*statement);
 	if (node) {
 		KeepFoldsIn(*node);
@@ -1661,7 +1439,7 @@ void RemotePushdownOptimizer::FinishPushdown(std::unique_ptr<QueryNode> &node, C
 			}
 		}
 	}
-	StripCatalogName(*node, result.catalog->GetName());
+	DatabaseRenamer(result.catalog->GetName()).Rename(*node);
 	KeepFoldsIn(*node);
 	auto select_node = std::make_unique<SelectNode>();
 	select_node->select_list.push_back(std::make_unique<StarExpression>());

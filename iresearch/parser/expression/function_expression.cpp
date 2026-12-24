@@ -6,6 +6,8 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/parser/expression/cast_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -132,6 +134,20 @@ idx_t FunctionExpression::PositionalArgumentCount() const {
 		return argument.HasName() || argument.GetExpression().GetExpressionClass() == ExpressionClass::STAR;
 	});
 	return named_or_star ? DConstants::INVALID_INDEX : arguments.size();
+}
+
+optional_ptr<std::unique_ptr<ParsedExpression>> FunctionExpression::SequenceNameMutable() {
+	auto &name = FunctionName();
+	if ((name != "nextval" && name != "currval" && name != "setval") || arguments.empty()) {
+		return nullptr;
+	}
+	optional_ptr<std::unique_ptr<ParsedExpression>> argument = arguments[0].GetExpressionMutable();
+	while ((*argument)->GetExpressionClass() == ExpressionClass::CAST) {
+		argument = (*argument)->Cast<CastExpression>().ChildMutable();
+	}
+	const bool is_text = (*argument)->GetExpressionClass() == ExpressionClass::CONSTANT &&
+	                     (*argument)->Cast<ConstantExpression>().GetLiteral().kind == LiteralKind::STRING;
+	return is_text ? argument : nullptr;
 }
 
 void FunctionExpression::Serialize(Serializer &serializer) const {

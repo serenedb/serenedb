@@ -117,8 +117,9 @@ std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, I
 	return result;
 }
 
-bool QualifiedName::TryParseComponents(std::string_view input, std::vector<Identifier> &result) {
-	return ParseComponentsInto(input, IdentifierCaseMode::PRESERVE_CASE, result) == ComponentsError::None;
+bool QualifiedName::TryParseComponents(std::string_view input, std::vector<Identifier> &result,
+                                       IdentifierCaseMode mode) {
+	return ParseComponentsInto(input, mode, result) == ComponentsError::None;
 }
 
 hash_t QualifiedName::Hash() const {

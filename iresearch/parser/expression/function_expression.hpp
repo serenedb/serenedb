@@ -191,6 +191,7 @@ public:
 		return arguments;
 	}
 	idx_t PositionalArgumentCount() const;
+	optional_ptr<std::unique_ptr<ParsedExpression>> SequenceNameMutable();
 
 private:
 	//! Whether or not the function is an operator, only used for rendering

@@ -40,6 +40,7 @@
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
@@ -131,14 +132,14 @@ std::string CreateTableSql(std::string_view database, CreateTableInfo& info) {
   return absl::StrCat(sql, ")");
 }
 
-void StripCatalog(QueryNode& node, const Identifier& catalog);
+void AdaptToClickHouse(QueryNode& node, const Identifier& catalog);
 
-void StripCatalog(std::unique_ptr<ParsedExpression>& expression,
-                  const Identifier& catalog) {
+void AdaptToClickHouse(std::unique_ptr<ParsedExpression>& expression,
+                       const Identifier& catalog) {
   if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     auto& subquery = expression->Cast<SubqueryExpression>();
     if (subquery.Subquery() && subquery.Subquery()->node) {
-      StripCatalog(*subquery.Subquery()->node, catalog);
+      AdaptToClickHouse(*subquery.Subquery()->node, catalog);
     }
   } else if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
     auto& function = expression->Cast<FunctionExpression>();
@@ -149,17 +150,16 @@ void StripCatalog(std::unique_ptr<ParsedExpression>& expression,
   }
   ParsedExpressionIterator::EnumerateChildren(
     *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-      StripCatalog(child, catalog);
+      AdaptToClickHouse(child, catalog);
     });
 }
 
-void StripCatalog(TableRef& ref, const Identifier& catalog) {
+void RequireOwnServer(const TableRef& ref, const Identifier& catalog) {
   if (ref.type != TableReferenceType::BASE_TABLE) {
     return;
   }
-  auto& table = ref.Cast<BaseTableRef>();
-  const auto& name = table.GetQualifiedName();
-  if (!name.Catalog().empty() && !(name.Catalog() == catalog)) {
+  const auto& name = ref.Cast<BaseTableRef>().GetQualifiedName();
+  if (!name.Catalog().empty()) {
     throw BinderException(
       "cannot create a ClickHouse view whose query references table \"%s\" in "
       "a different catalog \"%s\": a ClickHouse view can only read tables in "
@@ -167,16 +167,15 @@ void StripCatalog(TableRef& ref, const Identifier& catalog) {
       name.Name().GetIdentifierName(), name.Catalog().GetIdentifierName(),
       catalog.GetIdentifierName());
   }
-  table.SetQualifiedName(Identifier{}, name.Schema(), name.Name());
 }
 
-void StripCatalog(QueryNode& node, const Identifier& catalog) {
+void AdaptToClickHouse(QueryNode& node, const Identifier& catalog) {
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
     [&](std::unique_ptr<ParsedExpression>& child) {
-      StripCatalog(child, catalog);
+      AdaptToClickHouse(child, catalog);
     },
-    [&](TableRef& ref) { StripCatalog(ref, catalog); });
+    [&](TableRef& ref) { RequireOwnServer(ref, catalog); });
 }
 
 std::string CreateViewSql(const Identifier& catalog, std::string_view database,
@@ -184,7 +183,8 @@ std::string CreateViewSql(const Identifier& catalog, std::string_view database,
   auto query = info.query->Copy();
   auto& select = query->Cast<SelectStatement>();
   if (select.node) {
-    StripCatalog(*select.node, catalog);
+    DatabaseRenamer{catalog}.Rename(*select.node);
+    AdaptToClickHouse(*select.node, catalog);
   }
   return absl::StrCat(
     Conflict(info.on_conflict, "VIEW"), ClickHouseQuoteIdentifier(database),

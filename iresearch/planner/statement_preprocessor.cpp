@@ -1,5 +1,6 @@
 #include "iresearch/planner/statement_preprocessor.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 
@@ -8,10 +9,12 @@
 #include "iresearch/catalog/catalog_entry/pragma_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/parser/constraints/check_constraint.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/alter_sequence_info.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_index_info.hpp"
 #include "iresearch/parser/parsed_data/create_sequence_info.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
@@ -305,6 +308,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 		auto &source = Catalog::GetCatalog(context, copy.from_database);
 		auto &target = Catalog::GetCatalog(context, copy.to_database).GetName();
 		auto transaction = source.GetCatalogTransaction(context);
+		const DatabaseRenamer to_target(context, source, target);
 		for (auto &entry : PhysicalExport::GetNaiveExportOrder(context, source)) {
 			if (entry.get().type == CatalogType::SEQUENCE_ENTRY) {
 				auto owner = source.OwnerOf(transaction, entry);
@@ -332,6 +336,11 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			if (entry.get().type == CatalogType::TYPE_ENTRY) {
 				for (auto &alter_info :
 				     PhysicalExport::CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), target)) {
+					if (alter_info->constraint->type == ConstraintType::CHECK) {
+						Binder::QualifyWithDatabase(context, entry.get().ParentSchema(transaction),
+						                            *alter_info->constraint->Cast<CheckConstraint>().expression);
+					}
+					to_target.Rename(*alter_info);
 					auto alter = std::make_unique<AlterStatement>();
 					alter->info = std::move(alter_info);
 					alter->query = alter->ToString();
@@ -343,11 +352,29 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				continue;
 			}
 			auto info = entry.get().GetInfo(transaction);
+			auto &index_info = info->Cast<CreateIndexInfo>();
+			auto &schema = entry.get().ParentSchema(transaction);
+			for (auto &expression : index_info.parsed_expressions) {
+				Binder::QualifyWithDatabase(context, schema, *expression);
+			}
+			if (index_info.where_clause) {
+				Binder::QualifyWithDatabase(context, schema, *index_info.where_clause);
+			}
+			to_target.Rename(*info);
 			info->SetQualifiedName(info->GetQualifiedName().WithCatalog(target));
 			auto parser = RenderedSQLParser(context);
 			parser.ParseQuery(info->ToString());
 			for (auto &index : parser.statements) {
 				expanded.push_back(std::move(index));
+			}
+			if (!entry.get().comment.IsNull()) {
+				auto comment = std::make_unique<AlterStatement>();
+				comment->info = std::make_unique<SetCommentInfo>(CatalogType::INDEX_ENTRY, Identifier(), Identifier(),
+				                                                 entry.get().name, entry.get().comment,
+				                                                 OnEntryNotFound::THROW_EXCEPTION);
+				comment->info->SetQualifiedName(info->GetQualifiedName());
+				comment->query = comment->ToString();
+				expanded.push_back(std::move(comment));
 			}
 		}
 	}

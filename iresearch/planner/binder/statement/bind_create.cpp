@@ -16,7 +16,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/optimizer/remote_pushdown_optimizer.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/constraints/unique_constraint.hpp"
@@ -498,28 +498,14 @@ private:
 	}
 
 	void QualifySequence(FunctionExpression &function) {
-		auto &name = function.GetQualifiedName().Name();
-		auto &arguments = function.GetArgumentsMutable();
-		if ((name != "nextval" && name != "currval" && name != "setval") || arguments.empty()) {
+		auto constant = function.SequenceNameMutable();
+		if (!constant) {
 			return;
 		}
-		auto *argument = &arguments[0].GetExpressionMutable();
-		if (*argument && (*argument)->GetExpressionClass() == ExpressionClass::CAST) {
-			auto &cast = (*argument)->Cast<CastExpression>();
-			if (cast.TargetType().GetQualifiedName().Name() == "regclass") {
-				argument = &cast.ChildMutable();
-			}
-		}
-		if (!*argument || (*argument)->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			return;
-		}
-		auto &literal = (*argument)->Cast<ConstantExpression>().GetLiteral();
-		if (literal.kind != LiteralKind::STRING) {
-			return;
-		}
-		auto sequence = QualifiedName::Parse(literal.text, IdentifierCaseMode::LOWERCASE);
+		auto sequence = QualifiedName::Parse((*constant)->Cast<ConstantExpression>().GetLiteral().text,
+		                                     IdentifierCaseMode::LOWERCASE);
 		if (Qualify(sequence, NameKind::SEQUENCE, QueryLocation())) {
-			*argument = ConstantExpression::String(Binder::SequenceText(sequence));
+			*constant = ConstantExpression::String(Binder::SequenceText(sequence));
 		}
 	}
 
@@ -575,7 +561,7 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 	// references to the view's own catalog are resolved through the view's search path anyway - drop the qualifier so
 	// the view keeps working when the database is attached under a different alias
 	if (base.query && !base.GetQualifiedName().Catalog().empty()) {
-		RemotePushdownOptimizer::StripCatalogName(*base.query, CatalogQualifier(context, catalog));
+		DatabaseRenamer(context, catalog).Rename(*base.query);
 	}
 	if (base.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
 		return;
@@ -1266,23 +1252,15 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	return schema;
 }
 
-std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info) {
-	auto &schema = BindCreateSchema(*info);
-	return BindCreateTypeInfo(std::move(info), schema);
-}
-
 std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<CreateInfo> info_p,
-                                                           SchemaCatalogEntry &schema) {
+                                                           SchemaCatalogEntry &schema, bool inherit_default) {
 	auto result = irs::utils::downCast<CreateTypeInfo>(std::move(info_p));
 	auto &info = *result;
 	auto &catalog = schema.ParentCatalog();
 	info.dependencies = LogicalDependencyList();
 	auto &dependencies = info.dependencies;
-	if (info.domain_info) {
-		if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-			throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
-		}
-		QualifyUserFunctions(schema, *info.domain_info);
+	if (info.domain_info && catalog.Compatibility() != SqlCompatibility::POSTGRES) {
+		throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
 	}
 	SetCatalogLookupCallback([&dependencies, &catalog](CatalogEntry &entry) {
 		if (!CanDepend(catalog, entry.ParentCatalog())) {
@@ -1332,7 +1310,7 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 		                              base_domain->name.GetIdentifierName());
 	}
 	domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
-	if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
+	if (inherit_default && !domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
 		domain_info.default_value = base_domain->domain_info->default_value->Copy();
 	}
 	BindDomainInfo(schema, info.GetTypeName(), domain_info, TypeCatalogEntry::WithoutDomain(info.type), dependencies);
@@ -1579,8 +1557,11 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 
 			result.plan->AddChild(std::move(query));
 		} else {
+			if (auto &domain_info = stmt.info->Cast<CreateTypeInfo>().domain_info) {
+				QualifyUserFunctions(schema, *domain_info);
+			}
 			result.plan = std::make_unique<LogicalCreate>(LogicalOperatorType::LOGICAL_CREATE_TYPE,
-			                                              BindCreateTypeInfo(std::move(stmt.info), schema), &schema);
+			                                              BindCreateTypeInfo(std::move(stmt.info), schema, true), &schema);
 		}
 		break;
 	}

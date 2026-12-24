@@ -88,23 +88,6 @@ struct RemotePushdownState {
 	absl::flat_hash_map<std::unique_ptr<ParsedExpression> *, std::unique_ptr<ParsedExpression>> fold_undos;
 };
 
-class CatalogQualifier {
-public:
-	CatalogQualifier(const Identifier &name) : name(name) { // NOLINT: allow implicit conversion from an identifier
-	}
-	CatalogQualifier(ClientContext &context, Catalog &catalog);
-
-	bool IsCatalog(const Identifier &qualifier) const {
-		return qualifier == name;
-	}
-	bool IsCatalogAlone(const Identifier &qualifier) const;
-
-private:
-	const Identifier &name;
-	optional_ptr<ClientContext> context;
-	optional_ptr<Catalog> catalog;
-};
-
 class RemotePushdownOptimizer {
 public:
 	explicit RemotePushdownOptimizer(Binder &binder);
@@ -116,17 +99,6 @@ public:
 	//! SRFs, explicit casts, MAP constructors, star patterns, ...), so a statement
 	//! that stays local must bind against its original tree. Call once after Rewrite.
 	void RevertUnshippedFolds();
-
-	//! Drop the given catalog qualifier from every name in the tree. A two-part name (e.g. "db1.t") parses as
-	//! schema.name, so the catalog can sit in either slot
-	static void StripCatalogName(SQLStatement &statement, const CatalogQualifier &catalog_name);
-	static void StripCatalogName(QueryNode &node, const CatalogQualifier &catalog_name);
-	static void StripCatalogName(TableRef &ref, const CatalogQualifier &catalog_name);
-	static void StripCatalogName(CreateInfo &info, const CatalogQualifier &catalog_name);
-	static void StripCatalogName(AlterInfo &info, const CatalogQualifier &catalog_name);
-	//! Strip catalog prefix from expression column refs. When strip_subquery_bodies=false, leaves subquery
-	//! bodies untouched (used for partial pushdown where inner subqueries are not being pushed).
-	static void StripCatalogName(ParsedExpression &expr, const CatalogQualifier &catalog_name);
 
 private:
 	void FindRemoteCatalogsInSearchPath();

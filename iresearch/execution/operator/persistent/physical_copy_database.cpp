@@ -44,20 +44,33 @@ SourceResultType PhysicalCopyDatabase::GetDataInternal(ExecutionContext &context
 			break;
 		case CatalogType::TYPE_ENTRY: {
 			auto binder = Binder::CreateBinder(context.client);
-			auto bound_info = binder->BindCreateTypeInfo(std::move(create_info));
+			auto &schema = binder->BindSchema(*create_info, AclMode::Create);
+			auto bound_info = binder->BindCreateTypeInfo(std::move(create_info), schema, false);
 			catalog.CreateType(context.client, *bound_info);
 			break;
 		}
 		case CatalogType::MACRO_ENTRY:
-		case CatalogType::TABLE_MACRO_ENTRY:
-			catalog.CreateFunction(context.client, create_info->Cast<CreateMacroInfo>());
+		case CatalogType::TABLE_MACRO_ENTRY: {
+			auto binder = Binder::CreateBinder(context.client);
+			auto &macro_info = create_info->Cast<CreateMacroInfo>();
+			for (auto &macro : macro_info.macros) {
+				for (auto *types : {&macro->types, &macro->return_types}) {
+					for (auto &type : *types) {
+						binder->BindLogicalType(type);
+					}
+				}
+			}
+			catalog.CreateFunction(context.client, macro_info);
 			break;
+		}
 		case CatalogType::TOKENIZER_ENTRY:
 			catalog.CreateTokenizer(context.client, create_info->Cast<CreateTokenizerInfo>());
 			break;
 		case CatalogType::TABLE_ENTRY: {
 			auto binder = Binder::CreateBinder(context.client);
-			auto bound_info = binder->BindCreateTableInfo(std::move(create_info));
+			auto &schema = binder->BindSchema(*create_info, AclMode::Create);
+			auto bound_info =
+			    binder->BindCreateTableInfo(std::move(create_info), schema, AlterBindMode::BIND_ON_CREATE);
 			catalog.CreateTable(context.client, *bound_info);
 			break;
 		}

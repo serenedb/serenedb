@@ -152,7 +152,8 @@ struct QualifiedName {
 	static QualifiedName Parse(std::string_view input, IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
 	static std::vector<Identifier> ParseComponents(std::string_view input,
 	                                          IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
-	static bool TryParseComponents(std::string_view input, std::vector<Identifier> &result);
+	static bool TryParseComponents(std::string_view input, std::vector<Identifier> &result,
+	                               IdentifierCaseMode mode = IdentifierCaseMode::PRESERVE_CASE);
 	std::string ToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;
 	//! Render only the qualification (every component before the name), with a trailing "." after each component
 	std::string QualificationToString(QualifiedNameToStringMode mode = QualifiedNameToStringMode::DEFAULT) const;

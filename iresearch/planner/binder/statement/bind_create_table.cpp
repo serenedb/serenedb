@@ -123,31 +123,6 @@ static optional_ptr<CatalogEntry> LookupName(CatalogEntryRetriever &scope, const
 	                  use.name);
 }
 
-static optional_ptr<std::unique_ptr<ParsedExpression>> SequenceName(FunctionExpression &function) {
-	auto &arguments = function.GetArgumentsMutable();
-	if (arguments.empty()) {
-		return nullptr;
-	}
-	std::reference_wrapper<std::unique_ptr<ParsedExpression>> argument = arguments[0].GetExpressionMutable();
-	while (argument.get()->GetExpressionClass() == ExpressionClass::CAST) {
-		argument = argument.get()->Cast<CastExpression>().ChildMutable();
-	}
-	if (argument.get()->GetExpressionClass() != ExpressionClass::CONSTANT ||
-	    argument.get()->Cast<ConstantExpression>().GetLiteral().IsNull()) {
-		return nullptr;
-	}
-	return &argument.get();
-}
-
-static std::string SequenceNameText(const std::unique_ptr<ParsedExpression> &sequence_name) {
-	return sequence_name->Cast<ConstantExpression>().GetLiteral().ToValue().ToString();
-}
-
-static bool TakesSequenceName(const FunctionExpression &function) {
-	auto &name = function.GetQualifiedName().Name();
-	return name == Identifier("nextval") || name == Identifier("currval") || name == Identifier("setval");
-}
-
 //! Resolves the function a call names in the scope; x.f() that names no function f of a schema x is a call of f on
 //! the column x and is rewritten to f(x), the form it binds as
 static optional_ptr<CatalogEntry> ResolveFunction(CatalogEntryRetriever &scope, FunctionExpression &function,
@@ -174,9 +149,9 @@ static void ForEachNameSite(ParsedExpression &expression, IdentifierCaseMode mod
 		auto &function = expression.Cast<FunctionExpression>();
 		if (!function.IsOperator()) {
 			callback(NameSite {&function, nullptr, nullptr, function.GetQualifiedName()});
-			if (auto sequence_name = TakesSequenceName(function) ? SequenceName(function) : nullptr) {
-				callback(NameSite {&function, sequence_name, nullptr,
-				                   QualifiedName::Parse(SequenceNameText(*sequence_name), mode)});
+			if (auto sequence_name = function.SequenceNameMutable()) {
+				auto &text = (*sequence_name)->Cast<ConstantExpression>().GetLiteral().text;
+				callback(NameSite {&function, sequence_name, nullptr, QualifiedName::Parse(text, mode)});
 			}
 		}
 	}
@@ -267,6 +242,19 @@ void Binder::QualifyUserFunctions(const SchemaCatalogEntry &home, ParsedExpressi
 	});
 }
 
+void Binder::QualifyWithDatabase(ClientContext &context, const SchemaCatalogEntry &home, ParsedExpression &expression) {
+	CatalogEntryRetriever home_scope(NoCheck, context);
+	home_scope.SetTableSearchPath(home);
+	ForEachName(
+	    home_scope, expression,
+	    [&](TableExpressionName use) {
+		    if (!use.entry.internal) {
+			    use.Rename(FullName(use.entry, home.ParentCatalog()));
+		    }
+	    },
+	    true);
+}
+
 static std::unique_ptr<ParsedExpression> QualifySchemaExpression(ClientContext &context, const SchemaCatalogEntry &schema,
                                                             std::unique_ptr<ParsedExpression> expression) {
 	auto &catalog = schema.ParentCatalog();
@@ -283,34 +271,6 @@ static std::unique_ptr<ParsedExpression> QualifySchemaExpression(ClientContext &
 std::unique_ptr<ParsedExpression> Binder::QualifyTableExpression(ClientContext &context, const TableCatalogEntry &table,
                                                             std::unique_ptr<ParsedExpression> expression) {
 	return QualifySchemaExpression(context, table.ParentSchema(context), std::move(expression));
-}
-
-static void RerootNames(ParsedExpression &expression, const Identifier &source, const Identifier &target,
-                        IdentifierCaseMode mode) {
-	ForEachNameSite(expression, mode, true, [&](NameSite site) {
-		if (site.name.Catalog() == source) {
-			site.Rename(site.name.WithCatalog(target));
-		}
-	});
-}
-
-void Binder::RerootTableExpressions(ClientContext &context, CreateTableInfo &info, const Identifier &source,
-                                    const Identifier &target) {
-	const auto mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
-	for (idx_t i = 0; i < info.columns.LogicalColumnCount(); i++) {
-		auto &column = info.columns.GetColumnMutable(LogicalIndex(i));
-		if (column.HasDefaultValue()) {
-			RerootNames(column.DefaultValueMutable(), source, target, mode);
-		}
-		if (column.Generated()) {
-			RerootNames(column.GeneratedExpressionMutable(), source, target, mode);
-		}
-	}
-	for (auto &constraint : info.constraints) {
-		if (constraint->type == ConstraintType::CHECK) {
-			RerootNames(*constraint->Cast<CheckConstraint>().expression, source, target, mode);
-		}
-	}
 }
 
 static std::unique_ptr<ParsedExpression> DomainDefaultValue(ClientContext &context, const LogicalType &type) {

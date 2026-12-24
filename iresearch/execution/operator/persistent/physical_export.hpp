@@ -69,6 +69,7 @@ public:
 	static void OrderEntries(Catalog &catalog, CatalogTransaction transaction, catalog_entry_vector_t &entries);
 	static bool QualifyUserTypes(LogicalType &type, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types,
 	                             bool nested_only = false);
+	static void QualifyUserTypes(CreateInfo &info, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types);
 	static optional_ptr<const ColumnDefinition> OwningColumn(CatalogTransaction transaction,
 	                                                         const TableCatalogEntry &table, const CatalogEntry &owned);
 	static void RemoveNotValidatedConstraints(CreateTypeInfo &info);

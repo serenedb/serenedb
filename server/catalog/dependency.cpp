@@ -434,10 +434,6 @@ duckdb::optional_ptr<duckdb::CatalogEntry> Resolve(
   return nullptr;
 }
 
-bool IsSequenceFunction(const duckdb::Identifier& name) {
-  return name == "nextval" || name == "currval" || name == "setval";
-}
-
 bool IsIndexOf(const duckdb::CatalogEntry& entry,
                const duckdb::CatalogEntry& table) {
   return entry.type == duckdb::CatalogType::INDEX_ENTRY &&
@@ -562,8 +558,7 @@ class Rewriter {
         auto& function = expr.Cast<duckdb::FunctionExpression>();
         if (_kind == Kind::Function) {
           Rename(function.GetQualifiedNameMutable());
-        } else if (_kind == Kind::Sequence &&
-                   IsSequenceFunction(function.GetQualifiedName().Name())) {
+        } else if (_kind == Kind::Sequence) {
           RenameLiteral(function);
         }
         break;
@@ -728,31 +723,15 @@ class Rewriter {
   }
 
   void RenameLiteral(duckdb::FunctionExpression& function) {
-    auto& arguments = function.GetArgumentsMutable();
-    if (arguments.empty()) {
-      return;
-    }
-    auto* argument = &arguments[0].GetExpressionMutable();
-    if (*argument &&
-        (*argument)->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-      auto& cast = (*argument)->Cast<duckdb::CastExpression>();
-      if (cast.TargetType().GetQualifiedName().Name() == "regclass") {
-        argument = &cast.ChildMutable();
-      }
-    }
-    if (!*argument || (*argument)->GetExpressionClass() !=
-                        duckdb::ExpressionClass::CONSTANT) {
-      return;
-    }
-    const auto& literal =
-      (*argument)->Cast<duckdb::ConstantExpression>().GetLiteral();
-    if (literal.kind != duckdb::LiteralKind::STRING) {
+    auto constant = function.SequenceNameMutable();
+    if (!constant) {
       return;
     }
     auto name = duckdb::QualifiedName::Parse(
-      literal.text, duckdb::IdentifierCaseMode::LOWERCASE);
+      (*constant)->Cast<duckdb::ConstantExpression>().GetLiteral().text,
+      duckdb::IdentifierCaseMode::LOWERCASE);
     if (Rename(name)) {
-      *argument = duckdb::ConstantExpression::String(name.ToString());
+      *constant = duckdb::ConstantExpression::String(name.ToString());
     }
   }
 

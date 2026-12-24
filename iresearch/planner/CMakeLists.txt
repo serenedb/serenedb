@@ -17,6 +17,7 @@ add_library_unity(
   logical_plan_verification_result.cpp
   logical_plan_verifier.cpp
   column_qualifier.cpp
+  database_renamer.cpp
   expression_iterator.cpp
   expression.cpp
   table_binding.cpp

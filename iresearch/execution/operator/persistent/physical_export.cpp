@@ -20,6 +20,7 @@
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/transaction/transaction.hpp"
 
 #include <absl/algorithm/container.h>
@@ -157,6 +158,40 @@ bool PhysicalExport::QualifyUserTypes(LogicalType &type, const irs::containers::
 	}
 }
 
+void PhysicalExport::QualifyUserTypes(CreateInfo &info,
+                                      const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types) {
+	switch (info.type) {
+	case CatalogType::TABLE_ENTRY: {
+		auto &columns = info.Cast<CreateTableInfo>().columns;
+		for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
+			auto &column = columns.GetColumnMutable(LogicalIndex(i));
+			auto type = column.Type();
+			if (QualifyUserTypes(type, user_types)) {
+				column.SetType(type);
+			}
+		}
+		break;
+	}
+	case CatalogType::TYPE_ENTRY: {
+		auto &type_info = info.Cast<CreateTypeInfo>();
+		QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
+		break;
+	}
+	case CatalogType::MACRO_ENTRY:
+	case CatalogType::TABLE_MACRO_ENTRY:
+		for (auto &macro : info.Cast<CreateMacroInfo>().macros) {
+			for (auto *types : {&macro->types, &macro->return_types}) {
+				for (auto &type : *types) {
+					QualifyUserTypes(type, user_types);
+				}
+			}
+		}
+		break;
+	default:
+		break;
+	}
+}
+
 static std::string SequenceSetval(const CreateSequenceInfo &info, const QualifiedName &name) {
 	if (info.usage_count == 0) {
 		return std::string();
@@ -280,6 +315,7 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			user_types.emplace(entry.get().oid, QualifiedName(entry.get().ParentSchemaPath(), entry.get().name));
 		}
 	}
+	const DatabaseRenamer without_database(transaction.GetContext(), catalog);
 	for (auto &entry : entries) {
 		if (entry.get().internal || (entry.get().type == CatalogType::SCHEMA_ENTRY &&
 		                             entry.get().name == entry.get().ParentCatalog().GetDefaultSchema())) {
@@ -289,30 +325,10 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			continue;
 		}
 		auto create_info = entry.get().GetInfo(transaction);
-		if (create_info->type == CatalogType::TABLE_ENTRY) {
-			auto &columns = create_info->Cast<CreateTableInfo>().columns;
-			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
-				auto &column = columns.GetColumnMutable(LogicalIndex(i));
-				auto type = column.Type();
-				if (PhysicalExport::QualifyUserTypes(type, user_types)) {
-					column.SetType(type);
-				}
-			}
-		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			auto &type_info = create_info->Cast<CreateTypeInfo>();
-			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
-			PhysicalExport::RemoveNotValidatedConstraints(type_info);
-		} else if (create_info->type == CatalogType::MACRO_ENTRY ||
-		           create_info->type == CatalogType::TABLE_MACRO_ENTRY) {
-			for (auto &macro : create_info->Cast<CreateMacroInfo>().macros) {
-				for (auto &type : macro->types) {
-					PhysicalExport::QualifyUserTypes(type, user_types);
-				}
-				for (auto &type : macro->return_types) {
-					PhysicalExport::QualifyUserTypes(type, user_types);
-				}
-			}
+		if (create_info->type == CatalogType::TYPE_ENTRY) {
+			PhysicalExport::RemoveNotValidatedConstraints(create_info->Cast<CreateTypeInfo>());
 		}
+		PhysicalExport::QualifyUserTypes(*create_info, user_types);
 		std::string setval;
 		if (create_info->type == CatalogType::SEQUENCE_ENTRY) {
 			auto &sequence = create_info->Cast<CreateSequenceInfo>();
@@ -323,7 +339,7 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 		}
 		try {
 			// the catalog is implied by the database the export is imported into - keep only the schema path
-			create_info->StripCatalogQualification();
+			without_database.Rename(*create_info);
 			out += create_info->ToString();
 		} catch (const NotImplementedException &) {
 			out += entry.get().ToSQL();
@@ -566,11 +582,13 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 		WriteCopyStatement(fs, load_sql, *info, exported_table_info, exported_tables->data[i].entry);
 	}
 	// NOT VALID domain constraints go after the data
+	const DatabaseRenamer without_database(context.client, catalog);
 	for (auto &entry : catalog_entries) {
 		if (entry.get().type != CatalogType::TYPE_ENTRY) {
 			continue;
 		}
 		for (auto &alter : CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), Identifier())) {
+			without_database.Rename(*alter);
 			absl::StrAppend(&load_sql, alter->ToString(), "\n");
 		}
 	}

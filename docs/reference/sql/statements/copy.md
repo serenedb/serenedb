@@ -382,9 +382,9 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ## `COPY FROM DATABASE ... TO`
 
-The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](./create-job.md) are not copied.
+The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, sequences, macros and the data itself. [Jobs](./create-job.md) and triggers are not copied.
 
-Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy.
+Copied objects keep their owners and comments, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy. A definition that names the source database, such as a default of `nextval('db1.public.ids')`, names the copy instead, so the source can be dropped afterwards.
 
 <SqlLogicTest id="sql/statements/copy/copy_database_full/example_037" />
 

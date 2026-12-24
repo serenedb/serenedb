@@ -1,5 +1,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/database_renamer.hpp"
 #include "iresearch/parser/statement/copy_database_statement.hpp"
 #include "iresearch/catalog/catalog_entry/list.hpp"
 #include "iresearch/parser/parsed_data/create_schema_info.hpp"
@@ -36,28 +37,18 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 			                                                    entry.get().name));
 		}
 	}
+	const DatabaseRenamer to_target(context, from_database, target_database_name);
 	for (auto &entry : catalog_entries) {
 		if (entry.get().type == CatalogType::JOB_ENTRY || entry.get().type == CatalogType::INDEX_ENTRY) {
 			continue;
 		}
 		auto create_info = entry.get().GetInfo(transaction);
 		create_info->permissions = entry.get().permissions;
-		if (create_info->type == CatalogType::TABLE_ENTRY) {
-			auto &columns = create_info->Cast<CreateTableInfo>().columns;
-			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
-				auto &column = columns.GetColumnMutable(LogicalIndex(i));
-				auto type = column.Type();
-				if (PhysicalExport::QualifyUserTypes(type, user_types)) {
-					column.SetType(type);
-				}
-			}
-			RerootTableExpressions(context, create_info->Cast<CreateTableInfo>(), from_database.GetName(),
-			                       target_database_name);
-		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			auto &type_info = create_info->Cast<CreateTypeInfo>();
-			PhysicalExport::RemoveNotValidatedConstraints(type_info);
-			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
+		if (create_info->type == CatalogType::TYPE_ENTRY) {
+			PhysicalExport::RemoveNotValidatedConstraints(create_info->Cast<CreateTypeInfo>());
 		}
+		PhysicalExport::QualifyUserTypes(*create_info, user_types);
+		to_target.Rename(*create_info);
 		// re-root the entry (keeping its possibly nested schema path) in the target database
 		create_info->SetQualifiedName(create_info->GetQualifiedName().WithCatalog(target_database_name));
 		auto on_conflict = create_info->type == CatalogType::SCHEMA_ENTRY ? OnCreateConflict::IGNORE_ON_CONFLICT

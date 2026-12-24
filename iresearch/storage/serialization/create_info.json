@@ -215,12 +215,6 @@
         "type": "std::vector<ParsedExpression*>"
       },
       {
-        "id": 205,
-        "name": "sort_key_expressions",
-        "type": "std::vector<ParsedExpression*>",
-        "status": "deleted"
-      },
-      {
         "id": 206,
         "name": "options",
         "type": "case_insensitive_map_t<ParsedExpression*>"

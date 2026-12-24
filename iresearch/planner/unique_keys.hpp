@@ -23,15 +23,26 @@
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 
+#include <optional>
 #include <vector>
 
 namespace duckdb {
 
+class Expression;
 class LogicalGet;
 class LogicalOperator;
+
+struct UpperBound {
+	ColumnBinding column;
+	idx_t value;
+};
+
+std::optional<UpperBound> GetUpperBound(const Expression &condition);
 
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet &get);
 
 bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys);
+
+bool EndsInWindow(const LogicalOperator &op);
 
 } // namespace duckdb

@@ -231,6 +231,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(std::unique_ptr<Log
 	}
 
 	PushdownBarrierFilters(get, barrier_filters);
+	if (has_scan_filters) {
+		get.table_filters.RemoveRepeatedConjuncts();
+	}
 	push_remaining_filters();
 
 	//! Now we try to pushdown the remaining filters to perform zonemap checking

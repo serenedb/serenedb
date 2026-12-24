@@ -12,7 +12,6 @@
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -37,16 +36,13 @@ private:
 		bool can_be_skipped;
 	};
 
-	bool FindWritingDefinitions(const LogicalOperator &op);
 	void Visit(std::unique_ptr<LogicalOperator> &op, optional_ptr<std::unique_ptr<LogicalOperator>> filter);
 	void Restrict(LogicalMaterializedCTE &cte, std::vector<Consumer> &consumers);
 	static void RemoveEnforcedConjuncts(const LogicalFilter &cte_filter, const std::vector<ColumnBinding> &cte_bindings,
 	                                    std::vector<Consumer> &consumers);
 
 	Optimizer &optimizer;
-	irs::containers::FlatHashSet<TableIndex> writing_ctes;
 	irs::containers::FlatHashMap<TableIndex, std::vector<Consumer>> cte_consumers;
-	bool has_cte = false;
 	idx_t recursive_steps = 0;
 };
 

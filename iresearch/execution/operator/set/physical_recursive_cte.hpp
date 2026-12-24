@@ -27,7 +27,6 @@ struct RecursiveCTEPipelineSchedulePlan;
 struct RecursiveSchedulingContext;
 class PhysicalColumnDataScan;
 class Pipeline;
-class PipelineExecutor;
 class InterruptState;
 
 //! Result of driving one recursive epoch
@@ -188,6 +187,7 @@ public:
 
 public:
 	void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) override;
+	void ClearExecutorPool();
 
 	std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const override;
 

@@ -31,6 +31,7 @@ public:
 
 public:
 	static idx_t InspectTableFilter(idx_t cardinality, const TableFilter &filter, BaseStatistics &base_stats);
+	static idx_t EstimateRowsInRange(LogicalGet &get, ClientContext &context);
 	static RelationStats ExtractGetStats(LogicalGet &get, ClientContext &context);
 	static RelationStats ExtractDummyScanStats(LogicalDummyScan &dummy_scan, ClientContext &context);
 	static RelationStats ExtractExpressionGetStats(LogicalExpressionGet &expression_get, ClientContext &context);
@@ -47,6 +48,8 @@ public:
 	static std::optional<RelationStats> ProjectOutputStats(const RelationStats &stats, LogicalOperator &op);
 	static std::optional<RelationStats> RebindOutputStats(const RelationStats &stats, LogicalOperator &op);
 	static idx_t EstimateDistinctCardinality(const std::vector<DistinctCount> &distinct_counts, idx_t input_cardinality);
+	static idx_t EstimateFilterCardinality(const LogicalOperator &input, const RelationStats &input_stats,
+	                                       const std::vector<std::reference_wrapper<LogicalOperator>> &filters);
 
 private:
 	static std::unique_ptr<BaseStatistics> GetColumnStatistics(LogicalGet &get, ClientContext &context,

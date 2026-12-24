@@ -152,7 +152,7 @@ SELECT currval('target_calls');
 1000
 
 # Exercise the same result contracts when individual optimizer passes are disabled.
-foreach disabled cte_filter_pusher filter_pushdown cte_inlining deliminator
+foreach disabled cte_filter_pusher filter_pushdown cte_inlining domain_elimination
 
 statement ok
 SET disabled_optimizers='${disabled}';

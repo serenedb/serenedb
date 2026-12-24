@@ -10,6 +10,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
+#include <absl/strings/str_cat.h>
+
 namespace duckdb {
 
 RecursiveCTEKeyedProperties RecursiveCTEKeyedProperties::Derive(const PhysicalRecursiveCTE &op) {
@@ -75,7 +77,7 @@ RecursiveCTEKeyedProperties RecursiveCTEKeyedProperties::Derive(const PhysicalRe
 	result.materialize_finalized_values = !op.aggregate_types.empty();
 	for (auto &aggregate_type : op.aggregate_types) {
 		const auto physical_type = aggregate_type.InternalType();
-		if (!TypeIsConstantSize(physical_type) && physical_type != PhysicalType::VARCHAR) {
+		if (!TypeIsConstantSize(physical_type) && (physical_type != PhysicalType::VARCHAR || !op.ref_recurring)) {
 			result.materialize_finalized_values = false;
 			break;
 		}
@@ -137,8 +139,6 @@ RecursiveCTEFinalizedValues::RecursiveCTEFinalizedValues(ClientContext &context,
 		has_materialized_varchar = has_materialized_varchar || aggregate_type.InternalType() == PhysicalType::VARCHAR;
 	}
 	region_width = materialized_count == 0 ? 0 : offset;
-	// The scratch tables size their trailing region through RegionWidthFor, so the layouts must agree.
-	D_ASSERT(region_width == RegionWidthFor(op));
 	if (has_materialized_varchar) {
 		auto heap_holder = std::make_unique<StringHeapHolder>(allocator);
 		string_heap = heap_holder->heap;
@@ -156,22 +156,6 @@ RecursiveCTEFinalizedValues::RecursiveCTEFinalizedValues(ClientContext &context,
 			child_offset += children.size();
 		}
 	}
-}
-
-idx_t RecursiveCTEFinalizedValues::RegionWidthFor(const PhysicalRecursiveCTE &op) {
-	if (!op.UsingKey() || !op.keyed.materialize_finalized_values) {
-		return 0;
-	}
-	idx_t width = 0;
-	idx_t materialized_count = 0;
-	for (idx_t agg_idx = 0; agg_idx < op.aggregate_types.size(); agg_idx++) {
-		if (op.keyed.state_projections[agg_idx].IsValid()) {
-			continue;
-		}
-		materialized_count++;
-		width += FinalizedValueSlotWidth(op.aggregate_types[agg_idx]);
-	}
-	return materialized_count == 0 ? 0 : width + materialized_count;
 }
 
 void RecursiveCTEFinalizedValues::BindLayout(const TupleDataLayout &layout) {
@@ -568,7 +552,7 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext &context, const Phy
 		}
 	}
 
-	ht = CreateUsingKeyHashTable();
+	ht = CreateUsingKeyHashTable(finalized.RegionWidth());
 	if (finalized.Enabled()) {
 		finalized.BindLayout(ht->GetLayout());
 	}
@@ -594,11 +578,10 @@ RecursiveCTEKeyedState::~RecursiveCTEKeyedState() {
 	LogMetrics(partial_key_indexes);
 }
 
-std::unique_ptr<GroupedAggregateHashTable> RecursiveCTEKeyedState::CreateUsingKeyHashTable() const {
+std::unique_ptr<GroupedAggregateHashTable> RecursiveCTEKeyedState::CreateUsingKeyHashTable(idx_t region_width) const {
 	return std::make_unique<GroupedAggregateHashTable>(
 	    context, BufferAllocator::Get(context), op.hash_key_types, op.aggregate_types, payload_aggregate_objects,
-	    GroupedAggregateHashTable::InitialCapacity(), 0, TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-	    finalized.RegionWidth());
+	    GroupedAggregateHashTable::InitialCapacity(), 0, TupleDataValidityType::CAN_HAVE_NULL_VALUES, region_width);
 }
 
 const RecursiveCTEPartialKeyIndex &
@@ -754,11 +737,8 @@ public:
 	}
 
 	std::unique_ptr<GroupedAggregateHashTable> Preaggregate(ColumnDataCollection &candidates) {
-		// The scratch layout must match the persistent table's for Combine, so it carries the region bytes.
-		auto result = std::make_unique<GroupedAggregateHashTable>(
-		    context, BufferAllocator::Get(context), op.hash_key_types, op.aggregate_types, aggregates,
-		    GroupedAggregateHashTable::InitialCapacity(), 0, TupleDataValidityType::CAN_HAVE_NULL_VALUES,
-		    RecursiveCTEFinalizedValues::RegionWidthFor(op));
+		auto result = std::make_unique<GroupedAggregateHashTable>(context, BufferAllocator::Get(context),
+		                                                          op.hash_key_types, op.aggregate_types, aggregates);
 		ColumnDataScanState scan_state;
 		candidates.InitializeScan(scan_state);
 		while (candidates.Scan(scan_state, input)) {

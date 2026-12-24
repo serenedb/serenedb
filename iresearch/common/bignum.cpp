@@ -120,10 +120,6 @@ idx_t BignumIntermediate::Trim(data_ptr_t data, uint32_t &size, bool is_negative
 	return actual_start;
 }
 
-void BignumIntermediate::Trim() {
-	Trim(data, size, is_negative);
-}
-
 bool BignumIntermediate::OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative) {
 	if (size <= Bignum::MAX_DATA_SIZE) {
 		return false;
@@ -145,7 +141,7 @@ bool BignumIntermediate::OverOrUnderflow() const {
 }
 
 bignum_t BignumIntermediate::ToBignum(ArenaAllocator &allocator) const {
-	// Trimmed as Trim() does it, but in the result: an aggregate state can be read again and updated
+	// Trimmed in the result only: an aggregate state can be read again and updated
 	auto trimmed_start = GetStartDataPos();
 	uint32_t trimmed_size = size - trimmed_start;
 	if (trimmed_size == 0) {

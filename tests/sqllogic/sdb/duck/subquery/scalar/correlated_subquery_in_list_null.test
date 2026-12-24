@@ -54,9 +54,9 @@ query
 SELECT b FROM t WHERE ((SELECT max(1) WHERE b) = 1) <> b;
 ----
 
-# the deliminator disabled must agree with the default plan
+# the domain elimination disabled must agree with the default plan
 statement ok
-SET disabled_optimizers='deliminator';
+SET disabled_optimizers='domain_elimination';
 
 query
 SELECT b FROM t WHERE (1 IN ((SELECT max(1) WHERE b), 1)) <> b;

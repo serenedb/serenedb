@@ -104,8 +104,10 @@ static bool FindCascade(const std::vector<GroupingSet> &grouping_sets, std::vect
 			auto &source_set = grouping_sets[levels[source_idx - 1].grouping_set_idx];
 			if (absl::c_includes(source_set, grouping_set)) {
 				auto source_level = source_idx - 1;
-				if (source_set.size() == grouping_set.size() && levels[source_level].source_level.IsValid()) {
-					source_level = levels[source_level].source_level.GetIndex();
+				const auto first_level = levels[source_level].source_level;
+				if (first_level.IsValid() &&
+				    grouping_sets[levels[first_level.GetIndex()].grouping_set_idx].size() == grouping_set.size()) {
+					source_level = first_level.GetIndex();
 				}
 				levels[level_idx].source_level = source_level;
 				levels[source_level].materialized = true;
@@ -232,7 +234,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(std::unique_ptr<LogicalOperat
 		return false;
 	}
 	auto &aggr = op->Cast<LogicalAggregate>();
-	static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 1024;
+	static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 2048;
 	if (aggr.grouping_sets.size() < 2 || aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS ||
 	    aggr.expressions.empty()) {
 		// the rewrite is only beneficial when multiple grouping sets are computed

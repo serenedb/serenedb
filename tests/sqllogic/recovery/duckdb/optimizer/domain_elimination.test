@@ -668,7 +668,7 @@ SELECT count(DISTINCT order_id), sum(cost) FROM selected_orders o, selected_dim 
 1	250
 
 statement ok
-SET disabled_optimizers='deliminator';
+SET disabled_optimizers='domain_elimination';
 
 query
 SELECT x, z,

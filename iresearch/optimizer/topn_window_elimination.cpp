@@ -4,7 +4,6 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include <memory>
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/optimizer/late_materialization_helper.hpp"
@@ -14,8 +13,6 @@
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cte.hpp"
-#include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -874,9 +871,12 @@ TopNWindowElimination::ExtractOptimizerParameters(const LogicalWindow &window, c
 	if (params.payload_type == TopNPayloadType::SINGLE_COLUMN && !aggregate_payload.empty()) {
 		VisitExpression(&aggregate_payload[0]);
 	}
+	NotNullExpressionAnalyzer analyzer(context);
 	for (const auto &column_ref : column_references) {
 		const auto &column_stats = stats->find(column_ref.first);
-		if (column_stats == stats->end() || column_stats->second->CanHaveNull()) {
+		if ((column_stats == stats->end() || column_stats->second->CanHaveNull()) &&
+		    (column_ref.second.bindings.empty() ||
+		     !analyzer.IsNotNull(*window.children[0], column_ref.second.bindings.front()))) {
 			params.can_be_null = true;
 			break;
 		}

@@ -120,6 +120,8 @@ private:
 	UnnestingState FinalizeDependentJoin(std::unique_ptr<LogicalOperator> &plan, UnnestingState outer_state,
 	                                     const UnnestingState &right_state, DependentJoinOutput output,
 	                                     TableIndex child_domain_index);
+	LogicalProjection &ProjectLeft(LogicalDependentJoin &op, UnnestingState &outer_state);
+	void NarrowStructKeys(LogicalDependentJoin &op, UnnestingState &outer_state);
 	void MaterializeCorrelatedAggregateRewrites(LogicalDependentJoin &op, UnnestingState &outer_state);
 	UnnestingState AttachDomainToIndependentJoinLeft(std::unique_ptr<LogicalOperator> &plan);
 	UnnestingState PushDownSingleCorrelatedChild(std::unique_ptr<LogicalOperator> &plan, bool propagate_null_values,

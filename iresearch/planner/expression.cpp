@@ -61,13 +61,29 @@ bool Expression::IsParallelUnsafe() const {
 	return ExpressionIterator::AnyChild(*this, [](const Expression &child) { return child.IsParallelUnsafe(); });
 }
 
+static bool IsNonNullConstant(const Expression &expr) {
+	if (BoundCastExpression::IsCast(expr)) {
+		auto &cast = expr.Cast<BoundFunctionExpression>();
+		return !BoundCastExpression::IsTryCast(cast) && IsNonNullConstant(BoundCastExpression::Child(cast));
+	}
+	return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	       !expr.Cast<BoundConstantExpression>().GetValue().IsNull();
+}
+
 bool Expression::PropagatesNullValues() const {
 	if (type == ExpressionType::OPERATOR_IS_NULL || type == ExpressionType::OPERATOR_IS_NOT_NULL ||
 	    type == ExpressionType::COMPARE_NOT_DISTINCT_FROM || type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	    type == ExpressionType::CONJUNCTION_OR || type == ExpressionType::CONJUNCTION_AND ||
-	    type == ExpressionType::OPERATOR_COALESCE || type == ExpressionType::CASE_EXPR ||
-	    type == ExpressionType::COMPARE_IN || type == ExpressionType::COMPARE_NOT_IN) {
+	    type == ExpressionType::OPERATOR_COALESCE || type == ExpressionType::CASE_EXPR) {
 		return false;
+	}
+	if (type == ExpressionType::COMPARE_IN || type == ExpressionType::COMPARE_NOT_IN) {
+		bool propagates = true;
+		idx_t child_idx = 0;
+		ExpressionIterator::EnumerateChildren(*this, [&](const Expression &child) {
+			propagates = propagates && (child_idx++ == 0 ? child.PropagatesNullValues() : IsNonNullConstant(child));
+		});
+		return propagates;
 	}
 	return ExpressionIterator::AllChild(*this, [](const Expression &child) { return child.PropagatesNullValues(); });
 }

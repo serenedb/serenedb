@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -38,7 +40,10 @@ public:
 	static bool BoundsDecideInequality(ClientContext &context, const LogicalType &type);
 
 private:
+	class OuterRows;
+
 	void VisitOperator(std::unique_ptr<LogicalOperator> &op) override;
+	bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator> &op);
 	bool HasUniqueKeys(LogicalComparisonJoin &join);
 	bool HasSmallerOuterSide(LogicalComparisonJoin &join);
 	bool IsNeverNull(LogicalComparisonJoin &join);
@@ -46,9 +51,11 @@ private:
 	void ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count);
 	void GroupInnerSide(std::unique_ptr<LogicalOperator> &op, idx_t inequality, idx_t key_count);
 	void RestrictInnerSide(std::unique_ptr<LogicalOperator> &op);
+	void SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op);
 
 	Optimizer &optimizer;
 	std::unique_ptr<LogicalOperator> &root;
+	irs::containers::FlatHashSet<TableIndex> null_is_false;
 };
 
 } // namespace duckdb

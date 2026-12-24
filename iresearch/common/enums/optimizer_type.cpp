@@ -21,7 +21,7 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
     {"regex_range", OptimizerType::REGEX_RANGE},
     {"in_clause", OptimizerType::IN_CLAUSE},
     {"join_order", OptimizerType::JOIN_ORDER},
-    {"deliminator", OptimizerType::DELIMINATOR},
+    {"domain_elimination", OptimizerType::DOMAIN_ELIMINATION},
     {"unnest_rewriter", OptimizerType::UNNEST_REWRITER},
     {"unused_columns", OptimizerType::UNUSED_COLUMNS},
     {"statistics_propagation", OptimizerType::STATISTICS_PROPAGATION},

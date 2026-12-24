@@ -39,11 +39,32 @@
 
 namespace duckdb {
 
+std::optional<UpperBound> GetUpperBound(const Expression &condition) {
+	if (!BoundComparisonExpression::IsComparison(condition) ||
+	    condition.GetExpressionType() != ExpressionType::COMPARE_LESSTHANOREQUALTO) {
+		return std::nullopt;
+	}
+	auto &comparison = condition.Cast<BoundFunctionExpression>();
+	auto &column = BoundComparisonExpression::Left(comparison);
+	auto &constant = BoundComparisonExpression::Right(comparison);
+	if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+	    constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
+	    constant.GetReturnType() != LogicalType::BIGINT) {
+		return std::nullopt;
+	}
+	auto &value = constant.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull() || value.GetValue<int64_t>() < 0) {
+		return std::nullopt;
+	}
+	return UpperBound {column.Cast<BoundColumnRefExpression>().Binding(),
+	                   NumericCast<idx_t>(value.GetValue<int64_t>())};
+}
+
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet &get) {
 	std::vector<column_binding_set_t> result;
-	// the keys of any table its catalog enforces the unique constraints of - its scan produces each row once
 	auto table = get.GetTable();
-	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
+	if (!table || !table->ParentCatalog().EnforcesUniqueConstraints() || !get.projected_input.empty() ||
+	    get.GetColumnIds().empty()) {
 		return result;
 	}
 	irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
@@ -109,17 +130,8 @@ bool TraceThroughProjection(const LogicalProjection &projection, ColumnBinding &
 
 void CollectColumnsAtMostOne(const LogicalFilter &filter, std::vector<ColumnBinding> &columns) {
 	for (auto &expression : filter.expressions) {
-		if (!BoundComparisonExpression::IsComparison(*expression) ||
-		    expression->GetExpressionType() != ExpressionType::COMPARE_LESSTHANOREQUALTO) {
-			continue;
-		}
-		auto &comparison = expression->Cast<BoundFunctionExpression>();
-		auto &left = BoundComparisonExpression::Left(comparison);
-		auto &right = BoundComparisonExpression::Right(comparison);
-		if (left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-		    right.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-		    right.Cast<BoundConstantExpression>().GetValue() == Value::BIGINT(1)) {
-			columns.push_back(left.Cast<BoundColumnRefExpression>().Binding());
+		if (const auto bound = GetUpperBound(*expression); bound && bound->value == 1) {
+			columns.push_back(bound->column);
 		}
 	}
 }
@@ -192,6 +204,15 @@ bool KeysAreUnique(LogicalOperator &op, std::vector<ColumnBinding> keys) {
 		}
 		current = *node.children[0];
 	}
+}
+
+bool EndsInWindow(const LogicalOperator &op) {
+	std::reference_wrapper<const LogicalOperator> current = op;
+	while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION ||
+	       current.get().type == LogicalOperatorType::LOGICAL_FILTER) {
+		current = *current.get().children[0];
+	}
+	return current.get().type == LogicalOperatorType::LOGICAL_WINDOW;
 }
 
 } // namespace duckdb

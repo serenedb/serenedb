@@ -170,5 +170,54 @@ statement ok
 DROP TABLE ev_kind;
 
 
+# A LIMIT above the number of groups never stops them early, so they stay in the aggregate that is made for them.
+
+query
+EXPLAIN (FORMAT compact) SELECT kind FROM ev GROUP BY kind LIMIT 100;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 100
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT kind FROM ev GROUP BY kind LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  LIMITED_DISTINCT Groups: #0; Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+
+# A grouping set that is written twice is computed from the rows of the first one, not from the larger set again.
+
+query
+EXPLAIN (FORMAT compact) SELECT kind, day, sum(1) FROM ev GROUP BY GROUPING SETS ((kind, day), (kind), (kind), (kind));
+----
+QUERY PLAN
+CTE (est=500000) CTE Name: __grouping_sets_cte_9; Table Index: 9; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: sum(#2) EXPORT_STATE
+    PROJECTION (est=500000) Projections: kind, day, 1
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+  CTE (est=500000) CTE Name: __grouping_sets_cte_13; Table Index: 13; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=125000) Groups: #0; Aggregates: combine_aggr(#1)
+      PROJECTION (est=250000) Projections: #0, #2
+        CTE_SCAN (est=250000) CTE Index: 9
+    UNION
+      PROJECTION (est=250000) Projections: #0, #1, finalize(#2)
+        CTE_SCAN (est=250000) CTE Index: 9
+      PROJECTION (est=125000) Projections: #0, NULL::INTEGER, finalize(#1)
+        CTE_SCAN (est=125000) CTE Index: 13
+      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=125000) CTE Index: 13
+      PROJECTION (est=62500) Projections: #0, NULL::INTEGER, finalize(#1)
+        HASH_GROUP_BY (est=62500) Groups: #0; Aggregates: combine_aggr(#1)
+          CTE_SCAN (est=125000) CTE Index: 13
+
+
+
 statement ok
 DROP TABLE ev;

@@ -147,5 +147,55 @@ n	total
 200	917
 
 
+# Without an equality, and with a comparison that a NULL does not make unknown.
+
+query
+SELECT count(*) FILTER (WHERE lt) AS lt, count(lt) AS lt_known, count(*) FILTER (WHERE ne) AS ne, count(ne) AS ne_known, count(*) FILTER (WHERE df) AS df, count(df) AS df_known
+FROM (SELECT EXISTS (SELECT 1 FROM xi i WHERE o.w < i.v) AS lt,
+             EXISTS (SELECT 1 FROM xi i WHERE o.w <> i.v) AS ne,
+             EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w IS DISTINCT FROM i.v) AS df
+      FROM xo o) s;
+----
+lt	lt_known	ne	ne_known	df	df_known
+1795	3000	2770	3000	2386	3000
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids FROM xo o WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w < i.v) IS NULL OR (EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND o.w > i.v)) = (o.w > 8);
+----
+n	ids
+1679	2528512
+
+
+# IN as a value is unknown where a NULL decides, unless the query reads unknown as false.
+
+query
+SELECT count(*) FILTER (WHERE found) AS found, count(found) AS known, count(*) FILTER (WHERE otherwise) AS otherwise, count(otherwise) AS otherwise_known
+FROM (SELECT w IN (SELECT v FROM xi WHERE v > 5 OR v IS NULL) AS found, coalesce(w IN (SELECT v FROM xi WHERE v > 5 OR v IS NULL), false) AS otherwise FROM xo) s;
+----
+found	known	otherwise	otherwise_known
+978	978	978	3000
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS found, count(found) AS known, count(*) FILTER (WHERE otherwise) AS otherwise, count(otherwise) AS otherwise_known
+FROM (SELECT o.w IN (SELECT i.v FROM xi i WHERE i.k = o.k) AS found, coalesce(o.w IN (SELECT i.v FROM xi i WHERE i.k = o.k), false) AS otherwise FROM xo o) s;
+----
+found	known	otherwise	otherwise_known
+318	2533	318	3000
+
+
+# Bytes and strings are compared by their smallest and greatest value as well.
+
+query
+SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND decode(lpad(i.v::TEXT, 4, '0'), 'hex') > decode(lpad(coalesce(o.w, 0)::TEXT, 4, '0'), 'hex'))) AS bytes,
+       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM xi i WHERE i.k = o.k AND lpad(i.v::TEXT, 4, '0') <> lpad(coalesce(o.w, 0)::TEXT, 4, '0'))) AS strings
+FROM xo o;
+----
+bytes	strings
+1169	2106
+
+
+
 statement ok
 DROP TABLE xo, xi, xo_full, xi_full;

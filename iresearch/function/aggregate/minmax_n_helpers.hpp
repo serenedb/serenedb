@@ -154,20 +154,17 @@ public:
 		}
 	}
 
-	struct SortedEntry {
-		T value;
-	};
+	HeapEntry<T> *SortAndGetHeap() {
+		duckdb_pdqsort::pdqsort_branchless(heap, heap + size, Compare());
+		return heap;
+	}
 
-	void CopySorted(std::vector<SortedEntry> &result) const {
-		result.clear();
-		result.reserve(size);
-		for (idx_t slot = 0; slot < size; slot++) {
-			result.push_back(SortedEntry {heap[slot].value});
-		}
-		duckdb_pdqsort::pdqsort_branchless(result.begin(), result.end(),
-		                                   [](const SortedEntry &left, const SortedEntry &right) {
-			                                   return T_COMPARATOR::Operation(left.value, right.value);
-		                                   });
+	void RestoreHeap() {
+		std::reverse(heap, heap + size);
+	}
+
+	static const T &GetValue(const HeapEntry<T> &slot) {
+		return slot.value;
 	}
 
 private:
@@ -251,21 +248,17 @@ public:
 		}
 	}
 
-	struct SortedEntry {
-		K key;
-		V value;
-	};
+	STORAGE_TYPE *SortAndGetHeap() {
+		duckdb_pdqsort::pdqsort_branchless(heap, heap + size, Compare());
+		return heap;
+	}
 
-	void CopySorted(std::vector<SortedEntry> &result) const {
-		result.clear();
-		result.reserve(size);
-		for (idx_t slot = 0; slot < size; slot++) {
-			result.push_back(SortedEntry {heap[slot].first.value, heap[slot].second.value});
-		}
-		duckdb_pdqsort::pdqsort_branchless(result.begin(), result.end(),
-		                                   [](const SortedEntry &left, const SortedEntry &right) {
-			                                   return K_COMPARATOR::Operation(left.key, right.key);
-		                                   });
+	void RestoreHeap() {
+		std::reverse(heap, heap + size);
+	}
+
+	static const V &GetValue(const STORAGE_TYPE &slot) {
+		return slot.second.value;
 	}
 
 private:
@@ -589,7 +582,6 @@ struct MinMaxNOperation {
 		auto &child_data = ListVector::GetChildMutable(result);
 
 		idx_t current_offset = old_len;
-		std::vector<typename decltype(STATE::heap)::SortedEntry> sorted;
 		for (idx_t i = 0; i < count; i++) {
 			const auto state_idx = state_format.sel->get_index(i);
 			auto &state = *states[state_idx];
@@ -605,11 +597,11 @@ struct MinMaxNOperation {
 			list_entry.length = state.heap.Size();
 			result_data.WriteValue(list_entry);
 
-			// A recursive CTE USING KEY reads a state, updates it and reads it again, so the heap stays as it is
-			state.heap.CopySorted(sorted);
-			for (auto &entry : sorted) {
-				STATE::VAL_TYPE::Assign(child_data, current_offset++, entry.value, nulls_last);
+			auto heap = state.heap.SortAndGetHeap();
+			for (idx_t slot = 0; slot < state.heap.Size(); slot++) {
+				STATE::VAL_TYPE::Assign(child_data, current_offset++, state.heap.GetValue(heap[slot]), nulls_last);
 			}
+			state.heap.RestoreHeap();
 		}
 
 		D_ASSERT(current_offset == old_len + new_entries);

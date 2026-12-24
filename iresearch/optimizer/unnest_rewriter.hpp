@@ -58,7 +58,7 @@ public:
 private:
 	void RewriteCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
 	                       UnnestRewriterPlanUpdater &updater);
-	bool RewriteCandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
+	void RewriteCandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
 	                      UnnestRewriterPlanUpdater &updater);
 	//! Update the bindings of the RHS sequence of LOGICAL_PROJECTION(s)
 	void UpdateRHSBindings(std::unique_ptr<LogicalOperator> &plan, std::unique_ptr<LogicalOperator> &candidate,

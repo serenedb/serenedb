@@ -133,14 +133,15 @@ static PhysicalOperator *TryLimitGroups(PhysicalPlanGenerator &generator, Physic
 	case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
 		auto &aggregate = plan.Cast<PhysicalPerfectHashAggregate>();
 		const auto group_bits = absl::c_accumulate(aggregate.required_bits, idx_t(0));
-		if (!aggregate.aggregates.empty() || (group_bits < 64 && (idx_t(1) << group_bits) <= limit)) {
+		if (!aggregate.aggregates.empty() || aggregate.estimated_cardinality <= limit ||
+		    (group_bits < 64 && (idx_t(1) << group_bits) <= limit)) {
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);
 	}
 	case PhysicalOperatorType::PARTITIONED_AGGREGATE: {
 		auto &aggregate = plan.Cast<PhysicalPartitionedAggregate>();
-		if (!aggregate.aggregates.empty()) {
+		if (!aggregate.aggregates.empty() || aggregate.estimated_cardinality <= limit) {
 			return nullptr;
 		}
 		return &CreateLimitedDistinct(generator, aggregate, aggregate.groups, limit);
@@ -189,7 +190,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalLimit &op) {
 		if (auto scan = FindUnfilteredScan(plan)) {
 			scan->row_limit = total_limit;
 		}
-		// Create the child plan first, then rewrite safe DISTINCT/GROUP BY hash aggregates into LIMITED_DISTINCT.
+		// Create the child plan first, then rewrite safe GROUP BY aggregates into LIMITED_DISTINCT.
 		// The LIMIT node still stays on top to enforce the actual LIMIT/OFFSET semantics.
 		auto *limited_plan = total_limit.GetIndex() <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS
 		                         ? TryCreateLimitedDistinct(*this, plan, total_limit.GetIndex())

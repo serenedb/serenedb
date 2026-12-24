@@ -521,8 +521,7 @@ public:
 
 	struct {
 		absl::Mutex mj_lock;
-		//! The types of the duplicate eliminated columns, only used in correlated MARK JOIN for flattening
-		//! ANY()/ALL() expressions
+		//! The types of the correlated key columns, only used in the MARK JOIN of a correlated ANY()/ALL()
 		std::vector<LogicalType> correlated_types;
 		//! The aggregate expression nodes used by the HT
 		std::vector<std::unique_ptr<Expression>> correlated_aggregates;

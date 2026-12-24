@@ -182,11 +182,8 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		if (child_stats.size() != 1) {
 			return {};
 		}
-		auto cardinality = child_stats[0].get().cardinality;
-		if (cardinality > 0) {
-			cardinality = std::max<idx_t>(LossyNumericCast<idx_t>(double(cardinality) * DEFAULT_SELECTIVITY), 1);
-		}
-		return ProjectChildStats(op, child_stats, cardinality);
+		return ProjectChildStats(op, child_stats,
+		                         EstimateFilterCardinality(*op.children[0], child_stats[0].get(), {op}));
 	}
 	case LogicalOperatorType::LOGICAL_UNNEST:
 		return ExtractUnnestStats(op, child_stats[0].get());

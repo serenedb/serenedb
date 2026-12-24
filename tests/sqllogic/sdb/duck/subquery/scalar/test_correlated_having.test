@@ -51,7 +51,7 @@ FROM outer_values
 WHERE outer_values.i = 2;
 
 statement ok
-SET disabled_optimizers='deliminator';
+SET disabled_optimizers='domain_elimination';
 
 statement ok
 SET explain_output='optimized_only';

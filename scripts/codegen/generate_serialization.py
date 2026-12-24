@@ -3,7 +3,6 @@ import io
 import os
 import json
 import re
-from enum import Enum
 
 from typing import Dict, Optional, Tuple, List
 
@@ -12,15 +11,6 @@ from python_helpers import codegen_args, write_if_changed
 args = codegen_args("Generate the serialization code from the serialization JSON files")
 
 SERIALIZED = ["storage/serialization", "parquet", "json"]
-
-
-class MemberVariableStatus(Enum):
-    # Both serialized and deserialized
-    EXISTING = 1
-    # Not serialized, but is deserialized
-    READ_ONLY = 2
-    # Not serialized, not deserialized
-    DELETED = 3
 
 
 def get_file_list():
@@ -175,25 +165,16 @@ def get_deserialize_element_template(
     property_type,
     has_default,
     default_value,
-    status: MemberVariableStatus,
     pointer_type,
 ):
-    if status == MemberVariableStatus.READ_ONLY and not has_default:
-        print("'read_only' status is not allowed without a default value")
-        exit(1)
-
     # read_method = 'ReadProperty'
     assignment = "." if pointer_type == "none" else "->"
     default_argument = "" if default_value is None else f", {get_default_argument(default_value)}"
-    if status == MemberVariableStatus.DELETED:
-        template = template.replace(", result{assignment}{property_name}", "").replace(
-            "ReadProperty", "ReadDeletedProperty"
-        )
-    elif has_default and default_value is None:
+    if has_default and default_value is None:
         template = template.replace("ReadProperty", "ReadPropertyWithDefault")
     elif has_default and default_value is not None:
         template = template.replace("ReadProperty", "ReadPropertyWithExplicitDefault")
-    template = template.format(
+    return template.format(
         property_name=property_name,
         property_key=property_key,
         property_id=str(property_id),
@@ -201,9 +182,6 @@ def get_deserialize_element_template(
         property_type=property_type,
         assignment=assignment,
     )
-    if status == MemberVariableStatus.DELETED:
-        template = template.replace(f"auto {property_name} = ", "")
-    return template
 
 
 def deserialize_local_name(entry):
@@ -258,19 +236,6 @@ def generate_return(class_entry):
         return "\treturn std::move(result);"
 
 
-def parse_status(status: str):
-    if status == "deleted":
-        return MemberVariableStatus.DELETED
-    if status == "read_only":
-        return MemberVariableStatus.READ_ONLY
-    if status == "existing":
-        return MemberVariableStatus.EXISTING
-    valid_options = ["deleted", "read_only", "existing"]
-    valid_options_string = ", ".join(valid_options)
-    print(f"Invalid 'status' ('{status}') encountered, valid options are: {valid_options_string}")
-    exit(1)
-
-
 # FIXME: python has __slots__ for this, so it's enforced by Python itself
 # see: https://wiki.python.org/moin/UsingSlots
 supported_member_entries = [
@@ -284,11 +249,7 @@ supported_member_entries = [
     "default",
     "deserialize_default",
     "deserialize_skip_assign",
-    "serialize_until",
-    "status",
     "version",
-    "serialize_condition",
-    "required_until",
     # equality/hash generation annotations (used by generate_util.py)
     "equals_skip",
     "hash_skip",
@@ -341,9 +302,7 @@ class MemberVariable:
         self.base = None
         self.has_default = False
         self.default = None
-        self.status: MemberVariableStatus = MemberVariableStatus.EXISTING
         self.version: Optional[str] = None
-        self.required_until = None
         if "property" in entry:
             self.serialize_property = entry["property"]
             self.deserialize_property = entry["property"]
@@ -360,10 +319,6 @@ class MemberVariable:
         # When set, the property is still read into a local during deserialization, but the generated code does not
         # auto-assign it to the result. Use together with finalize_deserialization to apply the value conditionally.
         self.deserialize_skip_assign = entry.get("deserialize_skip_assign", False)
-        # When set, the property is only serialized for storage versions older than this version (newer versions use
-        # a replacement property). Deserialization is unaffected - the property is still read (with a default).
-        self.serialize_until = entry.get("serialize_until", None)
-        self.serialize_condition = entry.get("serialize_condition", None)
         if "default" in entry:
             self.has_default = True
             self.default = entry["default"]
@@ -371,14 +326,9 @@ class MemberVariable:
             # A default used by the deserialize side only (e.g. tolerate a newer property being absent in an older
             # file). The serialize side is unaffected: without 'default' it keeps writing the property unconditionally.
             self.deserialize_default = entry["deserialize_default"]
-        if "status" in entry:
-            self.status = parse_status(entry["status"])
         if self.default is None:
             # default default
             self.has_default = has_default_by_default(self.type)
-        if "required_until" in entry:
-            self.required_until = entry["required_until"]
-            self.has_default = True
         if "base" in entry:
             self.base = entry["base"]
         # Members marked serialize_skip are not (de)serialized; they only exist for the
@@ -546,7 +496,6 @@ class SerializableClass:
             property_type,
             entry.has_default or entry.deserialize_default is not None,
             (entry.deserialize_default if entry.deserialize_default is not None else entry.default),
-            entry.status,
             pointer_type,
         )
 
@@ -559,12 +508,8 @@ class SerializableClass:
 
         assignment = "." if self.pointer_type == "none" else "->"
         default_argument = "" if default_value is None else f", {get_default_argument(default_value)}"
-        conditional_serialization = entry.version is not None
-        storage_version_enum = version_string_to_storage_version_enum(entry.version) if conditional_serialization else None
         template = SERIALIZE_ELEMENT_FORMAT
-        if entry.status != MemberVariableStatus.EXISTING and not conditional_serialization:
-            template = '\t/* [Deleted] ({property_type}) "{property_name}" */\n'
-        elif entry.has_default:
+        if entry.has_default:
             template = template.replace("WriteProperty", "WritePropertyWithDefault")
         serialization_code = template.format(
             property_name=property_name,
@@ -575,49 +520,9 @@ class SerializableClass:
             assignment=assignment,
         )
 
-        if entry.serialize_until is not None:
-            # Only serialize for storage versions older than serialize_until (newer versions use a replacement
-            # property). Deserialization is unaffected.
-            serialize_until_enum = version_string_to_storage_version_enum(entry.serialize_until)
-            return (
-                f"\tif (!serializer.ShouldSerialize({serialize_until_enum})) {{\n" f"\t{serialization_code}" f"\t}}\n"
-            )
-
-        if entry.required_until is not None:
-            # Write as a required property for versions older than required_until (so older releases can read it),
-            # and as the optional property above (skipped when default) from required_until onwards.
-            required_until_enum = version_string_to_storage_version_enum(entry.required_until)
-            required_code = SERIALIZE_ELEMENT_FORMAT.format(
-                property_name=property_name,
-                property_type=property_type,
-                property_id=str(property_id),
-                property_key=property_key,
-                property_default="",
-                assignment=assignment,
-            )
-            return (
-                f"\tif (serializer.ShouldSerialize({required_until_enum})) {{\n"
-                f"\t{serialization_code}"
-                f"\t}} else {{\n"
-                f"\t{required_code}"
-                f"\t}}\n"
-            )
-
-        if conditional_serialization:
-            code = []
-            if entry.status != MemberVariableStatus.EXISTING:
-                # conditional delete
-                code.append(f"\tif (!serializer.ShouldSerialize({storage_version_enum})) {{")
-            else:
-                # conditional serialization
-                condition = f"serializer.ShouldSerialize({storage_version_enum})"
-                if entry.serialize_condition is not None:
-                    condition = f"{condition} || ({entry.serialize_condition})"
-                code.append(f"\tif ({condition}) {{")
-            code.append("\t" + serialization_code)
-
-            result = "\n".join(code) + "\t}\n"
-            return result
+        if entry.version is not None:
+            storage_version_enum = version_string_to_storage_version_enum(entry.version)
+            return f"\tif (serializer.ShouldSerialize({storage_version_enum})) {{\n\t{serialization_code}\t}}\n"
         return serialization_code
 
     def generate_constructor(self, constructor_parameters: List[str]):
@@ -703,8 +608,6 @@ def generate_base_class_code(base_class: SerializableClass):
         base_class_deserialize += UNSET_DESERIALIZE_PARAMETER_FORMAT.format(property_type=entry.type)
 
     for entry in assign_entries:
-        if entry.status != MemberVariableStatus.EXISTING:
-            continue
         if entry.name in base_class.method_arg_names:
             # value is consumed by a method call below instead of being assigned to a member
             continue
@@ -819,8 +722,6 @@ def generate_class_code(class_entry: SerializableClass):
         for entry_idx, entry in enumerate(class_entry.members):
             if entry_idx > last_constructor_index:
                 last_constructor_index = entry_idx
-            if entry.status == MemberVariableStatus.DELETED:
-                continue
             constructor_entries.add(entry.name)
             type_name = replace_pointer(entry.type)
             entry.deserialize_property = entry.deserialize_property.replace(".", "_")
@@ -868,21 +769,16 @@ def generate_class_code(class_entry: SerializableClass):
                     type_name,
                     entry.has_default,
                     entry.default,
-                    entry.status,
                     class_entry.pointer_type,
                 )
-        elif (
-            not is_method_arg
-            and entry.name not in constructor_entries
-            and entry.status == MemberVariableStatus.EXISTING
-        ):
+        elif not is_method_arg and entry.name not in constructor_entries:
             class_deserialize += get_deserialize_assignment(
                 entry.deserialize_property,
                 entry.type,
                 class_entry.pointer_type,
                 deserialize_local_name(entry),
             )
-        if entry.name in class_entry.set_parameter_names and entry.status == MemberVariableStatus.EXISTING:
+        if entry.name in class_entry.set_parameter_names:
             class_deserialize += SET_DESERIALIZE_PARAMETER_FORMAT.format(
                 property_type=entry.type, property_name=entry.name
             )

@@ -70,7 +70,7 @@ physical_plan	<REGEX>:.*JOIN.*
 query
 explain select  b.* from b left join (select distinct ida as ida from a) as a1 on a1.ida=b.idb and a1.ida = 1;
 ----
-physical_plan	<REGEX>:.*JOIN.*
+physical_plan	<!REGEX>:.*JOIN.*
 
 query
 explain select  b.* from b left join (select distinct ida as ida from a) as a1 on a1.ida=b.idb and a1.ida = b.valueb ;

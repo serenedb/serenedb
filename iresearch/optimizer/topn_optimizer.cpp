@@ -302,33 +302,8 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(const std::v
 // from between LIMIT and ORDER BY. Returns true if it lifted.
 static bool LiftProjectionThroughTopN(LogicalTopN &topn, std::vector<std::unique_ptr<LogicalOperator>> &projections) {
 	auto &proj = topn.children[0]->Cast<LogicalProjection>();
-
-	for (auto &order : topn.orders) {
-		if (order.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false; // compound sort key -- cannot rebind onto the child
-		}
-		auto col = order.expression->Cast<BoundColumnRefExpression>().Binding();
-		if (col.table_index != proj.table_index ||
-		    proj.expressions[col.column_index]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false; // computed sort-key output -- would need to split the projection (#910)
-		}
-	}
-
-	bool has_computed = false;
-	for (auto &expr : proj.expressions) {
-		if (expr->IsVolatile()) {
-			return false; // a volatile expr must not be evaluated fewer times
-		}
-		has_computed |= expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF;
-	}
-	if (!has_computed) {
-		return false; // nothing to defer past the limit
-	}
-
-	// Sort on the projection's inputs directly (the col-refs the keys passed through).
-	for (auto &order : topn.orders) {
-		auto col = order.expression->Cast<BoundColumnRefExpression>().Binding().column_index;
-		order.expression = proj.expressions[col]->Copy();
+	if (!proj.TryLiftAboveSort(topn.orders)) {
+		return false;
 	}
 
 	// The TopN's incoming projection_map (from the ORDER BY) lists the outputs actually

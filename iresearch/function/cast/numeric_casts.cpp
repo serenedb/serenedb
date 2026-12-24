@@ -6,6 +6,7 @@
 #include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 
 #include <type_traits>
 
@@ -21,7 +22,19 @@ struct UncheckedNumericCast {
 template <class SRC, class DST>
 static std::unique_ptr<BaseStatistics> PropagateNumericCastStatistics(CastStatisticsInput &input) {
 	input.SetFunction(&VectorCastHelpers::TryCastLoop<SRC, DST, duckdb::NumericTryCast>);
-	auto result = CastStatistics::TryPropagate(input.child_stats, input.source_type, input.target_type);
+	const auto &stats = input.child_stats;
+	auto result = CastStatistics::PropagateBounds(stats, input.target_type, [&](BaseStatistics &bounds) {
+		D_ASSERT(stats.GetType().InternalType() == GetTypeId<SRC>());
+		DST min;
+		DST max;
+		if (!duckdb::NumericTryCast::Operation(NumericStats::GetMinUnsafe<SRC>(stats), min) ||
+		    !duckdb::NumericTryCast::Operation(NumericStats::GetMaxUnsafe<SRC>(stats), max)) {
+			return false;
+		}
+		NumericStats::SetMin<DST>(bounds, min);
+		NumericStats::SetMax<DST>(bounds, max);
+		return true;
+	});
 	if (result) {
 		input.SetFunction(&VectorCastHelpers::TemplatedCastLoop<SRC, DST, UncheckedNumericCast>);
 	}

@@ -240,15 +240,15 @@ void UnnestRewriter::RewriteCandidates(std::unique_ptr<LogicalOperator> &root, s
 	RewriteCandidate(root, op, updater);
 }
 
-bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
+void UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
                                       std::unique_ptr<LogicalOperator> &candidate, UnnestRewriterPlanUpdater &updater) {
 	if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-		return false;
+		return;
 	}
 	auto &domain_cte = candidate->Cast<LogicalMaterializedCTE>();
 	if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
 	    CountCTERefs(*candidate, domain_cte.table_index) != 2) {
-		return false;
+		return;
 	}
 
 	idx_t topmost_depth = 0;
@@ -262,49 +262,49 @@ bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
 	auto &topmost_op = *topmost_ptr->get();
 	if (!IsSupportedUnnestTop(topmost_op.type) || topmost_op.children.size() != 1 ||
 	    topmost_op.children[0]->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-		return false;
+		return;
 	}
 
 	auto &join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
 	if (join.join_type != JoinType::INNER || join.conditions.size() != 1 || join.children.size() != 2) {
-		return false;
+		return;
 	}
 
 	auto domain_side = FindCTERefSide(join, domain_cte.table_index);
 	if (!domain_side.IsValid()) {
-		return false;
+		return;
 	}
 	idx_t other_side = 1 - domain_side.GetIndex();
 	auto domain_ref_bindings = join.children[domain_side.GetIndex()]->GetColumnBindings();
 	if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
 	    !ConvertTableInOutUnnest(root, join.children[other_side])) {
-		return false;
+		return;
 	}
 
 	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
 	std::reference_wrapper<std::unique_ptr<LogicalOperator>> current_op = join.children[other_side];
 	while (current_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		if (current_op.get()->children.size() != 1) {
-			return false;
+			return;
 		}
 		path_to_unnest.push_back(current_op);
 		current_op = current_op.get()->children[0];
 	}
 	if (current_op.get()->type != LogicalOperatorType::LOGICAL_UNNEST) {
-		return false;
+		return;
 	}
 	auto &unnest = current_op.get()->Cast<LogicalUnnest>();
 	if (unnest.children.size() != 1) {
-		return false;
+		return;
 	}
 
 	std::vector<ColumnBinding> candidate_domain_columns;
 	if (!GetInlineDedupColumns(domain_cte, *unnest.children[0], candidate_domain_columns)) {
-		return false;
+		return;
 	}
 	auto dedup_bindings = unnest.children[0]->GetColumnBindings();
 	if (dedup_bindings.size() != candidate_domain_columns.size()) {
-		return false;
+		return;
 	}
 
 	domain_columns = std::move(candidate_domain_columns);
@@ -312,7 +312,7 @@ bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
 	if (domain_ref_bindings.size() != lhs_bindings.size()) {
 		domain_columns.clear();
 		lhs_bindings.clear();
-		return false;
+		return;
 	}
 
 	// After replacing the CTE refs by the shared domain producer, expressions in the continuation must
@@ -348,7 +348,7 @@ bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
 		candidate = std::move(domain_cte.children[1]);
 		domain_columns.clear();
 		lhs_bindings.clear();
-		return true;
+		return;
 	}
 	topmost_op.children[0] = std::move(path_to_unnest.front().get());
 
@@ -364,7 +364,6 @@ bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
 
 	domain_columns.clear();
 	lhs_bindings.clear();
-	return true;
 }
 
 void UnnestRewriter::UpdateRHSBindings(std::unique_ptr<LogicalOperator> &plan, std::unique_ptr<LogicalOperator> &candidate,

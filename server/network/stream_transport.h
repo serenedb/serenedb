@@ -129,7 +129,8 @@ class StreamTransport : public TransportBase {
       _task{MakeResumer()},
       _cancel{cancel},
       _sessions{sessions},
-      _timer{exec.Context()} {
+      _timer{exec.Context()},
+      _query_timer{exec.Context()} {
     _recv.UsePool(&_recv_chunks);
   }
 
@@ -192,6 +193,7 @@ class StreamTransport : public TransportBase {
                   [this, pin = std::move(pin)] {
                     _stream.Cancel();
                     _timer.cancel();
+                    _query_timer.cancel();
                   });
     _task->RequestRun();
     if (auto* reader = _reader.load(std::memory_order_acquire)) {
@@ -438,29 +440,12 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  void SetDeadline(Clock::time_point at, bool wakes = false) {
-    const auto ticks = at.time_since_epoch().count();
-    _deadline_wakes.store(wakes, std::memory_order_relaxed);
-    _deadline.store(ticks, std::memory_order_seq_cst);
+  void SetDeadline(Clock::time_point at) {
+    _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
     if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
       asio_ns::post(_stream.Lowest().get_executor(),
                     [this, pin = Pin()] { WaitTimer(); });
-    } else if (ticks < _timer_at.load(std::memory_order_seq_cst)) {
-      asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, pin = Pin()] { _timer.cancel(); });
     }
-  }
-
-  ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
-    if (const auto& deadline = context.query_deadline;
-        deadline.IsValid() && Deadline() == Clock::time_point{}) {
-      const auto left =
-        static_cast<int64_t>(deadline.GetIndex()) - duckdb::TimePoint::Now();
-      SetDeadline(Clock::now() +
-                    std::chrono::nanoseconds{duckdb::TimePoint::ToNanos(left)},
-                  true);
-    }
-    return Park();
   }
 
   void ClearDeadline() { _deadline.store(0, std::memory_order_release); }
@@ -468,6 +453,19 @@ class StreamTransport : public TransportBase {
   Clock::time_point Deadline() const noexcept {
     return Clock::time_point{
       Clock::duration{_deadline.load(std::memory_order_acquire)}};
+  }
+
+  ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
+    if (context.query_deadline.IsValid()) [[unlikely]] {
+      SetQueryDeadline(static_cast<int64_t>(context.query_deadline.GetIndex()));
+    }
+    return Park();
+  }
+
+  void ClearQueryDeadline() {
+    if (_query_deadline.load(std::memory_order_relaxed) != 0) [[unlikely]] {
+      _query_deadline.store(0, std::memory_order_release);
+    }
   }
 
   yaclib::Task<bool> ReadProxyPreface(
@@ -885,6 +883,53 @@ class StreamTransport : public TransportBase {
     }
   }
 
+  void SetQueryDeadline(int64_t ticks) {
+    if (_query_deadline.load(std::memory_order_relaxed) != 0) {
+      return;
+    }
+    const auto left =
+      duckdb::TimePoint::ToNanos(ticks - duckdb::TimePoint::Now());
+    const auto at = (Clock::now() + std::chrono::nanoseconds{left})
+                      .time_since_epoch()
+                      .count();
+    _query_deadline.store(at, std::memory_order_seq_cst);
+    if (!_query_timer_running.exchange(true, std::memory_order_seq_cst)) {
+      asio_ns::post(_stream.Lowest().get_executor(),
+                    [this, pin = Pin()] { WaitQueryTimer(); });
+    } else if (at < _query_timer_at.load(std::memory_order_seq_cst)) {
+      asio_ns::post(_stream.Lowest().get_executor(),
+                    [this, pin = Pin()] { _query_timer.cancel(); });
+    }
+  }
+
+  void WaitQueryTimer() {
+    const auto at = _query_deadline.load(std::memory_order_seq_cst);
+    if (at == 0 || SendBroken()) {
+      _query_timer_running.store(false, std::memory_order_seq_cst);
+      if (_query_deadline.load(std::memory_order_seq_cst) != 0 &&
+          !SendBroken() &&
+          !_query_timer_running.exchange(true, std::memory_order_seq_cst)) {
+        WaitQueryTimer();
+      }
+      return;
+    }
+    _query_timer_at.store(at, std::memory_order_seq_cst);
+    if (_query_deadline.load(std::memory_order_seq_cst) != at) {
+      WaitQueryTimer();
+      return;
+    }
+    _query_timer.expires_at(Clock::time_point{Clock::duration{at}});
+    _query_timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
+      auto at = _query_deadline.load(std::memory_order_acquire);
+      if (!ec && at != 0 && Clock::now().time_since_epoch().count() >= at &&
+          _query_deadline.compare_exchange_strong(at, 0,
+                                                  std::memory_order_acq_rel)) {
+        _task->RequestRun();
+      }
+      WaitQueryTimer();
+    });
+  }
+
   void WaitTimer() {
     const auto at = _deadline.load(std::memory_order_acquire);
     if (at == 0 || SendBroken()) {
@@ -895,21 +940,16 @@ class StreamTransport : public TransportBase {
       }
       return;
     }
-    _timer_at.store(at, std::memory_order_seq_cst);
-    if (_deadline.load(std::memory_order_seq_cst) != at) {
-      WaitTimer();
-      return;
-    }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
     _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
-      auto at = _deadline.load(std::memory_order_acquire);
-      if (!ec && at != 0 && Clock::now().time_since_epoch().count() >= at &&
-          _deadline.compare_exchange_strong(at, 0, std::memory_order_acq_rel)) {
-        if (_deadline_wakes.load(std::memory_order_relaxed)) {
-          _task->RequestRun();
-        } else {
-          Self().OnDeadline();
-        }
+      if (ec) {
+        _timer_running.store(false, std::memory_order_release);
+        return;
+      }
+      const auto at = _deadline.load(std::memory_order_acquire);
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
+        _deadline.store(0, std::memory_order_release);
+        Self().OnDeadline();
       }
       WaitTimer();
     });
@@ -917,9 +957,11 @@ class StreamTransport : public TransportBase {
 
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
-  std::atomic<int64_t> _timer_at{0};
-  std::atomic<bool> _deadline_wakes{false};
   std::atomic<bool> _timer_running{false};
+  asio_ns::steady_timer _query_timer;
+  std::atomic<int64_t> _query_deadline{0};
+  std::atomic<int64_t> _query_timer_at{0};
+  std::atomic<bool> _query_timer_running{false};
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};

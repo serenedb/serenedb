@@ -10,8 +10,6 @@
 
 namespace duckdb {
 
-class Logger;
-
 //! Epoch-stable secondary index over a proper subset of USING KEY columns.
 class RecursiveCTEPartialKeyIndex {
 public:

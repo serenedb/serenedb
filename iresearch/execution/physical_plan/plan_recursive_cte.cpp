@@ -169,8 +169,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE &op) {
 	cast_cte.payload_types = payload_types;
 	cast_cte.aggregate_types = std::move(aggregate_types);
 	cast_cte.internal_types = op.internal_types;
-	cast_cte.keyed = RecursiveCTEKeyedProperties::Derive(cast_cte);
 	cast_cte.ref_recurring = op.ref_recurring;
+	cast_cte.keyed = RecursiveCTEKeyedProperties::Derive(cast_cte);
 	cast_cte.working_table = working_table;
 	cast_cte.recurring_table = recurring_table;
 	cast_cte.non_repeatable_operators = non_repeatable_operators;

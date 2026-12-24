@@ -50,9 +50,6 @@ class RecursiveCTEFinalizedValues {
 public:
 	RecursiveCTEFinalizedValues(ClientContext &context, const PhysicalRecursiveCTE &op);
 
-	//! The trailing region bytes the operator's hash tables must reserve for this plan
-	static idx_t RegionWidthFor(const PhysicalRecursiveCTE &op);
-
 	bool Enabled() const {
 		return enabled;
 	}
@@ -180,7 +177,7 @@ private:
 	void ApplyPreaggregatedUsingKeyUpdates(GroupedAggregateHashTable &epoch_ht, idx_t &delta_work_ns);
 	template <bool COLLECT_METRICS>
 	idx_t PreaggregateUsingKeyUpdates(GroupedAggregateHashTable &epoch_ht);
-	std::unique_ptr<GroupedAggregateHashTable> CreateUsingKeyHashTable() const;
+	std::unique_ptr<GroupedAggregateHashTable> CreateUsingKeyHashTable(idx_t region_width = 0) const;
 	bool ShouldPreaggregateUsingKeyUpdates(idx_t candidate_count);
 	void InitializeIntermediateAppend();
 	//! Delta tracking of a commit (physical_recursive_cte_delta.cpp)

@@ -15,6 +15,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cmath>
+
 namespace duckdb {
 
 static idx_t CapMinMaxDistinctCount(uint64_t distinct_count, idx_t base_table_cardinality) {
@@ -260,6 +262,61 @@ static idx_t InspectFilterExpression(idx_t cardinality, const Expression &expr, 
 		cardinality_after_filters = (cardinality + column_count - 1) / column_count;
 	}
 	return cardinality_after_filters;
+}
+
+static void NarrowRange(const Expression &expr, double &lower, double &upper) {
+	if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		for (auto &child : expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+			NarrowRange(*child, lower, upper);
+		}
+		return;
+	}
+	if (!BoundComparisonExpression::IsComparison(expr)) {
+		return;
+	}
+	auto &comparison = expr.Cast<BoundFunctionExpression>();
+	auto &column = BoundComparisonExpression::Left(comparison);
+	auto &constant = BoundComparisonExpression::Right(comparison);
+	if (column.GetExpressionClass() != ExpressionClass::BOUND_REF ||
+	    constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		return;
+	}
+	auto &value = constant.Cast<BoundConstantExpression>().GetValue();
+	if (value.IsNull() || !value.type().IsNumeric()) {
+		return;
+	}
+	const auto bound = value.GetValue<double>();
+	switch (comparison.GetExpressionType()) {
+	case ExpressionType::COMPARE_LESSTHAN:
+	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+		upper = std::min(upper, bound);
+		break;
+	case ExpressionType::COMPARE_GREATERTHAN:
+	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+		lower = std::max(lower, bound);
+		break;
+	default:
+		break;
+	}
+}
+
+idx_t RelationStatisticsHelper::EstimateRowsInRange(LogicalGet &get, ClientContext &context) {
+	const auto rows = get.EstimateSourceCardinality(context);
+	double selectivity = 1;
+	for (auto &entry : get.table_filters) {
+		const auto statistics = GetColumnStatistics(get, context, get.GetColumnIndex(entry.GetIndex()));
+		double min;
+		double max;
+		if (!statistics || !statistics->GetType().IsNumeric() || !NumericStats::HasMinMax(*statistics) ||
+		    !NumericStats::TryCastRange(*statistics, min, max) || min >= max) {
+			continue;
+		}
+		double lower = min;
+		double upper = max;
+		NarrowRange(*ExpressionFilter::GetExpressionFilter(entry.Filter(), "EstimateRowsInRange").expr, lower, upper);
+		selectivity = std::min(selectivity, std::max(upper - lower, 0.0) / (max - min));
+	}
+	return LossyNumericCast<idx_t>(std::ceil(static_cast<double>(rows) * selectivity));
 }
 
 idx_t RelationStatisticsHelper::InspectTableFilter(idx_t cardinality, const TableFilter &filter,

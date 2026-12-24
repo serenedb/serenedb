@@ -52,32 +52,30 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.name FROM sj_plain p WHERE p.id = f.ref) AS name FROM sj_few f WHERE f.id < 5;
 ----
 QUERY PLAN
-PROJECTION (est=400) Projections: #0, #2
-  CTE (est=400) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
-    IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
-      Index Filter:
-        Granular Range {Field: id(numeric); Range: <5}
-    HASH_JOIN (est=400) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
-      CTE_SCAN (est=400) CTE Index: 17
-      HASH_JOIN (est=400) Join Type: SEMI; Conditions: ref IS NOT DISTINCT FROM ref
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
-        CTE_SCAN (est=400) CTE Index: 17
+CTE (est=400) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <5}
+  HASH_JOIN (est=400) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
+    CTE_SCAN (est=400) CTE Index: 16
+    HASH_JOIN (est=252) Join Type: SEMI; Conditions: ref IS NOT DISTINCT FROM ref
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+      CTE_SCAN (est=400) CTE Index: 16
 
 
 query
 EXPLAIN (FORMAT compact) SELECT f.id, f.ref IN (SELECT p.id FROM sj_plain p) AS found FROM sj_few f WHERE f.id < 5;
 ----
 QUERY PLAN
-PROJECTION (est=400) Projections: #0, #2
-  CTE (est=400) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
-    IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
-      Index Filter:
-        Granular Range {Field: id(numeric); Range: <5}
-    HASH_JOIN (est=400) Join Type: MARK; Conditions: ref = #0
-      CTE_SCAN (est=400) CTE Index: 16
-      HASH_JOIN (est=400) Join Type: SEMI; Conditions: #0 = ref
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
-        CTE_SCAN (est=400) CTE Index: 16
+CTE (est=400) CTE Name: __correlated_rows_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <5}
+  HASH_JOIN (est=400) Join Type: MARK; Conditions: ref = #0
+    CTE_SCAN (est=400) CTE Index: 15
+    HASH_JOIN (est=252) Join Type: SEMI; Conditions: #0 = ref
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
+      CTE_SCAN (est=400) CTE Index: 15
 
 
 # Few keys with many rows each: the smallest and the greatest value of a key decide the inequality.
@@ -219,5 +217,288 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp
 
 
+# An expensive value is computed once per inner row. It can fail there, so an outer row that finds it computes it again.
+
+query
+EXPLAIN (FORMAT compact) SELECT w.id, (SELECT k.name::date FROM sj_keyed k WHERE k.id = w.grp) AS day FROM sj_wide w;
+----
+QUERY PLAN
+PROJECTION (est=200000) Projections: id, CASE  WHEN ((#0 IS NULL)) THEN (CAST(name AS DATE)) ELSE #0 END
+  HASH_JOIN (est=200000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PROJECTION (est=200000) Projections: TRY(CAST(name AS DATE)), name, grp
+      IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+    IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
+
+
+# An aggregate that skips NULLs doesn't need a row for every key from the aggregate below it.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT max(q.total) FROM (SELECT sum(p.id) AS total FROM sj_plain p WHERE p.grp = f.grp) q) AS m FROM sj_few f;
+----
+QUERY PLAN
+PROJECTION (est=10000000) Projections: id, m
+  HASH_JOIN (est=10000000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=100000) Projections: grp, total
+        PROJECTION (est=100000) Projections: total, grp
+          PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.id) IN (1, 2) FROM sj_plain p WHERE p.grp = f.grp) AS hit FROM sj_few f;
+----
+QUERY PLAN
+PROJECTION (est=100000) Projections: id, hit
+  HASH_JOIN (est=100000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+    PROJECTION (est=100000) Projections: ((sum(id) = 1) OR (sum(id) = 2)), grp
+      PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+
+
+# A subquery that reads one field of a composite column has that field as its key, not the whole value.
+
 statement ok
-DROP TABLE sj_few, sj_keyed, sj_plain, sj_wide;
+CREATE TABLE sj_struct AS SELECT id, {'grp': grp, 'ref': ref} AS s FROM sj_few;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s.id, (SELECT max(p.id) FROM sj_plain p WHERE p.grp = (s.s).grp) AS m FROM sj_struct s;
+----
+QUERY PLAN
+PROJECTION (est=20000000) Projections: id, m
+  HASH_JOIN (est=20000000) Join Type: RIGHT; Conditions: struct_extract(s, 'grp') IS NOT DISTINCT FROM struct_extract(s, 'grp')
+    PERFECT_HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: max(#1)
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+    PROJECTION (est=2000) Projections: #0, struct_extract(s, 'grp')
+      IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s
+
+
+query
+EXPLAIN (FORMAT compact) SELECT s.id, (SELECT count(*) FROM sj_plain p WHERE p.grp = (s.s).grp AND p.name <> s.s::TEXT) AS n FROM sj_struct s;
+----
+QUERY PLAN
+CTE (est=2000) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=2000) Table: sj_struct; Projections: id, s
+  CTE (est=2000) CTE Name: __correlated_keys_15; Table Index: 15; Execution Mode: PIPELINE_DEPENDENT
+    HASH_GROUP_BY (est=1000) Groups: #0
+      PROJECTION (est=2000) Projections: #[0.1]
+        CTE_SCAN (est=2000) CTE Index: 22
+    HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
+      CTE_SCAN (est=2000) CTE Index: 22
+      PROJECTION (est=1000000) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, s
+        CROSS_PRODUCT
+          HASH_JOIN (est=1000000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM s
+            HASH_GROUP_BY (est=1000000) Groups: #0; Aggregates: count_star()
+              PROJECTION (est=2000000) Projections: s
+                HASH_JOIN (est=2000000) Join Type: INNER; Conditions: grp = struct_extract(s, 'grp'), name != CAST(s AS VARCHAR)
+                  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, name
+                  CTE_SCAN (est=1000) CTE Index: 15
+            CTE_SCAN (est=1000) CTE Index: 15
+          UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+            EMPTY_RESULT
+
+
+# A value of the first row per key is computed for that row only, unless the plan had to carry something wider for it.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT upper(p.name) FROM sj_plain p WHERE p.grp = f.grp ORDER BY p.id LIMIT 1) AS first FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  PROJECTION (est=10) Projections: upper(name), grp
+    HASH_GROUP_BY (est=200000) Groups: #0; Aggregates: arg_min(#1, #2)
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, name, id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.id * 2 FROM sj_plain p WHERE p.grp = f.grp ORDER BY p.v, p.id LIMIT 1) AS first FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  PROJECTION (est=10) Projections: #0, #3
+    FILTER (est=10) Expression: (limit_rownum <= 1)
+      WINDOW (est=200000) Projections: limit_rownum
+        PROJECTION (est=200000) Projections: (id * 2), v, id, grp
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id, v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT upper(p.name) FROM sj_plain p WHERE p.grp = f.grp ORDER BY p.v, p.id LIMIT 1) AS first FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  PROJECTION (est=10) Projections: #0, #3
+    FILTER (est=10) Expression: (limit_rownum <= 1)
+      WINDOW (est=200000) Projections: limit_rownum
+        PROJECTION (est=200000) Projections: upper(name), v, id, grp
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, name, v, id
+
+
+# A subquery whose value nobody reads is not computed.
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(ref) FROM (SELECT f.*, (SELECT max(p.id) FROM sj_plain p WHERE p.grp = f.grp AND p.v = 1) AS m FROM sj_few f) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: ref
+
+
+# Only the rows of the wanted groups reach a join of every pair in the subquery.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, (SELECT sum(p.id) FROM sj_plain p LEFT JOIN sj_wide w ON p.v % 5 = w.grp OR p.id % 7 = w.id WHERE p.grp = f.grp) AS total FROM sj_few f WHERE f.id < 5;
+----
+QUERY PLAN
+CTE (est=800000) CTE Name: __correlated_rows_19; Table Index: 19; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, grp
+    Index Filter:
+      Granular Range {Field: id(numeric); Range: <5}
+  PROJECTION (est=800000) Projections: #1, #0
+    HASH_JOIN (est=800000) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
+      PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: sum_no_overflow(#1)
+        PROJECTION (est=40000) Projections: grp, id
+          BLOCKWISE_NL_JOIN (est=40000) Join Type: LEFT; Condition: (((v % 5) = grp) OR (CAST((id % 7) AS BIGINT) = id))
+            HASH_JOIN (est=40000) Join Type: SEMI; Conditions: grp = grp
+              IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id, grp
+              PERFECT_HASH_GROUP_BY (est=200) Groups: #0
+                PROJECTION (est=400) Projections: #[0.1]
+                  CTE_SCAN (est=400) CTE Index: 19
+            IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: grp, id
+      CTE_SCAN (est=400) CTE Index: 19
+
+
+# A floating-point key that only the join reads needs no list of the outer keys: -0.0 finds 0.0 either way.
+
+statement ok
+CREATE TABLE sj_price AS SELECT id, (grp / 2.0)::FLOAT8 AS price FROM sj_few;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.v) FROM (SELECT v, (grp / 2.0)::FLOAT8 AS price FROM sj_plain) i WHERE i.price = o.price) AS m FROM sj_price o;
+----
+QUERY PLAN
+PROJECTION (est=20000000) Projections: id, m
+  HASH_JOIN (est=20000000) Join Type: RIGHT; Conditions: price IS NOT DISTINCT FROM price
+    HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=200000) Projections: price, v
+        PROJECTION (est=200000) Projections: v, price
+          FILTER (est=200000) Expression: (price IS NOT NULL)
+            PROJECTION (est=200000) Projections: price, v
+              IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, grp
+    IRESEARCH_SCAN (est=2000) Table: sj_price; Projections: id, price
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, x.id FROM sj_price o LEFT JOIN LATERAL (SELECT i.id FROM sj_price i WHERE i.price = o.price) x ON true;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: LEFT; Conditions: price IS NOT DISTINCT FROM price
+  IRESEARCH_SCAN (est=2000) Table: sj_price; Projections: price, id
+  IRESEARCH_SCAN (est=2000) Table: sj_price; Projections: price, id
+
+
+statement ok
+DROP TABLE sj_price;
+
+
+
+# A filter that keeps a small part of the range of a column leaves few outer rows, so only their keys are looked up.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT i.name FROM sj_plain i WHERE i.id = o.id) AS name FROM sj_plain o WHERE o.id < 100;
+----
+QUERY PLAN
+CTE (est=40000) CTE Name: __correlated_rows_16; Table Index: 16; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id < 100)
+  HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
+    CTE_SCAN (est=40000) CTE Index: 16
+    HASH_JOIN (est=36253) Join Type: SEMI; Conditions: id IS NOT DISTINCT FROM id
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+      CTE_SCAN (est=40000) CTE Index: 16
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT i.name FROM sj_plain i WHERE i.id = o.id) AS name FROM sj_plain o WHERE o.id >= 100;
+----
+QUERY PLAN
+HASH_JOIN (est=40000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
+  IRESEARCH_SCAN (est=40000) Table: sj_plain; Projections: id; Column Filter: (id >= 100)
+  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id
+
+
+
+# Every inner row has an outer row, so looking up the keys first would remove nothing.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp) AS found FROM sj_few f;
+----
+QUERY PLAN
+HASH_JOIN (est=2000) Join Type: MARK; Conditions: grp IS NOT DISTINCT FROM grp
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp
+
+
+
+# An inner LATERAL joins the outer rows themselves, not a list of their distinct values first.
+
+query
+EXPLAIN (FORMAT compact) SELECT f.id, x.v FROM sj_few f, LATERAL (SELECT p.id + f.ref AS v FROM sj_plain p WHERE p.grp = f.grp) x;
+----
+QUERY PLAN
+PROJECTION (est=40000000) Projections: #1, #0
+  PROJECTION (est=40000000) Projections: v, #2
+    HASH_JOIN (est=40000000) Join Type: INNER; Conditions: grp = grp
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+      IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, ref, id
+
+
+# A filter above a join with another table reaches the outer rows before the subquery is planned.
+
+query
+EXPLAIN (FORMAT compact) SELECT q.id, q.n FROM (SELECT f.*, (SELECT count(DISTINCT p.id) FROM sj_plain p WHERE p.grp = f.grp) AS n FROM sj_few f) q JOIN sj_wide w ON w.id = q.ref WHERE q.id BETWEEN 3 AND 5;
+----
+QUERY PLAN
+PROJECTION (est=400) Projections: id, n
+  HASH_JOIN (est=400) Join Type: INNER; Conditions: CAST(ref AS BIGINT) = id
+    CTE (est=400) CTE Name: __correlated_rows_28; Table Index: 28; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=400) Table: sj_few; Projections: id, ref, grp
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: >=3, <=5}
+      CTE (est=400) CTE Name: __correlated_keys_21; Table Index: 21; Execution Mode: PIPELINE_DEPENDENT
+        PERFECT_HASH_GROUP_BY (est=200) Groups: #0
+          PROJECTION (est=400) Projections: #[0.2]
+            CTE_SCAN (est=400) CTE Index: 28
+        HASH_JOIN (est=400) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+          CTE_SCAN (est=400) CTE Index: 28
+          PROJECTION (est=400000000) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#4) ELSE count(DISTINCT id) END, grp
+            CROSS_PRODUCT
+              HASH_JOIN (est=400000000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
+                CTE (est=20000000) CTE Name: __aggregate_cte_33; Table Index: 33; Execution Mode: PIPELINE_DEPENDENT
+                  HASH_JOIN (est=40000) Join Type: SEMI; Conditions: grp = grp
+                    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id
+                    CTE_SCAN (est=200) CTE Index: 21
+                  PROJECTION (est=20000000) Projections: #2, #3, #1
+                    HASH_JOIN (est=20000000) Join Type: INNER; Conditions: #0 IS NOT DISTINCT FROM #0
+                      PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: count_star()
+                        PROJECTION (est=40000) Projections: grp
+                          CTE_SCAN (est=40000) CTE Index: 33
+                      PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: count_star()
+                        PROJECTION (est=20000) Projections: #0
+                          HASH_GROUP_BY (est=20000) Groups: #0, #1
+                            CTE_SCAN (est=40000) CTE Index: 33
+                CTE_SCAN (est=200) CTE Index: 21
+              UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+                EMPTY_RESULT
+    IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id
+
+
+
+statement ok
+DROP TABLE sj_few, sj_keyed, sj_plain, sj_struct, sj_wide;

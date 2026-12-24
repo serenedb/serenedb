@@ -227,11 +227,6 @@ static bool ContainsRecurringCTERef(const LogicalOperator &op) {
 	return false;
 }
 
-static bool ConditionIsVolatile(const JoinCondition &condition) {
-	return condition.IsComparison() ? condition.GetLHS().IsVolatile() || condition.GetRHS().IsVolatile()
-	                                : condition.GetJoinExpression().IsVolatile();
-}
-
 static bool JoinIsReorderable(LogicalOperator &op, bool in_recursive_cte) {
 	if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		return true;
@@ -239,7 +234,7 @@ static bool JoinIsReorderable(LogicalOperator &op, bool in_recursive_cte) {
 
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		auto &join = op.Cast<LogicalComparisonJoin>();
-		if (join.HasProjectionMap() || absl::c_any_of(join.conditions, ConditionIsVolatile)) {
+		if (join.HasProjectionMap()) {
 			return false;
 		}
 		if (in_recursive_cte &&
@@ -533,10 +528,8 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 		}
 		// the extracted cardinality should be set for window
 		window.SetEstimatedCardinality(operator_stats->cardinality);
-		if (!datasource_filters.empty()) {
-			operator_stats->cardinality = LossyNumericCast<idx_t>(static_cast<double>(operator_stats->cardinality) *
-			                                                      RelationStatisticsHelper::DEFAULT_SELECTIVITY);
-		}
+		operator_stats->cardinality =
+		    RelationStatisticsHelper::EstimateFilterCardinality(window, *operator_stats, datasource_filters);
 		ModifyStatsIfLimit(limit_op.get(), child_stats);
 		return AddRelation(input_op, parent, *operator_stats);
 	}
@@ -793,6 +786,24 @@ void RelationManager::GetColumnBindingsFromOperator(LogicalOperator &op, column_
 	}
 }
 
+void RelationManager::BindToJoinInputs(FilterInfo &condition, LogicalComparisonJoin &join,
+                                       JoinRelationSetManager &set_manager) {
+	column_binding_set_t left_bindings;
+	column_binding_set_t right_bindings;
+	GetColumnBindingsFromOperator(*join.children[0], left_bindings);
+	GetColumnBindingsFromOperator(*join.children[1], right_bindings);
+	auto left = GetJoinRelations(left_bindings, set_manager);
+	auto right = GetJoinRelations(right_bindings, set_manager);
+	if (!JoinRelationSet::Intersects(condition.set, *left) || !JoinRelationSet::Intersects(condition.set, *right)) {
+		return;
+	}
+	condition.set = set_manager.Union(*left, *right);
+	if (!condition.from_residual_predicate) {
+		condition.SetLeftSet(left);
+		condition.SetRightSet(right);
+	}
+}
+
 static bool BindingsAreSubset(const column_binding_set_t &bindings, const column_binding_set_t &super) {
 	if (bindings.empty()) {
 		return false;
@@ -1043,6 +1054,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(LogicalOperator &op,
 						auto filter_info =
 						    std::make_unique<FilterInfo>(std::move(expr), set, filters_and_bindings.size(), join.join_type);
 						filter_info->from_residual_predicate = is_residual;
+						if (filter_info->filter->IsVolatile()) {
+							BindToJoinInputs(*filter_info, join, set_manager);
+						}
 						filters_and_bindings.push_back(std::move(filter_info));
 						operator_predicates[f_op].push_back(filters_and_bindings.size() - 1);
 					}

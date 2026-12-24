@@ -79,6 +79,7 @@ class ClickHouseCatalog final : public Catalog {
     std::unique_ptr<LogicalOperator> plan) final;
 
   DatabaseSize GetDatabaseSize(ClientContext& context) final;
+  bool EnforcesUniqueConstraints() const final { return false; }
   bool InMemory() final { return false; }
   std::string GetDBPath() final;
   bool Supports(RemoteCapability capability) const final {

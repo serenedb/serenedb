@@ -37,7 +37,7 @@
 
 namespace duckdb {
 
-static constexpr const char *DOMAIN_ELIMINATION_PROFILER_KEY = "optimizer.deliminator";
+static constexpr const char *DOMAIN_ELIMINATION_PROFILER_KEY = "optimizer.domain_elimination";
 
 static std::vector<Identifier> GenerateCTEColumnNames(idx_t column_count, std::string_view prefix) {
 	std::vector<Identifier> result;
@@ -449,6 +449,62 @@ static bool PushFilterIntoDependentJoinInput(std::unique_ptr<LogicalOperator> &p
 	return changed;
 }
 
+static bool IsPlainInnerJoin(const LogicalOperator &op) {
+	return op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT ||
+	       (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+	        op.Cast<LogicalComparisonJoin>().join_type == JoinType::INNER && !op.HasProjectionMap());
+}
+
+static bool LeadsToDependentJoin(const LogicalOperator &op) {
+	StackDepth::Check();
+	if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+		return true;
+	}
+	return (op.type == LogicalOperatorType::LOGICAL_PROJECTION || op.type == LogicalOperatorType::LOGICAL_FILTER ||
+	        IsPlainInnerJoin(op)) &&
+	       absl::c_any_of(op.children, [](const auto &child) { return LeadsToDependentJoin(*child); });
+}
+
+static bool PushFilterBelowInnerJoin(std::unique_ptr<LogicalOperator> &plan) {
+	auto &filter = plan->Cast<LogicalFilter>();
+	auto &join = *filter.children[0];
+	if (filter.HasProjectionMap() || !IsPlainInnerJoin(join) || !LeadsToDependentJoin(join)) {
+		return false;
+	}
+	LogicalFilter::SplitPredicates(filter.expressions);
+	bool changed = false;
+	for (auto &child : join.children) {
+		if (!LeadsToDependentJoin(*child)) {
+			continue;
+		}
+		const auto child_bindings = child->GetColumnBindings();
+		const auto reads_only_child = [&](const Expression &expr) {
+			bool reads_child = false;
+			bool reads_other = false;
+			ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+			    expr, [&](const BoundColumnRefExpression &column) {
+				    const bool from_child =
+				        column.Depth() == 0 && FindBindingIndex(child_bindings, column.Binding()).IsValid();
+				    (from_child ? reads_child : reads_other) = true;
+			    });
+			return reads_child && !reads_other;
+		};
+		std::erase_if(filter.expressions, [&](std::unique_ptr<Expression> &expr) {
+			if (expr->IsVolatile() || expr->CanThrow() || expr->HasSubquery() || ExpressionBarrier::Contains(*expr) ||
+			    !reads_only_child(*expr)) {
+				return false;
+			}
+			AddFilterToOperator(child, std::move(expr));
+			changed = true;
+			return true;
+		});
+	}
+	if (filter.expressions.empty()) {
+		plan = std::move(filter.children[0]);
+	}
+	return changed;
+}
+
 static bool PushFiltersIntoDependentJoinInputs(std::unique_ptr<LogicalOperator> &plan) {
 	bool changed = false;
 	for (auto &child : plan->children) {
@@ -456,6 +512,9 @@ static bool PushFiltersIntoDependentJoinInputs(std::unique_ptr<LogicalOperator> 
 	}
 	if (plan->type == LogicalOperatorType::LOGICAL_FILTER) {
 		changed = PushFilterIntoDependentJoinInput(plan) || changed;
+	}
+	if (plan->type == LogicalOperatorType::LOGICAL_FILTER) {
+		changed = PushFilterBelowInnerJoin(plan) || changed;
 	}
 	return changed;
 }
@@ -1029,24 +1088,19 @@ static bool OnlyConditionsReadKeys(const std::vector<std::reference_wrapper<Logi
 	       });
 }
 
-//! A floating-point key may change representation only while used as a plain equality/group key.
-static bool
-CanSubstituteFloatingKeys(const GeneratedDomainRef &domain, const std::vector<JoinCondition> &conditions,
-                          LogicalOperator &target,
-                          const std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>> &path) {
+static bool CanSubstituteKeys(const GeneratedDomainRef &domain, LogicalOperator &target,
+                              const std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>> &path,
+                              const std::vector<ColumnBinding> &unpublished) {
 	if (!domain.filters.empty()) {
 		return false;
 	}
-	for (auto &condition : conditions) {
-		if (!condition.IsEquality()) {
-			return false;
-		}
-	}
 	std::vector<ColumnBinding> keys;
+	bool only_floating = true;
 	for (idx_t index = 0; index < domain.output_expressions.size(); index++) {
-		auto &expression = *domain.output_expressions[index];
-		if (expression.GetReturnType().IsFloating()) {
+		const auto &type = domain.output_expressions[index]->GetReturnType();
+		if (!BoundComparisonExpression::EqualityPreservesValueRepresentation(type)) {
 			keys.push_back(domain.output_bindings[index]);
+			only_floating = only_floating && type.IsFloating();
 		}
 	}
 	if (keys.empty()) {
@@ -1086,7 +1140,7 @@ CanSubstituteFloatingKeys(const GeneratedDomainRef &domain, const std::vector<Jo
 			}
 			if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
 				auto &aggregate = op.Cast<LogicalAggregate>();
-				if (!aggregate.grouping_functions.empty() || aggregate.grouping_sets.size() > 1 ||
+				if (!only_floating || !aggregate.grouping_functions.empty() || aggregate.grouping_sets.size() > 1 ||
 				    (aggregate.grouping_sets.size() == 1 &&
 				     aggregate.grouping_sets[0].size() != aggregate.groups.size())) {
 					return false;
@@ -1120,6 +1174,9 @@ CanSubstituteFloatingKeys(const GeneratedDomainRef &domain, const std::vector<Jo
 			}
 			if (IsSubqueryEvidenceSide(join, entry->second)) {
 				keys.clear();
+			} else if (std::next(entry) == path.rend()) {
+				std::erase_if(keys,
+				              [&](const ColumnBinding &key) { return FindBindingIndex(unpublished, key).IsValid(); });
 			}
 			break;
 		}
@@ -1138,7 +1195,7 @@ CanSubstituteFloatingKeys(const GeneratedDomainRef &domain, const std::vector<Jo
 	return keys.empty();
 }
 
-static bool CanEvaluateUnmatchedRows(const LogicalOperator &op, bool allow_aggregate = false) {
+static bool CanEvaluateUnmatchedRows(const LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 	case LogicalOperatorType::LOGICAL_FILTER:
@@ -1146,11 +1203,6 @@ static bool CanEvaluateUnmatchedRows(const LogicalOperator &op, bool allow_aggre
 	case LogicalOperatorType::LOGICAL_CTE_REF:
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
 	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
-		break;
-	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-		if (!allow_aggregate) {
-			return false;
-		}
 		break;
 	case LogicalOperatorType::LOGICAL_GET:
 		if (!op.Cast<LogicalGet>().GetTable()) {
@@ -1174,7 +1226,7 @@ static bool CanEvaluateUnmatchedRows(const LogicalOperator &op, bool allow_aggre
 		return false;
 	}
 	for (auto &child : op.children) {
-		if (!CanEvaluateUnmatchedRows(*child, allow_aggregate)) {
+		if (!CanEvaluateUnmatchedRows(*child)) {
 			return false;
 		}
 	}
@@ -1195,7 +1247,7 @@ struct GeneratedDomainReplacement {
 
 	// Each candidate is analyzed once; successful analysis consumes its copied filters.
 	bool Analyze(const std::vector<JoinCondition> &conditions, GeneratedDomainRef &domain, GeneratedDomainAction action,
-	             bool floating_keys_unobserved = false) {
+	             bool keys_unobserved = false) {
 		std::vector<ColumnBinding> source_bindings;
 		std::vector<std::unique_ptr<Expression>> source_expressions;
 		std::vector<ColumnBinding> covered_bindings;
@@ -1214,8 +1266,8 @@ struct GeneratedDomainReplacement {
 			auto &domain_expression = *domain.output_expressions[domain_index];
 			auto &base_expression = left_index.IsValid() ? condition.GetRHS() : condition.GetLHS();
 			ColumnBinding base_binding;
-			if ((!BoundComparisonExpression::EqualityPreservesValueRepresentation(domain_expression.GetReturnType()) &&
-			     !(floating_keys_unobserved && domain_expression.GetReturnType().IsFloating())) ||
+			if ((!keys_unobserved &&
+			     !BoundComparisonExpression::EqualityPreservesValueRepresentation(domain_expression.GetReturnType())) ||
 			    !GetBoundColumnRefBinding(base_expression, base_binding) ||
 			    !bindings.TryAdd(ReplacementBinding(domain.output_bindings[domain_index], base_binding,
 			                                        domain_expression.GetReturnType()))) {
@@ -1413,6 +1465,9 @@ public:
 	                            bool preserve_nested_evidence_side);
 
 	idx_t Remove(BindingReplacementGraph &exported_replacements);
+	bool MarkerCanBeNull() const {
+		return marker_can_be_null;
+	}
 
 private:
 	std::unique_ptr<GeneratedDomainRef> GetGeneratedDedupRef(LogicalOperator &op, bool collect_filters = false,
@@ -1424,7 +1479,6 @@ private:
 	                                    idx_t dedup_idx);
 	bool RewriteJoin(std::unique_ptr<LogicalOperator> &join, BindingReplacementGraph &replacements,
 	                 GeneratedDomainAction action);
-	bool ConsumersCanThrow(const LogicalOperator &target_op) const;
 	bool CanRemoveNegatedMembership(LogicalOperator &input, const GeneratedDomainRef &domain,
 	                                const std::vector<JoinCondition> &conditions) const;
 
@@ -1438,7 +1492,9 @@ private:
 	LogicalOperator &rewrite_root;
 	EvidenceDomainPreservation evidence_preservation;
 	bool preserve_nested_evidence_side;
+	bool marker_can_be_null = false;
 	std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>> consumer_path;
+	std::vector<ColumnBinding> unpublished_bindings;
 };
 
 GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
@@ -1450,6 +1506,12 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
       dedup_ref_count(CountCTERefs(*correlated_op->children[1], dedup_cte_index)), rewrite_root(rewrite_root),
       evidence_preservation(evidence_preservation), preserve_nested_evidence_side(preserve_nested_evidence_side) {
 	consumer_path.emplace_back(correlated_join, 1);
+	const auto published = correlated_join.GetColumnBindings();
+	for (auto &binding : correlated_join.children[1]->GetColumnBindings()) {
+		if (!FindBindingIndex(published, binding).IsValid()) {
+			unpublished_bindings.push_back(binding);
+		}
+	}
 }
 
 static std::unique_ptr<GeneratedDomainRef>
@@ -1568,6 +1630,68 @@ bool GeneratedDedupRefEliminator::RewriteSubtree(std::unique_ptr<LogicalOperator
 	return rewritten || local_rewrite;
 }
 
+static bool ConsumersCanThrow(LogicalComparisonJoin &correlated_join,
+                              const std::vector<std::reference_wrapper<LogicalOperator>> &path,
+                              std::vector<ColumnBinding> keys) {
+	std::vector<std::vector<ColumnBinding>> input_keys(path.size());
+	for (idx_t path_idx = path.size(); path_idx > 0; path_idx--) {
+		auto &op = path[path_idx - 1].get();
+		if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+			const auto outputs = op.GetColumnBindings();
+			std::vector<ColumnBinding> derived;
+			for (idx_t index = 0; index < outputs.size(); index++) {
+				if (!DoesNotObserveKeys(*op.expressions[index], keys)) {
+					derived.push_back(outputs[index]);
+				}
+			}
+			std::swap(keys, derived);
+			input_keys[path_idx - 1] = std::move(derived);
+		} else {
+			input_keys[path_idx - 1] = keys;
+		}
+	}
+	column_binding_set_t read;
+	const auto add_columns = [](const Expression &expression, column_binding_set_t &columns) {
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    expression, [&](const BoundColumnRefExpression &column) { columns.insert(column.Binding()); });
+	};
+	for (auto &condition : correlated_join.conditions) {
+		add_columns(condition.GetRHS(), read);
+	}
+	if (correlated_join.join_type == JoinType::SINGLE) {
+		const auto outputs = correlated_join.children[1]->GetColumnBindings();
+		read.insert(outputs.begin(), outputs.end());
+	}
+	for (idx_t path_idx = 0; path_idx < path.size(); path_idx++) {
+		auto &op = path[path_idx].get();
+		if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
+			for (auto &expression : op.expressions) {
+				if (DoesNotObserveKeys(*expression, input_keys[path_idx])) {
+					continue;
+				}
+				if (expression->CanThrow()) {
+					return true;
+				}
+				add_columns(*expression, read);
+			}
+			continue;
+		}
+		const auto outputs = op.GetColumnBindings();
+		column_binding_set_t inputs;
+		for (idx_t index = 0; index < outputs.size(); index++) {
+			if (!read.contains(outputs[index])) {
+				continue;
+			}
+			if (op.expressions[index]->CanThrow()) {
+				return true;
+			}
+			add_columns(*op.expressions[index], inputs);
+		}
+		read = std::move(inputs);
+	}
+	return false;
+}
+
 static bool HasOneBoundedInequality(ClientContext &context, const std::vector<JoinCondition> &conditions) {
 	return conditions.size() == 1 && conditions[0].GetComparisonType() != ExpressionType::COMPARE_DISTINCT_FROM &&
 	       SubqueryJoinOptimizer::BoundsDecideInequality(context, conditions[0].GetRHS().GetReturnType());
@@ -1617,10 +1741,15 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(LogicalOperator
 		current_op = *op.children[0];
 	}
 
+	if (ConsumersCanThrow(correlated_join, path, traced_bindings)) {
+		return false;
+	}
+
 	NotNullExpressionAnalyzer nullability(binder.context, rewrite_root);
 	std::vector<JoinCondition> rewritten_conditions;
 	rewritten_conditions.reserve(correlated_conditions.size());
 	std::vector<ColumnBinding> unequal_keys;
+	bool compares_null = false;
 	for (idx_t condition_idx = 0; condition_idx < correlated_conditions.size(); condition_idx++) {
 		auto &correlated_condition = correlated_conditions[condition_idx];
 		const auto entry = absl::c_find_if(join_conditions, [&](const JoinCondition &condition) {
@@ -1643,7 +1772,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(LogicalOperator
 			if (is_equality) {
 				comparison = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
 			} else if (!nullability.IsNotNull(*correlated_join.children[0], correlated_condition.GetLHS())) {
-				return false;
+				compares_null = true;
 			} else if (comparison == ExpressionType::COMPARE_NOTEQUAL) {
 				comparison = ExpressionType::COMPARE_DISTINCT_FROM;
 			}
@@ -1655,6 +1784,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(LogicalOperator
 		return false;
 	}
 	correlated_join.conditions = std::move(rewritten_conditions);
+	marker_can_be_null = compares_null;
 	return true;
 }
 
@@ -1694,18 +1824,6 @@ bool GeneratedDedupRefEliminator::CanRemoveNegatedMembership(LogicalOperator &in
 		}
 	}
 	return true;
-}
-
-bool GeneratedDedupRefEliminator::ConsumersCanThrow(const LogicalOperator &target_op) const {
-	bool can_throw = false;
-	const auto check = [&](const std::unique_ptr<Expression> *expression) {
-		can_throw |= (*expression)->CanThrow();
-	};
-	LogicalOperatorVisitor::EnumerateExpressions(target_op, check);
-	for (idx_t index = 1; index < consumer_path.size(); index++) {
-		LogicalOperatorVisitor::EnumerateExpressions(consumer_path[index].first.get(), check);
-	}
-	return can_throw;
 }
 
 bool GeneratedDedupRefEliminator::RewriteJoin(std::unique_ptr<LogicalOperator> &op,
@@ -1778,10 +1896,9 @@ bool GeneratedDedupRefEliminator::RewriteJoin(std::unique_ptr<LogicalOperator> &
 			conditions.push_back(condition.Copy());
 		}
 	}
-	if (absl::c_any_of(conditions, [](const JoinCondition &condition) { return !condition.IsEquality(); })) {
-		if (ConsumersCanThrow(*op)) {
-			return false;
-		}
+	const bool has_inequality =
+	    absl::c_any_of(conditions, [](const JoinCondition &condition) { return !condition.IsEquality(); });
+	if (has_inequality) {
 		action = GeneratedDomainAction::REMOVE;
 	}
 	if (action == GeneratedDomainAction::PRESERVE && join_op->expressions.empty() &&
@@ -1795,10 +1912,8 @@ bool GeneratedDedupRefEliminator::RewriteJoin(std::unique_ptr<LogicalOperator> &
 	ComputedOperands computed;
 	computed.Extract(binder, *base, conditions, 1 - domain_side);
 	GeneratedDomainReplacement replacement;
-	const auto floating_keys_unobserved =
-	    CanSubstituteFloatingKeys(*domain, conditions, *op, consumer_path) &&
-	    (action == GeneratedDomainAction::PRESERVE || CanEvaluateUnmatchedRows(*correlated_join.children[1], true));
-	if (!replacement.Analyze(conditions, *domain, action, floating_keys_unobserved)) {
+	const bool keys_unobserved = CanSubstituteKeys(*domain, *op, consumer_path, unpublished_bindings);
+	if (!replacement.Analyze(conditions, *domain, action, keys_unobserved)) {
 		return false;
 	}
 	if (!domain_filter_indices.empty() && !replacement.all_equality) {
@@ -2292,7 +2407,7 @@ static bool CanRestrictCorrelationDomain(LogicalOperator &op, irs::containers::N
 }
 
 DependentJoinCTERewriter::DependentJoinCTERewriter(Binder &binder) : binder(binder) {
-	eliminate_domains = !Optimizer::OptimizerDisabled(binder.context, OptimizerType::DELIMINATOR);
+	eliminate_domains = !Optimizer::OptimizerDisabled(binder.context, OptimizerType::DOMAIN_ELIMINATION);
 }
 
 static void RetargetDomainRefs(LogicalOperator &op, TableIndex original, TableIndex shared) {
@@ -2304,11 +2419,188 @@ static void RetargetDomainRefs(LogicalOperator &op, TableIndex original, TableIn
 	}
 }
 
+static void ReadNullMarkerAsFalse(Binder &binder, std::unique_ptr<LogicalOperator> &plan,
+                                  BindingReplacementGraph &replacements) {
+	const auto mark_index = plan->Cast<LogicalComparisonJoin>().mark_index;
+	const auto old_bindings = plan->GetColumnBindings();
+	auto projection = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(plan));
+	for (idx_t i = 0; i < old_bindings.size(); i++) {
+		if (old_bindings[i].table_index != mark_index) {
+			continue;
+		}
+		auto marker =
+		    std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_COALESCE, LogicalType::BOOLEAN);
+		marker->GetChildrenMutable().push_back(std::move(projection->expressions[i]));
+		marker->GetChildrenMutable().push_back(std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
+		projection->expressions[i] = std::move(marker);
+	}
+	replacements.Merge(CreateConstructedBindingReplacements(old_bindings, projection->GetColumnBindings()));
+	plan = std::move(projection);
+}
+
 struct DependentJoinCTERewriter::RewriteResult {
 	BindingReplacementGraph replacements;
 	// The deduplicated correlation keys of this MARK, if both the producer and its restriction survived.
 	optional_ptr<LogicalMaterializedCTE> mark_domain;
 };
+
+namespace {
+
+class OuterRowsInPlaceOfKeys {
+public:
+	OuterRowsInPlaceOfKeys(Binder &binder, LogicalComparisonJoin &join, TableIndex keys_index,
+	                       const std::vector<std::unique_ptr<Expression>> &key_columns)
+	    : binder(binder), join(join), keys_index(keys_index), key_columns(key_columns) {
+	}
+
+	std::unique_ptr<LogicalOperator> TryRewrite(BindingReplacementGraph &replacements) {
+		if (join.join_type != JoinType::INNER || !JoinsOnKeysOnly() || !FindKeys(join.children[1]) || !has_equality) {
+			return nullptr;
+		}
+		const auto old_outputs = join.GetColumnBindings();
+		const auto outer_columns = join.children[0]->GetColumnBindings();
+		join.children[0]->ResolveOperatorTypes();
+		const auto outer_types = join.children[0]->types;
+
+		ColumnBindingReplacer key_replacer;
+		key_replacer.AddReplacements((*keys_slot)->GetColumnBindings(), KeySources());
+		column_binding_map_t<ColumnBinding> current;
+		for (idx_t i = 0; i < key_columns.size(); i++) {
+			current.emplace((*keys_slot)->GetColumnBindings()[i], KeySources()[i]);
+		}
+		for (auto &column : outer_columns) {
+			current.emplace(column, column);
+		}
+		*keys_slot = std::move(join.children[0]);
+		for (auto op = path.rbegin(); op != path.rend(); ++op) {
+			key_replacer.VisitOperatorBindings(*op);
+			if (op->get().type != LogicalOperatorType::LOGICAL_PROJECTION) {
+				continue;
+			}
+			auto &projection = op->get().Cast<LogicalProjection>();
+			for (idx_t i = 0; i < outer_columns.size(); i++) {
+				const ColumnBinding output(projection.table_index, ProjectionIndex(projection.expressions.size()));
+				projection.expressions.push_back(
+				    std::make_unique<BoundColumnRefExpression>(outer_types[i], current[outer_columns[i]]));
+				current[outer_columns[i]] = output;
+			}
+			key_replacer = ColumnBindingReplacer();
+		}
+
+		auto result = std::make_unique<LogicalProjection>(binder.GenerateTableIndex(),
+		                                                  std::vector<std::unique_ptr<Expression>>());
+		result->children.push_back(std::move(join.children[1]));
+		result->children[0]->ResolveOperatorTypes();
+		const auto inputs = result->children[0]->GetColumnBindings();
+		for (auto &output : old_outputs) {
+			const auto entry = current.find(output);
+			const auto source = entry == current.end() ? output : entry->second;
+			const auto index = FindBindingIndex(inputs, source);
+			D_ASSERT(index.IsValid());
+			replacements.Add(output, ColumnBinding(result->table_index, ProjectionIndex(result->expressions.size())));
+			result->expressions.push_back(
+			    std::make_unique<BoundColumnRefExpression>(result->children[0]->types[index.GetIndex()], source));
+		}
+		return result;
+	}
+
+private:
+	std::vector<ColumnBinding> KeySources() const {
+		std::vector<ColumnBinding> result;
+		for (auto &column : key_columns) {
+			result.push_back(column->Cast<BoundColumnRefExpression>().Binding());
+		}
+		return result;
+	}
+
+	bool JoinsOnKeysOnly() const {
+		return join.conditions.size() == key_columns.size() &&
+		       absl::c_all_of(join.conditions, [&](const JoinCondition &condition) {
+			       return condition.IsEquality() && absl::c_any_of(key_columns, [&](const auto &column) {
+				              return column->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
+				                     condition.GetLHS().Equals(*column);
+			              });
+		       });
+	}
+
+	bool ComparesWithKey(const Expression &left, const Expression &right) const {
+		const auto reads_keys = [&](const Expression &expr) {
+			bool reads_keys = false;
+			ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+			    expr, [&](const BoundColumnRefExpression &column) {
+				    reads_keys = reads_keys || keys.contains(column.Binding());
+			    });
+			return reads_keys;
+		};
+		return reads_keys(left) != reads_keys(right);
+	}
+
+	bool FindKeys(std::unique_ptr<LogicalOperator> &op) {
+		StackDepth::Check();
+		if (op->type == LogicalOperatorType::LOGICAL_CTE_REF && op->Cast<LogicalCTERef>().cte_index == keys_index) {
+			for (auto &binding : op->GetColumnBindings()) {
+				keys.insert(binding);
+			}
+			keys_slot = &op;
+			return keys.size() == key_columns.size();
+		}
+		const bool is_projection = op->type == LogicalOperatorType::LOGICAL_PROJECTION;
+		if ((!is_projection && op->type != LogicalOperatorType::LOGICAL_FILTER && !IsPlainInnerJoin(*op)) ||
+		    op->HasProjectionMap()) {
+			return false;
+		}
+		bool can_move = true;
+		LogicalOperatorVisitor::EnumerateExpressions(*op, [&](std::unique_ptr<Expression> *expr) {
+			can_move = can_move && !(*expr)->IsVolatile() && !ExpressionBarrier::Contains(**expr);
+		});
+		if (!can_move) {
+			return false;
+		}
+		path.emplace_back(*op);
+		bool found = false;
+		for (auto &child : op->children) {
+			found = found || FindKeys(child);
+		}
+		if (!found) {
+			path.pop_back();
+			return false;
+		}
+		if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+			for (auto &condition : op->Cast<LogicalComparisonJoin>().conditions) {
+				has_equality |= condition.IsEquality() && ComparesWithKey(condition.GetLHS(), condition.GetRHS());
+			}
+		} else if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+			for (auto &expr : op->expressions) {
+				if (BoundComparisonExpression::IsComparison(*expr) &&
+				    expr->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
+					auto &comparison = expr->Cast<BoundFunctionExpression>();
+					has_equality |= ComparesWithKey(BoundComparisonExpression::Left(comparison),
+					                                BoundComparisonExpression::Right(comparison));
+				}
+			}
+		} else if (is_projection) {
+			const auto outputs = op->GetColumnBindings();
+			for (idx_t i = 0; i < outputs.size(); i++) {
+				ColumnBinding source;
+				if (GetBoundColumnRefBinding(*op->expressions[i], source) && keys.contains(source)) {
+					keys.insert(outputs[i]);
+				}
+			}
+		}
+		return true;
+	}
+
+	Binder &binder;
+	LogicalComparisonJoin &join;
+	const TableIndex keys_index;
+	const std::vector<std::unique_ptr<Expression>> &key_columns;
+	column_binding_set_t keys;
+	std::vector<std::reference_wrapper<LogicalOperator>> path;
+	std::unique_ptr<LogicalOperator> *keys_slot = nullptr;
+	bool has_equality = false;
+};
+
+} // namespace
 
 DependentJoinCTERewriter::RewriteResult DependentJoinCTERewriter::MaterializeDomain(
     std::unique_ptr<LogicalOperator> &plan, const std::unique_ptr<LogicalOperator> &rewrite_root,
@@ -2323,6 +2615,7 @@ DependentJoinCTERewriter::RewriteResult DependentJoinCTERewriter::MaterializeDom
 
 	auto &join = plan->Cast<LogicalComparisonJoin>();
 	idx_t dedup_ref_count;
+	bool marker_can_be_null = false;
 	if (eliminate_domains) {
 		auto domain_elimination_timer =
 		    QueryProfiler::Get(binder.context).StartTimerInternal(DOMAIN_ELIMINATION_PROFILER_KEY);
@@ -2337,15 +2630,31 @@ DependentJoinCTERewriter::RewriteResult DependentJoinCTERewriter::MaterializeDom
 		GeneratedDedupRefEliminator eliminator(binder, plan, dedup_cte_index, domain_columns, *rewrite_root,
 		                                       preservation, preserve_nested_evidence_side);
 		dedup_ref_count = eliminator.Remove(result.replacements);
+		marker_can_be_null = eliminator.MarkerCanBeNull();
 		if (SingleJoinRHSIsDeduplicated(join)) {
-			join.join_type = null_rejecting_filter_above ? JoinType::INNER : JoinType::LEFT;
+			if (null_rejecting_filter_above) {
+				join.join_type = JoinType::INNER;
+			} else if (!EndsInWindow(*join.children[1])) {
+				join.join_type = JoinType::LEFT;
+			}
+		}
+		if (dedup_ref_count == 1) {
+			OuterRowsInPlaceOfKeys outer_rows(binder, join, dedup_cte_index, domain_columns);
+			if (auto rewritten = outer_rows.TryRewrite(result.replacements)) {
+				plan = std::move(rewritten);
+				return result;
+			}
 		}
 	} else {
 		dedup_ref_count = CountCTERefs(*plan->children[1], dedup_cte_index);
 	}
 	if (dedup_ref_count == 0) {
+		if (marker_can_be_null) {
+			ReadNullMarkerAsFalse(binder, plan, result.replacements);
+		}
 		return result;
 	}
+	D_ASSERT(!marker_can_be_null);
 	irs::containers::NodeHashSet<TableIndex> local_ctes {dedup_cte_index};
 	const bool requires_left_row = join.join_type == JoinType::INNER || join.join_type == JoinType::LEFT ||
 	                               join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI ||

@@ -1,0 +1,147 @@
+# An inner LATERAL with repeated and NULL outer rows, whose values are read above, in and next to the subquery's join.
+
+statement ok
+CREATE TABLE lor_o(id INT, k INT, y INT, t TEXT);
+
+
+statement ok
+INSERT INTO lor_o VALUES (1, 1, 10, 'a'), (1, 1, 10, 'a'), (2, 1, 20, 'b'), (3, 2, NULL, 'c'), (4, NULL, 5, 'd'), (5, 9, 5, 'e');
+
+
+statement ok
+CREATE TABLE lor_i(k INT, v INT, t TEXT);
+
+
+statement ok
+INSERT INTO lor_i VALUES (1, 100, 'x'), (1, 15, 'a'), (1, 15, 'a'), (2, 7, 'c'), (NULL, 8, 'd');
+
+
+query
+SELECT o.id, o.t, x.v, x.w FROM lor_o o, LATERAL (SELECT i.v + o.y AS v, i.t || o.t AS w FROM lor_i i WHERE i.k = o.k) x ORDER BY o.id, x.w;
+----
+id	t	v	w
+1	a	25	aa
+1	a	25	aa
+1	a	25	aa
+1	a	25	aa
+1	a	110	xa
+1	a	110	xa
+2	b	35	ab
+2	b	35	ab
+2	b	120	xb
+3	c	NULL	cc
+
+
+query
+SELECT o.id, x.k, x.y, x.v FROM lor_o o, LATERAL (SELECT i.v, o.k, o.y FROM lor_i i WHERE i.k = o.k AND i.v > o.y) x ORDER BY o.id, x.v;
+----
+id	k	y	v
+1	1	10	15
+1	1	10	15
+1	1	10	15
+1	1	10	15
+1	1	10	100
+1	1	10	100
+2	1	20	100
+
+
+query
+SELECT x.* FROM lor_o o, LATERAL (SELECT z.*, o.y * 2 AS yy FROM (SELECT i.v - o.y AS d, i.t FROM lor_i i WHERE i.k = o.k) z WHERE z.d > 0) x ORDER BY 1, 2, 3;
+----
+d	t	yy
+5	a	20
+5	a	20
+5	a	20
+5	a	20
+80	x	40
+90	x	20
+90	x	20
+
+
+query
+SELECT o.id, x.v, x.n FROM lor_o o, LATERAL (SELECT i.v + o.y AS v, j.v AS n FROM lor_i i JOIN lor_i j ON j.t = i.t AND j.k = o.k WHERE i.k = o.k) x ORDER BY o.id, x.v, x.n;
+----
+id	v	n
+1	25	15
+1	25	15
+1	25	15
+1	25	15
+1	25	15
+1	25	15
+1	25	15
+1	25	15
+1	110	100
+1	110	100
+2	35	15
+2	35	15
+2	35	15
+2	35	15
+2	120	100
+3	NULL	7
+
+
+query
+SELECT count(*) AS n, sum(x.v) AS total FROM lor_o o, LATERAL (SELECT i.v + o.y AS v FROM lor_i i WHERE i.k = o.k) x, LATERAL (SELECT i.v * o.y AS v2 FROM lor_i i WHERE i.k = o.k AND i.v < x.v) y;
+----
+n	total
+21	1360
+
+
+query
+SELECT o.id, x.v FROM lor_o o LEFT JOIN LATERAL (SELECT i.v + o.y AS v FROM lor_i i WHERE i.k = o.k) x ON true ORDER BY o.id, x.v;
+----
+id	v
+1	25
+1	25
+1	25
+1	25
+1	110
+1	110
+2	35
+2	35
+2	120
+3	NULL
+4	NULL
+5	NULL
+
+
+query
+SELECT o.id, x.v FROM lor_o o, LATERAL (SELECT i.v + o.y AS v FROM lor_i i WHERE i.k = o.k LIMIT 0) x;
+----
+id	v
+
+
+query
+SELECT q.id, q.n FROM (SELECT o.*, (SELECT count(DISTINCT i.v) FROM lor_i i WHERE i.k = o.k) AS n FROM lor_o o) q JOIN lor_i j ON j.t = q.t WHERE q.id < 3 AND j.v > 10 ORDER BY q.id, q.n;
+----
+id	n
+1	2
+1	2
+1	2
+1	2
+
+
+query
+SELECT o.id, x.v FROM lor_o o, LATERAL (SELECT i.v + o.y AS v FROM lor_i i WHERE i.k = o.k UNION ALL SELECT o.y) x ORDER BY o.id, x.v;
+----
+id	v
+1	10
+1	10
+1	25
+1	25
+1	25
+1	25
+1	110
+1	110
+2	20
+2	35
+2	35
+2	120
+3	NULL
+3	NULL
+4	5
+5	5
+
+
+statement ok
+DROP TABLE lor_o, lor_i;

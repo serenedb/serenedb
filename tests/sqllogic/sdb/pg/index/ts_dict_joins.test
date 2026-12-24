@@ -99,9 +99,9 @@ JOIN (SELECT unnest(ts_dict_agg(kind)) AS t FROM jb_idx) b ON a.t = b.t
 ORDER BY a.t
 ----
 QUERY PLAN
-ORDER_BY (est=0) Order By: t ASC
-  PROJECTION (est=0) Projections: t
-    HASH_JOIN (est=0) Join Type: INNER; Conditions: t = t
+ORDER_BY (est=1) Order By: t ASC
+  PROJECTION (est=1) Projections: t
+    HASH_JOIN (est=1) Join Type: INNER; Conditions: t = t
       HASH_GROUP_BY (est=1) Groups: #0
         IRESEARCH_SCAN (est=2) Index: ja_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
       HASH_GROUP_BY (est=1) Groups: #0

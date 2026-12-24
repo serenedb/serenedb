@@ -4,6 +4,7 @@
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/main/client_config.hpp"
+#include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/single_row_check.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -491,6 +492,22 @@ bool IsNullWithoutRow(const Expression &expr) {
 	return is_null && !can_fail;
 }
 
+void VisitExpensiveInnerValues(std::unique_ptr<Expression> &expr,
+                               const std::function<void(std::unique_ptr<Expression> &)> &visit) {
+	static constexpr idx_t EXPENSIVE = 100;
+	bool reads_inner = false;
+	bool reads_outer = false;
+	ExpressionIterator::VisitExpression<BoundColumnRefExpression>(*expr, [&](const BoundColumnRefExpression &colref) {
+		(colref.Depth() > 0 ? reads_outer : reads_inner) = true;
+	});
+	if (reads_inner && !reads_outer && ExpressionHeuristics::Cost(*expr) >= EXPENSIVE) {
+		visit(expr);
+		return;
+	}
+	ExpressionIterator::EnumerateChildren(
+	    *expr, [&](std::unique_ptr<Expression> &child) { VisitExpensiveInnerValues(child, visit); });
+}
+
 std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, LogicalOperator &plan,
                                         CorrelatedColumns &correlated_columns) {
 	if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION || plan.expressions.size() != 1) {
@@ -533,8 +550,27 @@ std::unique_ptr<Expression> PullUpValue(const BoundSubqueryExpression &expr, Log
 		plan.expressions.push_back(std::move(column));
 		return ColumnBinding(table_index, ProjectionIndex(plan.expressions.size() - 1));
 	};
-	const bool is_null_without_row = finds_a_row || IsNullWithoutRow(*value);
 	column_binding_map_t<ColumnBinding> inner_columns;
+	const auto compute_below = [&](std::unique_ptr<Expression> computed) {
+		const auto type = computed->GetReturnType();
+		const auto column = project(std::move(computed));
+		inner_columns.emplace(column, column);
+		return std::make_unique<BoundColumnRefExpression>(type, column);
+	};
+	VisitExpensiveInnerValues(value, [&](std::unique_ptr<Expression> &part) {
+		if (!part->CanThrow()) {
+			part = compute_below(std::move(part));
+		}
+	});
+	const bool is_null_without_row = finds_a_row || IsNullWithoutRow(*value);
+	VisitExpensiveInnerValues(value, [&](std::unique_ptr<Expression> &part) {
+		auto guarded = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_TRY, part->GetReturnType());
+		guarded->GetChildrenMutable().push_back(part->Copy());
+		auto computed = compute_below(std::move(guarded));
+		auto failed = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
+		failed->GetChildrenMutable().push_back(computed->Copy());
+		part = std::make_unique<BoundCaseExpression>(std::move(failed), std::move(part), std::move(computed));
+	});
 	ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
 	    value, [&](BoundColumnRefExpression &colref, std::unique_ptr<Expression> &) {
 		    if (colref.Depth() > 0) {
@@ -571,7 +607,7 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
 	if (value && plan->children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
 		return value;
 	}
-	// Preserve the existing duplicate-elimination path for deterministic ANY queries. Volatile ANY queries require
+	// Deterministic ANY queries run once per distinct outer key. Volatile ANY queries require
 	// row identity for the same reason as other correlated subqueries: sharing one result between equal outer values
 	// changes their evaluation cardinality.
 	const bool plan_is_volatile = !expr.IsCorrelated() || HasVolatileExpressionsIgnoringError(*plan);

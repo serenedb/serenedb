@@ -80,6 +80,7 @@ void RepeatRowTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	repeat_row.GetSignature().AddArgs("args", LogicalType::ANY);
 	repeat_row.GetSignature().AddKeywordOnly("num_rows", LogicalType::BIGINT);
 	repeat_row.cardinality = RepeatRowCardinality;
+	repeat_row.stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
 	repeat_row.table_scan_progress = RepeatRowProgress;
 	set.AddFunction(repeat_row);
 }

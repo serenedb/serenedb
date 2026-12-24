@@ -41,12 +41,11 @@ optional_ptr<LogicalOperator> ProjectionPullup::FindParent(LogicalOperator &targ
 
 void ProjectionPullup::OptimizeBelow(std::unique_ptr<LogicalOperator> &projection,
                                      optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
-	path.push_back(projection);
-	ProjectionPullup next(optimizer, root, path);
+	ProjectionPullup next(optimizer, projection);
+	next.path.push_back(projection);
 	next.known_output_of = projection->children[0].get();
 	next.known_output = child_bindings;
 	next.Optimize(projection->children[0]);
-	path.pop_back();
 }
 
 static bool IsChildOf(const LogicalOperator &child, const LogicalOperator &parent) {

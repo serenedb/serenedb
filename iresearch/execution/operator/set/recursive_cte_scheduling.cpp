@@ -18,12 +18,24 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/pipeline_finish_event.hpp"
 #include "iresearch/parallel/pipeline_prepare_finish_event.hpp"
-#include "iresearch/parallel/task_scheduler.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <bit>
 
 namespace duckdb {
+
+//===--------------------------------------------------------------------===//
+// Recursive CTE Task and Event for optimized execution
+//===--------------------------------------------------------------------===//
+//
+// The normal pipeline scheduler is optimized for one-shot query execution: build the query-wide
+// event graph, allocate PipelineExecutors/tasks, run the pipelines once, then tear that runtime
+// state down. Recursive CTEs repeatedly re-enter the recursive member, often with tiny frontiers,
+// so paying that setup/teardown cost every iteration quickly dominates the actual data processing.
+//
+// The helpers below keep the same pipeline/finalize semantics, but split out a recursive-specific
+// runtime that can reset and reuse executors, selected operator state, and the recursive dependency
+// topology across iterations.
 
 void RecursiveCTEEpochProgress::Reset() {
 	auto event_buffer = std::move(events);
@@ -655,22 +667,19 @@ static bool IsDirectRecursiveKeyProbe(const PhysicalOperator &op, TableIndex cte
 	return key_join.StateScan().cte_index == cte_index;
 }
 
-static bool RunsAfter(const RecursiveCTEPipelineSchedulePlan &plan, idx_t stage_idx, idx_t earlier_idx) {
-	std::vector<bool> visited(plan.stages.size(), false);
-	auto pending = plan.stages[earlier_idx].dependents;
+static std::vector<bool> FindLaterStages(const RecursiveCTEPipelineSchedulePlan &plan, idx_t stage_idx) {
+	std::vector<bool> later(plan.stages.size(), false);
+	auto pending = plan.stages[stage_idx].dependents;
 	while (!pending.empty()) {
 		const auto current = pending.back();
 		pending.pop_back();
-		if (current == stage_idx) {
-			return true;
-		}
-		if (!visited[current]) {
-			visited[current] = true;
+		if (!later[current]) {
+			later[current] = true;
 			auto &dependents = plan.stages[current].dependents;
 			pending.insert(pending.end(), dependents.begin(), dependents.end());
 		}
 	}
-	return false;
+	return later;
 }
 
 static void CollectSinks(RecursiveCTEPipelineSchedulePlan &plan, const PhysicalOperator &recursive_sink) {
@@ -691,15 +700,23 @@ static void CollectSinks(RecursiveCTEPipelineSchedulePlan &plan, const PhysicalO
 		plan.sinks[entry->second].execute_stages.push_back(stage_idx);
 	}
 	for (auto &sink : plan.sinks) {
-		if (sink.execute_stages.size() == 1) {
+		const auto producers = sink.execute_stages.size();
+		if (producers == 1) {
 			plan.stages[sink.execute_stages[0]].sole_sink_producer = true;
+			sink.concurrent_stages.emplace_back();
+			continue;
 		}
+		std::vector<std::vector<bool>> later_stages;
+		later_stages.reserve(producers);
 		for (auto stage_idx : sink.execute_stages) {
+			later_stages.push_back(FindLaterStages(plan, stage_idx));
+		}
+		for (idx_t producer = 0; producer < producers; producer++) {
 			auto &concurrent = sink.concurrent_stages.emplace_back();
-			for (auto other_idx : sink.execute_stages) {
-				if (other_idx != stage_idx && !RunsAfter(plan, stage_idx, other_idx) &&
-				    !RunsAfter(plan, other_idx, stage_idx)) {
-					concurrent.push_back(other_idx);
+			for (idx_t other = 0; other < producers; other++) {
+				if (other != producer && !later_stages[producer][sink.execute_stages[other]] &&
+				    !later_stages[other][sink.execute_stages[producer]]) {
+					concurrent.push_back(sink.execute_stages[other]);
 				}
 			}
 		}

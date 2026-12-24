@@ -39,10 +39,12 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
+#include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/unique_keys.hpp"
@@ -54,8 +56,9 @@ namespace duckdb {
 
 namespace {
 
-constexpr idx_t MIN_ROWS_PER_KEY = 8;
-constexpr idx_t MIN_INNER_ROWS_PER_OUTER_ROW = 4;
+constexpr idx_t MIN_ROWS_PER_KEY = 1024;
+constexpr idx_t MIN_ROWS_PER_KEY_FOR_MANY_OUTER_ROWS = 48;
+constexpr idx_t MIN_INNER_KEYS_PER_OUTER_KEY = 4;
 constexpr idx_t MIN_RESTRICTED_ROWS = 100000;
 
 std::optional<DistinctCount> MaxDistinctCount(const Expression &expr, const RelationStats &stats) {
@@ -67,6 +70,38 @@ std::optional<DistinctCount> MaxDistinctCount(const Expression &expr, const Rela
 	});
 	auto column_stats = column && !several_columns ? stats.GetColumnStats(*column) : nullptr;
 	return column_stats ? std::optional(column_stats->distinct_count) : std::nullopt;
+}
+
+std::optional<idx_t> CountKeys(const LogicalComparisonJoin &join, idx_t side, const RelationStats &stats) {
+	std::vector<DistinctCount> distinct_counts;
+	for (auto &condition : join.conditions) {
+		if (!condition.IsEquality()) {
+			continue;
+		}
+		const auto distinct_count = MaxDistinctCount(side == 0 ? condition.GetLHS() : condition.GetRHS(), stats);
+		if (!distinct_count) {
+			return std::nullopt;
+		}
+		distinct_counts.push_back(*distinct_count);
+	}
+	return RelationStatisticsHelper::EstimateDistinctCardinality(distinct_counts, stats.cardinality);
+}
+
+idx_t EstimateKeys(ClientContext &context, LogicalComparisonJoin &join, idx_t side) {
+	const auto rows = join.children[side]->EstimateCardinality(context);
+	RelationStatsExtractor stats_extractor(context);
+	const auto stats = stats_extractor.Extract(*join.children[side]);
+	return stats ? std::min(rows, CountKeys(join, side, *stats).value_or(rows)) : rows;
+}
+
+bool HasManyOuterRows(ClientContext &context, LogicalComparisonJoin &join, idx_t inner_rows_per_outer_row) {
+	return join.children[0]->EstimateCardinality(context) >=
+	       join.children[1]->EstimateCardinality(context) / inner_rows_per_outer_row;
+}
+
+void ConvertToLeftJoin(ClientContext &context, LogicalComparisonJoin &join) {
+	join.SetEstimatedCardinality(join.children[0]->EstimateCardinality(context));
+	join.join_type = JoinType::LEFT;
 }
 
 std::unique_ptr<LogicalAggregate> GroupByJoinKeys(Binder &binder, LogicalComparisonJoin &join) {
@@ -126,6 +161,22 @@ std::unique_ptr<Expression> CompareWithBounds(ClientContext &context, LogicalAgg
 	}
 }
 
+bool ReadsNullAsFalse(const Expression &expression, TableIndex mark_index) {
+	if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+		return expression.Cast<BoundColumnRefExpression>().Binding().table_index != mark_index;
+	}
+	if (expression.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
+		auto &children = expression.Cast<BoundOperatorExpression>().GetChildren();
+		if (children.size() == 2 && children[0]->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
+		    children[1]->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
+			auto &otherwise = children[1]->Cast<BoundConstantExpression>().GetValue();
+			return !otherwise.IsNull() && otherwise.type() == LogicalType::BOOLEAN && !BooleanValue::Get(otherwise);
+		}
+	}
+	return !ExpressionIterator::AnyChild(expression,
+	                                     [&](const Expression &child) { return !ReadsNullAsFalse(child, mark_index); });
+}
+
 } // namespace
 
 SubqueryJoinOptimizer::SubqueryJoinOptimizer(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &root)
@@ -148,6 +199,15 @@ bool SubqueryJoinOptimizer::BoundsDecideInequality(ClientContext &context, const
 }
 
 void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) {
+	if (op->type == LogicalOperatorType::LOGICAL_PROJECTION &&
+	    op->children[0]->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+		auto &join = op->children[0]->Cast<LogicalComparisonJoin>();
+		if (join.join_type == JoinType::MARK && absl::c_all_of(op->expressions, [&](const auto &expression) {
+			    return ReadsNullAsFalse(*expression, join.mark_index);
+		    })) {
+			null_is_false.insert(join.mark_index);
+		}
+	}
 	LogicalOperatorVisitor::VisitOperatorChildren(*op);
 	if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		return;
@@ -171,6 +231,9 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 		outer_can_throw |= condition.GetLHS().CanThrow();
 		inner_can_throw |= condition.GetRHS().CanThrow();
 	}
+	if (join.join_type == JoinType::SEMI && RestrictBelowOuterJoin(op)) {
+		return;
+	}
 	const bool has_keys = !inequality.IsValid() || join.conditions.size() > 1;
 	const auto count_repeated_keys = [&](bool compares_every_row) {
 		return inequality.IsValid() && !inner_can_throw && !(outer_can_throw && compares_every_row)
@@ -189,25 +252,69 @@ void SubqueryJoinOptimizer::VisitOperator(std::unique_ptr<LogicalOperator> &op) 
 		break;
 	case JoinType::SINGLE:
 		if (HasUniqueKeys(join)) {
-			join.join_type = JoinType::LEFT;
+			if (!EndsInWindow(*join.children[1]) || !HasManyOuterRows(optimizer.context, join, 4)) {
+				ConvertToLeftJoin(optimizer.context, join);
+			}
 		} else if (has_keys && HasSmallerOuterSide(join)) {
 			RestrictInnerSide(op);
 		}
 		break;
 	case JoinType::MARK: {
 		const auto key_count = count_repeated_keys(true);
-		if ((key_count.IsValid() || (has_keys && HasSmallerOuterSide(join))) && IsNeverNull(join)) {
-			if (key_count.IsValid()) {
-				GroupInnerSide(op, inequality.GetIndex(), key_count.GetIndex());
-			} else {
-				RestrictInnerSide(op);
-			}
+		const bool null_matters = !null_is_false.contains(join.mark_index) ||
+		                          (inequality.IsValid() && join.conditions[inequality.GetIndex()].GetComparisonType() ==
+		                                                       ExpressionType::COMPARE_DISTINCT_FROM);
+		if ((!key_count.IsValid() && !has_keys) || (null_matters && !IsNeverNull(join))) {
+			break;
+		}
+		if (key_count.IsValid()) {
+			GroupInnerSide(op, inequality.GetIndex(), key_count.GetIndex());
+		} else if (HasSmallerOuterSide(join)) {
+			RestrictInnerSide(op);
+		} else if (inequality.IsValid() &&
+		           join.children[1]->EstimateCardinality(optimizer.context) >= MIN_RESTRICTED_ROWS &&
+		           HasManyOuterRows(optimizer.context, join, 4)) {
+			SearchDistinctOuterKeys(op);
 		}
 		break;
 	}
 	default:
 		break;
 	}
+}
+
+bool SubqueryJoinOptimizer::RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator> &op) {
+	auto &semi_join = op->Cast<LogicalComparisonJoin>();
+	if (semi_join.children[0]->type != LogicalOperatorType::LOGICAL_ANY_JOIN || semi_join.HasProjectionMap()) {
+		return false;
+	}
+	auto &outer_join = semi_join.children[0]->Cast<LogicalAnyJoin>();
+	const bool keeps_left_rows = outer_join.join_type == JoinType::LEFT || outer_join.join_type == JoinType::MARK ||
+	                             outer_join.join_type == JoinType::SINGLE;
+	if (!keeps_left_rows || outer_join.condition->IsVolatile()) {
+		return false;
+	}
+	const auto left_bindings = outer_join.children[0]->GetColumnBindings();
+	bool reads_left_only = true;
+	for (auto &condition : semi_join.conditions) {
+		ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+		    condition.GetLHS(), [&](const BoundColumnRefExpression &column) {
+			    reads_left_only = reads_left_only && absl::c_linear_search(left_bindings, column.Binding());
+		    });
+	}
+	if (!reads_left_only) {
+		return false;
+	}
+	const auto left_rows = outer_join.children[0]->EstimateCardinality(optimizer.context);
+	const auto result_rows = semi_join.EstimateCardinality(optimizer.context);
+	auto result = std::move(semi_join.children[0]);
+	semi_join.children[0] = std::move(result->children[0]);
+	semi_join.SetEstimatedCardinality(std::min(left_rows, result_rows));
+	result->children[0] = std::move(op);
+	result->SetEstimatedCardinality(result_rows);
+	op = std::move(result);
+	RestrictBelowOuterJoin(op->children[0]);
+	return true;
 }
 
 bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin &join) {
@@ -221,7 +328,7 @@ bool SubqueryJoinOptimizer::HasUniqueKeys(LogicalComparisonJoin &join) {
 }
 
 bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join) {
-	std::reference_wrapper<const LogicalOperator> outer = *join.children[0];
+	std::reference_wrapper<LogicalOperator> outer = *join.children[0];
 	while (outer.get().type == LogicalOperatorType::LOGICAL_PROJECTION ||
 	       outer.get().type == LogicalOperatorType::LOGICAL_FILTER) {
 		outer = *outer.get().children[0];
@@ -229,9 +336,15 @@ bool SubqueryJoinOptimizer::HasSmallerOuterSide(LogicalComparisonJoin &join) {
 	if (outer.get().type == LogicalOperatorType::LOGICAL_CTE_REF && HasExternalCTEReferences(*join.children[1])) {
 		return false;
 	}
-	const auto outer_rows = join.children[0]->EstimateCardinality(optimizer.context);
-	const auto inner_rows = join.children[1]->EstimateCardinality(optimizer.context);
-	return inner_rows >= MIN_RESTRICTED_ROWS && outer_rows <= inner_rows / MIN_INNER_ROWS_PER_OUTER_ROW;
+	if (join.children[1]->EstimateCardinality(optimizer.context) < MIN_RESTRICTED_ROWS) {
+		return false;
+	}
+	auto outer_keys = EstimateKeys(optimizer.context, join, 0);
+	if (outer.get().type == LogicalOperatorType::LOGICAL_GET) {
+		outer_keys = std::min(outer_keys, RelationStatisticsHelper::EstimateRowsInRange(outer.get().Cast<LogicalGet>(),
+		                                                                                optimizer.context));
+	}
+	return outer_keys <= EstimateKeys(optimizer.context, join, 1) / MIN_INNER_KEYS_PER_OUTER_KEY;
 }
 
 bool SubqueryJoinOptimizer::IsNeverNull(LogicalComparisonJoin &join) {
@@ -256,19 +369,14 @@ optional_idx SubqueryJoinOptimizer::CountRepeatedKeys(LogicalComparisonJoin &joi
 	if (!stats || stats->cardinality < STANDARD_VECTOR_SIZE) {
 		return {};
 	}
-	std::vector<DistinctCount> distinct_counts;
-	for (auto &condition : join.conditions) {
-		if (!condition.IsEquality()) {
-			continue;
-		}
-		const auto distinct_count = MaxDistinctCount(condition.GetRHS(), *stats);
-		if (!distinct_count) {
-			return {};
-		}
-		distinct_counts.push_back(*distinct_count);
+	const auto key_count = CountKeys(join, 1, *stats);
+	if (!key_count) {
+		return {};
 	}
-	const auto key_count = RelationStatisticsHelper::EstimateDistinctCardinality(distinct_counts, stats->cardinality);
-	return stats->cardinality / MIN_ROWS_PER_KEY >= key_count ? optional_idx(key_count) : optional_idx();
+	const bool has_many_outer_rows = (join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI) &&
+	                                 HasManyOuterRows(optimizer.context, join, 8);
+	const auto min_rows_per_key = has_many_outer_rows ? MIN_ROWS_PER_KEY_FOR_MANY_OUTER_ROWS : MIN_ROWS_PER_KEY;
+	return stats->cardinality / min_rows_per_key >= *key_count ? optional_idx(*key_count) : optional_idx();
 }
 
 void SubqueryJoinOptimizer::ReduceInnerSide(LogicalComparisonJoin &join, JoinCondition &inequality, idx_t key_count) {
@@ -321,7 +429,7 @@ void SubqueryJoinOptimizer::GroupInnerSide(std::unique_ptr<LogicalOperator> &op,
 	aggregate->ResolveOperatorTypes();
 	aggregate->SetEstimatedCardinality(key_count);
 	join.children[1] = std::move(aggregate);
-	join.join_type = JoinType::LEFT;
+	ConvertToLeftJoin(optimizer.context, join);
 	join.left_projection_map.clear();
 	join.right_projection_map.clear();
 	if (op->has_estimated_cardinality) {
@@ -337,57 +445,150 @@ void SubqueryJoinOptimizer::GroupInnerSide(std::unique_ptr<LogicalOperator> &op,
 	replacer.VisitOperator(*root);
 }
 
-void SubqueryJoinOptimizer::RestrictInnerSide(std::unique_ptr<LogicalOperator> &op) {
-	auto &binder = optimizer.binder;
-	auto &join = op->Cast<LogicalComparisonJoin>();
-	const auto outputs = join.GetColumnBindings();
-	const auto columns = join.children[0]->GetColumnBindings();
-	const auto outer_rows = join.children[0]->EstimateCardinality(optimizer.context);
-	const auto estimated_cardinality = join.EstimateCardinality(optimizer.context);
-	auto outer = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(join.children[0]));
-	outer->ResolveOperatorTypes();
-	outer->SetEstimatedCardinality(outer_rows);
+class SubqueryJoinOptimizer::OuterRows {
+public:
+	OuterRows(SubqueryJoinOptimizer &parent, LogicalComparisonJoin &join)
+	    : parent(parent), binder(parent.optimizer.binder), outputs(join.GetColumnBindings()),
+	      columns(join.children[0]->GetColumnBindings()),
+	      rows(join.children[0]->EstimateCardinality(parent.optimizer.context)),
+	      result_rows(join.EstimateCardinality(parent.optimizer.context)), cte_index(binder.GenerateTableIndex()),
+	      names(AggregateRewriteHelper::GenerateColumnNames("__correlated_column", columns.size())) {
+		definition = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(join.children[0]));
+		definition->ResolveOperatorTypes();
+		definition->SetEstimatedCardinality(rows);
+	}
 
-	const auto names = AggregateRewriteHelper::GenerateColumnNames("__correlated_column", columns.size());
-	const auto cte_index = binder.GenerateTableIndex();
-	const auto read_outer = [&](ColumnBindingReplacer &replacer) {
-		auto ref = std::make_unique<LogicalCTERef>(binder.GenerateTableIndex(), cte_index, outer->types, names);
-		ref->SetEstimatedCardinality(outer_rows);
+	std::unique_ptr<LogicalOperator> Read(ColumnBindingReplacer &replacer) {
+		auto ref = std::make_unique<LogicalCTERef>(binder.GenerateTableIndex(), cte_index, definition->types, names);
+		ref->SetEstimatedCardinality(rows);
 		replacer.AddReplacements(columns, ref->GetColumnBindings());
 		return ref;
-	};
-	ColumnBindingReplacer key_replacer;
-	ColumnBindingReplacer row_replacer;
-	auto keys = read_outer(key_replacer);
-	join.children[0] = read_outer(row_replacer);
+	}
 
-	auto restricted = std::make_unique<LogicalComparisonJoin>(JoinType::SEMI);
+	std::unique_ptr<LogicalAggregate> ReadDistinct(std::vector<std::unique_ptr<Expression>> keys, idx_t key_count) {
+		ColumnBindingReplacer replacer;
+		auto input = Read(replacer);
+		auto result = std::make_unique<LogicalAggregate>(binder.GenerateTableIndex(), binder.GenerateTableIndex(),
+		                                                 std::vector<std::unique_ptr<Expression>>());
+		GroupingSet all_groups;
+		for (auto &key : keys) {
+			replacer.VisitExpression(&key);
+			all_groups.insert(ProjectionIndex(result->groups.size()));
+			result->groups.push_back(std::move(key));
+		}
+		result->grouping_sets.push_back(std::move(all_groups));
+		result->children.push_back(std::move(input));
+		result->ResolveOperatorTypes();
+		result->SetEstimatedCardinality(key_count);
+		return result;
+	}
+
+	idx_t Count() const {
+		return rows;
+	}
+
+	void Attach(std::unique_ptr<LogicalOperator> &op) {
+		auto result = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(op));
+		result->SetEstimatedCardinality(result_rows);
+		op = std::make_unique<LogicalMaterializedCTE>(Identifier(absl::StrCat("__correlated_rows_", cte_index.index)),
+		                                              cte_index, columns.size(), std::move(definition),
+		                                              std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
+		op->Cast<LogicalMaterializedCTE>().unordered = true;
+		op->SetEstimatedCardinality(result_rows);
+		ColumnBindingReplacer replacer;
+		replacer.AddReplacements(outputs, op->GetColumnBindings());
+		replacer.stop_operator = op.get();
+		replacer.VisitOperator(*parent.root);
+	}
+
+private:
+	SubqueryJoinOptimizer &parent;
+	Binder &binder;
+	const std::vector<ColumnBinding> outputs;
+	const std::vector<ColumnBinding> columns;
+	const idx_t rows;
+	const idx_t result_rows;
+	const TableIndex cte_index;
+	const std::vector<Identifier> names;
+	std::unique_ptr<LogicalProjection> definition;
+};
+
+static std::unique_ptr<Expression> KeyReference(const LogicalAggregate &aggregate, idx_t group) {
+	return std::make_unique<BoundColumnRefExpression>(aggregate.groups[group]->GetReturnType(),
+	                                                  ColumnBinding(aggregate.group_index, ProjectionIndex(group)));
+}
+
+void SubqueryJoinOptimizer::RestrictInnerSide(std::unique_ptr<LogicalOperator> &op) {
+	auto &join = op->Cast<LogicalComparisonJoin>();
+	const auto key_count = EstimateKeys(optimizer.context, join, 0);
+	OuterRows outer(*this, join);
+	ColumnBindingReplacer row_replacer;
+	join.children[0] = outer.Read(row_replacer);
+
+	std::vector<std::unique_ptr<Expression>> keys;
 	for (auto &condition : join.conditions) {
-		auto &operand = condition.LeftReference();
 		if (condition.IsEquality()) {
-			auto key = operand->Copy();
+			keys.push_back(condition.GetLHS().Copy());
+		}
+		row_replacer.VisitExpression(&condition.LeftReference());
+	}
+	std::unique_ptr<LogicalOperator> key_input;
+	if (key_count <= outer.Count() / 2) {
+		auto distinct_keys = outer.ReadDistinct(std::move(keys), key_count);
+		for (idx_t i = 0; i < distinct_keys->groups.size(); i++) {
+			keys.push_back(KeyReference(*distinct_keys, i));
+		}
+		key_input = std::move(distinct_keys);
+	} else {
+		ColumnBindingReplacer key_replacer;
+		key_input = outer.Read(key_replacer);
+		for (auto &key : keys) {
 			key_replacer.VisitExpression(&key);
-			restricted->conditions.emplace_back(condition.GetRHS().Copy(), std::move(key),
+		}
+	}
+	auto restricted = std::make_unique<LogicalComparisonJoin>(JoinType::SEMI);
+	idx_t key_index = 0;
+	for (auto &condition : join.conditions) {
+		if (condition.IsEquality()) {
+			restricted->conditions.emplace_back(condition.GetRHS().Copy(), std::move(keys[key_index++]),
 			                                    condition.GetComparisonType());
 		}
-		row_replacer.VisitExpression(&operand);
 	}
 	restricted->children.push_back(std::move(join.children[1]));
-	restricted->children.push_back(std::move(keys));
-	restricted->SetEstimatedCardinality(outer_rows);
+	restricted->children.push_back(std::move(key_input));
+	restricted->SetEstimatedCardinality(key_count);
 	join.children[1] = std::move(restricted);
+	outer.Attach(op);
+}
 
-	auto cte = std::make_unique<LogicalMaterializedCTE>(Identifier(absl::StrCat("__correlated_rows_", cte_index.index)),
-	                                                    cte_index, columns.size(), std::move(outer), std::move(op),
-	                                                    CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-	cte->unordered = true;
-	cte->SetEstimatedCardinality(estimated_cardinality);
-	op = LogicalProjection::CreateIdentity(binder.GenerateTableIndex(), std::move(cte));
-	op->SetEstimatedCardinality(estimated_cardinality);
-	ColumnBindingReplacer replacer;
-	replacer.AddReplacements(outputs, op->GetColumnBindings());
-	replacer.stop_operator = op.get();
-	replacer.VisitOperator(*root);
+void SubqueryJoinOptimizer::SearchDistinctOuterKeys(std::unique_ptr<LogicalOperator> &op) {
+	auto &join = op->Cast<LogicalComparisonJoin>();
+	OuterRows outer(*this, join);
+	ColumnBindingReplacer row_replacer;
+	join.children[0] = outer.Read(row_replacer);
+
+	std::vector<std::unique_ptr<Expression>> keys;
+	for (auto &condition : join.conditions) {
+		keys.push_back(condition.GetLHS().Copy());
+	}
+	auto distinct_keys = outer.ReadDistinct(std::move(keys), outer.Count() / 2);
+	auto found = std::make_unique<LogicalComparisonJoin>(JoinType::SEMI);
+	std::vector<JoinCondition> conditions;
+	for (idx_t i = 0; i < join.conditions.size(); i++) {
+		auto &condition = join.conditions[i];
+		found->conditions.emplace_back(KeyReference(*distinct_keys, i), std::move(condition.RightReference()),
+		                               condition.GetComparisonType());
+		row_replacer.VisitExpression(&condition.LeftReference());
+		conditions.emplace_back(std::move(condition.LeftReference()), KeyReference(*distinct_keys, i),
+		                        ExpressionType::COMPARE_NOT_DISTINCT_FROM);
+	}
+	found->children.push_back(std::move(distinct_keys));
+	found->children.push_back(std::move(join.children[1]));
+	found->SetEstimatedCardinality(outer.Count() / 4);
+	join.conditions = std::move(conditions);
+	join.mark_types.clear();
+	join.children[1] = std::move(found);
+	outer.Attach(op);
 }
 
 } // namespace duckdb

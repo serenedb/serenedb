@@ -291,6 +291,7 @@ public:
 	//! Threads that have called Sink
 	std::atomic<idx_t> active_threads;
 	idx_t number_of_threads;
+	idx_t partition_threads;
 	//! Memory limit (from BufferManager)
 	const idx_t memory_limit;
 	//! Block size (from BufferManager)
@@ -347,7 +348,7 @@ public:
 
 RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const RadixPartitionedHashTable &radix_ht_p)
     : context(context_p), temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)),
-      active_threads(0), number_of_threads(TaskScheduler::QueryThreads(context)),
+      active_threads(0), number_of_threads(TaskScheduler::QueryThreads(context)), partition_threads(number_of_threads),
       memory_limit(BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
       block_alloc_size(BufferManager::GetBufferManager(context).GetBlockAllocSize()), any_combined(false),
       any_abandoned(false), finalized(false), external(false), radix_ht(radix_ht_p), config(*this),
@@ -510,7 +511,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p, bool external
 }
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
-	return std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
+	return std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.partition_threads)),
 	                MAXIMUM_INITIAL_SINK_RADIX_BITS);
 }
 
@@ -681,6 +682,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext &context, Glo
 	D_ASSERT(thread_count > 0);
 	auto &gstate = gstate_p.Cast<RadixHTGlobalSinkState>();
 	gstate.Destroy();
+	gstate.partition_threads = thread_count;
 	gstate.SizeForThreads(context, thread_count);
 	gstate.finalized = false;
 	gstate.external = false;

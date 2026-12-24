@@ -9,7 +9,6 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
-#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/table_index.hpp"
 #include "iresearch/common/time_point.hpp"

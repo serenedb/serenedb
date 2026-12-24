@@ -179,19 +179,6 @@ public:
 		return true;
 	}
 
-	// Try to read a property, if it is not present, continue, otherwise read and discard the value
-	template <typename T>
-	inline void ReadDeletedProperty(this auto &self, const field_id_t field_id, const char *tag) {
-		// Try to read the property. If not present, great!
-		if (!self.OnOptionalPropertyBegin(field_id, tag)) {
-			self.OnOptionalPropertyEnd(false);
-			return;
-		}
-		// Otherwise read and discard the value
-		(void)self.template Read<T>();
-		self.OnOptionalPropertyEnd(true);
-	}
-
 	//! Set a serialization property
 	template <class T>
 	void Set(T entry) {

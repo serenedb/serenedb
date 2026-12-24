@@ -1,6 +1,7 @@
 #include "iresearch/optimizer/window_self_join.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/aggregate_rewrite_helper.hpp"
+#include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
@@ -209,8 +210,11 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::
 
 	const auto cte_index = optimizer.binder.GenerateTableIndex();
 	std::unique_ptr<LogicalOperator> shared_input;
-	LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
-	auto aggregate_input = deep_copy.TryDeepCopy(*input, PlanCopyRows::MUST_MATCH);
+	std::unique_ptr<LogicalOperator> aggregate_input;
+	if (!CTEInlining::EndsInAggregate(*input)) {
+		LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
+		aggregate_input = deep_copy.TryDeepCopy(*input, PlanCopyRows::MUST_MATCH);
+	}
 	if (!aggregate_input) {
 		const auto types = input->types;
 		const auto names = AggregateRewriteHelper::GenerateColumnNames("window_input", types.size());

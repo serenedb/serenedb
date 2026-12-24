@@ -1099,8 +1099,8 @@ void PipelineBuildState::AddBufferedConsumer(Pipeline &pipeline, PhysicalOperato
 	data->buffered_consumers.emplace_back(pipeline, materialized_source, std::move(cte_dependency), cte, consumer_idx);
 }
 
-static optional_ptr<PipelineBufferedConsumerRecord>
-FindBufferedConsumerBehindProducer(PipelineBuildStateData &data, const PipelineSchedule &schedule) {
+static std::vector<std::reference_wrapper<PipelineBufferedConsumerRecord>>
+FindBufferedConsumersBehindProducer(PipelineBuildStateData &data, const PipelineSchedule &schedule) {
 	auto starts_after_producer = [&](const PipelineBufferedConsumerRecord &record, idx_t execute_stage) {
 		std::vector<bool> visited(schedule.stages.size(), false);
 		std::vector<idx_t> pending {execute_stage};
@@ -1127,6 +1127,7 @@ FindBufferedConsumerBehindProducer(PipelineBuildStateData &data, const PipelineS
 		}
 		return false;
 	};
+	std::vector<std::reference_wrapper<PipelineBufferedConsumerRecord>> result;
 	for (auto &record : data.buffered_consumers) {
 		if (record.demoted) {
 			continue;
@@ -1136,11 +1137,12 @@ FindBufferedConsumerBehindProducer(PipelineBuildStateData &data, const PipelineS
 			if (stage.type == PipelineScheduleStageType::EXECUTE &&
 			    RefersToSameObject(*stage.pipeline, record.pipeline.get()) &&
 			    starts_after_producer(record, stage_idx)) {
-				return &record;
+				result.push_back(record);
+				break;
 			}
 		}
 	}
-	return nullptr;
+	return result;
 }
 
 static optional_ptr<PipelineBufferedConsumerRecord> FindExchangeStarvedBufferedConsumer(
@@ -1511,9 +1513,9 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 		auto schedule = build_schedule();
 		auto cycle = schedule->GetCycle();
 		if (cycle.empty()) {
-			auto behind_producer = FindBufferedConsumerBehindProducer(*data, *schedule);
-			if (behind_producer) {
-				demote_buffered_consumer(*behind_producer);
+			const auto behind_producer = FindBufferedConsumersBehindProducer(*data, *schedule);
+			if (!behind_producer.empty()) {
+				absl::c_for_each(behind_producer, demote_buffered_consumer);
 				continue;
 			}
 			std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>>

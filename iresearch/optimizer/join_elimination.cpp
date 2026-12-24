@@ -13,7 +13,6 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include <utility>
 
@@ -162,13 +161,6 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 		}
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_GET: {
-		auto &get = op.Cast<LogicalGet>();
-		if (get.table_filters.HasFilters()) {
-			pipe_info.has_filter = true;
-		}
-		break;
-	}
 	default:
 		break;
 	}
@@ -298,7 +290,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 
 bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx) {
 	auto &inner_child = inner_idx == 0 ? *left_child : *right_child;
-	if (inner_child.pipe_info.has_filter || join.filter_pushdown) {
+	if (join.filter_pushdown) {
 		return false;
 	}
 	// ensure join output columns only contains outer table columns
@@ -320,8 +312,7 @@ bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_
 	std::vector<ColumnBinding> col_bindings;
 	col_bindings.reserve(join.conditions.size());
 	for (auto &condition : join.conditions) {
-		if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
-		    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+		if (!condition.IsEquality() || condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
 		    condition.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 			return false;
 		}

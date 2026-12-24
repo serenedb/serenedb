@@ -1269,7 +1269,7 @@ yaclib::Task<duckdb::QueryResultState> PgWireSession::DriveQuery(
                     wire && wire->mode != WireSinkContext::Mode::Direct);
   absl::Cleanup driven = [this] {
     this->DriveWrites(false, false);
-    this->ClearDeadline();
+    this->ClearQueryDeadline();
   };
   for (;;) {
     if (wire && !DrainWire(*wire)) {

@@ -132,7 +132,7 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 statement ok
 RESET enable_optimizer;
 
-foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns deliminator
+foreach disabled filter_pushdown cte_filter_pusher cte_inlining unused_columns domain_elimination
 
 statement ok
 SET disabled_optimizers = '${disabled}';

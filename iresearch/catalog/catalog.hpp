@@ -500,6 +500,9 @@ public:
 	virtual bool SupportsMultipleDMLCTEs() const {
 		return false;
 	}
+	virtual bool EnforcesUniqueConstraints() const {
+		return true;
+	}
 	virtual bool SupportsInsertOnConflict() const {
 		return false;
 	}

@@ -71,6 +71,7 @@ void RepeatTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	                         .AddPositionalOnly("count", LogicalType::BIGINT),
 	                     RepeatFunction, RepeatBind, RepeatInit);
 	repeat.cardinality = RepeatCardinality;
+	repeat.stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
 	repeat.table_scan_progress = RepeatProgress;
 	set.AddFunction(repeat);
 }

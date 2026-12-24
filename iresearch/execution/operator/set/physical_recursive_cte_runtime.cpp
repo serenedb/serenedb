@@ -9,19 +9,6 @@
 
 namespace duckdb {
 
-//===--------------------------------------------------------------------===//
-// Recursive CTE Task and Event for optimized execution
-//===--------------------------------------------------------------------===//
-//
-// The normal pipeline scheduler is optimized for one-shot query execution: build the query-wide
-// event graph, allocate PipelineExecutors/tasks, run the pipelines once, then tear that runtime
-// state down. Recursive CTEs repeatedly re-enter the recursive member, often with tiny frontiers,
-// so paying that setup/teardown cost every iteration quickly dominates the actual data processing.
-//
-// The helpers below keep the same pipeline/finalize semantics, but split out a recursive-specific
-// runtime that can reset and reuse executors, selected operator state, and the recursive dependency
-// topology across iterations.
-
 // Recursive iterations often produce small batches. Aim for about half a vector of input per worker
 // before increasing parallelism so scheduler overhead stays low on narrow recursive workloads.
 static constexpr const idx_t RECURSIVE_ROWS_PER_THREAD = STANDARD_VECTOR_SIZE / 2;
@@ -261,17 +248,19 @@ static RecursiveCTEReferenceInfo CountRecursiveReferences(const PhysicalOperator
 	return result;
 }
 
+void PhysicalRecursiveCTE::ClearExecutorPool() {
+	decltype(shared_executor_pool->executors) unused;
+	const absl::MutexLock guard(shared_executor_pool->lock);
+	unused.swap(shared_executor_pool->executors);
+}
+
 void PhysicalRecursiveCTE::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) {
 	op_state.reset();
 	sink_state.reset();
 	recursive_schedule_plan.reset();
 	invariant_recursive_schedule_plan.reset();
 	recursive_meta_pipeline.reset();
-	{
-		D_ASSERT(shared_executor_pool);
-		absl::MutexLock guard(shared_executor_pool->lock);
-		shared_executor_pool->executors.clear();
-	}
+	ClearExecutorPool();
 	recursive_references = RecursiveCTEReferenceInfo();
 	recursive_scans.clear();
 	invariant_meta_pipelines.clear();

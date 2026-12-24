@@ -291,11 +291,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=2) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=6) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
     STREAMING_WINDOW (est=3) Projections: limit_rownum
       COLUMN_DATA_SCAN (est=3)
-    PROJECTION (est=2) Projections: 42
-      HASH_JOIN (est=2) Join Type: INNER; Conditions: row_number IS NOT DISTINCT FROM row_number
+    PROJECTION (est=6) Projections: 42
+      HASH_JOIN (est=6) Join Type: INNER; Conditions: row_number IS NOT DISTINCT FROM row_number
         CTE_SCAN (est=3) CTE Index: 25
         PROJECTION (est=2) Projections: #1
           FILTER (est=2) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
@@ -313,7 +313,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=2) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
+  HASH_JOIN (est=6) Join Type: INNER; Conditions: x IS NOT DISTINCT FROM x
     COLUMN_DATA_SCAN (est=3)
     PROJECTION (est=2) Projections: #1
       FILTER (est=2) Expression: (y < 100)

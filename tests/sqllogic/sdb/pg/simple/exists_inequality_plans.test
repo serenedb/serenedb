@@ -125,3 +125,110 @@ RESET disabled_optimizers;
 
 statement ok
 RESET max_execution_time;
+
+
+# Expressions that can fail on the inner rows alone don't keep the join of every pair.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE visits(id BIGINT NOT NULL, cust INT NOT NULL, ts TIMESTAMP, qty INT, score FLOAT8 NOT NULL);
+
+
+statement ok
+INSERT INTO visits SELECT i, i % 1000, TIMESTAMP '2024-01-01' + (i % 400) * INTERVAL '1 hour', i % 97, i FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM visits a WHERE EXISTS (
+  SELECT b.qty + 1 FROM visits b WHERE b.cust = a.cust AND b.id <> a.id AND b.ts::date = DATE '2024-01-01' AND b.qty + 1 > 5);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=4000) Join Type: SEMI; Conditions: cust = cust, id != id
+    IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, id
+    IRESEARCH_SCAN (est=4000) Table: visits; Projections: id, cust; Column Filter: (ts < '2024-01-02 00:00:00'::TIMESTAMP), (qty > 4)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM visits a WHERE EXISTS (
+  SELECT 1 FROM visits b WHERE b.cust = a.cust AND b.score <> a.score);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=4000) Join Type: SEMI; Conditions: cust = cust, score != score
+    IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, score
+    IRESEARCH_SCAN (est=20000) Table: visits; Projections: score, cust
+
+
+# One that reads the outer row stays above the join that keeps other rows away from it.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM visits a WHERE EXISTS (
+  SELECT 1 FROM visits b WHERE b.cust = a.cust AND b.id <> a.id AND 100 // a.cust > b.qty);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=4000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, id
+    PROJECTION (est=4000) Projections: 42
+      HASH_JOIN (est=4000) Join Type: RIGHT_SEMI; Conditions: id IS NOT DISTINCT FROM id, cust IS NOT DISTINCT FROM cust
+        PROJECTION (est=271441) Projections: id, cust
+          HASH_JOIN (est=271441) Join Type: INNER; Conditions: cust = cust, id != id, qty < (100 // cust)
+            IRESEARCH_SCAN (est=20000) Table: visits; Projections: cust, id, qty
+            HASH_GROUP_BY (est=10000) Groups: #0, #1
+              PROJECTION (est=20000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=20000) CTE Index: 18
+        CTE_SCAN (est=20000) CTE Index: 18
+
+
+# As a value, EXISTS is false for a NULL on the outer side, so a nullable column needs no join of every pair either.
+
+statement ok
+CREATE TABLE readings(id BIGINT NOT NULL, cust INT NOT NULL, qty INT);
+
+
+statement ok
+INSERT INTO readings SELECT i, i % 1000, CASE WHEN i % 10 = 0 THEN NULL ELSE i % 97 END FROM range(2000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT r.id, EXISTS (SELECT 1 FROM visits v WHERE v.cust = r.cust AND v.qty > r.qty) AS more FROM readings r;
+----
+QUERY PLAN
+PROJECTION (est=2000) Projections: #0, COALESCE(#1, false)
+  HASH_JOIN (est=2000) Join Type: MARK; Conditions: cust IS NOT DISTINCT FROM cust, qty < qty
+    IRESEARCH_SCAN (est=2000) Table: readings; Projections: id, cust, qty
+    IRESEARCH_SCAN (est=20000) Table: visits; Projections: qty, cust
+
+
+query
+EXPLAIN (FORMAT compact) SELECT r.id, EXISTS (SELECT 1 FROM visits v WHERE v.qty <> r.qty) AS other FROM readings r;
+----
+QUERY PLAN
+PROJECTION (est=2000) Projections: #0, COALESCE(#1, false)
+  PROJECTION (est=2000) Projections: #0, COALESCE(((qty != #2) OR (qty != #3)), false)
+    CROSS_PRODUCT
+      IRESEARCH_SCAN (est=2000) Table: readings; Projections: id, qty
+      COLUMN_DATA_SCAN (est=1)
+
+
+# IN as a value stays unknown where a NULL decides, unless the query reads unknown as false.
+
+query
+EXPLAIN (FORMAT compact) SELECT r.id, coalesce(r.qty IN (SELECT v.qty FROM visits v WHERE v.cust = r.cust AND v.id > 0), false) AS found FROM readings r WHERE r.id < 50;
+----
+QUERY PLAN
+PROJECTION (est=400) Projections: id, found
+  CTE (est=400) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=400) Table: readings; Projections: id, cust, qty; Column Filter: (id < 50)
+    HASH_JOIN (est=400) Join Type: MARK; Conditions: cust IS NOT DISTINCT FROM cust, qty = #0
+      CTE_SCAN (est=400) CTE Index: 18
+      PROJECTION (est=800) Projections: qty, cust
+        HASH_JOIN (est=800) Join Type: SEMI; Conditions: cust = cust
+          IRESEARCH_SCAN (est=4000) Table: visits; Projections: cust, qty; Column Filter: (id > 0)
+          PERFECT_HASH_GROUP_BY (est=200) Groups: #0
+            PROJECTION (est=400) Projections: #[0.1]
+              CTE_SCAN (est=400) CTE Index: 18

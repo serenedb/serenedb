@@ -314,8 +314,8 @@ WHERE total = (
 );
 ----
 QUERY PLAN
-PROJECTION (est=3) Projections: name, total
-  HASH_JOIN (est=3) Join Type: INNER; Conditions: name IS NOT DISTINCT FROM name, CAST(total AS HUGEINT) = SUBQUERY
+PROJECTION (est=6) Projections: name, total
+  HASH_JOIN (est=6) Join Type: INNER; Conditions: name IS NOT DISTINCT FROM name, CAST(total AS HUGEINT) = SUBQUERY
     COLUMN_DATA_SCAN (est=6)
     HASH_GROUP_BY (est=3) Groups: #0; Aggregates: sum(#1)
       FILTER (est=6) Expression: (name IS NOT NULL)

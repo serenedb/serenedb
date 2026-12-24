@@ -18,6 +18,17 @@ namespace {
 
 enum class RowsOfCopy : uint8_t { None, Same, MayDiffer };
 
+bool DependsOnlyOnRows(const Expression &expression) {
+	static constexpr std::array<std::string_view, 11> EXACT = {
+	    "count",   "count_star",     "min", "max", "sum", "bool_and", "bool_or", "bit_and", "bit_or",
+	    "bit_xor", "sum_no_overflow"};
+	auto &aggregate = expression.Cast<BoundAggregateExpression>();
+	return absl::c_linear_search(EXACT, aggregate.Function().GetName().GetIdentifierName()) &&
+	       absl::c_all_of(aggregate.GetChildren(), [](const std::unique_ptr<Expression> &child) {
+		       return BoundComparisonExpression::EqualityPreservesValueRepresentation(child->GetReturnType());
+	       });
+}
+
 RowsOfCopy ClassifyCopy(LogicalOperator &op) {
 	StackDepth::Check();
 	bool no_input = !op.children.empty();
@@ -47,7 +58,9 @@ RowsOfCopy ClassifyCopy(LogicalOperator &op) {
 			           ? RowsOfCopy::Same
 			           : RowsOfCopy::None;
 		}
-		if (!aggregate.expressions.empty()) {
+		if (!absl::c_all_of(aggregate.expressions, [](const std::unique_ptr<Expression> &expression) {
+			    return DependsOnlyOnRows(*expression);
+		    })) {
 			return RowsOfCopy::MayDiffer;
 		}
 		break;

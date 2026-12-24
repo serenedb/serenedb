@@ -1,9 +1,12 @@
 #include "iresearch/optimizer/empty_result_pullup.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -85,6 +88,14 @@ std::unique_ptr<LogicalOperator> EmptyResultPullup::Optimize(std::unique_ptr<Log
 				op = std::make_unique<LogicalEmptyResult>(std::move(op));
 				break;
 			}
+		}
+		return op;
+	}
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggregate = op->Cast<LogicalAggregate>();
+		if (op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT && !aggregate.groups.empty() &&
+		    absl::c_none_of(aggregate.grouping_sets, &GroupingSet::empty)) {
+			op = std::make_unique<LogicalEmptyResult>(std::move(op));
 		}
 		return op;
 	}

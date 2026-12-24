@@ -2,6 +2,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/parser/expression_map.hpp"
 
 #include <ranges>
 
@@ -151,6 +152,25 @@ void TableFilterSet::PushFilter(ProjectionIndex col_idx, std::unique_ptr<TableFi
 	}
 	entry->second = std::make_unique<ExpressionFilter>(std::make_unique<BoundConjunctionExpression>(
 	    ExpressionType::CONJUNCTION_AND, std::move(existing.expr), std::move(new_filter.expr)));
+}
+
+void TableFilterSet::RemoveRepeatedConjuncts() {
+	for (auto &[column, filter] : filters) {
+		auto &conjunction =
+		    *ExpressionFilter::GetExpressionFilter(*filter, "TableFilterSet::RemoveRepeatedConjuncts").expr;
+		if (!IsConjunctionAnd(conjunction)) {
+			continue;
+		}
+		auto &children = conjunction.Cast<BoundConjunctionExpression>().GetChildrenMutable();
+		std::vector<std::unique_ptr<Expression>> conjuncts;
+		expression_set_t found;
+		for (auto &child : children) {
+			if (found.insert(*child).second) {
+				conjuncts.push_back(std::move(child));
+			}
+		}
+		children = std::move(conjuncts);
+	}
 }
 
 void TableFilterSet::PushMultiColumnFilter(std::unique_ptr<TableFilter> filter) {

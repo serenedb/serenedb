@@ -463,7 +463,7 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(idx_t candidate_coun
 	intermediate_table.InitializeScan(candidate_scan_state);
 	// With materialized values the new finalized rows are buffered until the reuse proof succeeds, so a failed
 	// validation leaves every row's old value in place for the regular delta finalization.
-	const auto buffer_finalized = finalized.Enabled();
+	const auto buffer_finalized = finalized.Enabled() && finalized.RegionWidth() > 0;
 	if (buffer_finalized) {
 		delta.pending_finalized.ResetForReuse();
 		delta.pending_finalized.InitializeAppend(delta.pending_finalized_append_state);

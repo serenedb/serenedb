@@ -22,9 +22,14 @@ namespace duckdb {
 CTEFilterPusher::CTEFilterPusher(Optimizer &optimizer_p) : optimizer(optimizer_p) {
 }
 
+static bool HasMaterializedCTE(const LogicalOperator &op) {
+	return op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+	       absl::c_any_of(op.children,
+	                      [](const std::unique_ptr<LogicalOperator> &child) { return HasMaterializedCTE(*child); });
+}
+
 std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(std::unique_ptr<LogicalOperator> op) {
-	FindWritingDefinitions(*op);
-	if (!has_cte) {
+	if (!HasMaterializedCTE(*op)) {
 		return op;
 	}
 	// Scalar producer pushdown must preserve markers referenced by CTE consumers.
@@ -54,21 +59,12 @@ static bool CallsWritingFunction(const Expression &expr) {
 	       ExpressionIterator::AnyChild(expr, CallsWritingFunction);
 }
 
-bool CTEFilterPusher::FindWritingDefinitions(const LogicalOperator &op) {
+static bool Writes(const LogicalOperator &op) {
 	bool writes = op.HasOwnSideEffects();
 	LogicalOperatorVisitor::EnumerateExpressions(
 	    op, [&](const std::unique_ptr<Expression> *expr) { writes = writes || CallsWritingFunction(**expr); });
-	for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
-		const bool child_writes = FindWritingDefinitions(*op.children[child_idx]);
-		if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE && child_idx == 0) {
-			has_cte = true;
-			if (child_writes) {
-				writing_ctes.insert(op.Cast<LogicalMaterializedCTE>().table_index);
-			}
-		}
-		writes = writes || child_writes;
-	}
-	return writes;
+	return writes ||
+	       absl::c_any_of(op.children, [](const std::unique_ptr<LogicalOperator> &child) { return Writes(*child); });
 }
 
 void CTEFilterPusher::Visit(std::unique_ptr<LogicalOperator> &op,
@@ -156,8 +152,8 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE &cte, std::vector<Consumer
 		return filter_count == 1 && cte.filter_dependency && cte.filter_dependency->MatchesConsumers(references) &&
 		       filtered->ref.get().table_index == cte.filter_dependency->row_scan;
 	};
-	if (filter_count == 0 || writing_ctes.contains(cte.table_index) ||
-	    (filter_count != consumers.size() && !unfiltered_read_the_same_rows())) {
+	if (filter_count == 0 || (filter_count != consumers.size() && !unfiltered_read_the_same_rows()) ||
+	    Writes(*cte.children[0])) {
 		return;
 	}
 

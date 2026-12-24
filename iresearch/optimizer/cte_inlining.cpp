@@ -12,6 +12,7 @@
 
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
+#include "iresearch/planner/subquery/has_volatile_expressions.hpp"
 #include "iresearch/planner/operator/logical_prepare.hpp"
 
 #include "iresearch/function/scalar/generic_functions.hpp"
@@ -149,26 +150,6 @@ static bool EndsInDummyScan(const LogicalOperator &op) {
 	return false;
 }
 
-namespace {
-
-bool ExpressionIsVolatile(const Expression &expr) {
-	if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-	    expr.Cast<BoundFunctionExpression>().Function().GetName() == ErrorFun::Name) {
-		return false;
-	}
-	return expr.IsVolatile(ExpressionIsVolatile);
-}
-
-bool SubtreeIsVolatile(LogicalOperator &op) {
-	bool is_volatile = false;
-	LogicalOperatorVisitor::EnumerateExpressions(op, [&](std::unique_ptr<Expression> *expression) {
-		is_volatile = is_volatile || ExpressionIsVolatile(**expression);
-	});
-	return is_volatile || absl::c_any_of(op.children, [](auto &child) { return SubtreeIsVolatile(*child); });
-}
-
-} // namespace
-
 CTEInlining::SubtreeInfo CTEInlining::TryInlining(std::unique_ptr<LogicalOperator> &op) {
 	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
 		// we are in a prepare statement, if we have to copy an operator during inlining,
@@ -248,7 +229,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(std::unique_ptr<LogicalOper
 	};
 	if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_NEVER) {
 		const bool postgres = Catalog::DefaultCompatibility(optimizer.context) == SqlCompatibility::POSTGRES;
-		if (postgres && SubtreeIsVolatile(*cte.children[0])) {
+		if (postgres && HasVolatileExpressionsIgnoringError(*cte.children[0])) {
 			return kept;
 		}
 		// this CTE is referenced multiple times, but we are not allowed to materialize it

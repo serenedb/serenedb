@@ -146,7 +146,8 @@ public:
 	void Reset();
 	void ResetSink();
 	void ResetSinkForReschedule(idx_t thread_count);
-	void ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators);
+	static void InvalidateOperatorStateForReschedule(ClientContext &client, PhysicalOperator &op);
+	void InitializeOperatorState();
 	void ResetSourceForReschedule();
 	void ResetSource(bool force);
 	void PrepareExternalInput();

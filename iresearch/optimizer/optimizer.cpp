@@ -407,7 +407,8 @@ void Optimizer::RunBuiltInOptimizers() {
 
 	// perform filter pushdown
 	RunOptimizer(OptimizerType::FILTER_PUSHDOWN, [&]() {
-		FilterPushdown filter_pushdown(*this, true, FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS);
+		FilterPushdown filter_pushdown(
+		    *this, {.projection_mode = FilterPushdown::ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS});
 		irs::containers::NodeHashSet<TableIndex> top_bindings;
 		filter_pushdown.CheckMarkToSemi(*plan, top_bindings);
 		plan = filter_pushdown.Rewrite(std::move(plan));

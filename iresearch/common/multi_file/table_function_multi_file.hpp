@@ -448,6 +448,9 @@ public:
 
 	static void CollectMetrics(ClientContext &context, MultiFileGlobalState &gstate, OperatorMetrics &metrics);
 
+	static std::unique_ptr<FunctionData> MultiFileBind(ClientContext &context, TableFunctionBindInput &input,
+	                                                   std::vector<LogicalType> &return_types,
+	                                                   std::vector<Identifier> &names);
 	//! Bind a multi-file scan over the given single-file function. Use this to build a "bind" of your own when the
 	//! function may be bound through a TableFunction that is not the one this wrapper created - the wrapped
 	//! function is then taken from here rather than from the function being bound

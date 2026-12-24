@@ -371,6 +371,9 @@ QueryResultState ClientContext::ExecuteTaskInternal(ClientContextLock &lock, Bas
 			throw InterruptException();
 		}
 		auto state = active_query->executor->ExecuteTask(std::move(on_reschedule_arg));
+		if (state == QueryResultState::BLOCKED || state == QueryResultState::NO_TASKS_AVAILABLE) {
+			InterruptCheck();
+		}
 		UpdateProgressInternal(state);
 		return state;
 	} catch (std::exception &ex) {

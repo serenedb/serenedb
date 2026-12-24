@@ -32,6 +32,8 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/time_point.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -436,12 +438,29 @@ class StreamTransport : public TransportBase {
     co_return {};
   }
 
-  void SetDeadline(Clock::time_point at) {
-    _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
+  void SetDeadline(Clock::time_point at, bool wakes = false) {
+    const auto ticks = at.time_since_epoch().count();
+    _deadline_wakes.store(wakes, std::memory_order_relaxed);
+    _deadline.store(ticks, std::memory_order_seq_cst);
     if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
       asio_ns::post(_stream.Lowest().get_executor(),
                     [this, pin = Pin()] { WaitTimer(); });
+    } else if (ticks < _timer_at.load(std::memory_order_seq_cst)) {
+      asio_ns::post(_stream.Lowest().get_executor(),
+                    [this, pin = Pin()] { _timer.cancel(); });
     }
+  }
+
+  ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
+    if (const auto& deadline = context.query_deadline;
+        deadline.IsValid() && Deadline() == Clock::time_point{}) {
+      const auto left =
+        static_cast<int64_t>(deadline.GetIndex()) - duckdb::TimePoint::Now();
+      SetDeadline(Clock::now() +
+                    std::chrono::nanoseconds{duckdb::TimePoint::ToNanos(left)},
+                  true);
+    }
+    return Park();
   }
 
   void ClearDeadline() { _deadline.store(0, std::memory_order_release); }
@@ -876,16 +895,21 @@ class StreamTransport : public TransportBase {
       }
       return;
     }
+    _timer_at.store(at, std::memory_order_seq_cst);
+    if (_deadline.load(std::memory_order_seq_cst) != at) {
+      WaitTimer();
+      return;
+    }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
     _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
-      if (ec) {
-        _timer_running.store(false, std::memory_order_release);
-        return;
-      }
-      const auto at = _deadline.load(std::memory_order_acquire);
-      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
-        _deadline.store(0, std::memory_order_release);
-        Self().OnDeadline();
+      auto at = _deadline.load(std::memory_order_acquire);
+      if (!ec && at != 0 && Clock::now().time_since_epoch().count() >= at &&
+          _deadline.compare_exchange_strong(at, 0, std::memory_order_acq_rel)) {
+        if (_deadline_wakes.load(std::memory_order_relaxed)) {
+          _task->RequestRun();
+        } else {
+          Self().OnDeadline();
+        }
       }
       WaitTimer();
     });
@@ -893,6 +917,8 @@ class StreamTransport : public TransportBase {
 
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
+  std::atomic<int64_t> _timer_at{0};
+  std::atomic<bool> _deadline_wakes{false};
   std::atomic<bool> _timer_running{false};
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};

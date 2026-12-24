@@ -1,0 +1,131 @@
+# Filters above a recursive query on columns that every step passes on unchanged, on other columns, and on both.
+
+statement ok
+CREATE TABLE gr(root INT);
+
+
+statement ok
+INSERT INTO gr SELECT generate_series(1, 6);
+
+
+statement ok
+CREATE TABLE ge(src INT, dst INT);
+
+
+statement ok
+INSERT INTO ge VALUES (1, 2), (2, 3), (3, 1), (2, 4), (4, 5), (5, 6), (6, 4), (3, 3);
+
+
+query
+WITH RECURSIVE w(root, node, depth) AS (
+  SELECT root, root, 0 FROM gr
+  UNION ALL
+  SELECT w.root, e.dst, w.depth + 1 FROM w JOIN ge e ON e.src = w.node WHERE w.depth < 4)
+SELECT root, count(*) AS n, sum(node) AS nodes, max(depth) AS depth FROM w
+WHERE root IN (2, 5) AND depth > 0 GROUP BY root ORDER BY root;
+----
+root	n	nodes	depth
+2	15	45	4
+5	4	21	4
+
+
+# UNION ends at the cycles of the graph.
+
+query
+WITH RECURSIVE w(root, node) AS (
+  SELECT root, root FROM gr
+  UNION
+  SELECT w.root, e.dst FROM w JOIN ge e ON e.src = w.node)
+SELECT root, node FROM w WHERE root > 4 ORDER BY root, node;
+----
+root	node
+5	4
+5	5
+5	6
+6	4
+6	5
+6	6
+
+
+query
+WITH RECURSIVE w(root, node) AS (
+  SELECT root, root FROM gr
+  UNION
+  SELECT w.root, e.dst FROM w JOIN ge e ON e.src = w.node)
+SELECT root, count(*) AS n FROM w WHERE node = 4 OR root = 1 GROUP BY root ORDER BY root;
+----
+root	n
+1	6
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+# Columns that change places are not unchanged.
+
+query
+WITH RECURSIVE w(a, b, n) AS (
+  SELECT root, root + 10, 0 FROM gr
+  UNION ALL
+  SELECT w.b, w.a, w.n + 1 FROM w WHERE w.n < 3)
+SELECT n, count(*) AS c, sum(b) AS s FROM w WHERE a = 2 GROUP BY n ORDER BY n;
+----
+n	c	s
+0	1	12
+2	1	12
+
+
+# The window sees the rows of all roots.
+
+query
+WITH RECURSIVE w(root, n) AS (
+  SELECT root, 1::BIGINT FROM gr
+  UNION ALL
+  SELECT w.root, w.n + rank() OVER (ORDER BY w.root) FROM w WHERE w.n < 5)
+SELECT count(*) AS c, sum(n) AS s FROM w WHERE root = 6;
+----
+c	s
+2	8
+
+
+# Two readers with filters of their own.
+
+query
+WITH RECURSIVE w(root, n) AS (
+  SELECT root, 0 FROM gr WHERE root < 4
+  UNION ALL
+  SELECT root, n + 1 FROM (SELECT w.root, w.n FROM w WHERE w.n < 2) s)
+SELECT count(*) AS c, sum(n) AS s FROM w a
+WHERE root = 3 AND EXISTS (SELECT 1 FROM w b WHERE b.root = 1 AND b.n = a.n);
+----
+c	s
+3	3
+
+
+# The seed computes the unchanged column.
+
+query
+WITH RECURSIVE w(tag, node) AS (
+  SELECT 'r' || root, root FROM gr
+  UNION
+  SELECT w.tag, e.dst FROM w JOIN ge e ON e.src = w.node)
+SELECT tag, count(*) AS n FROM w WHERE tag LIKE '%3' OR tag = 'r6' GROUP BY tag ORDER BY tag;
+----
+tag	n
+r3	6
+r6	3
+
+
+# A filter that would fail for a root that another filter removes.
+
+query
+WITH RECURSIVE w(root, node) AS (
+  SELECT root - 1, root FROM gr
+  UNION
+  SELECT w.root, e.dst FROM w JOIN ge e ON e.src = w.node AND e.dst < 5)
+SELECT count(*) AS n FROM w WHERE root > 0 AND 10 / root > 4;
+----
+n
+8

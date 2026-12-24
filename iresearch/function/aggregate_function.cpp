@@ -83,6 +83,44 @@ void AggregateFinalizeInputData::InitializeLocalState() {
 	}
 }
 
+AggregateStateValueRead AggregateStateValueRead::FromField(const AggregateStateField &root, idx_t state_size) {
+	AggregateStateValueRead result;
+	// Optional wrappers share their parent's base, struct members are relative to the struct's base
+	idx_t base = 0;
+	std::reference_wrapper<const AggregateStateField> field = root;
+	while (field.get().kind != AggregateFieldKind::PRIMITIVE) {
+		auto &current = field.get();
+		if (current.children.size() != 1) {
+			throw InternalException("AggregateStateValueRead: the state holds no single plain value");
+		}
+		switch (current.kind) {
+		case AggregateFieldKind::OPTIONAL_VALUE:
+			if (result.flag_count == MAX_FLAGS) {
+				throw InternalException("AggregateStateValueRead: unsupported optional nesting");
+			}
+			result.flag_offsets[result.flag_count++] = base + current.field_offset;
+			break;
+		case AggregateFieldKind::STRUCT:
+			base += current.field_offset;
+			break;
+		default:
+			throw InternalException("AggregateStateValueRead: the state holds no single plain value");
+		}
+		field = current.children[0];
+	}
+	result.value_offset = base + field.get().field_offset;
+	result.value_width = field.get().field_size;
+	if (result.value_offset + result.value_width > state_size) {
+		throw InternalException("AggregateStateValueRead: the value lies outside the state");
+	}
+	for (idx_t flag_idx = 0; flag_idx < result.flag_count; flag_idx++) {
+		if (result.flag_offsets[flag_idx] >= state_size) {
+			throw InternalException("AggregateStateValueRead: a flag lies outside the state");
+		}
+	}
+	return result;
+}
+
 bool AggregateFunctionProperties::operator==(const AggregateFunctionProperties &rhs) const {
 	return FunctionProperties::operator==(rhs) && order_dependent == rhs.order_dependent &&
 	       distinct_dependent == rhs.distinct_dependent && single_value_identity == rhs.single_value_identity &&
@@ -95,11 +133,11 @@ bool AggregateFunctionCallbacks::operator==(const AggregateFunctionCallbacks &rh
 	       init_local_state_finalize == rhs.init_local_state_finalize && cluster_update == rhs.cluster_update &&
 	       window == rhs.window && window_init == rhs.window_init && window_batch == rhs.window_batch &&
 	       frame_kernels == rhs.frame_kernels && bind == rhs.bind && unbind == rhs.unbind &&
-	       destructor == rhs.destructor && statistics == rhs.statistics &&
-	       serialize == rhs.serialize && deserialize == rhs.deserialize && direct_rewrite == rhs.direct_rewrite &&
-	       rewrite == rhs.rewrite && rewrite_policy == rhs.rewrite_policy &&
-	       rewrite_optimizer_type == rhs.rewrite_optimizer_type && rewrite_cost == rhs.rewrite_cost &&
-	       get_state_type == rhs.get_state_type && export_aggregate_state == rhs.export_aggregate_state &&
+	       destructor == rhs.destructor && statistics == rhs.statistics && serialize == rhs.serialize &&
+	       deserialize == rhs.deserialize && direct_rewrite == rhs.direct_rewrite && rewrite == rhs.rewrite &&
+	       rewrite_policy == rhs.rewrite_policy && rewrite_optimizer_type == rhs.rewrite_optimizer_type &&
+	       rewrite_cost == rhs.rewrite_cost && get_state_type == rhs.get_state_type &&
+	       state_value_read == rhs.state_value_read && export_aggregate_state == rhs.export_aggregate_state &&
 	       import_aggregate_state == rhs.import_aggregate_state;
 }
 

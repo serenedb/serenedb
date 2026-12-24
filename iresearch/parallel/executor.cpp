@@ -24,24 +24,21 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
-#include <algorithm>
 #include <chrono>
 
 namespace duckdb {
 
 Executor::DriverScope::DriverScope(Executor &executor_p) : executor(executor_p) {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	executor.drivers.push_back(ThreadUtil::GetThreadId());
+	D_ASSERT(executor.driver == std::thread::id());
+	executor.driver = ThreadUtil::GetThreadId();
 }
 
 Executor::DriverScope::~DriverScope() {
 	absl::MutexLock slot_lock(executor.inline_task_lock);
-	auto entry = std::find(executor.drivers.rbegin(), executor.drivers.rend(), ThreadUtil::GetThreadId());
-	D_ASSERT(entry != executor.drivers.rend());
-	executor.drivers.erase(std::next(entry).base());
+	executor.driver = std::thread::id();
 }
 
 bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
@@ -53,7 +50,7 @@ bool Executor::TrySubmitInlineTask(const std::shared_ptr<Task> &task_p) {
 		if (inline_task) {
 			return false;
 		}
-		if (absl::c_linear_search(drivers, ThreadUtil::GetThreadId())) {
+		if (driver == ThreadUtil::GetThreadId()) {
 			inline_task = task_p;
 			// The slot bypasses ConcurrentQueue::Enqueue, which normally stamps the
 			// token (the ProcessPartial reschedule path reads it).
@@ -413,30 +410,6 @@ void Executor::CancelTasks() {
 	}
 }
 
-bool Executor::WorkOnTasks() {
-	auto &scheduler = TaskScheduler::GetScheduler(context);
-	DriverScope driver_scope(*this);
-
-	bool did_work = false;
-	for (;;) {
-		std::shared_ptr<Task> task_from_producer;
-		{
-			absl::MutexLock slot_lock(inline_task_lock);
-			task_from_producer = std::move(inline_task);
-		}
-		if (!task_from_producer && !scheduler.GetTaskFromProducer(*producer, task_from_producer)) {
-			break;
-		}
-		did_work = true;
-		auto res = task_from_producer->Execute(TaskExecutionMode::PROCESS_ALL);
-		if (res == TaskExecutionResult::TASK_BLOCKED) {
-			task_from_producer->Deschedule();
-		}
-		task_from_producer.reset();
-	}
-	return did_work;
-}
-
 void Executor::UnregisterTask() {
 	auto tasks = executor_tasks.load(std::memory_order_relaxed);
 	while (tasks > 1) {
@@ -457,10 +430,6 @@ void Executor::WakeWaiters() {
 }
 
 void Executor::WaitForTask() {
-	WaitForTask([] { return false; });
-}
-
-void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 	static constexpr std::chrono::microseconds WAIT_TIME_MS = std::chrono::microseconds(WAIT_TIME * 1000);
 	auto begin = TimePoint::Tick();
 	idx_t epoch;
@@ -472,7 +441,7 @@ void Executor::WaitForTask(absl::FunctionRef<bool()> is_done) {
 			const absl::MutexLock producer_guard(producer->producer_lock);
 			epoch = producer->epoch;
 		}
-		if (ExecutionIsFinished() || is_done()) {
+		if (ExecutionIsFinished()) {
 			return;
 		}
 		if (ResultCollectorIsBlocked()) {
@@ -646,8 +615,7 @@ QueryResultState Executor::IdleState(std::function<void()> on_reschedule_arg) {
 	{
 		absl::MutexLock slot_lock(inline_task_lock);
 		if (inline_task) {
-			// A concurrent driver (e.g. a cancelling thread inside
-			// WorkOnTasks) filled the bypass slot after our fetch; loop
+			// Another thread filled the bypass slot after our fetch; loop
 			// around instead of parking past it.
 			return QueryResultState::NOT_READY;
 		}

@@ -31,7 +31,7 @@ BaseTableFunction::BaseTableFunction(table_function_t function_, table_function_
       pushdown_complex_filter(nullptr), pushdown_expression(nullptr), to_string(nullptr), table_scan_progress(nullptr),
       get_partition_data(nullptr), get_bind_info(nullptr), projection_expression_pushdown(nullptr),
       get_multi_file_reader(nullptr), supports_pushdown_type(nullptr), supports_pushdown_extract(nullptr),
-      is_repeatable(nullptr), get_partition_info(nullptr), get_partition_stats(nullptr), get_virtual_columns(nullptr),
+      get_partition_info(nullptr), get_partition_stats(nullptr), get_virtual_columns(nullptr),
       get_row_id_columns(nullptr), set_scan_order(nullptr), serialize(nullptr), deserialize(nullptr),
       projection_pushdown(false), filter_pushdown(false), filter_prune(false), sampling_pushdown(false),
       late_materialization(false), return_type(TableFunctionReturnType::TABLE_RETURNING_FUNCTION) {
@@ -111,7 +111,7 @@ BoundTableFunction::BoundTableFunction(std::shared_ptr<const TableFunction> func
 	supports_pushdown_type = function.supports_pushdown_type;
 	supports_pushdown_filter = function.supports_pushdown_filter;
 	supports_pushdown_extract = function.supports_pushdown_extract;
-	is_repeatable = function.is_repeatable;
+	stability = function.stability;
 	get_partition_info = function.get_partition_info;
 	get_partition_stats = function.get_partition_stats;
 	get_virtual_columns = function.get_virtual_columns;
@@ -218,7 +218,7 @@ bool BaseTableFunction::operator==(const BaseTableFunction &rhs) const {
 	       get_partition_data == rhs.get_partition_data && get_bind_info == rhs.get_bind_info &&
 	       projection_expression_pushdown == rhs.projection_expression_pushdown &&
 	       get_multi_file_reader == rhs.get_multi_file_reader && supports_pushdown_type == rhs.supports_pushdown_type &&
-	       is_repeatable == rhs.is_repeatable && get_partition_info == rhs.get_partition_info &&
+	       stability == rhs.stability && get_partition_info == rhs.get_partition_info &&
 	       get_partition_stats == rhs.get_partition_stats && get_virtual_columns == rhs.get_virtual_columns &&
 	       get_row_id_columns == rhs.get_row_id_columns && serialize == rhs.serialize &&
 	       deserialize == rhs.deserialize && verify_serialization == rhs.verify_serialization &&

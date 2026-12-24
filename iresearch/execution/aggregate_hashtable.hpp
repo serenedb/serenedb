@@ -154,7 +154,8 @@ public:
 	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
 	                          std::vector<LogicalType> payload_types, std::vector<AggregateObject> aggregates,
 	                          idx_t initial_capacity = InitialCapacity(), idx_t radix_bits = 0,
-	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES,
+	                          idx_t trailing_region_width = 0);
 	GroupedAggregateHashTable(ClientContext &context, Allocator &allocator, std::vector<LogicalType> group_types,
 	                          TupleDataValidityType group_validity = TupleDataValidityType::CAN_HAVE_NULL_VALUES);
 	~GroupedAggregateHashTable() override;
@@ -285,6 +286,8 @@ public:
 
 private:
 	ClientContext &context;
+	//! Zeroes the layout's trailing region of freshly created rows so owners find defined bytes
+	void ZeroTrailingRegion(Vector &row_locations, idx_t count) const;
 	//! Efficiently matches groups
 	RowMatcher row_matcher;
 

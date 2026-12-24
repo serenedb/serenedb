@@ -402,6 +402,7 @@ AggregateFunction GetFirstAggregateTemplated(const LogicalType &type) {
 	using OP = FirstFunction<LAST, SKIP_NULLS>;
 	AggregateFunction::WireFrameKernels<AggregateUnaryFrameReader<FirstState<T>, T, OP>, FirstState<T>, T, OP>(result);
 	AggregateFunction::WireStructStateType<FirstState<T>>(result);
+	result.SetPlainStateValue<FirstState<T>>();
 	return result;
 }
 

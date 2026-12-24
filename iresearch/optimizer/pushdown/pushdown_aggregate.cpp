@@ -30,7 +30,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 
 	// pushdown into AGGREGATE and GROUP BY
 	// we cannot push expressions that refer to the aggregate
-	FilterPushdown child_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown child_pushdown(optimizer, options);
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
 		if (f.bindings.find(aggr.aggregate_index) != f.bindings.end()) {
@@ -74,13 +74,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownAggregate(std::unique_p
 		const bool throwing_group =
 		    ReferencesExpression(aggr, *f.filter, [](const Expression &group_expr) { return group_expr.CanThrow(); });
 		if (ReferencesVolatileExpression(aggr, *f.filter) ||
-		    (throwing_group && projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
+		    (throwing_group && options.projection_mode != ProjectionMode::REWRITE_COMPUTED_EXPRESSIONS)) {
 			// Keep volatile evaluation counts and the rows seen by throwing group expressions unchanged.
 			continue;
 		}
 		// no aggregate! we can push this down
 		// rewrite any group bindings within the filter
-		bool composes_group = projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
+		bool composes_group = options.projection_mode != ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS &&
 		                      ReferencesComputedExpression(aggr, *f.filter);
 		auto composed = ReplaceGroupBindings(aggr, throwing_group ? f.filter->Copy() : std::move(f.filter));
 		// add the filter to the child node

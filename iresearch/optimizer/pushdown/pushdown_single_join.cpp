@@ -9,8 +9,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSingleJoin(std::unique_
                                                                irs::containers::NodeHashSet<TableIndex> &left_bindings,
                                                                irs::containers::NodeHashSet<TableIndex> &right_bindings) {
 	D_ASSERT(op->Cast<LogicalJoin>().join_type == JoinType::SINGLE);
-	FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
-	FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown left_pushdown(optimizer, options);
+	FilterPushdown right_pushdown(optimizer, options);
 	// now check the set of filters
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto side = JoinSide::GetJoinSide(filters[i]->bindings, left_bindings, right_bindings);

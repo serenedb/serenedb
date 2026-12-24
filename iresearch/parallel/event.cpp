@@ -38,7 +38,6 @@ void Event::Finish() {
 		parent->CompleteDependency();
 	}
 	FinalizeFinish();
-	executor.WakeWaiters();
 }
 
 void Event::AddDependency(Event &event) {
@@ -75,6 +74,17 @@ void Event::InsertEvent(std::shared_ptr<Event> replacement_event) {
 #endif
 	replacement_event->AddDependency(*this);
 	executor.AddEvent(std::move(replacement_event));
+}
+
+std::shared_ptr<Event> Event::LastInsertedEvent() const {
+	std::shared_ptr<Event> last;
+	for (auto event = this; !event->parents.empty(); event = last.get()) {
+		last = event->parents.back().lock();
+		if (!last) {
+			throw InterruptException();
+		}
+	}
+	return last;
 }
 
 void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {

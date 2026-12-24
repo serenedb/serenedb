@@ -27,8 +27,14 @@ public:
 		PRESERVE_COMPUTED_EXPRESSIONS
 	};
 
-	explicit FilterPushdown(Optimizer &optimizer, bool convert_mark_joins = true,
-	                        ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS);
+	struct Options {
+		bool convert_mark_joins = true;
+		bool extend_scan_filters = true;
+		ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
+	};
+
+	explicit FilterPushdown(Optimizer &optimizer);
+	FilterPushdown(Optimizer &optimizer, Options options);
 
 	//! Perform filter pushdown
 	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
@@ -61,8 +67,7 @@ public:
 private:
 	Optimizer &optimizer;
 	FilterCombiner combiner;
-	bool convert_mark_joins;
-	ProjectionMode projection_mode;
+	Options options;
 
 	std::vector<std::unique_ptr<Filter>> filters;
 	//! Push down a LogicalAggregate op
@@ -92,6 +97,7 @@ private:
 	std::unique_ptr<LogicalOperator> PushdownLimit(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalWindow op
 	std::unique_ptr<LogicalOperator> PushdownWindow(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PushdownRecursiveCTE(std::unique_ptr<LogicalOperator> op);
 	//! Push down a LogicalSecureView op
 	std::unique_ptr<LogicalOperator> PushdownSecureView(std::unique_ptr<LogicalOperator> op);
 	//! Remove the filters carrying a barrier from the current filter set and return them

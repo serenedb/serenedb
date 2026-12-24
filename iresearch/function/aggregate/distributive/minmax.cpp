@@ -33,40 +33,47 @@ struct MinMaxState {
 	bool is_set;
 };
 
+template <typename T, typename OP>
+AggregateFunction GetPlainMinMax(const LogicalType &type) {
+	AggregateFunction function = AggregateFunction::UnaryAggregate<MinMaxState<T>, T, T, OP>(type, type);
+	function.SetPlainStateValue<MinMaxState<T>>();
+	return function;
+}
+
 template <class OP>
 static AggregateFunction GetUnaryAggregate(const LogicalType &type) {
 	if (type.id() == LogicalTypeId::TIME_TZ) {
-		return AggregateFunction::UnaryAggregate<MinMaxState<dtime_tz_t>, dtime_tz_t, dtime_tz_t, OP>(type, type);
+		return GetPlainMinMax<dtime_tz_t, OP>(type);
 	}
 	switch (type.InternalType()) {
 	case PhysicalType::BOOL:
-		return AggregateFunction::UnaryAggregate<MinMaxState<int8_t>, int8_t, int8_t, OP>(type, type);
+		return GetPlainMinMax<int8_t, OP>(type);
 	case PhysicalType::INT8:
-		return AggregateFunction::UnaryAggregate<MinMaxState<int8_t>, int8_t, int8_t, OP>(type, type);
+		return GetPlainMinMax<int8_t, OP>(type);
 	case PhysicalType::INT16:
-		return AggregateFunction::UnaryAggregate<MinMaxState<int16_t>, int16_t, int16_t, OP>(type, type);
+		return GetPlainMinMax<int16_t, OP>(type);
 	case PhysicalType::INT32:
-		return AggregateFunction::UnaryAggregate<MinMaxState<int32_t>, int32_t, int32_t, OP>(type, type);
+		return GetPlainMinMax<int32_t, OP>(type);
 	case PhysicalType::INT64:
-		return AggregateFunction::UnaryAggregate<MinMaxState<int64_t>, int64_t, int64_t, OP>(type, type);
+		return GetPlainMinMax<int64_t, OP>(type);
 	case PhysicalType::UINT8:
-		return AggregateFunction::UnaryAggregate<MinMaxState<uint8_t>, uint8_t, uint8_t, OP>(type, type);
+		return GetPlainMinMax<uint8_t, OP>(type);
 	case PhysicalType::UINT16:
-		return AggregateFunction::UnaryAggregate<MinMaxState<uint16_t>, uint16_t, uint16_t, OP>(type, type);
+		return GetPlainMinMax<uint16_t, OP>(type);
 	case PhysicalType::UINT32:
-		return AggregateFunction::UnaryAggregate<MinMaxState<uint32_t>, uint32_t, uint32_t, OP>(type, type);
+		return GetPlainMinMax<uint32_t, OP>(type);
 	case PhysicalType::UINT64:
-		return AggregateFunction::UnaryAggregate<MinMaxState<uint64_t>, uint64_t, uint64_t, OP>(type, type);
+		return GetPlainMinMax<uint64_t, OP>(type);
 	case PhysicalType::INT128:
-		return AggregateFunction::UnaryAggregate<MinMaxState<hugeint_t>, hugeint_t, hugeint_t, OP>(type, type);
+		return GetPlainMinMax<hugeint_t, OP>(type);
 	case PhysicalType::UINT128:
-		return AggregateFunction::UnaryAggregate<MinMaxState<uhugeint_t>, uhugeint_t, uhugeint_t, OP>(type, type);
+		return GetPlainMinMax<uhugeint_t, OP>(type);
 	case PhysicalType::FLOAT:
-		return AggregateFunction::UnaryAggregate<MinMaxState<float>, float, float, OP>(type, type);
+		return GetPlainMinMax<float, OP>(type);
 	case PhysicalType::DOUBLE:
-		return AggregateFunction::UnaryAggregate<MinMaxState<double>, double, double, OP>(type, type);
+		return GetPlainMinMax<double, OP>(type);
 	case PhysicalType::INTERVAL:
-		return AggregateFunction::UnaryAggregate<MinMaxState<interval_t>, interval_t, interval_t, OP>(type, type);
+		return GetPlainMinMax<interval_t, OP>(type);
 	default:
 		throw InternalException("Unimplemented type for min/max aggregate");
 	}

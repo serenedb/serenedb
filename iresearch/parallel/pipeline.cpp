@@ -400,6 +400,10 @@ void Pipeline::PrepareFinalize() {
 
 void Pipeline::ResetSinkAndOperators() {
 	ResetSink();
+	InitializeOperatorState();
+}
+
+void Pipeline::InitializeOperatorState() {
 	for (auto &op_ref : operators) {
 		auto &op = op_ref.get();
 		absl::MutexLock guard(op.lock);
@@ -415,20 +419,13 @@ void Pipeline::Reset() {
 	initialized = true;
 }
 
-void Pipeline::ResetOperatorsForReschedule(reference_set_t<PhysicalOperator> &reset_operators) {
-	auto &client = GetClientContext();
-	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
-	for (auto &op_ref : operators) {
-		auto &op = op_ref.get();
-		if (!reset_operators.insert(op).second) {
-			continue;
-		}
-		absl::MutexLock guard(op.lock);
-		if (allow_reuse && op.op_state && op.ResetGlobalOperatorState(client, *op.op_state)) {
-			continue;
-		}
-		op.op_state = op.GetGlobalOperatorState(client);
+void Pipeline::InvalidateOperatorStateForReschedule(ClientContext &client, PhysicalOperator &op) {
+	absl::MutexLock guard(op.lock);
+	if (op.op_state && !SDB_FAILURE_ARMED("disable_caching_operators") &&
+	    op.ResetGlobalOperatorState(client, *op.op_state)) {
+		return;
 	}
+	op.op_state.reset();
 }
 
 void Pipeline::ResetSourceForReschedule() {

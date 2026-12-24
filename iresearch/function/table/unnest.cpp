@@ -102,6 +102,7 @@ void UnnestTableFunction::RegisterFunction(BuiltinFunctions &set) {
 	    "unnest", FunctionSignature().AddPositionalOnly("list", LogicalType::ANY).AddArgs("lists", LogicalType::ANY),
 	    nullptr, UnnestBind, UnnestInit, UnnestLocalInit);
 	unnest_function.in_out_function = UnnestFunction;
+	unnest_function.stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
 	unnest_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 	set.AddFunction(unnest_function);
 }

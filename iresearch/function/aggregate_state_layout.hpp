@@ -442,6 +442,47 @@ struct IsStructStateType : std::false_type {};
 template <class... Ts>
 struct IsStructStateType<StructStateType<Ts...>> : std::true_type {};
 
+//! The C++ type of the single value a state layout holds: optionals and single-field structs are unwrapped, and a
+//! StateTypedValue yields its physical type. void when the layout holds no single value (several fields, sort keys,
+//! lists).
+template <class T, class = void>
+struct StateLayoutValue {
+	using type = T;
+};
+template <class T>
+struct StateLayoutValue<T, std::enable_if_t<HasStructStateType<T>::value>> {
+	using type = typename StateLayoutValue<typename T::STATE_TYPE>::type;
+};
+template <class T>
+struct StateLayoutValue<OptionalStateType<T>> {
+	using type = typename StateLayoutValue<T>::type;
+};
+template <class T>
+struct StateLayoutValue<StructStateType<T>> {
+	using type = typename StateLayoutValue<T>::type;
+};
+template <class... Ts>
+struct StateLayoutValue<StructStateType<Ts...>, std::enable_if_t<sizeof...(Ts) != 1>> {
+	using type = void;
+};
+template <class T, class SOURCE>
+struct StateLayoutValue<StateTypedValue<T, SOURCE>> {
+	using type = T;
+};
+template <class SOURCE, OrderType ORDER>
+struct StateLayoutValue<StateSortKey<SOURCE, ORDER>> {
+	using type = void;
+};
+template <class SOURCE>
+struct StateLayoutValue<StateListType<SOURCE>> {
+	using type = void;
+};
+
+//! Detection trait: true when the layout of STATE holds a single scalar value that a plain copy finalizes - strings,
+//! pointers, sort keys and lists are excluded, their values need more than a copy of the state bytes.
+template <class STATE>
+struct HasScalarStateLayoutValue : HasPrimitiveLogicalType<typename StateLayoutValue<STATE>::type> {};
+
 //! Build an AggregateStateField for a compile-time state type T, with field_offset=0.
 //! field_size is always set to the physical byte size of T's data (see kind docs for details).
 //!
@@ -546,6 +587,35 @@ struct AggregateStateLayout {
 	idx_t total_state_size = 0;
 	//! Constant values for arguments that must be re-bound with a specific constant rather than only the type
 	irs::containers::NodeHashMap<idx_t, Value> constant_parameters;
+};
+
+struct AggregateStateValueRead {
+	static constexpr idx_t MAX_FLAGS = 2;
+
+	idx_t value_offset = 0;
+	//! Byte width of the value, zero when the layout has no such read
+	idx_t value_width = 0;
+	idx_t flag_count = 0;
+	idx_t flag_offsets[MAX_FLAGS] = {};
+
+	bool IsValid() const {
+		return value_width != 0;
+	}
+	//! Derives the read of a state of state_size bytes from its layout; throws when the layout describes no single
+	//! constant-size value or a value or flag outside the state.
+	DUCKDB_API static AggregateStateValueRead FromField(const AggregateStateField &field, idx_t state_size);
+
+	//! Copies the value of the state at state_ptr to target; returns false when the value is NULL
+	template <idx_t WIDTH, idx_t FLAG_COUNT>
+	inline bool Read(const_data_ptr_t state_ptr, data_ptr_t target) const {
+		for (idx_t flag_idx = 0; flag_idx < FLAG_COUNT; flag_idx++) {
+			if (state_ptr[flag_offsets[flag_idx]] == 0) {
+				return false;
+			}
+		}
+		memcpy(target, state_ptr + value_offset, WIDTH);
+		return true;
+	}
 };
 
 } // namespace duckdb

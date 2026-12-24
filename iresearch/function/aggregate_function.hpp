@@ -225,7 +225,7 @@ public:
 	aggregate_combine_t GetStateCombineCallback() const { return combine; }
 	bool HasStateCombineCallback() const { return combine != nullptr; }
 
-	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; frame_kernels = nullptr; }
+	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; frame_kernels = nullptr; state_value_read = nullptr; }
 	aggregate_finalize_t GetStateFinalizeCallback() const { return finalize; }
 	bool HasStateFinalizeCallback() const { return finalize != nullptr; }
 
@@ -328,6 +328,7 @@ public:
 	aggregate_rewrite_cost_t rewrite_cost = nullptr;
 
 	aggregate_get_state_type_t get_state_type = nullptr;
+	const AggregateStateValueRead *state_value_read = nullptr;
 
 	//! Explicit state export/import callbacks for states a static field layout cannot describe (e.g. a hash map).
 	//! Must be set together; export acts as the finalize in state-export mode.
@@ -440,6 +441,8 @@ public: // Callbacks
 	auto HasStateFinalizeCallback() const -> bool { return callbacks.finalize != nullptr; }
 	auto GetStateFinalizeCallback() const -> aggregate_finalize_t { return callbacks.finalize; }
 	auto SetStateFinalizeCallback(aggregate_finalize_t callback) -> void { callbacks.SetStateFinalizeCallback(callback); }
+
+	auto GetStateValueRead() const -> const AggregateStateValueRead * { return callbacks.state_value_read; }
 
 	auto HasInitLocalStateFinalizeCallback() const -> bool { return callbacks.init_local_state_finalize != nullptr; }
 	auto GetInitLocalStateFinalizeCallback() const -> aggregate_init_local_state_finalize_t { return callbacks.init_local_state_finalize; }
@@ -628,6 +631,23 @@ public:
 		callbacks.get_state_type = get_state_type_callback;
 		callbacks.export_aggregate_state = export_aggregate_state_callback;
 		callbacks.import_aggregate_state = import_aggregate_state_callback;
+		return *this;
+	}
+
+	template <class STATE>
+	AggregateFunction &SetPlainStateValue() {
+		static_assert(HasScalarStateLayoutValue<STATE>::value,
+		              "The layout of the state must hold a single plain value");
+		static const auto read = AggregateStateValueRead::FromField(
+		    [] {
+			    if constexpr (HasStructStateType<STATE>::value) {
+				    return BuildStateField<typename STATE::STATE_TYPE>();
+			    } else {
+				    return BuildStateField<STATE>();
+			    }
+		    }(),
+		    sizeof(STATE));
+		callbacks.state_value_read = &read;
 		return *this;
 	}
 

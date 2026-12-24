@@ -61,9 +61,9 @@ std::unique_ptr<duckdb::FunctionData> BindDictionaryLexize(
 std::unique_ptr<duckdb::FunctionData> DeserializeLexize(
   duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction& fn);
 
-std::shared_ptr<duckdb::Binder> StoredBinder(duckdb::Binder& parent);
-
-std::string StagesOf(duckdb::Binder& binder, const catalog::Object& dictionary);
+irs::analysis::TokenizerOptions OptionsOf(duckdb::Binder& binder,
+                                          const catalog::Object& dictionary,
+                                          std::string_view operation);
 
 struct CompiledStages {
   irs::analysis::TokenizerOptions options;

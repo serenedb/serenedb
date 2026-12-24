@@ -98,6 +98,7 @@ class TypeConstructor : public SimpleFunction {
 
   static FunctionSignature Signature();
   static TypeConstructor Identity(Identifier name);
+  static TypeConstructor Collation(Identifier name);
   static TypeConstructor Unchecked(Identifier name,
                                    bind_logical_type_function_t bind);
 

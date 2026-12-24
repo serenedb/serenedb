@@ -7,3 +7,9 @@ statement error
 CREATE INDEX i10 ON t1(foo) WITH (default = 5, DEFAULT = 6);
 ----
 <REGEX>:.*(unrecognized parameter "default"|"default" specified more than once).*
+
+
+statement error
+CREATE INDEX i11 ON t1(foo) WITH (fillfactor = 50, FILLFACTOR = 60);
+----
+db error: ERROR: parameter "fillfactor" specified more than once

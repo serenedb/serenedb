@@ -170,7 +170,7 @@ commit;
 # con1's DELETE removed the (3,0) row it saw. con2's appended rows remain,
 # including its own (3,3): a concurrently-appended matching row is not removed
 # under 'snapshot' isolation; the delete only applies to the data it scanned.
-# (Under 'serializable' the commit would abort instead — see test_serializable_delete.test.)
+# (Under 'serializable' the commit would abort instead -- see test_serializable_delete.test.)
 query
 select * from my_datalake.default_${__DATABASE__}.multi_transaction_insert order by all
 ----

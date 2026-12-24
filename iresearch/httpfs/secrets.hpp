@@ -21,11 +21,8 @@
 #pragma once
 
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/secret/secret.hpp>
 
 namespace irs::httpfs {
-
-bool Expiring(const duckdb::KeyValueSecret& secret);
 
 void RegisterSecrets(duckdb::BuiltinFunctions& loader);
 

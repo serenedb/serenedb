@@ -44,13 +44,13 @@ CALL sdb_clear_server_cache();
 
 # Verify the table comment appears in duckdb_tables()
 query
-SELECT comment FROM sdb_tables() WHERE table_name = 'comment_test';
+SELECT comment FROM sdb_tables() WHERE database_name = 's' AND table_name = 'comment_test';
 ----
 this is a table comment
 
 # Verify the column comment appears in duckdb_columns()
 query
-SELECT comment FROM sdb_columns() WHERE table_name = 'comment_test' AND column_name = 'name';
+SELECT comment FROM sdb_columns() WHERE database_name = 's' AND table_name = 'comment_test' AND column_name = 'name';
 ----
 this is a column comment
 

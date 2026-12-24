@@ -162,7 +162,7 @@ struct ArrowTypeExtensionSet {
 	const ArrowTypeExtension *Find(const LogicalType &type) const {
 		const auto entry = absl::c_find_if(type_extensions, [&](const auto &each) {
 			const auto known = each.second.GetLogicalType();
-			return known.id() == type.id() && known.Oid() == type.Oid();
+			return known.id() == type.id() && known.Oid() == type.BaseOid();
 		});
 		return entry == type_extensions.end() ? nullptr : &entry->second;
 	}

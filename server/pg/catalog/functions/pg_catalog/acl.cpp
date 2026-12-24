@@ -220,8 +220,8 @@ void WriteAcls(std::span<const ExplodedAcl> rows, duckdb::DataChunk& output) {
   }
 }
 
-AclMode ModeOf(std::string_view keyword, AclMode allowed) {
-  const auto written = keyword;
+AclMode ModeOf(std::string_view keyword, std::string_view written,
+               AclMode allowed) {
   if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
     keyword = "TEMPORARY";
   }
@@ -247,10 +247,10 @@ Requested ParsePrivileges(std::string_view text, AclMode allowed) {
   for (const std::string_view token : absl::StrSplit(text, ',')) {
     const auto chunk = absl::StripAsciiWhitespace(token);
     if (absl::EndsWithIgnoreCase(chunk, kGrantOption)) {
-      requested.options |=
-        ModeOf(chunk.substr(0, chunk.size() - kGrantOption.size()), allowed);
+      requested.options |= ModeOf(
+        chunk.substr(0, chunk.size() - kGrantOption.size()), chunk, allowed);
     } else {
-      requested.rights |= ModeOf(chunk, allowed);
+      requested.rights |= ModeOf(chunk, chunk, allowed);
     }
   }
   return requested;
@@ -261,7 +261,8 @@ std::string MakeAclItem(duckdb::ClientContext& context, uint64_t grantee,
                         bool grant_option) {
   auto rights = AclMode::NoRights;
   for (const std::string_view token : absl::StrSplit(privileges, ',')) {
-    rights |= ModeOf(absl::StripAsciiWhitespace(token), catalog::kGrantable);
+    const auto chunk = absl::StripAsciiWhitespace(token);
+    rights |= ModeOf(chunk, chunk, catalog::kGrantable);
   }
   std::string text;
   AppendAcl(text,
@@ -289,7 +290,10 @@ bool Holds(const catalog::CatalogView& view, const catalog::RoleAccess& role,
   }
   const auto& object = *target.object;
   if (Any(target.needs)) {
-    return static_cast<bool>(Check(view, role, object, target.needs));
+    const bool grants = target.needs != AclMode::Own && !Any(requested.rights);
+    return static_cast<bool>(Check(
+      view, role, object,
+      target.needs | (grants ? AclMode::GrantOption : AclMode::NoRights)));
   }
   const auto holds = [&](AclMode modes) {
     if (!target.of_columns) {
@@ -414,8 +418,7 @@ std::optional<Target> OfSequence(const Session& session, const Given& given,
   if (!found) {
     return std::nullopt;
   }
-  if (!found->server &&
-      found->relation.object->header.kind != Kind::Sequence) {
+  if (!found->server && found->relation.object->header.kind != Kind::Sequence) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("\"", NameOf(found->relation), "\" is not a sequence"));
@@ -455,6 +458,19 @@ std::optional<Target> OfObject(const Session& session, const Given& given,
   };
 }
 
+std::optional<Target> OfSchema(const Session& session, const Given& given,
+                               const AttributeKey* column) {
+  if (const auto* oid = std::get_if<uint64_t>(&given)) {
+    return IsOtherTemporarySchema(session, *oid)
+             ? std::optional{Target{}}
+             : OfObject<Kind::Schema>(session, given, column);
+  }
+  const auto* temporary =
+    FindTemporarySchema(session, std::get<std::string_view>(given));
+  return temporary ? OfSchema(session, uint64_t{temporary->header.oid}, column)
+                   : OfObject<Kind::Schema>(session, given, column);
+}
+
 std::optional<Target> OfLanguage(const Session& session, const Given& given,
                                  const AttributeKey*) {
   return FindObject(session, Kind::Language, given)
@@ -464,9 +480,9 @@ std::optional<Target> OfLanguage(const Session& session, const Given& given,
 
 uint64_t OidOf(const Session& session, RegKind kind, const Given& given) {
   const auto* oid = std::get_if<uint64_t>(&given);
-  return oid ? *oid
-             : *RegIn(session, kind, std::get<std::string_view>(given),
-                      nullptr);
+  return oid
+           ? *oid
+           : *RegIn(session, kind, std::get<std::string_view>(given), nullptr);
 }
 
 std::optional<Target> OfFunction(const Session& session, const Given& given,
@@ -517,8 +533,8 @@ constexpr PrivilegeKind kObjectPrivileges[] = {
   {"has_any_column_privilege", catalog::kColumnPrivileges, OfAnyColumn},
   {"has_sequence_privilege", catalog::RightsOf(Kind::Sequence).privileges,
    OfSequence},
-  {"has_schema_privilege", catalog::RightsOf(Kind::Schema).privileges,
-   OfObject<Kind::Schema>, true},
+  {"has_schema_privilege", catalog::RightsOf(Kind::Schema).privileges, OfSchema,
+   true},
   {"has_function_privilege", catalog::RightsOf(Kind::Function).privileges,
    OfFunction, true},
   {"has_type_privilege", catalog::RightsOf(Kind::Type).privileges, OfType,
@@ -541,9 +557,9 @@ constexpr PrivilegeKind kColumnPrivilege{
 constexpr PrivilegeKind kParameterPrivilege{
   "has_parameter_privilege", AclMode::Set | AclMode::AlterSystem, OfParameter};
 
-constexpr PrivilegeKind kLargeObjectPrivilege{
-  "has_largeobject_privilege", AclMode::Select | AclMode::Update,
-  OfLargeObject};
+constexpr PrivilegeKind kLargeObjectPrivilege{"has_largeobject_privilege",
+                                              AclMode::Select | AclMode::Update,
+                                              OfLargeObject};
 
 #include "pg/catalog/generated/object_classes.gen.inc"
 
@@ -778,9 +794,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     if (arguments.column) {
       asked = ColumnAt(*arguments.column, column);
     }
-    const auto target =
-      _kind.find(_session, GivenAt(arguments.object, object),
-                 asked ? &*asked : nullptr);
+    const auto target = _kind.find(_session, GivenAt(arguments.object, object),
+                                   asked ? &*asked : nullptr);
     return Decide(access(target ? target->object : nullptr), text, target);
   }
 
@@ -818,8 +833,9 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
     if (!_access || _access_of != role || _access_in != database) {
       _access_of = role;
       _access_in = database;
-      _unknown.role = std::in_range<Oid>(role) ? static_cast<Oid>(role)
-                                               : std::numeric_limits<Oid>::max();
+      _unknown.role = std::in_range<Oid>(role)
+                        ? static_cast<Oid>(role)
+                        : std::numeric_limits<Oid>::max();
       _access = _view.Role(_unknown.role, database);
       if (!_access) {
         _access = &_unknown;
@@ -849,9 +865,8 @@ class PrivilegeCheck final : public duckdb::FunctionLocalState {
       _last.reset();
     }
     if (!_last || _last->member != access.role || _last->role != role) {
-      _last = RoleAnswer{.member = access.role,
-                         .role = role,
-                         .answer = HoldsRole(access, role)};
+      _last = RoleAnswer{
+        .member = access.role, .role = role, .answer = HoldsRole(access, role)};
     }
     return _last->answer;
   }
@@ -935,15 +950,14 @@ void RegisterAclFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScalars(
     loader,
     {
-      {"acldefault", duckdb::ScalarFunction{{irs::pg::CHAR(), OID()},
-                                            acl,
-                                            AclDefaultFunction,
-                                            AclDefaultBind}},
+      {"acldefault",
+       duckdb::ScalarFunction{
+         {irs::pg::CHAR(), OID()}, acl, AclDefaultFunction, AclDefaultBind}},
       {.name = "makeaclitem",
-       .function = Scalar<&MakeAclItem>(
-         {OID(), OID(), duckdb::LogicalType::VARCHAR,
-          duckdb::LogicalType::BOOLEAN},
-         ACLITEM()),
+       .function =
+         Scalar<&MakeAclItem>({OID(), OID(), duckdb::LogicalType::VARCHAR,
+                               duckdb::LogicalType::BOOLEAN},
+                              ACLITEM()),
        .fallible = true},
       {.name = "pg_get_acl",
        .function = SessionScalar({OID(), OID(), duckdb::LogicalType::INTEGER},

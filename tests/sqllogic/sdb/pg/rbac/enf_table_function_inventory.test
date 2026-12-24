@@ -2,9 +2,6 @@ query
 SELECT DISTINCT function_name FROM sdb_functions() WHERE function_type = 'table' AND internal ORDER BY function_name;
 ----
 function_name
-ST_GeneratePoints
-ST_ReadOSM
-ST_ReadSHP
 aclexplode
 arrow_kv_metadata
 arrow_scan
@@ -177,6 +174,9 @@ shapefile_meta
 sniff_csv
 sql_auto_complete
 sql_tokenize
+st_generatepoints
+st_readosm
+st_readshp
 summary
 system_table_scan
 test_all_types

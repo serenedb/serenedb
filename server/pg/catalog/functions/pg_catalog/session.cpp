@@ -199,7 +199,9 @@ std::optional<std::string> CurrentSetting(const Session& session,
     if (missing_ok) {
       return std::nullopt;
     }
-    duckdb::Settings::ThrowUnrecognized(context, name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("unrecognized configuration parameter \"", name, "\""));
   }
   value = duckdb::Settings::FormatDisplayValue(context, value);
   return value.IsNull() ? std::nullopt : std::optional{value.ToString()};

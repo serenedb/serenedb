@@ -109,12 +109,12 @@ void NativeIndexSource::BindFiles(
     fast_path.args = {duckdb::Value::LIST(file_type, std::move(paths))};
     fast_path.is_glob = false;
     if (fast_path.function_name == "iceberg_scan") {
-      if (fast_path.remote) {
+      if (fast_path.server != 0) {
         BindFastPathSource(context, _fast_path);
       }
       fast_path.function_name = "read_parquet";
       fast_path.named_params.clear();
-      fast_path.remote.reset();
+      fast_path.server = 0;
     }
   }
   _source = BindFastPathSource(context, fast_path);

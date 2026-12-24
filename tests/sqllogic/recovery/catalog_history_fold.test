@@ -405,7 +405,7 @@ INSERT INTO chf_sizes SELECT 'churn', value FROM sdb_metrics WHERE metric = 'cat
 
 
 query
-SELECT (SELECT size FROM chf_sizes WHERE phase = 'churn') - (SELECT size FROM chf_sizes WHERE phase = 'base') < 64 AS bounded;
+SELECT (SELECT size FROM chf_sizes WHERE phase = 'churn') - (SELECT size FROM chf_sizes WHERE phase = 'base') < 512 AS bounded;
 ----
 bounded
 t

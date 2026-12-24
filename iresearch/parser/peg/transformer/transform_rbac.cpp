@@ -177,6 +177,15 @@ std::optional<bool>& OptionOf(MembershipInfo& info, std::string_view name) {
                   ERR_MSG("row-level security is not supported"));
 }
 
+std::unique_ptr<AlterSettingsInfo> SettingsOf(const SettingsClause& change) {
+  auto info = std::make_unique<AlterSettingsInfo>();
+  info->reset_all = change.reset_all;
+  if (!change.reset_all) {
+    info->changes.push_back(change.change);
+  }
+  return info;
+}
+
 }  // namespace
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateRoleStmt(
@@ -280,12 +289,14 @@ RoleAttributes PEGTransformerFactory::TransformPasswordOption(
 int64_t PEGTransformerFactory::TransformConnectionLimit(
   PEGTransformer& transformer, const bool& negative,
   std::unique_ptr<ParsedExpression> number) {
-  const auto value = IntegerOf(*number);
-  if (value > std::numeric_limits<int32_t>::max() || (negative && value > 1)) {
+  const auto& literal = number->Cast<ConstantExpression>().GetLiteral();
+  const uint64_t most = negative ? 1 : std::numeric_limits<int32_t>::max();
+  if (!literal.holds_magnitude || literal.magnitude > most) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("invalid connection limit: ", negative ? "-" : "",
-                            value));
+                            literal.ToString()));
   }
+  const auto value = static_cast<int64_t>(literal.magnitude);
   return negative ? -value : value;
 }
 
@@ -314,15 +325,11 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleRename(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterRoleSettings(
   PEGTransformer& transformer, std::string_view kind, const RoleSpec& role,
   const std::optional<QualifiedName>& database, const SettingsClause& change) {
-  auto info = std::make_unique<AlterSettingsInfo>();
+  auto info = SettingsOf(change);
   info->all_roles = role.empty();
   info->role = role;
   if (database) {
     info->database = database->name;
-  }
-  info->reset_all = change.reset_all;
-  if (!change.reset_all) {
-    info->changes.push_back(change.change);
   }
   return info;
 }
@@ -331,7 +338,9 @@ std::unique_ptr<AlterInfo>
 PEGTransformerFactory::TransformAlterDatabaseSettingsStmt(
   PEGTransformer& transformer, const QualifiedName& database,
   const SettingsClause& change) {
-  return TransformAlterRoleSettings(transformer, {}, {}, database, change);
+  auto info = SettingsOf(change);
+  info->database = database.name;
+  return info;
 }
 
 RoleSpec PEGTransformerFactory::TransformAllRoles(PEGTransformer& transformer) {

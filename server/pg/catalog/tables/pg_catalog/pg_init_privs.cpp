@@ -22,10 +22,13 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/names.h"
+#include "catalog/start.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/catalog/utils/comments.h"
 
+using sdb::catalog::Object;
 using sdb::catalog::ObjectPtr;
 
 namespace sdb::pg {
@@ -37,18 +40,18 @@ struct InitPrivilege {
   std::span<const catalog::Grant> grants;
 };
 
-SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
+SystemRows<InitPrivilege> LoadOfBuiltins(duckdb::ClientContext&) {
   static const auto kPrivileges = [] {
     constexpr auto kSchema =
       static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema);
     std::vector<InitPrivilege> privileges;
     const auto add = [&](const ObjectPtr& object) {
       const auto& header = object->header;
-      privileges.emplace_back(
-        header.oid,
-        header.kind == catalog::Kind::SystemTable ? kPgClassTable
-                                                  : ClassOf(header.kind),
-        *GrantsOf(*object));
+      privileges.emplace_back(header.oid,
+                              header.kind == catalog::Kind::SystemTable
+                                ? kPgClassTable
+                                : ClassOf(header.kind),
+                              *GrantsOf(*object));
     };
     const auto& version = catalog::Builtins::Get().Version();
     version.ForEachIn(
@@ -60,14 +63,41 @@ SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
   return std::span{kPrivileges};
 }
 
-constexpr auto kPrivilege = Shape<kPgInitPrivsSql, const InitPrivilege>(
-  Col<"objoid">(&InitPrivilege::objoid),
-  Col<"classoid">(&InitPrivilege::classoid), Col<"privtype">(kAlways<'i'>),
-  Col<"initprivs">(&InitPrivilege::grants));
+class PgInitPrivs final : public SystemTableScan<kPgInitPrivsSql> {
+ public:
+  using SystemTableScan::SystemTableScan;
+
+  static constexpr std::tuple kSources{
+    ArraySource<InitPrivilege>{&LoadOfBuiltins, {}, {}},
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kSchemas,
+    }};
+
+  static constexpr auto kPrivilege = Shape<kSql, const InitPrivilege>(
+    Col<"objoid">(&InitPrivilege::objoid),
+    Col<"classoid">(&InitPrivilege::classoid), Col<"privtype">(kAlways<'i'>),
+    Col<"initprivs">(&InitPrivilege::grants));
+
+  void Row(const InitPrivilege& privilege) { Emit<kPrivilege>(privilege); }
+
+  void Row(const Object& object, const catalog::SchemaDefinition&) {
+    const auto& header = object.header;
+    if (header.name != catalog::kPublicSchema) {
+      return;
+    }
+    const auto made =
+      catalog::MakePublicSchema(header.oid, View().Get(header.parent).header);
+    Row(InitPrivilege{
+      .objoid = header.oid,
+      .classoid = kPgNamespaceTable,
+      .grants = made->header.grants,
+    });
+  }
+};
 
 }  // namespace
 
-constinit const SystemTable gPgInitPrivs =
-  SystemTableOf<ArrayTable<kPrivilege, &LoadInitPrivileges>>();
+constinit const SystemTable gPgInitPrivs = SystemTableOf<PgInitPrivs>();
 
 }  // namespace sdb::pg

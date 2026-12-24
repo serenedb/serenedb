@@ -38,7 +38,7 @@ LambdaExpression::LambdaExpression(std::vector<std::string> named_parameters_p, 
 		auto child = std::make_unique<ColumnRefExpression>(Identifier(name));
 		children.push_back(std::move(child));
 	}
-	lhs = std::make_unique<FunctionExpression>("row", std::move(children));
+	lhs = FunctionExpression::Builtin("row", std::move(children));
 }
 
 std::vector<std::reference_wrapper<const ColumnRefExpression>> LambdaExpression::ExtractColumnRefExpressions() const {

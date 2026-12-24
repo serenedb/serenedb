@@ -117,7 +117,7 @@ public:
 		return !Alphabet<TextForm::DuckDB>(id).empty();
 	}
 	static bool Supports(const LogicalType &type) {
-		return !type.IsNamed() && HasText(type.id());
+		return !type.Base().IsNamed() && HasText(type.id());
 	}
 	static ValueTextSource Source(const LogicalType &type) {
 		if (type.id() == LogicalTypeId::VARCHAR) {

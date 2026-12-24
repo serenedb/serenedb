@@ -1,8 +1,5 @@
 #include "iresearch/spatial/util/function_builder.hpp"
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
-#include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
 namespace duckdb {
@@ -78,17 +75,12 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, AggregateFunctionBuilde
 	    });
 }
 
-void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder) {
-	const auto lower_name = absl::AsciiStrToLower(name);
-	for (const auto &macro : builder.macros) {
-		const auto added = loader.AddMacro(
-		    lower_name, absl::StrCat("(", absl::StrJoin(macro.parameters, ", "), ") AS ", macro.body));
-		added.front()->description = {
-		    .parameter_names = macro.parameters,
-		    .description = RemoveIndentAndTrailingWhitespace(macro.description),
-		    .examples = {RemoveIndentAndTrailingWhitespace(macro.example)},
-		};
-	}
+void FunctionBuilder::RegisterMacro(BuiltinFunctions &loader, const BuiltinMacro &macro, const char *description,
+                                    const char *example) {
+	loader.AddMacro(macro).description = {
+	    .description = RemoveIndentAndTrailingWhitespace(description),
+	    .examples = {RemoveIndentAndTrailingWhitespace(example)},
+	};
 }
 
 void FunctionBuilder::RegisterTable(BuiltinFunctions &loader, TableFunctionSet functions, const char *description,

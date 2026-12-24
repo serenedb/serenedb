@@ -126,7 +126,7 @@ ALTER TABLE employee RENAME COLUMN managerid TO managerid_new;
 query
 SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'employee'::regclass AND contype = 'f';
 ----
-FOREIGN KEY (managerid_new) REFERENCES public.employee(id)
+FOREIGN KEY (managerid_new) REFERENCES employee(id)
 
 statement ok
 ALTER TABLE employee RENAME COLUMN name TO name_new;
@@ -136,7 +136,7 @@ statement error
 ALTER TABLE employee ALTER COLUMN id SET DATA TYPE TEXT;
 ----
 db error: ERROR: foreign key constraint "employee_managerid_fkey" cannot be implemented
-DETAIL: Key columns "managerid_new" of the referencing table and "id" of the referenced table are of incompatible types: INTEGER and VARCHAR.
+DETAIL: Key columns "managerid_new" of the referencing table and "id" of the referenced table are of incompatible types: integer and text.
 
 
 statement ok

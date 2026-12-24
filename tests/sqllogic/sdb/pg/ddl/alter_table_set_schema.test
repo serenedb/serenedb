@@ -390,9 +390,13 @@ statement ok
 DROP SCHEMA feastables CASCADE;
 
 
+# The dictionary that moved into the schema goes with it.
 statement ok
 DROP SCHEMA mrbeast CASCADE;
 
 
-statement ok
-DROP TEXT SEARCH DICTIONARY beast_dict;
+query
+SELECT count(*) AS dictionaries FROM pg_ts_dict WHERE dictname IN ('beast_dict', 'chocolate_dict');
+----
+dictionaries
+0

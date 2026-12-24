@@ -13,7 +13,6 @@ namespace duckdb {
 
 class ScalarFunctionBuilder;
 class AggregateFunctionBuilder;
-class MacroFunctionBuilder;
 
 class FunctionBuilder {
 public:
@@ -23,8 +22,8 @@ public:
 	template <class CALLBACK>
 	static void RegisterAggregate(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
 
-	template <class CALLBACK>
-	static void RegisterMacro(BuiltinFunctions &loader, const char *name, CALLBACK &&callback);
+	static void RegisterMacro(BuiltinFunctions &loader, const BuiltinMacro &macro, const char *description,
+	                          const char *example = "");
 
 	static void RegisterTable(BuiltinFunctions &loader, TableFunctionSet functions, const char *description,
 	                          const char *example = "");
@@ -34,7 +33,6 @@ public:
 private:
 	static void Register(BuiltinFunctions &loader, ScalarFunctionBuilder &builder);
 	static void Register(BuiltinFunctions &loader, AggregateFunctionBuilder &builder);
-	static void Register(BuiltinFunctions &loader, const char *name, MacroFunctionBuilder &builder);
 };
 
 //------------------------------------------------------------------------------
@@ -67,7 +65,6 @@ private:
 
 inline void ScalarFunctionVariantBuilder::AddParameter(const char *name, const LogicalType &type) {
 	function.GetSignature().AddParameter(Identifier(name), type);
-	description.parameter_names.emplace_back(name);
 	description.parameter_types.emplace_back(type);
 }
 
@@ -165,29 +162,6 @@ void ScalarFunctionBuilder::AddVariant(CALLBACK &&callback) {
 }
 
 //------------------------------------------------------------------------------
-// Macro
-//------------------------------------------------------------------------------
-class MacroFunctionBuilder {
-	friend class FunctionBuilder;
-
-public:
-	void AddDefinition(const std::vector<std::string> &parameters, const std::string &body, const char *desc = "",
-	                   const char *example = "") {
-		macros.push_back({parameters, body, desc, example});
-	}
-
-private:
-	struct MacroDef {
-		std::vector<std::string> parameters;
-		std::string body;
-		const char *description;
-		const char *example;
-	};
-
-	std::vector<MacroDef> macros;
-};
-
-//------------------------------------------------------------------------------
 // Aggregate
 //------------------------------------------------------------------------------
 
@@ -243,13 +217,6 @@ void FunctionBuilder::RegisterAggregate(BuiltinFunctions &loader, const char *na
 	AggregateFunctionBuilder builder(name);
 	callback(builder);
 	Register(loader, builder);
-}
-
-template <class CALLBACK>
-void FunctionBuilder::RegisterMacro(BuiltinFunctions &loader, const char *name, CALLBACK &&callback) {
-	MacroFunctionBuilder builder;
-	callback(builder);
-	Register(loader, name, builder);
 }
 
 } // namespace duckdb

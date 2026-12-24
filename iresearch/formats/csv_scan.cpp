@@ -407,7 +407,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 		CsvScanColumn column;
 		column.file_column = source.projection[i].first;
 		column.output_column = source.projection[i].second;
-		column.type = source.types[i];
+		column.type = source.types[i].IsDomain() ? source.types[i] : source.types[i].Base();
 		const bool rendered = options.rendering == ValueRendering::POSTGRES && !source.sniffing &&
 		                      column.type.id() != LogicalTypeId::VARCHAR;
 		auto parse_type = column.type.IsNamed() || rendered ? LogicalType::VARCHAR : column.type;

@@ -45,9 +45,6 @@ class PreparedStatementData;
 struct ClientConfig {
   static constexpr idx_t kStreamingBufferSize = 10ULL << 20;
 
-  static ClientConfig& GetConfig(ClientContext& context);
-  static const ClientConfig& GetConfig(const ClientContext& context);
-
   bool GetUserVariable(std::string_view name, Value& result) const {
     const auto entry = user_variables.find(name);
     if (entry == user_variables.end()) {

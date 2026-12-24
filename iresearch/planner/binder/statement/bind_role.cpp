@@ -30,6 +30,7 @@
 #include "catalog/oid.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
+#include "catalog/source.h"
 #include "catalog/statement/role.h"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/config.hpp"
@@ -48,7 +49,9 @@ using sdb::catalog::AclMode;
 using sdb::catalog::Change;
 using sdb::catalog::Check;
 using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
 using sdb::catalog::Object;
+using sdb::catalog::ObjectPtr;
 using sdb::catalog::Oid;
 using sdb::catalog::RoleAccess;
 using sdb::catalog::RoleDefinition;
@@ -127,6 +130,17 @@ void GrantToCreator(Change& change, const Object& role) {
                                .set = self.set,
                              });
   }
+}
+
+void CheckServersOf(const Change& change, Oid role) {
+  const auto after = change.After();
+  const auto& owner = *after.Role(role, 0);
+  after.Stored().ForEachIn(
+    0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
+      if (place->header.kind == Kind::Server && place->header.owner == role) {
+        sdb::catalog::CheckServer(*place, owner);
+      }
+    });
 }
 
 std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles) {
@@ -249,6 +263,9 @@ BoundStatement BindAlterRole(Binder& binder, AlterRoleInfo& info) {
       const auto& now = change.Get(oid);
       change.Put(now, Defined(change, now.header.name,
                               now.As<RoleDefinition>(), attributes));
+      if (Has(attributes.clear, sdb::catalog::RoleOption::Superuser)) {
+        CheckServersOf(change, oid);
+      }
     });
 }
 

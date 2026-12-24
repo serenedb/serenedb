@@ -107,18 +107,19 @@ ALTER SEQUENCE seq1 OWNED BY public.'t1';
 db error: ERROR: syntax error at or near "'t1'"
 
 
-# a table reference is a path where it stands alone
+# a table reference is a path where it stands alone, never the name of a table
 statement ok
 CREATE TABLE "'t1'"(i INTEGER);
 
 statement ok
 INSERT INTO t1 VALUES (1);
 
-query
+statement error
 SELECT i FROM 't1';
 ----
-i
-1
+db error: ERROR: No reader can read the file "t1"
+HINT: If this file is a supported file format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet
+
 
 statement error
 SELECT i FROM public.'t1';

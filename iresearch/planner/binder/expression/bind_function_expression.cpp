@@ -1,6 +1,7 @@
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/print.h"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/function_overloads.hpp"
@@ -27,6 +28,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/expression_binder/select_binder.hpp"
+#include "iresearch/planner/name_finder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -348,6 +350,19 @@ idx_t LowestCost(const Object &builtin, std::span<const ArgumentType> types) {
 	});
 }
 
+std::string SourceOf(Binder &binder, const ParsedExpression &lambda) {
+	const auto tree = lambda.Copy();
+	ReferToTypes(binder, *tree);
+	if (auto recorder = binder.GetRecorder()) {
+		ParsedExpressionIterator::VisitExpression<FunctionExpression>(*tree, [&](const FunctionExpression &call) {
+			if (const auto *builtin = FindBuiltinCall(call)) {
+				recorder->Found(call.node, *builtin);
+			}
+		});
+	}
+	return sdb::catalog::Printer {binder.View(), 0}.Expression(*tree);
+}
+
 } // namespace
 
 void ExpressionBinder::RejectArrowLambda(const ParsedExpression &expr) {
@@ -386,7 +401,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<P
                                                           ErrorData &error) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
 		return std::make_unique<BoundConstantExpression>(
-		    Value(expr->ToString()).WithType(FunctionSignature::LambdaSourceType()));
+		    Value(SourceOf(binder, *expr)).WithType(FunctionSignature::LambdaSourceType()));
 	}
 	auto &list = expr->Cast<FunctionExpression>();
 	std::vector<std::unique_ptr<Expression>> elements;

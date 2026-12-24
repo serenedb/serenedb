@@ -11,8 +11,8 @@ SequenceOption <-
 	SeqStartWith /
 	SeqCache /
 	SeqAsType /
-	SeqOwnedBy /
-	SeqOwnedByNone
+	SeqOwnedByNone /
+	SeqOwnedBy
 
 SeqCycle <- 'CYCLE'
 SeqNoCycle <- 'NO' 'CYCLE'

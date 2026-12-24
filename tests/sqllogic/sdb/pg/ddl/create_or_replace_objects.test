@@ -2127,15 +2127,15 @@ CREATE OR REPLACE MACRO coro_od_m(x) AS x + 1;
 
 
 connection s1
-statement ok
+statement error
 CREATE OR REPLACE MACRO coro_od_m(x) AS x + 2;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_od_m"
 
 
 connection s1
-statement error
-COMMIT;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_od_m"
+statement ok
+ROLLBACK;
 
 
 query

@@ -280,33 +280,9 @@ irs::http::Options HttpOptionsOf(duckdb::ClientContext& context) {
   return irs::http::ReadOptions(&opener);
 }
 
-void CheckIcebergLogin(duckdb::ClientContext& context,
-                       const IcebergCredentials& credentials) {
-  const bool has_client =
-    !credentials.client_id.empty() && !credentials.client_secret.empty();
-  if (!credentials.token.empty()) {
-    if (!credentials.refresh_token.empty() && !has_client) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
-                      ERR_MSG("Refresh-token credentials require both "
-                              "'client_id' and 'client_secret'"));
-    }
-    return;
-  }
-  if (credentials.server_uri.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
-      ERR_MSG("AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was "
-              "provided, and no 'uri' was provided to fall back on. Please "
-              "provide one or change the 'authorization_type'."));
-  }
-  if (!has_client) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
-      ERR_MSG("Missing required parameter '",
-              credentials.client_id.empty() ? "client_id" : "client_secret",
-              "' for authorization_type 'oauth2'"));
-  }
-  if (credentials.guessed_server_uri) {
+void LogGuessedServer(duckdb::ClientContext& context,
+                      const IcebergCredentials& credentials) {
+  if (credentials.token.empty() && credentials.guessed_server_uri) {
     DUCKDB_LOG(context, duckdb::IcebergLogType,
                "'oauth2_server_uri' is not set, defaulting to deprecated "
                "'{uri}/v1/oauth/tokens' oauth2_server_uri");
@@ -314,12 +290,9 @@ void CheckIcebergLogin(duckdb::ClientContext& context,
 }
 
 IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
-                               const irs::http::Options& options) {
+                               irs::http::Options options) {
+  irs::http::MergeHeaders(credentials.headers, options);
   std::vector<irs::http::Header> headers;
-  headers.reserve(credentials.headers.size() + 1);
-  for (const auto& [name, value] : credentials.headers) {
-    headers.push_back({name, value});
-  }
   std::string body;
   std::string basic;
   if (credentials.refresh_token.empty()) {
@@ -448,9 +421,11 @@ void IcebergRest::Connect(RemoteCall& call) {
                  _settings.uri_secret);
     }
     if (_settings.login == IcebergLogin::OAuth2) {
-      CheckIcebergLogin(call.session, credentials);
-      _tokens = std::make_shared<OAuthTokens>(
-        credentials, irs::cloud::TokenOptions(HttpOptionsOf(call.session)));
+      LogGuessedServer(call.session, credentials);
+      auto options = irs::cloud::TokenOptions(HttpOptionsOf(call.session));
+      options.logger = duckdb::Logger::Of(nullptr);
+      _tokens =
+        std::make_shared<OAuthTokens>(credentials, std::move(options));
     } else if (_settings.login == IcebergLogin::Google) {
       _tokens = GoogleTokens(credentials, HttpOptionsOf(call.session));
     }
@@ -533,7 +508,7 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
                                          const IcebergRequest& request,
                                          const irs::cloud::Token* token) {
   std::vector<irs::http::Header> headers;
-  headers.reserve(_settings.credentials.headers.size() + 7);
+  headers.reserve(7);
   if (!request.body.empty()) {
     headers.push_back({"Content-Type", "application/json"});
   }
@@ -583,9 +558,6 @@ irs::http::Response IcebergRest::Attempt(RemoteCall& call,
   if (!request.idempotency_key.empty()) {
     headers.push_back({"Idempotency-Key", request.idempotency_key});
   }
-  for (const auto& [name, value] : _settings.credentials.headers) {
-    headers.push_back({name, value});
-  }
   return irs::http::Fetch(
     {
       .method = request.method,
@@ -603,7 +575,8 @@ irs::http::Response IcebergRest::Send(RemoteCall& call,
   if (request.method == Method::Post) {
     LogBody(call.session, url, request.body);
   }
-  const auto options = HttpOptionsOf(call.session);
+  auto options = HttpOptionsOf(call.session);
+  irs::http::MergeHeaders(_settings.credentials.headers, options);
   auto token = _tokens ? _tokens->Current() : nullptr;
   if (token &&
       duckdb::Settings::Get<duckdb::IcebergTestForceTokenExpirySetting>(

@@ -11,10 +11,10 @@ ALTER TABLE mytbl ADD IF NOT EXISTS result . v bigint;
 statement error (Table "mytbl" does not have a column with name "result"|column "result" of relation "mytbl" does not exist)
 ALTER TABLE mytbl ADD result . v bigint;
 
-statement error Column definition requires a type or generated expression
+statement error (Column definition requires a type or generated expression|Column "v" must have a type or be defined as a GENERATED column)
 ALTER TABLE mytbl ADD result . v;
 
-statement error Column definition requires a type or generated expression
+statement error (Column definition requires a type or generated expression|Column "v" must have a type or be defined as a GENERATED column)
 ALTER TABLE mytbl ADD IF NOT EXISTS result . v;
 
 statement error (Table "mytbl" does not have a column with name "result"|column "result" of relation "mytbl" does not exist)

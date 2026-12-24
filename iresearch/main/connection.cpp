@@ -26,7 +26,11 @@
 
 namespace duckdb {
 
-Connection::Connection() : Connection{sdb::CreateClientContext()} {}
+Connection::Connection()
+  : Connection{sdb::SessionIdentity{.login = sdb::EmbeddedLogin()}} {}
+
+Connection::Connection(const sdb::SessionIdentity& identity)
+  : context{std::make_shared<sdb::ConnectionContext>(identity)} {}
 
 std::vector<std::unique_ptr<SQLStatement>> Connection::ExtractStatements(
   std::string_view query) {

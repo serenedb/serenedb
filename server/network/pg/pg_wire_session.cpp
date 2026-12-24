@@ -41,7 +41,6 @@
 #include <iresearch/formats/row_stream.hpp>
 #include <iresearch/formats/value_codecs.hpp>
 #include <iresearch/function/default_types.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/parse_iterator.hpp>
 #include <iresearch/main/settings.hpp>
@@ -445,17 +444,16 @@ bool PgWireSession::SetupConnection() {
   });
   SDB_PARK_ONCE_ON_FAILURE("pause_login_before_register");
   login.login.process = static_cast<int32_t>(_cancel_key >> 32);
-  _conn = MakeConnection({.login = login.login,
-                          .system_user = _system_user,
-                          .claims = _claims,
-                          .send_buffer = &this->_send,
-                          .send_gate = &this->_send_gate,
-                          .cancel_registry = _cancel,
-                          .client_backend = true});
+  _conn.emplace(SessionIdentity{.login = login.login,
+                                .system_user = _system_user,
+                                .claims = _claims,
+                                .send_buffer = &this->_send,
+                                .send_gate = &this->_send_gate,
+                                .cancel_registry = _cancel,
+                                .network = this->Network(_host.name),
+                                .client_backend = true});
   _conn->context->SetSchedulerAccount(this->_task->Account());
   _connection_ctx = &ConnectionContext::Get(*_conn->context);
-  _connection_ctx->ProgressSource()->network = this->Network(_host.name);
-  _progress = sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
   SDB_PARK_ONCE_ON_FAILURE("pause_login_after_register");
   Session().CheckLogin();
   sdb::pg::CheckConnectionLimits(login, user, DatabaseName());
@@ -499,24 +497,25 @@ bool PgWireSession::SetupConnection() {
       }
     };
 
-  _connection_ctx->SetSetting("session_authorization", duckdb::Value{user});
-  duckdb::Settings::KeepAsDefault(*_connection_ctx, "session_authorization");
-  _connection_ctx->ApplyLoginSettings();
-  for (const auto& [name, value] : settings) {
-    try {
-      _connection_ctx->SetSettingChecked(name, value);
-    } catch (const std::exception&) {
-      if (name != "client_encoding") {
-        throw;
+  _connection_ctx->RunFunctionInTransaction([&] {
+    _connection_ctx->ApplyLoginSettings();
+    for (const auto& [name, value] : settings) {
+      try {
+        _connection_ctx->SetSettingChecked(name, value);
+      } catch (const std::exception&) {
+        if (name != "client_encoding") {
+          throw;
+        }
+        _connection_ctx->AddNotice(
+          SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
+                         ERR_MSG("client_encoding \"", value,
+                                 "\" is not supported; using \"UTF8\"")));
+        continue;
       }
-      _connection_ctx->AddNotice(
-        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
-                       ERR_MSG("client_encoding \"", value,
-                               "\" is not supported; using \"UTF8\"")));
-      continue;
+      duckdb::Settings::KeepAsDefault(*_connection_ctx, name);
     }
-    duckdb::Settings::KeepAsDefault(*_connection_ctx, name);
-  }
+  });
+  _connection_ctx->ReportIdle();
   return true;
 }
 
@@ -1649,8 +1648,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
     // error must win over "already exists" and must not define the name.
     if (!statement_name.empty()) {
       DropForgotten(statement_name);
-      if (_conn->context->client_data->prepared_statements.contains(
-            statement_name)) {
+      if (_conn->context->prepared_statements.contains(statement_name)) {
         duckdb::ClientContext::ThrowPreparedExists(statement_name);
       }
       slot = &_proto.statements.Create(statement_name);
@@ -1701,8 +1699,7 @@ void PgWireSession::HandleParse(std::string_view payload) {
   statement.SetTypeHints(std::move(type_hints));
   statement.SetParamOids(std::move(param_oids));
   if (!statement_name.empty()) {
-    statement.SetEntry(
-      _conn->context->client_data->prepared_statements.at(statement_name));
+    statement.SetEntry(_conn->context->prepared_statements.at(statement_name));
   }
   std::move(undefine).Cancel();
   WriteEmptyFrame(this->_send, PQ_MSG_PARSE_COMPLETE);
@@ -1836,8 +1833,7 @@ void PgWireSession::RevalidatePlan(Statement& stmt) {
 
 bool PgWireSession::IsForgotten(std::string_view name,
                                 const Statement& stmt) const {
-  return stmt.Entry() &&
-         !_conn->context->client_data->prepared_statements.contains(name);
+  return stmt.Entry() && !_conn->context->prepared_statements.contains(name);
 }
 
 void PgWireSession::DropForgotten(std::string_view name) {
@@ -1859,7 +1855,7 @@ StatementPtr& PgWireSession::FindStatement(std::string_view name) {
   if (auto* known = _proto.statements.Find(name)) {
     return *known;
   }
-  const auto& statements = _conn->context->client_data->prepared_statements;
+  const auto& statements = _conn->context->prepared_statements;
   const auto sql = statements.find(name);
   if (sql == statements.end()) {
     return _proto.statements.FindOrThrow(name);
@@ -2531,6 +2527,7 @@ auto PgWireSession::NegotiateStartup(StartupRequest& startup)
 }
 
 yaclib::Task<> PgWireSession::Serve() {
+  bool terminated = false;
   try {
     if (SetupConnection()) {
       _cancel_token->role.store(Session().LoggedIn().role,
@@ -2542,12 +2539,12 @@ yaclib::Task<> PgWireSession::Serve() {
       SendStartupBurst();
       this->ReadAhead();
       this->KickSend();
-      co_await RunCommandLoop();
+      terminated = co_await RunCommandLoop();
     }
   } catch (const std::exception& exception) {
     WriteFatalResponse(this->_send, irs::pg::ToSqlError(exception));
   }
-  if (this->Terminated()) {
+  if (terminated) {
     WriteFatalResponse(
       this->_send,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_ADMIN_SHUTDOWN),
@@ -2563,7 +2560,7 @@ yaclib::Task<> PgWireSession::Serve() {
   co_return {};
 }
 
-yaclib::Task<> PgWireSession::RunCommandLoop() {
+yaclib::Task<bool> PgWireSession::RunCommandLoop() {
   // The post-error discard mode (see PostError); a coroutine makes it a plain
   // loop local. Flush/Sync and the post-error skip are handled before dispatch;
   // the switch is the only place a command runs.
@@ -2579,12 +2576,15 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
         this->_send,
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                        ERR_MSG("incoming message exceeds maximum size")));
-      co_return {};
+      co_return false;
     }
-    if (frame.status != FrameStatus::Ok || frame.type == PQ_MSG_TERMINATE) {
-      co_return {};
+    if (frame.status != FrameStatus::Ok) {
+      co_return this->Terminated();
     }
     const char type = frame.type;
+    if (type == PQ_MSG_TERMINATE) {
+      co_return false;
+    }
 
     // Crash injection for recovery testing: abort on the first client message
     // after `SET sdb_faults = 'crash_on_packet'`, simulating a mid-stream crash
@@ -2598,7 +2598,7 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
     // its own.
     SDB_IF_FAILURE("shutdown_on_packet") {
       lifecycle::BeginShutdown();
-      co_return {};
+      co_return false;
     }
     SDB_IF_FAILURE("begin_shutdown_on_packet") { lifecycle::BeginShutdown(); }
 
@@ -2667,11 +2667,11 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
             SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                            ERR_MSG("invalid frontend message type ",
                                    static_cast<int>(type))));
-          co_return {};
+          co_return false;
       }
     } catch (const std::exception& exception) {
       if (this->Terminated()) {
-        co_return {};
+        co_return true;
       }
       discard = FunnelError(exception, type);
     }
@@ -2693,7 +2693,7 @@ yaclib::Task<> PgWireSession::RunCommandLoop() {
       CommitAndReportReady();
     }
   }
-  co_return {};
+  co_return true;
 }
 
 }  // namespace sdb::network::pg

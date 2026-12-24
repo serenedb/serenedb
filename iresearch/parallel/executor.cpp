@@ -9,7 +9,6 @@
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline_complete_event.hpp"
@@ -288,7 +287,7 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		absl::MutexLock elock(executor_lock);
 		physical_plan = &plan;
 
-		this->profiler = ClientData::Get(context).profiler;
+		this->profiler = context.profiler;
 		this->producer = scheduler.CreateProducer(driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
 		                                                      : context.GetSchedulerAccount());
 

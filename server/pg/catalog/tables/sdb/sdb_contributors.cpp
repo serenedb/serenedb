@@ -39,7 +39,7 @@ constexpr SystemSql kSdbContributorsSql{
   .columns = kSdbContributorsColumns,
 };
 
-SystemRows<std::string_view> LoadContributors(SystemScan&) {
+SystemRows<std::string_view> LoadContributors(duckdb::ClientContext&) {
   return credits::Contributors();
 }
 

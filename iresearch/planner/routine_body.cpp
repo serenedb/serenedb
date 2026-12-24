@@ -31,6 +31,7 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/builtin_text.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"
 #include "catalog/object.h"
@@ -62,8 +63,9 @@ namespace {
 
 using sdb::catalog::FunctionDefinition;
 
-std::unique_ptr<QueryNode> ParseBody(std::string_view text) {
-  auto parser = Parser::GetBuiltinParser();
+std::unique_ptr<QueryNode> ParseBody(std::string_view text,
+                                     ParserOptions options) {
+  Parser parser{options};
   parser.ParseQuery(text);
   if (parser.statements.size() != 1) {
     THROW_SQL_ERROR(
@@ -228,9 +230,22 @@ std::unique_ptr<ParsedExpression> UnlessNull(
 }  // namespace
 
 RoutineBody::RoutineBody(const FunctionDefinition& definition) {
+  using Type = FunctionDefinition::Type;
   std::visit(absl::Overload{
-               [&](const std::string& text) { query = ParseBody(text); },
+               [&](const std::string& text) {
+                 if (definition.type == Type::ScalarMacro) {
+                   expression = sdb::catalog::ParseBuiltinExpression(text);
+                 } else if (definition.type == Type::TableMacro) {
+                   query = sdb::catalog::ParseBuiltinQuery(text);
+                 } else {
+                   query = ParseBody(
+                     text, {.integer_division = definition.integer_division});
+                 }
+               },
                [&](const sdb::catalog::StoredExpression& tree) {
+                 if (!tree) {
+                   throw ParameterNotResolvedException{};
+                 }
                  expression = tree->Copy();
                },
                [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
@@ -238,8 +253,7 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
                },
              },
              definition.body);
-  if (definition.type == FunctionDefinition::Type::ScalarMacro ||
-      definition.type == FunctionDefinition::Type::TableMacro) {
+  if (IsMacro(definition)) {
     return;
   }
 

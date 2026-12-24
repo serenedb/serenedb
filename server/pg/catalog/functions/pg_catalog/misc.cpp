@@ -50,6 +50,7 @@
 #include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/names.h"
 #include "catalog/transaction.h"
 #include "connector/table_columns.h"
 #include "pg/catalog/builtin/builtin.h"
@@ -190,11 +191,10 @@ std::optional<uint64_t> BaseType(const Session& session, uint64_t oid) {
       continue;
     }
     const auto& object = session.View().Find(static_cast<Oid>(oid));
-    const auto* type = object ? object->If<catalog::TypeDefinition>() : nullptr;
-    if (!type || !type->domain) {
+    if (!object || !HasBaseType(*object)) {
       return oid;
     }
-    oid = irs::pg::CatalogTypeOid(type->type);
+    oid = irs::pg::CatalogTypeOid(object->As<catalog::TypeDefinition>().type);
   }
 }
 
@@ -234,12 +234,8 @@ std::optional<uint64_t> ReplicaIdentityIndex(const Session& session,
   }
   const auto kind = relation.object->header.kind;
   if (relation.key || kind == Kind::Index || kind == Kind::Type) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("cannot open relation \"", NameOf(relation), "\""),
-      ERR_DETAIL(kind == Kind::Type
-                   ? "This operation is not supported for composite types."
-                   : "This operation is not supported for indexes."));
+    catalog::ThrowCannotOpen(NameOf(relation),
+                             relation.key ? Kind::Index : kind);
   }
   const auto* table = relation.object->If<catalog::TableDefinition>();
   const auto* key = table ? connector::PrimaryKeyOf(*table) : nullptr;

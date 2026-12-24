@@ -57,11 +57,6 @@ enum class IcebergResolution : uint8_t {
   Eager,
 };
 
-struct IcebergHeader {
-  std::string name;
-  std::string value;
-};
-
 struct IcebergCredentials {
   explicit IcebergCredentials(const catalog::Options& options);
 
@@ -79,10 +74,12 @@ struct IcebergCredentials {
   std::string private_key;
   std::string private_key_id;
   std::string token_uri;
-  std::vector<IcebergHeader> headers;
+  duckdb::Value headers;
   int64_t expires_in = 0;
   bool guessed_server_uri = false;
 };
+
+void CheckIcebergLogin(const IcebergCredentials& credentials);
 
 struct IcebergSettings {
   explicit IcebergSettings(const catalog::Options& options);

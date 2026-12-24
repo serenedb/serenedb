@@ -24,7 +24,7 @@
 namespace sdb::pg {
 namespace {
 
-SystemRows<BuiltinCollation> LoadCollations(SystemScan&) {
+SystemRows<BuiltinCollation> LoadCollations(duckdb::ClientContext&) {
   return BuiltinCollations();
 }
 

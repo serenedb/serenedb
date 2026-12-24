@@ -48,8 +48,10 @@ class Creator {
  public:
   Creator(std::string_view name, catalog::Oid database,
           std::string_view schema = "public")
-    : _system{{.login = LoginAs(catalog::kBootstrapRole, database)},
-              {.what = "OpenTelemetry schema in database", .name = name}},
+    : _system{SessionIdentity{
+        .login = LoginAs(catalog::kBootstrapRole, database),
+        .work = absl::StrCat("OpenTelemetry schema in database \"", name, "\""),
+      }},
       _database{database},
       _schema{schema} {}
 
@@ -63,7 +65,7 @@ class Creator {
   }
 
   absl::Status Run(std::string_view sql) {
-    auto result = _system.conn->Query(sql);
+    auto result = _system.Query(sql);
     if (result->HasError()) {
       return absl::FailedPreconditionError(result->GetError());
     }
@@ -125,7 +127,7 @@ class Creator {
                                   connector::kOtelSourceMetricsFunctions[i]));
     }
     for (const auto& insert : inserts) {
-      auto prepared = _system.conn->Prepare(insert);
+      auto prepared = _system.Prepare(insert);
       if (prepared->HasError()) {
         return absl::FailedPreconditionError(
           prepared->GetErrorObject().RawMessage());
@@ -135,7 +137,7 @@ class Creator {
   }
 
  private:
-  SystemConnection _system;
+  duckdb::Connection _system;
   catalog::Oid _database;
   std::string _schema;
 };

@@ -67,7 +67,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 1);
+SELECT a FROM cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -110,7 +110,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 1);
+SELECT a FROM cmr_vt WHERE (a = 1);
 
 
 connection s3
@@ -164,7 +164,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'cmr_v'
 ----
 definition
-SELECT a FROM public.cmr_vt WHERE (a = 2);
+SELECT a FROM cmr_vt WHERE (a = 2);
 
 
 # --- of two replacements the first to commit wins ---
@@ -247,20 +247,15 @@ COMMIT
 
 
 connection s2
-query
+statement error
 SELECT a FROM cmr_v ORDER BY a
 ----
-a
-1
-2
-3
+db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
 
 
 connection s2
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_v"
+statement ok
+ROLLBACK
 
 
 connection s2
@@ -1885,11 +1880,11 @@ m	f	via_view
 
 connection s2
 query
-SELECT function_name, macro_definition FROM sdb_functions()
+SELECT function_name, trim(macro_definition) AS definition FROM sdb_functions()
 WHERE database_name = current_database() AND function_name LIKE 'cmr\_%' ORDER BY 1
 ----
-function_name	macro_definition
-cmr_f	(x + 1)
+function_name	definition
+cmr_f	SELECT x + 1
 cmr_m	(x + 1)
 
 
@@ -3505,7 +3500,7 @@ connection s1
 statement error
 CREATE OR REPLACE VIEW cmr_mw AS SELECT 'text' AS x
 ----
-db error: ERROR: cannot change data type of view column "x" from INTEGER to VARCHAR
+db error: ERROR: cannot change data type of view column "x" from integer to text
 
 
 connection s1
@@ -3546,8 +3541,7 @@ DROP TABLE cmr_mt
 # ===========================================================================
 #
 # The late writer's snapshot never saw the version it would overwrite, so the
-# first committer wins: the late one fails at its COMMIT, and at the statement
-# itself when it changes a table.
+# first committer wins: the statement of the late one fails.
 
 statement ok
 CREATE VIEW cmr_ov AS SELECT 1 AS x
@@ -3601,15 +3595,15 @@ CREATE OR REPLACE VIEW cmr_ov AS SELECT 2 AS x
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE VIEW cmr_ov AS SELECT 3 AS x
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ov"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ov"
+statement ok
+ROLLBACK
 
 
 connection s3
@@ -3661,15 +3655,15 @@ CREATE OR REPLACE MACRO cmr_om() AS 2
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE MACRO cmr_om() AS 3
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_om"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_om"
+statement ok
+ROLLBACK
 
 
 connection s3
@@ -3691,15 +3685,15 @@ CREATE OR REPLACE SEQUENCE cmr_osq START 5
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE SEQUENCE cmr_osq START 8
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_osq"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_osq"
+statement ok
+ROLLBACK
 
 
 connection s3
@@ -3721,15 +3715,15 @@ CREATE OR REPLACE TYPE cmr_oty AS ENUM ('b')
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE TYPE cmr_oty AS ENUM ('c')
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_oty"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_oty"
+statement ok
+ROLLBACK
 
 
 connection s3
@@ -3752,16 +3746,16 @@ CREATE OR REPLACE TRIGGER cmr_otr AFTER INSERT ON cmr_ott FOR EACH ROW
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE TRIGGER cmr_otr AFTER INSERT ON cmr_ott FOR EACH ROW
   INSERT INTO cmr_ota VALUES (NEW.a * 3)
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_otr"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_otr"
+statement ok
+ROLLBACK
 
 
 # A DROP from the old snapshot is refused the same way.
@@ -3784,15 +3778,15 @@ CREATE OR REPLACE VIEW cmr_ov AS SELECT 4 AS x
 
 
 connection s3
-statement ok
+statement error
 DROP VIEW cmr_ov
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_ov"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_ov"
+statement ok
+ROLLBACK
 
 
 # So is OR REPLACE, or IF NOT EXISTS, of a name another session created
@@ -3816,15 +3810,15 @@ CREATE VIEW cmr_onv AS SELECT 1 AS x
 
 
 connection s3
-statement ok
+statement error
 CREATE OR REPLACE VIEW cmr_onv AS SELECT 2 AS x
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_onv"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_onv"
+statement ok
+ROLLBACK
 
 
 connection s3
@@ -3846,15 +3840,15 @@ CREATE VIEW cmr_onv2 AS SELECT 1 AS x
 
 
 connection s3
-statement ok
+statement error
 CREATE VIEW IF NOT EXISTS cmr_onv2 AS SELECT 2 AS x
+----
+db error: ERROR: could not serialize access due to concurrent update of "cmr_onv2"
 
 
 connection s3
-statement error
-COMMIT
-----
-db error: ERROR: could not serialize access due to concurrent update of "cmr_onv2"
+statement ok
+ROLLBACK
 
 
 # Only the first committer's versions are left.
@@ -4146,7 +4140,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v2', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v2', new.a));
 
 
 connection s2
@@ -4154,7 +4148,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
 
 
 connection s2
@@ -4449,7 +4443,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v3', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v3', new.a));
 
 
 connection s1
@@ -4531,7 +4525,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
 
 
 statement ok
@@ -4626,6 +4620,7 @@ SELECT tgname FROM pg_trigger WHERE tgname LIKE 'cmr\_%' ORDER BY 1
 tgname
 cmr_tr
 cmr_tr2
+cmr_tr3
 cmr_tr4
 
 

@@ -35,7 +35,6 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/httpfs/secrets.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
@@ -207,8 +206,8 @@ class Reader final : public duckdb::KeyValueSecretReader {
     return secret ? std::string_view{secret->GetProvider()}
                   : std::string_view{};
   }
-  bool Stale(const duckdb::KeyValueSecret* refused) const {
-    return secret && (secret.get() == refused || Expiring(*secret));
+  bool Uses(const duckdb::KeyValueSecret* refused) const noexcept {
+    return refused && refused == secret.get();
   }
   std::shared_ptr<const duckdb::KeyValueSecret> TakeSecret() {
     return std::move(secret);
@@ -780,7 +779,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   config.refresh =
     Setting(opener, "httpfs_enable_credential_refresh", config.refresh);
   Reader reader{*opener, path};
-  if (config.refresh && reader.Stale(refused)) {
+  if (config.refresh && reader.Uses(refused)) {
     reader.Renew();
   }
   auto& credentials = config.credentials;

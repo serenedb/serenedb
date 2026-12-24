@@ -1203,7 +1203,7 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const {
 	for (auto &hive_type : hive_types_schema) {
 		if (partitions.find(hive_type.first) == partitions.end()) {
-			throw InvalidInputException("Unknown hive_type: \"%s\" does not appear to be a partition", hive_type.first);
+			throw InvalidInputException("Unknown hive_type: %s does not appear to be a partition", hive_type.first);
 		}
 	}
 }

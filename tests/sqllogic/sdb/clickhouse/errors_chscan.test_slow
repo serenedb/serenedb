@@ -91,6 +91,12 @@ db error: ERROR: invalid value for option "port": "0"
 
 
 statement error
+SELECT * FROM clickhouse_execute('host=${CHHOST} port=70000', 'SELECT 1');
+----
+db error: ERROR: invalid value for option "port": "70000"
+
+
+statement error
 SELECT * FROM clickhouse_execute('host=${CHHOST} port', 'SELECT 1');
 ----
 db error: ERROR: missing "=" after "port" in connection info string

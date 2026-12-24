@@ -211,7 +211,8 @@
     "includes": [
       "iresearch/parser/query_node/insert_query_node.hpp",
       "iresearch/parser/statement/insert_statement.hpp",
-      "iresearch/parser/statement/select_statement.hpp"
+      "iresearch/parser/statement/select_statement.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -267,6 +268,40 @@
         "name": "column_order",
         "type": "InsertColumnOrder",
         "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      }
+    ],
+    "text": [
+      "select_statement",
+      "columns",
+      {
+        "name": "table",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "returning_list",
+      "on_conflict_info",
+      "alias",
+      "default_values",
+      "column_order",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "table"
+        ]
       }
     ]
   },

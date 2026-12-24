@@ -1,6 +1,9 @@
 #include "iresearch/planner/expression_binder.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/time/clock.h>
+
+#include <utility>
 
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/function/match_recognize.hpp"
@@ -222,6 +225,8 @@ BindResult ExpressionBinder::Bind(std::unique_ptr<ParsedExpression> &expr, idx_t
 		auto resolution = ResolveMacroParameter(column);
 		if (!resolution.found) {
 			expr = MacroParameterArgument(column);
+			const auto lambdas_of_body = std::exchange(lambda_bindings, nullptr);
+			absl::Cleanup restore = [&] { lambda_bindings = lambdas_of_body; };
 			return Bind(expr, depth, root_expression);
 		}
 		expr = std::move(resolution.qualified);

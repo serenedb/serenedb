@@ -132,7 +132,7 @@ constexpr bool IsValueOfList(int32_t oid) noexcept {
 inline bool IsArrayDimension(const duckdb::LogicalType& type) {
   switch (type.id()) {
     case duckdb::LogicalTypeId::LIST:
-      return !IsValueOfList(static_cast<int32_t>(type.Oid()));
+      return !IsValueOfList(static_cast<int32_t>(type.BaseOid()));
     case duckdb::LogicalTypeId::ARRAY:
     case duckdb::LogicalTypeId::MAP:
       return true;

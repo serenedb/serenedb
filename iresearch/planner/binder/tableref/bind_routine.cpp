@@ -46,6 +46,7 @@
 #include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/macro_arguments.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
@@ -195,13 +196,12 @@ UnfoldedQuery Binder::UnfoldRoutine(
   Call(function, call.node);
 
   auto& body_scope = ScopeOf(function);
-  const bool own_scope = &body_scope != scope;
   auto& arguments = chosen.arguments;
   const auto parameters = BindParameters(function, arguments);
   ExpressionBinder binder{*this, context};
-  if (own_scope) {
+  if (&body_scope != scope) {
     binder.FoldArguments(arguments);
-    if (!binder.BindAnywhere(arguments)) {
+    if (NeedCaller(binder, body_scope, arguments)) {
       const Identifier name{function.header.name};
       const Identifier values{
         absl::StrCat(DummyBinding::VALUES_NAME,
@@ -235,7 +235,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
     node = body.query->Copy();
     if (body.expression) {
       node = OneRowOf(std::move(node));
-    } else if (!own_scope) {
+    } else {
       values = binder.BindTableMacroArguments(*node, *parameters, arguments);
     }
   } else {
@@ -293,7 +293,8 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
     child->Enter(*unfolded.scope);
     return InBody(function, [&] { return child->BindNode(*unfolded.node); });
   }();
-  if (unfolded.scope && definition.security_definer) {
+  if (unfolded.scope && definition.security_definer &&
+      ReadsAsAnother(*unfolded.scope)) {
     query.plan = std::make_unique<LogicalSecureView>(function.header.name,
                                                      std::move(query.plan));
   }

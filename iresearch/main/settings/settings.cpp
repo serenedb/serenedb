@@ -138,7 +138,7 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
   auto& session = context.config;
   const auto kept = session.session_defaults.find(option.index);
   const bool has_default = kept != session.session_defaults.end();
-  if (has_default || (!option.IsGeneric() && !option.reset_local)) {
+  if (!option.IsGeneric() && (has_default || !option.reset_local)) {
     const auto& value = has_default ? kept->second : option.initial.value;
     if (!Value::NotDistinctFrom(OwnValue(context, option), value)) {
       Store(context, option, scope, value);
@@ -154,8 +154,8 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     option.reset_local(context, scope);
     return;
   }
+  auto value = has_default ? kept->second : option.initial.value;
   if (option.set_callback) {
-    auto value = option.initial.value;
     SettingCallbackInfo info{
       .config = config,
       .option = option,
@@ -165,7 +165,11 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     };
     option.set_callback(info, value);
   }
-  session.user_settings.Clear(option.index);
+  if (has_default) {
+    session.user_settings.Set(option.index, std::move(value));
+  } else {
+    session.user_settings.Clear(option.index);
+  }
 }
 
 }  // namespace

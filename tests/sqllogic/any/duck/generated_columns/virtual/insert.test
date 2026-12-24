@@ -13,7 +13,7 @@ CREATE TABLE test (
 statement error
 INSERT INTO test (bar) VALUES (5)
 ----
-<REGEX>:.*Cannot insert.*
+<REGEX>:.*(Cannot insert|cannot insert a non-DEFAULT value into column "bar").*
 
 
 #Using column names

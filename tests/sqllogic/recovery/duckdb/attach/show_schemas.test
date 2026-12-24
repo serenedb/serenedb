@@ -6,13 +6,11 @@ control substitution on
 # description: Test SHOW SCHEMAS and USE
 
 # serened lists every schema of its databases, postgres and the file's own one, whose name changes from run to run, and its default schema is public
+# what is built in exists once and is listed in the current database
 query
 SHOW SCHEMAS
 ----
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
 <slt:ignore>	information_schema	f
 <slt:ignore>	pg_catalog	f
 <slt:ignore>	public	t
@@ -26,14 +24,8 @@ CREATE DATABASE new_database;
 query rowsort
 SHOW SCHEMAS
 ----
-new_database	information_schema	f
-new_database	pg_catalog	f
 new_database	public	f
-new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
 <slt:ignore>	information_schema	f
 <slt:ignore>	pg_catalog	f
 <slt:ignore>	public	t
@@ -51,14 +43,8 @@ new_database	information_schema	f
 new_database	pg_catalog	f
 new_database	public	t
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f
 
 # check multiple dbs with multiple schemas
 statement ok
@@ -80,15 +66,9 @@ new_database	new_s2	f
 new_database	pg_catalog	f
 new_database	public	t
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
 <slt:ignore>	mem_s1	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f
 
 # USE non-default schema
 statement ok
@@ -104,15 +84,9 @@ new_database	new_s2	t
 new_database	pg_catalog	f
 new_database	public	f
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
 <slt:ignore>	mem_s1	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f
 
 # drop active schema - the search_path keeps naming it, so no schema is current (as in PostgreSQL)
 statement ok
@@ -127,15 +101,9 @@ new_database	new_s1	f
 new_database	pg_catalog	f
 new_database	public	f
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
 <slt:ignore>	mem_s1	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f
 
 # detach default db
 # DuckDB's default database memory is the file's own database here, and serened's DETACH refuses a database CREATE DATABASE made, as its docs say
@@ -155,15 +123,9 @@ new_database	new_s1	f
 new_database	pg_catalog	f
 new_database	public	f
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
 <slt:ignore>	mem_s1	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f
 
 # DESCRIBE is alias for SHOW
 # as above
@@ -175,12 +137,6 @@ new_database	new_s1	f
 new_database	pg_catalog	f
 new_database	public	f
 new_database	sdb_docs	f
-postgres	information_schema	f
-postgres	pg_catalog	f
 postgres	public	f
-postgres	sdb_docs	f
-<slt:ignore>	information_schema	f
 <slt:ignore>	mem_s1	f
-<slt:ignore>	pg_catalog	f
 <slt:ignore>	public	f
-<slt:ignore>	sdb_docs	f

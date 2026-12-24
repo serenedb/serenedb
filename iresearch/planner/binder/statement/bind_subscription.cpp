@@ -39,6 +39,7 @@
 #include "catalog/names.h"
 #include "catalog/progress.h"
 #include "catalog/rights.h"
+#include "catalog/statement/alter.h"
 #include "catalog/transaction.h"
 #include "iresearch/common/postgres_bool.hpp"
 #include "iresearch/pg/client.hpp"
@@ -261,16 +262,6 @@ void SetOptions(SubscriptionDefinition& definition,
   definition.run_as_owner =
     options.run_as_owner.value_or(definition.run_as_owner);
   definition.failover = options.failover.value_or(definition.failover);
-}
-
-void RequirePassword(const RoleAccess& role, bool password_required) {
-  if (!password_required && !role.superuser) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("password_required=false is superuser-only"),
-      ERR_HINT("Subscriptions with the password_required option set to false "
-               "may only be created or modified by the superuser."));
-  }
 }
 
 void RequireConnection(const RoleAccess& role, std::string_view connection,

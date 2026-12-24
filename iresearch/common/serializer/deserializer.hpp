@@ -8,11 +8,14 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <memory>
 #include <type_traits>
 #include <vector>
 
+#include "catalog/oid.h"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/serializer/serialization_traits.hpp"
 #include "iresearch/common/identifier.hpp"
@@ -28,12 +31,18 @@
 
 namespace duckdb {
 
+using RenumberType = absl::FunctionRef<sdb::catalog::Oid(sdb::catalog::Oid)>;
+
 class Deserializer {
 protected:
 	bool deserialize_enum_from_string = false;
 
 public:
 	virtual ~Deserializer() {
+	}
+
+	bool IsText() const noexcept {
+		return deserialize_enum_from_string;
 	}
 
 	class List {
@@ -176,6 +185,11 @@ public:
 	template <class T>
 	void Set(T entry) {
 		Given<T>().push_back(entry);
+	}
+
+	template <class T>
+	bool Has() noexcept {
+		return !Given<T>().empty();
 	}
 
 	//! Retrieve the last set serialization property of this type
@@ -618,6 +632,8 @@ private:
 			return types;
 		} else if constexpr (std::is_same_v<Kind, Arguments>) {
 			return function_arguments;
+		} else if constexpr (std::is_same_v<Kind, RenumberType>) {
+			return renumber_types;
 		} else {
 			static_assert(std::is_same_v<Kind, ExpressionType>);
 			return expression_types;
@@ -627,6 +643,7 @@ private:
 	std::vector<std::reference_wrapper<ClientContext>> contexts;
 	std::vector<std::reference_wrapper<const LogicalType>> types;
 	std::vector<std::reference_wrapper<const Arguments>> function_arguments;
+	std::vector<RenumberType> renumber_types;
 	std::vector<ExpressionType> expression_types;
 };
 

@@ -32,11 +32,20 @@ SELECT * FROM simple.public.test
 42
 
 # insert into a non-existent table
-statement error test
+statement error
 INSERT INTO simple.public.tst VALUES (84)
+----
+db error: ERROR: relation "simple.public.tst" does not exist
+HINT: Did you mean "simple.public.test"?
 
-statement error test
+
+statement error
 INSERT INTO simple.public.tst VALUES (84)
+----
+db error: ERROR: relation "simple.public.tst" does not exist
+HINT: Did you mean "simple.public.test"?
+
+
 
 # create table as
 statement ok

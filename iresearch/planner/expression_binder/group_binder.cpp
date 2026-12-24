@@ -54,7 +54,7 @@ void GroupBinder::ReplaceSelectRef(Binder &binder, SelectNode &node, SelectBindS
 			return;
 		}
 		auto &alias_name = colref.GetColumnName();
-		const auto output = bind_state.FindOutput(alias_name);
+		const auto output = bind_state.FindOutput(binder, alias_name);
 		if (!output.IsValid()) {
 			return;
 		}

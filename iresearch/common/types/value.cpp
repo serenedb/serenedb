@@ -37,6 +37,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
@@ -1711,10 +1712,11 @@ std::string Value::ToSQLString() const {
 	case LogicalTypeId::TIMESTAMP_MS:
 	case LogicalTypeId::TIMESTAMP_NS:
 	case LogicalTypeId::INTERVAL:
-	case LogicalTypeId::BLOB:
 	case LogicalTypeId::BIT:
 	case LogicalTypeId::GEOMETRY:
 		return absl::StrCat("'", ToString(), "'::", type_.ToString());
+	case LogicalTypeId::BLOB:
+		return absl::StrCat("'\\x", absl::BytesToHexString(StringValue::Get(*this)), "'::", type_.ToString());
 	case LogicalTypeId::VARCHAR:
 	case LogicalTypeId::ENUM:
 	case LogicalTypeId::TYPE: {

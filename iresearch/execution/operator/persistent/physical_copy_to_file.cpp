@@ -3999,7 +3999,7 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext &context, DataChunk &ch
 		// if we are only writing the file when there are rows to write we need to initialize here
 		gstate.Initialize();
 	}
-	auto &progress_callback = ClientConfig::GetConfig(context.client).sink_progress_callback;
+	auto &progress_callback = context.client.config.sink_progress_callback;
 	if (partition_output) {
 		auto result =
 		    gstate.partitioned_copy->Sink(context, chunk, *lstate.partitioned_copy_local_state, input.interrupt_state);

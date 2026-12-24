@@ -40,7 +40,7 @@ CHECKPOINT checkpoint_prof;
 statement ok
 PRAGMA disable_profiling;
 
-# A noop checkpoint emits no storage metrics at all — verify the profiling output is otherwise valid.
+# A noop checkpoint emits no storage metrics at all -- verify the profiling output is otherwise valid.
 query
 SELECT query.total_time > 0 FROM '${__TEST_DIR__}/cp_noop.json';
 ----

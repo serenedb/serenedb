@@ -228,14 +228,10 @@ class StoresToMaintain final {
   }
 
   void AddEverything() {
-    const auto add = [&](std::string_view, const ObjectPtr& place) {
-      AddPlace(*place, false);
-    };
-    _view.Stored().ForEachIn(0, NameSet::Places, add);
-    _view.Session().ForEachIn(0, NameSet::Places, add);
-    if (const auto temporary = _view.TemporarySchema()) {
-      AddSchema(temporary);
-    }
+    _view.Stored().ForEachIn(
+      0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
+        AddPlace(*place, false);
+      });
   }
 
   Binder& _binder;
@@ -268,7 +264,6 @@ void Maintain(ClientContext& context, sdb::search::Store& store,
     case VacuumMaintenance::NONE:
       break;
   }
-  store.AwaitStorage();
 }
 
 BoundStatement BindMaintenance(Binder& binder, Maintenance work) {
@@ -289,9 +284,10 @@ BoundStatement BindMaintenance(Binder& binder, Maintenance work) {
       for (const auto oid : work.stores) {
         context.InterruptCheck();
         const auto& object = context.View().Get(oid);
-        Maintain(context, object.RunningAs<sdb::search::Store>(),
-                 object.header.name, work.action);
+        auto& store = object.RunningAs<sdb::search::Store>();
+        Maintain(context, store, object.header.name, work.action);
         ProgressMetrics::Add(progress.items_processed, 1);
+        store.AwaitStorage();
         SDB_WAIT_ON_FAILURE("pause_vacuum_mid_walk");
       }
     });

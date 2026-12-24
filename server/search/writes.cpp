@@ -114,14 +114,24 @@ void AddChanged(StoreWrites& w, Tick snapshot,
   w.changed.back().rows.push_back(std::move(rows));
 }
 
+std::span<const catalog::Oid> ColumnsOf(const catalog::Object& table,
+                                        catalog::Oid constraint) {
+  const auto& constraints = table.As<catalog::TableDefinition>().constraints;
+  const auto it = absl::c_find_if(
+    constraints,
+    [&](const catalog::Constraint& own) { return own.oid == constraint; });
+  return it == constraints.end() ? std::span<const catalog::Oid>{}
+                                 : std::span{it->columns};
+}
+
 [[noreturn]] void ThrowMissingReference(duckdb::ClientContext& context,
                                         const catalog::RoleAccess& role,
                                         const catalog::Object& table,
                                         const catalog::Object* parent,
                                         const KeySpec& spec,
                                         std::string_view key) {
-  const auto text =
-    connector::ConstraintKeyText(context, role, table, spec, key);
+  const auto text = connector::ConstraintKeyText(
+    context, role, table, spec, key, ColumnsOf(table, spec.oid));
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FOREIGN_KEY_VIOLATION),
     ERR_MSG("insert or update on table \"", table.header.name,
@@ -143,7 +153,8 @@ void AddChanged(StoreWrites& w, Tick snapshot,
                                        const ReferencingKey& referencing,
                                        std::string_view key) {
   const auto text =
-    connector::ConstraintKeyText(context, role, table, unique, key);
+    connector::ConstraintKeyText(context, role, table, unique, key,
+                                 referencing.constraint->referenced_columns);
   const auto key_text = text ? absl::StrCat(*text, " ") : std::string{};
   if (!catalog::Sees(context.View(), role, *referencing.table)) {
     THROW_SQL_ERROR(
@@ -241,6 +252,54 @@ void ForEachChunkKey(
     }
     const auto& value = entry.GetValue();
     visit(value.AsView(), first + row);
+  }
+}
+
+struct NewReference {
+  std::string key;
+  bool kept = false;
+};
+
+void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
+              std::span<const LayoutColumn> columns,
+              std::span<const irs::SegmentView> segments,
+              const duckdb::Vector& row_ids,
+              std::span<NewReference> references) {
+  std::vector<duckdb::LogicalType> types;
+  types.reserve(spec.key.columns.size());
+  for (const auto id : spec.key.columns) {
+    types.push_back(absl::c_find_if(columns, [&](const LayoutColumn& column) {
+                      return column.id == id;
+                    })->type);
+  }
+  std::vector<std::pair<uint64_t, uint32_t>> order;
+  order.reserve(references.size());
+  const auto positions = row_ids.Values<int64_t>();
+  for (uint32_t row = 0; row != references.size(); ++row) {
+    order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(row)),
+                       row);
+  }
+  absl::c_sort(order);
+  connector::ConstraintKeyEncoder encoder{context, spec.key};
+  for (size_t next = 0; next != order.size();) {
+    const auto segment = connector::RowPositionIndex(order[next].first);
+    irs::DocumentMaskBuilder docs;
+    for (auto row = next; row != order.size() && connector::RowPositionIndex(
+                                                   order[row].first) == segment;
+         ++row) {
+      docs.Add(connector::RowPositionDoc(order[row].first));
+    }
+    const auto rows = std::move(docs).Finish();
+    ScanRows(context, segments[segment], &rows, spec.key.columns, types,
+             [&](duckdb::DataChunk& chunk) {
+               ForEachChunkKey(chunk, spec.key.columns, encoder,
+                               static_cast<irs::doc_id_t>(next),
+                               [&](std::string_view key, irs::doc_id_t at) {
+                                 auto& reference = references[order[at].second];
+                                 reference.kept = reference.key == key;
+                               });
+               next += chunk.size();
+             });
   }
 }
 
@@ -458,6 +517,7 @@ void ForgetKeys(StoreWrites& w) {
   w.checked_segments = 0;
   w.checked.reset();
   w.statement_references.clear();
+  w.kept_references.clear();
   w.statement_heap.Destroy();
   w.referenced_checked.clear();
   w.referencing_checked.clear();
@@ -495,6 +555,7 @@ void ForgetRows(StoreWrites& w) {
   w.verified_rules.clear();
   w.removed_keys.clear();
   w.removed_rows = false;
+  w.missing_references.clear();
   w.changes = {};
   w.manifest.reset();
   ++w.rows_generation;
@@ -503,16 +564,27 @@ void ForgetRows(StoreWrites& w) {
   ResetPin(w);
 }
 
-void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
+bool FitsLayout(const StoreWrites& w, const Layout& layout) {
+  return absl::c_all_of(w.definitions, [&](const auto* definition) {
+    return layout.HasColumnsOf(*definition);
+  });
+}
+
+bool FitsOlderRows(const Layout& layout) {
+  const auto& added = layout.Added();
+  return added.filled.empty() && added.primary.empty() && added.keys.empty();
+}
+
+void FlushRows(duckdb::ClientContext& context, StoreWrites& w,
+               const Layout& layout) {
   auto& store = *w.store;
   auto& changes = w.changes;
   SDB_ASSERT(changes.HasBufferedRows());
   const auto rows_id = OwnRowsId(w.rows_generation);
   const auto mask = TakeRowRemovals(changes.removals, rows_id);
-  const auto layout = LayoutOf(w);
-  auto trx = std::make_unique<irs::SegmentSession>(store.Session(*layout));
+  auto trx = std::make_unique<irs::SegmentSession>(store.Session(layout));
   {
-    const auto sink = connector::MakeTableSink(*trx, *layout, context);
+    const auto sink = connector::MakeTableSink(*trx, layout, context);
     ForEachLiveChunk(
       *changes.collection, mask.get(), [&](duckdb::DataChunk& chunk) {
         connector::WriteChunkToSearchSink(*sink, chunk, changes.column_ids);
@@ -535,7 +607,7 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
       },
       segment.fed_docs, w.own_maps);
     rank += docs;
-    w.own_segments.push_back({.written = segment, .holds = layout->Holds()});
+    w.own_segments.push_back({.written = segment, .holds = layout.Holds()});
   }
   CarrySegmentPatches(changes.patches, rows_id,
                       std::span{w.own_maps}.subspan(first_map));
@@ -544,11 +616,9 @@ void FlushRows(duckdb::ClientContext& context, StoreWrites& w) {
   ++w.rows_generation;
 }
 
-void FlushIndexedRows(duckdb::ClientContext& context, StoreWrites& w) {
-  if (w.changes.HasBufferedRows() &&
-      !LayoutOf(w)->Committed().indexes.empty()) {
-    FlushRows(context, w);
-  }
+bool HasIndexedRows(const StoreWrites& w) {
+  return w.changes.HasBufferedRows() &&
+         !LayoutOf(w)->Committed().indexes.empty();
 }
 
 size_t BuildPiece(duckdb::ClientContext& context, StoreWrites& w,
@@ -652,9 +722,17 @@ void Writes::WaitFor(Tick commit) noexcept {
 
 void Writes::Lose(const StoreWrites& w) {
   WaitFor(catalog::Transactions::Get().LastPlaced());
-  const auto* table = TableOf(w);
+  const auto& table = _transaction.View().Find(w.store->GetId());
   catalog::ThrowConcurrentUpdate(table ? std::string_view{table->header.name}
                                        : std::string_view{});
+}
+
+LayoutPtr Writes::LayoutToPack(const StoreWrites& w) {
+  auto layout = LayoutOf(w);
+  if (!FitsLayout(w, *layout)) {
+    Lose(w);
+  }
+  return layout;
 }
 
 const catalog::Object* Writes::TableOf(const StoreWrites& w) const {
@@ -709,10 +787,10 @@ void Writes::RegisterWriter(const std::shared_ptr<Store>& store,
   }
 }
 
-LayoutPtr Writes::LayoutToWrite(const Store& store) const {
+LayoutPtr Writes::LayoutToWrite(const Store& store) {
   const auto& w = *FindStoreWrites(store.GetId());
   absl::ReaderMutexLock lock{&w.mutex};
-  return LayoutOf(w);
+  return LayoutToPack(w);
 }
 
 void Writes::Relayout(const std::shared_ptr<Store>& store, LayoutPtr layout) {
@@ -773,13 +851,13 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
   absl::MutexLock lock{&w.mutex};
   if (w.changes.HasBufferedRows() &&
       !absl::c_equal(w.changes.column_ids, column_ids)) {
-    FlushRows(context, w);
+    FlushRows(context, w, *LayoutToPack(w));
   }
   w.changes.AppendInsertRows(std::move(rows), bytes, column_ids);
   ++w.revision;
   if (w.changes.BufferedBytes() > flush_above ||
       w.changes.collection->Count() > irs::doc_limits::kMaxDocs) {
-    FlushRows(context, w);
+    FlushRows(context, w, *LayoutToPack(w));
   }
 }
 
@@ -879,6 +957,11 @@ void Writes::Rewritten(const std::shared_ptr<Store>& store,
   bool first = false;
   {
     absl::MutexLock lock{&w.mutex};
+    if (!w.rebuilt && state->written > Snapshot() &&
+        FitsOlderRows(*state->layout)) {
+      w.reads_without_added = true;
+      return;
+    }
     first = !w.rebuilt;
     w.rebuilt = std::move(state);
     ++w.revision;
@@ -905,7 +988,9 @@ const StoreWrites::Pin& Writes::EnsurePin(duckdb::ClientContext& context,
   }
   const auto* state =
     w.rebuilt ? w.rebuilt.get() : table.VersionAt(snapshot, _walks).state.get();
-  FlushIndexedRows(context, w);
+  if (HasIndexedRows(w)) {
+    FlushRows(context, w, *LayoutToPack(w));
+  }
   auto& pin = w.pin.emplace(StoreWrites::Pin{
     .state = state,
     .manifest = w.manifest ? w.manifest.get() : state->manifest.get(),
@@ -943,7 +1028,7 @@ LayoutPtr Writes::LayoutToRead(duckdb::ClientContext& context, Store& store) {
   }
   {
     absl::ReaderMutexLock lock{&w->mutex};
-    if (w->own_layout) {
+    if (w->own_layout && (w->rebuilt || !w->reads_without_added)) {
       return w->layout;
     }
   }
@@ -1440,7 +1525,8 @@ StoreWrites* Writes::Related(const Store& store, StoreWrites& w) {
 void Writes::CheckReferences(duckdb::ClientContext& context,
                              const catalog::RoleAccess& role, StoreWrites& w,
                              const KeySpec& spec,
-                             std::span<const duckdb::string_t> keys) {
+                             std::span<const duckdb::string_t> keys,
+                             KeepsMissing keeps) {
   const auto* parent = _transaction.Newest(spec.referenced_table);
   if (!parent) {
     ThrowMissingReference(context, role, *TableOf(w), parent, spec,
@@ -1449,13 +1535,58 @@ void Writes::CheckReferences(duckdb::ClientContext& context,
   const auto& store = parent->RunningAs<Store>();
   const TableRows rows{store, Related(store, w)};
   auto probe = rows.Probe(spec.referenced_field);
-  for (const auto& key : keys) {
-    if (!probe.Exists(key.AsView())) {
+  for (auto it = keys.begin(); it != keys.end();) {
+    const auto end = std::find_if(
+      it, keys.end(), [&](const auto& other) { return other != *it; });
+    if (!probe.Exists(it->AsView()) && !keeps(*it, end - it)) {
       ThrowMissingReference(context, role, *TableOf(w), parent, spec,
-                            key.AsView());
+                            it->AsView());
     }
+    it = end;
   }
   w.referenced_checked.try_emplace(spec.key.field, rows.Live().State());
+}
+
+void Writes::KeepReferences(duckdb::ClientContext& context,
+                            const std::shared_ptr<Store>& store,
+                            duckdb::DataChunk& rows,
+                            std::span<const connector::ColumnId> column_ids,
+                            const duckdb::Vector& row_ids,
+                            std::span<const connector::ColumnId> assigned) {
+  if (GetReplicationRole(context) == duckdb::ReplicationRole::REPLICA) {
+    return;
+  }
+  const auto layout = LayoutToWrite(*store);
+  const auto& parts = layout->Committed();
+  for (const auto& spec : parts.keys) {
+    if (spec.kind != KeyKind::Reference || spec.validated) {
+      continue;
+    }
+    const bool changes =
+      absl::c_any_of(spec.key.columns, [&](connector::ColumnId column) {
+        return absl::c_linear_search(assigned, column);
+      });
+    std::vector<NewReference> references(rows.size());
+    connector::ConstraintKeyEncoder encoder{context, spec.key};
+    ForEachChunkKey(rows, column_ids, encoder, 0,
+                    [&](std::string_view key, irs::doc_id_t row) {
+                      references[row] = {.key = std::string{key},
+                                         .kept = !changes};
+                    });
+    if (changes) {
+      MarkKept(context, spec, parts.columns,
+               PinnedVersion(context, *store).Segments(), row_ids, references);
+    }
+    auto& w = EnsureStoreWrites(store);
+    absl::MutexLock lock{&w.mutex};
+    auto& kept = w.kept_references[spec.key.field];
+    for (const auto& reference : references) {
+      if (reference.kept) {
+        kept.push_back(
+          w.statement_heap.AddBlob(reference.key.data(), reference.key.size()));
+      }
+    }
+  }
 }
 
 void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
@@ -1661,8 +1792,9 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     auto& keys = w.statement_references[spec];
     absl::c_copy(fresh[spec], std::back_inserter(keys));
     ForEachSegmentKey(
-      segments, key_spec.key.field, [&](std::string_view key, size_t) {
-        keys.push_back(w.statement_heap.AddBlob(key.data(), key.size()));
+      segments, key_spec.key.field, [&](std::string_view key, size_t rows) {
+        keys.insert(keys.end(), key_spec.validated ? 1 : rows,
+                    w.statement_heap.AddBlob(key.data(), key.size()));
         return true;
       });
     deferred = deferred || !keys.empty();
@@ -1689,10 +1821,26 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
         continue;
       }
       absl::c_sort(keys);
-      keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
-      CheckReferences(context, role, w, w.keys[spec], keys);
+      const auto field = w.keys[spec].key.field;
+      std::span<const duckdb::string_t> kept;
+      if (const auto it = w.kept_references.find(field);
+          it != w.kept_references.end()) {
+        absl::c_sort(it->second);
+        kept = it->second;
+      }
+      CheckReferences(context, role, w, w.keys[spec], keys,
+                      [&](const duckdb::string_t& key, size_t rows) {
+                        const auto [begin, end] =
+                          absl::c_equal_range(kept, key);
+                        if (static_cast<size_t>(end - begin) < rows) {
+                          return false;
+                        }
+                        w.missing_references[field].emplace(key.AsView());
+                        return true;
+                      });
       keys.clear();
     }
+    w.kept_references.clear();
     w.statement_heap.Destroy();
     CheckRemovedKeys(context, role, w, false);
   }
@@ -2221,7 +2369,12 @@ void Writes::CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w) {
       continue;
     }
     w.referenced_checked.erase(spec.key.field);
-    CheckReferences(context, role, w, spec, keys);
+    const auto missing = w.missing_references.find(spec.key.field);
+    CheckReferences(context, role, w, spec, keys,
+                    [&](const duckdb::string_t& key, size_t) {
+                      return missing != w.missing_references.end() &&
+                             missing->second.contains(key.AsView());
+                    });
   }
   if (w.changes.truncate) {
     CheckTruncated(role, w);
@@ -2277,7 +2430,9 @@ StoreRead Writes::LatestView(duckdb::ClientContext& context, Store& store) {
     return table.Read({});
   }
   absl::MutexLock lock{&w->mutex};
-  FlushIndexedRows(context, *w);
+  if (HasIndexedRows(*w)) {
+    FlushRows(context, *w, *LayoutToPack(*w));
+  }
   return table.Read(OwnOf(*w));
 }
 
@@ -2312,16 +2467,15 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
     if (!ChangesRows(w)) {
       continue;
     }
-    const bool logged = w.store->IsDurable();
+    AdoptLayout(w, LayoutToPack(w));
+    CheckLayout(w);
     if (w.prepared) {
-      if (auto layout = LayoutOf(w); w.layout != layout) {
-        if (w.piece.written.segment && !layout->Complete(w.piece.holds)) {
-          BuildPiece(context, w, *layout);
-        }
-        AdoptLayout(w, std::move(layout));
+      if (w.piece.written.segment && !w.layout->Complete(w.piece.holds)) {
+        BuildPiece(context, w, *w.layout);
       }
       continue;
     }
+    const bool logged = w.store->IsDurable();
     if (changes.HasBufferedRows() || !changes.removals.empty()) {
       SDB_IF_FAILURE("search_feed_pending_fails") {
         THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
@@ -2334,15 +2488,14 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       }
     }
     if (changes.HasBufferedRows() && w.store->OverBudget()) {
-      FlushRows(context, w);
+      FlushRows(context, w, *w.layout);
     }
-    auto layout = LayoutOf(w);
     if (changes.HasBufferedRows()) {
       const auto rows_id = OwnRowsId(w.rows_generation);
       w.piece_removed = TakeRowRemovals(changes.removals, rows_id);
       w.piece_rows = std::move(changes.collection);
       w.piece_id = irs::NextSegmentId(*catalog::SegmentIds());
-      const auto chunks = BuildPiece(context, w, *layout);
+      const auto chunks = BuildPiece(context, w, *w.layout);
       if (logged) {
         w.rows.columns = changes.column_ids;
         w.rows.chunks = chunks;
@@ -2360,7 +2513,6 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       CarrySegmentPatches(changes.patches, rows_id, sealed);
       changes.ClearBufferedRows();
     }
-    AdoptLayout(w, std::move(layout));
     parallel(changes.patches.size(),
              [&](size_t p) { UniteRows(changes.patches[p]); });
     if (logged) {
@@ -2374,7 +2526,6 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
   }
   for (auto& [store_id, w] : _writes) {
     if (w.prepared) {
-      CheckLayout(w);
       CheckNewRules(context, w);
       CatchUpKeys(context, w);
       SDB_PARK_ONCE_ON_FAILURE("search_commit_prepared");
@@ -2385,11 +2536,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
 
 void Writes::CheckLayout(const StoreWrites& w) {
   const auto& layout = *w.layout;
-  if (w.store->IsDropped() ||
-      absl::c_any_of(w.definitions,
-                     [&](const auto* definition) {
-                       return !layout.HasColumnsOf(*definition);
-                     }) ||
+  if (w.store->IsDropped() || !FitsLayout(w, layout) ||
       absl::c_any_of(w.own_segments,
                      [&](const HeldSegment& segment) {
                        return !layout.Complete(segment.holds);

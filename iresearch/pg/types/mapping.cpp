@@ -169,14 +169,15 @@ PgTypeInfo MapNamed(const duckdb::LogicalType& type, bool in_array, bool wire) {
     }
     return {static_cast<uint32_t>(row->oid), row->len, -1};
   }
+  if (wire && type.HasBase()) {
+    return MapType(type.Base(), in_array, true);
+  }
   if (in_array) {
     return {type.ArrayOid(), -1, -1};
   }
-  if (type.IsDomain()) {
-    auto base = MapType(type.WithoutDomain(), false, wire);
-    if (!wire) {
-      base.oid = oid;
-    }
+  if (type.HasBase()) {
+    auto base = MapType(type.Base(), false, false);
+    base.oid = oid;
     return base;
   }
   return {oid, static_cast<int16_t>(type.id() == TypeId::ENUM ? 4 : -1), -1};
@@ -255,6 +256,9 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
       return make(kText);
     case STRUCT:
     case TUPLE:
+      if (IsTsquery(type)) {
+        return wire ? make(kText) : make(kTsquery);
+      }
       return make(kRecord);
     case MAP:
       return {kRecordArray, -1, -1};
@@ -348,7 +352,7 @@ duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type) {
 }
 
 duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type) {
-  if (IsWrittenAsText(static_cast<int32_t>(type.Oid()))) {
+  if (IsWrittenAsText(static_cast<int32_t>(type.BaseOid()))) {
     return duckdb::LogicalType::VARCHAR;
   }
   switch (type.id()) {

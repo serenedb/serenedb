@@ -27,7 +27,6 @@
 #include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/pragma/show_queries.hpp"
 #include "iresearch/function/pragma_function.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 
@@ -41,7 +40,7 @@ std::string Replace(ClientContext&, const FunctionParameters&) {
 
 template<bool ClientConfig::* Flag, bool Value>
 void SetFlag(ClientContext& context, const FunctionParameters&) {
-  ClientConfig::GetConfig(context).*Flag = Value;
+  context.config.*Flag = Value;
 }
 
 template<bool Enable>

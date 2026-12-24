@@ -31,14 +31,17 @@
 #include <ranges>
 #include <utility>
 
+#include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/dependents.h"
 #include "catalog/names.h"
-#include "catalog/print.h"
 #include "catalog/references.h"
 #include "catalog/rights.h"
 #include "catalog/search_path.h"
+#include "catalog/session.h"
 #include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
+#include "catalog/statement/role.h"
 #include "catalog/statement/table.h"
 
 namespace sdb::catalog {
@@ -56,13 +59,11 @@ void CheckOwner(const Change& change, const Header& header, bool given) {
   if (!given) {
     const auto& role = change.Role();
     if (role.IsNobody()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                      ERR_MSG("the current role does not exist"),
-                      ERR_DETAIL("It seems to have just been dropped."));
+      ThrowRoleDropped(change.Context().Session().CurrentRole());
     }
-    const auto* place = PlaceOver(
-      change,
-      IsOfInstance(header) ? change.Names().Scope().place : header.parent);
+    const auto* place =
+      PlaceOver(change, IsOfInstance(header) ? change.Names().Scope().place
+                                             : header.parent);
     if (place && change.View().Roles().In(role, place->header.oid).IsNobody()) {
       PrivilegeCheck{PrivilegeCheck::Denial::Privilege, place}.Require();
     }
@@ -70,70 +71,63 @@ void CheckOwner(const Change& change, const Header& header, bool given) {
   RequireMayOwn(header.owner, header);
 }
 
-bool SameTypes(const FunctionDefinition& a, const FunctionDefinition& b) {
-  return a.returns_set == b.returns_set &&
-         absl::c_equal(a.result, b.result,
-                       [](const ResultColumn& x, const ResultColumn& y) {
-                         return x.type == y.type && x.name == y.name;
-                       });
+const Object* UserOf(const CatalogView& view, const Object& old,
+                     const Broken& broken) {
+  const Object* user = nullptr;
+  view.ForEachReference(broken.referenced, [&](const ReferenceKey& key) {
+    if (user || key.object == old.header.oid) {
+      return;
+    }
+    if (const auto& object = view.Get(key.object);
+        Breaks(broken, object, key.part)) {
+      user = &object;
+    }
+  });
+  return user;
 }
 
-void CheckFunction(Change& change, const Object& old,
-                   const FunctionDefinition& after) {
-  using Type = FunctionDefinition::Type;
+void CheckFunction(Change& change, const Object& old, const Object& created) {
+  using How = Broken::How;
   const auto& before = old.As<FunctionDefinition>();
-  if (before.type != after.type) {
-    const auto noun = before.type == Type::Function    ? "function"
-                      : before.type == Type::Procedure ? "procedure"
-                                                       : "macro";
+  if (before.type != created.As<FunctionDefinition>().type) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("cannot change routine kind"),
-      ERR_DETAIL("\"", old.header.name, "\" is a ", noun, "."));
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("cannot change routine kind"),
+      ERR_DETAIL("\"", old.header.name, "\" is a ", NounOf(old), "."));
   }
-  const auto& view = change.View();
-  bool used = false;
-  view.ForEachReference(old.header.oid, [&](const ReferenceKey& key) {
-    used |= key.object != old.header.oid;
-    if (key.kind == Kind::Index) {
+  for (const auto& broken : BrokenBy(old, created)) {
+    const auto* user = UserOf(change.View(), old, broken);
+    if (!user) {
+      continue;
+    }
+    if (broken.how == How::IndexedResult) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
         ERR_MSG("cannot replace ", Describe(change.Names(), old),
                 " because other objects depend on it"),
-        ERR_DETAIL(Describe(change.Names(), view.Get(key.object)),
-                   " depends on ", Describe(change.Names(), old)));
+        ERR_DETAIL(DescribeDependent(change.Names(), *user), " depends on ",
+                   Describe(change.Names(), old)));
     }
-  });
-  if (!used) {
-    return;
-  }
-  if (before.type == Type::ScalarMacro || before.type == Type::TableMacro) {
-    change.BindUsersAgain(
-      old, absl::StrCat("cannot replace ", Describe(change.Names(), old)));
-    return;
-  }
-  const auto drop_first = absl::StrCat(
-    "Use DROP ", absl::AsciiStrToUpper(NounOf(old)), " ",
-    Printer{view, view.PlaceOf(old)}.Signature(old), " first.");
-  if (!SameTypes(before, after)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-      ERR_MSG("cannot change return type of existing function"),
-      ERR_HINT(drop_first));
-  }
-  for (const auto [was, now] :
-       std::views::zip(before.parameters, after.parameters)) {
-    if (!was.name.empty() && was.name != now.name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-        ERR_MSG("cannot change name of input parameter \"", was.name, "\""),
-        ERR_HINT(drop_first));
+    if (broken.how == How::Macro) {
+      change.BindUsersAgain(
+        old, absl::StrCat("cannot replace ", Describe(change.Names(), old)));
+      continue;
     }
-    if (was.default_value && !now.default_value) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-        ERR_MSG("cannot remove parameter defaults from existing function"),
-        ERR_HINT(drop_first));
-    }
+    const auto refused = [&] -> std::string {
+      switch (broken.how) {
+        case How::ParameterName:
+          return absl::StrCat("cannot change name of input parameter \"",
+                              before.parameters[broken.parameter].name, "\"");
+        case How::ParameterDefault:
+          return "cannot remove parameter defaults from existing function";
+        default:
+          return "cannot change return type of existing function";
+      }
+    }();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+                    ERR_MSG(refused),
+                    ERR_HINT("Use DROP ", absl::AsciiStrToUpper(NounOf(old)),
+                             " ", SignatureOf(change.Names(), old), " first."));
   }
 }
 
@@ -155,8 +149,8 @@ void DropFormerParts(Change& change, const Object& old,
     const auto& user = view.Get(key.object);
     const auto* sequence = user.If<SequenceDefinition>();
     if (sequence ? sequence->table == oid
-                 : user.header.parent == oid && (key.kind == Kind::Index ||
-                                                 key.kind == Kind::Trigger)) {
+                 : user.header.parent == oid &&
+                     (key.kind == Kind::Index || key.kind == Kind::Trigger)) {
       targets.emplace_back(&user);
     }
   });
@@ -165,7 +159,6 @@ void DropFormerParts(Change& change, const Object& old,
 
 Header ReplaceTable(Change& change, const Object& old,
                     const TableDefinition& after) {
-  RefuseUsedRowType(change, old);
   DropFormerParts(change, old, after);
   auto header = old.header;
   header.comment.clear();
@@ -181,9 +174,15 @@ Header ReplaceTable(Change& change, const Object& old,
   return header;
 }
 
-Header InPlaceOf(Change& change, const Object& old, Header header) {
+Header InPlaceOf(Change& change, const Object& old, const Object& created) {
+  if (absl::c_any_of(UsesOf(created), [&](const Use& use) {
+        return use.referenced == old.header.oid;
+      })) {
+    ThrowMemberOfItself(change.Names(), old);
+  }
   const Dropped target{&old};
   DropReplaced(change, old, {&target, 1});
+  auto header = created.header;
   if (header.kind != Kind::Schema) {
     if (header.owner != 0) {
       header.owner = change.View().OwnerOf(old);
@@ -200,16 +199,28 @@ Oid HolderOf(const Change& change, const Object& created) {
   return view.VersionOf(created.header.oid).Find(names.front().key);
 }
 
+void CheckRowType(const Change& change, const Object& old,
+                  const Object& created) {
+  if (absl::c_any_of(BrokenBy(old, created), [](const Broken& broken) {
+        return broken.how == Broken::How::RowType;
+      })) {
+    RefuseUsedRowType(change, old);
+  }
+}
+
 Object Replacement(Change& change, const Object& old, Object created) {
   switch (created.header.kind) {
     case Kind::Table:
-      created.header =
-        ReplaceTable(change, old, created.As<TableDefinition>());
+      CheckRowType(change, old, created);
+      created.header = ReplaceTable(change, old, created.As<TableDefinition>());
       break;
     case Kind::Function:
-      CheckFunction(change, old, created.As<FunctionDefinition>());
-      [[fallthrough]];
+      CheckFunction(change, old, created);
+      created.header = old.header;
+      break;
     case Kind::View:
+      CheckRowType(change, old, created);
+      [[fallthrough]];
     case Kind::Server:
       created.header = old.header;
       break;
@@ -217,7 +228,7 @@ Object Replacement(Change& change, const Object& old, Object created) {
       created.header = old.header;
       return created;
     default:
-      created.header = InPlaceOf(change, old, std::move(created.header));
+      created.header = InPlaceOf(change, old, created);
       return created;
   }
   created.running = old.running;
@@ -227,7 +238,11 @@ Object Replacement(Change& change, const Object& old, Object created) {
 }  // namespace
 
 const Object* NameHolder(const Change& change, const Object& created) {
-  return change.View().Holding(HolderOf(change, created)).get();
+  const auto& header = created.header;
+  const auto* holder = change.View().Holding(HolderOf(change, created)).get();
+  return holder || header.kind != Kind::Schema
+           ? holder
+           : Builtins::Get().Find(NameSet::Schemas, header.name);
 }
 
 const Object* ReplacedBy(const Change& change, const Object& created) {
@@ -300,12 +315,14 @@ void MakeTemporarySchema(Change& change, Oid& schema) {
     schema = existing;
     return;
   }
+  auto definition = std::make_shared<SchemaDefinition>();
+  definition->temporary_in = change.Context().Session().LoggedIn().database;
   change.Put({
     .header = {.oid = schema,
-               .owner = change.Role().role,
+               .owner = kBootstrapRole,
                .kind = Kind::Schema,
                .name = std::string{kTemporarySchema}},
-    .definition = std::make_shared<const SchemaDefinition>(),
+    .definition = std::move(definition),
   });
 }
 
@@ -323,8 +340,7 @@ Header NewHeader(const Change& change, Kind kind, Oid oid, Oid parent,
     return header;
   }
   CheckOwner(change, header, owner != 0);
-  if (auto grants =
-        DefaultGrants(change.View(), kind, header.owner, parent)) {
+  if (auto grants = DefaultGrants(change.View(), kind, header.owner, parent)) {
     header.grants = *std::move(grants);
     header.grants_given = true;
   }

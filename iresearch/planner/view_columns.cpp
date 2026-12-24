@@ -31,7 +31,6 @@
 #include "catalog/references.h"
 #include "catalog/view.h"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/query_result.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -104,13 +103,12 @@ const std::vector<ViewColumn>& Binder::WorkOutColumns(ClientContext& context,
                       .privileges = &role,
                       .current_user = &role,
                       .security_definer = true,
-                    });
+                    },
+                    true);
   body.unchecked = true;
-  body.restricted = true;
   binder->TrackSources();
   const auto bound = binder->BindBody(view, body, nullptr);
-  auto output = OutputOf(definition, bound);
-  QueryResult::DeduplicateColumns(output.names);
+  const auto output = OutputOf(definition, bound);
 
   std::vector<ViewColumn> columns;
   columns.reserve(output.names.size());
@@ -129,6 +127,7 @@ const std::vector<ViewColumn>& Binder::WorkOutColumns(ClientContext& context,
                  : std::make_shared<const std::vector<ViewColumn>>(
                      std::move(columns)),
     .reads_outside = binder->GetStatementProperties().always_require_rebind,
+    .renamed = output.renamed,
   };
   if (!is_builtin) {
     AddUsed(catalog, view, now);
@@ -170,15 +169,13 @@ void Binder::RenewColumns(ClientContext& context, const Object& view,
     return;
   }
   const auto& columns = *known->columns;
-  std::vector<Identifier> unique{names.begin(), names.end()};
-  QueryResult::DeduplicateColumns(unique);
   const auto same = [](const ViewColumn& column, const Identifier& name) {
     return column.name == name.GetIdentifierName();
   };
   const auto same_type = [](const ViewColumn& column, const LogicalType& type) {
     return column.type == WithoutRemoteName(type);
   };
-  if (!absl::c_equal(columns, unique, same) ||
+  if (!absl::c_equal(columns, names, same) ||
       !absl::c_equal(columns, types, same_type)) {
     WorkOutColumns(context, view);
   }

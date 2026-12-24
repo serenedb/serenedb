@@ -823,7 +823,6 @@ static void RegisterReader(BuiltinFunctions &loader, const std::string &name, co
 	    MarkdownFileFunction(KIND), Identifier(name), MarkdownFileSettings<KIND>(), MarkdownBind<KIND>);
 	loader.AddFunction(std::move(function_set))
 	    .descriptions.push_back({
-	        .parameter_names = {"path"},
 	        .description = description,
 	        .examples = {example},
 	        .categories = {"markdown"},

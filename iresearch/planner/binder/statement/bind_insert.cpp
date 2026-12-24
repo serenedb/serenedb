@@ -78,6 +78,12 @@ constexpr auto kOmitted = DConstants::INVALID_INDEX;
 constexpr std::string_view kExcluded = "excluded";
 constexpr std::string_view kUpserted = "0_upserted";
 
+std::vector<uint32_t> SetOf(std::vector<uint32_t> columns) {
+  absl::c_sort(columns);
+  columns.erase(std::unique(columns.begin(), columns.end()), columns.end());
+  return columns;
+}
+
 std::vector<RelationKey> ArbitersOf(const OnConflictInfo& conflict,
                                     const WriteTarget& target) {
   auto keys = sdb::connector::KeysOf(target.relation);
@@ -103,13 +109,10 @@ std::vector<RelationKey> ArbitersOf(const OnConflictInfo& conflict,
     }
     named.push_back(column);
   }
-  absl::c_sort(named);
-  named.erase(std::unique(named.begin(), named.end()), named.end());
+  const auto wanted = SetOf(std::move(named));
   bool is_deferred = false;
   for (auto& key : keys) {
-    auto columns = key.columns;
-    absl::c_sort(columns);
-    if (columns != named) {
+    if (SetOf(key.columns) != wanted) {
       continue;
     }
     if (key.deferred) {
@@ -162,6 +165,12 @@ std::unique_ptr<UpdateSetInfo> ReplaceAll(
     }
   }
   return set;
+}
+
+std::span<const uint32_t> WrittenColumns(const InsertQueryNode& node,
+                                         const WriteTarget& target,
+                                         std::span<const uint32_t> listed) {
+  return node.default_values ? std::span<const uint32_t>{target.rows} : listed;
 }
 
 struct ReplacedColumns {
@@ -242,8 +251,8 @@ std::unique_ptr<ParsedExpression> ProposedValue(const WriteTarget& target,
 
 class ConflictExpressions final {
  public:
-  using ExcludedValue =
-    absl::FunctionRef<std::unique_ptr<ParsedExpression>(std::string_view)>;
+  using ExcludedValue = absl::FunctionRef<std::unique_ptr<ParsedExpression>(
+    const ColumnRefExpression&)>;
 
   ConflictExpressions(const Identifier& table, ExcludedValue excluded)
     : _table{table}, _excluded{excluded} {}
@@ -283,7 +292,7 @@ class ConflictExpressions final {
     if (parts.front() != kExcluded) {
       return;
     }
-    auto value = _excluded(parts[1]);
+    auto value = _excluded(column);
     if (!value) {
       return;
     }
@@ -560,7 +569,8 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
                   "\": the INSERT leaves it to the default of an attached "
                   "table"));
       }
-      return true;
+      const auto& remote = std::get<RemoteRelation>(target.relation);
+      return remote.object->columns[column].default_text.empty();
     });
   });
 
@@ -679,11 +689,12 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
   }
   const bool is_written = conflict.set_info != nullptr;
   if (!is_written && !by_name) {
-    conflict.set_info = ReplaceAll(target, columns, in_keys);
+    conflict.set_info =
+      ReplaceAll(target, WrittenColumns(node, target, columns), in_keys);
   }
   if (auto& set = conflict.set_info) {
-    const auto excluded =
-      [&](std::string_view written) -> std::unique_ptr<ParsedExpression> {
+    const auto excluded = [&](const ColumnRefExpression& written)
+      -> std::unique_ptr<ParsedExpression> {
       if (is_excluded) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
@@ -692,9 +703,14 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
                   "\", explicitly alias one of the tables using \"AS "
                   "my_alias\")"));
       }
-      const auto column = target.Find(written);
+      const auto& parts = written.ColumnNames();
+      const auto column = target.Find(parts[1]);
       if (!column) {
         return nullptr;
+      }
+      if (auto recorder = GetRecorder(); recorder && written.node != 0) {
+        recorder->Column(written.node, target.columns[*column].oid,
+                         static_cast<uint32_t>(parts.size() - 2));
       }
       NoteWritten(target, {&*column, 1});
       RequireColumns(target, AclMode::Select, {&*column, 1});
@@ -735,6 +751,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
                           std::vector<RelationKey>& arbiters,
                           LogicalInsert& insert) {
   const auto& conflict = *node.on_conflict_info;
+  const auto written = WrittenColumns(node, target, columns);
   if (const auto* remote = std::get_if<RemoteRelation>(&target.relation)) {
     auto clause = conflict.Copy();
     const bool updates = clause->action_type != OnConflictAction::NOTHING;
@@ -748,7 +765,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
     }
     if (clause->action_type == OnConflictAction::REPLACE) {
       clause->set_info = ReplaceAll(
-        target, columns,
+        target, written,
         InKeys(target, sdb::connector::KeysOf(target.relation)));
       clause->action_type = OnConflictAction::UPDATE;
     }
@@ -783,7 +800,7 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
   }
   const auto& key = arbiters.front();
   conflicts_on(key);
-  auto replaced = ReplacedBy(target, columns, key);
+  auto replaced = ReplacedBy(target, written, key);
   const auto [in_place, exact_key] = sdb::connector::ReplaceOnConflict(
     context, target.relation, insert.on_conflict_filter, replaced.columns);
   auto known = exact_key ? InKeys(target, {&key, 1})
@@ -881,8 +898,8 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   RequireColumns(target, AclMode::Insert, columns);
 
-  auto insert =
-    std::make_unique<LogicalInsert>(target.relation, GenerateTableIndex());
+  auto insert = std::make_unique<LogicalInsert>(target.relation, GetRunScope(),
+                                                GenerateTableIndex());
   if (node.on_conflict_info) {
     std::vector<RelationKey> arbiters;
     if (!BindConflict(node, target, columns, arbiters, *insert)) {

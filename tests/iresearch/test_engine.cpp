@@ -19,8 +19,10 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/connection.hpp>
+#include <iresearch/parser/parsed_data/transaction_info.hpp>
 #include <optional>
 
+#include "catalog/transaction.h"
 #include "test_resources.hpp"
 
 namespace {
@@ -37,3 +39,10 @@ duckdb::ClientContext& tests::EngineContext() {
 }
 
 void tests::CloseEngineContext() { gEngineConnection.reset(); }
+
+void tests::BeginStatement(duckdb::ClientContext& context) {
+  context.RunTransaction(duckdb::TransactionInfo{
+    .type = duckdb::TransactionType::BEGIN_TRANSACTION,
+  });
+  context.Transaction().BeginStatement();
+}

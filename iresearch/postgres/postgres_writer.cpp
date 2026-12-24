@@ -599,7 +599,9 @@ std::unique_ptr<catalog::RemoteSink> Insert(
   auto target = TargetOf(object, given);
   SentColumns columns{.binary = transaction.Source().Settings().binary_copy};
   AddColumns(object, given, columns);
-  if (given.empty() || transaction.Source().UsesText()) {
+  const bool copies = object.kind != catalog::RemoteKind::View &&
+                      !given.empty() && !transaction.Source().UsesText();
+  if (!copies) {
     return std::make_unique<InsertSink>(context, transaction, object.path,
                                         std::move(target),
                                         std::move(on_conflict), columns.types);

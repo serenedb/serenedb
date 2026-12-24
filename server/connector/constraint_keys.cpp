@@ -25,6 +25,7 @@
 #include <absl/strings/str_join.h>
 
 #include <iresearch/common/allocator.hpp>
+#include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
@@ -39,6 +40,8 @@
 #include <iresearch/utils/containers/reserve.hpp>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
+#include "catalog/print.h"
 #include "catalog/rights.h"
 #include "catalog/view.h"
 #include "connector/index_expression.hpp"
@@ -63,6 +66,27 @@ std::vector<duckdb::Value> DecodeKey(
     values.push_back(column.GetValue(0));
   }
   return values;
+}
+
+std::vector<std::string> NamesOfUniqueKey(duckdb::ClientContext& context,
+                                          const search::KeySpec& spec) {
+  std::vector<std::string> names;
+  names.reserve(spec.names.size());
+  if (const auto& index = context.View().Find(spec.oid)) {
+    const auto reader = catalog::SessionLookup(context);
+    const catalog::Printer printer{reader};
+    for (size_t i = 0; i != spec.names.size(); ++i) {
+      names.push_back(printer.IndexAttribute(*index, i));
+    }
+    return names;
+  }
+  for (size_t i = 0; i != spec.names.size(); ++i) {
+    const bool column =
+      spec.key.expressions.empty() || spec.key.expressions[i].empty();
+    names.push_back(column ? duckdb::SQLIdentifier::ToString(spec.names[i])
+                           : spec.names[i]);
+  }
+  return names;
 }
 
 }  // namespace
@@ -159,11 +183,10 @@ const duckdb::Vector& ConstraintKeyEncoder::Encode(
   return keys;
 }
 
-std::optional<std::string> ConstraintKeyText(duckdb::ClientContext& context,
-                                             const catalog::RoleAccess& role,
-                                             const catalog::Object& table,
-                                             const search::KeySpec& spec,
-                                             std::string_view key) {
+std::optional<std::string> ConstraintKeyText(
+  duckdb::ClientContext& context, const catalog::RoleAccess& role,
+  const catalog::Object& table, const search::KeySpec& spec,
+  std::string_view key, std::span<const catalog::Oid> order) {
   const auto& view = context.View();
   if (!catalog::Check(view, role, table, catalog::AclMode::Select)) {
     if (!spec.key.expressions.empty()) {
@@ -177,24 +200,34 @@ std::optional<std::string> ConstraintKeyText(duckdb::ClientContext& context,
         columns.push_back(column->oid);
       }
     }
-    if (columns.empty() || !catalog::Check(view, role, table, columns,
-                                           catalog::AclMode::Select)) {
+    if (columns.empty() ||
+        !catalog::Check(view, role, table, columns, catalog::AclMode::Select)) {
       return std::nullopt;
     }
   }
+  const bool foreign =
+    !order.empty() || spec.kind == search::KeyKind::Reference;
+  const auto names = foreign ? spec.names : NamesOfUniqueKey(context, spec);
   const auto values = DecodeKey(key, spec.types);
-  std::string out = absl::StrCat("(", absl::StrJoin(spec.names, ", "), ")=(");
-  for (size_t i = 0; i != values.size(); ++i) {
-    if (i != 0) {
-      out += ", ";
-    }
-    const auto& value = values[i];
-    out += value.IsNull() ? "null"
-                          : value.CastAs(context, duckdb::LogicalType::VARCHAR)
-                              .GetValue<std::string>();
+  std::vector<size_t> shown(values.size());
+  absl::c_iota(shown, size_t{0});
+  if (!order.empty()) {
+    absl::c_transform(order, shown.begin(), [&](catalog::Oid oid) {
+      const auto& column =
+        *catalog::ColumnOf(table.As<catalog::TableDefinition>(), oid);
+      return absl::c_find(spec.key.columns, column.storage) -
+             spec.key.columns.begin();
+    });
   }
-  out += ")";
-  return out;
+  const auto name = [&](std::string* out, size_t i) { *out += names[i]; };
+  const auto text = [&](std::string* out, size_t i) {
+    const auto& value = values[i];
+    *out += value.IsNull() ? "null"
+                           : value.CastAs(context, duckdb::LogicalType::VARCHAR)
+                               .GetValue<std::string>();
+  };
+  return absl::StrCat("(", absl::StrJoin(shown, ", ", name), ")=(",
+                      absl::StrJoin(shown, ", ", text), ")");
 }
 
 KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,

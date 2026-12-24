@@ -14,12 +14,11 @@ CREATE TABLE t1 AS SELECT 42 i
 statement ok
 CREATE SCHEMA new_database.s1;
 
-foreach prefix new_database.s1 new_database
+foreach prefix new_database.s1 new_database.public
 
 # reference table in other database in view
-# serened binds a view's names in the view's own database, so the table of the file's database takes the database's name
 statement ok
-CREATE VIEW ${prefix}.v1 AS SELECT * FROM ${__DATABASE__}.t1
+CREATE VIEW ${prefix}.v1 AS SELECT * FROM ${__DATABASE__}.public.t1
 
 query
 SELECT * FROM ${prefix}.v1

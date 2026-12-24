@@ -21,12 +21,9 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -170,17 +167,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
 
 std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  const auto setting =
-    AliasedSetting(parse_result.Cast<ListParseResult>().GetChild(1));
-  std::vector<std::unique_ptr<ParsedExpression>> arguments;
-  arguments.push_back(ConstantExpression::String(std::string{setting}));
-  auto call = std::make_unique<FunctionExpression>("current_setting",
-                                                   std::move(arguments));
-  call->SetAlias(Identifier{setting});
-  auto select = std::make_unique<SelectNode>();
-  select->select_list.push_back(std::move(call));
-  select->from_table = std::make_unique<EmptyTableRef>();
-  return select;
+  return Show(ShowType::SHOW,
+              Identifier{AliasedSetting(
+                parse_result.Cast<ListParseResult>().GetChild(1))});
 }
 
 ShowType PEGTransformerFactory::TransformSummarizeRule(

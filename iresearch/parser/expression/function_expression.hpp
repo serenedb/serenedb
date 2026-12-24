@@ -118,6 +118,8 @@ class FunctionExpression : public ParsedExpression {
   bool& IsOperatorMutable() noexcept { return is_operator; }
   bool IsFromOperator() const noexcept { return from_operator; }
   bool& FromOperatorMutable() noexcept { return from_operator; }
+  bool IsFromKeyword() const noexcept { return from_keyword; }
+  bool& FromKeywordMutable() noexcept { return from_keyword; }
   bool IsBuiltin() const noexcept {
     return reference.builtin != sdb::catalog::Kind::None;
   }
@@ -160,6 +162,7 @@ class FunctionExpression : public ParsedExpression {
 
   bool is_operator = false;
   bool from_operator = false;
+  bool from_keyword = false;
   bool distinct = false;
   bool export_state = false;
 

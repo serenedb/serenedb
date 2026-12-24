@@ -23,11 +23,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <iresearch/common/exception.hpp>
 #include <iresearch/parser/expression/cast_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <utility>
@@ -59,17 +57,6 @@ int16_t PositionOf(const Columns& columns, Oid column) {
 
 }  // namespace
 
-std::span<const catalog::ViewColumn> ViewColumns(duckdb::ClientContext& context,
-                                                 const Object& view) {
-  try {
-    return duckdb::Binder::ColumnsOfView(context, view);
-  } catch (const duckdb::InterruptException&) {
-    throw;
-  } catch (const std::exception&) {
-    return {};
-  }
-}
-
 int16_t AttnumOf(const catalog::TableDefinition& table, Oid column) {
   return PositionOf(table.columns, column);
 }
@@ -83,14 +70,8 @@ int16_t AttnumOf(duckdb::ClientContext& context, const Object& relation,
 
 std::vector<int16_t> AttnumsIn(const catalog::TableDefinition& table,
                                const duckdb::ParsedExpression& expression) {
-  std::vector<int16_t> attnums;
-  for (const auto used : catalog::UsesOf(expression)) {
-    if (const auto attnum = AttnumOf(table, used);
-        attnum != 0 && !absl::c_linear_search(attnums, attnum)) {
-      attnums.push_back(attnum);
-    }
-  }
-  return attnums;
+  return std::ranges::to<std::vector>(
+    AttnumsOf(table, catalog::ColumnsIn(table, expression)));
 }
 
 int16_t Attnums::Of(const catalog::TableDefinition& table, Oid column) {
@@ -188,7 +169,7 @@ std::vector<std::string> IndexAttributeNames(const catalog::CatalogView& view,
   std::vector<std::string> names;
   names.reserve(count);
   for (size_t i = 0; i < count; ++i) {
-    names.push_back(Unused(printer.IndexAttribute(index, i), names));
+    names.push_back(Unused(printer.IndexAttributeName(index, i), names));
   }
   return names;
 }

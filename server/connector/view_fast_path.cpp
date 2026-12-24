@@ -253,20 +253,15 @@ std::optional<ViewFastPath> ResolveTableSource(
   if (source.reference.remote.empty() || source.at_clause) {
     return std::nullopt;
   }
-  SDB_IF_FAILURE("view_index_source_lookup") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
-  }
   const auto& server = context.View().Get(source.reference.oid);
   ViewFastPath out;
   out.server = source.reference.oid;
-  out.remote = catalog::DescribeRemote(context, server, source.reference.remote,
-                                       nullptr);
-  if (!out.remote) {
-    return std::nullopt;
-  }
+  out.path = source.reference.remote;
   out.projection_columns = std::move(body.projection_columns);
   if (!catalog::SourceKindOf(server).reads_files) {
-    return ExternalFastPath(std::move(out), index_options);
+    out.remote = catalog::DescribeRemote(context, server, out.path, nullptr);
+    return out.remote ? ExternalFastPath(std::move(out), index_options)
+                      : std::nullopt;
   }
   out.function_name = kIcebergScan;
   out.is_glob = true;
@@ -297,9 +292,8 @@ std::optional<ViewFastPath> ResolveFunctionSource(
     if (!reader) {
       return std::nullopt;
     }
-    row_ids =
-      DeriveReaderRowIds(*reader->As<catalog::TableFunctionDefinition>()
-                            .functions.GetFunctionByOffset(0));
+    row_ids = DeriveReaderRowIds(*reader->As<catalog::TableFunctionDefinition>()
+                                    .functions.GetFunctionByOffset(0));
   }
   auto binder = duckdb::Binder::CreateBinder(context);
   std::vector<duckdb::Value> args;
@@ -374,16 +368,18 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
   }
   std::optional<duckdb::BoundAtClause> at;
   if (fp.pinned_snapshot != 0) {
-    at.emplace("version", duckdb::Value::BIGINT(fp.pinned_snapshot));
+    at.emplace("VERSION", duckdb::Value::BIGINT(fp.pinned_snapshot));
   }
   const auto* version = at ? &*at : nullptr;
   const auto& server = context.View().Get(fp.server);
   const catalog::RemoteRelation relation{
     .server = &server,
-    .object = version ? catalog::DescribeRemote(context, server,
-                                                fp.remote->path, version)
-                      : fp.remote,
+    .object = catalog::DescribeRemote(context, server, fp.path, version),
   };
+  if (!relation.object) {
+    THROW_SQL_ERROR_FROM_DATA(catalog::NameMissing(
+      catalog::NameSet::Relations, absl::StrJoin(fp.path, ".")));
+  }
   auto scan = catalog::ScanRemote(context, relation, version);
   std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::Identifier> names;
@@ -401,10 +397,10 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
 std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   SDB_ASSERT(!fp.args.empty());
-  const auto& reader = catalog::Builtins::Get()
-                         .Get<catalog::TableFunctionDefinition>(
-                           fp.function_name)
-                         .functions;
+  const auto& reader =
+    catalog::Builtins::Get()
+      .Get<catalog::TableFunctionDefinition>(fp.function_name)
+      .functions;
   const bool pin_snapshot =
     fp.pinned_snapshot != 0 && fp.function_name == kIcebergScan;
   const duckdb::Identifier snapshot_param{"snapshot_from_id"};
@@ -495,7 +491,7 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
   switch (fp.pk_spec) {
     case PkSpec::ExternalRowId:
-      return {duckdb::COLUMN_IDENTIFIER_ROW_ID};
+      return fp.remote->row_id_columns;
     // Project the key columns in resolution order: the sink packs them into one
     // struct in that order, and the re-fetch matches on it positionally.
     case PkSpec::ExternalColumnKey: {
@@ -519,8 +515,8 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
 
 std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
-  return fp.remote ? BindRemoteSource(context, fp)
-                   : BindReaderSource(context, fp);
+  return fp.server != 0 ? BindRemoteSource(context, fp)
+                        : BindReaderSource(context, fp);
 }
 
 std::string FormatLookupLabel(const ViewFastPath& fp) {

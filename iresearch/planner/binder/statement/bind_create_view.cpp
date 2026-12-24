@@ -24,10 +24,13 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "catalog/print.h"
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -78,6 +81,17 @@ std::span<const ViewColumn> ColumnsBefore(ClientContext& context,
   }
 }
 
+std::string_view CollationName(const LogicalType& type) {
+  std::string_view name;
+  static_cast<void>(TypeVisitor::Contains(type, [&](const LogicalType& part) {
+    if (part.id() == LogicalTypeId::VARCHAR) {
+      name = StringType::GetCollation(part);
+    }
+    return !name.empty();
+  }));
+  return name.empty() ? "default" : name;
+}
+
 void RequireOldColumns(Binder& binder, std::span<const ViewColumn> before,
                        std::span<const ViewColumn> after) {
   if (after.size() < before.size()) {
@@ -97,8 +111,15 @@ void RequireOldColumns(Binder& binder, std::span<const ViewColumn> before,
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
         ERR_MSG("cannot change data type of view column \"", old.name,
-                "\" from ", printer.Type(old.type), " to ",
-                printer.Type(now.type)));
+                "\" from ", printer.SqlType(old.type), " to ",
+                printer.SqlType(now.type)));
+    }
+    if (!old.type.EqualsIncludingCollation(now.type)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+        ERR_MSG("cannot change collation of view column \"", old.name,
+                "\" from \"", CollationName(old.type), "\" to \"",
+                CollationName(now.type), "\""));
     }
   }
 }
@@ -132,10 +153,15 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("CREATE VIEW specifies more column names than columns"));
   }
+  CheckColumnNames(info.columns);
   absl::c_copy(info.columns, stored.names.begin());
-  CheckColumnNames(stored.names);
+  const bool renamed = MakeDistinct(stored.names);
+  for (const auto& type : stored.types) {
+    RequireUsage(binder, type);
+  }
   definition->query = std::move(stored.tree);
-  definition->names = IdentifiersToStrings(info.columns);
+  definition->names = IdentifiersToStrings(
+    renamed && !stored.has_star ? stored.names : info.columns);
   const auto columns_before = old ? ColumnsBefore(binder.context, *old)
                                   : std::span<const ViewColumn>{};
   definition->columns.reserve(stored.names.size());
@@ -150,7 +176,8 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
     });
   }
   RequireOldColumns(binder, columns_before, definition->columns);
-  definition->rule = new_oid();
+  definition->query_number = new_oid();
+  definition->rule = before ? before->rule : new_oid();
   definition->row_type = before ? before->row_type : new_oid();
   definition->array_type = before ? before->array_type : new_oid();
   definition->has_star = stored.has_star;

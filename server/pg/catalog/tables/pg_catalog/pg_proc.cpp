@@ -287,7 +287,7 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
         if (!HasSqlBody(row.definition)) {
           return std::nullopt;
         }
-        return SqlBodyText({scan.View(), scan.Area().place}, row.definition);
+        return SqlBodyText(scan.PrinterForReader(), row.definition);
       }),
     Col<"proconfig">(
       [](const auto& row) -> std::optional<std::vector<std::string>> {

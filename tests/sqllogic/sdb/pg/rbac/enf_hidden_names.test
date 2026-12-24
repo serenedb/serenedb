@@ -259,6 +259,53 @@ proname
 ehn_fn
 
 
+# What the role can't see and depends on its objects is counted, not named.
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE FUNCTION ehn_home.ehn_used(x INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE RETURN x + 1;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement ok
+CREATE TABLE ehn_home.ehn_src (a INTEGER, b INTEGER);
+
+
+statement ok
+CREATE TABLE ehn_closed.ehn_t (a INTEGER);
+
+
+statement ok
+CREATE INDEX ehn_i ON ehn_closed.ehn_t USING inverted ((ehn_home.ehn_used(a)));
+
+
+statement ok
+CREATE VIEW ehn_closed.ehn_v AS SELECT a + 1 AS n FROM ehn_home.ehn_src;
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+CREATE OR REPLACE FUNCTION ehn_home.ehn_used(x INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE RETURN x + 2;
+----
+db error: ERROR: cannot replace function ehn_home.ehn_used(integer) because other objects depend on it
+DETAIL: 1 other object depends on function ehn_home.ehn_used(integer)
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER TABLE ehn_home.ehn_src ALTER COLUMN a TYPE DATE[] USING ARRAY[DATE '2020-01-01'];
+----
+db error: ERROR: cannot alter type of column "a" because 1 other object does not fit it any more
+
+
+connection c_ehn user=ehn_reader password=ehn_pw
+statement error
+ALTER TABLE ehn_home.ehn_src DROP COLUMN a;
+----
+db error: ERROR: cannot drop column a of table ehn_home.ehn_src because other objects depend on it
+DETAIL: 1 other object depends on column a of table ehn_home.ehn_src
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
 statement ok
 CREATE TEMP VIEW ehn_temp_view AS SELECT 'ehn-temp-definition' AS a;
 

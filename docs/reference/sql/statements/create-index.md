@@ -152,6 +152,8 @@ A constant predicate, one that reads no column and calls no function whose resul
 
 ## Indexing tables and views
 
+`CREATE INDEX` needs ownership of the table or view and the `CREATE` privilege on its schema.
+
 An inverted index can be built over a base table, a [temporary table](create-table.md#temporary-tables), whose index is kept in memory, or a view (including a view over `read_parquet`/`read_csv` on local disk or S3 and a temporary view). The rows of a view are read with the privileges of the view's owner, also by the `CREATE INDEX` itself. The index derives each row's identity automatically from the view's source; there is no `pk` option, and only attached external databases accept an explicit key through `key_columns` (see [Row identity](../../../search/views.md#row-identity)). The postings are a snapshot of the source, refreshed by `REINDEX INDEX` or the `reindex_interval` option (see [Refreshing the index](../../../search/views.md#refreshing-the-index)). See also [Indexing a table vs. a view](../../../search/index.md#indexing-a-table-or-a-view).
 
 ## Several indexes on a table column
@@ -186,7 +188,7 @@ Other transactions write as if a `UNIQUE` index did not exist until it commits: 
 
 The build goes through the table's existing segments a group of [`search_backfill_group_bytes`](../../settings.md#search-and-indexing) (1 GiB by default) at a time, and needs extra disk of at most about twice one group while it runs.
 
-The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`.
+The transaction that creates an index of a table can query with it as soon as `CREATE INDEX` returns; other transactions can once it commits. A `REPEATABLE READ` transaction whose snapshot predates writes of other transactions to the table keeps reading the table as of its snapshot, without the new index, until it commits: a query that needs the index, such as `@@` on the table's column, fails as it does on a table without the index, and a query of the index itself (`FROM <index_name>`) fails with `could not serialize access due to concurrent update`. When the index is `UNIQUE`, or another transaction writes to the table while the index is built, the next query of the table in this transaction fails with that error instead; retry the transaction.
 
 An inverted index on a view has storage of its own, so transactions can create, replace or drop different indexes of the same view at the same time.
 

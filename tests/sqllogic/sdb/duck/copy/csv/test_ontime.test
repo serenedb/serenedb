@@ -42,8 +42,8 @@ Possible solutions:
   sample_size = 20480
   ignore_errors = false
   all_varchar = 0
-Header mismatch at position: 70
-Expected name: "div1aiportid", Actual name: "Div1AirportID".
+Header mismatch at position: 0
+Expected name: "year", Actual name: "Year".
 
 
 # the COPY above failed, so the table is empty

@@ -127,7 +127,7 @@ SELECT setval('s1.wrap', 1, true);
 
 
 query
-SELECT sql LIKE '%WITH (''compaction_max_segments''=3);' AS kept FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'docs';
+SELECT sql LIKE '%WITH (compaction_max_segments = 3);' AS kept FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'docs';
 ----
 kept
 t

@@ -39,8 +39,8 @@ physical_plan	<REGEX>:.*prefix\(s, 'abc'\).*
 statement error
 DROP MACRO prefix
 ----
-db error: ERROR: function name "prefix" is not unique
-HINT: Specify the argument list to select the function unambiguously.
+db error: ERROR: macro name "prefix" is not unique
+HINT: Specify the argument list to select the macro unambiguously.
 
 
 # the rewrites only ever look in the system catalog, so they never trigger extension loading

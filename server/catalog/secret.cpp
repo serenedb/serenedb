@@ -23,9 +23,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/clock.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/logging/logger.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -33,9 +37,9 @@
 
 #include "catalog/builtin.h"
 #include "catalog/plan_uses.h"
+#include "catalog/transaction.h"
 #include "catalog/transactions.h"
 #include "catalog/view.h"
-#include "pg/connection_context.h"
 
 namespace sdb::catalog {
 namespace {
@@ -80,10 +84,10 @@ SecretValues::Ptr Fetch(duckdb::ClientContext* context, std::string_view name,
   if (context) {
     return provider.create(*context, input);
   }
-  const auto system = CreateClientContext();
+  const duckdb::Connection system;
   SecretValues::Ptr values;
-  system->RunFunctionInTransaction(
-    [&] { values = provider.create(*system, input); });
+  system.context->RunFunctionInTransaction(
+    [&] { values = provider.create(*system.context, input); });
   return values;
 }
 
@@ -112,6 +116,13 @@ std::optional<size_t> MatchedLength(std::span<const std::string> scope,
   return longest;
 }
 
+void LogRenewed(const duckdb::ClientContext* context,
+                const duckdb::KeyValueSecret& renewed) {
+  const auto logger = context ? context->logger : duckdb::Logger::Of(nullptr);
+  DUCKDB_LOG_DEBUG(logger, "Successfully refreshed secret: %s, new key_id: %s",
+                   renewed.GetName(), renewed.TryGetValue("key_id").ToString());
+}
+
 SecretValues::Ptr SecretValues::Known() const {
   absl::ReaderMutexLock lock{_mutex};
   return _values;
@@ -119,14 +130,28 @@ SecretValues::Ptr SecretValues::Known() const {
 
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  if (auto known = Known()) {
-    return known;
+  Ptr known;
+  {
+    absl::ReaderMutexLock lock{_mutex};
+    if (_values && (!_values->ExpiresSoon() || absl::Now() < _renew_after)) {
+      return _values;
+    }
+    known = _values;
+  }
+  if (known) {
+    try {
+      return Renew(context, secret, *known);
+    } catch (const std::exception&) {
+      if (known->Expiration() <= absl::Now()) {
+        throw;
+      }
+      return known;
+    }
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
   if (!_values) {
-    _values =
-      Fetch(context, secret.header.name, secret.As<SecretDefinition>());
+    _values = Fetch(context, secret.header.name, secret.As<SecretDefinition>());
   }
   return _values;
 }
@@ -143,6 +168,11 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
   if (!seen.TryGetValue("refresh_info", refresh)) {
     return _values;
   }
+  const auto half_of = [](const duckdb::KeyValueSecret& values) {
+    const auto now = absl::Now();
+    return now + (values.Expiration() - now) / 2;
+  };
+  _renew_after = half_of(seen);
   try {
     Options options;
     const auto& children = duckdb::StructValue::GetChildren(refresh);
@@ -151,11 +181,13 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
         duckdb::StructType::GetChildName(refresh.type(), i).GetIdentifierName(),
         children[i]);
     }
-    auto renewed = Fetch(context, secret.header.name,
-                         BindSecret(seen.GetType(), seen.GetProvider(),
-                                    seen.GetScope(), options));
+    auto renewed = Fetch(
+      context, secret.header.name,
+      BindSecret(seen.GetType(), seen.GetProvider(), seen.GetScope(), options));
+    _renew_after = half_of(*renewed);
     if (!SameValues(*renewed, seen)) {
       _values = std::move(renewed);
+      LogRenewed(context, *_values);
     }
   } catch (const std::exception& ex) {
     auto error = irs::pg::ToSqlError(ex);
@@ -190,16 +222,14 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
         }
       });
   };
-  VersionPtr published;
+  const auto stored = context ? context->Transaction().SecretsNow()
+                              : Transactions::Get().Published();
   if (!context) {
-    published = Transactions::Get().Published();
-    look(*published);
-  } else {
-    if (whose == SecretsOf::Session) {
-      look(context->View().Session());
-    }
-    look(context->View().Stored());
+    SDB_PARK_ONCE_ON_FAILURE("pause_secret_lookup_outside_sessions");
+  } else if (whose == SecretsOf::Session) {
+    look(context->View().Session());
   }
+  look(*stored);
   return best ? *best : nullptr;
 }
 
@@ -252,11 +282,11 @@ std::string WhySecretIsUnused(duckdb::ClientContext* context,
     const auto secret = FindSecret(context, SecretsOf::Session, type, path);
     return secret && IsSession(secret->header.oid);
   });
-  return has_own
-           ? absl::StrCat("\n* What runs with the rights of its owner, such as "
-                          "a view, uses only persistent secrets. ",
-                          kPersistentHint)
-           : std::string{};
+  return has_own ? absl::StrCat(
+                     "\n* What runs with the rights of its owner, such as "
+                     "a view, uses only persistent secrets. ",
+                     kPersistentHint)
+                 : std::string{};
 }
 
 SecretValues::Ptr ValuesOf(duckdb::ClientContext* context,
@@ -304,10 +334,10 @@ SecretDefinition BindSecret(std::string_view type, std::string_view provider,
     std::string error;
     auto cast = value.DefaultTryCastAs(parameter->second, &error);
     if (!cast) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                      ERR_MSG("Failed to cast option \"", name, "\" to type '",
-                              parameter->second.ToString(), "': '", error,
-                              "'"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Failed to cast option \"", name, "\" to type '",
+                parameter->second.ToString(), "': '", error, "'"));
     }
     definition.options.emplace(parameter->first.GetIdentifierName(),
                                std::move(*cast));

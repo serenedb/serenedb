@@ -1,0 +1,102 @@
+statement ok
+CREATE MACRO pro_inner(x) AS x + 1;
+
+
+statement ok
+CREATE MACRO pro_outer(x) AS pro_inner(x) * 10;
+
+
+statement ok
+CREATE MACRO pro_rows() AS TABLE SELECT 1 AS v;
+
+
+statement ok
+PREPARE pro_scalar AS SELECT pro_outer(1) AS v;
+
+
+statement ok
+PREPARE pro_table AS SELECT v FROM pro_rows();
+
+
+query
+EXECUTE pro_scalar;
+----
+v
+20
+
+
+query
+EXECUTE pro_table;
+----
+v
+1
+
+
+statement ok
+CREATE OR REPLACE MACRO pro_inner(x) AS x + 2;
+
+
+statement ok
+CREATE OR REPLACE MACRO pro_rows() AS TABLE SELECT 2 AS v;
+
+
+query
+EXECUTE pro_scalar;
+----
+v
+30
+
+
+query
+EXECUTE pro_table;
+----
+v
+2
+
+
+statement ok
+CREATE TABLE pro_t (a int);
+
+
+statement ok
+CREATE TABLE pro_log (n int, x text);
+
+
+statement ok
+PREPARE pro_insert(int) AS INSERT INTO pro_t VALUES ($1);
+
+
+statement ok
+EXECUTE pro_insert(1);
+
+
+statement ok
+CREATE TRIGGER pro_trigger AFTER INSERT ON pro_t REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO pro_log SELECT a, 'first' FROM new_rows;
+
+
+statement ok
+EXECUTE pro_insert(2);
+
+
+statement ok
+CREATE OR REPLACE TRIGGER pro_trigger AFTER INSERT ON pro_t REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO pro_log SELECT a, 'second' FROM new_rows;
+
+
+statement ok
+EXECUTE pro_insert(3);
+
+
+statement ok
+DROP TRIGGER pro_trigger ON pro_t;
+
+
+statement ok
+EXECUTE pro_insert(4);
+
+
+query
+SELECT n, x FROM pro_log ORDER BY n;
+----
+n	x
+2	first
+3	second

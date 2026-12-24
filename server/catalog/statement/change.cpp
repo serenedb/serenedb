@@ -24,6 +24,7 @@
 
 #include <exception>
 #include <iresearch/common/error_data.hpp>
+#include <iresearch/common/type_visitor.hpp>
 #include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -64,16 +65,32 @@ bool SameLayout(const TableDefinition& before, const TableDefinition& after) {
 }
 
 std::shared_ptr<const TableDefinition> TableOf(const Object* object) {
-  return object ? std::static_pointer_cast<const TableDefinition>(
-                    object->definition)
-                : nullptr;
+  return object
+           ? std::static_pointer_cast<const TableDefinition>(object->definition)
+           : nullptr;
+}
+
+bool HoldsOwnRows(const Object& object) {
+  const auto in = [](const auto& relation) {
+    return relation.row_type != 0 &&
+           absl::c_any_of(relation.columns, [&](const auto& column) {
+             return duckdb::TypeVisitor::Contains(
+               column.type, [&](const duckdb::LogicalType& type) {
+                 return type.BaseOid() == relation.row_type;
+               });
+           });
+  };
+  if (const auto* table = object.If<TableDefinition>()) {
+    return in(*table);
+  }
+  const auto* view = object.If<ViewDefinition>();
+  return view && in(*view);
 }
 
 }  // namespace
 
 Oid Change::NewOid(bool session) const {
-  return session ? _context.Session().NextOid()
-                 : Transactions::Get().NextOid();
+  return session ? _context.Session().NextOid() : Transactions::Get().NextOid();
 }
 
 const Object* Change::Find(Oid oid) const {
@@ -101,6 +118,9 @@ const Object& Change::PutNamed(Object object) {
 }
 
 const Object& Change::Put(Object object) {
+  if (HoldsOwnRows(object)) {
+    ThrowMemberOfItself(_names, object);
+  }
   const auto oid = object.header.oid;
   const auto& put =
     _objects.emplace_back(std::make_shared<const Object>(std::move(object)));
@@ -178,8 +198,8 @@ void Change::ClaimLayouts() const {
     if (const auto* table = before->If<TableDefinition>()) {
       if (!after || (after->definition != before->definition &&
                      !SameLayout(*table, after->As<TableDefinition>()))) {
-        Claim(*before, absl::c_linear_search(_emptied, oid) ? nullptr
-                                                            : TableOf(after));
+        Claim(*before,
+              absl::c_linear_search(_emptied, oid) ? nullptr : TableOf(after));
       }
     } else if (before->header.kind == Kind::Index && !after) {
       const auto parent = before->header.parent;
@@ -237,11 +257,21 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
     if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
       throw;
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG(refusal, " because ", Describe(names, user),
-                            " does not fit it any more"),
-                    ERR_DETAIL(error.RawMessage()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(refusal, " because ", DescribeDependent(names, user),
+              " does not fit it any more"),
+      ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
   }
+}
+
+void ThrowMemberOfItself(const Lookup& names, const Object& object) {
+  const auto kind = object.header.kind;
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+    ERR_MSG(IsRelation(kind) || kind == Kind::Type ? "composite type"
+                                                   : NounOf(object),
+            " ", names.NameFor(object), " cannot be made a member of itself"));
 }
 
 }  // namespace sdb::catalog

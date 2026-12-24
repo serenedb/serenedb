@@ -63,7 +63,7 @@ class TpcGenerator {
 
 struct TpcTable {
   TpcTable(ClientContext& context, const sdb::catalog::Object& table)
-    : rules{context, table}, sink{context, table} {}
+    : rules{context, nullptr, table}, sink{context, table} {}
 
   void Finish(ClientContext& context) {
     sdb::connector::FinishSearchSink(context, sink);

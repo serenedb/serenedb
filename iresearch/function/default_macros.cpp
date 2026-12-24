@@ -27,79 +27,84 @@
 namespace duckdb {
 namespace {
 
-struct Macro {
-  std::string_view name;
-  std::string_view definition;
-};
-
-constexpr Macro kMacros[] = {
-  {"current_catalog", "() AS current_database()"},
-  {"user", "() AS current_user"},
-  {"pg_sleep", "(seconds) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
-  {"if", "(a, b, c) AS CASE WHEN a THEN b ELSE c END"},
+constexpr BuiltinMacro kMacros[] = {
+  {"current_catalog", {}, "current_database()"},
+  {"user", {}, "current_user"},
+  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
+  {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
   {"assert_true",
-   "(condition) AS CASE WHEN condition THEN NULL "
-   "ELSE error('Assertion failed') END, "
-   "(condition, message) AS CASE WHEN condition THEN NULL ELSE "
+   {{"condition"}},
+   "CASE WHEN condition THEN NULL ELSE error('Assertion failed') END"},
+  {"assert_true",
+   {{"condition"}, {"message"}},
+   "CASE WHEN condition THEN NULL ELSE "
    "error(COALESCE('Assertion: ' || message, 'Assertion failed')) END"},
 
-  {"list_append", "(l, e) AS list_concat(l, list_value(e))"},
-  {"array_append", "(arr, el) AS list_append(arr, el)"},
-  {"list_prepend", "(e, l) AS list_concat(list_value(e), l)"},
-  {"array_prepend", "(el, arr) AS list_prepend(el, arr)"},
-  {"array_pop_back", "(arr) AS arr[:LEN(arr)-1]"},
-  {"array_pop_front", "(arr) AS arr[2:]"},
-  {"array_push_back", "(arr, e) AS list_concat(arr, list_value(e))"},
-  {"array_push_front", "(arr, e) AS list_concat(list_value(e), arr)"},
-  {"array_to_string",
-   "(arr, sep) AS case len(arr::varchar[]) when 0 then '' "
-   "else list_aggr(arr::varchar[], 'string_agg', sep) end, "
-   "(arr, sep, null_string) AS case when arr is null or sep is null then null "
-   "else coalesce(list_aggr(list_transform(arr::varchar[], "
-   "lambda x: coalesce(x, null_string)), 'string_agg', sep), '') end"},
+  {"list_append", {{"l"}, {"e"}}, "list_concat(l, list_value(e))"},
+  {"array_append", {{"arr"}, {"el"}}, "list_append(arr, el)"},
+  {"list_prepend", {{"e"}, {"l"}}, "list_concat(list_value(e), l)"},
+  {"array_prepend", {{"el"}, {"arr"}}, "list_prepend(el, arr)"},
+  {"array_pop_back", {{"arr"}}, "arr[:LEN(arr)-1]"},
+  {"array_pop_front", {{"arr"}}, "arr[2:]"},
+  {"array_push_back", {{"arr"}, {"e"}}, "list_concat(arr, list_value(e))"},
+  {"array_push_front", {{"arr"}, {"e"}}, "list_concat(list_value(e), arr)"},
   {"array_to_string_comma_default",
-   "(arr, sep := ',') AS case len(arr::varchar[]) when 0 then '' "
+   {{"arr"}, {.name = "sep", .default_value = "','"}},
+   "case len(arr::varchar[]) when 0 then '' "
    "else list_aggr(arr::varchar[], 'string_agg', sep) end"},
   {"generate_subscripts",
-   "(arr, dim := 1, reverse := false) AS unnest(CASE WHEN reverse "
+   {{"arr"},
+    {.name = "dim", .default_value = "1"},
+    {.name = "reverse", .default_value = "false"}},
+   "unnest(CASE WHEN reverse "
    "THEN generate_series(array_length(arr, dim), 1, -1) "
    "ELSE generate_series(1, array_length(arr, dim)) END)"},
-  {"list_reverse", "(l) AS l[:-:-1]"},
-  {"array_reverse", "(l) AS list_reverse(l)"},
+  {"list_reverse", {{"l"}}, "l[:-:-1]"},
+  {"array_reverse", {{"l"}}, "list_reverse(l)"},
 
-  {"fdiv", "(x, y) AS floor(x/y)"},
-  {"fmod", "(x, y) AS (x-y*floor(x/y))"},
-  {"geomean", "(x) AS exp(avg(ln(x)))"},
-  {"geometric_mean", "(x) AS geomean(x)"},
+  {"fdiv", {{"x"}, {"y"}}, "floor(x/y)"},
+  {"fmod", {{"x"}, {"y"}}, "(x-y*floor(x/y))"},
+  {"geomean", {{"x"}}, "exp(avg(ln(x)))"},
+  {"geometric_mean", {{"x"}}, "geomean(x)"},
   {"weighted_avg",
-   "(value, weight) AS SUM(value * weight) / "
+   {{"value"}, {"weight"}},
+   "SUM(value * weight) / "
    "SUM(CASE WHEN value IS NOT NULL THEN weight ELSE 0 END)"},
-  {"wavg", "(value, weight) AS weighted_avg(value, weight)"},
-  {"variant_group_array", "(x) AS list(x)::VARIANT"},
+  {"wavg", {{"value"}, {"weight"}}, "weighted_avg(value, weight)"},
+  {"variant_group_array", {{"x"}}, "list(x)::VARIANT"},
 
   {"map_contains_entry",
-   "(map, key, value) AS contains(map_entries(map), "
-   "{'key': key, 'value': value})"},
-  {"map_contains_value", "(map, value) AS contains(map_values(map), value)"},
+   {{"map"}, {"key"}, {"value"}},
+   "contains(map_entries(map), {'key': key, 'value': value})"},
+  {"map_contains_value",
+   {{"map"}, {"value"}},
+   "contains(map_values(map), value)"},
 
-  {"date_add", "(date, \"interval\") AS date + interval"},
-  {"days_in_month", "(date) AS day(last_day(date))"},
-  {"ago", "(i) AS current_timestamp - i::interval"},
+  {"date_add", {{"date"}, {"interval"}}, "date + interval"},
+  {"days_in_month", {{"date"}}, "day(last_day(date))"},
+  {"ago", {{"i"}}, "current_timestamp - i::interval"},
 
   {"regexp_split_to_table",
-   "(text, pattern) AS unnest(string_split_regex(text, pattern))"},
+   {{"text"}, {"pattern"}},
+   "unnest(string_split_regex(text, pattern))"},
   {"md5_number_upper",
-   "(param) AS ((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
+   {{"param"}},
+   "((md5_number(param)::bit::varchar)[65:])::bit::uint64"},
   {"md5_number_lower",
-   "(param) AS ((md5_number(param)::bit::varchar)[:64])::bit::uint64"},
+   {{"param"}},
+   "((md5_number(param)::bit::varchar)[:64])::bit::uint64"},
 
   {"get_block_size",
-   "(db_name) AS (SELECT block_size FROM pragma_database_size() "
+   {{"db_name"}},
+   "(SELECT block_size FROM pragma_database_size() "
    "WHERE database_name = db_name)"},
 
-  {"histogram_values",
-   R"((source, col_name, bin_count := 10, technique := 'auto') AS TABLE
-WITH bins AS (
+  {.name = "histogram_values",
+   .parameters = {{"source"},
+                  {"col_name"},
+                  {.name = "bin_count", .default_value = "10"},
+                  {.name = "technique", .default_value = "'auto'"}},
+   .query = R"(WITH bins AS (
   SELECT
     CASE
     WHEN (NOT (can_cast_implicitly(MIN(col_name), NULL::BIGINT) OR
@@ -131,9 +136,12 @@ FROM (
     END AS histogram
   FROM query_table(source::VARCHAR), bins
 ))"},
-  {"histogram",
-   R"((source, col_name, bin_count := 10, technique := 'auto') AS TABLE
-SELECT
+  {.name = "histogram",
+   .parameters = {{"source"},
+                  {"col_name"},
+                  {.name = "bin_count", .default_value = "10"},
+                  {.name = "technique", .default_value = "'auto'"}},
+   .query = R"(SELECT
   CASE
   WHEN is_histogram_other_bin(bin)
   THEN '(other values)'
@@ -150,16 +158,16 @@ SELECT
   bar(count, 0, max(count) over ()) AS bar
 FROM histogram_values(source, col_name, bin_count := bin_count,
                       technique := technique))"},
-  {"sdb_logs_parsed",
-   "(log_type) AS TABLE SELECT * EXCLUDE (message), "
-   "UNNEST(parse_sdb_log_message(log_type, message)) "
-   "FROM sdb_logs(denormalized_table = 1) WHERE type ILIKE log_type"},
-  {"sdb_profiling_settings",
-   "() AS TABLE "
-   "SELECT * EXCLUDE (input_type, scope, aliases, typed_value) "
-   "FROM sdb_settings(deprecated := false) "
-   "WHERE name IN ('enable_profiling', 'profiling_coverage', "
-   "'profiling_output', 'profiling_mode', 'tracked_metrics')"},
+  {.name = "sdb_logs_parsed",
+   .parameters = {{"log_type"}},
+   .query = "SELECT * EXCLUDE (message), "
+            "UNNEST(parse_sdb_log_message(log_type, message)) "
+            "FROM sdb_logs(denormalized_table = 1) WHERE type ILIKE log_type"},
+  {.name = "sdb_profiling_settings",
+   .query = "SELECT * EXCLUDE (input_type, scope, aliases, typed_value) "
+            "FROM sdb_settings(deprecated := false) "
+            "WHERE name IN ('enable_profiling', 'profiling_coverage', "
+            "'profiling_output', 'profiling_mode', 'tracked_metrics')"},
 };
 
 constexpr std::string_view kListAggregates[] = {
@@ -184,11 +192,14 @@ constexpr std::string_view kListAggregates[] = {
 
 void RegisterDefaultMacros(BuiltinFunctions& builtins) {
   for (const auto& macro : kMacros) {
-    builtins.AddMacro(macro.name, macro.definition);
+    builtins.AddMacro(macro);
   }
   for (const auto aggregate : kListAggregates) {
-    builtins.AddMacro(absl::StrCat("list_", aggregate),
-                      absl::StrCat("(l) AS list_aggr(l, '", aggregate, "')"));
+    builtins.AddMacro({
+      .name = absl::StrCat("list_", aggregate),
+      .parameters = {{"l"}},
+      .expression = absl::StrCat("list_aggr(l, '", aggregate, "')"),
+    });
   }
 }
 

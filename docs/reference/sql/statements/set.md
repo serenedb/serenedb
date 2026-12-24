@@ -88,7 +88,7 @@ Run the I/O of one transaction's queries without async tasks:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram2" />
 
-A plain `RESET` works at the option's default scope, like a plain `SET`. For an option whose scope is the session, it returns the value the session started with: the value the client set when it connected, as a connection parameter such as `application_name` or in `options`, and otherwise the server-wide value. For an option whose scope is `GLOBAL`, it acts as `RESET GLOBAL`, which returns the server-wide value to the one the server started with. `RESET SESSION` drops only the session's own value. `RESET ALL` resets every option of the session except `role` and `session_authorization`.
+A plain `RESET` works at the option's default scope, like a plain `SET`. For an option whose scope is the session, it returns the value the session started with: the value the client set when it connected, as a connection parameter such as `application_name` or in `options`, and otherwise the server-wide value. For an option whose scope is `GLOBAL`, it acts as `RESET GLOBAL`, which returns the server-wide value to the one the server started with. `RESET SESSION` drops only the session's own value. `RESET ALL` resets every option of the session except `role` and `session_authorization`. `SET SESSION AUTHORIZATION` also sets `role` to `none`, and `RESET SESSION AUTHORIZATION`, or `SET SESSION AUTHORIZATION DEFAULT`, resets `role` too.
 
 ## Scopes
 

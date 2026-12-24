@@ -103,7 +103,7 @@ def test_a_cancelled_query_stops_waiting_out_a_slowdown(own_server) -> None:
 
 def _shared_parquet(conn, fake: FakeS3, tmp_path: Path) -> tuple:
     conn.execute(
-        "CREATE SECRET shared (TYPE s3, KEY_ID 'key', SECRET 'secret', "
+        "CREATE PERSISTENT SECRET shared (TYPE s3, KEY_ID 'key', SECRET 'secret', "
         f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false)")
     conn.execute("SET GLOBAL external_file_cache_remote_max_block_size = 262144")
     local = tmp_path / "data.parquet"

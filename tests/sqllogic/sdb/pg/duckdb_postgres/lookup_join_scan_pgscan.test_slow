@@ -40,7 +40,7 @@ EXPLAIN (FORMAT compact) SELECT id, title, body FROM ljs_${__DATABASE__}.ljs.t O
 ----
 QUERY PLAN
 LOOKUP_JOIN (est=1) Key: ctid
-  POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" DESC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, k; Column Filter: optional: Dynamic Filter (k <= ?)
+  POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" DESC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id; Column Filter: optional: Dynamic Filter (k <= ?)
   POSTGRES_SCAN (est=1) Table: ljs.t; Projections: title, body
 
 query
@@ -64,7 +64,7 @@ EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.t WHERE k
 ----
 QUERY PLAN
 LOOKUP_JOIN (est=1) Key: ctid
-  POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Limit: LIMIT 5; Projections: k; Column Filter: (k = 3)
+  POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Limit: LIMIT 5; Column Filter: (k = 3)
   POSTGRES_SCAN (est=1) Table: ljs.t; Projections: id, title
 
 query
@@ -78,7 +78,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.v ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-POSTGRES_SCAN (est=1) Table: ljs.v; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" ASC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
+POSTGRES_SCAN (est=1) Table: ljs.v; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" ASC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.v ORDER BY k, id LIMIT 3;
@@ -92,7 +92,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.p ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-POSTGRES_SCAN (est=1) Table: ljs.p; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" ASC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
+POSTGRES_SCAN (est=1) Table: ljs.p; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" ASC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.p ORDER BY k, id LIMIT 3;
@@ -106,7 +106,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_rc_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" ASC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
+POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" ASC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_rc_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
@@ -123,7 +123,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title, body FROM ljs_local_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
 ----
 QUERY PLAN
-POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" DESC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, title, body; Column Filter: optional: Dynamic Filter (k <= ?)
+POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" DESC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id, title, body; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_local_${__DATABASE__}.ljs.t ORDER BY k, id DESC LIMIT 3;
@@ -146,7 +146,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, title FROM ljs_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;
 ----
 QUERY PLAN
-POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: ORDER BY "k" ASC NULLS LAST, "id" ASC NULLS LAST; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
+POSTGRES_SCAN (est=1) Table: ljs.t; Pushed Order: "ORDER BY \\"k\\" ASC NULLS LAST, \\"id\\" ASC NULLS LAST"; Pushed Limit: LIMIT 3; Projections: id, title; Column Filter: optional: Dynamic Filter (k <= ?)
 
 query
 SELECT id, title FROM ljs_${__DATABASE__}.ljs.t ORDER BY k, id LIMIT 3;

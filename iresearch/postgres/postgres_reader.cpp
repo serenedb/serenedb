@@ -324,9 +324,6 @@ class SharedCursor final : public SqlCursor, public ConnectionUser {
     const duckdb::TaskScheduler::BlockingScope blocking;
     absl::MutexLock lock{&_transaction.Mutex()};
     auto& connection = _transaction.Use(_read.context, this);
-    if (_read.query) {
-      _transaction.ChangesAnything();
-    }
     _rest.reset();
     if (!_copy) {
       _copy.emplace(connection, _read);
@@ -468,7 +465,7 @@ class ResultCursor final : public SqlCursor {
       const duckdb::TaskScheduler::BlockingScope blocking;
       absl::MutexLock lock{&_transaction->Mutex()};
       auto& connection = _transaction->Use(_read.context, nullptr);
-      if (_read.query) {
+      if (_read.query && _read.query->plain) {
         _transaction->ChangesAnything();
       }
       _result = Run(connection, sql);

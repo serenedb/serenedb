@@ -3,7 +3,8 @@
     "class": "TableRef",
     "class_type": "type",
     "includes": [
-      "iresearch/parser/tableref/list.hpp"
+      "iresearch/parser/tableref/list.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -69,6 +70,35 @@
         "id": 204,
         "name": "at_clause",
         "type": "AtClause*"
+      }
+    ],
+    "text": [
+      {
+        "name": "schema_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "table_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      "column_name_alias",
+      {
+        "name": "catalog_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "at_clause",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog_name",
+          "schema_name",
+          "table_name"
+        ]
       }
     ]
   },
@@ -190,6 +220,10 @@
         "type": "bool",
         "default": "false"
       }
+    ],
+    "text": [
+      "subquery",
+      "column_name_alias"
     ]
   },
   {
@@ -242,6 +276,11 @@
         "type": "SeenRelation",
         "default": "SeenRelation()"
       }
+    ],
+    "text": [
+      "function",
+      "column_name_alias",
+      "with_ordinality"
     ]
   },
   {
@@ -355,6 +394,36 @@
         "id": 202,
         "name": "query",
         "type": "QueryNode*"
+      }
+    ],
+    "text": [
+      {
+        "name": "table_name",
+        "type": "Identifier",
+        "serialize_property": "name.name"
+      },
+      "query",
+      "show_type",
+      {
+        "name": "catalog_name",
+        "type": "Identifier",
+        "serialize_property": "name.place"
+      },
+      {
+        "name": "schema_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(name)"
+      },
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "name",
+        "parts": [
+          "catalog_name",
+          "schema_name",
+          "table_name"
+        ],
+        "optional": true
       }
     ]
   },

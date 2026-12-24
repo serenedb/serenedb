@@ -33,6 +33,7 @@
 #include "iresearch/parser/expression/lambdaref_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression_binder/having_binder.hpp"
@@ -41,6 +42,7 @@ namespace duckdb {
 namespace {
 
 constexpr uint32_t kTableNameParts = 3;
+constexpr std::string_view kWholeRow = "struct_pack";
 
 std::unique_ptr<ParsedExpression> FieldOf(
   std::unique_ptr<ParsedExpression> base, std::span<const Identifier> path) {
@@ -48,6 +50,14 @@ std::unique_ptr<ParsedExpression> FieldOf(
     base = StructField(std::move(base), field);
   }
   return base;
+}
+
+SoughtColumn Sought(const ColumnRefExpression& written, size_t part) {
+  return {
+    .name = written.ColumnNames()[part],
+    .oid = IsKeyword(written) ? 0 : written.column,
+    .by_caller = written.scope != 0,
+  };
 }
 
 }  // namespace
@@ -74,15 +84,37 @@ void ReplaceColumns(
     return;
   }
   const auto& written = expression->Cast<ColumnRefExpression>();
-  auto column = written.column == 0 ? nullptr : replace(written.column);
+  auto column = KeywordFunction(written);
+  if (!column && written.column != 0) {
+    column = replace(written.column);
+  }
   if (!column) {
     return;
   }
-  column = FieldOf(
-    std::move(column),
-    std::span{written.ColumnNames()}.subspan(written.column_part + 1));
+  column = FieldOf(std::move(column),
+                   std::span{written.ColumnNames()}.last(written.fields));
   column->SetAlias(written.GetAlias());
   expression = std::move(column);
+}
+
+std::vector<Identifier> RowNames(const ParsedExpression& row) {
+  if (row.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return {};
+  }
+  const auto& function = row.Cast<FunctionExpression>();
+  if (!function.IsBuiltin() || function.FunctionName() != kWholeRow) {
+    return {};
+  }
+  std::vector<Identifier> names;
+  names.reserve(function.GetArguments().size());
+  for (const auto& argument : function.GetArguments()) {
+    const auto& shown = argument.GetExpression().GetAlias();
+    if (shown.empty()) {
+      return {};
+    }
+    names.push_back(shown);
+  }
+  return names;
 }
 
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
@@ -96,20 +128,26 @@ void QualifyParameters(Binder& binder, const DummyBinding& parameters,
 std::unique_ptr<ParsedExpression> ColumnQualifier::ReferenceTo(
   const ColumnRefExpression& written, const Binding& table,
   const Identifier& column, uint32_t part) {
+  const auto& name = written.ColumnNames()[part];
+  const auto fields = static_cast<uint32_t>(
+    written.fields + written.ColumnNames().size() - 1 - part);
   if (table.GetBindingType() == BindingType::TABLE) {
     const auto& relation = table.Cast<TableBinding>();
     const auto position = table.GetBindingIndex(column);
     if (relation.IsVirtualGenerated(position)) {
-      _binder.NoteRead(table, position, written, part);
+      _binder.NoteRead(table, position, written, fields);
       auto expression = relation.ExpandGeneratedColumn(position);
-      expression->SetAlias(column);
+      expression->SetAlias(name);
       return expression;
     }
   }
   auto reference =
     std::make_unique<ColumnRefExpression>(column, table.GetBindingAlias());
   reference->node = written.node;
-  reference->column_part = part;
+  reference->fields = fields;
+  if (column != name) {
+    reference->SetAlias(name);
+  }
   return reference;
 }
 
@@ -129,55 +167,35 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::WholeRow(
     _binder.NoteStar(*binding);
   }
   const auto& keys = binding->GetColumnNames();
-  auto names = binding->GetColumnDisplayNames();
-  if (&binding->GetColumnDisplayNames() != &keys) {
+  const auto& shown = binding->GetColumnDisplayNames();
+  auto names = shown;
+  if (&shown != &keys) {
     QueryResult::DeduplicateColumns(names);
   }
   std::vector<FunctionArgument> fields;
   fields.reserve(keys.size());
   for (idx_t i = 0; i < keys.size(); ++i) {
-    if (binding->ShownByStar(i)) {
-      fields.emplace_back(std::move(names[i]),
-                          std::make_unique<ColumnRefExpression>(
-                            keys[i], binding->GetBindingAlias()));
+    if (!binding->ShownByStar(i)) {
+      continue;
     }
+    auto value = std::make_unique<ColumnRefExpression>(
+      keys[i], binding->GetBindingAlias());
+    value->SetAlias(shown[i]);
+    fields.emplace_back(std::move(names[i]), std::move(value));
   }
-  return FunctionExpression::Builtin("struct_pack", std::move(fields));
-}
-
-std::vector<Identifier> ColumnQualifier::RowNames(
-  const ParsedExpression& expression) {
-  std::vector<Identifier> names;
-  if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-    return names;
-  }
-  const auto column = expression.Copy();
-  auto& name = column->Cast<ColumnRefExpression>();
-  ErrorData error;
-  const auto row = QualifyColumnName(name, error);
-  if (!row || row->GetExpressionClass() != ExpressionClass::FUNCTION) {
-    return names;
-  }
-  const auto binding =
-    _binder.bind_context.GetBinding(QualifiedNameView{name.ColumnNames()});
-  const auto& shown = binding->GetColumnDisplayNames();
-  names.reserve(shown.size());
-  for (idx_t i = 0; i < shown.size(); ++i) {
-    if (binding->ShownByStar(i)) {
-      names.push_back(shown[i]);
-    }
-  }
-  return names;
+  return FunctionExpression::Builtin(Identifier{kWholeRow}, std::move(fields));
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
   const ColumnRefExpression& column) {
   auto& scope = _binder.bind_context;
-  const auto& name = column.ColumnNames().front();
+  const auto sought = Sought(column, 0);
+  const auto& name = sought.name;
   if (const auto merged = scope.GetUsingBinding(name)) {
-    const auto primary = merged->primary.table.empty()
-                           ? nullptr
-                           : scope.GetBinding(merged->primary.table, name);
+    const auto primary =
+      merged->primary.table.empty()
+        ? nullptr
+        : scope.GetBinding(merged->primary.table, {.name = name});
     if (primary) {
       return ReferenceTo(column, *primary, name, 0);
     }
@@ -187,19 +205,18 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveUnqualified(
     return MergedColumn(*merged);
   }
 
-  const bool parameter = column.MacroParameter().IsValid();
-  if (!parameter) {
+  const bool is_parameter = column.MacroParameter().IsValid();
+  if (!is_parameter) {
     if (auto lambda =
           LambdaRefExpression::FindMatchingBinding(_lambda_bindings, name)) {
       return lambda;
     }
   }
   if (const auto table =
-        scope.GetMatchingBinding(name, column.GetQueryLocation(),
-                                 column.column)) {
-    return ReferenceTo(column, *table, name, 0);
+        scope.GetMatchingBinding(sought, column.GetQueryLocation())) {
+    return ReferenceTo(column, *table, *table->NameOf(sought), 0);
   }
-  if (!parameter && _binder.macro_binding &&
+  if (!is_parameter && _binder.macro_binding &&
       _binder.macro_binding->HasMatchingBinding(name)) {
     return ReferenceTo(column, *_binder.macro_binding, name, 0);
   }
@@ -216,7 +233,8 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveParameter(
     return nullptr;
   }
   if (auto recorder = _binder.GetRecorder()) {
-    recorder->Column(column.node, parameters.function, 1);
+    recorder->Column(column.node, parameters.function,
+                     static_cast<uint32_t>(parts.size() - 2));
   }
   return ReferenceTo(column, parameters, parts[1], 1);
 }
@@ -252,17 +270,19 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
                                              prefix + kTableNameParts);
        table_parts != 0; --table_parts) {
     const QualifiedNameView table{parts.first(table_parts)};
-    const auto& name = parts[table_parts];
+    const auto sought = Sought(column, table_parts);
     const optional_ptr<Binding> binding =
       macro && !table.IsQualified() && macro->GetAlias() == table.name
         ? macro.get()
-        : scope.GetBinding(table, name);
+        : scope.GetBinding(table, sought);
     if (binding) {
       used_parts = table_parts + 1;
       if (column.IsMacroArgument()) {
         return column.Copy();
       }
-      return ReferenceTo(column, *binding, name, table_parts);
+      const auto* name = binding->NameOf(sought);
+      return ReferenceTo(column, *binding, name ? *name : sought.name,
+                         table_parts);
     }
     const int rank = [&] {
       int found = 0;
@@ -289,7 +309,7 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
   }
   auto base = ResolveUnqualified(column);
   if (base && (base->GetExpressionClass() == ExpressionClass::LAMBDA_REF ||
-               !IsColumnOfEnclosingTable(parts))) {
+               !IsColumnOfEnclosingTable(column))) {
     used_parts = 1;
     return base;
   }
@@ -306,23 +326,16 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::ResolveQualified(
 }
 
 bool ColumnQualifier::IsColumnOfEnclosingTable(
-  std::span<const Identifier> parts) const {
-  const auto& scopes = _binder.GetEnclosingScopes();
-  const auto most = std::min<size_t>(parts.size() - 1, kTableNameParts);
-  for (size_t used = 1; !scopes.empty() && used <= most; ++used) {
-    const QualifiedNameView table{parts.first(used)};
-    if (absl::c_any_of(scopes, [&](const auto& scope) {
-          const auto& tables =
-            scope.get().GetBinder().bind_context.GetBindingsList();
-          return absl::c_any_of(tables, [&](const auto& candidate) {
-            return candidate->GetBindingAlias().EndsWith(table) &&
-                   candidate->HasMatchingBinding(parts[used]);
-          });
-        })) {
-      return true;
-    }
+  const ColumnRefExpression& column) const {
+  const std::span<const Identifier> parts{column.ColumnNames()};
+  const auto table_parts = parts.size() - 1;
+  if (table_parts > kTableNameParts) {
+    return false;
   }
-  return false;
+  const auto table = _binder.bind_context.FindNearest(
+    QualifiedNameView{parts.first(table_parts)});
+  return table.only && table.binder != &_binder &&
+         table.only->NameOf(Sought(column, table_parts));
 }
 
 std::unique_ptr<ParsedExpression> ColumnQualifier::Resolve(
@@ -362,8 +375,9 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(
   auto qualified = Resolve(column, error);
   const bool parameter = column.MacroParameter().IsValid();
   if (!qualified) {
-    return _alias_binder && !parameter ? _alias_binder->ResolveAlias(column)
-                                       : nullptr;
+    return _alias_binder && !parameter
+             ? _alias_binder->ResolveAlias(_binder, column)
+             : nullptr;
   }
   if (_having_binder && !parameter &&
       !_having_binder->TryBindGroup(*qualified).IsValid() &&

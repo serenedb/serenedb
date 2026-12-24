@@ -38,7 +38,6 @@
 #include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/pg/types/logical.hpp"
 #include "iresearch/pg/types/mapping.hpp"
-#include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -152,25 +151,15 @@ void AddTimestampTz(TypeConstructorSet& constructors) {
                     }});
 }
 
-void AddVarchar(TypeConstructorSet& constructors) {
+void AddWithLength(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(
     TypeConstructor{Modifier("length", LogicalType::BIGINT), BindLength});
-  constructors.AddFunction(TypeConstructor{
-    Modifier("collation", LogicalType::VARCHAR),
-    [](BindLogicalTypeInput& input) -> LogicalType {
-      const auto& collation = StringValue::Get(input.modifiers[0].GetValue());
-      if (input.context) {
-        ExpressionBinder::TestCollation(*input.context, collation);
-      }
-      return LogicalType::VARCHAR_COLLATION(collation);
-    }});
 }
 
-void AddBit(TypeConstructorSet& constructors) {
-  constructors.AddFunction(TypeConstructor::Identity(constructors.name));
-  constructors.AddFunction(
-    TypeConstructor{Modifier("length", LogicalType::BIGINT), BindLength});
+void AddText(TypeConstructorSet& constructors) {
+  AddWithLength(constructors);
+  constructors.AddFunction(TypeConstructor::Collation(constructors.name));
 }
 
 void AddInterval(TypeConstructorSet& constructors) {
@@ -340,19 +329,19 @@ class DefaultTypes final {
       {kInt8, "int8", LogicalType::BIGINT},
       {kInt2, "int2", LogicalType::SMALLINT},
       {kInt4, "int4", LogicalType::INTEGER},
-      {kText, "text", LogicalType::VARCHAR, AddVarchar},
+      {kText, "text", LogicalType::VARCHAR, AddText},
       {kFloat4, "float4", LogicalType::FLOAT},
       {kFloat8, "float8", LogicalType::DOUBLE},
-      {kBpchar, "bpchar", LogicalType::VARCHAR, AddVarchar},
-      {kVarchar, "varchar", LogicalType::VARCHAR, AddVarchar},
+      {kBpchar, "bpchar", LogicalType::VARCHAR, AddText},
+      {kVarchar, "varchar", LogicalType::VARCHAR, AddText},
       {kDate, "date", LogicalType::DATE},
       {kTime, "time", LogicalType::TIME},
       {kTimestamp, "timestamp", LogicalType::TIMESTAMP, AddTimestamp},
       {kTimestamptz, "timestamptz", LogicalType::TIMESTAMP_TZ, AddTimestampTz},
       {kInterval, "interval", LogicalType::INTERVAL, AddInterval},
       {kTimetz, "timetz", LogicalType::TIME_TZ},
-      {kBit, "bit", LogicalType::BIT, AddBit},
-      {kVarbit, "varbit", LogicalType::BIT, AddBit},
+      {kBit, "bit", LogicalType::BIT, AddWithLength},
+      {kVarbit, "varbit", LogicalType::BIT},
       {kNumeric, "numeric", DefaultNumericType(), AddDecimal},
       {kUuid, "uuid", LogicalType::UUID},
       {kVoid, "void", VOID()},
@@ -383,7 +372,7 @@ class DefaultTypes final {
       {alias(0), "bigint", LogicalType::BIGINT},
       {alias(1), "boolean", LogicalType::BOOLEAN},
       {alias(2), "binary", LogicalType::BLOB},
-      {alias(3), "bitstring", LogicalType::BIT, AddBit},
+      {alias(3), "bitstring", LogicalType::BIT, AddWithLength},
       {alias(4), "blob", LogicalType::BLOB},
       {alias(5), "datetime", LogicalType::TIMESTAMP, AddTimestamp},
       {alias(6), "dec", DefaultNumericType(), AddDecimal},
@@ -401,13 +390,13 @@ class DefaultTypes final {
       {alias(18), "integral", LogicalType::INTEGER},
       {alias(19), "logical", LogicalType::BOOLEAN},
       {alias(20), "long", LogicalType::BIGINT},
-      {alias(21), "nvarchar", LogicalType::VARCHAR, AddVarchar},
+      {alias(21), "nvarchar", LogicalType::VARCHAR, AddText},
       {alias(22), "real", LogicalType::FLOAT},
       {alias(23), "row", LogicalTypeId::STRUCT, AddStruct},
       {alias(24), "short", LogicalType::SMALLINT},
       {alias(25), "signed", LogicalType::INTEGER},
       {alias(26), "smallint", LogicalType::SMALLINT},
-      {alias(27), "string", LogicalType::VARCHAR, AddVarchar},
+      {alias(27), "string", LogicalType::VARCHAR, AddText},
       {alias(28), "time with time zone", LogicalType::TIME_TZ},
       {alias(29), "timestamp with time zone", LogicalType::TIMESTAMP_TZ,
        AddTimestampTz},
@@ -419,6 +408,7 @@ class DefaultTypes final {
       {alias(35), "uint128", LogicalType::UHUGEINT},
       {alias(36), "varbinary", LogicalType::BLOB},
       {alias(37), "varint", LogicalType::BIGNUM},
+      {alias(39), "NULL", LogicalType::SQLNULL},
     };
     _types.reserve(std::size(types) + PgTypeMappings().size());
     for (const auto& type : types) {

@@ -145,16 +145,16 @@ std::string SchemaSql(std::string_view schema, bool standard) {
 
 std::string StandardColumnsSql(std::string_view schema, std::string_view name) {
   return absl::StrCat(
-    "SELECT c.table_name, CASE WHEN t.table_type = 'VIEW' THEN 'v' ELSE '' "
+    "SELECT t.table_name, CASE WHEN t.table_type = 'VIEW' THEN 'v' ELSE '' "
     "END, 'f', 0, -1, c.column_name, c.ordinal_position, "
     "CASE WHEN c.is_nullable = 'NO' THEN 't' ELSE 'f' END, 'f', -1, 0, NULL, "
     "c.data_type, NULL, NULL, c.data_type, c.column_default, NULL, NULL\n"
-    "FROM information_schema.columns c\n"
-    "LEFT JOIN information_schema.tables t ON t.table_schema = c.table_schema "
-    "AND t.table_name = c.table_name\n"
-    "WHERE c.table_schema = ",
-    QuotedText(kPostgresDialect, schema), Named("c.table_name", name),
-    "\nORDER BY c.table_name, c.ordinal_position");
+    "FROM information_schema.tables t\n"
+    "LEFT JOIN information_schema.columns c ON c.table_schema = t.table_schema "
+    "AND c.table_name = t.table_name\n"
+    "WHERE t.table_schema = ",
+    QuotedText(kPostgresDialect, schema), Named("t.table_name", name),
+    "\nORDER BY t.table_name, c.ordinal_position");
 }
 
 std::string ColumnsSql(std::string_view schema, std::string_view name,
@@ -226,13 +226,14 @@ std::string CompositesSql(std::string_view schema, std::string_view name) {
     "\nORDER BY t.typname, a.attnum");
 }
 
-std::string IndexesSql(std::string_view schema) {
+std::string IndexesSql(std::string_view schema, std::string_view name) {
   return absl::StrCat(
     "SELECT c.relname\n"
     "FROM pg_catalog.pg_class c\n"
     "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
     "WHERE c.relkind IN ('i', 'I') AND n.nspname = ",
-    QuotedText(kPostgresDialect, schema), "\nORDER BY c.relname");
+    QuotedText(kPostgresDialect, schema), Named("c.relname", name),
+    "\nORDER BY c.relname");
 }
 
 template<typename T>
@@ -446,15 +447,20 @@ class SchemaReader final {
       {.name = std::move(quoted), .select = std::move(select)});
     const bool comparable = type.id() != duckdb::LogicalTypeId::VARCHAR ||
                             ComparesAsText(remote.oid);
+    const bool not_null = columns.Value(row, Field::NotNull) == "t";
+    const char kind = LetterOf(columns.Value(row, Field::TypeKind));
     object.columns.push_back({
       .name = std::string{name},
       .remote_type = std::string{columns.Value(row, Field::TypeText)},
       .default_text = std::string{columns.Value(row, Field::Default)},
       .comment = std::string{columns.Value(row, Field::ColumnComment)},
       .type = std::move(type),
-      .not_null = columns.Value(row, Field::NotNull) == "t",
+      .not_null = not_null,
       .generated = columns.Value(row, Field::Generated) == "t",
       .comparable = comparable,
+      .hidden_default = object.kind == catalog::RemoteKind::View ||
+                        !columns.IsNull(row, Field::Default) || not_null ||
+                        kind == 'd' || kind == '\0',
     });
   }
 
@@ -515,7 +521,8 @@ class PostgresSession final : public SqlSession {
         call, absl::StrCat(EnumsSql(schema, {}), ";\n",
                            CompositesSql(schema, {}), ";\n",
                            ColumnsSql(schema, {}, _source.Version()), ";\n",
-                           KeysSql(schema, {}), ";\n", IndexesSql(schema)));
+                           KeysSql(schema, {}), ";\n",
+                           IndexesSql(schema, {})));
       reader.Enums(results[0]);
       reader.Composites(results[1]);
       reader.Relations(results[2], results[3]);
@@ -553,8 +560,10 @@ class PostgresSession final : public SqlSession {
       } else if (set == catalog::NameSet::Relations) {
         const auto results =
           Ask(call, absl::StrCat(ColumnsSql(schema, name, _source.Version()),
-                                 ";\n", KeysSql(schema, name)));
+                                 ";\n", KeysSql(schema, name), ";\n",
+                                 IndexesSql(schema, name)));
         reader.Relations(results[0], results[1]);
+        reader.Indexes(results[2]);
       } else if (set == catalog::NameSet::Types && !standard) {
         const auto results = Ask(call, absl::StrCat(EnumsSql(schema, name),
                                                     ";\n",

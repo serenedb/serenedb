@@ -71,7 +71,7 @@ ORDER BY 1;
 ----
 line
 CREATE TEXT SEARCH DICTIONARY public.tn_mood AS (lambda x: CAST(CAST(x AS tn_one.mood) AS text))
-CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens(lambda x: (CAST(x AS tn_one.mood) IS NOT NULL), min_length := 0, max_length := 0)
+CREATE TEXT SEARCH DICTIONARY public.tn_moods AS split_text(case := 'none', break := 'alpha') | filter_tokens((lambda x: (CAST(x AS tn_one.mood) IS NOT NULL)), min_length := 0, max_length := 0)
 
 
 # A tokenizer value in a query resolves the name through the session's

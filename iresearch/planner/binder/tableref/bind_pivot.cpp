@@ -14,6 +14,8 @@
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/planner/binder/statement/label_command.hpp"
 #include "iresearch/planner/tableref/bound_pivotref.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -586,6 +588,10 @@ std::vector<PivotColumnEntry> Binder::ValuesOfEnum(const PivotRef &ref, idx_t pi
 		                ERR_MSG("Pivot must reference an ENUM type: \"", name, "\" is of type \"", type.ToString(), "\""),
 		                CURSOR_POS(ref.query_location.CursorPosition()));
 	}
+	if (!type.IsComplete()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("ENUM type is incomplete"),
+		                CURSOR_POS(ref.query_location.CursorPosition()));
+	}
 	const auto list = [&] {
 		std::vector<PivotColumnEntry> entries;
 		const auto count = EnumType::GetSize(type);
@@ -603,6 +609,31 @@ std::vector<PivotColumnEntry> Binder::ValuesOfEnum(const PivotRef &ref, idx_t pi
 	return list();
 }
 
+namespace {
+
+class PivotLabels final : public LabelCommand {
+public:
+	explicit PivotLabels(std::vector<PivotColumnEntry> &entries) : _entries {entries} {
+	}
+
+	std::string_view Name() const noexcept final {
+		return "PIVOT";
+	}
+
+	void Run(ClientContext &, GlobalSinkState *taken) const final {
+		const auto labels = LabelsOf(*taken);
+		_entries.reserve(labels.size());
+		for (const auto label : labels) {
+			_entries.emplace_back().values.emplace_back(label);
+		}
+	}
+
+private:
+	std::vector<PivotColumnEntry> &_entries;
+};
+
+} // namespace
+
 void Binder::AddValuesInData(PivotColumn &pivot) {
 	SetAlwaysRequireRebind();
 	const auto child_binder = CreateBinder(context, this);
@@ -611,17 +642,11 @@ void Binder::AddValuesInData(PivotColumn &pivot) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
 	}
-	const std::vector<LogicalType> texts(values.types.size(), LogicalType::VARCHAR);
-	values.plan = CastLogicalOperatorToTypes(values.types, texts, std::move(values.plan));
-	values.types = texts;
-	const auto result = context.RunBound(*child_binder, std::move(values));
-	for (const auto &row : *result) {
-		auto &entry = pivot.entries.emplace_back();
-		entry.values.reserve(texts.size());
-		for (idx_t i = 0; i < texts.size(); i++) {
-			entry.values.push_back(row.GetBaseValue(i));
-		}
+	if (values.types.size() != 1) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("subquery has too many columns"));
 	}
+	auto labels = CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR}, std::move(values.plan));
+	context.RunBound(*child_binder, PlanCommand(std::make_unique<PivotLabels>(pivot.entries), std::move(labels)));
 }
 
 void Binder::NoteNames(std::span<const Identifier> names) {

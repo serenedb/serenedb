@@ -13,6 +13,7 @@ add_library_unity(
   expression_depth_check.cpp
   expression_util.cpp
   keyword_helper.cpp
+  keyword_reference.cpp
   literal.cpp
   parsed_expression.cpp
   parsed_expression_iterator.cpp
@@ -22,6 +23,7 @@ add_library_unity(
   query_node.cpp
   result_modifier.cpp
   role_spec.cpp
+  text_form.cpp
   token_iterator.cpp
   tableref.cpp)
 set(ALL_OBJECT_FILES

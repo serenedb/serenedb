@@ -54,7 +54,7 @@ The columns of a view have the names of the query's columns. To choose other nam
 
 <SqlLogicTest id="reference/sql/statements/create-view/columns" />
 
-With fewer names than columns, the remaining columns keep the names from the query. Two columns of a view can't have the same name: name one of them, or the statement fails with `column "..." specified more than once`.
+With fewer names than columns, the remaining columns keep the names from the query. When the query gives several columns the same name, the view names them as [`CREATE TABLE ... AS`](./create-table.md#create-table--as-select-ctas) does: the columns of `SELECT 1 AS a, 2 AS a` are `a` and `a_1`. A name that stands twice in the list is an error, `column "..." specified more than once`.
 
 ## Replace a view
 

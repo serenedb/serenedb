@@ -37,7 +37,7 @@ SET s3_use_ssl=false;
 # DOCS_TEST_RAW
 #| CREATE SERVER chunks_catalog FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
 #|     warehouse '⟨warehouse⟩',
-#|     endpoint '⟨https://your-rest-catalog/iceberg/v1/restcatalog⟩',
+#|     uri '⟨https://your-rest-catalog/iceberg/v1/restcatalog⟩',
 #|     authorization_type '⟨oauth2⟩', token '⟨...⟩',
 #|     max_staleness '10 minutes'
 #| );

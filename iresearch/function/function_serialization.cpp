@@ -27,6 +27,7 @@
 
 #include "catalog/builtin.h"
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_overloads.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -38,15 +39,26 @@ namespace catalog = sdb::catalog;
 
 using Arguments = std::vector<std::unique_ptr<Expression>>;
 
+constexpr auto kDefaultSchema =
+  static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema);
+
+template<typename Function>
+catalog::Oid SchemaOf(const Function& function) {
+  const auto* builtin = BuiltinOf(function);
+  return builtin ? builtin->header.parent : kDefaultSchema;
+}
+
 template<typename Function, typename Callback>
-void Write(Serializer& serializer, const Function& function,
-           optional_ptr<FunctionData> bind_data, Callback* write) {
+void Write(Serializer& serializer, catalog::Oid schema,
+           const Function& function, optional_ptr<FunctionData> bind_data,
+           Callback* write) {
   serializer.WriteProperty(501, "arguments", function.GetArguments());
   serializer.WriteProperty(502, "name", function.GetName());
-  serializer.WritePropertyWithDefault(503, "named_arguments",
+  serializer.WritePropertyWithDefault(503, "schema", schema, kDefaultSchema);
+  serializer.WritePropertyWithDefault(504, "named_arguments",
                                       function.GetNamedArguments());
   if (write) {
-    serializer.WriteObject(504, "function_data", [&](Serializer& object) {
+    serializer.WriteObject(505, "function_data", [&](Serializer& object) {
       write(object, bind_data, function);
     });
   }
@@ -70,10 +82,19 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
   auto types =
     deserializer.ReadProperty<std::vector<LogicalType>>(501, "arguments");
   const auto name = deserializer.ReadProperty<Identifier>(502, "name");
+  const auto schema =
+    deserializer.ReadPropertyWithExplicitDefault<catalog::Oid>(503, "schema",
+                                                               kDefaultSchema);
   auto names = deserializer.ReadPropertyWithDefault<std::vector<Identifier>>(
-    503, "named_arguments");
+    504, "named_arguments");
 
-  const auto* object = catalog::Builtins::Get().Find(Definition::kKind, name);
+  const catalog::Object* object = nullptr;
+  catalog::Builtins::Get().Version().ForEachFunction(
+    schema, name, [&](const catalog::ObjectPtr& candidate) {
+      if (candidate->header.kind == Definition::kKind) {
+        object = candidate.get();
+      }
+    });
   if (!object) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("function ", name, " does not exist"));
@@ -97,7 +118,7 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
   ResolvedFunction<Function> resolved{.function = Function{definition}};
   auto& function = resolved.function;
   const bool has_bind_data = deserializer.ReadOptionalObject(
-    504, "function_data", [&](Deserializer& data) {
+    505, "function_data", [&](Deserializer& data) {
       const auto read = function.GetDeserializeCallback();
       SDB_ENSURE(read, "function ", name, " can't read its bind data");
       function.SetLogicalArguments(LogicalTypes(types, arguments));
@@ -127,23 +148,27 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
 
 void WriteFunction(Serializer& serializer, const BoundScalarFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, function, bind_data, function.GetSerializeCallback());
+  Write(serializer, SchemaOf(function), function, bind_data,
+        function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer,
                    const BoundAggregateFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, function, bind_data, function.GetSerializeCallback());
+  Write(serializer, kDefaultSchema, function, bind_data,
+        function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer, const BoundWindowFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, function, bind_data, function.GetSerializeCallback());
+  Write(serializer, kDefaultSchema, function, bind_data,
+        function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer, const BoundTableFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, function, bind_data, function.serialize);
+  Write(serializer, SchemaOf(function), function, bind_data,
+        function.serialize);
 }
 
 ResolvedFunction<BoundScalarFunction> ReadScalarFunction(

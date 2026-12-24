@@ -343,6 +343,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 	auto &context = input.GetClientContext();
 	auto &function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
+	FunctionBinder::DropDomain(context, arguments[0]);
 	auto input_type = arguments[0]->GetReturnType();
 
 	// The generic non-VARCHAR collation path is not ready yet (see internal #8704). BIT and VARIANT use explicit
@@ -576,6 +577,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
 			throw ParameterNotResolvedException();
 		}
 	}
+	FunctionBinder::DropDomain(context, arguments[0]);
 	const auto arg_type = arguments[0]->GetReturnType();
 	std::unique_ptr<Expression> collation_probe = std::make_unique<BoundReferenceExpression>(arg_type, storage_t(0));
 	if (ExpressionBinder::PushCollation(context, collation_probe, arg_type)) {

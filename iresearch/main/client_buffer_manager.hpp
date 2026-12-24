@@ -18,39 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/main/client_data.hpp"
+#pragma once
 
 #include <algorithm>
+#include <memory>
+#include <string>
 #include <utility>
+#include <vector>
 
-#include "iresearch/common/opener_file_system.hpp"
-#include "iresearch/common/random_engine.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_file_opener.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
-namespace {
-
-class ClientFileSystem final : public OpenerFileSystem {
- public:
-  explicit ClientFileSystem(ClientContext& context) : _context{context} {}
-
-  FileSystem& GetFileSystem() const final {
-    return *irs::Runtime::Get().Config().file_system;
-  }
-  optional_ptr<FileOpener> GetOpener() const final {
-    return _context.client_data->file_opener.get();
-  }
-
- private:
-  ClientContext& _context;
-};
 
 class ClientBufferManager final : public BufferManager {
  public:
@@ -195,7 +177,7 @@ class ClientBufferManager final : public BufferManager {
  private:
   void Count(idx_t bytes) const {
     if (bytes != 0) {
-      _context.client_data->profiler->TrackTotalMemoryAllocated(bytes);
+      _context.profiler->TrackTotalMemoryAllocated(bytes);
     }
   }
   std::shared_ptr<BlockHandle> Counted(
@@ -215,28 +197,5 @@ class ClientBufferManager final : public BufferManager {
   ClientContext& _context;
   BufferManager& _shared = irs::Runtime::Get().Buffers();
 };
-
-}  // namespace
-
-ClientData::ClientData(ClientContext& context)
-  : profiler{std::make_shared<QueryProfiler>(context)},
-    random_engine{std::make_unique<RandomEngine>()},
-    file_opener{std::make_unique<ClientContextFileOpener>(context)},
-    client_file_system{std::make_unique<ClientFileSystem>(context)},
-    client_buffer_manager{std::make_unique<ClientBufferManager>(context)} {}
-
-ClientData::~ClientData() = default;
-
-ClientData& ClientData::Get(ClientContext& context) {
-  return *context.client_data;
-}
-
-const ClientData& ClientData::Get(const ClientContext& context) {
-  return *context.client_data;
-}
-
-RandomEngine& RandomEngine::Get(ClientContext& context) {
-  return *context.client_data->random_engine;
-}
 
 }  // namespace duckdb

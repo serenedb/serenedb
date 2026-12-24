@@ -34,6 +34,8 @@
 
 namespace sdb::remote {
 
+void RequireWritableFormat(const duckdb::IcebergTableMetadata& metadata,
+                           std::string_view verb);
 void CheckWrite(const catalog::RemoteObject& table,
                 const catalog::WriteRequest& request);
 uint64_t AddWrittenFiles(duckdb::ClientContext& context,

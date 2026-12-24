@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "catalog/names.h"
 #include "pg/catalog/tables/tables.h"
 
 using sdb::catalog::Object;
@@ -46,14 +47,15 @@ class PgEnum final : public SystemTableScan<kPgEnumSql> {
   }};
 
   static constexpr auto kLabel = Shape<kSql, const EnumLabel>(
-    Col<"oid">([](const auto& row) { return row.type * 10000 + row.index + 1; }),
+    Col<"oid">(
+      [](const auto& row) { return row.type * 10000 + row.index + 1; }),
     Col<"enumtypid">(&EnumLabel::type),
     Col<"enumsortorder">([](const auto& row) { return row.index + 1; }),
     Col<"enumlabel">([](const auto& row) { return row.label.AsView(); }));
 
   void Row(const Object& object, const catalog::TypeDefinition& definition) {
     const auto& type = definition.type;
-    if (definition.domain || type.id() != duckdb::LogicalTypeId::ENUM) {
+    if (HasBaseType(object) || type.id() != duckdb::LogicalTypeId::ENUM) {
       return;
     }
     const auto size = duckdb::EnumType::GetSize(type);

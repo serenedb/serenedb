@@ -114,7 +114,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
   PEGTransformer& transformer, OptionClause option) {
   auto info = Alter(Action::Skip);
   info->options = OptionsOf(
-    TransformRelOptionList(transformer, {{std::move(option)}}));
+    TransformOptionList(transformer, {{std::move(option)}}));
   return info;
 }
 

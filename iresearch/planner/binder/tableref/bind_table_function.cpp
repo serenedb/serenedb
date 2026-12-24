@@ -31,6 +31,7 @@
 #include "catalog/builtin.h"
 #include "catalog/kind.h"
 #include "catalog/object.h"
+#include "catalog/oid.h"
 #include "connector/relation_column.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -328,8 +329,15 @@ BoundStatement Binder::BindCall(
       return Bind(*relation);
     }
   }
-  SDB_ASSERT(function.bind);
-  if (GetRecorder() && ref.node != 0) {
+  if (!function.bind) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("function ", function.GetName(),
+                            "() is for internal use only"),
+                    CURSOR_POS(ref.query_location.CursorPosition()));
+  }
+  if (const auto* created = global_binder_state->created;
+      GetRecorder() && ref.node != 0 &&
+      !(created && sdb::catalog::IsSession(created->header.oid))) {
     for (const std::string_view option :
          {"store_rejects", "rejects_table", "rejects_scan"}) {
       const auto given = named_parameters.find(option);

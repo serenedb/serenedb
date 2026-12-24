@@ -54,6 +54,8 @@ Move a type to another schema:
 
 The `CREATE TYPE` clause defines a new data type available to this SereneDB instance. These new types can then be inspected in the [`sdb_types` table](../../system-catalogs/sdb-functions.md#sdb_types).
 
+A type alias, such as `CREATE TYPE quantity AS INTEGER` or `CREATE TYPE address AS inet`, takes the same values, casts, functions and operators as the type it names. `pg_typeof` returns the name of the alias. A query that combines an alias with another type, in a `UNION` or a `CASE` for example, returns what it would return for the type behind the alias, and a client receives that type's values. To restrict the values as well, use a domain ([`CREATE DOMAIN`](create-domain.md)).
+
 `CREATE TEMPORARY TYPE` (or `CREATE TEMP TYPE`) creates the type in `pg_temp`, the schema of the session's temporary objects, as `CREATE TEMPORARY TABLE` creates a table there: only the session sees it, no other schema can be given, and it is dropped when the session ends.
 
 Every table and view also has a row type with its own name, as in PostgreSQL, so a type cannot take the name of a table or view in the same schema, and a table or view cannot take the name of a type there; renaming into such a name fails the same way. Indexes and sequences have no row type, so their names never clash with a type's.

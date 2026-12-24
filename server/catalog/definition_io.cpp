@@ -77,6 +77,18 @@ void SerdeRead(Context ctx, timestamp_tz_t& time) {
 }  // namespace duckdb
 namespace sdb::catalog {
 
+template<typename Context>
+void SerdeWrite(Context ctx, const ViewQuery& query) {
+  duckdb::SerdeWrite(ctx, query.Get());
+}
+
+template<typename Context>
+void SerdeRead(Context ctx, ViewQuery& query) {
+  ViewQuery::Tree tree;
+  duckdb::SerdeRead(ctx, tree);
+  query = std::move(tree);
+}
+
 void WriteObject(duckdb::BinarySerializer& sink, const Object& object) {
   irs::utils::WriteTuple(sink, object.header);
   irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {

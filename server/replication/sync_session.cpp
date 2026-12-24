@@ -343,13 +343,13 @@ bool SyncSession::SetupApplyConnection() {
     return false;
   }
   try {
-    _conn =
-      MakeConnection({.login = LoginAs(_target.owner, _target.database)});
+    _conn.emplace(SessionIdentity{
+      .login = LoginAs(_target.owner, _target.database),
+      .work = absl::StrCat("subscription \"", _target.name, "\""),
+    });
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
     _connection_ctx->SetSetting("session_replication_role",
                                 duckdb::Value{"replica"});
-    _progress =
-      sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
     return true;
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
@@ -360,8 +360,7 @@ bool SyncSession::SetupApplyConnection() {
 void SyncSession::FinishApply() {
   RollbackBlock();
   if (_connection_ctx) {
-    HandNotices(*_connection_ctx,
-                {.what = "subscription", .name = _target.name});
+    _connection_ctx->LogNotices();
   }
 }
 

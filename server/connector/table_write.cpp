@@ -20,7 +20,7 @@
 
 #include "connector/table_write.h"
 
-#include <iresearch/main/client_config.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <utility>
 
@@ -129,8 +129,7 @@ duckdb::SourceResultType TableWrite::GetDataInternal(
 
 void ReportProgress(duckdb::ClientContext& context,
                     const duckdb::DataChunk& chunk) {
-  if (const auto& progress =
-        duckdb::ClientConfig::GetConfig(context).sink_progress_callback) {
+  if (const auto& progress = context.config.sink_progress_callback) {
     progress(chunk.size(), chunk.GetAllocationSize());
   }
 }

@@ -20,11 +20,7 @@ Two tables and two table functions expose it:
 | `sdb_docs.search(query[, max_hits])` | Full-text search, ranked with BM25. |
 | `sdb_docs.object(name[, kind])` | The documentation of an object, looked up by name. |
 
-`sdb_docs.docs` and `sdb_docs.objects` are not catalog tables. They are read straight
-out of the index compiled into the binary, so they do not appear in
-`information_schema`, and nothing can be created in, altered in or granted on
-`sdb_docs`. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an
-error.
+`sdb_docs` is a built-in schema like `pg_catalog`: every database has it, `information_schema` and `pg_class` list its views `sdb_docs.docs` and `sdb_docs.objects`, and nothing can be created in, altered in or granted on it. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an error.
 
 The same tables and functions work in `psql`, DBeaver, Grafana and anything else that speaks SQL, and in [`serenedb shell` and `serenedb psql`](../../cli/serenedb-shell.md#browsing-the-documentation), which also render the documentation with the `.docs` command. Every surface runs the same search code over the same index, so a query returns the same pages in the same order wherever it runs.
 

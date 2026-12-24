@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -64,7 +65,6 @@ struct DropPlan {
 
 void RefuseRequired(Binder& binder, const FoundTarget& found) {
   const auto& object = *found.object;
-  const auto& header = object.header;
   if (found.part != 0) {
     const auto& lookup = binder.GetLookup();
     const auto constraint =
@@ -76,17 +76,7 @@ void RefuseRequired(Binder& binder, const FoundTarget& found) {
               " because ", constraint, " requires it"),
       ERR_HINT("You can drop ", constraint, " instead."));
   }
-  if (!sdb::catalog::IsBuiltin(header.oid)) {
-    return;
-  }
-  if (header.kind == Kind::Tablespace) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG("permission denied for tablespace ", header.name));
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
-                  ERR_MSG("cannot drop ", Describe(binder.GetLookup(), object),
-                          " because it is required by the database system"));
+  RefuseBuiltin(binder, object, true);
 }
 
 FoundTarget FindSecret(Binder& binder, const DropInfo& info,
@@ -208,15 +198,9 @@ void DropAll(Change& change, const DropPlan& plan) {
   }
 }
 
-void CheckDatabase(ClientContext& context, const Object& database) {
-  const auto oid = database.header.oid;
-  if (sdb::catalog::IsSession(oid)) {
-    return;
-  }
-  sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
-    "DROP DATABASE");
+void RequireNoSubscriptions(ClientContext& context, const Object& database) {
   size_t count = 0;
-  context.View().ForEachIn(oid, NameSet::Subscriptions,
+  context.View().ForEachIn(database.header.oid, NameSet::Subscriptions,
                            [&](std::string_view, const auto&) { ++count; });
   if (count != 0) {
     THROW_SQL_ERROR(
@@ -259,15 +243,22 @@ BoundStatement Binder::Bind(DropStatement& statement) {
     case ObjectType::Server:
       return BindRun(
         *this, kDrop,
-        [plan = std::move(plan),
+        [plan = std::move(plan), type = info.type,
          scope = GetRunScope()](ClientContext& context) {
+          const bool only_mine =
+            plan.missing.empty() &&
+            absl::c_all_of(plan.objects, sdb::catalog::IsSession);
+          if (type == ObjectType::Database && !only_mine) {
+            sdb::ConnectionContext::Get(context).PreventInTransactionBlock(
+              "DROP DATABASE");
+          }
           for (const auto oid : plan.objects) {
             const auto& place = context.View().Find(oid);
             if (!place) {
               sdb::catalog::ThrowConcurrentUpdate();
             }
             if (place->header.kind == Kind::Database) {
-              CheckDatabase(context, *place);
+              RequireNoSubscriptions(context, *place);
             }
             AwaitLeft(context, *place, "drop", plan.force);
           }

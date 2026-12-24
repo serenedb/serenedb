@@ -26,7 +26,7 @@
 #include <cstdint>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
+#include <iresearch/utils/lazy.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
@@ -58,6 +58,11 @@ struct EsBulkInput;
 class CopyOutput;
 
 }  // namespace sdb::connector
+namespace sdb::connector::ai {
+
+class AIQuery;
+
+}  // namespace sdb::connector::ai
 namespace sdb::replication {
 
 struct ReplBatch;
@@ -106,6 +111,7 @@ using SideChannel =
                replication::ReplBatch, connector::CopyOutput>;
 
 catalog::Login LoginAs(catalog::Oid role, catalog::Oid database);
+catalog::Login EmbeddedLogin();
 
 struct SessionIdentity {
   catalog::Login login;
@@ -114,6 +120,8 @@ struct SessionIdentity {
   message::Buffer* send_buffer = nullptr;
   network::SendGate* send_gate = nullptr;
   network::CancelRegistry* cancel_registry = nullptr;
+  std::shared_ptr<const pg::ClientNetwork> network;
+  std::string work;
   bool client_backend = false;
 };
 
@@ -181,6 +189,7 @@ class ConnectionContext final : public duckdb::ClientContext {
       fn(current->data);
     }
   }
+  void LogNotices();
 
   std::optional<std::string> Get(std::string_view key);
 
@@ -204,6 +213,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   std::atomic<int> copy_stdin_open_count = 0;
 
   std::shared_ptr<network::pg::WireSinkContext> wire_sink;
+
+  irs::Lazy<std::shared_ptr<connector::ai::AIQuery>> ai_query;
 
   pg::ProgressCommand pending_copy_command = pg::ProgressCommand::None;
   pg::ProgressIoType pending_copy_io = pg::ProgressIoType::None;
@@ -242,8 +253,12 @@ class ConnectionContext final : public duckdb::ClientContext {
     std::optional<SavedSetting> after_commit;
   };
 
+  bool Listed() const noexcept {
+    return _progress->client_backend || !_work.empty();
+  }
   void PublishSuperuser();
   void PublishApplicationName();
+  void ResetAIQuery() noexcept;
 
   void Save(std::string_view name, bool is_local, duckdb::Value previous);
   void Restore(std::string_view name, const SavedSetting& saved) noexcept;
@@ -251,6 +266,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   const std::string _user;
   const std::string _system_user;
   const std::string _login_claims;
+  const std::string _work;
   network::CancelRegistry* const _cancel_registry;
   message::Buffer* const _send_buffer;
   network::SendGate* const _send_gate;
@@ -261,31 +277,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   uint64_t _published_settings = 0;
   uint32_t _internal_statements = 0;
   bool _query_in_transaction = false;
-};
-
-std::shared_ptr<duckdb::ClientContext> CreateClientContext();
-
-std::unique_ptr<duckdb::Connection> MakeConnection(
-  const SessionIdentity& identity);
-
-struct NoticeTarget {
-  std::string_view what;
-  std::string_view name;
-  ConnectionContext* forward_to = nullptr;
-};
-
-void HandNotices(ConnectionContext& ctx, const NoticeTarget& target);
-
-struct SystemConnection {
-  SystemConnection(const SessionIdentity& identity,
-                   const NoticeTarget& notices);
-  SystemConnection(const SystemConnection&) = delete;
-  SystemConnection& operator=(const SystemConnection&) = delete;
-  ~SystemConnection();
-
-  std::unique_ptr<duckdb::Connection> conn;
-  pg::ProgressRegistration progress;
-  NoticeTarget notices;
 };
 
 }  // namespace sdb

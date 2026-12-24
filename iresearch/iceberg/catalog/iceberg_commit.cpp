@@ -342,8 +342,9 @@ void RemoveFiles(
                "Iceberg Transaction Cleanup, deleted %llu %s(s)", files.size(),
                what);
   } catch (const std::exception& error) {
+    const auto logger = duckdb::Logger::Of(nullptr);
     DUCKDB_LOG_WARNING(
-      context,
+      logger,
       "Iceberg Transaction Cleanup, failed to delete one or more of %llu "
       "%s(s): %s",
       files.size(), what, duckdb::ErrorData{error}.Message());

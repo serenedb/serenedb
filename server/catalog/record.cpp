@@ -242,6 +242,9 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
                 std::span<uint8_t> payload, duckdb::StorageVersion version) {
   duckdb::MemoryStream stream{payload.data(), payload.size()};
   duckdb::BinaryDeserializer in{stream};
+  if (contents.renumber_type) {
+    in.Set(*contents.renumber_type);
+  }
   in.Begin();
   in.ReadOptionalList(
     kObjects, "objects", [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {

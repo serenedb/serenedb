@@ -52,7 +52,7 @@ A secret works in all databases, but only for the session that created it. A [pe
 
 <SqlLogicTest id="data/object-storage/credentials/replace" />
 
-The next query uses the second key. `CREATE SECRET IF NOT EXISTS` leaves an existing secret as it is.
+The next query uses the second key. Statements that are running take the new key of a persistent secret too, for the next file they open or when the old one is refused. `CREATE SECRET IF NOT EXISTS` leaves an existing secret as it is.
 
 - A secret created without a name is called `__default_` and its type, such as `__default_s3`. There can be one per type.
 - `CREATE SECRET` and `DROP SECRET` are part of their transaction, so `ROLLBACK` undoes them.
@@ -344,7 +344,7 @@ CREATE SERVER shop_server FOREIGN DATA WRAPPER postgres_fdw
 
 - Options in the statement win over those of the secret. `ATTACH 'dbname=archive' AS archive (TYPE postgres, SECRET shop_login)` opens another database with the same login.
 - A statement that names no secret takes the options it leaves out from the unnamed `postgres` secret, if there is one.
-- Write these options as `key=value` pairs, because a connection string in URI form doesn't combine with a secret. The secret itself can hold a `URI`, and the connection string is then empty.
+- The connection string can be a URI or `key=value` pairs, and so can the `URI` of the secret. What the statement leaves out comes from the secret in both forms.
 - A foreign server belongs to all sessions, so its secret has to be persistent.
 
 ## ClickHouse secrets {#clickhouse-secrets}
@@ -359,7 +359,7 @@ This secret has no name, so it fills in every option that a ClickHouse `ATTACH` 
 ATTACH 'database=events' AS analytics (TYPE clickhouse);
 ```
 
-A connection string in URI form takes nothing from the secret. To use a secret with a name, write `ATTACH '' AS analytics (TYPE clickhouse, SECRET ⟨name⟩)`. [ClickHouse](../../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
+A connection string in URI form wins over the secret in the same way, part by part. To use a secret with a name, write `ATTACH '' AS analytics (TYPE clickhouse, SECRET ⟨name⟩)`. [ClickHouse](../../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
 
 ## AI provider secrets {#ai-secrets}
 

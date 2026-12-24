@@ -65,7 +65,7 @@ connection con2
 statement ok
 commit
 
-# con1 commits after con2 — the delete retries against the refreshed tip and lands.
+# con1 commits after con2 -- the delete retries against the refreshed tip and lands.
 connection con1
 statement ok
 commit
@@ -131,7 +131,7 @@ connection con4
 statement ok
 commit
 
-# con3 commits after con4 — a concurrent delete touched the same data, so con3
+# con3 commits after con4 -- a concurrent delete touched the same data, so con3
 # aborts instead of re-applying unsafely.
 connection con3
 statement error conflicts with a concurrent commit

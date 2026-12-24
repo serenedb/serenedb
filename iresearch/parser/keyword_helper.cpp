@@ -24,6 +24,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
+#include "iresearch/parser/peg/matcher.hpp"
 #include "pg/sql_utils.h"
 
 namespace duckdb {
@@ -33,10 +34,24 @@ bool ReadsAsNumberAfterDot(std::string_view name) {
   return name.size() > 1 && name[0] == '_' && absl::ascii_isdigit(name[1]);
 }
 
+bool IsFreeEverywhere(std::string_view word) {
+  const auto category = KeywordHelper::KeywordCategoryType(word);
+  return category == KeywordCategory::KEYWORD_NONE ||
+         category == KeywordCategory::KEYWORD_UNRESERVED;
+}
+
 }  // namespace
 
 KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
   return DuckDBKeywordHelper::Instance().GetKeywordCategory(text);
+}
+
+bool KeywordHelper::NamesColumns(std::string_view word) {
+  const auto& keywords = DuckDBKeywordHelper::Instance();
+  const auto known = keywords.LookupKeyword(word);
+  return !known.IsKeyword() ||
+         known.HasAnyFlags(
+           keywords.GetIdentifierMask(SuggestionState::SUGGEST_COLUMN_NAME));
 }
 
 void KeywordHelper::AppendQuotedAndEscaped(std::string* out,
@@ -61,7 +76,7 @@ std::string KeywordHelper::WriteQuotedAndEscaped(std::string_view text,
 
 void SQLIdentifierFormatter::operator()(std::string* out,
                                         std::string_view identifier) const {
-  if (ReadsAsNumberAfterDot(identifier) ||
+  if (ReadsAsNumberAfterDot(identifier) || !IsFreeEverywhere(identifier) ||
       sdb::pg::RequiresQuotes(identifier)) {
     KeywordHelper::AppendQuotedAndEscaped(out, identifier, '"');
   } else {

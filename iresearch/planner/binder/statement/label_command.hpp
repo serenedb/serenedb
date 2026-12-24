@@ -21,35 +21,21 @@
 #pragma once
 
 #include <memory>
-#include <string>
+#include <span>
+#include <string_view>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/planner/operator/logical_command.hpp"
 
 namespace duckdb {
 
-class BufferManager;
-class ClientContext;
-class FileOpener;
-class FileSystem;
-class PreparedStatementEntry;
-class QueryProfiler;
-class RandomEngine;
+class LabelCommand : public Command {
+ public:
+  std::unique_ptr<GlobalSinkState> Begin(ClientContext& context) const final;
+  void Take(GlobalSinkState& state, DataChunk& chunk) const final;
 
-struct ClientData {
-  explicit ClientData(ClientContext& context);
-  ~ClientData();
-
-  static ClientData& Get(ClientContext& context);
-  static const ClientData& Get(const ClientContext& context);
-
-  std::shared_ptr<QueryProfiler> profiler;
-  std::unique_ptr<RandomEngine> random_engine;
-  std::unique_ptr<FileOpener> file_opener;
-  std::unique_ptr<FileSystem> client_file_system;
-  std::unique_ptr<BufferManager> client_buffer_manager;
-  irs::containers::FlatHashMap<std::string,
-                               std::shared_ptr<PreparedStatementEntry>>
-    prepared_statements;
+ protected:
+  static std::span<const std::string_view> LabelsOf(
+    const GlobalSinkState& taken);
 };
 
 }  // namespace duckdb

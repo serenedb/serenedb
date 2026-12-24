@@ -2,11 +2,14 @@ target_sources(
     sereneserver
     PRIVATE
         builtin.cpp
+        builtin_text.cpp
         commit.cpp
         current_names.cpp
         definition_io.cpp
+        dependents.cpp
         directory.cpp
         instance_directory.cpp
+        instance_oids.cpp
         log.cpp
         lookup.cpp
         names.cpp

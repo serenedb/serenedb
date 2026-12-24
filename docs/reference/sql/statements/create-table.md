@@ -98,6 +98,8 @@ The CTAS construct also works with the `OR REPLACE` modifier, yielding `CREATE O
 
 <SqlLogicTest id="reference/sql/statements/create-table/example_015" />
 
+When the query gives several columns the same name, the first keeps it and the others get the lowest number that no other column has: the second `id` of `CREATE TABLE t AS SELECT * FROM a JOIN b ON a.id = b.id` becomes `id_1`. A name that stands twice in a list of columns, as in `CREATE TABLE t (a, a) AS ...`, is an error.
+
 ### Copying the Schema
 
 You can create a copy of the table's schema (column names and types only) as follows:

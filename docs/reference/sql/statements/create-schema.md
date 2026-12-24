@@ -73,7 +73,7 @@ A role needs the `USAGE` privilege on a schema to reach its objects, and a privi
 
 <SqlLogicTest id="reference/sql/statements/create-schema/grant" />
 
-Grant `CREATE` on the schema to let a role add objects to it. A role without `USAGE` on a schema can't reach what is in it, whatever it was granted there:
+Grant `CREATE` on the schema to let a role add objects to it. A role without `USAGE` or `CREATE` on a schema gets the error that the schema doesn't exist, where PostgreSQL reports `permission denied for schema`:
 
 <SqlLogicTest id="reference/sql/statements/create-schema/no_usage" />
 

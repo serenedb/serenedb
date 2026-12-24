@@ -40,6 +40,8 @@ The `TYPE` option says what kind of database to attach. A connection string can 
 
 Anything else fails with `cannot tell what "..." is`.
 
+The options of the connection can stand in the connection string or in the parentheses, where they have the same names: `ATTACH 'host=pg.internal' AS shop (TYPE postgres, dbname 'shop')`. An option that stands in both places fails with `option "..." provided more than once`. The pages above list the options of each type.
+
 `ATTACH` opens a database for reading and writing by default. With `READ_ONLY`, the database can only be read, and a write to it fails. A connection is made at once, so a wrong password or host is an error of `ATTACH`.
 
 `AS` gives the database its name in the session. With `IF NOT EXISTS`, `ATTACH` does nothing when the session has attached something under that name already. With `OR REPLACE`, the given database takes its place, which has to be of the same type. Without either, a taken name fails with `server "..." already exists`.
@@ -61,6 +63,8 @@ A secret that a connection needs is found among the [secrets](../../../data/obje
 The current database of the session can't be detached: `DETACH` fails with `cannot detach the currently open database`. Switch to another one with the [`USE` statement](./use.md) first, here one created for the purpose:
 
 <SqlLogicTest id="reference/sql/statements/attach/example_021" />
+
+Neither can a database that a temporary view, macro or trigger of the session reads: drop that object first.
 
 ## Name Qualification
 

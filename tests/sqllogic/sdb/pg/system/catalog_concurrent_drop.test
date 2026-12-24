@@ -1,7 +1,8 @@
 # A change of an object and a concurrent DROP of it.
 #
-# The first commit wins, and the other transaction gets 40001: at its COMMIT, or
-# at the statement when both change what the rows of a table hold.
+# The first commit wins, and the other transaction hears of it with 40001, at its
+# next change or at its COMMIT. Only one transaction at a time changes what the
+# rows of a table hold, the next one is refused at once.
 
 # --- ALTER TABLE ... RENAME ---
 
@@ -381,7 +382,7 @@ n
 # --- the other direction: the drop commits before the change is made ---
 #
 # The transaction reads the snapshot of its first statement to its end, so it
-# still finds what was dropped meanwhile.
+# still finds what was dropped meanwhile, and a change of it fails at once.
 
 statement ok
 CREATE TABLE ccd_pin(a INTEGER);
@@ -407,15 +408,15 @@ DROP TABLE ccd_late;
 
 
 connection s3
-statement ok
+statement error
 COMMENT ON TABLE ccd_late IS 'doomed';
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_late"
 
 
 connection s3
-statement error
-COMMIT;
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccd_late"
+statement ok
+ROLLBACK;
 
 
 connection s3
@@ -472,15 +473,15 @@ DROP ROLE ccd_gone;
 
 
 connection s5
-statement ok
+statement error
 ALTER ROLE ccd_gone CREATEDB;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_gone"
 
 
 connection s5
-statement error
-COMMIT;
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccd_gone"
+statement ok
+ROLLBACK;
 
 
 connection s5
@@ -491,7 +492,7 @@ n
 0
 
 
-# --- the same direction for an index build, which fails at the statement ---
+# --- the same direction for an index build ---
 
 statement ok
 CREATE TABLE ccd_idxlate(a INTEGER, b TEXT);
@@ -560,15 +561,15 @@ DROP TABLE ccd_plain;
 
 
 connection s9
-statement ok
+statement error
 ALTER TABLE ccd_plain RENAME TO ccd_plain_x;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccd_plain"
 
 
 connection s9
-statement error
-COMMIT;
-----
-db error: ERROR: could not serialize access due to concurrent update of "ccd_plain"
+statement ok
+ROLLBACK;
 
 
 # --- under READ COMMITTED each statement sees what was committed before it ---

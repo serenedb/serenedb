@@ -113,6 +113,7 @@ struct StoreWrites {
   StoreCommit commit;
   bool prepared = false;
   bool own_layout = false;
+  bool reads_without_added = false;
   bool replaces_rows = false;
   bool alone = false;
   // The keys the table enforces, and what this transaction's rows were
@@ -157,6 +158,11 @@ struct StoreWrites {
   duckdb::StringHeap removed_heap;
   bool removed_rows = false;
   std::vector<std::vector<duckdb::string_t>> statement_references;
+  irs::containers::FlatHashMap<irs::field_id, std::vector<duckdb::string_t>>
+    kept_references;
+  irs::containers::FlatHashMap<irs::field_id,
+                               irs::containers::FlatHashSet<std::string>>
+    missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
   using CheckedByForeignKey =
@@ -287,7 +293,7 @@ class Writes {
 
   void RegisterWriter(const std::shared_ptr<Store>& store,
                       const catalog::Object& table, bool makes_rows = true);
-  LayoutPtr LayoutToWrite(const Store& store) const;
+  LayoutPtr LayoutToWrite(const Store& store);
 
   void Relayout(const std::shared_ptr<Store>& store, LayoutPtr layout);
   void ReplaceRows(const std::shared_ptr<Store>& store);
@@ -340,6 +346,12 @@ class Writes {
   void ResetPins(bool all) noexcept;
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
+  void KeepReferences(duckdb::ClientContext& context,
+                      const std::shared_ptr<Store>& store,
+                      duckdb::DataChunk& rows,
+                      std::span<const connector::ColumnId> column_ids,
+                      const duckdb::Vector& row_ids,
+                      std::span<const connector::ColumnId> assigned);
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
                  KeyConflict conflict,
                  const ConflictArbiter* arbiter = nullptr);
@@ -393,6 +405,7 @@ class Writes {
   StoreWrites* Related(const Store& store, StoreWrites& w);
   void WaitFor(Tick commit) noexcept;
   [[noreturn]] void Lose(const StoreWrites& w);
+  LayoutPtr LayoutToPack(const StoreWrites& w);
   void CheckChanged(const StoreWrites& w,
                     std::span<const StoreWrites::ChangedRows> changed);
   void CheckLayout(const StoreWrites& w);
@@ -401,10 +414,13 @@ class Writes {
                                              const StoreWrites& w,
                                              const KeySpec& spec,
                                              std::string_view key, bool upsert);
+  using KeepsMissing =
+    absl::FunctionRef<bool(const duckdb::string_t& key, size_t rows)>;
   void CheckReferences(duckdb::ClientContext& context,
                        const catalog::RoleAccess& role, StoreWrites& w,
                        const KeySpec& spec,
-                       std::span<const duckdb::string_t> keys);
+                       std::span<const duckdb::string_t> keys,
+                       KeepsMissing keeps);
   void CheckRemovedKeys(duckdb::ClientContext& context,
                         const catalog::RoleAccess& role, StoreWrites& w,
                         bool commit);

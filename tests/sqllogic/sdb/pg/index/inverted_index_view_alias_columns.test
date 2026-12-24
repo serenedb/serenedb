@@ -32,7 +32,7 @@ CREATE VIEW view_alias_columns_v(key, text_body) AS
 
 statement ok
 CREATE INDEX view_alias_columns_idx ON view_alias_columns_v
-  USING inverted(k, body view_alias_columns_en);
+  USING inverted(key, text_body view_alias_columns_en);
 
 
 query
@@ -55,7 +55,7 @@ indkey	indnatts
 
 statement ok
 CREATE INDEX view_alias_columns_expr_idx ON view_alias_columns_v
-  USING inverted(k, (body || k) view_alias_columns_en);
+  USING inverted(key, (text_body || key) view_alias_columns_en);
 
 
 query

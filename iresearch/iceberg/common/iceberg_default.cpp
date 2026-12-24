@@ -20,6 +20,8 @@
 
 #include "iresearch/iceberg/common/iceberg_default.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/scalar/struct_functions.hpp>
 #include <iresearch/iceberg/core/metadata/schema/iceberg_type.hpp>
@@ -64,6 +66,35 @@ duckdb::Value MappingOf(const duckdb::LogicalType& given) {
                                 : duckdb::Value{name});
   }
   return duckdb::Value::STRUCT(std::move(fields));
+}
+
+bool HasDefaultFor(const duckdb::LogicalType& given,
+                   const duckdb::IcebergColumnDefinition& column) {
+  return absl::c_any_of(column.GetChildren(), [&](const auto& child) {
+    const auto* field = FindField(given, child->name);
+    if (!field) {
+      return !child->GetWriteDefault().IsNull();
+    }
+    return field->id() == LogicalTypeId::STRUCT &&
+           child->type.id() == LogicalTypeId::STRUCT &&
+           HasDefaultFor(*field, *child);
+  });
+}
+
+duckdb::LogicalType WithTypesOf(const duckdb::LogicalType& given,
+                                const duckdb::LogicalType& type) {
+  if (given.id() != LogicalTypeId::STRUCT ||
+      type.id() != LogicalTypeId::STRUCT) {
+    return type;
+  }
+  const auto& children = duckdb::StructType::GetChildTypes(given);
+  duckdb::child_list_t<duckdb::LogicalType> fields;
+  fields.reserve(children.size());
+  for (const auto& [name, child] : children) {
+    const auto* field = FindField(type, name.GetIdentifierName());
+    fields.emplace_back(name, field ? WithTypesOf(child, *field) : child);
+  }
+  return duckdb::LogicalType::STRUCT(std::move(fields));
 }
 
 duckdb::Value MissingIn(const duckdb::LogicalType& given,
@@ -123,15 +154,17 @@ std::unique_ptr<duckdb::Expression> FillColumn(
     return std::make_unique<duckdb::BoundConstantExpression>(
       column.GetWriteDefault());
   }
-  const auto type = given->GetReturnType();
-  if (type == column.type || type.id() != LogicalTypeId::STRUCT ||
-      column.type.id() != LogicalTypeId::STRUCT) {
+  const bool is_struct = given->GetReturnType().id() == LogicalTypeId::STRUCT &&
+                         column.type.id() == LogicalTypeId::STRUCT;
+  if (!is_struct || !HasDefaultFor(given->GetReturnType(), column)) {
     return duckdb::BoundCastExpression::AddCastToType(context, std::move(given),
                                                       column.type);
   }
+  const auto type = WithTypesOf(given->GetReturnType(), column.type);
   std::vector<std::unique_ptr<duckdb::Expression>> arguments;
   arguments.reserve(4);
-  arguments.push_back(std::move(given));
+  arguments.push_back(duckdb::BoundCastExpression::AddCastToType(
+    context, std::move(given), type));
   for (auto& value : {duckdb::Value{column.type}, MappingOf(type),
                       MissingIn(type, column)}) {
     arguments.push_back(

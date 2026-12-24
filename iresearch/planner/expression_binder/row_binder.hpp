@@ -24,6 +24,8 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/object.h"
+#include "catalog/scope.h"
 #include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
@@ -35,8 +37,34 @@ class RowBinder final : public ExpressionBinder {
     std::string_view all;
   };
 
+  static constexpr Clause kCheck{
+    .one = "check constraint",
+    .all = "check constraints",
+  };
+  static constexpr Clause kDefault{
+    .one = "DEFAULT expression",
+    .all = "DEFAULT expressions",
+  };
+  static constexpr Clause kGenerated{
+    .one = "column generation expression",
+    .all = "column generation expressions",
+  };
+  static constexpr Clause kIndex{
+    .one = "index expressions",
+    .all = "index expressions",
+  };
+  static constexpr Clause kTransform{
+    .one = "transform expression",
+    .all = "transform expressions",
+  };
+
   RowBinder(Binder& binder, ClientContext& context, Clause clause)
     : ExpressionBinder{binder, context}, _clause{clause} {}
+
+  static std::unique_ptr<Expression> BindOfRow(
+    ClientContext& context, const sdb::catalog::RunScope* scope,
+    const sdb::catalog::Object& relation, const ParsedExpression& expression,
+    const LogicalType& type, Clause clause);
 
   std::unique_ptr<Expression> BindOverRow(
     std::unique_ptr<ParsedExpression>& expression);

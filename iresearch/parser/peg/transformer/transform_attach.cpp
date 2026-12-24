@@ -118,6 +118,22 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUseStatement(
     with_schema);
 }
 
+QualifiedName PEGTransformerFactory::TransformUseSchema(
+  PEGTransformer& transformer, const Identifier& place, const Identifier& schema,
+  const std::optional<std::vector<Identifier>>& rest) {
+  std::vector parts{place, schema};
+  if (rest) {
+    parts.append_range(*rest);
+  }
+  return QualifiedName::FromParts(std::move(parts));
+}
+
+QualifiedName PEGTransformerFactory::TransformUsePlace(
+  PEGTransformer& transformer, std::string name) {
+  RequireName(name);
+  return QualifiedName{Identifier{std::move(name)}};
+}
+
 Identifier PEGTransformerFactory::TransformDotIdentifier(
   PEGTransformer& transformer, const Identifier& name) {
   return name;

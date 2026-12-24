@@ -24,10 +24,11 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <utility>
 
-#include "catalog/view.h"
+#include "catalog/oid.h"
 #include "pg/catalog/builtin/builtin.h"
+#include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/session.h"
 
 namespace sdb::pg {
 
@@ -51,7 +52,9 @@ ColumnType DescribeColumnType(const duckdb::LogicalType& type) {
                     .storage = 'x',
                     .collation = 0,
                     .ndims = ndims};
-  if (const auto* builtin = FindBuiltinType(info.oid)) {
+  const auto* builtin =
+    FindBuiltinType(irs::pg::CatalogTypeOid(type.WithBases()));
+  if (builtin) {
     result.len = builtin->len;
     result.byval = builtin->byval;
     result.align = builtin->align;
@@ -89,15 +92,12 @@ duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context) {
   }
   duckdb::LogicalType type;
   context.RunFunctionInTransaction([&] {
-    const auto number = std::in_range<catalog::Oid>(oid)
-                          ? static_cast<catalog::Oid>(oid)
-                          : catalog::Oid{0};
-    const auto& object = context.View().Holding(number);
-    if (!object) {
+    const auto own = FindOwnType(MakeSession(&context), oid);
+    if (!own.object) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("cache lookup failed for type ", oid));
     }
-    type = duckdb::TypeOf(*object, number);
+    type = duckdb::TypeOf(*own.object, static_cast<catalog::Oid>(oid));
   });
   return type;
 }

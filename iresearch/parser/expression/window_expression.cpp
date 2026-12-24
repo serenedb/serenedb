@@ -22,8 +22,8 @@
 
 #include <memory>
 
-#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
 
@@ -43,15 +43,19 @@ std::unique_ptr<WindowExpression> WindowExpression::Builtin(
 }
 
 std::string WindowExpression::ToString() const {
-  if (IsBuiltin() && qualified_name.name == "count_star" && arguments.empty()) {
+  const bool in_pg_catalog =
+    qualified_name.schema == irs::StaticStrings::kPgCatalogSchema;
+  if ((IsBuiltin() || in_pg_catalog) && arguments.empty() &&
+      (qualified_name.name == "count" || qualified_name.name == "count_star")) {
     const auto written = Copy();
     auto& window = written->Cast<WindowExpression>();
     window.arguments.emplace_back(std::make_unique<StarExpression>());
-    return ToString<WindowExpression>(window, "count");
+    return ToString<WindowExpression>(
+      window, IsBuiltin() ? "count" : "pg_catalog.count");
   }
-  return ToString<WindowExpression>(
-    *this, IsBuiltin() ? SQLIdentifier::ToString(qualified_name.name)
-                       : qualified_name.ToString());
+  return ToString<WindowExpression>(*this, IsBuiltin()
+                                             ? qualified_name.ToBuiltinString()
+                                             : qualified_name.ToString());
 }
 
 }  // namespace duckdb

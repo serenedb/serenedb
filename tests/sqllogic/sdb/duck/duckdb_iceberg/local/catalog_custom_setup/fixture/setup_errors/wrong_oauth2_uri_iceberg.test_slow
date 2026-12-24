@@ -38,9 +38,7 @@ attach '' as my_datalake (
 statement ok
 CREATE SECRET wrong_oauth2_test (
 	TYPE ICEBERG,
-	CLIENT_ID 'root',
-	CLIENT_SECRET 'password',
-	oauth2_server_uri 'test'
+	TOKEN 'test'
 )
 
 statement error

@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/str_cat.h>
 #include <absl/synchronization/notification.h>
 
 #include <array>
@@ -36,7 +37,7 @@
 #include <iresearch/common/query_context.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_executor.hpp>
@@ -50,6 +51,7 @@
 #include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "test_resources.hpp"
@@ -219,7 +221,7 @@ TEST_F(BufferManagerPinsTest, AppliesDestroyOnUnpinToAnExistingPin) {
 }
 
 TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
-  const tests::ScopedSetting spill{"external_file_cache_spill_size"};
+  std::optional<tests::ScopedSetting> spill;
   StandardBufferManager buffers{
     (test_dir() / "buffer_manager_room_tmp").string()};
   const auto writes = [&] {
@@ -229,8 +231,8 @@ TEST_F(BufferManagerPinsTest, WritesOneTemporaryCopyOnlyIfItFits) {
   };
   for (const bool room : {true, false}) {
     if (!room) {
-      irs::Runtime::Get().Config().options.external_file_cache_spill_size =
-        kBlockSize - 1;
+      spill.emplace("external_file_cache_spill_size",
+                    duckdb::Value{absl::StrCat(kBlockSize - 1, "B")});
     }
     const auto written = writes();
     auto block = MakeCopyBlock(buffers, 3);
@@ -453,12 +455,11 @@ TEST_F(BufferManagerPinsTest, ConcurrentPinsShareOneTemporaryRead) {
 TEST_F(BufferManagerPinsTest, StartupLimitRestrictsTemporaryFiles) {
   const tests::MemoryLimit memory{32ULL * 1024 * 1024};
   const tests::ScopedSetting threads{"threads", duckdb::Value::BIGINT(2)};
-  const tests::ScopedSetting swap{"max_temp_directory_size"};
-  irs::Runtime::Get().Config().options.maximum_swap_space = 1024 * 1024;
+  const tests::ScopedSetting swap{"max_temp_directory_size",
+                                  duckdb::Value{"1MiB"}};
   duckdb::Connection con;
-  con.context->client_data->client_buffer_manager =
-    std::make_unique<StandardBufferManager>(
-      (test_dir() / "max_temp_directory_size_at_start").string());
+  con.context->buffer_manager = std::make_unique<StandardBufferManager>(
+    (test_dir() / "max_temp_directory_size_at_start").string());
   auto result = con.Query(
     "SELECT count(*) FROM (SELECT * FROM range(10000000) t(i) ORDER BY i "
     "DESC)");

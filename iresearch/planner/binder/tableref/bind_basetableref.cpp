@@ -326,12 +326,12 @@ BoundStatement Binder::BindReference(BaseTableRef& ref, CTEBinding& cte) {
 BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
                                  TableRefUse use, sdb::catalog::AclMode target,
                                  const BoundAtClause* at) {
+  auto columns = sdb::connector::ColumnsOf(context, relation);
   const auto index = GenerateTableIndex();
   const auto* local = std::get_if<LocalRelation>(&relation);
   if (context.uses && local && !local->directory) {
     context.uses->NoteData(context, *local->object, index);
   }
-  auto columns = sdb::connector::ColumnsOf(context, relation);
   auto scan = [&] {
     const ClientContext::AccessScope scope{.catalog = true};
     const ClientContext::AccessScopeGuard guard{context, scope};
@@ -397,7 +397,8 @@ BoundStatement Binder::BindBody(const sdb::catalog::Object& view,
 ViewOutput Binder::OutputOf(const ViewDefinition& view,
                             const BoundStatement& body) {
   const auto& columns = view.columns;
-  ViewOutput output;
+  const auto listed = view.names.size();
+  ViewOutput output{.renamed = listed != 0};
   if (!view.has_star && columns.size() == body.types.size()) {
     output.names.reserve(columns.size());
     output.oids.reserve(columns.size());
@@ -410,21 +411,35 @@ ViewOutput Binder::OutputOf(const ViewDefinition& view,
   auto names = NamesOf(body);
   output.names =
     names.shown.empty() ? std::move(names.bound) : std::move(names.shown);
-  output.oids.reserve(output.names.size());
-  InOrder known{columns.size()};
-  for (size_t i = 0; i < output.names.size(); ++i) {
-    auto& name = output.names[i];
-    const auto source =
-      i < body.sources.size() ? body.sources[i].column : Oid{0};
-    const auto place = known.Find([&](size_t at) {
-      return columns[at].source == source &&
-             (source != 0 || at < view.names.size() ||
-              name == columns[at].name);
-    });
-    output.oids.push_back(place ? columns[*place].oid : source);
-    if (place && *place < view.names.size()) {
-      name = Identifier{columns[*place].name};
+  const auto count = output.names.size();
+  output.oids.resize(count);
+  const auto source_of = [&](size_t i) {
+    return i < body.sources.size() ? body.sources[i].column : Oid{0};
+  };
+  InOrder named{listed};
+  for (size_t i = 0, left = listed; left != 0 && i != count; ++i) {
+    const auto place = named.Find(
+      [&](size_t at) { return columns[at].source == source_of(i); });
+    if (place) {
+      output.names[i] = Identifier{columns[*place].name};
+      output.oids[i] = columns[*place].oid;
+      --left;
     }
+  }
+  output.renamed |= MakeDistinct(output.names);
+  const bool any_without_source = absl::c_any_of(
+    columns, [](const auto& column) { return column.source == 0; });
+  InOrder others{columns.size()};
+  for (size_t i = 0; i != count; ++i) {
+    const auto source = source_of(i);
+    if (output.oids[i] != 0 || (source == 0 && !any_without_source)) {
+      continue;
+    }
+    const auto place = others.Find([&](size_t at) {
+      return at >= listed && columns[at].source == source &&
+             (source != 0 || output.names[i] == columns[at].name);
+    });
+    output.oids[i] = place ? columns[*place].oid : source;
   }
   return output;
 }
@@ -452,9 +467,7 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
   auto acting = scope->lookup.ActsAs();
   const bool is_system = acting.privileges->IsSystem();
   const bool as_owner = use == TableRefUse::UTILITY_TARGET;
-  if (system) {
-    acting.lookups = &RoleAccess::System();
-  } else if (local->directory) {
+  if (system || local->directory) {
     acting.lookups = &RoleAccess::System();
     acting.privileges = &RoleAccess::System();
   } else if (!is_system) {
@@ -478,8 +491,8 @@ BoundStatement Binder::BindView(BaseTableRef& ref, Relation relation,
     binder->EnterDirectory(local->directory);
   }
   auto& body = binder->ScopeOf(
-    view, system ? system->place : local->version->PlaceOf(view), acting);
-  body.restricted |= as_owner;
+    view, system ? system->place : local->version->PlaceOf(view), acting,
+    as_owner);
   auto bound = binder->BindBody(view, body, at);
   auto output = OutputOf(definition, bound);
   if (definition.secure) {
@@ -537,14 +550,14 @@ BoundStatement Binder::BindRemoteView(const sdb::catalog::Object& server,
   const auto binder = CreateBinder(context, this, BinderType::VIEW_BINDER);
   auto path = std::make_shared<sdb::catalog::SearchPath>();
   path->entries.push_back({.schema = view.path.front()});
-  auto& body = NewScope({context,
-                         View(),
-                         {
-                           .place = server.header.oid,
-                           .path = std::move(path),
-                           .session_objects = false,
-                         },
-                         scope->lookup.ActsAs()});
+  auto& body = NewBodyScope({context,
+                             View(),
+                             {
+                               .place = server.header.oid,
+                               .path = std::move(path),
+                               .session_objects = false,
+                             },
+                             scope->lookup.ActsAs()});
   body.server = &server;
   binder->Enter(body);
   binder->at_clause = at;

@@ -53,7 +53,7 @@ class PgAttrdef final : public SystemTableScan<kPgAttrdefSql> {
     Col<"adrelid">([](const auto& row) { return row.table.header.oid; }),
     Col<"adnum">(&AttrdefRow::attnum),
     Col<"adbin">([](const auto& row, SystemScan& scan) {
-      return DefaultText({scan.View(), scan.Area().place}, row.column);
+      return DefaultText(scan.PrinterForReader(), row.column);
     }));
 
   void Row(const Object& object, const catalog::TableDefinition& table) {

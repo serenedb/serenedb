@@ -1719,7 +1719,6 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions &loader) {
 	md_block_to_md.SetFallible();
 	loader.AddFunction(std::move(md_block_to_md))
 	    .descriptions.push_back({
-	        .parameter_names = {"block"},
 	        .description = "Convert a single md_block struct to Markdown text.",
 	        .examples = {"md_block_to_md({'kind': 'container', 'element_type': 'paragraph', 'content': 'hello', "
 	                     "'level': 0, 'encoding': 'text', 'attributes': map(), 'element_order': 0})"},
@@ -1745,7 +1744,6 @@ void MdBlockFunctions::RegisterMdBlocksToMdFunction(BuiltinFunctions &loader) {
 	md_blocks_to_md.SetFallible();
 	loader.AddFunction(std::move(md_blocks_to_md))
 	    .descriptions.push_back({
-	        .parameter_names = {"blocks"},
 	        .description = "Convert a list of md_blocks to Markdown text.",
 	        .examples = {"md_blocks_to_md([])"},
 	        .categories = {"markdown"},
@@ -1891,7 +1889,6 @@ void MdBlockFunctions::RegisterMdBlocksToSectionsFunction(BuiltinFunctions &load
 	md_blocks_to_sections.SetFallible();
 	loader.AddFunction(std::move(md_blocks_to_sections))
 	    .descriptions.push_back({
-	        .parameter_names = {"blocks"},
 	        .description = "Convert a list of md_blocks into structured sections.",
 	        .examples = {"md_blocks_to_sections([])"},
 	        .categories = {"markdown"},
@@ -1935,7 +1932,6 @@ static void RegisterParseMarkdownToMdBlocks(BuiltinFunctions &loader) {
 	fn.SetFallible();
 	loader.AddFunction(std::move(fn))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description = "Parse Markdown text into a list of canonical md_block structs.",
 	        .examples = {"parse_markdown_to_md_blocks('# Hello')"},
 	        .categories = {"markdown"},

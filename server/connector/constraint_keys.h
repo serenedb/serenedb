@@ -100,11 +100,10 @@ class ConstraintKeyEncoder {
 };
 
 // The key's values as PostgreSQL shows them in a DETAIL: `(a, b)=(1, x)`.
-std::optional<std::string> ConstraintKeyText(duckdb::ClientContext& context,
-                                             const catalog::RoleAccess& role,
-                                             const catalog::Object& table,
-                                             const search::KeySpec& spec,
-                                             std::string_view key);
+std::optional<std::string> ConstraintKeyText(
+  duckdb::ClientContext& context, const catalog::RoleAccess& role,
+  const catalog::Object& table, const search::KeySpec& spec,
+  std::string_view key, std::span<const catalog::Oid> order = {});
 
 std::string EncodeKeyValue(const duckdb::Value& value);
 

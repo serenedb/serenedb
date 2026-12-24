@@ -31,9 +31,6 @@ statement ok
 drop view if exists duplicate_names;
 
 statement ok
-drop view if exists file_view;
-
-statement ok
 drop view if exists dotted_table_view;
 
 statement ok
@@ -89,8 +86,13 @@ select * from '${__TEST_DIR__}/view_input.parquet';
 ----
 7
 
-statement ok
+# The text of a view of a server comes from there, so it cannot read files here.
+statement error
 create view file_view as select f.i from '${__TEST_DIR__}/view_input.parquet' as f;
+----
+db error: ERROR: a view of server "my_datalake" cannot call function "parquet_scan"
+DETAIL: Its text may read relations of its server and call builtin functions that read and change nothing.
+
 
 # A real table with a file-like name must still win over replacement scans.
 statement ok
@@ -133,11 +135,6 @@ select a, "a:1" from duplicate_names;
 42	43
 
 query
-select * from file_view;
-----
-7
-
-query
 select * from dotted_table_view;
 ----
 88
@@ -154,9 +151,6 @@ drop view scoped_view;
 
 statement ok
 drop view duplicate_names;
-
-statement ok
-drop view file_view;
 
 statement ok
 drop view dotted_table_view;

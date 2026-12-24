@@ -22,6 +22,7 @@
 #include <span>
 
 #include "catalog/definition.h"
+#include "catalog/references.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
@@ -224,11 +225,20 @@ std::vector<std::string_view> NamesOfColumns(const catalog::Object& table,
   return names;
 }
 
+std::vector<catalog::Oid> ColumnsOf(const ListedConstraint& row) {
+  const auto& constraint = *row.constraint;
+  return constraint.check
+           ? catalog::ColumnsIn(row.object->As<catalog::TableDefinition>(),
+                                *constraint.check)
+           : constraint.columns;
+}
+
 std::vector<uint64_t> PlacesOfColumns(const ListedConstraint& row) {
   const auto& definition = row.object->As<catalog::TableDefinition>();
+  const auto columns = ColumnsOf(row);
   std::vector<uint64_t> places;
-  places.reserve(row.constraint->columns.size());
-  for (const auto oid : row.constraint->columns) {
+  places.reserve(columns.size());
+  for (const auto oid : columns) {
     places.push_back(catalog::ColumnOf(definition, oid) -
                      definition.columns.data());
   }
@@ -278,7 +288,7 @@ constexpr std::tuple kConstraintColumns{
   Col{"constraint_column_indexes", PlacesOfColumns},
   Col{"constraint_column_names",
       [](const auto& row) {
-        return NamesOfColumns(*row.object, row.constraint->columns);
+        return NamesOfColumns(*row.object, ColumnsOf(row));
       }},
   Col{"constraint_name",
       [](const auto& row) -> const auto& { return row.constraint->name; }},

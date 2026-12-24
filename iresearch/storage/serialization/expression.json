@@ -138,7 +138,6 @@
     "class": "BoundLambdaExpression",
     "base": "Expression",
     "enum": "BOUND_LAMBDA",
-    "write_only": true,
     "members": [
       {
         "id": 200,
@@ -165,7 +164,8 @@
         "name": "parameter_names",
         "type": "std::vector<Identifier>"
       }
-    ]
+    ],
+    "constructor": ["type", "return_type", "lambda_expr", "parameter_count"]
   },
   {
     "class": "BoundLambdaRefExpression",

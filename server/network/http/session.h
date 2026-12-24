@@ -144,7 +144,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
       absl::Cleanup release = [this] { ReleaseConnection(); };
       RequireLogin();
       if (!_run_as.empty()) {
-        RunAs();
+        _connection_ctx->RunFunctionInTransaction([&] { RunAs(); });
       }
       std::move(release).Cancel();
       _conn_checked = true;
@@ -158,29 +158,30 @@ class HttpSession final : public StreamTransport<HttpSession>,
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
       auto login = RequireLogin();
       login.login.process = static_cast<int32_t>(_cancel_key >> 32);
-      _conn = MakeConnection({.login = login.login,
-                              .system_user = _identity.system_user,
-                              .claims = _identity.claims,
-                              .send_gate = &this->_send_gate,
-                              .cancel_registry = _cancel,
-                              .client_backend = true});
+      _cancel_token->role.store(login.login.role, std::memory_order_relaxed);
+      _conn.emplace(SessionIdentity{.login = login.login,
+                                    .system_user = _identity.system_user,
+                                    .claims = _identity.claims,
+                                    .send_gate = &this->_send_gate,
+                                    .cancel_registry = _cancel,
+                                    .network = this->Network(_host.name),
+                                    .client_backend = true});
       absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
-      _cancel_token->role.store(login.login.role, std::memory_order_relaxed);
       {
         absl::MutexLock lock{&_cancel_token->mu};
         _cancel_token->ctx = _conn->context.get();
       }
-      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
-      _progress =
-        sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
       _connection_ctx->Session().CheckLogin();
       sdb::pg::CheckConnectionLimits(login, _identity.user, DatabaseName());
-      _connection_ctx->ApplyLoginSettings();
-      if (!_run_as.empty()) {
-        RunAs();
-      }
+      _connection_ctx->RunFunctionInTransaction([&] {
+        _connection_ctx->ApplyLoginSettings();
+        if (!_run_as.empty()) {
+          RunAs();
+        }
+      });
+      _connection_ctx->ReportIdle();
       _conn_run_as = _run_as;
       _conn_checked = true;
       std::move(release).Cancel();
@@ -310,7 +311,6 @@ class HttpSession final : public StreamTransport<HttpSession>,
       _cancel_token->ctx = nullptr;
     }
     _prepared = {};
-    _progress = {};
     _connection_ctx = nullptr;
     _conn.reset();
   }
@@ -438,9 +438,8 @@ class HttpSession final : public StreamTransport<HttpSession>,
   pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
-  std::unique_ptr<duckdb::Connection> _conn;
+  std::optional<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
-  sdb::pg::ProgressRegistration _progress;
   // Statements prepared on _conn; declared after it so they are destroyed
   // first.
   std::array<PreparedCache, kPreparedSlots> _prepared;

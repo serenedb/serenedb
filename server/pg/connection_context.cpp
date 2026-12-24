@@ -24,11 +24,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/formats/copy_from.hpp>
-#include <iresearch/main/client_config.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/settings.hpp>
@@ -51,6 +48,7 @@
 #include "catalog/version.h"
 #include "catalog/view.h"
 #include "connector/duckdb_copy_filesystem.h"
+#include "connector/functions/ai/common.h"
 #include "connector/partial_index_scan.h"
 #include "network/send_gate.h"
 #include "pg/column_origin.h"
@@ -134,19 +132,6 @@ std::string PublishedName(catalog::Oid oid) {
   return object ? object->header.name : std::string{};
 }
 
-class CopyNotices final : public duckdb::CopyNotices {
- public:
-  explicit CopyNotices(ConnectionContext& context) : _context{context} {}
-
-  void Notice(const std::string& message) final {
-    _context.AddNotice(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-                                      ERR_MSG(message)));
-  }
-
- private:
-  ConnectionContext& _context;
-};
-
 }  // namespace
 
 catalog::Login LoginAs(catalog::Oid role, catalog::Oid database) {
@@ -158,16 +143,32 @@ catalog::Login LoginAs(catalog::Oid role, catalog::Oid database) {
   };
 }
 
+catalog::Login EmbeddedLogin() {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto database = stored->Find(
+    {0, catalog::NameSet::Places, irs::StaticStrings::kDefaultDatabase});
+  auto login = LoginAs(catalog::kBootstrapRole, database);
+  if (database == 0) {
+    static const auto kShellPath = std::make_shared<const catalog::SearchPath>(
+      catalog::ParseSearchPath("public, pg_temp"));
+    login.path = kShellPath;
+  }
+  return login;
+}
+
 ConnectionContext::ConnectionContext(const SessionIdentity& identity)
   : duckdb::ClientContext{identity.login},
     _user{PublishedName(identity.login.role)},
     _system_user{identity.system_user},
     _login_claims{identity.claims},
+    _work{identity.work},
     _cancel_registry{identity.cancel_registry},
     _send_buffer{identity.send_buffer},
     _send_gate{identity.send_gate},
     _progress{std::make_shared<pg::ProgressSource>()} {
   PublishSuperuser();
+  SetSetting(kSessionRoleSetting, _user);
+  duckdb::Settings::KeepAsDefault(*this, kSessionRoleSetting);
   if (!_login_claims.empty()) {
     constexpr std::string_view kClaims = "request.jwt.claims";
     SetSetting(kClaims, _login_claims);
@@ -181,22 +182,38 @@ ConnectionContext::ConnectionContext(const SessionIdentity& identity)
   _progress->client_backend = identity.client_backend;
   _progress->role = login.role;
   _progress->backend_start_us = duckdb::Timestamp::GetCurrentTimestamp().value;
+  _progress->network = identity.network;
   _progress->status.Write({.state_change_us = _progress->backend_start_us});
   _progress->ctx = this;
-  registered_state->Insert(duckdb::CopyNotices::NAME,
-                           std::make_shared<CopyNotices>(*this));
+  if (Listed()) {
+    pg::ProgressRegistry::Instance().Register(_progress);
+  }
 }
 
 ConnectionContext::~ConnectionContext() {
   SDB_ASSERT(!irs::network::IoThreadPool::OnIoThread());
-  if (!duckdb::Exception::UncaughtException()) {
-    try {
-      Destroy();
-    } catch (...) {
-    }
+  try {
+    Destroy();
+    LogNotices();
+  } catch (...) {
   }
   ConsumeNotices([](auto&) {});
-  pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
+  if (Listed()) {
+    _progress->Detach();
+    pg::ProgressRegistry::Instance().Unregister(_progress.get());
+  }
+}
+
+void ConnectionContext::LogNotices() {
+  ConsumeNotices([&](const irs::pg::SqlErrorData& notice) {
+    if (_work.empty()) {
+      return;
+    }
+    SDB_IF_FAILURE("log_notice_fails") {
+      THROW_SQL_ERROR(ERR_MSG("injected notice log failure"));
+    }
+    SDB_WARN(GENERAL, _work, ": ", notice.errmsg);
+  });
 }
 
 void ConnectionContext::SetCurrentRole(catalog::Oid role) {
@@ -251,7 +268,6 @@ void ConnectionContext::ApplyLoginSettings() {
       AddNotice(std::move(notice));
     }
   }
-  PublishApplicationName();
 }
 
 void ConnectionContext::PreventInTransactionBlock(
@@ -281,11 +297,8 @@ void ConnectionContext::SetSetting(std::string_view key, duckdb::Value value) {
 void ConnectionContext::SetSettingChecked(std::string_view key,
                                           std::string_view value,
                                           const catalog::RoleAccess* role) {
-  RunFunctionInTransaction([&] {
-    duckdb::Settings::Change(*this, key, duckdb::SetScope::SESSION,
-                             duckdb::Value{value}, role ? role : &Role());
-  });
-  PublishApplicationName();
+  duckdb::Settings::Change(*this, key, duckdb::SetScope::SESSION,
+                           duckdb::Value{value}, role ? role : &Role());
 }
 
 void ConnectionContext::OnSettingChange(std::string_view name,
@@ -322,9 +335,12 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
 
 void ConnectionContext::Restore(std::string_view name,
                                 const SavedSetting& saved) noexcept try {
-  if (name == kRoleSetting || name == kSessionRoleSetting) {
-    Session().SetSessionRole(saved.session_role);
+  if (name == kRoleSetting) {
     SetCurrentRole(saved.current_role);
+  } else if (name == kSessionRoleSetting) {
+    const auto current = Session().CurrentRole();
+    Session().SetSessionRole(saved.session_role);
+    SetCurrentRole(current);
   }
   duckdb::Settings::Restore(*this, name, saved.value);
   Session().SettingChanged();
@@ -366,12 +382,20 @@ bool ConnectionContext::EmitWarning(std::string_view message,
   return true;
 }
 
+void ConnectionContext::ResetAIQuery() noexcept {
+  if (auto* query = ai_query.TryGet()) {
+    query->Reset();
+  }
+}
+
 void ConnectionContext::OnQueryBegin() {
+  ResetAIQuery();
   if (_internal_statements != 0) {
     return;
   }
-  const bool continues = std::exchange(_query_in_transaction, true);
   auto& session = Session();
+  const bool continues =
+    session.HasTransaction() && std::exchange(_query_in_transaction, true);
   _progress->BeginQuery(GetCurrentQuery(),
                         continues || !session.HasTransaction()
                           ? duckdb::Timestamp::GetCurrentTimestamp().value
@@ -392,6 +416,7 @@ void ConnectionContext::OnQueryBegin() {
 }
 
 void ConnectionContext::OnQueryEnd() {
+  ResetAIQuery();
   copy_stdin_open_count = 0;
   if (_send_gate) {
     _send_gate->EndQuery();
@@ -447,58 +472,6 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
     return nullptr;
   }
   return _send_gate;
-}
-
-std::shared_ptr<duckdb::ClientContext> CreateClientContext() {
-  const auto stored = catalog::Transactions::Get().Published();
-  const auto database = stored->Find(
-    {0, catalog::NameSet::Places, irs::StaticStrings::kDefaultDatabase});
-  auto login = LoginAs(catalog::kBootstrapRole, database);
-  if (database == 0) {
-    static const auto kShellPath = std::make_shared<const catalog::SearchPath>(
-      catalog::ParseSearchPath("public, pg_temp"));
-    login.path = kShellPath;
-  }
-  return std::make_shared<ConnectionContext>(
-    SessionIdentity{.login = std::move(login)});
-}
-
-std::unique_ptr<duckdb::Connection> MakeConnection(
-  const SessionIdentity& identity) {
-  return std::make_unique<duckdb::Connection>(
-    std::make_shared<ConnectionContext>(identity));
-}
-
-void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
-  if (target.forward_to) {
-    ctx.ConsumeNotices([&](irs::pg::SqlErrorData& notice) {
-      target.forward_to->AddNotice(std::move(notice));
-    });
-    return;
-  }
-  ctx.ConsumeNotices([&](const irs::pg::SqlErrorData& notice) {
-    SDB_IF_FAILURE("log_notice_fails") {
-      THROW_SQL_ERROR(ERR_MSG("injected notice log failure"));
-    }
-    SDB_WARN(GENERAL, target.what, " \"", target.name, "\": ", notice.errmsg);
-  });
-}
-
-SystemConnection::SystemConnection(const SessionIdentity& identity,
-                                   const NoticeTarget& notices)
-  : conn{MakeConnection(identity)},
-    progress{ConnectionContext::Get(*conn->context).ProgressSource()},
-    notices{notices} {}
-
-SystemConnection::~SystemConnection() {
-  auto& context = ConnectionContext::Get(*conn->context);
-  if (context.Session().HasTransaction()) {
-    context.Session().Rollback(context);
-  }
-  try {
-    HandNotices(context, notices);
-  } catch (...) {
-  }
 }
 
 }  // namespace sdb

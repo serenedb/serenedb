@@ -34,8 +34,13 @@ create schema my_ducklake.default;
 statement ok
 drop schema my_ducklake.default;
 
-statement error schema "default" does not exist
+statement error
 DROP SCHEMA my_ducklake.default;
+----
+db error: ERROR: schema "my_ducklake.default" does not exist
+DETAIL: There is no schema "default" in database "my_ducklake".
+
+
 
 statement ok
 create table my_ducklake.public.foo (i bigint);
@@ -43,5 +48,13 @@ create table my_ducklake.public.foo (i bigint);
 statement ok
 create index "default" on my_ducklake.public.foo (i);
 
-statement ok
+# serened reads the first of two parts as a schema, as PostgreSQL does
+statement error
 drop index my_ducklake.default;
+----
+db error: ERROR: relation "my_ducklake.default" does not exist
+HINT: "my_ducklake" is a database. Write the schema too: my_ducklake.public."default".
+
+
+statement ok
+drop index my_ducklake.public.default;

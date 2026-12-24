@@ -8,28 +8,26 @@
 namespace duckdb {
 namespace {
 
-struct Macro {
-	std::string_view name;
-	std::string_view definition;
-};
-
-constexpr Macro JSON_MACROS[] = {
+constexpr BuiltinMacro JSON_MACROS[] = {
     {"json_group_array",
-     "(x) AS CAST('[' || string_agg(CASE WHEN x IS NULL THEN 'null'::JSON ELSE to_json(x) END, ',') || ']' AS JSON)"},
+     {{"x"}},
+     "CAST('[' || string_agg(CASE WHEN x IS NULL THEN 'null'::JSON ELSE to_json(x) END, ',') || ']' AS JSON)"},
     {"json_group_object",
-     "(n, v) AS CAST('{' || string_agg(CASE WHEN n IS NULL THEN error('json_group_object key cannot be NULL') ELSE "
+     {{"n"}, {"v"}},
+     "CAST('{' || string_agg(CASE WHEN n IS NULL THEN error('json_group_object key cannot be NULL') ELSE "
      "to_json(n::VARCHAR) END || ':' || CASE WHEN v IS NULL THEN 'null'::JSON ELSE to_json(v) END, ',') || '}' AS "
      "JSON)"},
-    {"json_group_structure", "(x) AS json_structure(json_group_array(x))->0"},
-    {"json", "(x) AS json_extract(x, '$')"},
-    {"json_copy_strftime_if_date", "(x, format) AS x, (x DATE, format) AS strftime(x, format)"},
-    {"json_copy_strftime_if_timestamp",
-     "(x, format) AS x, (x TIMESTAMP, format) AS strftime(x, format), "
-     "(x TIMESTAMP_NS, format) AS strftime(x, format), "
-     "(x TIMESTAMP_MS, format) AS strftime(x, format), "
-     "(x TIMESTAMP_S, format) AS strftime(x, format), "
-     "(x TIMESTAMPTZ, format) AS strftime(x, format), "
-     "(x TIMESTAMPTZ_NS, format) AS strftime(x, format)"},
+    {"json_group_structure", {{"x"}}, "json_structure(json_group_array(x))->0"},
+    {"json", {{"x"}}, "json_extract(x, '$')"},
+    {"json_copy_strftime_if_date", {{"x"}, {"format"}}, "x"},
+    {"json_copy_strftime_if_date", {{"x", "date"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x"}, {"format"}}, "x"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamp"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamp_ns"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamp_ms"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamp_s"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamptz"}, {"format"}}, "strftime(x, format)"},
+    {"json_copy_strftime_if_timestamp", {{"x", "timestamptz_ns"}, {"format"}}, "strftime(x, format)"},
 };
 
 } // namespace
@@ -68,7 +66,7 @@ void RegisterJson(BuiltinFunctions &loader) {
 	add_copy(JSONFunctions::GetGeoJSONCopyFunction(), {"geojson", "geojsonl"});
 
 	for (const auto &macro : JSON_MACROS) {
-		loader.AddMacro(macro.name, macro.definition);
+		loader.AddMacro(macro);
 	}
 }
 

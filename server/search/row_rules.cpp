@@ -30,8 +30,8 @@
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -181,8 +181,9 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
       }
       continue;
     }
-    rule.check = duckdb::Binder::BindOfRow(context, table, *constraint.check,
-                                           duckdb::LogicalType::BOOLEAN);
+    rule.check = duckdb::RowBinder::BindOfRow(
+      context, nullptr, table, *constraint.check, duckdb::LogicalType::BOOLEAN,
+      duckdb::RowBinder::kCheck);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(
       rule.check, [&](duckdb::BoundReferenceExpression& reference, auto&) {

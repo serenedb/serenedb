@@ -101,7 +101,7 @@ db error: ERROR: cannot change name of view column "n" to "z"
 statement error
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT 'x' AS n FROM coinr_base;
 ----
-db error: ERROR: cannot change data type of view column "n" from INTEGER to VARCHAR
+db error: ERROR: cannot change data type of view column "n" from integer to text
 
 
 # IF NOT EXISTS skips an existing view without touching its definition.

@@ -258,9 +258,8 @@ BoundStatement Binder::Bind(ShowRef& ref) {
   auto names = scope->lookup.Scope();
   names.path = std::make_shared<const sdb::catalog::SearchPath>();
   names.session_objects = false;
-  auto& own = NewScope(
+  auto& own = NewBodyScope(
     {context, View(), std::move(names), scope->lookup.ActsAs()});
-  own.run = scope->run;
   own.unchecked = true;
   own.trusted = true;
   const auto inside = Inside(own);

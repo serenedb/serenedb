@@ -357,24 +357,28 @@ std::string PartitionNameOf(const duckdb::IcebergPartitionSpecField& field,
 
 }  // namespace
 
-void CheckWrite(const catalog::RemoteObject& table,
-                const catalog::WriteRequest& request) {
-  const auto& metadata = *TableOf(table).metadata;
+void RequireWritableFormat(const IcebergTableMetadata& metadata,
+                           std::string_view verb) {
   if (metadata.iceberg_version < duckdb::kIcebergV2) {
-    const auto verb = [&] -> std::string_view {
-      switch (request.kind) {
-        case WriteKind::Insert:
-          return "Insert into";
-        case WriteKind::Update:
-          return "Update";
-        case WriteKind::Delete:
-          return "Delete from";
-      }
-    }();
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(verb, " Iceberg V", metadata.iceberg_version, " tables"));
   }
+}
+
+void CheckWrite(const catalog::RemoteObject& table,
+                const catalog::WriteRequest& request) {
+  const auto& metadata = *TableOf(table).metadata;
+  RequireWritableFormat(metadata, [&] -> std::string_view {
+    switch (request.kind) {
+      case WriteKind::Insert:
+        return "Insert into";
+      case WriteKind::Update:
+        return "Update";
+      case WriteKind::Delete:
+        return "Delete from";
+    }
+  }());
   if (request.kind == WriteKind::Insert) {
     return;
   }

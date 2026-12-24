@@ -237,7 +237,7 @@ WHERE schemaname = 'public'
   AND viewname = 'customer_totals';
 ----
 definition
-SELECT customer, count(*) AS order_count, sum(total) AS spent FROM public.orders GROUP BY customer;
+SELECT customer, count(*) AS order_count, sum(total) AS spent FROM orders GROUP BY customer;
 
 # DOCS_TEST: rename_column
 

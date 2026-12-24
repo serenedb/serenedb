@@ -18,18 +18,40 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/main/client_config.hpp"
+#include "catalog/instance_oids.h"
 
-#include "iresearch/main/client_context.hpp"
+#include "catalog/transactions.h"
 
-namespace duckdb {
+namespace sdb::catalog {
 
-ClientConfig& ClientConfig::GetConfig(ClientContext& context) {
-  return context.config;
+InstanceOids::~InstanceOids() {
+  Transactions::Get().ReturnSessionOids(_blocks);
 }
 
-const ClientConfig& ClientConfig::GetConfig(const ClientContext& context) {
-  return context.config;
+Oid InstanceOids::Next() {
+  if (_next % kSessionOidBlock == 0) {
+    _next = _blocks.emplace_back(Transactions::Get().TakeSessionOids());
+  }
+  return _next++;
 }
 
-}  // namespace duckdb
+Oid InstanceOids::Give(Oid theirs) {
+  if (IsBuiltin(theirs) || IsSession(theirs)) {
+    return theirs;
+  }
+  const auto [it, added] = _ours.try_emplace(theirs);
+  if (added) {
+    it->second = Next();
+  }
+  return it->second;
+}
+
+Oid InstanceOids::Find(Oid theirs) const noexcept {
+  if (IsBuiltin(theirs)) {
+    return theirs;
+  }
+  const auto it = _ours.find(theirs);
+  return it == _ours.end() ? 0 : it->second;
+}
+
+}  // namespace sdb::catalog

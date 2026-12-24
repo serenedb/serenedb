@@ -55,7 +55,6 @@ void MarkdownFunctions::RegisterValidationFunction(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(md_valid_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description =
 	            "False for an empty string and true for any other: every text is a valid CommonMark document.",
 	        .examples = {"md_valid('# Hello')"},
@@ -126,14 +125,12 @@ void MarkdownFunctions::RegisterConversionFunctions(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(md_to_html_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description = "Convert Markdown text to HTML.",
 	        .examples = {"md_to_html('# Title')"},
 	        .categories = {"markdown"},
 	    });
 	loader.AddFunction(std::move(md_to_text_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description = "Convert Markdown text to plain text.",
 	        .examples = {"md_to_text('# Title')"},
 	        .categories = {"markdown"},
@@ -163,7 +160,6 @@ void MarkdownFunctions::RegisterMarkdownTypeFunctions(BuiltinFunctions &loader) 
 
 	loader.AddFunction(std::move(value_to_md_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"val"},
 	        .description = "Convert any value to a Markdown formatted string.",
 	        .examples = {"value_to_md(42)"},
 	        .categories = {"markdown"},
@@ -277,13 +273,11 @@ void MarkdownFunctions::RegisterStatsFunctions(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(stats_set)).descriptions = {
 	    {
-	        .parameter_names = {"markdown"},
 	        .description = "Calculate document statistics for Markdown content.",
 	        .examples = {"md_stats('# Heading\nText')"},
 	        .categories = {"markdown"},
 	    },
 	    {
-	        .parameter_names = {"markdown", "exact"},
 	        .description = "Calculate document statistics for Markdown content with exact counts.",
 	        .examples = {"md_stats('# Heading\nText', true)"},
 	        .categories = {"markdown"},
@@ -304,13 +298,11 @@ void MarkdownFunctions::RegisterStatsFunctions(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(extract_sec_set)).descriptions = {
 	    {
-	        .parameter_names = {"markdown", "section_id"},
 	        .description = "Extract the content of the section with this ID.",
 	        .examples = {"md_extract_section('# Intro\nText', 'intro')"},
 	        .categories = {"markdown"},
 	    },
 	    {
-	        .parameter_names = {"markdown", "section_id", "include_subsections"},
 	        .description = "Extract the content of the section with this ID, optionally including its subsections.",
 	        .examples = {"md_extract_section('# Intro\n## Sub\nText', 'intro', true)"},
 	        .categories = {"markdown"},
@@ -336,7 +328,6 @@ void MarkdownFunctions::RegisterStatsFunctions(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(md_section_breadcrumb))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown", "section_id"},
 	        .description = "The titles from the top-level section down to the section with this id in the "
 	                       "Markdown document, joined by ' > '.",
 	        .examples = {"md_section_breadcrumb('# Guide\n## Install', 'install')"},
@@ -381,7 +372,6 @@ void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions &loader) {
 	md_extract_metadata_fun.SetFallible();
 	loader.AddFunction(std::move(md_extract_metadata_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description = "Extract YAML frontmatter from Markdown text as a MAP.",
 	        .examples = {"md_extract_metadata('---\ntitle: Test\n---\n# Body')"},
 	        .categories = {"markdown"},
@@ -420,7 +410,6 @@ void MarkdownFunctions::RegisterMetadataFunctions(BuiltinFunctions &loader) {
 	md_extract_frontmatter_fun.SetFallible();
 	loader.AddFunction(std::move(md_extract_frontmatter_fun))
 	    .descriptions.push_back({
-	        .parameter_names = {"markdown"},
 	        .description = "Extract the raw YAML frontmatter text block from Markdown.",
 	        .examples = {"md_extract_frontmatter('---\ntitle: Test\n---\n# Body')"},
 	        .categories = {"markdown"},

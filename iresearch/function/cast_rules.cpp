@@ -423,12 +423,16 @@ static bool Fits(const Value &integer, const LogicalType &target) {
 	return negative ? target.IsSigned() && magnitude <= maximum + 1 : magnitude <= maximum;
 }
 
+int64_t CastRules::WithBaseCost(int64_t cost_of_bases, const LogicalType &from, const LogicalType &to) {
+	return cost_of_bases < 0 ? cost_of_bases : cost_of_bases + (from.HasBase() ? 1 : 0) + (to.HasBase() ? 2 : 0);
+}
+
 int64_t CastRules::ImplicitCastOfInteger(const Value &literal, const LogicalType &to) {
 	if (to.id() == LogicalTypeId::ANY || to.id() == LogicalTypeId::TEMPLATE) {
 		return TargetTypeCost(to);
 	}
-	if (to.IsDomain()) {
-		return ImplicitCastOfInteger(literal, to.WithoutDomain());
+	if (to.HasBase()) {
+		return WithBaseCost(ImplicitCastOfInteger(literal, to.Base()), literal.type(), to);
 	}
 	if (literal.type().id() == to.id()) {
 		return 0;
@@ -439,6 +443,10 @@ int64_t CastRules::ImplicitCastOfInteger(const Value &literal, const LogicalType
 		return target_cost - 90;
 	}
 	return ImplicitCast(literal.type(), to);
+}
+
+static bool TakesOnlyItself(const LogicalType &type) {
+	return type.IsNamed() && (type.id() == LogicalTypeId::ENUM || sdb::catalog::IsBuiltin(type.Oid()));
 }
 
 int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) {
@@ -458,8 +466,8 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 		// parameter expression can be cast to anything for no cost
 		return 0;
 	}
-	if (from.IsDomain() || to.IsDomain()) {
-		return CastRules::ImplicitCast(from.WithoutDomain(), to.WithoutDomain());
+	if ((from.HasBase() || to.HasBase()) && from != to) {
+		return WithBaseCost(ImplicitCast(from.Base(), to.Base()), from, to);
 	}
 	if (from.id() == LogicalTypeId::STRING_LITERAL) {
 		// string literals can be cast to any type for low cost as long as the type is valid
@@ -498,11 +506,7 @@ int64_t CastRules::ImplicitCast(const LogicalType &from, const LogicalType &to) 
 	}
 
 	if (!from.HasSameName(to)) {
-		// Special case: Anything can be cast to a union if the source type is a member of the union
-		if (to.id() == LogicalTypeId::UNION) {
-			return ImplicitCastToUnionMember(from, to);
-		}
-		if (to.IsNamed()) {
+		if (TakesOnlyItself(to)) {
 			return -1;
 		}
 		auto cost = ImplicitCastBaseType(from, to);

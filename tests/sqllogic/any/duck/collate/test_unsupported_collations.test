@@ -14,7 +14,7 @@ CREATE TABLE collate_test(s INTEGER COLLATE blabla)
 statement error
 CREATE TABLE collate_test(s COLLATE nocase)
 ----
-<slt:ignore>Column s must have a type or be defined as a GENERATED column.<slt:ignore>
+<REGEX>:.*Column "?s"? must have a type or be defined as a GENERATED column\..*
 
 
 # we can combine multiple of the same collation

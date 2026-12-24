@@ -45,7 +45,6 @@ SELECT sum(a + b + c + g)
 FROM read_parquet('${__TEST_DIR__}/ra_learn.parquet')
 WHERE c = 50
 
-# with one thread serened switches the strategy after the first row group, whatever read_ahead_depth says (https://github.com/serenedb/serenedb/issues/3791), and the import had quoted the inner lists of prefetch_groups
 query
 SELECT row_group_id, fully_filtered, strategy, prefetch_groups
 FROM sdb_logs_parsed('ParquetPrefetch')
@@ -53,9 +52,9 @@ WHERE file_path LIKE '%ra_learn.parquet'
 ORDER BY row_group_id
 ----
 0	t	whole_group	{{a,b,c,g}}
-1	t	prefetch_filters	{{c},{a,b,*c*,g}}
-2	t	prefetch_filters	{{c},{a,b,*c*,g}}
-3	t	prefetch_filters	{{c},{a,b,*c*,g}}
+1	t	whole_group	{{a,b,c,g}}
+2	t	whole_group	{{a,b,c,g}}
+3	t	whole_group	{{a,b,c,g}}
 4	t	prefetch_filters	{{c},{a,b,*c*,g}}
 5	t	prefetch_filters	{{c},{a,b,*c*,g}}
 6	t	prefetch_filters	{{c},{a,b,*c*,g}}

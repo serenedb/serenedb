@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
@@ -110,6 +111,18 @@ bool HoldsNull(std::string_view type) noexcept {
          type.starts_with("Dynamic");
 }
 
+bool IsLiteral(std::string_view text) {
+  if (text.starts_with('\'')) {
+    return text.find_first_of("'\\", 1) == text.size() - 1 &&
+           text.ends_with('\'');
+  }
+  const auto digits = absl::StripPrefix(text, "-");
+  double number;
+  return text == "NULL" || text == "true" || text == "false" ||
+         (!digits.empty() && absl::ascii_isdigit(digits.front()) &&
+          absl::SimpleAtod(text, &number));
+}
+
 bool FitsRowId(const duckdb::LogicalType& type) noexcept {
   return type.IsIntegral() && type.id() != duckdb::LogicalTypeId::UBIGINT &&
          type.id() != duckdb::LogicalTypeId::HUGEINT &&
@@ -171,6 +184,7 @@ class RelationReader final {
       SetKey();
     }
     _object->own = std::move(_own);
+    _object->named_only = _object->columns.empty();
     _found(std::move(*_object));
     _object.reset();
   }
@@ -184,8 +198,7 @@ class RelationReader final {
     _object.emplace(RemoteObject{
       .path = {std::string{_database}, std::string{relation}},
       .comment = std::string{comment},
-      .version =
-        absl::HashOf(engine, comment, std::string_view{_primary_key}),
+      .version = absl::HashOf(engine, comment, std::string_view{_primary_key}),
       .kind = engine.ends_with("View") ? catalog::RemoteKind::View
                                        : catalog::RemoteKind::Table,
     });
@@ -204,13 +217,15 @@ class RelationReader final {
     if (in_key) {
       _key.push_back(static_cast<uint32_t>(_object->columns.size()));
     }
-    AddClickHouseColumn(*_object, *_own, std::string{column},
-                        std::string{type}, _binary_as_blob);
+    AddClickHouseColumn(*_object, *_own, std::string{column}, std::string{type},
+                        _binary_as_blob);
     auto& described = _object->columns.back();
     described.default_text = value;
     described.comment = comment;
     described.not_null = !HoldsNull(type);
     described.generated = kind == "MATERIALIZED" || kind == "ALIAS";
+    described.hidden_default =
+      kind.empty() ? described.not_null : !IsLiteral(value);
   }
 
   void SetKey() {
@@ -405,14 +420,25 @@ class ClickHouseSession final : public SqlSession {
                                        const duckdb::BoundAtClause*) final {
     std::optional<RemoteObject> described;
     if (set == catalog::NameSet::Relations) {
-      ReadRelations(call, path.front(), path.back(), [&](RemoteObject object) {
-        described = std::move(object);
-      });
+      const auto shows_no_columns = [&] {
+        described.reset();
+        ReadRelations(
+          call, path.front(), path.back(),
+          [&](RemoteObject object) { described = std::move(object); });
+        return described && described->named_only;
+      };
+      if (shows_no_columns() && shows_no_columns()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FDW_ERROR),
+          ERR_MSG("ClickHouse shows no columns of \"", path.front(), ".",
+                  path.back(), "\""),
+          ERR_HINT("The user of the server needs the privilege SHOW COLUMNS."));
+      }
     } else if (set == catalog::NameSet::Schemas &&
-               HasRows(call, "looking for a database",
-                       absl::StrCat(
-                         "SELECT name FROM system.databases WHERE name = ",
-                         QuotedText(kClickHouseDialect, path.front())))) {
+               HasRows(
+                 call, "looking for a database",
+                 absl::StrCat("SELECT name FROM system.databases WHERE name = ",
+                              QuotedText(kClickHouseDialect, path.front())))) {
       described = RemoteObject{
         .path = path,
         .version = 1,
@@ -434,8 +460,8 @@ class ClickHouseSession final : public SqlSession {
       duckdb::FlatVector::GetDataMutable<int64_t>(sent.data.front()), count};
     absl::c_iota(ordinals, int64_t{0});
     for (size_t i = 0; i != values.ColumnCount(); ++i) {
-      ClickHouseConvert(call.session, nullptr, values.data[i],
-                        sent.data[i + 1], count);
+      ClickHouseConvert(call.session, nullptr, values.data[i], sent.data[i + 1],
+                        count);
     }
     sent.SetChildCardinality(count);
     ClickHouseArrowWriter writer{call.session, table.types, table.names,
@@ -518,10 +544,10 @@ class ClickHouseSession final : public SqlSession {
                      absl::StrCat("DESCRIBE ", own->from),
                      [&](const duckdb::DataChunk& chunk) {
                        for (duckdb::idx_t row = 0; row != chunk.size(); ++row) {
-                         AddClickHouseColumn(
-                           query, *own, std::string{TextAt(chunk, 0, row)},
-                           std::string{TextAt(chunk, 1, row)},
-                           _settings.binary_as_blob);
+                         AddClickHouseColumn(query, *own,
+                                             std::string{TextAt(chunk, 0, row)},
+                                             std::string{TextAt(chunk, 1, row)},
+                                             _settings.binary_as_blob);
                        }
                      });
     } catch (const irs::SqlException& e) {
@@ -595,8 +621,8 @@ class ClickHouseSession final : public SqlSession {
     std::string from;
     for (const auto bound : BoundsOf(marks, count)) {
       const auto end = QuotedText(kClickHouseDialect, bound);
-      parts.conditions.push_back(absl::StrCat(from, from.empty() ? "" : " AND ",
-                                              key, " < ", end));
+      parts.conditions.push_back(
+        absl::StrCat(from, from.empty() ? "" : " AND ", key, " < ", end));
       from = absl::StrCat(key, " >= ", end);
     }
     if (!from.empty()) {

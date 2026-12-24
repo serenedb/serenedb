@@ -98,6 +98,16 @@ class Client final {
     return 0;
   }
 
+  int ChangeError(ObjectPtr object) {
+    try {
+      Put(std::move(object));
+    } catch (const irs::SqlException& e) {
+      Session().Rollback(Context());
+      return e.error().errcode;
+    }
+    return CommitError();
+  }
+
  private:
   duckdb::Connection _connection;
 };
@@ -322,16 +332,15 @@ TEST_F(TransactionTest, AViewLosesOnlyToAChangeOfAColumnItNames) {
     const auto column = seen.As<ViewDefinition>().columns.front().oid;
     maker.Put(test::Make<ViewDefinition>(
       NewOid(), _schema, absl::StrCat("over_", name),
-      Selecting(
-        test::Listed(test::ColumnRef(
-          {duckdb::Identifier{name}, duckdb::Identifier{"a"}}, column, 1)),
-        test::TableOf(seen, "transactions",
-                      {{
-                        .name = "a",
-                        .column = column,
-                        .type = duckdb::LogicalType::INTEGER,
-                      }}),
-        {"a"})));
+      Selecting(test::Listed(test::ColumnRef(
+                  {duckdb::Identifier{name}, duckdb::Identifier{"a"}}, column)),
+                test::TableOf(seen, "transactions",
+                              {{
+                                .name = "a",
+                                .column = column,
+                                .type = duckdb::LogicalType::INTEGER,
+                              }}),
+                {"a"})));
     other.Put(meanwhile(other.Begin().Get(relation)));
     EXPECT_EQ(other.CommitError(), 0);
     return maker.CommitError();
@@ -396,9 +405,8 @@ TEST_F(TransactionTest, CommitsOfSeveralThreadsKeepEveryChange) {
         made[thread].push_back(oid);
         for (;;) {
           const auto& object = client.Begin().Get(shared);
-          client.Put(
+          const auto error = client.ChangeError(
             Stepping(object, object.As<SequenceDefinition>().increment + 1));
-          const auto error = client.CommitError();
           if (error == 0) {
             break;
           }

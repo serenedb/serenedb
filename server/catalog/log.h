@@ -147,8 +147,8 @@ class Log {
                        const std::string& snapshot, Apply apply);
   static void Copy(duckdb::FileSystem& fs, const std::string& from,
                    const std::string& to);
-  static void Discard(duckdb::FileSystem& fs, const std::string& dir,
-                      const std::string& snapshot);
+  static void StartOver(duckdb::FileSystem& fs, const std::string& dir,
+                        uint64_t number);
   static void Create(duckdb::FileSystem& fs, const std::string& dir,
                      const std::string& snapshot, const Identity& identity,
                      uint64_t oids, std::span<const RecordBuffer> records);

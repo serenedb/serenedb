@@ -22,10 +22,13 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <string>
 #include <variant>
 
 #include "catalog/definition.h"
+#include "connector/relation_plan.hpp"
 #include "connector/table_columns.h"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/main/config.hpp"
 
 namespace duckdb {
@@ -41,6 +44,12 @@ std::string LogicalWrite::GetName() const {
   }
 #endif
   return LogicalOperator::GetName();
+}
+
+void LogicalWrite::Serialize(Serializer& serializer) const {
+  LogicalOperator::Serialize(serializer);
+  serializer.WriteProperty(200, "table",
+                           std::string{sdb::connector::NameOf(relation)});
 }
 
 std::vector<LogicalType> LogicalWrite::RowTypes() const {

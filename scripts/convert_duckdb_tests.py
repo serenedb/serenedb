@@ -626,6 +626,8 @@ AREAS = [
     ("settings/set_schema_temp_main.test", "sdb",
      "serened has no `system` catalog, and it creates a schema in the temporary catalog "
      "(serenedb/serenedb#3647)"),
+    ("settings/access_mode.test", "drop",
+     "DuckDB's access_mode setting, which serened doesn't have: `ATTACH ... (READ_ONLY)` opens a database read-only"),
     ("settings/user_agent.test", "sdb", "serened's user agent names SereneDB, and it has no `duckdb_api` setting"),
     ("settings/dialect_compatibility_mode.test", "drop",
      "DuckDB's dialect_compatibility_mode setting, which serened doesn't have"),

@@ -77,9 +77,9 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE mood IN ('sad', 'happy');
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
+PROJECTION (est=1) Projections: #0
   FILTER (est=1) Expression: (mood IN ('sad', 'happy'))
-    POSTGRES_SCAN (est=1) Table: s<slt:ignore>_st.docs; Projections: mood, id
+    POSTGRES_SCAN (est=1) Table: s<slt:ignore>_st.docs; Projections: id, mood
 
 query
 SELECT count(*) AS n FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
@@ -91,8 +91,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs WHERE rowid >= 0;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  POSTGRES_SCAN (est=1) Table: s<slt:ignore>_st.docs; Projections: id; Column Filter: (rowid >= 0)
+POSTGRES_SCAN (est=1) Table: s<slt:ignore>_st.docs; Projections: id; Column Filter: (rowid >= 0)
 
 statement error cannot read column "q" of "s.*_st\.docs"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;

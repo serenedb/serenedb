@@ -125,7 +125,6 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_docs.hpp"
 #include "iresearch/main/error_manager.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/parse_iterator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -1192,7 +1191,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 		return;
 	}
 	if (explain.explain_type == duckdb::ExplainType::EXPLAIN_ANALYZE) {
-		auto &profiler_format = duckdb::ClientConfig::GetConfig(*conn->context).profiler_print_format;
+		auto &profiler_format = conn->context->config.profiler_print_format;
 		if (profiler_format != "query_tree" && profiler_format != "no_output") {
 			// a custom profiler output format is configured - respect it
 			return;
@@ -1206,8 +1205,7 @@ void ShellState::SetupPrettyExplain(duckdb::SQLStatement &statement) {
 	// default to the full plan; only fold low-impact operators in an interactive console session, where the user
 	// can type ".last" to expand the tree again (batch/redirected output has no such affordance)
 	if (stdin_is_interactive && stdout_is_console) {
-		duckdb::ClientConfig::GetConfig(*conn->context).profiling_renderer_settings["expand_all"] =
-		    duckdb::Value::BOOLEAN(false);
+		conn->context->config.profiling_renderer_settings["expand_all"] = duckdb::Value::BOOLEAN(false);
 	}
 	if (!stdout_is_console) {
 		// only pretty-print to an interactive console - redirected output keeps the plain plan as a result value
@@ -1344,7 +1342,7 @@ void ShellState::OpenDB() {
 		PrintDatabaseError(duckdb::ErrorData(ex));
 		ShellState::Exit(1);
 	}
-	auto &client_config = duckdb::ClientConfig::GetConfig(*conn->context);
+	auto &client_config = conn->context->config;
 	if (stdout_is_console) {
 		client_config.display_create_func = CreateProgressBar;
 	} else if (agent_mode_active) {

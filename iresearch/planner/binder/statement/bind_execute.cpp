@@ -26,7 +26,6 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
@@ -91,13 +90,20 @@ BoundParameterData Evaluate(Binder& binder,
 }  // namespace
 
 BoundStatement Binder::Bind(ExecuteStatement& statement) {
-  const auto& known = ClientData::Get(context).prepared_statements;
+  const auto& known = context.prepared_statements;
   const auto found = known.find(statement.name);
   if (found == known.end()) {
     ClientContext::ThrowPreparedMissing(statement.name);
   }
   const auto entry = found->second;
   const auto stored = entry->plan;
+  if (stored->unbound_statement->type == StatementType::INVALID_STATEMENT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("cannot execute prepared statement \"",
+                            statement.name, "\" with EXECUTE"),
+                    ERR_DETAIL("Only the protocol that prepared it can run "
+                               "it."));
+  }
   const auto& parameters = stored->unbound_statement->named_param_map;
   auto arguments = std::move(statement.bound_values);
   if (arguments.size() + statement.named_values.size() != parameters.size() &&

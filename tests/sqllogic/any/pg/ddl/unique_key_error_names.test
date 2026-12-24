@@ -1,0 +1,89 @@
+# The DETAIL of a duplicate key prints the key as the index defines it: with the
+# names of today, with quotes where a name needs them, and each part by itself.
+
+statement ok
+CREATE FUNCTION uken_mod(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x % 9';
+
+
+statement ok
+CREATE TABLE uken_t (id INT, price INT, label TEXT, "Odd Name" INT UNIQUE);
+
+
+statement ok
+INSERT INTO uken_t VALUES (1, 5, 'A', 1);
+
+
+statement ok
+CREATE UNIQUE INDEX uken_expr ON uken_t ((price % 9), lower(label), id);
+
+
+statement error
+INSERT INTO uken_t VALUES (1, 14, 'a', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "uken_expr"
+DETAIL: Key ((price % 9), lower(label), id)=(5, a, 1) already exists.
+
+
+statement ok
+ALTER TABLE uken_t RENAME price TO cost;
+
+
+statement ok
+ALTER TABLE uken_t RENAME label TO tag;
+
+
+statement error
+INSERT INTO uken_t VALUES (1, 14, 'a', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "uken_expr"
+DETAIL: Key ((cost % 9), lower(tag), id)=(5, a, 1) already exists.
+
+
+statement ok
+DROP INDEX uken_expr;
+
+
+statement ok
+CREATE UNIQUE INDEX uken_call ON uken_t (uken_mod(cost), id);
+
+
+statement ok
+ALTER FUNCTION uken_mod(INT) RENAME TO uken_rest;
+
+
+statement error
+INSERT INTO uken_t VALUES (1, 14, 'a', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "uken_call"
+DETAIL: Key (uken_rest(cost), id)=(5, 1) already exists.
+
+
+statement ok
+DROP INDEX uken_call;
+
+
+statement error
+INSERT INTO uken_t VALUES (1, 14, 'a', 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "uken_t_Odd Name_key"
+DETAIL: Key ("Odd Name")=(1) already exists.
+
+
+statement ok
+INSERT INTO uken_t VALUES (2, 14, 'a', 2);
+
+
+# Both parts compute the same.
+statement error
+CREATE UNIQUE INDEX uken_twice ON uken_t ((cost % 9), uken_rest(cost));
+----
+db error: ERROR: could not create unique index "uken_twice"
+DETAIL: Key ((cost % 9), uken_rest(cost))=(5, 5) is duplicated.
+
+
+statement ok
+DROP TABLE uken_t;
+
+
+statement ok
+DROP FUNCTION uken_rest(INT);

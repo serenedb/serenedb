@@ -307,7 +307,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 	// Single-arg unnest: supports recursive, struct unnest, etc.
 	UnnestLevelGuard unnest_level_guard(unnest_level);
 	const auto row_names =
-	    max_depth == 1 ? ColumnQualifier(binder).RowNames(args[0].GetExpression()) : std::vector<Identifier> {};
+	    max_depth == 1 ? RowNames(args[0].GetExpression()) : std::vector<Identifier> {};
 	auto child = expression_binder.BindChild(args[0].GetExpressionMutable(), depth, error);
 	if (error.HasError()) {
 		return BindResult(std::move(error));
@@ -471,7 +471,7 @@ BindResult SelectBinder::BindStar(StarExpression &expr, idx_t depth, bool root_e
 		return BindResult(BinderException(
 		    expr, "Cannot extract field from expression \"%s\" because it is not a struct", expr.ToString()));
 	}
-	const auto row_names = ColumnQualifier(binder).RowNames(*parsed);
+	const auto row_names = RowNames(*parsed);
 	if (!struct_expr->HasSubquery()) {
 		auto expanded = ExpandStructFields(context, std::move(struct_expr), 1, false);
 		NameFields(expanded->Cast<BoundExpandedExpression>().GetChildren(), row_names);

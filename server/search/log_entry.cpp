@@ -284,9 +284,10 @@ std::unique_ptr<duckdb::DataChunk> ReadChunk(
 class RowsReader {
  public:
   RowsReader(duckdb::ClientContext& context, StoreReplay& replay,
-             duckdb::MemoryStream& stream)
+             duckdb::BinaryDeserializer& record, duckdb::MemoryStream& stream)
     : _context{context},
       _replay{replay},
+      _record{record},
       _stream{stream},
       _window{
         std::max<size_t>(1, duckdb::TaskScheduler::QueryThreads(context))} {}
@@ -333,6 +334,9 @@ class RowsReader {
       auto row = run.first;
       duckdb::MemoryStream stream{raw[i].get(), run.packed.frames.raw_bytes};
       duckdb::BinaryDeserializer deserializer{stream};
+      if (_record.Has<duckdb::RenumberType>()) {
+        deserializer.Set(_record.Get<duckdb::RenumberType>());
+      }
       deserializer.ReadListInternal(
         [&](duckdb::BinaryDeserializer::List& chunks, duckdb::idx_t) {
           Append(row, run.columns, ReadChunk(chunks));
@@ -362,6 +366,7 @@ class RowsReader {
 
   duckdb::ClientContext& _context;
   StoreReplay& _replay;
+  duckdb::BinaryDeserializer& _record;
   duckdb::MemoryStream& _stream;
   size_t _window;
   std::vector<Run> _pending;
@@ -565,7 +570,7 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
         replay.Add(added);
       });
     });
-  RowsReader rows{context, replay, stream};
+  RowsReader rows{context, replay, object, stream};
   object.ReadOptionalList(
     103, "rows", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& run) { rows.Read(run); });

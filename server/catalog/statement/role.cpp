@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
+#include <absl/container/btree_set.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/substitute.h>
@@ -59,8 +60,7 @@ std::vector<Granted> MembershipsIn(const Change& change, Oid role) {
   std::vector<Granted> granted;
   const auto view = change.After();
   view.Stored().ForEachIn(
-    0, NameSet::Memberships,
-    [&](std::string_view, const ObjectPtr& object) {
+    0, NameSet::Memberships, [&](std::string_view, const ObjectPtr& object) {
       const auto& membership = object->As<MembershipDefinition>();
       if (membership.role == role) {
         granted.emplace_back(object.get(), &membership);
@@ -213,7 +213,8 @@ void GrantMembership(Change& change, const MembershipChange& membership) {
                             membership.member.header.name, "\""));
   }
   const auto granted = MembershipsIn(change, role);
-  if (membership.admin.value_or(false) && membership.grantor != kBootstrapRole) {
+  if (membership.admin.value_or(false) &&
+      membership.grantor != kBootstrapRole) {
     if (member == kBootstrapRole) {
       ThrowBackToGrantor();
     }
@@ -266,24 +267,21 @@ class RoleUses {
       _observer{change.View(), change.Role()},
       _role{role},
       _place{change.Names().Scope().place} {
-    const auto& view = change.View();
-    Oid last = 0;
-    view.ForEachReference(role, [&](const ReferenceKey& key) {
-      if (key.object == last) {
-        return;
-      }
-      last = key.object;
-      if (const auto* object = change.Find(key.object)) {
+    absl::btree_set<Oid> users;
+    change.View().ForEachReference(
+      role, [&](const ReferenceKey& key) { users.insert(key.object); });
+    for (const auto user : users) {
+      if (const auto* object = change.Find(user)) {
         Add(*object, dropped);
       }
-    });
+    }
   }
 
   std::string Describe() {
     for (const auto& [place, count] : _elsewhere) {
-      _lines.push_back(absl::StrCat(
-        count, count == 1 ? " object" : " objects", " in database ",
-        _change.View().Get(place).header.name));
+      _lines.push_back(absl::StrCat(count, count == 1 ? " object" : " objects",
+                                    " in database ",
+                                    _change.View().Get(place).header.name));
     }
     if (_hidden != 0) {
       _lines.push_back(OtherObjects(_hidden));
@@ -302,10 +300,10 @@ class RoleUses {
           !absl::c_linear_search(dropped, membership->role) &&
           !absl::c_linear_search(dropped, membership->member)) {
         const auto& view = _change.View();
-        _lines.push_back(absl::StrCat(
-          "privileges for membership of role ",
-          view.Get(membership->member).header.name, " in role ",
-          view.Get(membership->role).header.name));
+        _lines.push_back(absl::StrCat("privileges for membership of role ",
+                                      view.Get(membership->member).header.name,
+                                      " in role ",
+                                      view.Get(membership->role).header.name));
       }
       return;
     }
@@ -321,8 +319,8 @@ class RoleUses {
         ++_elsewhere[place];
         return;
       }
-      _lines.push_back(absl::StrCat(
-        how, catalog::Describe(_change.Names(), object, part)));
+      _lines.push_back(
+        absl::StrCat(how, catalog::Describe(_change.Names(), object, part)));
     };
     const auto* privileges = object.If<DefaultPrivilegesDefinition>();
     if (header.owner == _role || (privileges && privileges->role == _role)) {
@@ -385,6 +383,11 @@ void ForEachOwned(const Change& change, std::span<const Oid> roles, Oid place,
 
 }  // namespace
 
+void ThrowRoleDropped(Oid role) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("role ", role, " was concurrently dropped"));
+}
+
 void CheckAdminOf(const Change& change, const Object& role, RoleUse use) {
   const auto& caller = change.Role();
   if (caller.superuser) {
@@ -413,32 +416,30 @@ void CheckAdminOf(const Change& change, const Object& role, RoleUse use) {
   if (Has(role.As<RoleDefinition>().options, RoleOption::Superuser)) {
     ThrowDenied(std::move(message),
                 absl::StrCat("Only roles with the SUPERUSER attribute may ",
-                             verb,
-                             " roles with the SUPERUSER attribute."));
+                             verb, " roles with the SUPERUSER attribute."));
   }
   if (Check(change.View(), caller, role,
             membership ? AclMode::Admin : AclMode::Own)) {
     return;
   }
-  auto detail =
-    use == RoleUse::Members
-      ? absl::StrCat("Only roles with the ADMIN option on role \"", name,
-                     "\" may add or drop members.")
-    : membership
-      ? absl::StrCat("Only roles with the ADMIN option on role \"", name,
-                     "\" may ", verb, " this role.")
-      : absl::StrCat("Only roles with the CREATEROLE attribute and the ADMIN "
-                     "option on role \"",
-                     name, "\" may ", verb, " this role.");
+  auto detail = use == RoleUse::Members
+                  ? absl::StrCat("Only roles with the ADMIN option on role \"",
+                                 name, "\" may add or drop members.")
+                : membership
+                  ? absl::StrCat("Only roles with the ADMIN option on role \"",
+                                 name, "\" may ", verb, " this role.")
+                  : absl::StrCat(
+                      "Only roles with the CREATEROLE attribute and the ADMIN "
+                      "option on role \"",
+                      name, "\" may ", verb, " this role.");
   ThrowDenied(std::move(message), std::move(detail));
 }
 
 void CheckNotReserved(const Object& role, std::string_view detail) {
   if (IsBuiltin(role.header.oid)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_RESERVED_NAME),
-      ERR_MSG("role name \"", role.header.name, "\" is reserved"),
-      ERR_DETAIL(detail));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+                    ERR_MSG("role name \"", role.header.name, "\" is reserved"),
+                    ERR_DETAIL(detail));
   }
 }
 
@@ -464,8 +465,7 @@ void CheckNewRole(const Change& change, RoleOption options) {
 
 void CheckAlterRole(const Change& change, const Object& role,
                     const duckdb::RoleAttributes& attributes) {
-  static constexpr std::string_view kDenied =
-    "permission denied to alter role";
+  static constexpr std::string_view kDenied = "permission denied to alter role";
   CheckNotReserved(role, "Cannot alter reserved roles.");
   const auto& caller = change.Role();
   if (caller.superuser) {
@@ -560,11 +560,11 @@ void DropRoles(Change& change, std::span<const Object* const> roles,
     const auto oid = role->header.oid;
     if (oid == current_role || oid == change.Role().role ||
         oid == session_role) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
-                      ERR_MSG(oid == session_role && oid != current_role
-                                ? "session"
-                                : "current",
-                              " user cannot be dropped"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_IN_USE),
+        ERR_MSG(
+          oid == session_role && oid != current_role ? "session" : "current",
+          " user cannot be dropped"));
     }
     if (IsBuiltin(oid) || oid == kBootstrapRole) {
       THROW_SQL_ERROR(
@@ -620,11 +620,10 @@ Oid GrantorOfMembership(const Change& change, const Object& role,
                                "\" may revoke privileges granted by this "
                                "role."));
     }
-    ThrowDenied(
-      absl::StrCat("permission denied to grant privileges as role \"", name,
-                   "\""),
-      absl::StrCat("Only roles with privileges of role \"", name,
-                   "\" may grant privileges as this role."));
+    ThrowDenied(absl::StrCat("permission denied to grant privileges as role \"",
+                             name, "\""),
+                absl::StrCat("Only roles with privileges of role \"", name,
+                             "\" may grant privileges as this role."));
   }
   const auto grantor = granted_by->header.oid;
   if (!revoke && grantor != kBootstrapRole &&
@@ -685,9 +684,9 @@ void ChangeSettings(Change& change, const SettingsChange& settings) {
   }
   if (!definition->values.empty()) {
     change.Put({
-      .header = before ? before->header
-                       : Header{.oid = change.NewOid(false),
-                                .kind = Kind::Setting},
+      .header = before
+                  ? before->header
+                  : Header{.oid = change.NewOid(false), .kind = Kind::Setting},
       .definition = std::move(definition),
     });
   } else if (before) {
@@ -727,8 +726,7 @@ void DropOwned(Change& change, std::span<const Oid> roles, Oid database,
   ForEachOwned(change, roles, database, [&](Oid role, const Object& object) {
     const auto* privileges = object.If<DefaultPrivilegesDefinition>();
     if (privileges ? privileges->role == role
-                   : object.header.owner == role &&
-                       object.header.parent != 0 &&
+                   : object.header.owner == role && object.header.parent != 0 &&
                        object.header.kind != Kind::Subscription) {
       targets.emplace_back(&object);
     }

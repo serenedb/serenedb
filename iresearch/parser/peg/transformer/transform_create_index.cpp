@@ -28,6 +28,21 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+template<typename ThrowRepeated>
+ParsedOptions DistinctOptions(std::vector<OptionClause> options,
+                              ThrowRepeated&& throw_repeated) {
+  ParsedOptions result;
+  for (auto& [name, value] : options) {
+    if (!result.try_emplace(name, std::move(value)).second) {
+      throw_repeated(name);
+    }
+  }
+  return result;
+}
+
+}  // namespace
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateIndexStmt(
   PEGTransformer& transformer, const std::optional<bool>& unique,
@@ -158,15 +173,17 @@ ParsedOptions PEGTransformerFactory::TransformWithList(
 
 ParsedOptions PEGTransformerFactory::TransformRelOptionList(
   PEGTransformer& transformer, std::vector<OptionClause> options) {
-  ParsedOptions result;
-  for (auto& [name, value] : options) {
-    if (!result.try_emplace(name, std::move(value)).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("conflicting or redundant options: \"", name,
-                              "\" specified more than once"));
-    }
-  }
-  return result;
+  return DistinctOptions(std::move(options), [](const Identifier& name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("parameter \"", name, "\" specified more than once"));
+  });
+}
+
+ParsedOptions PEGTransformerFactory::TransformOptionList(
+  PEGTransformer& transformer, std::vector<OptionClause> options) {
+  return DistinctOptions(std::move(options),
+                         [](const Identifier&) { ThrowRedundantOptions(); });
 }
 
 ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,

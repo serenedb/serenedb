@@ -93,7 +93,7 @@ struct IndexForm {
   irs::containers::NodeHashMap<irs::field_id, FormField> fields;
   std::optional<irs::ScorerOptions> top_k_scorer;
   std::optional<UniqueForm> unique;
-  uint64_t rule = 0;
+  uint64_t query_number = 0;
 };
 
 struct ConstraintKey {

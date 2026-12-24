@@ -24,8 +24,8 @@
 
 #include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/httpfs/s3/config.hpp>
+#include <iresearch/httpfs/session_opener.hpp>
 #include <iresearch/httpfs/store.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <string>
 
@@ -92,8 +92,7 @@ class S3Store final : public Store {
   std::string _bucket;
   std::string _refresh_path;
   std::string _unused_secret;
-  std::weak_ptr<duckdb::ClientContext> _context;
-  bool _has_client = false;
+  const SessionOpener _session;
   std::vector<std::pair<std::string, std::string>> _extra;
   aws::SigningKeys _keys;
 };

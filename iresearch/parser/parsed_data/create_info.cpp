@@ -33,6 +33,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_data/create_database_info.hpp"
 #include "iresearch/parser/parsed_data/create_dictionary_info.hpp"
@@ -71,8 +72,7 @@ std::string TypeWithCollation(const LogicalType& type, bool serial) {
   if (info.type == LogicalTypeInfoType::STRING_TYPE_INFO) {
     if (const auto& collation = info.Cast<StringTypeInfo>().collation;
         !collation.empty()) {
-      absl::StrAppend(&sql, " COLLATE ",
-                      SQLQuotedIdentifier::ToString(collation));
+      absl::StrAppend(&sql, " COLLATE ", SQLIdentifier::ToString(collation));
     }
   }
   return sql;
@@ -300,7 +300,8 @@ std::string ParsedIndexKey::ToString() const {
   const bool stands_alone = [&] {
     switch (expression->GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF:
-        return true;
+        return expression->Cast<ColumnRefExpression>().ColumnNames().size() ==
+               1;
       case ExpressionClass::FUNCTION:
         return !expression->Cast<FunctionExpression>().IsOperator();
       default:

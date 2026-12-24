@@ -457,7 +457,7 @@ connection s1
 statement error
 SELECT id, w FROM sac_iso ORDER BY id;
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "sac_iso"
 
 
 connection s1

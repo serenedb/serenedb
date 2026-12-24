@@ -433,6 +433,7 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     handle->Sync();
   }
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   VirtualFileSystem vfs;
   FileSystem* wrappers[] = {
     fs.get(),
@@ -510,6 +511,7 @@ TEST_F(FileIOTest, BufferedReaderContinuesFromEachSeek) {
 
 TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& vfs = irs::Runtime::Get().Files();
   auto& client = FileSystem::GetFileSystem(*con.context);
   const auto path = (test_dir() / "wrapped_writer.bin").string();
@@ -535,6 +537,7 @@ TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
 
 TEST_F(FileIOTest, GzipAndZstdRoundTripWritesOfDifferentSizes) {
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   std::string data;
   data.reserve(3 * CompressedFile::PIECE_BYTES + 8);

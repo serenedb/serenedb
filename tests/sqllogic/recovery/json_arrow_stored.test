@@ -69,7 +69,7 @@ query
 SELECT view_definition FROM information_schema.views WHERE table_name = 'arrow_members';
 ----
 view_definition
-SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM public.arrow_docs;
+SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM arrow_docs;
 
 
 statement ok
@@ -100,7 +100,7 @@ query
 SELECT view_definition FROM information_schema.views WHERE table_name = 'arrow_members';
 ----
 view_definition
-SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM public.arrow_docs;
+SELECT id, (doc -> 'a') AS a, (((doc -> 'n') ->> 'x') = 'v') AS matches FROM arrow_docs;
 
 
 connection after_crash

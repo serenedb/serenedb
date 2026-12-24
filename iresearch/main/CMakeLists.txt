@@ -13,11 +13,9 @@ set(ALL_OBJECT_FILES ${ALL_OBJECT_FILES}
 add_library_unity(
   duckdb_main
   OBJECT
-  client_config.cpp
   client_context_file_opener.cpp
   client_context.cpp
   client_context_execution.cpp
-  client_data.cpp
   client_verify.cpp
   config.cpp
   connection.cpp

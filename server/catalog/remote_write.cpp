@@ -79,17 +79,17 @@ struct WriteTarget {
   }
 
   const RemoteObject& Into(duckdb::ClientContext& context) const {
-    return creation
-             ? *GetRemote(context, Server(context), creation->target)
-             : *object;
+    return creation ? *GetRemote(context, Server(context), creation->target)
+                    : *object;
   }
 
   std::unique_ptr<FileLayout> Layout(duckdb::ClientContext& context,
                                      const RemoteObject& into) const {
     const auto& at = Server(context);
     auto call = CallOf(context, at);
-    return context.Transaction().Remote(context, at).Layout(call, into,
-                                                            Request());
+    return context.Transaction()
+      .Remote(context, at)
+      .Layout(call, into, Request());
   }
 
   std::unique_ptr<RemoteSink> Open(duckdb::ClientContext& context,
@@ -275,16 +275,24 @@ const duckdb::FunctionData* FindRead(const duckdb::PhysicalOperator& plan,
   return nullptr;
 }
 
+bool ComesFromMerge(const duckdb::PhysicalOperator& rows) {
+  const auto* plan = &rows;
+  while (plan->type == duckdb::PhysicalOperatorType::PROJECTION) {
+    plan = &plan->children[0].get();
+  }
+  return plan->type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE;
+}
+
 WriteTarget TargetOf(const RemoteRelation& relation, WriteKind kind,
                      const duckdb::PhysicalOperator& child) {
   return {
     .source = &SourceKindOf(*relation.server),
     .server = relation.server->header.oid,
     .object = relation.object,
-    .read = kind == WriteKind::Insert ? nullptr
-                                      : FindRead(child, *relation.object),
+    .read =
+      kind == WriteKind::Insert ? nullptr : FindRead(child, *relation.object),
     .kind = kind,
-    .in_merge = child.type == duckdb::PhysicalOperatorType::MERGE_ACTION_SOURCE,
+    .in_merge = ComesFromMerge(child),
   };
 }
 
@@ -357,8 +365,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      duckdb::PhysicalOperator& child) {
   RefuseReturning(insert.return_chunk, relation);
   auto target = TargetOf(relation, WriteKind::Insert, child);
-  target.given = target.source->fill ? AllOf(*relation.object)
-                                     : Positions(insert.columns);
+  target.given =
+    target.source->fill ? AllOf(*relation.object) : Positions(insert.columns);
   target.on_conflict = std::move(insert.on_conflict);
   auto& write =
     planner.Make<WriteToRemote>(std::move(target)).Cast<WriteToRemote>();
@@ -419,11 +427,11 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
   }
   auto& write =
     planner.Make<WriteToRemote>(std::move(target)).Cast<WriteToRemote>();
-  auto& passed = planner
-                   .Make<PassToRemote>(write.target, std::move(types),
-                                       std::move(values), std::move(row_ids),
-                                       child.estimated_cardinality)
-                   .Cast<PassToRemote>();
+  auto& passed =
+    planner
+      .Make<PassToRemote>(write.target, std::move(types), std::move(values),
+                          std::move(row_ids), child.estimated_cardinality)
+      .Cast<PassToRemote>();
   passed.children.push_back(child);
   write.passed = &passed;
   return Fill(context, planner, write, passed);
@@ -455,11 +463,6 @@ duckdb::PhysicalOperator& WriteRemote(duckdb::ClientContext& context,
                                       const RemoteRelation& relation,
                                       duckdb::LogicalOperator& write,
                                       duckdb::PhysicalOperator& child) {
-  if (!relation.object->text.empty() || !relation.object->refused.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-      ERR_MSG("cannot change view \"", relation.object->path.back(), "\""));
-  }
   switch (write.type) {
     case duckdb::LogicalOperatorType::LOGICAL_INSERT:
       return PlanInsert(context, planner, relation,

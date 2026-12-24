@@ -37,7 +37,9 @@ struct SelectBindState {
 public:
 	idx_t PlaceOf(idx_t position) const;
 	idx_t ItemAt(Binder &binder, idx_t position) const;
-	optional_idx FindOutput(const Identifier &name) const;
+	void NoteItem(Binder &binder, idx_t item) const;
+	optional_idx FindAlias(Binder &binder, const Identifier &name) const;
+	optional_idx FindOutput(Binder &binder, const Identifier &name) const;
 	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {

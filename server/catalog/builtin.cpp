@@ -44,7 +44,7 @@ struct PredefinedRole {
 
 #include "pg/catalog/generated/predefined_roles.gen.inc"
 
-Oid ScopeOf(NameSet set) noexcept {
+constexpr Oid ScopeOf(NameSet set, Oid schema) noexcept {
   switch (set) {
     case NameSet::Relations:
     case NameSet::Types:
@@ -54,7 +54,7 @@ Oid ScopeOf(NameSet set) noexcept {
     case NameSet::CopyFormats:
     case NameSet::Pragmas:
     case NameSet::CoordinateSystems:
-      return static_cast<Oid>(irs::pg::kPgCatalogSchema);
+      return schema;
     default:
       return 0;
   }
@@ -102,7 +102,7 @@ Oid Builtins::Add(Oid schema, Kind kind, std::string name,
   return Add(
     {
       .oid = oid,
-      .parent = schema,
+      .parent = ScopeOf(SetOf(kind), schema),
       .kind = kind,
       .name = std::move(name),
     },
@@ -121,19 +121,26 @@ Oid Builtins::Add(Header header, std::shared_ptr<const Definition> definition) {
   return oid;
 }
 
+Oid Builtins::AddView(Header header,
+                      std::shared_ptr<const ViewDefinition> definition,
+                      bool superuser_only) {
+  if (superuser_only) {
+    header.grants_given = true;
+    header.grants.emplace_back(kBootstrapRole, kBootstrapRole,
+                               RightsOf(header.kind).privileges);
+  }
+  return Add(std::move(header), std::move(definition));
+}
+
 void Builtins::Close() {
   SDB_ASSERT(!Closed());
   _version = CatalogVersion{}.With(std::exchange(_added, {}));
 }
 
-const Object* Builtins::Find(Kind kind, std::string_view name) const noexcept {
-  return Find(SetOf(kind), kind, name);
-}
-
-const Object* Builtins::Find(NameSet set, Kind kind,
-                             std::string_view name) const noexcept {
+const Object* Builtins::Find(NameSet set, Kind kind, std::string_view name,
+                             Oid schema) const noexcept {
   const auto& version = Version();
-  const auto scope = ScopeOf(set);
+  const auto scope = ScopeOf(set, schema);
   const auto fits = [&](const ObjectPtr& object) {
     return object && (kind == Kind::None || object->header.kind == kind);
   };

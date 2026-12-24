@@ -22,7 +22,6 @@
 
 #include "catalog/session.h"
 #include "iresearch/common/enums/set_scope.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/statement/deallocate_statement.hpp"
 #include "iresearch/parser/statement/discard_statement.hpp"
@@ -33,11 +32,9 @@ namespace duckdb {
 namespace {
 
 void DeallocateAll(ClientContext& context) {
-  absl::erase_if(ClientData::Get(context).prepared_statements,
-                 [](const auto& statement) {
-                   return !ClientContext::IsPreparedStatementHandle(
-                     statement.first);
-                 });
+  absl::erase_if(context.prepared_statements, [](const auto& statement) {
+    return !ClientContext::IsPreparedStatementHandle(statement.first);
+  });
 }
 
 }  // namespace
@@ -47,8 +44,7 @@ BoundStatement Binder::Bind(DeallocateStatement& statement) {
                  [name = statement.name](ClientContext& context) {
                    if (name.empty()) {
                      DeallocateAll(context);
-                   } else if (ClientData::Get(context)
-                                .prepared_statements.erase(name) == 0) {
+                   } else if (context.prepared_statements.erase(name) == 0) {
                      ClientContext::ThrowPreparedMissing(name);
                    }
                  });

@@ -24,16 +24,17 @@
 
 #include <array>
 #include <iresearch/optimizer/expression_rewriter.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <ranges>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/builtin_text.h"
 #include "catalog/definition.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/scan_function.h"
@@ -71,7 +72,7 @@ constexpr ScalarStub kScalarStubs[] = {
 #include "pg/catalog/generated/scalar_stubs.gen.inc"
 };
 
-constexpr SystemMacro kTableStubs[] = {
+constexpr duckdb::BuiltinMacro kTableStubs[] = {
 #include "pg/catalog/generated/function_stubs.gen.inc"
 };
 
@@ -118,36 +119,33 @@ void AddTable(const SystemTable& table) {
   catalog::Builtins::Get().Add(std::move(header), std::move(definition));
 }
 
-void AddView(duckdb::BuiltinFunctions& loader, const SystemView& view) {
+void AddView(const SystemView& view) {
   const auto* written =
     absl::c_find_if(kSystemViewSql, [&](const SystemViewSql& sql) {
       return sql.schema == view.schema && sql.name == view.name;
     });
   auto definition = std::make_shared<catalog::ViewDefinition>();
-  definition->query = duckdb::Parser::GetBuiltinParser().ParseSelectNode(
-    written == std::end(kSystemViewSql) ? view.sql : written->sql);
+  definition->query = catalog::ViewQuery{
+    written == std::end(kSystemViewSql) ? view.sql : written->sql};
   definition->rule = static_cast<Oid>(view.rule);
   definition->row_type = static_cast<Oid>(view.row_type);
   definition->array_type = static_cast<Oid>(view.row_array_type);
   definition->has_star = true;
-  definition->security_invoker = true;
-  catalog::Header header{
-    .oid = static_cast<Oid>(view.oid),
-    .parent = SchemaNamed(view.schema),
-    .kind = Kind::View,
-    .name = std::string{view.name},
-  };
-  if (view.superuser_only) {
-    header.grants_given = true;
-    header.grants.emplace_back(catalog::kBootstrapRole, catalog::kBootstrapRole,
-                               catalog::RightsOf(Kind::View).privileges);
-  }
-  loader.AddView(std::move(header), std::move(definition));
+  catalog::Builtins::Get().AddView(
+    {
+      .oid = static_cast<Oid>(view.oid),
+      .parent = SchemaNamed(view.schema),
+      .kind = Kind::View,
+      .name = std::string{view.name},
+    },
+    std::move(definition), view.superuser_only);
 }
 
-void AddMacro(duckdb::BuiltinFunctions& loader, const SystemMacro& macro) {
-  loader.InSchema(SchemaNamed(macro.schema))
-    .AddMacro(macro.name, macro.macro_definition);
+void AddMacros(duckdb::BuiltinFunctions loader,
+               std::span<const duckdb::BuiltinMacro> macros) {
+  for (const auto& macro : macros) {
+    loader.AddMacro(macro);
+  }
 }
 
 std::unique_ptr<duckdb::Expression> BindZero(
@@ -164,7 +162,7 @@ std::unique_ptr<duckdb::Expression> BindZero(
 void AddStubs(duckdb::BuiltinFunctions& loader) {
   for (const auto& stub : kTableStubs) {
     if (!loader.HasFunction(stub.name)) {
-      AddMacro(loader, stub);
+      loader.AddMacro(stub);
     }
   }
   for (const auto stubs :
@@ -232,17 +230,16 @@ void RegisterSystemCatalog(duckdb::BuiltinFunctions& loader) {
       .AddFunction(MakeTableFunction(*table));
   }
   for (const auto& view : kExternalViews) {
-    AddView(loader, view);
+    AddView(view);
   }
   for (const auto* view : kSdbViews) {
-    AddView(loader, *view);
+    AddView(*view);
   }
   RegisterFunctions(loader);
-  for (const auto macros : {kPgCatalogMacros, kInformationSchemaMacros}) {
-    for (const auto& macro : macros) {
-      AddMacro(loader, macro);
-    }
-  }
+  AddMacros(loader, kPgCatalogMacros);
+  AddMacros(
+    loader.InSchema(static_cast<Oid>(irs::pg::kPgInformationSchema)),
+    kInformationSchemaMacros);
   AddStubs(loader);
 }
 

@@ -64,7 +64,7 @@ A session of `reporting` in `shop` starts with all three values:
 
 <SqlLogicTest id="operate/configure/role_session" />
 
-`pg_db_role_setting` lists the stored values, and [ALTER ROLE](../reference/sql/statements/alter-role.md#notes) tells who may store them. A value the role may not set, such as `memory_limit` for a role without `SUPERUSER`, is skipped at login with a warning.
+`pg_db_role_setting` lists the stored values, and [ALTER ROLE](../reference/sql/statements/alter-role.md#notes) tells who may store them. A setting that exists only for the whole server, such as `memory_limit`, is skipped at login with a warning.
 
 ## When a change takes effect
 

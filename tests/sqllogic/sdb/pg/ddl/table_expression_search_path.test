@@ -220,10 +220,10 @@ ORDER BY table_name, column_name;
 table_name	column_name	column_default	generation_expression
 tesp_st	d	tesp_s.tesp_conv(2)	NULL
 tesp_st	e	tesp_s.tesp_conv(3)	NULL
-tesp_st	g	NULL	CAST(tesp_s.tesp_conv(a) AS BIGINT)
+tesp_st	g	NULL	tesp_s.tesp_conv(a)
 tesp_t	d	tesp_s.tesp_conv(2)	NULL
 tesp_t	e	tesp_s.tesp_conv(3)	NULL
-tesp_t	g	NULL	CAST(tesp_s.tesp_conv(a) AS BIGINT)
+tesp_t	g	NULL	tesp_s.tesp_conv(a)
 
 
 statement ok
@@ -271,10 +271,20 @@ statement ok
 CREATE TABLE public.tesp_sf (id INT, s STRUCT(a INT));
 
 
-statement error
+statement ok
+INSERT INTO public.tesp_sf VALUES (1, {'a': 5});
+
+
+# The default of a new field fills the rows that are there and isn't stored.
+statement ok
 ALTER TABLE public.tesp_sf ADD COLUMN s.k INT DEFAULT pg_temp.tesp_tmp(1);
+
+
+query
+SELECT id, (s).a, (s).k FROM public.tesp_sf;
 ----
-db error: ERROR: cannot use temporary function pg_temp.tesp_tmp(unknown) in permanent table "tesp_sf"
+id	a	k
+1	5	101
 
 
 statement ok
@@ -574,7 +584,7 @@ CREATE SCHEMA tesp_db_${__DATABASE__}.tesp_c;
 
 
 statement ok
-CREATE TABLE tesp_db_${__DATABASE__}.tesp_c.tesp_w (a INT CHECK (public.tesp_cpos(a)));
+CREATE TABLE tesp_db_${__DATABASE__}.tesp_c.tesp_w (a INT CHECK (tesp_db_${__DATABASE__}.public.tesp_cpos(a)));
 
 
 statement ok
@@ -619,7 +629,8 @@ CREATE TABLE tesp_s.tesp_mvg2 (a INT, g INT GENERATED ALWAYS AS (abs(a)) STORED)
 statement error
 CREATE TABLE tesp_s.tesp_mq (c INT CHECK (tesp_nodb.c.tesp_pos()));
 ----
-db error: ERROR: Cannot extract field 'tesp_nodb' from expression "c" because it is not a struct, union, map, json or geometry
+db error: ERROR: Referenced table "tesp_nodb" not found!
+Candidate tables: "tesp_mq"
 
 
 statement ok
@@ -754,7 +765,7 @@ query
 SELECT pg_get_expr(adbin, adrelid) AS def FROM pg_attrdef WHERE adrelid = 'public.tesp_nv'::regclass ORDER BY adnum;
 ----
 def
-nextval('tesp_sq.tesp_seq1')
+nextval('tesp_sq.tesp_seq1'::regclass)
 nextval(CAST('tesp_sq.tesp_seq2' AS regclass))
 currval('tesp_sq.tesp_seq1')
 
@@ -765,6 +776,7 @@ CREATE TABLE public.tesp_nv0 (n BIGINT DEFAULT nextval());
 db error: ERROR: No function matches the given name and argument types 'nextval()'. You might need to add explicit type casts.
 	Candidate functions:
 	nextval(sequence_name VARCHAR) -> BIGINT
+	nextval(sequence_name regclass) -> BIGINT
 
 
 statement ok
@@ -787,7 +799,7 @@ CREATE SEQUENCE tesp_sq.tesp_own_seq;
 
 
 statement ok
-CREATE TABLE tesp_sq.tesp_mvs (n BIGINT DEFAULT nextval('tesp_own_seq'));
+CREATE TABLE tesp_sq.tesp_mvs (n BIGINT DEFAULT nextval('tesp_sq.tesp_own_seq'));
 
 
 statement ok

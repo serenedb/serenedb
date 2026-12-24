@@ -29,13 +29,13 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(const BoundAtClause *a
 	if (value.IsNull()) {
 		throw InvalidInputException("NULL values can not be used as the 'unit' of a time travel clause");
 	}
-	if (unit == "version") {
+	if (unit == "VERSION") {
 		return FromSnapshotId(value.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>());
-	} else if (unit == "timestamp") {
+	} else if (unit == "TIMESTAMP") {
 		return FromTimestamp(value.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>());
 	} else {
 		throw InvalidInputException(
-		    "Unit '%s' for time travel is not valid, supported options are 'version' and 'timestamp'",
+		    "Unit '%s' for time travel is not valid, supported options are 'VERSION' and 'TIMESTAMP'",
 		    unit.GetIdentifierName());
 	}
 }

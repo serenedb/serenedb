@@ -31,8 +31,11 @@
 
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/names.h"
+#include "catalog/source.h"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_overloads.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -202,6 +205,36 @@ std::vector<TypeArgument> Arrange(const FunctionSignature& signature,
   return result;
 }
 
+bool HasCollation(const std::vector<TypeArgument>& arguments) {
+  return !arguments.empty() && !arguments.back().IsTypeArgument() &&
+         arguments.back().GetName() == "collation";
+}
+
+std::vector<TypeArgument> WithoutCollation(
+  const std::vector<TypeArgument>& arguments) {
+  return {arguments.begin(), arguments.end() - 1};
+}
+
+LogicalType Collated(optional_ptr<ClientContext> context,
+                     const LogicalType& type, const TypeArgument& written) {
+  if (type.id() != LogicalTypeId::VARCHAR) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Only VARCHAR columns can have collations!"),
+                    CURSOR_POS(written.GetQueryLocation().CursorPosition()));
+  }
+  const auto collation = ConvertTo(LogicalType::VARCHAR, written,
+                                   written.GetName(), 0, type.ToString());
+  const auto& name = StringValue::Get(collation.GetValue());
+  if (context) {
+    ExpressionBinder::TestCollation(*context, name);
+  }
+  return LogicalType::VARCHAR_COLLATION(type, name);
+}
+
+LogicalType BindCollation(BindLogicalTypeInput& input) {
+  return Collated(input.context, input.base_type, input.modifiers[0]);
+}
+
 LogicalType RowType(const std::string& name, const auto& definition) {
   child_list_t<LogicalType> fields;
   fields.reserve(definition.columns.size());
@@ -212,14 +245,16 @@ LogicalType RowType(const std::string& name, const auto& definition) {
     .WithOid(definition.row_type, name, definition.array_type);
 }
 
-LogicalType StoredType(const catalog::Header& header,
+LogicalType StoredType(const catalog::Object& object,
                        const catalog::TypeDefinition& definition) {
-  if (definition.domain) {
-    return definition.type.AsDomain(header.oid, header.name,
-                                    definition.array_type);
+  const auto& header = object.header;
+  if (catalog::IsBuiltin(header.oid)) {
+    return definition.type;
   }
-  return catalog::IsBuiltin(header.oid)
-           ? definition.type
+  return catalog::HasBaseType(object)
+           ? definition.type.Derive(header.oid, header.name,
+                                    definition.array_type,
+                                    static_cast<bool>(definition.domain))
            : definition.type.WithOid(header.oid, header.name,
                                      definition.array_type);
 }
@@ -240,6 +275,12 @@ TypeConstructor TypeConstructor::Identity(Identifier name) {
   return {std::move(name), Signature(), BindIdentity};
 }
 
+TypeConstructor TypeConstructor::Collation(Identifier name) {
+  return {std::move(name),
+          Signature().AddParameter("collation", LogicalType::VARCHAR),
+          BindCollation};
+}
+
 TypeConstructor TypeConstructor::Unchecked(Identifier name,
                                            bind_logical_type_function_t bind) {
   return {std::move(name),
@@ -253,6 +294,11 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context,
                                      const LogicalType& base_type,
                                      const std::vector<TypeArgument>& arguments,
                                      QueryLocation location) const {
+  if (HasCollation(arguments)) {
+    return Collated(
+      context, Bind(context, base_type, WithoutCollation(arguments), location),
+      arguments.back());
+  }
   const auto& first = *functions.front();
   if (first.GetSignature().GetParameterCount() == 0) {
     if (arguments.empty()) {
@@ -326,7 +372,7 @@ LogicalType TypeOf(const catalog::Object& object, catalog::Oid oid) {
     return of_definition(*view, RowType(object.header.name, *view));
   }
   const auto& definition = object.As<catalog::TypeDefinition>();
-  return of_definition(definition, StoredType(object.header, definition));
+  return of_definition(definition, StoredType(object, definition));
 }
 
 LogicalType BindType(optional_ptr<ClientContext> context,
@@ -334,11 +380,16 @@ LogicalType BindType(optional_ptr<ClientContext> context,
                      const std::vector<TypeArgument>& arguments,
                      QueryLocation location) {
   if (object.header.kind == catalog::Kind::Type &&
-      catalog::IsBuiltin(object.header.oid)) {
+      catalog::IsBuiltin(object.header.oid) && !catalog::RemoteTypeOf(object)) {
     const auto& definition =
       static_cast<const catalog::BuiltinTypeDefinition&>(*object.definition);
     return definition.constructors.Bind(context, definition.type, arguments,
                                         location);
+  }
+  if (HasCollation(arguments)) {
+    return Collated(
+      context, BindType(context, object, WithoutCollation(arguments), location),
+      arguments.back());
   }
   if (!arguments.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),

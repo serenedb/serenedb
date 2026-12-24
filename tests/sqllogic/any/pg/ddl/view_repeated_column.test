@@ -1,25 +1,52 @@
-# The columns of a view have different names, whether its query or its column list gives them.
+# A name that stands twice in the list of a view is an error. When the query gives
+# several columns one name, PostgreSQL refuses it too, and serened gives the
+# repeats a number, as CREATE TABLE AS does there.
 
 statement ok
 CREATE TABLE vrc_t (a INTEGER, b INTEGER);
 
 
 statement error
+CREATE VIEW vrc_v (b, b) AS SELECT a, b FROM vrc_t;
+----
+db error: ERROR: column "b" specified more than once
+
+
+skipif serenedb
+statement error
 CREATE VIEW vrc_v (b) AS SELECT a, b, b AS c FROM vrc_t;
 ----
 db error: ERROR: column "b" specified more than once
 
 
+skipif serenedb
 statement error
 CREATE VIEW vrc_v AS SELECT a, b AS a FROM vrc_t;
 ----
 db error: ERROR: column "a" specified more than once
 
 
+skipif serenedb
 statement error
 CREATE VIEW vrc_v AS SELECT * FROM vrc_t AS l, vrc_t AS r;
 ----
 db error: ERROR: column "a" specified more than once
+
+
+onlyif serenedb
+statement ok
+CREATE VIEW vrc_repeats AS SELECT l.*, r.* FROM vrc_t AS l, vrc_t AS r;
+
+
+onlyif serenedb
+query
+SELECT ordinal_position, column_name FROM information_schema.columns WHERE table_name = 'vrc_repeats' ORDER BY ordinal_position;
+----
+ordinal_position	column_name
+1	a
+2	b
+3	a_1
+4	b_1
 
 
 statement ok

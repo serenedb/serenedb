@@ -14,6 +14,7 @@ A class:
 - `custom_switch_code`: how a base class reads the child, when it isn't by the child's `Deserialize`.
 - `write_only`: nothing reads it back. The children of a base class inherit it.
 - `copied`: the children of the base class get a `Copy`.
+- `text`: the fields that JSON has instead of the `members`. The JSON of a statement (`json_serialize_sql`) is an interface that other tools read and write, in DuckDB's format, so it changes only when DuckDB's does, and nothing that only our catalog understands belongs into it.
 
 A member:
 
@@ -23,3 +24,8 @@ A member:
 - `base`: reads it as its base class.
 - `serialize_skip`: isn't written, takes part only in the other generated functions.
 - `equals_skip`, `hash_skip`, `accessor`, `accessor_mut`, `nullable`: for parsed expressions.
+
+A field of `text` is the name of a member, or a field of its own with `name`, `type`, `default`, `property` and `serialize_property`, and:
+
+- `setter`: the function of `iresearch/parser/text_form.hpp` that takes what was read. A field without `property` and `setter` is only written.
+- `parts`: for a qualified name, the fields that hold its database, schema and name. They are read when the whole name isn't there. `optional`: both may be missing.

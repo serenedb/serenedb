@@ -45,7 +45,7 @@ struct IdentRows {
   std::vector<IdentRow> rows;
 };
 
-SystemRows<IdentRow> LoadIdentMappings(SystemScan&) {
+SystemRows<IdentRow> LoadIdentMappings(duckdb::ClientContext&) {
   auto holder = std::make_shared<IdentRows>();
   const auto& map = *holder->map;
   holder->rows.reserve(map.lines.size());

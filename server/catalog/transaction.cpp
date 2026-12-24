@@ -188,8 +188,21 @@ VersionPtr Transaction::NewestFor(const VersionPtr& stored) {
 }
 
 bool Transaction::HasMade(Oid oid) const noexcept {
-  return absl::c_any_of(
-    _made, [&](const ObjectPtr& made) { return made->header.oid == oid; });
+  return _stored.own && _stored.own->Find(oid) && !_stored.base->Find(oid);
+}
+
+VersionPtr Transaction::SecretsNow() const {
+  auto published = Transactions::Get().Published();
+  const auto changes_secret = [&](const Operation& operation) {
+    const auto* put = std::get_if<Put>(&operation);
+    const auto& object =
+      put ? put->object : _stored.base->Find(OidOf(operation));
+    return object && object->header.kind == Kind::Secret;
+  };
+  if (absl::c_any_of(_stored.operations, changes_secret)) {
+    return published->With(_stored.operations, *_stored.base);
+  }
+  return published;
 }
 
 void Transaction::Apply(duckdb::ClientContext& context, Operations operations) {
@@ -337,39 +350,40 @@ void Transaction::ClaimLayout(const Object& relation,
     _claims.push_back(&store);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_after_layout_claim");
-  if (temporary) {
-    return;
-  }
-  if (!KeepsSnapshot()) {
-    Refresh();
-    _keeps_snapshot = true;
-    SetView();
-  }
-  if (const auto& now = View().Find(oid);
-      !now || now->definition != relation.definition) {
-    Lose(relation.header.name);
-  }
 }
 
 bool Transaction::HasClaim(const search::Store& store) const noexcept {
   return absl::c_linear_search(_claims, &store);
 }
 
-search::Store::ReindexClaim Transaction::ClaimReindex(
-  duckdb::ClientContext& context, const Object& index) {
+void Transaction::ClaimReindex(duckdb::ClientContext& context,
+                               const Object& index) {
   auto& store = index.RunningAs<search::Store>();
   store.RequireReadable();
-  auto claim = store.ClaimReindex(context);
-  if (!KeepsSnapshot()) {
-    Refresh();
-    SetView();
+  if (absl::c_any_of(
+        _reindexes, [&](const auto& claim) { return claim.get() == &store; })) {
+    return;
   }
+  irs::containers::ReserveMore(_reindexes, 1);
+  auto claim = store.ClaimReindex(context, _reindexes.empty());
+  if (!claim) {
+    Lose(index.header.name);
+  }
+  _reindexes.push_back(std::move(claim));
+  if (_keeps_snapshot ||
+      (!_first_query && _isolation == Isolation::RepeatableRead)) {
+    if (store.LastWrite() > Snapshot()) {
+      Lose(index.header.name);
+    }
+    return;
+  }
+  Refresh();
+  SetView();
   if (!View().Find(index.header.oid)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("index \"", index.header.name, "\" does not exist"));
   }
-  return claim;
 }
 
 void Transaction::ClaimPlace(const Object& place) {
@@ -396,11 +410,12 @@ void Transaction::ReleaseVersions(const search::Store& store) {
 
 void Transaction::Advance(const Object& object, ProgressChange change,
                           bool wakes) {
+  const auto oid = object.header.oid;
   auto it = absl::c_find_if(_advanced, [&](const Advanced& advanced) {
-    return advanced.object->header.oid == object.header.oid;
+    return advanced.object == oid;
   });
   if (it == _advanced.end()) {
-    it = _advanced.insert(it, Advanced{.object = &object});
+    it = _advanced.insert(it, Advanced{.object = oid});
   }
   it->change.Merge(std::move(change));
   it->wakes = it->wakes || wakes;
@@ -408,7 +423,7 @@ void Transaction::Advance(const Object& object, ProgressChange change,
 
 void Transaction::ForgetPosition(Oid object) {
   for (auto& advanced : _advanced) {
-    if (advanced.object->header.oid == object) {
+    if (advanced.object == object) {
       advanced.change.position.reset();
       advanced.change.assign = false;
     }
@@ -418,7 +433,7 @@ void Transaction::ForgetPosition(Oid object) {
 ProgressValue Transaction::ProgressOf(const Object& object) const {
   auto value = object.RunningAs<Progress>().At(Snapshot());
   for (const auto& advanced : _advanced) {
-    if (advanced.object->header.oid == object.header.oid) {
+    if (advanced.object == object.header.oid) {
       value = catalog::Apply(value, Decide(value, advanced.change));
     }
   }
@@ -427,9 +442,12 @@ ProgressValue Transaction::ProgressOf(const Object& object) const {
 
 void Transaction::Took(const Object& sequence, Lsn place) {
   const auto* counter = &sequence.RunningAs<Counter>();
-  if ((_counters.empty() || _counters.back() != counter) &&
-      !absl::c_linear_search(_counters, counter)) {
-    _counters.push_back(counter);
+  const auto is_same = [&](const Drawn& drawn) {
+    return drawn.counter == counter;
+  };
+  if ((_drawn.empty() || !is_same(_drawn.back())) &&
+      absl::c_none_of(_drawn, is_same)) {
+    _drawn.emplace_back(counter, sequence.header.oid);
   }
   _sequences_place = std::max(_sequences_place, place);
 }
@@ -484,6 +502,19 @@ const std::shared_ptr<const InstanceDirectory>& Transaction::Directory(
            ? _directories.emplace_front(definition, std::move(directory))
                .directory
            : it->directory;
+}
+
+std::shared_ptr<const InstanceDirectory> Transaction::DirectoryHolding(
+  const Object& object) {
+  const auto oid = object.header.oid;
+  if (!IsSession(oid)) {
+    return nullptr;
+  }
+  absl::MutexLock lock{&_remotes_mutex};
+  const auto it = absl::c_find_if(_directories, [&](const HeldDirectory& held) {
+    return !!held.directory->Version()->Find(oid);
+  });
+  return it == _directories.end() ? nullptr : it->directory;
 }
 
 void Transaction::ForEachRemote(absl::FunctionRef<void(RemoteSession&)> each) {
@@ -568,6 +599,7 @@ void Transaction::Release(bool committed) noexcept {
       object->running->Dropped();
     }
   }
+  _reindexes.clear();
   if (_marked) {
     transactions.Unmark(_id);
   }

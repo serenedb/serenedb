@@ -269,7 +269,6 @@ class ProgressRegistry {
   std::vector<ProgressSnapshot> GetSnapshots() const;
 
   DatabaseStats GetDatabaseStats(int64_t datid) const;
-  void CollectTransactions(ProgressSource& source);
   void ForgetDatabase(int64_t datid);
 
   size_t SessionsOf(catalog::Oid role) const;
@@ -282,20 +281,6 @@ class ProgressRegistry {
                                std::shared_ptr<ProgressSource>>
     _sources;
   irs::containers::FlatHashMap<int64_t, DatabaseStats> _ended_stats;
-};
-
-class [[nodiscard]] ProgressRegistration {
- public:
-  ProgressRegistration() = default;
-  explicit ProgressRegistration(std::shared_ptr<ProgressSource> source);
-  ProgressRegistration(ProgressRegistration&& other) noexcept = default;
-  ProgressRegistration& operator=(ProgressRegistration&& other) noexcept;
-  ~ProgressRegistration();
-
- private:
-  void Close() noexcept;
-
-  std::shared_ptr<ProgressSource> _source;
 };
 
 }  // namespace sdb::pg

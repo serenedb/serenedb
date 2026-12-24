@@ -496,6 +496,21 @@ CALL sdb_clear_server_cache();
 statement error DEFAULT for column "j" of the attached table "t_view" must be in every row of the VALUES list or in none
 INSERT INTO pg.${__DATABASE__}.t_view VALUES (9, DEFAULT), (10, 5);
 
+# PostgreSQL can't COPY into a view, but INSERT works.
+statement count 2
+INSERT INTO pg.${__DATABASE__}.t_view VALUES (90, 900), (91, 910);
+
+statement count 1
+INSERT INTO pg.${__DATABASE__}.t_view (i) VALUES (92);
+
+query
+SELECT i, j, k FROM pg.${__DATABASE__}.t WHERE i >= 90 ORDER BY i;
+----
+i	j	k
+90	900	NULL
+91	910	NULL
+92	42	NULL
+
 statement ok
 CALL postgres_execute('pg', 'DROP VIEW ${__DATABASE__}.t_view');
 

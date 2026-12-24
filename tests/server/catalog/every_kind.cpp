@@ -335,7 +335,7 @@ TriggerDefinition Trigger(const Object& table) {
   trigger.old_table = "before";
   trigger.new_table = "after";
   trigger.body =
-    Select(Listed(ColumnRef({"new", "id"}, kId, 1)),
+    Select(Listed(ColumnRef({"new", "id"}, kId)),
            TableOf(table, "public", {{.name = "id", .column = kId}}));
   trigger.seen.name = "orders";
   trigger.seen.columns = {{.name = "id", .column = kId}};

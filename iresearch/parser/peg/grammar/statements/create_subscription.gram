@@ -16,4 +16,4 @@ SubscriptionPublication <- PublicationChange 'PUBLICATION' List(ColId) WithOptio
 PublicationChange <- 'SET' / 'ADD' / 'DROP'
 SubscriptionRefresh <- 'REFRESH' 'PUBLICATION' WithOptionList?
 SubscriptionSkip <- 'SKIP' Parens(RelOption)
-SubscriptionOptions <- 'SET' RelOptionList
+SubscriptionOptions <- 'SET' OptionList

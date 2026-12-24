@@ -56,6 +56,10 @@ struct DroppedKey {
   auto operator<=>(const DroppedKey&) const = default;
 };
 
+DroppedKey KeyOf(const Dropped& what) {
+  return {what.object->header.oid, what.part, what.default_only};
+}
+
 struct Order {
   Oid object = 0;
   int32_t kind = 0;
@@ -115,8 +119,9 @@ bool Refers(const Object& object, Oid to) {
 
 class Closure {
  public:
-  Closure(const Change& change, std::span<const Dropped> targets)
-    : _change{change} {
+  Closure(const Change& change, std::span<const Dropped> targets,
+          Oid replaced = 0)
+    : _change{change}, _replaced{replaced} {
     for (const auto& target : targets) {
       if (target.object->header.kind == Kind::Database ||
           target.object->header.kind == Kind::Server) {
@@ -128,7 +133,8 @@ class Closure {
       Follow(target);
     }
     std::erase_if(cascades, [&](const Edge& edge) {
-      return edge.what.part != 0 && IsTaken({edge.what.object->header.oid});
+      const auto key = KeyOf(edge.what);
+      return _along.contains(key) || (key.part != 0 && IsTaken({key.object}));
     });
   }
 
@@ -144,11 +150,12 @@ class Closure {
 
  private:
   bool Take(const Dropped& what) {
-    const auto oid = what.object->header.oid;
-    if (IsTaken({oid}) || (what.default_only && IsTaken({oid, what.part}))) {
+    const auto key = KeyOf(what);
+    if (IsTaken({key.object}) ||
+        (key.default_only && IsTaken({key.object, key.part}))) {
       return false;
     }
-    if (!_taken.emplace(oid, what.part, what.default_only).second) {
+    if (!_taken.insert(key).second) {
       return false;
     }
     taken.push_back(what);
@@ -167,6 +174,9 @@ class Closure {
                               "\" is not empty"));
     }
     for (auto& dependent : dependents) {
+      if (dependent.goes_along) {
+        _along.insert(KeyOf(dependent.what));
+      }
       if (!Take(dependent.what)) {
         continue;
       }
@@ -179,14 +189,16 @@ class Closure {
 
   std::vector<Dependent> DependentsOf(const Dropped& subject) const {
     std::vector<Dependent> dependents;
-    AppendOwn(dependents, subject);
     const auto& header = subject.object->header;
+    if (header.oid != _replaced) {
+      AppendOwn(dependents, subject);
+    }
     const bool column_of_view =
       subject.part != 0 && header.kind == Kind::View;
     const auto of = subject.part ? subject.part : header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
       const auto* referring = _change.Find(key.object);
-      if (referring && key.object != header.oid &&
+      if (referring && key.object != header.oid && key.object != _replaced &&
           (!column_of_view || Refers(*referring, header.oid))) {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
@@ -217,13 +229,8 @@ class Closure {
                  !Uses(view, column->type, oid)}};
     }
     if (const auto* type = referring.If<TypeDefinition>();
-        type && type->domain && referring.header.parent != oid) {
-      if (part != 0) {
-        return {{&referring, part}};
-      }
-      if (!Uses(view, type->type, oid)) {
-        return {{&referring, referring.header.oid, true}};
-      }
+        type && type->domain && referring.header.parent != oid && part != 0) {
+      return {{&referring, part}};
     }
     return {{&referring}};
   }
@@ -267,8 +274,10 @@ class Closure {
   }
 
   const Change& _change;
+  Oid _replaced;
   irs::containers::FlatHashSet<Oid> _places;
   absl::btree_set<DroppedKey> _taken;
+  absl::btree_set<DroppedKey> _along;
 };
 
 std::string DescribeDropped(const Lookup& names, const Dropped& what) {
@@ -421,11 +430,6 @@ void Remove(Change& change, const Closure& closure) {
 
 }  // namespace
 
-std::string OtherObjects(size_t count) {
-  return count == 1 ? std::string{"1 other object"}
-                    : absl::StrCat(count, " other objects");
-}
-
 bool Reads(const duckdb::ParsedExpression& expression, Oid column) {
   return absl::c_binary_search(UsesOf(expression), column);
 }
@@ -450,8 +454,11 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
     const auto hint = [&] -> std::string_view {
       switch (kind) {
         case Kind::Secret:
-          return "Use CREATE OR REPLACE PERSISTENT SECRET to change it, or "
-                 "ALTER SERVER to use another one.";
+          return IsSession(targets.front().object->header.oid)
+                   ? "Use CREATE OR REPLACE SECRET to change it, or ALTER "
+                     "SERVER to use another one."
+                   : "Use CREATE OR REPLACE PERSISTENT SECRET to change it, or "
+                     "ALTER SERVER to use another one.";
         case Kind::Server:
           return "Use ALTER SERVER to change its options, or DROP ... CASCADE "
                  "to drop the dependent objects too.";
@@ -471,7 +478,7 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
 
 void DropReplaced(Change& change, const Object& replaced,
                   std::span<const Dropped> targets) {
-  const Closure closure{change, targets};
+  const Closure closure{change, targets, replaced.header.oid};
   if (!closure.cascades.empty()) {
     const auto subject = Describe(change.Names(), replaced);
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),

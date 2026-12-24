@@ -48,8 +48,10 @@ class LogicalMergeInto final : public LogicalWrite {
  public:
   static constexpr auto TYPE = LogicalOperatorType::LOGICAL_MERGE_INTO;
 
-  LogicalMergeInto(sdb::catalog::Relation relation, TableIndex table_index)
-    : LogicalWrite{TYPE, std::move(relation), table_index} {}
+  LogicalMergeInto(sdb::catalog::Relation relation,
+                   std::shared_ptr<const sdb::catalog::RunScope> scope,
+                   TableIndex table_index)
+    : LogicalWrite{TYPE, std::move(relation), std::move(scope), table_index} {}
 
   std::vector<ColumnBinding> GetColumnBindings() final;
 

@@ -81,7 +81,7 @@ void AppendChunk(duckdb::ExecutionContext& context,
 
 void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
                 absl::FunctionRef<bool(duckdb::DataChunk&)> fill) {
-  const RowRules rules{context, table};
+  const RowRules rules{context, nullptr, table};
   RowChecker checker{context, rules};
   SearchSinkTable target{context, table};
   SearchSinkRows sink;

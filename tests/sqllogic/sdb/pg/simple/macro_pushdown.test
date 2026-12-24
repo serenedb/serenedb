@@ -114,6 +114,40 @@ SELECT mp_count_below(5) AS invoker, mp_definer_count_below(5) AS definer
 invoker	definer
 4	4
 
+statement ok
+CREATE FUNCTION mp_definer_low() RETURNS SETOF bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT a FROM mp WHERE a < 5'
+
+query
+EXPLAIN (FORMAT compact) SELECT r.a FROM mp_definer_low() r(a) WHERE r.a > 2
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=200) Table: mp; Projections: a; Column Filter: ((a > 2) AND (a < 5))
+
+# For another role the rows that the body leaves out stay hidden from its filter.
+statement ok
+CREATE ROLE mp_other
+
+statement ok
+SET ROLE mp_other
+
+query
+EXPLAIN (FORMAT compact) SELECT r.a FROM mp_definer_low() r(a) WHERE r.a > 2
+----
+QUERY PLAN
+SECURE_VIEW View: mp_definer_low; Filters: (a > 2)
+
+query
+SELECT count(*) AS n FROM mp_definer_low() r(a) WHERE 1 // (r.a - 100) = 0
+----
+n
+4
+
+statement ok
+RESET ROLE
+
+statement ok
+DROP ROLE mp_other
+
 query
 EXPLAIN (FORMAT compact) SELECT a FROM mp WHERE mp_fbetween(a + (random() * 0)::bigint, 5, 10)
 ----
@@ -252,6 +286,9 @@ DROP FUNCTION mp_count_below
 
 statement ok
 DROP FUNCTION mp_definer_count_below
+
+statement ok
+DROP FUNCTION mp_definer_low
 
 statement ok
 DROP FUNCTION mp_fbetween

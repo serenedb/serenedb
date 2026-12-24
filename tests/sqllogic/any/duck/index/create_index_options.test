@@ -19,7 +19,7 @@ CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_co
 statement error
 CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = getenv('some_env_variable'), is_cool);
 ----
-<REGEX>:.*(Create index option must be a constant value|access method "random_index_method" does not exist).*
+<REGEX>:.*(Create index option must be a constant value|invalid value for parameter "my_option").*
 
 
 # other statements sharing the option grammar treat keyword names like any other name

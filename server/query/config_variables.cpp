@@ -405,10 +405,6 @@ void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,
   }
 }
 
-void ResetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
-  ConnectionContext::Get(ctx).SetCurrentRole(ctx.Session().SessionRole());
-}
-
 void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
                   duckdb::Value& value) {
   const auto claims = ConnectionContext::Get(ctx).LoginClaims();
@@ -419,22 +415,24 @@ void SetJwtClaims(duckdb::ClientContext& ctx, duckdb::SetScope,
   }
 }
 
-void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope scope,
+void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
+  auto& conn = ConnectionContext::Get(ctx);
+  const auto session_role = ctx.Session().SessionRole();
   if (name.empty() || absl::EqualsIgnoreCase(name, "none")) {
-    ResetRoleCallback(ctx, scope);
+    conn.SetCurrentRole(session_role);
     value = duckdb::Value{"none"};
     return;
   }
   const auto& role = RoleNamed(ctx, name);
-  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), role,
+  if (!catalog::Check(ctx.View(), ctx.Role(session_role), role,
                       catalog::AclMode::SetRole)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
-  ConnectionContext::Get(ctx).SetCurrentRole(role.header.oid);
+  conn.SetCurrentRole(role.header.oid);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -451,10 +449,10 @@ void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
   conn.SetSetting("role", "none");
 }
 
-void ResetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope) {
-  auto& conn = ConnectionContext::Get(ctx);
-  conn.SetSessionRole(ctx.Session().LoggedIn().role);
-  conn.SetSetting("role", "none");
+void ResetSessionAuthCallback(duckdb::ClientContext& ctx,
+                              duckdb::SetScope scope) {
+  ConnectionContext::Get(ctx).SetSessionRole(ctx.Session().LoggedIn().role);
+  duckdb::Settings::Reset(ctx, "role", scope);
 }
 
 void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
@@ -1832,7 +1830,6 @@ constexpr NamedVariable kSettings[] = {
       .description = "Sets the current role.",
       .default_value = [] { return duckdb::Value{"none"}; },
       .set_callback = SetRoleCallback,
-      .reset_callback = ResetRoleCallback,
     },
   },
   {

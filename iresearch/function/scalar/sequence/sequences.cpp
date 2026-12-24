@@ -130,6 +130,10 @@ std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
       ERR_MSG("\"", sequence ? sequence->header.name : name.ToString(),
               "\" is not a sequence"));
   }
+  auto& binder = input.GetBinder();
+  static_cast<void>(binder.CheckRight(
+    catalog::RunRole(binder.context, binder.GetRunScope().get()), *sequence,
+    Op::kRights));
   return std::make_unique<SequenceBindData>(std::move(sequence));
 }
 
@@ -141,7 +145,9 @@ std::unique_ptr<FunctionLocalState> Init(ExpressionState& state,
     return nullptr;
   }
   auto& context = state.GetContext();
-  const auto& sequence = *bind_data->Cast<SequenceBindData>().sequence;
+  const auto& bound = bind_data->Cast<SequenceBindData>().sequence;
+  const auto& now = context.View().Find(bound->header.oid);
+  const auto& sequence = now ? *now : *bound;
   catalog::Check(context.View(), catalog::RunRole(context, call.Scope().get()),
                  sequence, Op::kRights)
     .Require();

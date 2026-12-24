@@ -291,7 +291,7 @@ REVOKE CREATE ON SCHEMA xsai_s FROM xsai_bob;
 
 connection default
 statement ok
-GRANT USAGE ON SCHEMA xsai_s TO xsai_bob;
+GRANT USAGE ON SCHEMA xsai_s TO PUBLIC;
 
 
 connection c_owner user=xsai_owner password=xsai_owner_pw

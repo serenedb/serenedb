@@ -1,0 +1,154 @@
+# In a copied database everything refers to the copy, whether it was written with
+# the name of the database or without, and nothing is left that needs the source.
+
+control substitution on
+
+statement ok
+CREATE DATABASE cdr_src;
+
+
+statement ok
+CREATE DATABASE cdr_dst;
+
+
+statement ok
+USE cdr_src;
+
+
+statement ok
+CREATE FUNCTION pos(x INT) RETURNS BOOL LANGUAGE sql AS 'SELECT x > 0';
+
+
+statement ok
+CREATE SEQUENCE seq;
+
+
+statement ok
+CREATE DOMAIN positive AS INT CHECK (pos(VALUE));
+
+
+statement ok
+CREATE DOMAIN numbered AS BIGINT DEFAULT nextval('seq');
+
+
+statement ok
+CREATE TABLE t (v positive, id numbered);
+
+
+statement ok
+CREATE DOMAIN base AS INT DEFAULT 5;
+
+
+statement ok
+CREATE DOMAIN derived AS base;
+
+
+statement ok
+ALTER DOMAIN derived DROP DEFAULT;
+
+
+statement ok
+CREATE TABLE without_default (id INT, v derived);
+
+
+statement ok
+CREATE TABLE named (id INT DEFAULT nextval('cdr_src.public.seq'), v TEXT);
+
+
+statement ok
+CREATE MACRO cdr_src.public.n() AS (SELECT count(*) FROM cdr_src.public.named);
+
+
+statement ok
+CREATE VIEW w AS SELECT v FROM cdr_src.public.named;
+
+
+statement ok
+CREATE TABLE seen (v TEXT);
+
+
+statement ok
+CREATE TRIGGER named_seen AFTER INSERT ON named FOR EACH ROW INSERT INTO cdr_src.public.seen VALUES (NEW.v);
+
+
+statement ok
+COPY FROM DATABASE cdr_src TO cdr_dst;
+
+
+statement ok
+INSERT INTO cdr_dst.public.t (v) VALUES (5);
+
+
+statement error value for domain positive violates check constraint "positive_check"
+INSERT INTO cdr_dst.public.t (v) VALUES (-5);
+
+
+statement ok
+INSERT INTO cdr_dst.public.without_default (id) VALUES (1);
+
+
+query
+SELECT id, v FROM cdr_dst.public.without_default;
+----
+id	v
+1	NULL
+
+
+statement ok
+INSERT INTO cdr_dst.public.named (v) VALUES ('copy');
+
+
+# The numbers came from the sequence of the copy.
+query
+SELECT nextval('seq') AS source, nextval('cdr_dst.public.seq') AS copy;
+----
+source	copy
+1	3
+
+
+query
+SELECT n() AS source, cdr_dst.public.n() AS copy;
+----
+source	copy
+0	1
+
+
+query
+SELECT (SELECT count(*) FROM seen) AS source, (SELECT count(*) FROM cdr_dst.public.seen) AS copy;
+----
+source	copy
+0	1
+
+
+statement ok
+USE cdr_dst;
+
+
+statement ok
+DROP DATABASE cdr_src;
+
+
+query
+SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE contypid <> 0;
+----
+conname	def
+positive_check	CHECK (pos(VALUE))
+
+
+statement ok
+INSERT INTO named (v) VALUES ('after');
+
+
+query
+SELECT n() AS n, (SELECT string_agg(v, ',' ORDER BY v) FROM w) AS w, (SELECT count(*) FROM seen) AS seen;
+----
+n	w	seen
+2	after,copy	2
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cdr_dst;

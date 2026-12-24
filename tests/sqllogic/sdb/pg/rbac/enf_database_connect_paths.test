@@ -193,28 +193,28 @@ connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
 ALTER SCHEMA edcp_other_${__DATABASE__}.edcp_kept RENAME TO edcp_renamed;
 ----
-db error: ERROR: schema "edcp_kept" does not exist
+db error: ERROR: schema "edcp_other_<slt:ignore>.edcp_kept" does not exist<slt:ignore>
 
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
 ALTER SCHEMA edcp_other_${__DATABASE__}.edcp_foreign_schema RENAME TO edcp_renamed;
 ----
-db error: ERROR: schema "edcp_foreign_schema" does not exist
+db error: ERROR: schema "edcp_other_<slt:ignore>.edcp_foreign_schema" does not exist<slt:ignore>
 
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
 DROP SCHEMA edcp_other_${__DATABASE__}.edcp_kept;
 ----
-db error: ERROR: schema "edcp_kept" does not exist
+db error: ERROR: schema "edcp_other_<slt:ignore>.edcp_kept" does not exist<slt:ignore>
 
 
 connection c_ved user=edcp_vedernikoff password=edcp_pw
 statement error
 GRANT USAGE ON SCHEMA edcp_other_${__DATABASE__}.edcp_kept TO PUBLIC;
 ----
-db error: ERROR: schema "edcp_kept" does not exist
+db error: ERROR: schema "edcp_other_<slt:ignore>.edcp_kept" does not exist<slt:ignore>
 
 
 query

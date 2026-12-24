@@ -38,6 +38,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 
@@ -468,7 +469,7 @@ private:
 			}
 		}
 		throw BinderException(col_ref, "Column \"%s\" referenced in PARTITION_PATH is not a PARTITION_BY column",
-		                      col_ref.ToString());
+		                      absl::StrJoin(col_ref.ColumnNames(), "."));
 	}
 
 private:

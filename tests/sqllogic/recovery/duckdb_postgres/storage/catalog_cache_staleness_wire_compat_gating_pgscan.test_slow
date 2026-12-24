@@ -72,7 +72,7 @@ SELECT * FROM forever.public.staleness_tbl
 x	y
 1	NULL
 
-statement error column "z" does not exist
+statement error Referenced column "z" not found
 SELECT z FROM forever.public.staleness_tbl
 
 # ---------------------------------------------------------------------------

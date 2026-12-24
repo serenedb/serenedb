@@ -353,6 +353,7 @@ void Connection::Close() noexcept {
 }
 
 bool Connection::Alive() {
+  Release();
   return IsOpen() && _copy == 0 && _in.Backlog() == 0 && _stream.Alive();
 }
 

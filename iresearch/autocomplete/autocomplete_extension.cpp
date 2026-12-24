@@ -299,7 +299,7 @@ const std::string& SqlArgument(const TableFunctionBindInput& input) {
   if (sql.IsNull()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG(SQLQuotedIdentifier::ToString(input.table_function.GetName()),
+      ERR_MSG(input.table_function.GetName().GetIdentifierName(),
               " first parameter cannot be NULL"));
   }
   return StringValue::Get(sql);
@@ -466,7 +466,7 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
   const auto refuse = [&](const auto&... text) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(SQLQuotedIdentifier::ToString(function), ": ", text...));
+      ERR_MSG(function.GetIdentifierName(), ": ", text...));
   };
   for (const auto& pair : MapValue::GetChildren(options)) {
     const auto& entry = StructValue::GetChildren(pair);

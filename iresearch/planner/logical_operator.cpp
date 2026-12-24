@@ -30,7 +30,7 @@ LogicalOperator::~LogicalOperator() {
 }
 
 std::vector<ColumnBinding> LogicalOperator::GetColumnBindings() {
-	return {ColumnBinding(TableIndex(0), ProjectionIndex(0))};
+	return {ColumnBinding(TableIndex(), ProjectionIndex(0))};
 }
 
 optional_ptr<LogicalOperator> LogicalOperator::GetBindingChild() {

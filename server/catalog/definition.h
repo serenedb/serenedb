@@ -50,6 +50,7 @@
 #include <variant>
 #include <vector>
 
+#include "catalog/builtin_text.h"
 #include "catalog/kind.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -149,6 +150,8 @@ struct OriginDefinition : Definition {
 
 struct SchemaDefinition : Definition {
   static constexpr auto kKind = Kind::Schema;
+
+  Oid temporary_in = 0;
 };
 
 struct PublishedTable {
@@ -286,14 +289,16 @@ struct ColumnsNow {
   std::shared_ptr<const std::vector<ViewColumn>> columns;
   std::vector<UsedDefinition> from;
   bool reads_outside = false;
+  bool renamed = false;
 };
 
 struct ViewDefinition : Definition {
   static constexpr auto kKind = Kind::View;
 
-  StoredQuery query;
+  ViewQuery query;
   std::vector<std::string> names;
   std::vector<ViewColumn> columns;
+  uint64_t query_number = 0;
   Oid rule = 0;
   Oid row_type = 0;
   Oid array_type = 0;
@@ -428,6 +433,7 @@ struct FunctionDefinition : Definition {
   bool returns_set = false;
   bool strict = false;
   bool security_definer = false;
+  bool integer_division = false;
   irs::Derived<duckdb::RoutineBody> prepared;
 };
 

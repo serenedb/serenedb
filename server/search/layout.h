@@ -56,6 +56,7 @@ using NumbersPtr = std::shared_ptr<const Numbers>;
 
 struct LayoutColumn {
   irs::field_id id = 0;
+  duckdb::LogicalType type;
   DeclaredCodec codec;
 };
 

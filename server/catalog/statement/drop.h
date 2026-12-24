@@ -42,6 +42,4 @@ void DropReplaced(Change& change, const Object& replaced,
 bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type, Oid object);
 
-std::string OtherObjects(size_t count);
-
 }  // namespace sdb::catalog

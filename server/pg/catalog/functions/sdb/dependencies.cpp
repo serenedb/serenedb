@@ -223,6 +223,7 @@ class Dependencies final {
     const auto& table = catalog::Builtins::Get().Version().Find(kPgDependTable);
     _directory = DirectoryView(context, place);
     _listed.view = _directory ? &*_directory : &context.View();
+    _tables_of_columns = {};
     _scan = ScanOf(context, {.object = table.get(), .place = place});
     duckdb::TableFunctionInitInput input{
       _scan.bind_data.get(),
@@ -238,11 +239,16 @@ class Dependencies final {
     }
   }
 
-  Side SideAt(duckdb::idx_t first, duckdb::idx_t row) const {
-    const auto oid = static_cast<Oid>(
-      duckdb::FlatVector::GetData<int64_t>(_chunk.data[first + 1])[row]);
+  Side SideAt(duckdb::idx_t first, duckdb::idx_t row) {
+    const auto number = [&](duckdb::idx_t column) {
+      return duckdb::FlatVector::GetData<int64_t>(
+        _chunk.data[first + column])[row];
+    };
+    const auto oid = static_cast<Oid>(number(1));
     return {
-      .object = _listed.view->Holding(oid).get(),
+      .object = number(0) == kPgAttrdefTable
+                  ? _tables_of_columns.Find(*_listed.view, oid)
+                  : _listed.view->Holding(oid).get(),
       .part = oid,
       .attnum =
         duckdb::FlatVector::GetData<int32_t>(_chunk.data[first + 2])[row],
@@ -264,6 +270,7 @@ class Dependencies final {
   std::vector<Oid> _places;
   size_t _next = 0;
   std::optional<catalog::CatalogView> _directory;
+  TablesOfColumns _tables_of_columns;
   connector::RelationScan _scan;
   std::unique_ptr<duckdb::GlobalTableFunctionState> _state;
   duckdb::DataChunk _chunk;

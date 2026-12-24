@@ -69,15 +69,6 @@ bool IsImmutable(const duckdb::LogicalOperator& plan) {
          });
 }
 
-duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan) {
-  auto* scan = &plan;
-  while (scan->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
-    SDB_ASSERT(scan->children.size() == 1);
-    scan = scan->children.front().get();
-  }
-  return scan->Cast<duckdb::LogicalGet>();
-}
-
 duckdb::ColumnBinding CarryUp(duckdb::LogicalOperator& plan,
                               duckdb::ColumnBinding column,
                               const duckdb::LogicalType& type) {
@@ -152,27 +143,28 @@ class ViewRow final {
           duckdb::BoundStatement& rows)
     : _context{context},
       _view{view},
-      _columns{duckdb::Binder::ColumnsOfView(context, view)},
       _types{rows.types},
       _bindings{rows.plan->GetColumnBindings()} {}
 
-  std::unique_ptr<duckdb::Expression> Column(size_t position) const {
+  std::unique_ptr<duckdb::Expression> Column(
+    size_t position, const duckdb::LogicalType& type) const {
     return duckdb::BoundCastExpression::AddCastToType(
       _context,
       std::make_unique<duckdb::BoundColumnRefExpression>(_types[position],
                                                          _bindings[position]),
-      _columns[position].type);
+      type);
   }
 
   std::unique_ptr<duckdb::Expression> Compute(
     const duckdb::ParsedExpression& expression,
-    const duckdb::LogicalType& type = duckdb::LogicalType::ANY) const {
+    const duckdb::LogicalType& type) const {
     auto bound = BindOverColumns(_context, _view, expression, type);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundColumnRefExpression>(
       bound, [&](const duckdb::BoundColumnRefExpression& column,
                  std::unique_ptr<duckdb::Expression>& reference) {
-        reference = Column(column.Binding().column_index.GetIndex());
+        reference = Column(column.Binding().column_index.GetIndex(),
+                           column.GetReturnType());
       });
     return bound;
   }
@@ -180,7 +172,6 @@ class ViewRow final {
  private:
   duckdb::ClientContext& _context;
   const catalog::Object& _view;
-  std::span<const catalog::ViewColumn> _columns;
   std::span<const duckdb::LogicalType> _types;
   std::vector<duckdb::ColumnBinding> _bindings;
 };
@@ -194,13 +185,8 @@ const duckdb::ParsedExpression& ExpressionOf(const IndexDefinition& index,
 
 }  // namespace
 
-std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
-                                       const catalog::Object& view,
-                                       const catalog::Object& index,
-                                       const ChangedFiles* changed) {
-  auto& context = binder.context;
-  const auto& definition = index.As<IndexDefinition>();
-  const auto& form = *definition.form;
+duckdb::BoundStatement BindRowsOf(duckdb::Binder& binder,
+                                  const catalog::Object& view) {
   duckdb::BaseTableRef relation;
   relation.reference.oid = view.header.oid;
   auto rows =
@@ -208,6 +194,26 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   while (rows.plan->type == duckdb::LogicalOperatorType::LOGICAL_SECURE_VIEW) {
     rows.plan = std::move(rows.plan->children.front());
   }
+  return rows;
+}
+
+duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan) {
+  auto* scan = &plan;
+  while (scan->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
+    SDB_ASSERT(scan->children.size() == 1);
+    scan = scan->children.front().get();
+  }
+  return scan->Cast<duckdb::LogicalGet>();
+}
+
+std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
+                                       const catalog::Object& view,
+                                       const catalog::Object& index,
+                                       const ChangedFiles* changed) {
+  auto& context = binder.context;
+  const auto& definition = index.As<IndexDefinition>();
+  const auto& form = *definition.form;
+  auto rows = BindRowsOf(binder, view);
   if (!IsImmutable(*rows.plan)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
@@ -269,11 +275,12 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
       if (!absl::c_linear_search(input.columns, part.column)) {
         input.columns.push_back(part.column);
         values.push_back(
-          row.Column(absl::c_find(numbers, part.column) - numbers.begin()));
+          row.Column(absl::c_find(numbers, part.column) - numbers.begin(),
+                     definition.seen.columns[part.column].type));
       }
     } else if (!absl::c_linear_search(input.expressions, part.field)) {
       input.expressions.push_back(part.field);
-      computed.push_back(row.Compute(ExpressionOf(definition, i)));
+      computed.push_back(row.Compute(ExpressionOf(definition, i), part.type));
     }
   }
   values.append_range(key | std::views::as_rvalue);

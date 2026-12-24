@@ -26,10 +26,12 @@
 #include <utility>
 #include <vector>
 
+#include "catalog/names.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
 #include "catalog/source.h"
 #include "catalog/statement/grant.h"
+#include "catalog/statement/role.h"
 #include "iresearch/parser/parsed_data/grant_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -119,8 +121,12 @@ void AddAllIn(Binder& binder, const GrantInfo& info,
     if (found.server) {
       sdb::catalog::ThrowRemoteCannot(*found.server, "change privileges");
     }
+    const auto schema = found.object->header.oid;
+    if (sdb::catalog::IsBuiltin(schema)) {
+      continue;
+    }
     binder.View().ForEachIn(
-      found.object->header.oid, set,
+      schema, set,
       [&](std::string_view, const sdb::catalog::ObjectPtr& object) {
         if (IsOfType(*object, info.type) && lookup.Sees(*object)) {
           objects.push_back(object->header.oid);
@@ -147,10 +153,12 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
     if (found.server) {
       sdb::catalog::ThrowRemoteCannot(*found.server, "change privileges");
     }
-    if (found.object->header.kind == Kind::Index) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("\"", found.object->header.name, "\" is an index"));
+    const bool composite =
+      info.type == ObjectType::Table && IsComposite(*found.object);
+    if (composite || found.object->header.kind == Kind::Index) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("\"", found.object->header.name, "\" is ",
+                              composite ? "a composite type" : "an index"));
     }
     objects.push_back(found.object->header.oid);
   }
@@ -177,14 +185,15 @@ GrantRequest RequestFor(Change& change, const GrantRequest& request,
 }  // namespace
 
 BoundStatement BindGrant(Binder& binder, GrantInfo& info) {
+  const auto granted_by = GrantorOf(binder, info.granted_by);
   const auto objects = ObjectsOf(binder, info);
   for (const auto oid : objects) {
     Writes(binder, oid);
   }
   return BindChange(
     binder, info.grant.revoke ? "REVOKE" : "GRANT",
-    [objects, request = RequestOf(binder, info.grant),
-     granted_by = GrantorOf(binder, info.granted_by)](Change& change) {
+    [objects, granted_by,
+     request = RequestOf(binder, info.grant)](Change& change) {
       const auto& grantor =
         granted_by == 0 ? change.Role() : change.Context().Role(granted_by);
       for (const auto oid : objects) {
@@ -213,6 +222,9 @@ BoundStatement BindDefaultPrivileges(Binder& binder,
                             "GRANT/REVOKE ON SCHEMAS"));
   }
   if (info.roles.empty()) {
+    if (binder.Role().IsNobody()) {
+      sdb::catalog::ThrowRoleDropped(binder.context.Session().CurrentRole());
+    }
     info.roles.emplace_back(RoleSpecType::CURRENT_ROLE);
   }
   const auto& view = binder.View();

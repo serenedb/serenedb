@@ -17,7 +17,6 @@
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_type.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 
 #include <absl/strings/ascii.h>
@@ -242,7 +241,7 @@ SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext &context, DataChun
 		state.batch_index = batch_index;
 	}
 	state.rows_copied += chunk.size();
-	auto &progress_callback = ClientConfig::GetConfig(context.client).sink_progress_callback;
+	auto &progress_callback = context.client.config.sink_progress_callback;
 	if (progress_callback) {
 		progress_callback(chunk.size(), chunk.GetAllocationSize());
 	}

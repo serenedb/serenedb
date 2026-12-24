@@ -914,17 +914,9 @@ std::optional<Transactions::Checkpoint> Transactions::CaptureFinalCheckpoint() {
 bool Transactions::WriteFinalCheckpoint(Checkpoint final, bool tidy) {
   absl::MutexLock round{&_truncate_mutex};
   const bool clean = tidy && _log->End() == final.covered;
-  if (final.unchanged) {
-    if (clean) {
-      _log->Clear();
-    }
-    return clean;
-  }
-  _log->WriteSnapshot(final.covered, final.oids, final.file_ids, final.records,
-                      clean);
-  if (clean) {
-    _log->Clear();
-  } else {
+  if (!final.unchanged) {
+    _log->WriteSnapshot(final.covered, final.oids, final.file_ids,
+                        final.records, clean);
     _log->DropCovered();
   }
   return clean;

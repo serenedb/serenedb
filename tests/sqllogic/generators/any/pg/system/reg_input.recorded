@@ -554,8 +554,12 @@ b7dd7f59b84f079c
 fcc7462fa76d5f4e	error	db error: ERROR: schema "nosuchschema" does not exist
 f414d9ea2a731765	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 cfc1f91f57923547	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
-1c0cdc2477a3bf28	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.int4
-3c1dabec18046ce9	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.int4
+a21061cd96327fa4	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.int4
+6938cbf7a0bd5f4a
+	type	typmod	formatted
+	NULL	NULL	NULL
+c3d76d2a89e78f9d	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.int4
+cfb41ae2409714b7	error	db error: ERROR: type "otherdb.pg_catalog.int4" does not exist
 0d9b437350de6ff2
 	type	typmod	formatted
 	NULL	NULL	NULL
@@ -792,8 +796,12 @@ acfab6111b1c9241
 	regin_seq
 b40393e01047de5b	error	db error: ERROR: improper relation name (too many dotted names): a.b.c.d
 974b7c8d41ccf647	error	db error: ERROR: improper relation name (too many dotted names): a.b.c.d
-1ff2363f883f2152	error	db error: ERROR: cross-database references are not implemented: "otherdb.public.regin_t"
-594af544a32f4cd8	error	db error: ERROR: cross-database references are not implemented: "otherdb.public.regin_t"
+b8b1bb7c1df5c70d	error	db error: ERROR: cross-database references are not implemented: "otherdb.public.regin_t"
+ce7bd595dd33a075
+	relation
+	NULL
+a3063cee91a13dc6	error	db error: ERROR: cross-database references are not implemented: "otherdb.public.regin_t"
+87c6c3ac530aa9a7	error	db error: ERROR: relation "otherdb.public.regin_t" does not exist\nDETAIL: There is no database or server "otherdb" here.\nHINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 1a8e53187774fe41
 	relation
 	NULL
@@ -880,24 +888,24 @@ f35615ce6992acb6
 270645bd845a219d
 	relation
 	4294967295
-03d53519ab799a9b
+f367c91dc14494c4
 	relation
 	NULL
-139200e7c2a865d9
-	relation
-	4294967296
-a6fc8cdc3361e834	error	db error: ERROR: value "4294967296" is out of range for type oid
-c91a48a2bc629c6f
-	relation
-	4294967296
+d79486602c6533a8	error	db error: ERROR: value "4294967296" is out of range for type oid
 17d136c523832d70
 	relation
 	NULL
 feeba8625a3d6316	error	db error: ERROR: value "18446744073709551616" is out of range for type oid
-0e50bffed57d16a0
+aae7d5b19f08ce52
 	relation
 	NULL
-d0fff6522f3d5e9f	error	db error: ERROR: relation "sdb_tables" does not exist
+b5617c8f87bacb48
+	relation
+	sdb_tables
+b88663615540ac72	error	db error: ERROR: relation "sdb_tables" does not exist
+4d2caa9fc130d48d
+	relation
+	sdb_tables
 8eafe75ce533a689
 	relation
 	NULL
@@ -955,8 +963,12 @@ f101739df4952ff9
 	regin_f
 d34ce2d91f19a344	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 6645facd5d74bd6d	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
-c44f9f534f223d60	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.now
-00bd943a2935b3ec	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.now
+dbc47687bbee24a7	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.now
+b95650e4b550f923
+	proc
+	NULL
+5d2000fbc9456b43	error	db error: ERROR: cross-database references are not implemented: otherdb.pg_catalog.now
+bf4ce5f40f7660fb	error	db error: ERROR: function "otherdb.pg_catalog.now" does not exist
 a092d67d062d8479
 	proc
 	-
@@ -1364,7 +1376,8 @@ b69fa9b32a7011a7
 60c0a085b8bb143d
 	namespace
 	NULL
-75f1984715c1419a	error	db error: ERROR: invalid name syntax
+05c7cf5392615f09	error	db error: ERROR: invalid name syntax
+5ae05f127f9f9a01	error	db error: ERROR: schema "a.b" does not exist\nDETAIL: There is no database or server "a" here.\nHINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 e15effbb951f093c
 	namespace
 	NULL

@@ -106,7 +106,7 @@ count
 statement error
 CREATE VIEW jr_kostya_run WITH (security_invoker=true) AS SELECT * FROM execute_job('jr_kostya_job');
 ----
-db error: ERROR: function execute_job<slt:ignore> does not exist<slt:ignore>
+db error: ERROR: function "execute_job" does not exist<slt:ignore>
 
 
 statement ok

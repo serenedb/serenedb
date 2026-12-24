@@ -148,6 +148,7 @@ TEST_F(FileSystemTest, LocalFileOperations) {
 
 TEST_F(FileSystemTest, RecursiveListFilesReturnsOnlyFiles) {
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   const auto root = (test_dir() / "list_files_recursive").string();
   if (fs.DirectoryExists(root)) {
@@ -193,6 +194,7 @@ TEST_F(FileSystemTest, CharacterDevicesWriteSequentially) {
 
 TEST_F(FileSystemTest, SingleRemovalKeepsDirectoryContents) {
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   const auto directory = (test_dir() / "try_remove_empty_directory").string();
   if (fs.DirectoryExists(directory)) {
@@ -334,6 +336,7 @@ class WithoutExternalAccess {
 
 TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   TestOpenerFileSystem guarded{*fs, opener};
@@ -346,8 +349,9 @@ TEST_F(FileSystemTest, RecursiveCreationChecksEveryAncestor) {
     "allowed_directories", duckdb::Value::LIST({duckdb::Value{allowed}})};
   const WithoutExternalAccess closed;
   const auto target = FileSystem::JoinPath(allowed, "child");
-  EXPECT_ANY_THROW(guarded.CreateDirectoryExtended(
-    target, {.mode = CreateDirectoryMode::RECURSIVE}));
+  EXPECT_THROW(guarded.CreateDirectoryExtended(
+                 target, {.mode = CreateDirectoryMode::RECURSIVE}),
+               duckdb::PermissionException);
   EXPECT_FALSE(fs->DirectoryExists(base));
 }
 
@@ -760,6 +764,7 @@ TEST_F(FileSystemTest, ScatteredReadReportsEachPublishedTargetOnce) {
   EXPECT_EQ(c, (decltype(c){14, 15}));
 
   duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   duckdb::ClientContextFileOpener opener{*con.context};
   auto fs = FileSystem::CreateLocal();
   VirtualFileSystem vfs;

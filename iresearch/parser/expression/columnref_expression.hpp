@@ -58,6 +58,10 @@ class ColumnRefExpression : public ParsedExpression {
   }
   bool IsMacroArgument() const noexcept { return macro_argument; }
 
+  size_t ColumnPart() const noexcept {
+    return column_names.size() - 1 - fields;
+  }
+
   bool IsQualified() const;
   const Identifier& GetColumnName() const;
   bool IsScalar() const final { return false; }
@@ -74,7 +78,7 @@ class ColumnRefExpression : public ParsedExpression {
     Deserializer& deserializer);
 
   sdb::catalog::Oid column = 0;
-  uint32_t column_part = 0;
+  uint32_t fields = 0;
 
  private:
   ColumnRefExpression();

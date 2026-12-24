@@ -33,6 +33,7 @@
 #include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "catalog/secret.h"
+#include "catalog/source.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -41,6 +42,7 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/list.hpp"
 #include "iresearch/parser/tableref/list.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
@@ -186,6 +188,8 @@ BoundStatement Binder::Bind(SQLStatement& statement) {
       return Bind(statement.Cast<DetachStatement>());
     case StatementType::COPY_DATABASE_STATEMENT:
       return Bind(statement.Cast<CopyDatabaseStatement>());
+    case StatementType::TRANSACTION_STATEMENT:
+      return BindTransaction(*this);
     default:
       SDB_UNREACHABLE();
   }
@@ -469,11 +473,13 @@ FoundFunctions Binder::FindFunctions(const FunctionExpression& call) {
 const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
                                 const Reference& reference,
                                 QueryLocation location) {
-  if (!reference || !reference.remote.empty()) {
+  if (!reference) {
     return scope->lookup.Get(set, {.name = name, .location = location});
   }
   if (reference.builtin != Kind::None) {
-    const auto* object = sdb::catalog::Builtins::Get().Find(set, name.name);
+    const auto& builtins = sdb::catalog::Builtins::Get();
+    const auto* object = builtins.Find(
+      set, name.name, BuiltinSchemaOf(builtins.Version(), name));
     if (!object) {
       ThrowGone(name, set, location);
     }
@@ -482,6 +488,15 @@ const Object& Binder::GetObject(NameSet set, const QualifiedName& name,
   const auto& object = View().Find(reference.oid);
   if (!object) {
     ThrowGone(name, set, location);
+  }
+  if (!reference.remote.empty()) {
+    CheckRight(CheckAs(), *object, sdb::catalog::AclMode::Usage).Require();
+    const auto* remote = sdb::catalog::FindRemoteObject(
+      context, *object, reference.remote, set);
+    if (!remote) {
+      ThrowGone(name, set, location);
+    }
+    return *remote;
   }
   if (context.uses) {
     context.uses->NoteObject(*object);
@@ -506,15 +521,12 @@ void Binder::NoteText(const ConstantExpression& constant) {
 }
 
 void Binder::NoteCaller(ParsedExpression& argument) const {
-  const auto number = static_cast<uint16_t>(
-    std::min<uint32_t>(scope->number, NamedText::kFarScope));
-  ParsedExpressionIterator::VisitExpressionMutable<ConstantExpression>(
-    argument, [&](ConstantExpression& constant) {
-      if (constant.scope == 0 &&
-          constant.GetLiteral().kind == LiteralKind::STRING) {
-        constant.scope = number;
-      }
-    });
+  if (argument.scope == 0) {
+    argument.scope = static_cast<uint16_t>(
+      std::min<uint32_t>(scope->number, NamedText::kFarScope));
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    argument, [&](ParsedExpression& child) { NoteCaller(child); });
 }
 
 const NamedText* Binder::KnownText(std::string_view text,
@@ -536,10 +548,10 @@ const Object* Binder::FindNamed(NameSet set, std::string_view text,
                                 sdb::catalog::AclMode use) {
   const auto* constant = KnownText(text);
   if (constant && constant->reference) {
-    const auto& object = GetObject(set, QualifiedName{text},
-                                   {.oid = constant->reference.oid,
-                                    .builtin = constant->reference.builtin},
-                                   {});
+    const auto& object = GetObject(
+      set, QualifiedName::TryParse(text).value_or(QualifiedName{text}),
+      {.oid = constant->reference.oid, .builtin = constant->reference.builtin},
+      {});
     if (use != sdb::catalog::AclMode::NoRights) {
       CheckRight(CheckAs(), object, use).Require();
     }
@@ -646,7 +658,8 @@ std::unique_ptr<Expression> Binder::BindName(std::string_view text,
       Value::BIGINT(oid).WithType(cast->GetReturnType()));
   }
   if (constant->reference.builtin != Kind::None) {
-    auto run = scope->run ? *scope->run : sdb::catalog::RunScope{};
+    const auto& running = GetRunScope();
+    auto run = running ? *running : sdb::catalog::RunScope{};
     run.names = {.path = std::make_shared<const sdb::catalog::SearchPath>(),
                  .session_objects = false};
     cast->Cast<BoundFunctionExpression>().SetScope(

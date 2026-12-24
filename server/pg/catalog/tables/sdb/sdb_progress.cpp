@@ -84,7 +84,7 @@ constexpr SystemSql kSdbProgressSql{.oid = kSdbProgressTable,
                                     .replident = 'n',
                                     .columns = kSdbProgressColumns};
 
-SystemRows<ProgressSnapshot> LoadSnapshots(SystemScan&) {
+SystemRows<ProgressSnapshot> LoadSnapshots(duckdb::ClientContext&) {
   return ProgressRegistry::Instance().GetSnapshots();
 }
 

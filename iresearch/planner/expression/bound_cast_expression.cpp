@@ -51,9 +51,8 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(std::unique_ptr<Express
 		}
 		if (parameter.ParameterData()->return_type.id() == LogicalTypeId::UNKNOWN) {
 			// prepared statement parameter cast - but there is no type, convert the type
-			parameter.ParameterData()->return_type = target_type;
-			parameter.SetReturnType(target_type);
-			return expr;
+			parameter.ParameterData()->return_type = target_type.WithBases();
+			parameter.SetReturnType(parameter.ParameterData()->return_type);
 		}
 		// prepared statement parameter already has a type
 		if (parameter.ParameterData()->return_type == target_type) {
@@ -177,6 +176,11 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const
 	D_ASSERT(source_type.IsValid() && target_type.IsValid());
 	if (source_type.IsDomain() || target_type.IsDomain()) {
 		return false;
+	}
+	if (source_type.HasBase() || target_type.HasBase()) {
+		const auto source = source_type.Base();
+		const auto target = target_type.Base();
+		return source == target || CastIsInvertible(source, target);
 	}
 	if (source_type.id() == LogicalTypeId::BOOLEAN || target_type.id() == LogicalTypeId::BOOLEAN) {
 		return false;
@@ -361,6 +365,12 @@ static bool NestedCastCanThrow(const LogicalType &source_type, const LogicalType
 bool BoundCastExpression::CastCanThrow(const LogicalType &source_type, const LogicalType &target_type, bool try_cast) {
 	if (source_type == target_type) {
 		return false;
+	}
+	if (target_type.IsDomain()) {
+		return true;
+	}
+	if (source_type.HasBase() || target_type.HasBase()) {
+		return CastCanThrow(source_type.Base(), target_type.Base(), try_cast);
 	}
 	// Converting VARIANT can hit its traversal depth limit, regardless of the target type or TRY_CAST.
 	if (source_type.id() == LogicalTypeId::VARIANT) {

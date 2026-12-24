@@ -95,8 +95,9 @@ void LogicalTypeInfo::CopyBaseInfo(LogicalTypeInfo &target) const {
 	target.oid = oid;
 	target.array_oid = array_oid;
 	target.server = server;
+	target.is_domain = is_domain;
 	target.name = name;
-	target.domain_base = domain_base ? std::make_unique<const LogicalType>(*domain_base) : nullptr;
+	target.base = base ? std::make_unique<const LogicalType>(*base) : nullptr;
 	target.extension_info = extension_info ? std::make_unique<ExtensionTypeInfo>(*extension_info) : nullptr;
 }
 
@@ -353,8 +354,18 @@ void EnumTypeInfo::Serialize(Serializer &serializer) const {
 }
 
 std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
-	// create a templated copy so that the value lookup map is rebuilt - the dictionary itself is shared
-	auto result = CreateTypeInfo(values_insert_order, dict_size);
+	auto result = [&] {
+		switch (DictType(dict_size)) {
+		case PhysicalType::UINT8:
+			return Cast<EnumTypeInfoTemplated<uint8_t>>().Share();
+		case PhysicalType::UINT16:
+			return Cast<EnumTypeInfoTemplated<uint16_t>>().Share();
+		case PhysicalType::UINT32:
+			return Cast<EnumTypeInfoTemplated<uint32_t>>().Share();
+		default:
+			throw InternalException("Invalid Physical Type for ENUMs");
+		}
+	}();
 	CopyBaseInfo(*result);
 	return result;
 }

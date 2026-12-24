@@ -201,6 +201,7 @@ class Refresh final {
 
   std::optional<Refreshed> Run() {
     _writes.RegisterWriter(_store, *_index, false);
+    auto source = LookAtSource();
     if (ComputeAgain()) {
       return Rebuild();
     }
@@ -209,7 +210,6 @@ class Refresh final {
       return Rebuild();
     }
     const auto& manifest = *read.manifest;
-    auto source = FindSource();
     if (!source || (manifest.version != 0 && manifest.entries.empty() &&
                     read.version->LiveDocs() > 0)) {
       return Rebuild();
@@ -236,18 +236,48 @@ class Refresh final {
   }
 
  private:
+  std::optional<Source> LookAtSource() const {
+    const auto resolve = [&] {
+      return ResolveViewFastPath(_context, _view.As<ViewDefinition>(),
+                                 _index->As<IndexDefinition>().options);
+    };
+    auto found = resolve();
+    if (found && found->server != 0) {
+      catalog::DescribeRemote(_context, _context.View().Get(found->server),
+                              found->path, nullptr, catalog::NameSet::Relations,
+                              true);
+      found = resolve();
+    }
+    const auto binder = duckdb::Binder::CreateBinder(_context);
+    const auto rows = BindRowsOf(*binder, _view);
+    if (!found || !IsFilePkSpec(found->pk_spec)) {
+      return std::nullopt;
+    }
+    Source source{.fast_path = *std::move(found)};
+    source.bind = std::move(ScanOf(*rows.plan).bind_data);
+    source.list =
+      source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
+    source.iceberg_list =
+      dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
+    source.version = SnapshotOf(*source.list);
+    return source;
+  }
+
   bool ComputeAgain() {
     const auto& definition = _index->As<IndexDefinition>();
     const auto numbers = IndexedColumns(_context, _view, definition);
     const auto columns = duckdb::Binder::ColumnsOfView(_context, _view);
     auto seen = definition.seen;
+    bool same =
+      definition.form->query_number == _view.As<ViewDefinition>().query_number;
     for (size_t i = 0; i != columns.size(); ++i) {
       if (numbers[i] < seen.columns.size()) {
-        seen.columns[numbers[i]].type = columns[i].type;
+        auto& type = seen.columns[numbers[i]].type;
+        same = same && type.EqualsIncludingCollation(columns[i].type);
+        type = columns[i].type;
       }
     }
-    if (definition.form->rule == _view.As<ViewDefinition>().rule &&
-        seen == definition.seen) {
+    if (same) {
       return false;
     }
     catalog::Change change{_context};
@@ -264,32 +294,6 @@ class Refresh final {
     _writes.AddSearchTruncate(_context, _store);
     FillIndex(_context, *_index);
     return {};
-  }
-
-  std::optional<Source> FindSource() const {
-    const auto resolve = [&] {
-      return ResolveViewFastPath(_context, _view.As<ViewDefinition>(),
-                                 _index->As<IndexDefinition>().options);
-    };
-    auto found = resolve();
-    if (!found || !IsFilePkSpec(found->pk_spec)) {
-      return std::nullopt;
-    }
-    if (found->remote) {
-      const auto path = found->remote->path;
-      catalog::DescribeRemote(_context, _context.View().Get(found->server),
-                              path, nullptr, catalog::NameSet::Relations, true);
-      found = resolve();
-    }
-    Source source{.fast_path = *std::move(found)};
-    source.bind =
-      std::move(BindFastPathSource(_context, source.fast_path)->bind_data);
-    source.list =
-      source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
-    source.iceberg_list =
-      dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
-    source.version = SnapshotOf(*source.list);
-    return source;
   }
 
   template<typename Observe>
@@ -336,9 +340,9 @@ class Refresh final {
 
   bool FindDeleted(const Source& source, const IcebergObserve& observe,
                    std::vector<std::pair<uint64_t, int64_t>>& rows) {
-    auto condition = RowsDeletedByValue(
-      observe, source.fast_path,
-      duckdb::Binder::ColumnsOfView(_context, _view));
+    auto condition =
+      RowsDeletedByValue(observe, source.fast_path,
+                         duckdb::Binder::ColumnsOfView(_context, _view));
     if (!condition) {
       return false;
     }
@@ -474,8 +478,8 @@ duckdb::ListedRows<ReindexRun> ListReindexRuns(
 
 void FillIndex(duckdb::ClientContext& context, const Object& index) {
   const auto binder = duckdb::Binder::CreateBinder(context);
-  auto rows = BindIndexRows(
-    *binder, context.View().Get(index.header.parent), index);
+  auto rows =
+    BindIndexRows(*binder, context.View().Get(index.header.parent), index);
   SDB_ASSERT(rows);
   context.RunBound(*binder, std::move(rows->fill));
   if (rows->manifest) {
@@ -492,7 +496,7 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   progress.SetPhase(pg::progress_phase::Reindex::WaitingForReindex);
   pg::ProgressMetrics::Set(progress.relid, asked.header.parent);
   pg::ProgressMetrics::Set(progress.current_relid, oid);
-  const auto claim = context.Transaction().ClaimReindex(context, asked);
+  context.Transaction().ClaimReindex(context, asked);
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
   const auto start = duckdb::Timestamp::GetCurrentTimestamp();
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");

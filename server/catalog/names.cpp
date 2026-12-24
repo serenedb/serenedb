@@ -75,10 +75,6 @@ void AppendType(std::string& out, const duckdb::LogicalType& type) {
   out.push_back(';');
 }
 
-bool IsComposite(const TypeDefinition& type) {
-  return !type.domain && type.type.id() == duckdb::LogicalTypeId::STRUCT;
-}
-
 [[noreturn]] void ThrowNameTaken(const CatalogView& view, const Object& object,
                                  const ObjectName& name, Oid holder) {
   const auto& header = object.header;
@@ -118,10 +114,13 @@ bool IsComposite(const TypeDefinition& type) {
     case NameSet::Schemas:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
                       ERR_MSG("schema \"", header.name, "\" already exists"));
-    default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
-                      ERR_MSG(NounOf(view.Get(holder).header.kind), " \"",
-                              header.name, "\" already exists"));
+    default: {
+      const auto kind = view.Get(holder).header.kind;
+      THROW_SQL_ERROR(
+        ERR_CODE(kind == Kind::Database ? ERRCODE_DUPLICATE_DATABASE
+                                        : ERRCODE_DUPLICATE_OBJECT),
+        ERR_MSG(NounOf(kind), " \"", header.name, "\" already exists"));
+    }
   }
 }
 
@@ -141,9 +140,8 @@ void CheckReserved(const Header& header) {
         ThrowReserved(header.kind, name, "schemas");
       }
       if (Builtins::Get().Find(NameSet::Schemas, name)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
-                        ERR_MSG("unacceptable schema name \"", name, "\""),
-                        ERR_DETAIL("\"", name, "\" is a system schema."));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+                        ERR_MSG("schema \"", name, "\" already exists"));
       }
       return;
     case Kind::Tablespace:
@@ -249,6 +247,20 @@ NameSet SetOf(Kind kind) noexcept {
   return NameSet::Relations;
 }
 
+bool IsComposite(const Object& object) noexcept {
+  const auto* type = object.If<TypeDefinition>();
+  return type && !IsBuiltin(object.header.oid) && !type->domain &&
+         !type->type.IsNamed() && duckdb::StructType::IsStruct(type->type);
+}
+
+bool HasBaseType(const Object& object) noexcept {
+  const auto* type = object.If<TypeDefinition>();
+  return type && !IsBuiltin(object.header.oid) &&
+         (type->domain || type->type.IsNamed() ||
+          (type->type.id() != duckdb::LogicalTypeId::ENUM &&
+           !IsComposite(object)));
+}
+
 std::string_view NounOf(Kind kind) noexcept {
   switch (kind) {
     case Kind::Server:
@@ -310,6 +322,30 @@ std::string_view NounOf(const Object& object) noexcept {
   return function && function->type == FunctionDefinition::Type::Procedure
            ? "procedure"
            : NounOf(object.header.kind);
+}
+
+std::string NotSupportedFor(Kind relation) {
+  const auto relations = [&] -> std::string_view {
+    switch (relation) {
+      case Kind::Index:
+        return "indexes";
+      case Kind::View:
+        return "views";
+      case Kind::Sequence:
+        return "sequences";
+      case Kind::Type:
+        return "composite types";
+      default:
+        return "tables";
+    }
+  }();
+  return absl::StrCat("This operation is not supported for ", relations, ".");
+}
+
+void ThrowCannotOpen(std::string_view relation, Kind kind) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                  ERR_MSG("cannot open relation \"", relation, "\""),
+                  ERR_DETAIL(NotSupportedFor(kind)));
 }
 
 int MissingCodeOf(NameSet set) noexcept {
@@ -493,7 +529,7 @@ std::vector<ObjectName> NamesOf(const Object& object, Oid schema) {
     }
     case Kind::Type:
       add(header.parent, set, header.name, header.oid);
-      if (!IsBuiltin(header.oid) && IsComposite(object.As<TypeDefinition>())) {
+      if (IsComposite(object)) {
         add(header.parent, NameSet::Relations, header.name, header.oid);
       }
       break;
@@ -515,9 +551,13 @@ void CheckNewNames(const CatalogView& view, const Object& object, Oid schema) {
     CheckReserved(header);
   }
   const auto& version = view.VersionOf(header.oid);
-  for (const auto& name : NamesOf(object, schema)) {
-    const auto holder = version.Find(name.key);
-    if (holder != 0 && holder != name.oid) {
+  const auto names = NamesOf(object, schema);
+  const NameView own = names.front().key;
+  for (const auto& name : names) {
+    const NameView key = name.key;
+    const auto holder = version.Find(key);
+    if ((holder != 0 && holder != name.oid) ||
+        (&name != &names.front() && key == own)) {
       ThrowNameTaken(view, object, name, holder);
     }
   }

@@ -193,9 +193,9 @@ bool NeedsRows(const CatalogView& view, const Object& object,
 
 }  // namespace
 
-PlaceScript ScriptOf(const CatalogView& view, Oid place,
+PlaceScript ScriptOf(const Printer& printer, Oid place,
                      absl::FunctionRef<bool(const Object&)> wanted) {
-  const Printer printer{view, place};
+  const auto& view = printer.View();
   const auto objects = InOrderOfUse(view, ObjectsOf(view, place, wanted));
   PlaceScript script;
   for (const auto* object : NeededBy(view, objects)) {
@@ -218,8 +218,12 @@ PlaceScript ScriptOf(const CatalogView& view, Oid place,
       if (is_late) {
         late.insert(header.oid);
       }
-      absl::StrAppend(is_late ? &script.after_rows : &script.before_rows, text,
-                      ";\n");
+      const auto* function = object->If<FunctionDefinition>();
+      const bool divides_integers = function && function->integer_division;
+      absl::StrAppend(is_late ? &script.after_rows : &script.before_rows,
+                      divides_integers ? "SET integer_division = true;\n" : "",
+                      text, ";\n",
+                      divides_integers ? "SET integer_division = false;\n" : "");
     }
     if (header.oid != place) {
       absl::StrAppend(&script.after_rows, printer.AfterRows(*object),

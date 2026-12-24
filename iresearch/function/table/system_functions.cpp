@@ -45,7 +45,7 @@ struct View {
   std::string_view query;
 };
 
-constexpr View kViews[] = {
+constexpr View kSuperuserViews[] = {
   {"sdb_columns", "SELECT * FROM sdb_columns() WHERE NOT internal"},
   {"sdb_constraints", "SELECT * FROM sdb_constraints()"},
   {"sdb_databases", "SELECT * FROM sdb_databases() WHERE NOT internal"},
@@ -63,8 +63,8 @@ void RegisterSystemFunctions(BuiltinFunctions& builtins) {
   for (const auto make : kFunctions) {
     builtins.AddFunction(make());
   }
-  for (const auto& view : kViews) {
-    builtins.AddView(view.name, view.query);
+  for (const auto& view : kSuperuserViews) {
+    builtins.AddView(view.name, view.query, true);
   }
   RegisterLogging(builtins);
   RegisterProfiling(builtins);

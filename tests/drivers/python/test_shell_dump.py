@@ -192,3 +192,31 @@ def test_dump_creates_the_database_again(shell):
     ).run()
     assert again.status_code == 0, again.stderr
     again.check_stdout("3,3,7")
+
+def test_dump_keeps_every_table_and_no_generated_value(shell):
+    made = (
+        _database(shell)
+        .statement("CREATE SCHEMA s;")
+        .statement("CREATE TABLE same(x INT);")
+        .statement("CREATE TABLE s.same(x INT);")
+        .statement("CREATE TABLE computed(x INT, y INT GENERATED ALWAYS AS (x + 1) STORED);")
+        .statement(".changes off")
+        .statement("INSERT INTO same VALUES (1);")
+        .statement("INSERT INTO s.same VALUES (2), (3);")
+        .statement("INSERT INTO computed (x) VALUES (4);")
+        .statement(".dump")
+    ).run()
+    assert made.status_code == 0, made.stderr
+    made.check_not_exist(";;")
+    made.check_not_exist("CREATE SCHEMA IF NOT EXISTS public")
+    again = (
+        _database(shell)
+        .statement(".mode csv")
+        .statement(".changes off")
+        .statement(made.stdout)
+        .statement(
+            "SELECT (SELECT sum(x) FROM public.same) AS a, (SELECT sum(x) FROM s.same) AS b, "
+            "(SELECT sum(y) FROM public.computed) AS c")
+    ).run()
+    assert again.status_code == 0, again.stderr
+    again.check_stdout("1,5,5")

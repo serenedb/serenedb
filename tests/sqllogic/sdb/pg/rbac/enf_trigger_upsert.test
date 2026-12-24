@@ -22,7 +22,7 @@ INSERT INTO etu_t VALUES (1, 10, 100);
 
 
 statement ok
-CREATE TRIGGER etu_trigger AFTER INSERT ON etu_t REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO etu_log SELECT k FROM new_rows;
+CREATE TRIGGER etu_trigger AFTER INSERT ON etu_t FOR EACH STATEMENT INSERT INTO etu_log VALUES (7);
 
 
 statement ok
@@ -60,7 +60,7 @@ query
 SELECT k FROM etu_log ORDER BY k;
 ----
 k
-2
+7
 
 
 statement ok

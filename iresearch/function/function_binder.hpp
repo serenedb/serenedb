@@ -105,6 +105,8 @@ class FunctionBinder {
 
   static Value CastToParameterType(ClientContext& context, Value value,
                                    const LogicalType& type);
+  static void DropDomain(ClientContext& context,
+                         std::unique_ptr<Expression>& argument);
 
   std::unique_ptr<Expression> BindScalarFunction(
     std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,

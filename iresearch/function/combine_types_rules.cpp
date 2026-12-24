@@ -6,6 +6,15 @@
 
 namespace duckdb {
 
+static bool CombineBases(LogicalTypeResolver &logical_type_resolver, const LogicalType &left, const LogicalType &right,
+                         LogicalType &result) {
+	return logical_type_resolver.Operation(left.Base(), right.Base(), result);
+}
+
+static bool MatchesBase(const LogicalType &left, const LogicalType &right) {
+	return (left.HasBase() || right.HasBase()) && left != right;
+}
+
 static bool CombineNamedTypes(LogicalTypeResolver &logical_type_resolver, const LogicalType &left,
                               const LogicalType &right, LogicalType &result) {
 	result = left.IsNamed() ? left : right;
@@ -345,6 +354,7 @@ static bool UnequalMatchesStringLiteral(const LogicalType &left, const LogicalTy
 // Rules are matched in order, so the first matching rule wins
 const std::vector<CombineTypesRule> &DefaultCombineTypesRules() {
 	static const std::vector<CombineTypesRule> rules = {
+	    {MatchesBase, CombineBases},
 	    {MatchesNamed, CombineNamedTypes},
 	    {UnequalMatchesVariant, CombineVariant},
 	    {UnequalMatchesNullOrUnknown, CombineNullOrUnknown},

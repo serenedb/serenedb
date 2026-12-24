@@ -21,7 +21,10 @@
 #include "iresearch/planner/definition_recorder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
+#include "catalog/builtin.h"
+#include "catalog/source.h"
 #include "catalog/tree.h"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -29,6 +32,8 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -43,6 +48,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
 namespace {
@@ -50,12 +56,6 @@ namespace {
 using sdb::catalog::TreeReader;
 using sdb::catalog::TreeVisitor;
 using sdb::catalog::VisitTree;
-
-Reference ReferenceTo(const sdb::catalog::Object& object) {
-  const auto& header = object.header;
-  return sdb::catalog::IsBuiltin(header.oid) ? Reference{.builtin = header.kind}
-                                             : Reference{.oid = header.oid};
-}
 
 [[noreturn]] void ThrowUnknown(std::string_view name) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -115,7 +115,24 @@ std::vector<uint32_t> NodesOf(const ParsedExpression& tree) {
   return nodes;
 }
 
+std::string_view SchemaOfBuiltin(const sdb::catalog::Object& object) {
+  const auto& schema =
+    sdb::catalog::Builtins::Get().Version().Find(object.header.parent);
+  return schema && schema->header.name != irs::StaticStrings::kPgCatalogSchema
+           ? std::string_view{schema->header.name}
+           : std::string_view{};
+}
+
 }  // namespace
+
+Reference ReferenceTo(const sdb::catalog::Object& object) {
+  const auto& header = object.header;
+  if (const auto* remote = sdb::catalog::RemoteTypeOf(object)) {
+    return {.oid = header.parent, .remote = remote->path};
+  }
+  return sdb::catalog::IsBuiltin(header.oid) ? Reference{.builtin = header.kind}
+                                             : Reference{.oid = header.oid};
+}
 
 uint32_t DefinitionRecorder::NextNode() {
   _answers.emplace_back();
@@ -141,7 +158,7 @@ void DefinitionRecorder::Meets(sdb::catalog::Oid oid) {
 }
 
 void DefinitionRecorder::Uses(const sdb::catalog::Object& object) {
-  const auto oid = object.header.oid;
+  const auto oid = ReferenceTo(object).oid;
   if (!sdb::catalog::IsBuiltin(oid) && !absl::c_linear_search(_used, oid)) {
     _used.push_back(oid);
   }
@@ -154,10 +171,19 @@ void DefinitionRecorder::Found(uint32_t node,
     Uses(object);
     return;
   }
-  Meets(object.header.oid);
-  auto& reference = _answers[node].reference;
-  reference = ReferenceTo(object);
+  auto reference = ReferenceTo(object);
   reference.any_overload = any_overload;
+  Meets(reference.oid);
+  Refer(node, std::move(reference), object);
+}
+
+void DefinitionRecorder::Refer(uint32_t node, Reference reference,
+                               const sdb::catalog::Object& object) {
+  auto& answer = _answers[node];
+  answer.builtin_schema = reference.builtin == sdb::catalog::Kind::None
+                            ? std::string_view{}
+                            : SchemaOfBuiltin(object);
+  answer.reference = std::move(reference);
 }
 
 void DefinitionRecorder::Found(uint32_t node, Reference reference,
@@ -170,6 +196,7 @@ void DefinitionRecorder::Found(uint32_t node, Reference reference,
     answer.read.assign(seen.columns.size(), false);
   }
   seen.complete = answer.seen.complete;
+  seen.starred = answer.seen.starred;
   answer.seen = std::move(seen);
 }
 
@@ -182,8 +209,12 @@ void DefinitionRecorder::FoundInTree(uint32_t node, uint32_t rows_of) {
 void DefinitionRecorder::Mark(uint32_t node,
                               const sdb::catalog::Object& object,
                               sdb::catalog::Oid oid) {
-  auto& reference = _answers[node].reference;
+  const auto& reference = _answers[node].reference;
   auto found = ReferenceTo(object);
+  if (!found.remote.empty()) {
+    Meets(found.oid);
+    return;
+  }
   if (found.oid != 0) {
     found.oid = oid;
   }
@@ -194,7 +225,7 @@ void DefinitionRecorder::Mark(uint32_t node,
               "objects"));
   }
   Meets(object.header.oid);
-  reference = std::move(found);
+  Refer(node, std::move(found), object);
 }
 
 void DefinitionRecorder::Read(uint32_t node, uint32_t column) {
@@ -232,17 +263,20 @@ void DefinitionRecorder::Star(uint32_t node) {
     return;
   }
   _has_star = true;
+  auto& seen = _answers[node].seen;
   if (_stars == Stars::OfToday) {
     ReadAll(node);
-    _answers[node].seen.complete = true;
+    seen.complete = true;
+  } else {
+    seen.starred = true;
   }
 }
 
 void DefinitionRecorder::Column(uint32_t node, sdb::catalog::Oid column,
-                                uint32_t part) {
+                                uint32_t fields) {
   auto& answer = _answers[node];
   answer.column = column;
-  answer.part = part;
+  answer.fields = fields;
 }
 
 uint32_t DefinitionRecorder::DotCall(uint32_t node) {
@@ -299,6 +333,7 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
     .schema = answer.seen.schema,
     .name = answer.seen.name,
     .complete = answer.seen.complete,
+    .starred = answer.seen.starred,
   };
   for (size_t i = 0; i < answer.read.size(); ++i) {
     if (answer.read[i]) {
@@ -314,6 +349,7 @@ void DefinitionRecorder::Share() {
   const auto take = [&](Answer& to, const Answer& from) {
     if (!to.reference && !to.in_tree) {
       to.reference = from.reference;
+      to.builtin_schema = from.builtin_schema;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
@@ -321,7 +357,7 @@ void DefinitionRecorder::Share() {
     }
     if (to.column == 0) {
       to.column = from.column;
-      to.part = from.part;
+      to.fields = from.fields;
     }
     if (!to.order) {
       to.order = from.order;
@@ -342,6 +378,16 @@ void DefinitionRecorder::WriteOrders(std::vector<OrderByNode>& orders) {
   }
 }
 
+template<typename Node>
+void DefinitionRecorder::TakeReference(Node& node, Answer& answer) {
+  node.reference = std::move(answer.reference);
+  if (node.reference.builtin != sdb::catalog::Kind::None) {
+    auto name = node.GetQualifiedName().name;
+    node.SetQualifiedName(
+      QualifiedName{Identifier{answer.builtin_schema}, std::move(name)});
+  }
+}
+
 void DefinitionRecorder::WriteNode(ParsedExpression& node) {
   if (node.node == 0) {
     return;
@@ -350,19 +396,19 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
   switch (node.GetExpressionClass()) {
     case ExpressionClass::FUNCTION: {
       auto& function = node.Cast<FunctionExpression>();
-      if (answer.reference) {
-        function.reference = std::move(answer.reference);
-      } else if (!function.reference && !answer.in_tree &&
-                 !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
-        ThrowUnknown(function.FunctionName());
-      }
-      auto& arguments = function.GetArgumentsMutable();
       if (answer.dot_call != 0) {
         auto column = QualifierOf(function, answer.dot_call);
         WriteNode(*column);
         TakeQualifier(function, std::move(column));
       }
-      absl::c_move(answer.arguments, std::back_inserter(arguments));
+      if (answer.reference) {
+        TakeReference(function, answer);
+      } else if (!function.reference && !answer.in_tree &&
+                 !ExpressionBinder::IsUnnestFunction(function.FunctionName())) {
+        ThrowUnknown(function.FunctionName());
+      }
+      absl::c_move(answer.arguments,
+                   std::back_inserter(function.GetArgumentsMutable()));
       if (auto& order_bys = function.OrderByMutable()) {
         WriteOrders(order_bys->orders);
       }
@@ -371,7 +417,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
     case ExpressionClass::WINDOW: {
       auto& window = node.Cast<WindowExpression>();
       if (answer.reference) {
-        window.reference = std::move(answer.reference);
+        TakeReference(window, answer);
       } else if (!window.reference) {
         ThrowUnknown(window.FunctionName());
       }
@@ -382,7 +428,7 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
     case ExpressionClass::TYPE: {
       auto& type = node.Cast<TypeExpression>();
       if (answer.reference) {
-        type.reference = std::move(answer.reference);
+        TakeReference(type, answer);
       } else if (!type.reference &&
                  type.GetBoundType().id() == LogicalTypeId::INVALID) {
         ThrowUnknown(type.GetTypeName());
@@ -393,12 +439,21 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
       auto& literal = node.Cast<ConstantExpression>().GetLiteralMutable();
       literal.named_oid = answer.reference.oid;
       literal.named_builtin = answer.reference.builtin;
+      if (!answer.builtin_schema.empty()) {
+        const auto name = QualifiedName::TryParse(
+          std::string_view{literal.text}.substr(0, EndOfName(literal.text)));
+        if (name && !name->IsQualified()) {
+          literal.text = absl::StrCat(answer.builtin_schema, ".", literal.text);
+        }
+      }
       break;
     }
     case ExpressionClass::COLUMN_REF: {
       auto& column = node.Cast<ColumnRefExpression>();
-      column.column = answer.column;
-      column.column_part = answer.part;
+      if (answer.column != 0 || !IsKeyword(column)) {
+        column.column = answer.column;
+      }
+      column.fields = answer.fields;
       break;
     }
     case ExpressionClass::STAR:
@@ -497,6 +552,8 @@ void DefinitionRecorder::Write(QueryNode& tree) {
   WriteInto(tree);
   Forget(tree);
 }
+
+void ForgetText(ParsedExpression& tree) { Forget(tree); }
 
 void ForgetText(QueryNode& tree) { Forget(tree); }
 

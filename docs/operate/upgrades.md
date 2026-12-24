@@ -24,7 +24,7 @@ The WAL holds every committed transaction of the server: the changes to the cata
 - **Older release, newer WAL:** an older release reads a WAL written by a newer one as long as the WAL uses no feature the older release lacks. Otherwise the older release refuses it; it never reads it wrongly. A text search dictionary or an index definition that uses an option the older release does not know is refused the same way.
 - **Breaks:** a release that can't read a WAL written by earlier releases says so in its release notes.
 - **Integrity:** every WAL record records a CRC32C checksum. A record cut off by a crash at the end of the WAL is dropped when the server starts. The server replays the WAL when it starts, so a record whose checksum does not match, or an intact record that the release cannot read, stops the server from starting; its log names the file and the error.
-- **Foreign servers:** a server keeps the options it was created with. An option that a later release adds takes its default for servers created before it. If the connector no longer accepts an option a server has, that server fails to connect at startup and the error is logged; the rest of the server starts, and the foreign server can be dropped and created again.
+- **Foreign servers:** a server keeps the options it was created with. An option that a later release adds takes its default for servers created before it. If the connector no longer accepts an option a server has, the statements that use this foreign server fail with the error. SereneDB starts all the same, because it connects to a foreign server when a statement first uses it, and the foreign server can be dropped and created again.
 
 ## Server directory
 

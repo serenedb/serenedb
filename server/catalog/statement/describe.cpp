@@ -26,6 +26,7 @@
 
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <vector>
 
 #include "catalog/builtin.h"
@@ -76,34 +77,6 @@ std::string NameOfPart(const Lookup& names, const Object& object, NameSet set,
            : names.NameFor(view.SchemaOf(object), set, name);
 }
 
-std::string TypeName(const Lookup& names, const duckdb::LogicalType& type) {
-  if (type.id() == duckdb::LogicalTypeId::LIST && !type.IsNamed() &&
-      type.HasParameters()) {
-    return absl::StrCat(
-      TypeName(names, duckdb::ListType::GetChildType(type)), "[]");
-  }
-  const auto& view = names.View();
-  if (!IsBuiltin(type.Oid())) {
-    if (const auto& own = view.Holding(type.Oid())) {
-      return NameOfPart(names, *own, NameSet::Types, own->header.name);
-    }
-  }
-  return Printer{view, names.Scope().place}.SqlType(type);
-}
-
-std::string DescribeFunction(const Lookup& names, const Object& function) {
-  std::vector<std::string> types;
-  for (const auto& parameter :
-       function.As<FunctionDefinition>().parameters) {
-    if (parameter.IsInput()) {
-      types.push_back(parameter.type ? TypeName(names, *parameter.type)
-                                     : "unknown");
-    }
-  }
-  return absl::StrCat("function ", NameOf(names, function), "(",
-                      absl::StrJoin(types, ","), ")");
-}
-
 template<typename Parts>
 const auto* PartWith(const Parts& parts, Oid oid) noexcept {
   const auto it =
@@ -131,10 +104,9 @@ std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
       return absl::StrCat("constraint ", constraint->name, " on ",
                           Describe(names, object));
     }
-    const auto key =
-      absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
-        return constraint.index == part;
-      });
+    const auto key = absl::c_find_if(
+      table->constraints,
+      [&](const Constraint& constraint) { return constraint.index == part; });
     if (key != table->constraints.end()) {
       return absl::StrCat(
         "index ", NameOfPart(names, object, NameSet::Relations, key->name));
@@ -156,7 +128,11 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
   const auto& view = names.View();
   switch (object.header.kind) {
     case Kind::Function:
-      return DescribeFunction(names, object);
+    case Kind::ScalarFunction:
+    case Kind::Aggregate:
+    case Kind::WindowFunction:
+    case Kind::TableFunction:
+      return absl::StrCat("function ", SignatureOf(names, object));
     case Kind::Trigger:
       return absl::StrCat("trigger ", object.header.name, " on ",
                           Describe(names, view.Get(object.header.parent)));
@@ -176,14 +152,12 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
       const auto in =
         privileges.schema == 0
           ? std::string{}
-          : absl::StrCat(" in ",
-                         Describe(names, view.Get(privileges.schema)));
-      return absl::StrCat("default privileges on new ",
-                          privileges.objects == Kind::Table
-                            ? "relation"
-                            : RightsOf(privileges.objects).noun,
-                          "s belonging to ",
-                          Describe(names, view.Get(privileges.role)), in);
+          : absl::StrCat(" in ", Describe(names, view.Get(privileges.schema)));
+      return absl::StrCat(
+        "default privileges on new ",
+        privileges.objects == Kind::Table ? "relation"
+                                          : RightsOf(privileges.objects).noun,
+        "s belonging to ", Describe(names, view.Get(privileges.role)), in);
     }
     case Kind::WrapperGrants: {
       const auto wrapper = object.As<WrapperGrantsDefinition>().wrapper;
@@ -193,6 +167,59 @@ std::string Describe(const Lookup& names, const Object& object, Oid part) {
     default:
       return absl::StrCat(NounOf(object), " ", NameOf(names, object));
   }
+}
+
+std::string DescribeDependent(const Lookup& names, const Object& dependent) {
+  return names.Sees(dependent) ? Describe(names, dependent) : OtherObjects(1);
+}
+
+std::string OtherObjects(size_t count) {
+  return count == 1 ? std::string{"1 other object"}
+                    : absl::StrCat(count, " other objects");
+}
+
+std::string TypeName(const Lookup& names, const duckdb::LogicalType& type) {
+  if (type.id() == duckdb::LogicalTypeId::LIST && !type.IsNamed() &&
+      type.HasParameters()) {
+    return absl::StrCat(TypeName(names, duckdb::ListType::GetChildType(type)),
+                        "[]");
+  }
+  const auto& view = names.View();
+  if (!IsBuiltin(type.Oid())) {
+    if (const auto& own = view.Holding(type.Oid())) {
+      return NameOfPart(names, *own, NameSet::Types, own->header.name);
+    }
+  }
+  return Printer{view, names.Scope().place}.SqlType(type);
+}
+
+std::string SignatureOf(const Lookup& names, const Object& function) {
+  std::vector<std::string> types;
+  if (const auto* own = function.If<FunctionDefinition>()) {
+    for (const auto& parameter : own->parameters) {
+      if (parameter.IsInput()) {
+        types.push_back(parameter.type ? TypeName(names, *parameter.type)
+                                       : "unknown");
+      }
+    }
+  } else if (const auto* only = OnlySignature(function)) {
+    for (size_t i = 0; i != only->GetPositionalParameterCount(); ++i) {
+      types.push_back(TypeName(names, only->GetParameter(i).GetType()));
+    }
+  } else {
+    return NameOf(names, function);
+  }
+  return absl::StrCat(NameOf(names, function), "(", absl::StrJoin(types, ","),
+                      ")");
+}
+
+const duckdb::FunctionSignature* OnlySignature(const Object& builtin) {
+  return irs::Resolve<BuiltinFunctionAxis>(
+    builtin.header.kind, [&]<typename D> -> const duckdb::FunctionSignature* {
+      const auto& overloads = builtin.As<D>().functions.functions;
+      return overloads.size() == 1 ? &overloads.front()->GetSignature()
+                                   : nullptr;
+    });
 }
 
 }  // namespace sdb::catalog

@@ -94,19 +94,20 @@ std::string LocalUserName(uint32_t uid) {
 }
 
 std::vector<std::string> ReloadAuthConfig() {
-  auto& config = irs::Runtime::Get().Config();
   std::vector<std::string> errors;
-  std::string text;
-  if (auto error = hba::LoadHbaFile(text); error.empty()) {
-    config.SetOptionByName("hba", duckdb::Value{text});
-  } else {
-    errors.push_back(std::move(error));
-  }
-  if (auto error = hba::LoadIdentFile(text); error.empty()) {
-    config.SetOptionByName("sdb_ident", duckdb::Value{std::move(text)});
-  } else {
-    errors.push_back(std::move(error));
-  }
+  const auto reload = [&](std::string_view setting,
+                          std::string (*load)(std::string&)) {
+    std::string text;
+    if (auto error = load(text); !error.empty()) {
+      errors.push_back(std::move(error));
+      return;
+    }
+    irs::Runtime::Get().Config().SetOption(
+      *duckdb::RuntimeConfig::GetOptionByName(setting),
+      duckdb::Value{std::move(text)});
+  };
+  reload("hba", hba::LoadHbaFile);
+  reload("sdb_ident", hba::LoadIdentFile);
   return errors;
 }
 

@@ -103,6 +103,25 @@ vrd.vm	vrd.meat	2	n
 vrd.vn	vrd.meat	0	n
 
 
+# A column belongs to its own table, also when another name differs only in case.
+statement ok
+CREATE TABLE vrd."BONE" (id int, len int);
+
+
+statement ok
+CREATE VIEW vrd.vcase AS SELECT x.len FROM vrd."BONE" x CROSS JOIN vrd.bone y;
+
+
+query
+SELECT d.refobjid::regclass::text AS ref, d.refobjsubid
+FROM pg_rewrite r JOIN pg_depend d ON d.classid = 'pg_rewrite'::regclass AND d.objid = r.oid
+WHERE r.ev_class = 'vrd.vcase'::regclass AND d.deptype = 'n' ORDER BY d.refobjsubid;
+----
+ref	refobjsubid
+vrd.bone	0
+vrd."BONE"	2
+
+
 statement ok
 CREATE SEQUENCE vrd.s2;
 

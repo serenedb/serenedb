@@ -68,7 +68,7 @@ connection con2
 statement error
 commit
 ----
-<REGEX>:.*Conflict_409.*
+<REGEX>:.*HTTP 409 \(Conflict\).*
 
 
 query

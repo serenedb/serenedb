@@ -40,12 +40,15 @@ struct ObjectName {
   Oid oid = 0;
 };
 
-NameSet SetOf(Kind kind) noexcept;
+bool IsComposite(const Object& object) noexcept;
+bool HasBaseType(const Object& object) noexcept;
 std::vector<ObjectName> NamesOf(const Object& object, Oid schema);
 
 std::string_view NounOf(Kind kind) noexcept;
 std::string_view NounOf(NameSet set) noexcept;
 std::string_view NounOf(const Object& object) noexcept;
+std::string NotSupportedFor(Kind relation);
+[[noreturn]] void ThrowCannotOpen(std::string_view relation, Kind kind);
 int MissingCodeOf(NameSet set) noexcept;
 
 std::string FunctionName(std::string_view name,

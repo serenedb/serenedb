@@ -448,7 +448,8 @@ struct Scanned {
 };
 
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
-                const SnapshotHeader& snapshot, bool exists, Log::Apply apply) {
+                const SnapshotHeader& snapshot, bool required,
+                Log::Apply apply) {
   Scanned scanned{
     .first = snapshot.number,
     .first_begin = snapshot.begin,
@@ -468,7 +469,7 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
     if (!version) {
       bytes.reset();
     }
-    if (first && !bytes && exists && snapshot.clean == 0) {
+    if (first && !bytes && required) {
       ThrowDamaged(dir,
                    absl::StrCat("the snapshot continues in WAL file ", number,
                                 ", which is missing: the commits after "
@@ -549,11 +550,8 @@ bool Log::HoldsPast(duckdb::FileSystem& fs, const std::string& dir,
                     const Head& head, Inert inert) {
   bool past = false;
   ScanWal(fs, dir,
-          {.covered = head.covered,
-           .number = head.number,
-           .begin = head.begin,
-           .clean = head.clean},
-          true, [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
+          {.covered = head.covered, .number = head.number, .begin = head.begin},
+          false, [&](std::span<uint8_t> payload, duckdb::StorageVersion) {
             past = past || !inert(payload);
           });
   return past;
@@ -604,30 +602,25 @@ void Log::Copy(duckdb::FileSystem& fs, const std::string& from,
   fs.CopyFile(from, to);
 }
 
-void Log::Discard(duckdb::FileSystem& fs, const std::string& dir,
-                  const std::string& snapshot) {
-  const auto head = ReadHead(fs, snapshot);
-  if (!head) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
-                    ERR_MSG("could not discard the WAL after snapshot \"",
-                            snapshot, "\": it does not exist"));
-  }
+void Log::StartOver(duckdb::FileSystem& fs, const std::string& dir,
+                    uint64_t number) {
   fs.CreateDirectoryExtended(
     dir, {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
   RemoveLogFiles(fs, dir);
-  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(head->number))));
+  FillChunk(*CreateChunkFile(fs, fs.JoinPath(dir, ChunkName(number))));
   fs.SyncDirectory(dir);
 }
 
 void Log::Create(duckdb::FileSystem& fs, const std::string& dir,
                  const std::string& snapshot, const Identity& identity,
                  uint64_t oids, std::span<const RecordBuffer> records) {
-  RemoveLogFiles(fs, dir);
-  const auto header = HeaderOf(identity, oids, true);
+  const bool remote = duckdb::Path::IsRemote(snapshot);
+  const auto header = HeaderOf(identity, oids, remote);
   const auto write = [&](duckdb::FileHandle& file) {
     WriteRecords(file, header, SegmentsRecord({}), records);
   };
-  if (duckdb::Path::IsRemote(snapshot)) {
+  StartOver(fs, dir, header.number);
+  if (remote) {
     irs::CreateWhole(fs, snapshot, write);
   } else {
     irs::WriteWhole(fs, snapshot, write, true);
@@ -653,7 +646,7 @@ void Log::Restore(duckdb::FileSystem& fs, const std::string& pin,
       WriteRecords(file, header, past.segments, past.records);
     },
     true);
-  Discard(fs, dir, snapshot);
+  StartOver(fs, dir, header.number);
 }
 
 Log::Log(duckdb::FileSystem& fs, std::string dir, std::string snapshot)

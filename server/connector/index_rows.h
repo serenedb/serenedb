@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/bound_statement.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -42,6 +43,10 @@ struct IndexRows {
   duckdb::BoundStatement fill;
   std::shared_ptr<const search::FileManifest> manifest;
 };
+
+duckdb::BoundStatement BindRowsOf(duckdb::Binder& binder,
+                                  const catalog::Object& view);
+duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan);
 
 std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
                                        const catalog::Object& view,

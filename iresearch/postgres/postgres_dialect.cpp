@@ -123,6 +123,7 @@ constinit const SqlDialect kPostgresDialect{
   .no_column = "NULL::boolean",
   .text_collation = "C",
   .compares_nulls = true,
+  .describes_commands = true,
   .append_constant = AppendConstant,
   .append_field = AppendField,
   .append_order = AppendOrder,

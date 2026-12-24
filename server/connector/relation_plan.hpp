@@ -65,6 +65,8 @@ struct ConflictReplace {
 };
 
 std::string_view NameOf(const catalog::Relation& relation) noexcept;
+catalog::Kind KindOf(const catalog::Relation& relation) noexcept;
+const catalog::TableDefinition* TableOf(const catalog::LocalRelation& relation);
 uint32_t PositionOf(const catalog::TableDefinition& table, catalog::Oid oid);
 std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
                                       const catalog::Relation& relation);

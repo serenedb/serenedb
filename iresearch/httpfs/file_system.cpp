@@ -200,10 +200,8 @@ void FileState::Abandon() {
 std::shared_ptr<QueryState> QueryState::Get(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
-  if (!context) {
-    return std::make_shared<QueryState>();
-  }
-  return context->registered_state->GetOrCreate<QueryState>("http_state");
+  const auto make = [] { return std::make_shared<QueryState>(); };
+  return context ? context->http_state.Get(make) : make();
 }
 
 std::shared_ptr<FileState> QueryState::File(const std::string& path) {
@@ -220,7 +218,7 @@ void QueryState::Forget(const std::string& path) {
   _files.erase(path);
 }
 
-void QueryState::QueryEnd(duckdb::ClientContext&) {
+void QueryState::QueryEnd() {
   for (auto* counters : {&stats, &azure}) {
     for (auto& requests : counters->requests) {
       requests.store(0, std::memory_order_relaxed);
@@ -230,11 +228,12 @@ void QueryState::QueryEnd(duckdb::ClientContext&) {
   }
   stats_used.store(false, std::memory_order_relaxed);
   azure_used.store(false, std::memory_order_relaxed);
+  metadata.Clear();
   absl::MutexLock lock{&_mutex};
   _files.clear();
 }
 
-void QueryState::WriteProfilingInformation(std::string* out) {
+void QueryState::WriteProfilingInformation(std::string* out) const {
   constexpr duckdb::idx_t kWidth = 35;
   auto line = [&](std::string_view text) {
     absl::StrAppend(out, "││", duckdb::QueryProfiler::DrawPadded(text, kWidth),
@@ -303,11 +302,9 @@ void MetadataCache::Erase(std::string_view path) {
   _entries.erase(path);
 }
 
-void MetadataCache::QueryEnd(duckdb::ClientContext&) {
-  if (!_global) {
-    absl::MutexLock lock{&_mutex};
-    _entries.clear();
-  }
+void MetadataCache::Clear() {
+  absl::MutexLock lock{&_mutex};
+  _entries.clear();
 }
 
 RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
@@ -562,9 +559,8 @@ void RemoteFileSystem::Initialize(
   if (opener) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
-    } else if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-      cache = context->registered_state->GetOrCreate<MetadataCache>(
-        "http_cache", false);
+    } else if (duckdb::FileOpener::TryGetClientContext(opener)) {
+      cache = {handle.query, &handle.query->metadata};
     }
   }
   const bool reading = handle.flags.OpenForReading();

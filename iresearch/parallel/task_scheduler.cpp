@@ -897,7 +897,7 @@ bool TaskScheduler::HasWorkers() const {
 
 idx_t TaskScheduler::QueryThreads(ClientContext &context) {
 	const auto pool = GetScheduler(context).NumberOfThreads();
-	const auto &cap = ClientConfig::GetConfig(context).threads;
+	const auto &cap = context.config.threads;
 	return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
 }
 

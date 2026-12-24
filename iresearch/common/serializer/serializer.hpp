@@ -36,6 +36,10 @@ protected:
 public:
 	virtual ~Serializer() = default;
 
+	bool IsText() const noexcept {
+		return serialize_enum_as_string;
+	}
+
 	class List {
 		friend Serializer;
 

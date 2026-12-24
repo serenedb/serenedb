@@ -55,9 +55,9 @@ n
 statement error
 DROP SECRET clu_sec_${__DATABASE__};
 ----
-db error: ERROR: cannot drop secret clu_sec_<slt:ignore> because other objects depend on it
-DETAIL: server clu_cat_<slt:ignore> depends on secret clu_sec_<slt:ignore>
-HINT: Use CREATE OR REPLACE PERSISTENT SECRET to change it, or ALTER SERVER to use another one.
+db error: ERROR: cannot drop secret pg_temp.clu_sec_<slt:ignore> because other objects depend on it
+DETAIL: server pg_temp.clu_cat_<slt:ignore> depends on secret pg_temp.clu_sec_<slt:ignore>
+HINT: Use CREATE OR REPLACE SECRET to change it, or ALTER SERVER to use another one.
 
 
 statement ok

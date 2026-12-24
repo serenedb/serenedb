@@ -64,7 +64,9 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `08000` | `connection_exception` | A read of a file over HTTP gets an error status, as in `HTTP GET error on 'http://host/x.csv' (HTTP 401 Unauthorized)` |
-| `08006` | `connection_failure` | A subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
+| `08001` | `sqlclient_unable_to_establish_sqlconnection` | A [foreign server](./sql/statements/create-server.md) or an attached database cannot be reached or refuses the login: `could not connect to server "shop": connection refused` |
+| `08006` | `connection_failure` | A foreign server or an attached database closes the connection: `server "shop" closed the connection`. Also, a subscription cannot reach its publisher or loses the connection: `subscription "s" could not connect to the publisher` |
+| `08007` | `transaction_resolution_unknown` | A foreign server or an attached database does not answer a commit: `server "shop" did not confirm the commit`. The changes may be there or not, so check the data before you make them again |
 | `08P01` | `protocol_violation` | A client sends a message the protocol does not allow, such as `bind message supplies 0 parameters, but prepared statement "s1" requires 1` |
 
 ### Class 0A: Feature not supported
@@ -279,8 +281,9 @@ The tables list the codes SereneDB returns, with the condition name of each code
 
 | Code | Name | Raised when |
 | --- | --- | --- |
-| `HV00D` | `fdw_invalid_option_name` | `CREATE SERVER` gives `serenedb_fdw` an option it does not take: `invalid option "bogus"` |
-| `HV00J` | `fdw_option_name_not_found` | `CREATE SERVER` leaves out an option that `serenedb_fdw` needs: `option "path" is required for serenedb_fdw` |
+| `HV000` | `fdw_error` | ClickHouse refuses a statement with an error that has no other code in this list. The message starts with `ClickHouse error` and has the code ClickHouse gives it |
+| `HV00D` | `fdw_invalid_option_name` | `CREATE SERVER`, `ALTER SERVER` or `ATTACH` gives an option that the connector does not know: `invalid option "bogus"` |
+| `HV00J` | `fdw_option_name_not_found` | An option that the connector needs is missing: `option "path" is required for server "archive"` |
 
 ### Class XX: Internal error
 

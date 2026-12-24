@@ -120,7 +120,7 @@ TIMESTAMP WITH TIME ZONE	2023-02-07 19:12:28+00
 
 # ISO 8601 timestamps with timezone offsets / Z should be inferred as TIMESTAMPTZ (issue #14919)
 # Plain timestamps without offset remain TIMESTAMP.
-# Mixed offset + plain (same field) fall back to VARCHAR — no single safe temporal type
+# Mixed offset + plain (same field) fall back to VARCHAR -- no single safe temporal type
 # (TIMESTAMPTZ would invent a session TZ for naive values; TIMESTAMP would drop offsets).
 
 # ISO 8601 with fractional seconds + Z suffix: "2023-02-07T19:12:28.123Z"
@@ -327,7 +327,7 @@ TIMESTAMP	2026-04-04 06:04:00	VARCHAR	2026-04-04T06:04:00Z
 
 # -----------------------------------------------------------------------------
 # Safety: %Y-%m-%dT%H:%M:%S must reject trailing TZ content
-# The format fallback chain in TransformFromStringWithFormat relies on this —
+# The format fallback chain in TransformFromStringWithFormat relies on this --
 # if strptime ever accepts trailing characters, TZ offsets would be silently
 # dropped instead of being parsed by a TZ-aware format.
 #

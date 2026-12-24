@@ -63,8 +63,9 @@ std::string LinkedToTable(const CatalogView& view, const Object& sequence) {
     case NameSet::Functions:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
-        ERR_MSG(NounOf(object), " ",
-                Printer{view, view.PlaceOf(object)}.Signature(object), in));
+        ERR_MSG("function ", object.header.name, "(",
+                Printer{view, view.PlaceOf(object)}.ArgumentTypes(object), ")",
+                in));
     default:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
@@ -127,11 +128,15 @@ const Object* RefreshJobOf(const Change& change, const Object& index) {
 }
 
 void Rename(Change& change, const Object& object, std::string new_name) {
-  if (new_name == object.header.name) {
-    RefuseOwnName(change.View(), object);
-  }
+  const auto& view = change.View();
+  const auto set = SetOf(object.header.kind);
   auto renamed = object;
   renamed.header.name = std::move(new_name);
+  if (set == NameSet::Functions || set == NameSet::Dictionaries) {
+    CheckNamesIn(change, renamed, view.Get(view.SchemaOf(object)));
+  } else if (renamed.header.name == object.header.name) {
+    RefuseOwnName(view, object);
+  }
   change.PutNamed(std::move(renamed));
 }
 
@@ -171,6 +176,16 @@ void SetSchema(Change& change, const Object& object, const Object& schema) {
   }
 }
 
+void RequirePassword(const RoleAccess& role, bool password_required) {
+  if (!password_required && !role.superuser) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("password_required=false is superuser-only"),
+      ERR_HINT("Subscriptions with the password_required option set to false "
+               "may only be created or modified by the superuser."));
+  }
+}
+
 void CheckNewOwner(const Change& change, const Object& object,
                    const Object& owner) {
   const auto& view = change.View();
@@ -181,6 +196,9 @@ void CheckNewOwner(const Change& change, const Object& object,
   }
   if (role.superuser) {
     return;
+  }
+  if (const auto* subscription = object.If<SubscriptionDefinition>()) {
+    RequirePassword(role, subscription->password_required);
   }
   Check(view, role, owner, AclMode::SetRole).Require();
   const auto new_owner = [&](Oid place) -> const RoleAccess& {

@@ -232,7 +232,8 @@ bool ExpressionBinder::PushCollation(ClientContext& context,
 }
 
 bool ExpressionBinder::HasOwnOrder(const LogicalType& type) {
-  return type.Oid() != 0 && sdb::catalog::IsBuiltin(type.Oid());
+  const auto oid = type.BaseOid();
+  return oid != 0 && sdb::catalog::IsBuiltin(oid);
 }
 
 CollationType ExpressionBinder::ComparisonCollationType(ExpressionType type) {

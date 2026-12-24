@@ -26,9 +26,7 @@
 #include <algorithm>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/types.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
@@ -40,6 +38,7 @@
 
 #include "backup/commit_gate.h"
 #include "catalog/definition.h"
+#include "catalog/dependents.h"
 #include "catalog/directory.h"
 #include "catalog/record.h"
 #include "catalog/references.h"
@@ -76,8 +75,6 @@ class [[nodiscard]] MutexSet final {
 };
 
 using Oids = irs::containers::FlatHashSet<Oid>;
-using ColumnTypes =
-  irs::containers::FlatHashMap<Oid, const duckdb::LogicalType*>;
 
 template<typename Each>
 void ForEachForeign(const Object* table, Each&& each) {
@@ -100,63 +97,15 @@ bool HasConstraint(const Object* table, Oid constraint) {
          });
 }
 
-ColumnTypes ColumnTypesOf(const Object& relation) {
-  ColumnTypes types;
-  const auto add = [&](const auto& columns) {
-    types.reserve(columns.size());
-    for (const auto& column : columns) {
-      types.try_emplace(column.oid, &column.type);
-    }
-  };
-  if (const auto* table = relation.If<TableDefinition>()) {
-    add(table->columns);
-  } else if (const auto* view = relation.If<ViewDefinition>()) {
-    add(view->columns);
-  }
-  return types;
-}
-
-Oids ChangedColumns(const Object& before, const Object& after) {
-  Oids changed;
-  const auto now = ColumnTypesOf(after);
-  for (const auto& [column, type] : ColumnTypesOf(before)) {
-    if (const auto it = now.find(column);
-        it == now.end() || *it->second != *type) {
-      changed.insert(column);
-    }
-  }
-  return changed;
-}
-
-bool SameSignature(const FunctionDefinition& a, const FunctionDefinition& b) {
-  return a.type == b.type && a.returns_set == b.returns_set &&
-         absl::c_equal(a.parameters, b.parameters,
-                       [](const Parameter& left, const Parameter& right) {
-                         return left.name == right.name &&
-                                left.mode == right.mode &&
-                                left.type == right.type &&
-                                !left.default_value == !right.default_value;
-                       }) &&
-         absl::c_equal(a.result, b.result,
-                       [](const ResultColumn& left, const ResultColumn& right) {
-                         return left.name == right.name &&
-                                left.type == right.type;
-                       });
-}
-
-std::vector<ReferenceKey> ReferencesTo(const CatalogVersion& version, Oid oid) {
-  std::vector<ReferenceKey> references;
-  version.ForEachReference(
-    oid, [&](const ReferenceKey& key) { references.push_back(key); });
-  return references;
-}
-
-bool HasUnseen(const CatalogVersion& own, const CatalogVersion& after,
-               Oid oid) {
-  return !absl::c_includes(ReferencesTo(own, oid), ReferencesTo(after, oid));
+bool IsExpanded(const Object& object) noexcept {
+  return object.header.kind == Kind::View ||
+         object.header.kind == Kind::Function;
 }
 
 bool LeadsToItself(const CatalogVersion& version, const Object& from) {
+  if (!IsExpanded(from)) {
+    return false;
+  }
   Oids seen;
   std::vector<const Object*> pending{&from};
   while (!pending.empty()) {
@@ -164,8 +113,7 @@ bool LeadsToItself(const CatalogVersion& version, const Object& from) {
     pending.pop_back();
     for (const auto& use : UsesOf(object)) {
       const auto& used = version.Holding(use.referenced);
-      if (!used || (used->header.kind != Kind::View &&
-                    used->header.kind != Kind::Function)) {
+      if (!used || !IsExpanded(*used)) {
         continue;
       }
       if (used->header.oid == from.header.oid) {
@@ -232,9 +180,9 @@ class Transaction::Commitment final {
   void CheckObjects(const Changes& changes, const CatalogVersion& installed,
                     const CatalogVersion& after) const;
   void CheckUses(const Changes& changes, const CatalogVersion& after,
-                 const Object& object) const;
-  void CheckUnseen(const Changes& changes, const CatalogVersion& after,
-                   Oid oid) const;
+                 const Object& object, bool own_definition) const;
+  void CheckUsers(const Changes& changes, const CatalogVersion& after,
+                  const Object& was, const Broken& broken) const;
   void CheckPlacement(const CatalogVersion& after, const Object& object) const;
   [[noreturn]] void Lose(const Object& object) const {
     _transaction.Lose(object.header.name);
@@ -294,9 +242,11 @@ void Transaction::Commitment::Merge(const Changes& changes, VersionPtr now,
   if (now == installed) {
     return;
   }
-  auto merged = changes.operations.empty()
-                  ? now
-                  : now->With(changes.operations, *changes.base);
+  auto merged = now;
+  if (!changes.operations.empty()) {
+    merged = now->With(changes.operations, *changes.base);
+    CheckObjects(changes, *now, *merged);
+  }
   if (installed) {
     irs::containers::ReserveMore(_transaction._kept, 2);
     _transaction._kept.push_back(std::move(installed));
@@ -443,72 +393,62 @@ void Transaction::Commitment::CheckCounters() const {
   if (!_transaction._writes.HasChanges()) {
     return;
   }
-  for (const auto* counter : _transaction._counters) {
+  for (const auto& [counter, oid] : _transaction._drawn) {
     const auto own = absl::c_count(_transaction._replacing, counter);
     if (counter->Replacements() != static_cast<uint32_t>(own)) {
-      _transaction.Lose({});
+      const auto* sequence = _transaction.Newest(oid);
+      _transaction.Lose(sequence ? std::string_view{sequence->header.name}
+                                 : std::string_view{});
     }
   }
 }
 
 void Transaction::Commitment::CheckUses(const Changes& changes,
                                         const CatalogVersion& after,
-                                        const Object& object) const {
-  Oids compared;
-  irs::containers::FlatHashMap<Oid, const Object*> relation_of_changed;
-  const auto fits = [&](const Object& seen, const Object& now) {
-    if (seen.header.kind != now.header.kind) {
-      return false;
-    }
-    switch (now.header.kind) {
-      case Kind::Type:
-        return false;
-      case Kind::Function:
-        return SameSignature(seen.As<FunctionDefinition>(),
-                             now.As<FunctionDefinition>());
-      case Kind::Table:
-      case Kind::View:
-        if (compared.insert(now.header.oid).second) {
-          for (const auto column : ChangedColumns(seen, now)) {
-            relation_of_changed.emplace(column, &seen);
-          }
-        }
-        return true;
-      default:
-        return true;
-    }
-  };
+                                        const Object& object,
+                                        bool own_definition) const {
   const auto uses = UsesOf(object);
+  const auto is_used = [&](const Broken& broken) {
+    auto use = absl::c_lower_bound(uses, Use{.referenced = broken.referenced});
+    while (use != uses.end() && use->referenced == broken.referenced) {
+      if (Breaks(broken, object, use->part)) {
+        return true;
+      }
+      ++use;
+    }
+    return false;
+  };
+  Oids compared;
   for (const auto& use : uses) {
     if (IsSession(use.referenced) != IsSession(object.header.oid)) {
       continue;
     }
     const auto& seen = changes.own->Holding(use.referenced);
-    const auto& now = after.Holding(use.referenced);
-    if (!seen && !now) {
+    if (!seen) {
       continue;
     }
-    if (!now ||
-        (seen && seen->definition != now->definition && !fits(*seen, *now))) {
-      Lose(seen ? *seen : object);
-    }
-  }
-  for (const auto& use : uses) {
-    if (const auto it = relation_of_changed.find(use.referenced);
-        it != relation_of_changed.end()) {
-      Lose(*it->second);
+    const auto& now = after.Holding(use.referenced);
+    if (!now || (own_definition && seen->definition != now->definition &&
+                 compared.insert(seen->header.oid).second &&
+                 absl::c_any_of(BrokenBy(*seen, *now), is_used))) {
+      Lose(*seen);
     }
   }
 }
 
-void Transaction::Commitment::CheckUnseen(const Changes& changes,
-                                          const CatalogVersion& after,
-                                          Oid oid) const {
-  if (HasUnseen(*changes.own, after, oid)) {
-    const auto& object = changes.base->Holding(oid);
-    _transaction.Lose(object ? std::string_view{object->header.name}
-                             : std::string_view{});
-  }
+void Transaction::Commitment::CheckUsers(const Changes& changes,
+                                         const CatalogVersion& after,
+                                         const Object& was,
+                                         const Broken& broken) const {
+  std::vector<ReferenceKey> seen;
+  changes.own->ForEachReference(
+    broken.referenced, [&](const ReferenceKey& key) { seen.push_back(key); });
+  after.ForEachReference(broken.referenced, [&](const ReferenceKey& key) {
+    if (!absl::c_binary_search(seen, key) &&
+        Breaks(broken, *after.Find(key.object), key.part)) {
+      Lose(was);
+    }
+  });
 }
 
 void Transaction::Commitment::CheckPlacement(const CatalogVersion& after,
@@ -533,11 +473,6 @@ void Transaction::Commitment::CheckPlacement(const CatalogVersion& after,
   } else if (const auto* membership = object.If<MembershipDefinition>()) {
     const auto* role = after.Roles().Find(membership->role);
     if (role && role->BelongsTo(membership->member)) {
-      Lose(object);
-    }
-  } else if (object.header.kind == Kind::View ||
-             object.header.kind == Kind::Function) {
-    if (LeadsToItself(after, object)) {
       Lose(object);
     }
   }
@@ -565,26 +500,25 @@ void Transaction::Commitment::CheckObjects(const Changes& changes,
     const auto& was = changes.base->Find(oid);
     const auto& own = changes.own->Find(oid);
     if (!own) {
-      CheckUnseen(changes, after, oid);
+      if (was) {
+        CheckUsers(changes, after, *was, {.referenced = oid});
+      }
       continue;
     }
     const auto& object = *after.Find(oid);
-    CheckUses(changes, after, object);
+    const bool own_definition = !was || was->definition != own->definition;
+    CheckUses(changes, after, object, own_definition);
     CheckPlacement(after, object);
-    if (!was || was->definition == own->definition) {
+    if (!own_definition) {
       continue;
     }
-    if (own->header.kind == Kind::Function || own->header.kind == Kind::Type) {
-      CheckUnseen(changes, after, oid);
-      continue;
+    if (LeadsToItself(after, object) && !LeadsToItself(*changes.own, object)) {
+      Lose(object);
     }
-    for (const auto part : PartsOf(*was)) {
-      if (changes.own->ObjectOfPart(part) == 0) {
-        CheckUnseen(changes, after, part);
+    if (was) {
+      for (const auto& broken : BrokenBy(*was, *own)) {
+        CheckUsers(changes, after, *was, broken);
       }
-    }
-    for (const auto column : ChangedColumns(*was, *own)) {
-      CheckUnseen(changes, after, column);
     }
   }
 }
@@ -668,24 +602,20 @@ bool Transaction::Commitment::Attempt() {
     if (ChangesTemporary()) {
       locks.Lock(_transaction._session.Objects()->commit_mutex);
       MergeTemporary();
-      CheckObjects(_temporary, *_installed_temporary,
-                   *_transaction._committing_temporary);
     }
     if (ChangesObjects()) {
       locks.Lock(transactions.ObjectsMutex());
       MergeStored();
-      CheckObjects(_stored, *_installed, *_transaction._committing);
       Encode();
     }
 
     std::vector<Moved> moved;
     std::vector<ProgressState> progress;
-    absl::c_sort(_transaction._advanced,
-                 [](const Advanced& a, const Advanced& b) {
-                   return a.object->header.oid < b.object->header.oid;
-                 });
+    absl::c_sort(
+      _transaction._advanced,
+      [](const Advanced& a, const Advanced& b) { return a.object < b.object; });
     for (const auto& advanced : _transaction._advanced) {
-      const auto* now = _transaction.Newest(advanced.object->header.oid);
+      const auto* now = _transaction.Newest(advanced.object);
       if (!now) {
         continue;
       }
@@ -758,7 +688,9 @@ void Transaction::Commitment::Finish(const Transactions::Placed& placed,
   if (_wrote_rows) {
     SDB_PARK_ONCE_ON_FAILURE("pause_search_commit_before_irs");
   }
-  if (!_transaction._advanced.empty()) {
+  if (absl::c_any_of(_transaction._advanced, [](const Advanced& advanced) {
+        return !advanced.wakes;
+      })) {
     SDB_PARK_ONCE_ON_FAILURE("pause_lsn_commit_before_publish");
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_commit_before_publish");
@@ -776,8 +708,9 @@ void Transaction::Commitment::Finish(const Transactions::Placed& placed,
                 *_transaction._committing_temporary);
   }
   for (const auto& advanced : _transaction._advanced) {
-    if (advanced.wakes) {
-      Wake(*advanced.object, &Running::Changed);
+    if (const auto* now =
+          advanced.wakes ? _transaction.Newest(advanced.object) : nullptr) {
+      Wake(*now, &Running::Changed);
     }
   }
   SDB_IF_FAILURE("crash_after_commit") { SDB_IMMEDIATE_ABORT(); }

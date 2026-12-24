@@ -1,6 +1,10 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 
 #include <absl/strings/str_cat.h>
+
+#include <span>
+
+#include "catalog/builtin.h"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/exception.hpp"
@@ -56,6 +60,14 @@ static void PushChild(std::vector<StackItem> &stack, const ParsedExpression &chi
 	}
 }
 
+static const ConstantExpression *CollationOf(std::span<const std::unique_ptr<ParsedExpression>> children) {
+	if (children.empty() || children.back()->GetExpressionClass() != ExpressionClass::CONSTANT ||
+	    children.back()->GetAlias() != "collation") {
+		return nullptr;
+	}
+	return &children.back()->Cast<ConstantExpression>();
+}
+
 std::string TypeExpression::ToString() const {
 	std::string output;
 	std::vector<StackItem> stack;
@@ -71,7 +83,13 @@ std::string TypeExpression::ToString() const {
 			auto &node = *item.node;
 			auto &type_name = node.qualified_name.name;
 			const bool plain = !node.qualified_name.IsQualified();
-			auto &params = node.children;
+			const auto *collation = CollationOf(node.children);
+			const std::span params {node.children.data(), node.children.size() - (collation ? 1 : 0)};
+			if (collation) {
+				stack.push_back(StackItem {
+				    nullptr, absl::StrCat(" COLLATE ",
+				                          SQLIdentifier::ToString(collation->GetLiteral().ToValue().ToString()))});
+			}
 
 			// LIST and ARRAY have special syntax
 			if (plain && type_name == "list" && params.size() == 1) {
@@ -105,13 +123,6 @@ std::string TypeExpression::ToString() const {
 				stack.push_back(StackItem {nullptr, ", "});
 				PushChild(stack, *params[0]);
 				stack.push_back(StackItem {nullptr, "MAP("});
-			} else if (plain && type_name == "varchar" && !params.empty() && params.back()->HasAlias() &&
-			           params.back()->GetAlias() == "collation") {
-				// Special case for VARCHAR with collation
-				auto &collate_expr = params.back()->Cast<ConstantExpression>();
-				stack.push_back(StackItem {
-				    nullptr, absl::StrCat("VARCHAR COLLATE ",
-				                          SQLIdentifier::ToString(collate_expr.GetLiteral().ToValue().ToString()))});
 			} else if (plain && type_name == "interval" && !params.empty()) {
 				// We ignore interval types parameters.
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
@@ -271,7 +282,9 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 				children.push_back(ConstantExpression::FromValue(modifier.value));
 			}
 		}
-		auto result = std::make_unique<TypeExpression>(type.Name(), std::move(children));
+		const auto &builtin = sdb::catalog::Builtins::Get().Version().Find(type.Oid());
+		auto result =
+		    std::make_unique<TypeExpression>(builtin ? builtin->header.name : type.Name(), std::move(children));
 		result->reference.oid = type.Oid();
 		result->bound_type = type;
 		return result;

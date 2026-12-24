@@ -104,9 +104,9 @@ class Granting {
       _database = change.Names().Scope().place;
     }
     const auto& view = change.View();
-    if (!Check(view, grantor, object, AclMode::Own)) {
-      _roles = view.Stored().Roles().Inherited(
-        view.Roles().In(grantor, _database).role, _database);
+    const auto& acting = view.Roles().In(grantor, _database);
+    if (!acting.superuser) {
+      _roles = view.Stored().Roles().Inherited(acting.role, _database);
     }
   }
 
@@ -125,11 +125,15 @@ class Granting {
     Apply(header.grants, best, rights);
   }
 
-  void OnColumn(Header& header, const ColumnName& column,
-                AclMode rights) const {
+  bool MayGrant(AclMode rights, std::span<const Grant> of_object) const {
+    return BestGrantor(_roles, _owner, rights, of_object, {}).options == rights;
+  }
+
+  void OnColumn(Header& header, std::span<const Grant> of_object,
+                const ColumnName& column, AclMode rights) const {
     auto& part = PartOf(header, column.oid);
     const auto best =
-      BestGrantor(_roles, _owner, rights, header.grants, part.grants);
+      BestGrantor(_roles, _owner, rights, of_object, part.grants);
     if (best.options == AclMode::NoRights) {
       constexpr auto kAny = kColumnPrivileges | AclMode::Any;
       const auto& view = _change.View();
@@ -160,9 +164,8 @@ class Granting {
         ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED,
         absl::StrCat(amount, " privileges could be revoked for ", what));
     } else {
-      _change.Warn(
-        ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED,
-        absl::StrCat(amount, " privileges were granted for ", what));
+      _change.Warn(ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED,
+                   absl::StrCat(amount, " privileges were granted for ", what));
     }
   }
 
@@ -210,11 +213,9 @@ void ChangeGrants(Change& change, const Object& object,
                             object.header.name));
   }
   const Granting granting{change, object, request, grantor};
-  const auto columns =
-    ColumnNamesOf(change, object, !request.columns.empty());
+  const auto columns = ColumnNamesOf(change, object, !request.columns.empty());
   for (const auto& named : request.columns) {
-    static_cast<void>(
-      RequireColumnOf(change.Context(), object, named.column));
+    static_cast<void>(RequireColumnOf(change.Context(), object, named.column));
   }
   const auto& now = *change.Find(object.header.oid);
   auto header = now.header;
@@ -222,8 +223,10 @@ void ChangeGrants(Change& change, const Object& object,
     GiveGrants(header, owner);
     granting.OnObject(header, request.rights);
   }
+  const auto& of_object = now.header.grants;
   const auto implied =
     request.revoke ? request.rights & kColumnPrivileges : AclMode::NoRights;
+  const bool warns = !granting.MayGrant(implied, of_object);
   for (const auto& column : columns) {
     auto rights = implied;
     for (const auto& named : request.columns) {
@@ -231,12 +234,12 @@ void ChangeGrants(Change& change, const Object& object,
         rights |= named.rights;
       }
     }
-    const bool has_grants =
-      absl::c_any_of(header.parts, [&](const Part& part) {
-        return part.oid == column.oid && !part.grants.empty();
-      });
-    if (rights != AclMode::NoRights && (rights != implied || has_grants)) {
-      granting.OnColumn(header, column, rights);
+    const bool has_grants = absl::c_any_of(header.parts, [&](const Part& part) {
+      return part.oid == column.oid && !part.grants.empty();
+    });
+    if (rights != AclMode::NoRights &&
+        (rights != implied || has_grants || warns)) {
+      granting.OnColumn(header, of_object, column, rights);
     }
   }
   DropEmptyParts(header);
@@ -245,8 +248,8 @@ void ChangeGrants(Change& change, const Object& object,
 
 const Object& GrantsOfWrapper(Change& change, const Object& wrapper) {
   const auto name = WrapperGrantsName(wrapper.header.oid);
-  const auto existing = change.View().Stored().Find(
-    NameView{0, NameSet::WrapperGrants, name});
+  const auto existing =
+    change.View().Stored().Find(NameView{0, NameSet::WrapperGrants, name});
   if (existing != 0) {
     return *change.Find(existing);
   }
@@ -266,11 +269,11 @@ void ChangeDefaultGrants(Change& change, const DefaultGrantRequest& of,
   RefusePublicOption(request);
   const auto& view = change.View();
   const auto name = DefaultPrivilegesName(of.role, of.schema, of.objects);
-  const auto existing = view.VersionOf(of.database)
-                          .Find(NameView{of.database,
-                                         NameSet::DefaultPrivileges, name});
-  const auto initial = of.schema == 0 ? OwnGrants(of.objects, of.role)
-                                      : std::vector<Grant>{};
+  const auto existing =
+    view.VersionOf(of.database)
+      .Find(NameView{of.database, NameSet::DefaultPrivileges, name});
+  const auto initial =
+    of.schema == 0 ? OwnGrants(of.objects, of.role) : std::vector<Grant>{};
   auto object = [&] -> Object {
     if (existing != 0) {
       return *change.Find(existing);

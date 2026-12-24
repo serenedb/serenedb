@@ -82,10 +82,10 @@ struct IcebergToken {
 };
 
 irs::http::Options HttpOptionsOf(duckdb::ClientContext& context);
-void CheckIcebergLogin(duckdb::ClientContext& context,
-                       const IcebergCredentials& credentials);
+void LogGuessedServer(duckdb::ClientContext& context,
+                      const IcebergCredentials& credentials);
 IcebergToken FetchIcebergToken(const IcebergCredentials& credentials,
-                               const irs::http::Options& options);
+                               irs::http::Options options);
 std::shared_ptr<irs::cloud::TokenSource> GoogleTokens(
   const IcebergCredentials& credentials, const irs::http::Options& options);
 [[noreturn]] void ThrowNoGoogleLogin();

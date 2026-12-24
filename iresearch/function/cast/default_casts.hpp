@@ -218,6 +218,8 @@ struct DefaultCasts {
 	DUCKDB_API static BoundCastInfo GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,
 	                                                       const LogicalType &target);
 
+	static BoundCastInfo Reinterpreting(BoundCastInfo cast);
+
 	DUCKDB_API static BoundCastInfo StringToListCast(BindCastInput &input, const LogicalType &target,
 	                                                 char array_delimiter);
 

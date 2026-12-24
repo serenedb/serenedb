@@ -1,6 +1,7 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -41,6 +42,7 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	}
 
 	auto query_location = col_ref.GetQueryLocation();
+	auto keyword = accept_sql_value_functions ? KeywordFunction(col_ref) : nullptr;
 	auto column_names = col_ref.ColumnNames();
 	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
 	ErrorData not_a_parameter(ExceptionType::BINDER,
@@ -55,11 +57,8 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 		}
 	}
 
-	if (accept_sql_value_functions) {
-		std::unique_ptr<ParsedExpression> value_function = FunctionExpression::OfKeyword(column_names.back());
-		if (value_function) {
-			return BindExpression(value_function, depth, root_expression);
-		}
+	if (keyword) {
+		return BindExpression(keyword, depth, root_expression);
 	}
 
 	if (table_function_name.empty()) {

@@ -252,8 +252,8 @@ const SegmentReader& Segment::Reader() const {
   return *_reader.Get([&] {
     const auto& directory = Directory();
     return OpenReader(directory, _entry.files,
-                      ReadSegment(directory.Fs(),
-                                  directory.Root(), _entry.files));
+                      ReadSegment(directory.Fs(), directory.Root(),
+                                  _entry.files, directory.Renumber()));
   });
 }
 

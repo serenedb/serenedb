@@ -50,7 +50,7 @@
 #include <thread>
 #include <vector>
 
-#include "query/server_engine.h"
+#include "test_functions.h"
 #include "test_resources.hpp"
 
 namespace {
@@ -127,7 +127,7 @@ void RegisterProbes(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(std::move(never));
 }
 
-SDB_SQL_FUNCTIONS kProbes{"thread probes", &RegisterProbes};
+SDB_TEST_FUNCTIONS kProbes{"thread probes", &RegisterProbes};
 
 TEST(DuckDBThreads, SessionValueCapsItsQueries) {
   auto& scheduler = irs::Runtime::Get().Scheduler();

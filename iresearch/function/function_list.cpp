@@ -107,7 +107,6 @@ FunctionDescription Describe(const StaticFunction& function,
        StringUtil::SplitWithParentheses(parameters, ',')) {
     const std::pair<std::string_view, std::string_view> parts =
       absl::StrSplit(parameter, absl::MaxSplits("::", 1));
-    result.parameter_names.emplace_back(parts.first);
     result.parameter_types.push_back(
       parts.second.empty() ? LogicalType::ANY
                            : RuntimeConfig::ParseLogicalType(parts.second));

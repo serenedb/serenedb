@@ -43,14 +43,10 @@ namespace duckdb {
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Change;
-using sdb::catalog::Check;
 using sdb::catalog::DatabaseDefinition;
 using sdb::catalog::Kind;
-using sdb::catalog::NameSet;
-using sdb::catalog::NameView;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
-using sdb::catalog::SequenceDefinition;
 using sdb::catalog::ServerDefinition;
 
 namespace {
@@ -131,16 +127,30 @@ BoundStatement BindRename(Binder& binder, RenameInfo& info) {
     });
 }
 
-const Object& SchemaIn(Binder& binder, Oid place, const Identifier& name) {
-  const auto& version = binder.View().VersionOf(place);
-  const auto& schema =
-    version.Find(version.Find(NameView{place, NameSet::Schemas, name}));
-  if (!schema) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
-                    ERR_MSG("schema \"", name, "\" does not exist"));
+Oid SchemaFor(Binder& binder, const Object& object, const Identifier& schema) {
+  const auto& view = binder.View();
+  const auto& lookup = binder.GetLookup();
+  const auto place = view.PlaceOf(object);
+  const bool temporary = schema == sdb::catalog::kTemporarySchema;
+  std::vector<Identifier> parts;
+  if (!temporary && place != 0 && place != lookup.Scope().place) {
+    parts.emplace_back(view.Get(place).header.name);
   }
-  Check(binder.View(), binder.CheckAs(), *schema, AclMode::Create).Require();
-  return *schema;
+  parts.push_back(schema);
+  if (!temporary) {
+    static_cast<void>(
+      lookup.Get(sdb::catalog::NameSet::Schemas,
+                 {.name = QualifiedName::SchemaFromParts(parts)}));
+  }
+  parts.emplace_back(object.header.name);
+  const auto name = QualifiedName::FromParts(std::move(parts));
+  const auto to = lookup.WhereToCreate({.name = name}, false).schema;
+  if (temporary != (place == 0)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot move objects into or out of temporary schemas"));
+  }
+  return to;
 }
 
 BoundStatement BindSetSchema(Binder& binder, SetSchemaInfo& info) {
@@ -149,23 +159,14 @@ BoundStatement BindSetSchema(Binder& binder, SetSchemaInfo& info) {
   if (targets.elsewhere) {
     return *std::move(targets.elsewhere);
   }
-  const auto& view = binder.View();
-  const auto& first = view.Get(targets.objects.front());
+  const auto& first = binder.View().Get(targets.objects.front());
   if (first.header.kind == Kind::Index) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("cannot change schema of index \"", first.header.name, "\""),
       ERR_HINT("Change the schema of the table instead."));
   }
-  const auto place = view.PlaceOf(first);
-  if ((info.schema == sdb::catalog::kTemporarySchema) != (place == 0)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot move objects into or out of temporary schemas"));
-  }
-  const auto to = place == 0
-                    ? view.SchemaOf(first)
-                    : SchemaIn(binder, place, info.schema).header.oid;
+  const auto to = SchemaFor(binder, first, info.schema);
   return BindChange(binder, kCommand,
                     [objects = std::move(targets.objects),
                      to](Change& change) {
@@ -182,9 +183,6 @@ BoundStatement BindSetOwner(Binder& binder, SetOwnerInfo& info) {
   if (targets.elsewhere) {
     return *std::move(targets.elsewhere);
   }
-  if (info.target.type == ObjectType::Subscription) {
-    CheckSubscription(binder, binder.View().Get(targets.objects.front()));
-  }
   return BindChange(binder, kCommand,
                     [objects = std::move(targets.objects),
                      to = FindRole(binder, info.owner)->header.oid](
@@ -200,7 +198,7 @@ Oid PartOfComment(Binder& binder, const CommentInfo& info,
                   const Object& object) {
   if (!info.constraint.empty()) {
     if (object.header.kind == Kind::Table) {
-      return RequireConstraint(object, info.constraint).oid;
+      return RequireConstraint(object, info.constraint, "for table").oid;
     }
     const auto* type = object.If<sdb::catalog::TypeDefinition>();
     const auto part =
@@ -208,7 +206,7 @@ Oid PartOfComment(Binder& binder, const CommentInfo& info,
     if (part == 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("constraint \"", info.constraint, "\" of ",
+        ERR_MSG("constraint \"", info.constraint, "\" for ",
                 Describe(binder.GetLookup(), object), " does not exist"));
     }
     return part;

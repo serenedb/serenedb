@@ -50,16 +50,15 @@
 #include <iresearch/analysis/split_by_non_alpha_tokenizer.hpp>
 #include <iresearch/analysis/stemming_tokenizer.hpp>
 #include <iresearch/analysis/stopwords_tokenizer.hpp>
+#include <iresearch/analysis/text/dict/stopwords_loader.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
-#include <iresearch/analysis/text/dict/stopwords_loader.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
 #include <iresearch/index/index_features.hpp>
-#include <iresearch/parser/parser.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -966,15 +965,10 @@ std::shared_ptr<irs::analysis::TokenizerPool> PoolOf(
 
 irs::analysis::TokenizerOptions OptionsOf(duckdb::ClientContext& context,
                                           const catalog::Object& dictionary) {
-  const auto session = duckdb::Binder::CreateBinder(context);
-  const auto binder = connector::StoredBinder(*session);
-  return connector::CompileStages(
-           *binder,
-           duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
-             connector::StagesOf(*binder, dictionary)),
-           absl::StrCat("text search dictionary \"", dictionary.header.name,
-                        "\""))
-    .options;
+  const auto binder = duckdb::Binder::CreateBinder(context);
+  return connector::OptionsOf(
+    *binder, dictionary,
+    absl::StrCat("text search dictionary \"", dictionary.header.name, "\""));
 }
 
 search::Features FeaturesOf(const catalog::DictionaryDefinition& dictionary) {
@@ -992,8 +986,8 @@ catalog::DictionaryDefinition CompileDictionary(
   const auto features = ParseFeatures(with, TypeNameOf(cfg));
 
   const auto bound = BindAnyInput(context, cfg);
-  auto test_analyzer = irs::analysis::CreateTokenizer(
-    bound, irs::Runtime::Get().SharedObjects());
+  auto test_analyzer =
+    irs::analysis::CreateTokenizer(bound, irs::Runtime::Get().SharedObjects());
   SDB_ASSERT(test_analyzer);
   test_analyzer->Bind(context);
   irs::Finally unbind = [&]() noexcept { test_analyzer->Unbind(); };

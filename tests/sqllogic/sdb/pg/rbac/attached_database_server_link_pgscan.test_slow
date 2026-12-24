@@ -110,3 +110,56 @@ DETACH asl_s;
 
 statement ok
 DROP ROLE asl_alice;
+
+
+# A database that has the name of a server that is gone stays when the database
+# in which the server was made goes.
+
+statement ok
+CREATE DATABASE asl_app;
+
+
+statement ok
+USE asl_app;
+
+
+statement ok
+CREATE SERVER asl_t FOREIGN DATA WRAPPER postgres_fdw
+  OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+statement error
+CREATE DATABASE asl_t;
+----
+db error: ERROR: server "asl_t" already exists
+
+
+statement ok
+DROP SERVER asl_t;
+
+
+statement ok
+CREATE DATABASE asl_t;
+
+
+statement ok
+CREATE TABLE asl_t.public.t (i INT);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE asl_app;
+
+
+query
+SELECT count(*) AS n FROM asl_t.public.t;
+----
+n
+0
+
+
+statement ok
+DROP DATABASE asl_t;

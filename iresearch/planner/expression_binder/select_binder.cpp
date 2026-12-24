@@ -18,12 +18,12 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 	}
 
 	const auto &alias_name = colref.ColumnNames().back();
-	auto entry = node.bind_state.alias_map.find(alias_name);
-	if (entry == node.bind_state.alias_map.end()) {
+	const auto item = node.bind_state.FindAlias(binder, alias_name);
+	if (!item.IsValid()) {
 		return false;
 	}
 
-	auto alias_index = entry->second;
+	const auto alias_index = item.GetIndex();
 	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
 	if (alias_index >= node.bound_column_count) {
 		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "

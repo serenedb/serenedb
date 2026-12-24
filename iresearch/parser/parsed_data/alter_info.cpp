@@ -266,10 +266,8 @@ std::string SettingChange::ToString() const {
 
 std::string AlterSettingsInfo::ToString() const {
   auto sql = std::string{"ALTER "};
-  if (all_roles) {
-    absl::StrAppend(&sql, "ROLE ALL IN ");
-  } else if (!role.empty()) {
-    absl::StrAppend(&sql, "ROLE ", role.ToString(),
+  if (all_roles || !role.empty()) {
+    absl::StrAppend(&sql, "ROLE ", all_roles ? "ALL" : role.ToString(),
                     database.empty() ? "" : " IN ");
   }
   if (!database.empty()) {

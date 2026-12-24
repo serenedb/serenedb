@@ -64,9 +64,11 @@ class SereneDBSearchUpdate final : public TableWrite {
   std::vector<duckdb::column_t> _new_row;
   std::vector<duckdb::LogicalType> _row_types;
   std::vector<duckdb::idx_t> _old_row;
+  std::vector<ColumnId> _assigned;
   duckdb::idx_t _row_id = 0;
   duckdb::RowIdHandling _row_id_handling;
   bool _patch = false;
+  bool _keeps_references = false;
 };
 
 }  // namespace sdb::connector

@@ -23,7 +23,7 @@
 
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/client_config.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -104,13 +104,13 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   auto& context = **this;
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
-  duckdb::ClientConfig::GetConfig(context).threads = workers.threads;
+  context.config.threads = workers.threads;
 }
 
 MergeContexts::Lease::~Lease() {
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
-  duckdb::ClientConfig::GetConfig(context).threads.SetInvalid();
+  context.config.threads.SetInvalid();
   absl::MutexLock lock{&_pool._mutex};
   if (!_pool._closed) {
     _pool._idle.push_back(std::move(_idle));

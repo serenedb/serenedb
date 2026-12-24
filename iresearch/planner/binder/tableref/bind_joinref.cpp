@@ -104,10 +104,11 @@ class NaturalSide final {
  public:
   struct Column {
     std::string_view name;
+    std::string_view key;
     const Binding* table;
     idx_t position;
     optional_ptr<UsingColumnSet> merged;
-    bool is_repeated = false;
+    bool is_ambiguous = false;
   };
 
   explicit NaturalSide(BindContext& scope) {
@@ -116,25 +117,27 @@ class NaturalSide final {
         if (!table->ShownByStar(i)) {
           continue;
         }
-        const auto merged = scope.GetUsingBinding(table->GetColumnNames()[i],
-                                                  table->GetBindingAlias());
+        const auto& bound = table->GetColumnNames()[i];
+        const auto merged =
+          scope.GetUsingBinding(bound, table->GetBindingAlias());
         const auto& name =
           merged ? merged->name : table->GetColumnDisplayNames()[i];
-        Add({name.GetIdentifierName(), table.get(), i, merged});
+        Add({name, table->IsRepeated(i) ? bound : name, table.get(), i,
+             merged});
       }
     }
   }
 
   const std::vector<Column>& Columns() const noexcept { return _columns; }
-  const Column* Find(std::string_view name) const {
-    const auto entry = _positions.find(name);
+  const Column* Find(std::string_view key) const {
+    const auto entry = _positions.find(key);
     return entry == _positions.end() ? nullptr : &_columns[entry->second];
   }
 
  private:
   void Add(Column column) {
     const auto [entry, is_new] =
-      _positions.try_emplace(column.name, _columns.size());
+      _positions.try_emplace(column.key, _columns.size());
     if (is_new) {
       _columns.push_back(column);
       return;
@@ -146,7 +149,7 @@ class NaturalSide final {
     if (column.merged) {
       known = column;
     } else {
-      known.is_repeated = true;
+      known.is_ambiguous = true;
     }
   }
 
@@ -158,7 +161,7 @@ SideColumn SideOf(const NaturalSide::Column& column, std::string_view side) {
   if (column.merged) {
     return {column.merged, column.merged->primary};
   }
-  if (column.is_repeated) {
+  if (column.is_ambiguous) {
     ThrowRepeated(column.name, side);
   }
   return {nullptr,
@@ -171,7 +174,7 @@ std::vector<JoinColumn> NaturalColumns(BindContext& left, BindContext& right) {
   const NaturalSide right_side{right};
   std::vector<JoinColumn> columns;
   for (const auto& column : left_side.Columns()) {
-    if (const auto* other = right_side.Find(column.name)) {
+    if (const auto* other = right_side.Find(column.key)) {
       columns.emplace_back(Identifier{column.name}, SideOf(column, "left"),
                            SideOf(*other, "right"));
     }

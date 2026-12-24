@@ -22,6 +22,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,6 +111,8 @@ BoundStatement BindDropSubscriptions(
 void CheckSubscription(Binder& binder,
                        const sdb::catalog::Object& subscription);
 
+BoundStatement PlanCommand(std::unique_ptr<const Command> command,
+                           std::unique_ptr<LogicalOperator> rows);
 BoundStatement BindCommand(Binder& binder,
                            std::unique_ptr<const Command> command,
                            std::unique_ptr<LogicalOperator> rows = nullptr);
@@ -146,8 +149,11 @@ BoundStatement BindChange(Binder& binder, std::string_view name, F make) {
                  });
 }
 
+BoundStatement BindTransaction(Binder& binder);
+
 std::shared_ptr<Binder> BinderToRun(ClientContext& context,
                                     const sdb::catalog::RunScope* scope);
+void RunStatement(Binder& binder, SQLStatement&& statement);
 void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
                   SQLStatement&& statement);
 void RunTogether(Binder& binder, std::vector<BoundStatement> statements);
@@ -188,6 +194,8 @@ std::optional<BoundStatement> AlterElsewhere(Binder& binder,
                                              std::string_view name,
                                              FoundTarget& found,
                                              const AlterInfo& info);
+void RefuseBuiltin(Binder& binder, const sdb::catalog::Object& object,
+                   bool dropped, std::string_view arguments = {});
 sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
                                      std::string* missing);
 FoundTarget FindTrigger(Binder& binder, const QualifiedName& table,
@@ -284,9 +292,15 @@ void CheckColumnNames(Names&& names) {
   }
 }
 
+std::shared_ptr<Binder> BinderOfTypesIn(Binder& binder,
+                                        sdb::catalog::Oid schema);
 LogicalType BindStoredType(Binder& binder, LogicalType type,
                            const sdb::catalog::Object*& session_object,
                            std::string_view column = {});
+void RequireUsage(Binder& binder, const LogicalType& type);
+const sdb::catalog::Object* SessionObjectOf(
+  const sdb::catalog::CatalogView& view,
+  std::span<const sdb::catalog::Oid> uses);
 sdb::catalog::Oid TablespaceFor(Binder& binder, const Identifier& written,
                                 sdb::catalog::Oid database,
                                 std::string_view refusal = {});

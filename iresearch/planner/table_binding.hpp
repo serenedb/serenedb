@@ -64,12 +64,18 @@ struct RelationChecks {
   idx_t reference = 0;
 };
 
-inline constexpr std::string_view kHiddenColumn{"\0", 1};
-inline constexpr std::string_view kRepeatedColumn{"\1", 1};
+inline constexpr std::string_view kHiddenColumn = "\xFF";
+inline constexpr std::string_view kRepeatedColumn = "\xFE";
 
 struct ColumnNames {
   std::vector<Identifier> bound;
   std::vector<Identifier> shown;
+};
+
+struct SoughtColumn {
+  const Identifier& name;
+  sdb::catalog::Oid oid = 0;
+  bool by_caller = false;
 };
 
 struct Binding {
@@ -81,6 +87,7 @@ struct Binding {
                           column_t& column_index) const;
   column_t GetBindingIndex(const Identifier& column_name) const;
   bool HasMatchingBinding(const Identifier& column_name) const;
+  const Identifier* NameOf(const SoughtColumn& sought) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
 
   virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;

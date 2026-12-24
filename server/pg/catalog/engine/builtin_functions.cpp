@@ -232,16 +232,18 @@ const BuiltinFunctions& BuiltinFunctions::Get() {
 BuiltinFunctions::BuiltinFunctions() {
   Collector collect;
   const auto& version = catalog::Builtins::Get().Version();
-  for (const auto& schema : irs::pg::kSystemNamespaces) {
-    for (const auto set :
-         {catalog::NameSet::Functions, catalog::NameSet::Pragmas}) {
-      version.ForEachIn(
-        static_cast<catalog::Oid>(schema.oid), set,
-        [&](std::string_view, const catalog::ObjectPtr& function) {
-          collect(*function);
-        });
-    }
-  }
+  version.ForEachIn(
+    0, catalog::NameSet::Schemas,
+    [&](std::string_view, const catalog::ObjectPtr& schema) {
+      for (const auto set :
+           {catalog::NameSet::Functions, catalog::NameSet::Pragmas}) {
+        version.ForEachIn(
+          schema->header.oid, set,
+          [&](std::string_view, const catalog::ObjectPtr& function) {
+            collect(*function);
+          });
+      }
+    });
   auto overloads = std::move(collect).Sorted();
   const auto procs = BuiltinProcs();
   _functions.reserve(procs.size() + overloads.size());

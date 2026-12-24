@@ -36,12 +36,8 @@ constexpr std::string_view kQuotedKeywords[] = {
 };
 
 bool ReservedKeyword(std::string_view ident) {
-  if (absl::c_binary_search(kQuotedKeywords, ident)) {
-    return true;
-  }
-  const auto category = duckdb::KeywordHelper::KeywordCategoryType(ident);
-  return category == duckdb::KeywordCategory::KEYWORD_RESERVED ||
-         category == duckdb::KeywordCategory::KEYWORD_TYPE_FUNC;
+  return absl::c_binary_search(kQuotedKeywords, ident) ||
+         !duckdb::KeywordHelper::NamesColumns(ident);
 }
 
 }  // namespace

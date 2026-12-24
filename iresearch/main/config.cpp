@@ -42,6 +42,7 @@
 #include <utility>
 
 #include "iresearch/common/build_info/build_info.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
@@ -128,6 +129,7 @@ std::vector<Identifier> RuntimeConfig::GetOptionNames() {
   for (const auto& alias : kAliases) {
     names.emplace_back(alias.alias);
   }
+  absl::c_sort(names, CaseInsensitiveStringCompare{});
   return names;
 }
 

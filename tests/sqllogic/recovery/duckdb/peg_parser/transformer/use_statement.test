@@ -37,11 +37,20 @@ USE "my""db"
 statement error database "temp" does not exist
 USE temp
 
-statement error schema "main.temp" does not exist
+# serened names the part of the name that is missing
+statement error
 USE main.temp
+----
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
-statement error schema "main.extra" does not exist
+
+statement error
 USE main.extra
+----
+db error: ERROR: database "main" does not exist
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
 
 statement error
 USE main.main.extra

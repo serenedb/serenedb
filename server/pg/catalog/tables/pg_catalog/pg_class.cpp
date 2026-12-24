@@ -27,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/names.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
@@ -265,8 +266,11 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
       }),
       Col<"reloptions">(
         [=](const auto& object) { return Reloptions(index(object).options); }),
-      Col<"reltablespace">(
-        [=](const auto& object) { return index(object).tablespace; }));
+      Col<"reltablespace">([=](const auto& object, SystemScan& scan) {
+        const auto& relation = *scan.Version().Find(object.header.parent);
+        const auto* table = relation.template If<catalog::TableDefinition>();
+        return table ? table->tablespace : index(object).tablespace;
+      }));
   }();
 
   static constexpr auto kView = Shape<kSql, const Object>(

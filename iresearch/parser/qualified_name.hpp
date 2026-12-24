@@ -78,6 +78,7 @@ struct QualifiedName {
   bool EndsWith(const QualifiedNameView& written) const noexcept;
   std::vector<Identifier> Parts() const;
   std::string ToString() const { return QualifiedNameView{*this}.ToString(); }
+  std::string ToBuiltinString() const;
 
   bool operator==(const QualifiedName&) const = default;
 
@@ -101,6 +102,8 @@ inline QualifiedNameView::QualifiedNameView(const QualifiedName& name) noexcept
     place{name.place},
     schema{name.schema},
     name{name.name} {}
+
+size_t EndOfName(std::string_view text) noexcept;
 
 struct QualifiedColumnName {
   QualifiedColumnName() = default;

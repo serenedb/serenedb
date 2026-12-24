@@ -21,7 +21,6 @@ enum class ResultModifierType : uint8_t { LIMIT_MODIFIER = 1, ORDER_MODIFIER = 2
 enum class LimitValueType : uint8_t { ROW_COUNT = 0, PERCENTAGE = 1 };
 
 const char *ToString(ResultModifierType value);
-ResultModifierType ResultModifierFromString(const char *value);
 
 //! A ResultModifier
 class ResultModifier {

@@ -49,11 +49,6 @@ namespace {
 
 using Definition = std::optional<std::string>;
 
-Printer PrinterOf(const Session& session, const Object& object) {
-  const auto& view = session.View();
-  return {view, view.PlaceOf(object)};
-}
-
 const Object* FindFunction(const Session& session, uint64_t oid) {
   const auto* function = FindShown(session, oid, Kind::Function);
   return function && !catalog::IsBuiltin(function->header.oid) ? function
@@ -65,23 +60,27 @@ Definition ViewDefinition(const Session& session, uint64_t oid) {
   if (!view) {
     return std::nullopt;
   }
-  return absl::StrCat(PrinterOf(session, *view).ViewQuery(*view), ";");
+  return absl::StrCat(Printer{session.lookup}.ViewQuery(*view), ";");
 }
 
 Definition ViewDefinitionByName(const Session& session, std::string_view name) {
   return ViewDefinition(session, *RegIn(session, RegKind::Class, name, nullptr));
 }
 
-Definition RuleDefinition(const Session& session, uint64_t oid) {
+Definition RuleDefinition(const Session& session, uint64_t oid, bool pretty) {
   const auto* view = FindShownOwner(session, oid);
   if (!view || view->header.kind != Kind::View ||
       view->As<catalog::ViewDefinition>().rule != oid) {
     return std::nullopt;
   }
-  const auto printer = PrinterOf(session, *view);
+  const Printer printer{session.lookup, pretty};
   return absl::StrCat("CREATE RULE \"_RETURN\" AS\n    ON SELECT TO ",
-                      printer.Name(*view), " DO INSTEAD  ",
+                      printer.SubjectOf(*view).ToString(), " DO INSTEAD  ",
                       printer.ViewQuery(*view), ";");
+}
+
+Definition PlainRule(const Session& session, uint64_t oid) {
+  return RuleDefinition(session, oid, false);
 }
 
 std::string_view WithoutParentheses(std::string_view text) {
@@ -113,8 +112,8 @@ Definition ConstraintDefinition(const Session& session, uint64_t oid,
                    owner->As<catalog::TypeDefinition>().domain))) {
     return std::nullopt;
   }
-  auto text = PrinterOf(session, *owner)
-                .ConstraintDefinition(*owner, static_cast<Oid>(oid));
+  auto text = Printer{session.lookup}.ConstraintDefinition(
+    *owner, static_cast<Oid>(oid));
   constexpr std::string_view kCheck = "CHECK (";
   if (const auto end = text.rfind(')');
       pretty && text.starts_with(kCheck) && end != std::string::npos) {
@@ -131,14 +130,14 @@ Definition PlainConstraint(const Session& session, uint64_t oid) {
 }
 
 Definition IndexPart(const Session& session, uint64_t oid, int64_t column,
-                     bool) {
+                     bool pretty) {
   const auto relation = FindRelation(session, oid);
   if (!relation ||
       (!relation.key && relation.object->header.kind != Kind::Index)) {
     return std::nullopt;
   }
   const auto& object = *relation.object;
-  const auto printer = PrinterOf(session, object);
+  const Printer printer{session.lookup, pretty};
   if (column == 0) {
     return relation.key ? printer.KeyIndex(object, *relation.key)
                         : printer.Create(object);
@@ -159,12 +158,17 @@ Definition IndexDefinition(const Session& session, uint64_t oid) {
   return IndexPart(session, oid, 0, false);
 }
 
-Definition TriggerDefinition(const Session& session, uint64_t oid) {
+Definition TriggerDefinition(const Session& session, uint64_t oid,
+                             bool pretty) {
   const auto* trigger = FindShown(session, oid, Kind::Trigger);
   if (!trigger) {
     return std::nullopt;
   }
-  return PrinterOf(session, *trigger).Create(*trigger);
+  return Printer{session.lookup, pretty}.Create(*trigger);
+}
+
+Definition PlainTrigger(const Session& session, uint64_t oid) {
+  return TriggerDefinition(session, oid, false);
 }
 
 Definition FunctionDefinition(const Session& session, uint64_t oid) {
@@ -172,7 +176,7 @@ Definition FunctionDefinition(const Session& session, uint64_t oid) {
   if (!function) {
     return std::nullopt;
   }
-  return absl::StrCat(PrinterOf(session, *function).Create(*function), "\n");
+  return absl::StrCat(Printer{session.lookup}.Create(*function), "\n");
 }
 
 Definition SqlBody(const Session& session, uint64_t oid) {
@@ -182,7 +186,7 @@ Definition SqlBody(const Session& session, uint64_t oid) {
   }
   const auto& definition = function->As<catalog::FunctionDefinition>();
   return HasSqlBody(definition)
-           ? Definition{SqlBodyText(PrinterOf(session, *function), definition)}
+           ? Definition{SqlBodyText(Printer{session.lookup}, definition)}
            : std::nullopt;
 }
 
@@ -198,14 +202,13 @@ Definition ArgumentDefault(const Session& session, uint64_t oid,
   if (index >= parameters.size() || !parameters[index].default_value) {
     return std::nullopt;
   }
-  return PrinterOf(session, *function)
-    .Expression(*parameters[index].default_value);
+  return Printer{session.lookup}.Expression(*parameters[index].default_value);
 }
 
 template<bool Defaults>
 Definition Arguments(const Session& session, uint64_t oid) {
   if (const auto* function = FindFunction(session, oid)) {
-    return PrinterOf(session, *function).Arguments(*function, Defaults);
+    return Printer{session.lookup}.Arguments(*function, Defaults);
   }
   const auto* builtin = BuiltinFunctions::Get().Find(oid);
   if (!builtin) {
@@ -219,7 +222,7 @@ Definition Arguments(const Session& session, uint64_t oid) {
 
 Definition Result(const Session& session, uint64_t oid) {
   if (const auto* function = FindFunction(session, oid)) {
-    return NonEmpty(PrinterOf(session, *function).Result(*function));
+    return NonEmpty(Printer{session.lookup}.Result(*function));
   }
   const auto* builtin = BuiltinFunctions::Get().Find(oid);
   if (!builtin) {
@@ -301,12 +304,10 @@ void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {
       {.name = "pg_get_viewdef",
        .function = Scalar<&PrettyViewByName>({text, boolean}, text),
        .fallible = true},
-      {"pg_get_ruledef", Scalar<&RuleDefinition>({oid}, text)},
-      {"pg_get_ruledef",
-       Scalar<&Ignoring<&RuleDefinition, bool>>({oid, boolean}, text)},
-      {"pg_get_triggerdef", Scalar<&TriggerDefinition>({oid}, text)},
-      {"pg_get_triggerdef",
-       Scalar<&Ignoring<&TriggerDefinition, bool>>({oid, boolean}, text)},
+      {"pg_get_ruledef", Scalar<&PlainRule>({oid}, text)},
+      {"pg_get_ruledef", Scalar<&RuleDefinition>({oid, boolean}, text)},
+      {"pg_get_triggerdef", Scalar<&PlainTrigger>({oid}, text)},
+      {"pg_get_triggerdef", Scalar<&TriggerDefinition>({oid, boolean}, text)},
       {"pg_get_constraintdef", Scalar<&PlainConstraint>({oid}, text)},
       {"pg_get_constraintdef",
        Scalar<&ConstraintDefinition>({oid, boolean}, text)},

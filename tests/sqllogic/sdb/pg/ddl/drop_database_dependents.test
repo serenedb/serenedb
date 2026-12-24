@@ -105,3 +105,40 @@ DROP DATABASE ddd_reader;
 
 statement ok
 DROP TABLE ddd_source;
+
+
+# A view that is made while its database goes: the second to commit loses.
+statement ok
+CREATE DATABASE ddd_racing;
+
+
+statement ok
+CREATE TABLE ddd_racing.public.t (a INTEGER);
+
+
+connection other
+statement ok
+BEGIN;
+
+
+connection other
+statement ok
+CREATE VIEW ddd_racing_view AS SELECT a FROM ddd_racing.public.t;
+
+
+statement ok
+DROP DATABASE ddd_racing;
+
+
+connection other
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
+
+query
+SELECT count(*) AS views FROM pg_class WHERE relname = 'ddd_racing_view';
+----
+views
+0

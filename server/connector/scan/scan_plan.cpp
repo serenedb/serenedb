@@ -48,6 +48,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
+#include "catalog/names.h"
 #include "connector/column_id.h"
 #include "connector/explain_output.h"
 #include "connector/index_source_factory.h"
@@ -559,10 +560,7 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       continue;
     } else if (col_id == duckdb::COLUMN_IDENTIFIER_ROW_ID &&
                bind_data.relation.IsIndex()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("cannot open relation \"", bind_data.relation.name, "\""),
-        ERR_DETAIL("This operation is not supported for indexes."));
+      catalog::ThrowCannotOpen(bind_data.relation.name, catalog::Kind::Index);
     } else if (col_id >= duckdb::VIRTUAL_COLUMN_START) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

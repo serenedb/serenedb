@@ -11,8 +11,8 @@ CREATE DATABASE new_database WITH (BLOCK_SIZE = 262144, ROW_GROUP_SIZE = 2048);
 statement ok
 CREATE TABLE new_database.public.t (i INTEGER);
 
-# as above: the table's options carry the database's row group size
+# as above
 query
 SELECT reloptions FROM new_database.pg_catalog.pg_class WHERE relname = 't';
 ----
-{row_group_size=2048}
+{block_size=262144,row_group_size=2048}

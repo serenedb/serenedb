@@ -40,7 +40,7 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT * FROM s.public.ordered_tbl LIMIT 5;
 ----
-logical_opt	<!REGEX>:.*LIMIT.*
+logical_opt	<REGEX>:^[^L]*POSTGRES_SCAN.*Pushed Limit: LIMIT 5.*
 
 # Verify correct results with default settings
 query rowsort
@@ -60,7 +60,7 @@ SET pg_pages_per_task=1
 query
 EXPLAIN SELECT * FROM s.public.ordered_tbl LIMIT 5;
 ----
-logical_opt	<!REGEX>:.*LIMIT.*
+logical_opt	<REGEX>:^[^L]*POSTGRES_SCAN.*Pushed Limit: LIMIT 5.*
 
 query rowsort
 SELECT * FROM s.public.ordered_tbl LIMIT 5

@@ -35,6 +35,7 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -123,7 +124,6 @@ void CheckExpression(duckdb::ClientContext& context,
       ERR_HINT("Index the OID column and compare it with a reg* value, such "
                "as oid_column = 'name'::regclass."));
   }
-  EvaluateConstants(context, expression);
   bool reads_column = false;
   duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
     expression,
@@ -133,6 +133,7 @@ void CheckExpression(duckdb::ClientContext& context,
                     ERR_MSG("indexed expression must reference at least one "
                             "base table column"));
   }
+  EvaluateConstants(context, expression);
 }
 
 bool CanBeStored(const duckdb::LogicalType& type) {
@@ -196,16 +197,10 @@ bool CanBeStored(const duckdb::LogicalType& type) {
 void RequireTermDictionary(std::string_view label,
                            const duckdb::LogicalType& type,
                            const catalog::Object* dictionary) {
+  if (dictionary) {
+    CheckTakesDictionary(label, type, dictionary->header.name);
+  }
   if (irs::pg::IsInetOrCidr(type)) {
-    if (dictionary) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("Column '", label, "' has type ", type.ToString(),
-                " and can not use the text search dictionary '",
-                dictionary->header.name, "'"),
-        ERR_HINT("Index an ", type.ToString(),
-                 " column without an opclass: (", label, ")"));
-    }
     return;
   }
   if (!HasTermDictionary(type) &&
@@ -311,7 +306,7 @@ class FormBuilder final {
       SetUnique();
     }
     if (const auto* view = _relation.If<catalog::ViewDefinition>()) {
-      _form.rule = view->rule;
+      _form.query_number = view->query_number;
     }
     _form.pk = RowKeyOf(_index.options, KeyOfRows(), _table);
     if (const auto it = _index.options.find(kOptimizeTopKSetting);
@@ -563,6 +558,20 @@ class FormBuilder final {
 
 }  // namespace
 
+void CheckTakesDictionary(std::string_view label,
+                          const duckdb::LogicalType& type,
+                          std::string_view dictionary) {
+  if (irs::pg::IsInetOrCidr(type)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("Column '", label, "' has type ", type.ToString(),
+              " and can not use the text search dictionary '", dictionary,
+              "'"),
+      ERR_HINT("Index an ", type.ToString(), " column without an opclass: (",
+               label, ")"));
+  }
+}
+
 bool HasTermDictionary(const duckdb::LogicalType& type) {
   if (type.id() == duckdb::LogicalTypeId::LIST ||
       type.id() == duckdb::LogicalTypeId::ARRAY) {
@@ -597,7 +606,8 @@ std::vector<ColumnId> IndexedColumns(duckdb::ClientContext& context,
 std::unique_ptr<duckdb::Expression> BindOverColumns(
   duckdb::ClientContext& context, const catalog::Object& relation,
   const duckdb::ParsedExpression& expression, const duckdb::LogicalType& type) {
-  auto bound = duckdb::Binder::BindOfRow(context, relation, expression, type);
+  auto bound = duckdb::RowBinder::BindOfRow(
+    context, nullptr, relation, expression, type, duckdb::RowBinder::kIndex);
   duckdb::ExpressionIterator::VisitExpressionMutable<
     duckdb::BoundReferenceExpression>(
     bound, [](const duckdb::BoundReferenceExpression& column,

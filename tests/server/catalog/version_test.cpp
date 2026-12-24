@@ -556,6 +556,34 @@ TEST_F(ConcurrentVersionTest, TwoNamesAreSwappedInOneCommit) {
             Stored(20));
 }
 
+TEST(CatalogVersionTest, AnObjectIsListedInOneSetOfNames) {
+  constexpr auto kSchema = Stored(1);
+  constexpr auto kPair = Stored(2);
+  constexpr auto kTable = Stored(3);
+  TypeDefinition pair;
+  pair.type =
+    duckdb::LogicalType::STRUCT({{"a", duckdb::LogicalType::INTEGER}});
+  TableDefinition table;
+  table.row_type = Stored(4);
+  const auto version = VersionOf({
+    Make<SchemaDefinition>(kSchema, 0, "public"),
+    Make(kPair, kSchema, "pair", std::move(pair)),
+    Make(kTable, kSchema, "t", std::move(table)),
+  });
+  const auto listed = [&](NameSet set) {
+    std::vector<Oid> oids;
+    version->ForEachIn(kSchema, set,
+                       [&](std::string_view, const ObjectPtr& object) {
+                         oids.push_back(object->header.oid);
+                       });
+    return oids;
+  };
+  EXPECT_EQ(listed(NameSet::Types), std::vector{kPair});
+  EXPECT_EQ(listed(NameSet::Relations), std::vector{kTable});
+  EXPECT_EQ(version->Find(NameView{kSchema, NameSet::Relations, "pair"}),
+            kPair);
+}
+
 TEST(OwnerTest, WhatBelongsToATableHasTheOwnerOfTheTable) {
   constexpr auto kSchema = Stored(1);
   constexpr auto kTable = Stored(2);

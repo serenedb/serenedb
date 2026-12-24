@@ -20,15 +20,20 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
+
 #include <array>
 #include <atomic>
 #include <bit>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
+#include "catalog/oid.h"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
@@ -39,13 +44,18 @@ namespace irs {
 
 class SegmentDirectory {
  public:
-  SegmentDirectory(duckdb::FileSystem& fs,
-                   std::string root, std::shared_ptr<ReleasedSegments> released,
-                   std::shared_ptr<HnswBases> hnsw, bool pack)
+  using RenumberType =
+    absl::AnyInvocable<sdb::catalog::Oid(sdb::catalog::Oid) const>;
+
+  SegmentDirectory(duckdb::FileSystem& fs, std::string root,
+                   std::shared_ptr<ReleasedSegments> released,
+                   std::shared_ptr<HnswBases> hnsw, bool pack,
+                   RenumberType renumber = nullptr)
     : _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
       _hnsw{std::move(hnsw)},
+      _renumber{std::move(renumber)},
       _pack{pack} {
     SDB_ASSERT(_hnsw);
   }
@@ -59,12 +69,17 @@ class SegmentDirectory {
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
   }
+  std::optional<duckdb::RenumberType> Renumber() const noexcept {
+    return _renumber ? std::optional<duckdb::RenumberType>{_renumber}
+                     : std::nullopt;
+  }
 
  private:
   duckdb::FileSystem& _fs;
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
   std::shared_ptr<HnswBases> _hnsw;
+  RenumberType _renumber;
   bool _pack;
 };
 

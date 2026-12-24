@@ -36,6 +36,7 @@ add_library_unity(
   bind_update.cpp
   bind_vacuum.cpp
   ddl.cpp
+  label_command.cpp
   struct_fields.cpp
   table_builder.cpp
   write_target.cpp)

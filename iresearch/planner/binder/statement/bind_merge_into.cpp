@@ -303,8 +303,8 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
       source_binder->bind_context.ColumnsOfStar(StarExpression{});
   }
 
-  auto merge =
-    std::make_unique<LogicalMergeInto>(target.relation, GenerateTableIndex());
+  auto merge = std::make_unique<LogicalMergeInto>(
+    target.relation, GetRunScope(), GenerateTableIndex());
   merge->return_chunk = !node.returning_list.empty();
   const auto& get = scan.plan->Cast<LogicalGet>();
   std::vector<std::unique_ptr<Expression>> projected;
@@ -363,39 +363,46 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     joined = joined->children[0].get();
   }
   SDB_ASSERT(joined->children.size() == 2);
-  auto& read = joined->children[join.type == JoinType::RIGHT ? 1 : 0];
+  const size_t source_side = join.type == JoinType::RIGHT ? 1 : 0;
 
   bind_actions(*this, MergeActionCondition::WHEN_MATCHED);
   for (auto& value : projected) {
     PlanSubqueries(value, root);
   }
 
-  if (keeps_target) {
-    const auto known = read->GetColumnBindings();
+  const auto mark = [&](std::unique_ptr<LogicalOperator>& side,
+                        std::string_view name) {
+    const auto known = side->GetColumnBindings();
     auto marked =
-      LogicalProjection::CreateIdentity(GenerateTableIndex(), std::move(read));
+      LogicalProjection::CreateIdentity(GenerateTableIndex(), std::move(side));
     CorrelatedColumnBindingReplacer replacer;
     replacer.AddReplacements(known, marked->GetColumnBindings());
     replacer.stop_operator = *marked;
     auto marker = std::make_unique<BoundConstantExpression>(Value::INTEGER(42));
-    marker->SetAlias("source_marker");
+    marker->SetAlias(name);
     const auto position =
       ColumnBinding::PushExpression(marked->expressions, std::move(marker));
     const ColumnBinding marker_binding{marked->table_index, position};
-    read = std::move(marked);
+    side = std::move(marked);
     replacer.VisitOperator(*root);
     for (auto& value : projected) {
       replacer.VisitExpression(&value);
     }
-    merge->source_marker = projected.size();
     projected.push_back(std::make_unique<BoundColumnRefExpression>(
-      "source_marker", LogicalType::INTEGER, marker_binding));
+      name, LogicalType::INTEGER, marker_binding));
+  };
+  if (keeps_target) {
+    merge->source_marker = projected.size();
+    mark(joined->children[source_side], "source_marker");
   }
   if (deletes && merge->return_chunk) {
     merge->delete_return_columns = BindOldRow(target, get, projected);
   }
   merge->row_id_start = projected.size();
   BindRowId(get, projected);
+  if (projected.size() == merge->row_id_start) {
+    mark(joined->children[1 - source_side], "target_marker");
+  }
 
   auto values = std::make_unique<LogicalProjection>(rows.projection,
                                                     std::move(projected));

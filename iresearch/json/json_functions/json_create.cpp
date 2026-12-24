@@ -154,7 +154,7 @@ public:
 };
 
 static bool HasOwnJSONCast(const CastFunctionSet &casts, const LogicalType &type) {
-	return type.IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
+	return type.Base().IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
 }
 
 static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type) {

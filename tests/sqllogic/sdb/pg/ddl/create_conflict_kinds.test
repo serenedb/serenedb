@@ -327,7 +327,7 @@ CREATE TYPE public.ck_main_type AS (x INT);
 statement error
 CREATE TABLE public.ck_main_type (a INT);
 ----
-db error: ERROR: type "ck_main_type" already exists
+db error: ERROR: relation "ck_main_type" already exists
 
 
 statement ok

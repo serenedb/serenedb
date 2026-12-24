@@ -22,15 +22,20 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <limits>
+#include <system_error>
 #include <utility>
 
 #include "catalog/builtin.h"
 #include "catalog/instance_directory.h"
+#include "catalog/names.h"
 #include "catalog/search_path.h"
+#include "catalog/session.h"
 #include "catalog/source.h"
 #include "catalog/transaction.h"
 #include "catalog/transactions.h"
@@ -80,29 +85,63 @@ duckdb::idx_t TablespaceOf(const catalog::DatabaseDefinition& database) {
   return database.tablespace != 0 ? database.tablespace : kPgDefaultTablespace;
 }
 
-bool IsOtherTemporarySchema(const Session& session, uint64_t oid) {
-  if (!std::in_range<Oid>(oid) || !catalog::IsSession(static_cast<Oid>(oid)) ||
-      session.View().Session().Find(static_cast<Oid>(oid))) {
-    return false;
-  }
-  auto& schemas = session.other_temporary_schemas;
-  if (!schemas) {
-    schemas.emplace();
+const std::vector<OtherSession>& OtherSessions(const Session& session) {
+  auto& others = session.other_sessions;
+  if (!others) {
+    others.emplace();
     auto& transactions = catalog::Transactions::Get();
     for (const auto& other : transactions.Sessions()) {
-      if (!other.objects) {
-        continue;
-      }
-      const auto version =
-        other.objects->chain.Latest(transactions.SharedWalks());
-      if (const auto schema = version->Find(
-            NameView{0, NameSet::Schemas, catalog::kTemporarySchema})) {
-        schemas->push_back(schema);
+      if (other.objects) {
+        others->push_back(
+          {.number = other.number,
+           .objects = other.objects->chain.Latest(transactions.SharedWalks())});
       }
     }
-    absl::c_sort(*schemas);
   }
-  return absl::c_binary_search(*schemas, oid);
+  return *others;
+}
+
+const Object* FindOfOtherSession(const Session& session, uint64_t oid) {
+  if (!std::in_range<Oid>(oid) || !catalog::IsSession(static_cast<Oid>(oid)) ||
+      session.View().Session().Holding(static_cast<Oid>(oid))) {
+    return nullptr;
+  }
+  for (const auto& other : OtherSessions(session)) {
+    if (const auto& object = other.objects->Holding(static_cast<Oid>(oid))) {
+      return object.get();
+    }
+  }
+  return nullptr;
+}
+
+const Object* FindTemporarySchema(const Session& session,
+                                  std::string_view name) {
+  uint64_t number = 0;
+  if (!absl::ConsumePrefix(&name, kTemporarySchemaPrefix) ||
+      fast_float::from_chars(name.data(), name.data() + name.size(), number)
+          .ec != std::errc{} ||
+      name != absl::AlphaNum(number).Piece()) {
+    return nullptr;
+  }
+  const auto schema_in = [](const catalog::CatalogVersion& objects) {
+    return objects
+      .Find(
+        objects.Find(NameView{0, NameSet::Schemas, catalog::kTemporarySchema}))
+      .get();
+  };
+  if (number == session.context->Session().Number()) {
+    return schema_in(session.View().Session());
+  }
+  const auto& others = OtherSessions(session);
+  const auto other = absl::c_find_if(
+    others, [&](const OtherSession& each) { return each.number == number; });
+  return other == others.end() ? nullptr : schema_in(*other->objects);
+}
+
+bool IsOtherTemporarySchema(const Session& session, uint64_t oid) {
+  const auto* object = FindOfOtherSession(session, oid);
+  return object && object->header.kind == Kind::Schema &&
+         object->header.parent == 0;
 }
 
 const Object* FindShown(const Session& session, uint64_t oid) {
@@ -140,30 +179,33 @@ Relation FindRelation(const Session& session, uint64_t oid) {
            : Relation{};
 }
 
-const Object* FindTableOfColumn(const Session& session, uint64_t oid) {
-  auto& tables = session.tables_of_columns;
-  if (!tables) {
-    tables.emplace();
+const Object* TablesOfColumns::Find(const catalog::CatalogView& view,
+                                    uint64_t column) {
+  if (!_tables) {
+    _tables.emplace();
     const auto add = [&](const ObjectPtr& object) {
       if (const auto* table = object->If<catalog::TableDefinition>()) {
-        for (const auto& column : table->columns) {
-          tables->emplace(column.oid, object.get());
+        for (const auto& known : table->columns) {
+          _tables->emplace(known.oid, object.get());
         }
       }
     };
-    session.View().Stored().ForEach(add);
-    session.View().Session().ForEach(add);
+    view.Stored().ForEach(add);
+    view.Session().ForEach(add);
   }
-  const auto it = tables->find(oid);
-  return it != tables->end() && session.Sees(*it->second) ? it->second
-                                                          : nullptr;
+  const auto it = _tables->find(column);
+  return it == _tables->end() ? nullptr : it->second;
+}
+
+const Object* FindTableOfColumn(const Session& session, uint64_t oid) {
+  const auto* table = session.tables_of_columns.Find(session.View(), oid);
+  return table && session.Sees(*table) ? table : nullptr;
 }
 
 const ObjectPtr& SystemTableOfRule(Oid rule) {
-  const auto it =
-    absl::c_find_if(kGeneratedTables, [&](const SystemSql* table) {
-      return table->rule == rule;
-    });
+  const auto it = absl::c_find_if(
+    kGeneratedTables,
+    [&](const SystemSql* table) { return table->rule == rule; });
   return catalog::Builtins::Get().Version().Find(
     it == std::end(kGeneratedTables) ? 0 : static_cast<Oid>((*it)->oid));
 }
@@ -189,10 +231,10 @@ const catalog::Constraint* KeyOfIndex(const Object& object, Oid index) {
   if (!table || index == 0) {
     return nullptr;
   }
-  const auto it = absl::c_find_if(
-    table->constraints, [&](const catalog::Constraint& constraint) {
-      return constraint.index == index;
-    });
+  const auto it = absl::c_find_if(table->constraints,
+                                  [&](const catalog::Constraint& constraint) {
+                                    return constraint.index == index;
+                                  });
   return it == table->constraints.end() ? nullptr : &*it;
 }
 
@@ -228,9 +270,19 @@ Oid ArrayTypeOf(const Object& object) {
   return view ? view->array_type : 0;
 }
 
-bool IsComposite(const Object& object) {
-  const auto* type = object.If<catalog::TypeDefinition>();
-  return type && !type->domain && duckdb::StructType::IsStruct(type->type);
+OwnType FindOwnType(const Session& session, uint64_t oid) {
+  if (oid < irs::pg::kMaxSystem) {
+    return {};
+  }
+  const auto* object = FindShownOwner(session, oid);
+  if (!object) {
+    return {};
+  }
+  if (TypeOidOf(*object) == oid) {
+    return {.object = object};
+  }
+  return ArrayTypeOf(*object) == oid ? OwnType{.object = object, .array = true}
+                                     : OwnType{};
 }
 
 std::string ArrayTypeName(const catalog::CatalogVersion& version,
@@ -318,13 +370,12 @@ std::vector<ReplicationOrigin> ReplicationOrigins(
   };
   stored.ForEachIn(
     0, NameSet::Places, [&](std::string_view, const ObjectPtr& place) {
-      stored.ForEachIn(
-        place->header.oid, NameSet::Subscriptions,
-        [&](std::string_view, const ObjectPtr& subscription) {
-          const auto oid = subscription->header.oid;
-          origins.emplace_back(oid, absl::StrCat("pg_", oid),
-                               position(*subscription));
-        });
+      stored.ForEachIn(place->header.oid, NameSet::Subscriptions,
+                       [&](std::string_view, const ObjectPtr& subscription) {
+                         const auto oid = subscription->header.oid;
+                         origins.emplace_back(oid, absl::StrCat("pg_", oid),
+                                              position(*subscription));
+                       });
     });
   stored.ForEachIn(0, NameSet::Origins,
                    [&](std::string_view name, const ObjectPtr& origin) {

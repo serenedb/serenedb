@@ -27,29 +27,20 @@
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/formats/copy_from.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "pg/connection_context.h"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 namespace {
 
-using duckdb::CopyNotices;
 using duckdb::FileFlags;
 using duckdb::Value;
-
-class RecordedNotices final : public CopyNotices {
- public:
-  void Notice(const std::string& message) final { messages.push_back(message); }
-
-  std::vector<std::string> messages;
-};
 
 class CopyFromTest : public TestBase {
  protected:
@@ -247,21 +238,20 @@ TEST_F(CopyFromTest, OnErrorIgnoreOnlyNoticesSkippedRows) {
     "COPY numbers FROM ", WriteInput("copy_from_mixed.txt", "3\nx\n4\n"),
     " (FORMAT text, ON_ERROR IGNORE, RENDERING duckdb)");
 
-  // Embedded connections already have a notice listener. The first COPY
-  // must also work without one.
-  auto& states = *_connection.context->registered_state;
-  states.Remove(CopyNotices::NAME);
+  const auto notices = [&] {
+    std::vector<std::string> messages;
+    sdb::ConnectionContext::Get(*_connection.context)
+      .ConsumeNotices([&](const irs::pg::SqlErrorData& notice) {
+        messages.push_back(notice.errmsg);
+      });
+    return messages;
+  };
   CheckRows(clean, {{2}});
-  const auto notices = std::make_shared<RecordedNotices>();
-  states.Insert(CopyNotices::NAME, notices);
-  CheckRows(clean, {{2}});
-  EXPECT_TRUE(notices->messages.empty());
+  EXPECT_TRUE(notices().empty());
   CheckRows(mixed, {{2}});
-  EXPECT_EQ(notices->messages,
-            std::vector<std::string>{
-              "1 row was skipped due to data type incompatibility"});
-  states.Remove(CopyNotices::NAME);
-  CheckRows("SELECT sum(a), count(*) FROM numbers", {{13, 6}});
+  EXPECT_EQ(notices(), std::vector<std::string>{
+                         "1 row was skipped due to data type incompatibility"});
+  CheckRows("SELECT sum(a), count(*) FROM numbers", {{10, 4}});
 }
 
 TEST_F(CopyFromTest, RejectsInvalidUtf8BeforeUnescapingTextAndNumbers) {

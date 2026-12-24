@@ -39,6 +39,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/optimizer_pass.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -492,7 +493,7 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
       const auto& func = (*slot)->Cast<duckdb::BoundFunctionExpression>();
       const auto& name = func.Function().GetName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
-      if (IsTSQueryStructType(func.GetReturnType()) &&
+      if (irs::pg::IsTsquery(func.GetReturnType()) &&
           op != TSQueryOp::Unknown && op != TSQueryOp::Boost) {
         call = &func;
       } else if (func.GetReturnType().id() == duckdb::LogicalTypeId::FLOAT) {
@@ -903,7 +904,7 @@ void RegisterTSQueryCombineRule(duckdb::BuiltinFunctions& loader) {
           return type.Oid() == irs::pg::kSdbTsqueryModifier;
         };
         const auto joins = [&](const duckdb::LogicalType& type) {
-          return IsTSQueryStructType(type) ||
+          return irs::pg::IsTsquery(type) ||
                  type.id() == duckdb::LogicalTypeId::VARCHAR ||
                  type.id() == duckdb::LogicalTypeId::STRING_LITERAL ||
                  type.id() == duckdb::LogicalTypeId::BLOB;

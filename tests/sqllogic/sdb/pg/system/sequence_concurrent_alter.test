@@ -105,7 +105,7 @@ connection s2
 statement error
 COMMIT
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "sca_seq"
 
 
 connection s2
@@ -131,7 +131,7 @@ connection s2
 statement error
 INSERT INTO sca_rows (v) VALUES (2)
 ----
-db error: ERROR: could not serialize access due to concurrent update
+db error: ERROR: could not serialize access due to concurrent update of "sca_seq"
 
 
 connection s1

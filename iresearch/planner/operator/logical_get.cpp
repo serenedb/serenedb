@@ -1,6 +1,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 
 #include "catalog/definition.h"
+#include "connector/relation_plan.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/function_serialization.hpp"
 #include "iresearch/main/config.hpp"
@@ -65,13 +66,7 @@ LogicalGet::LogicalGet(TableIndex table_index, BoundTableFunction function, std:
 
 const sdb::catalog::TableDefinition *LogicalGet::GetTable() const {
 	const auto *local = relation ? std::get_if<sdb::catalog::LocalRelation>(&*relation) : nullptr;
-	if (!local) {
-		return nullptr;
-	}
-	const auto &object = *local->object;
-	const auto &host =
-	    object.header.kind == sdb::catalog::Kind::Index ? *local->version->Find(object.header.parent) : object;
-	return host.If<sdb::catalog::TableDefinition>();
+	return local ? sdb::connector::TableOf(*local) : nullptr;
 }
 
 template <class MAP>

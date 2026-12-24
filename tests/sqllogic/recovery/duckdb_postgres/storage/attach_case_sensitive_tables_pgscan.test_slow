@@ -40,18 +40,13 @@ SELECT * FROM s.public.SAMECASENAME
 s
 hello world
 
-# we can query other tables in case insensitive manner as well
-# Order by i so both spellings must return the same two OIDs in the same column.
+# A quoted name means only the table with this very name, also when no other table has a similar one.
 query
-SELECT * FROM s.public.oids ORDER BY i
+SELECT * FROM s.public.OIDS ORDER BY i
 ----
 i
 42
 43
 
-query
+statement error relation "s.public.OiDs" does not exist
 SELECT * FROM s.public."OiDs" ORDER BY i
-----
-i
-42
-43

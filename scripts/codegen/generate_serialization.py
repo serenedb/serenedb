@@ -32,6 +32,18 @@ CLASS_KEYS = {
     "write_only",
     "copied",
     "functions",
+    "text",
+}
+
+TEXT_KEYS = {
+    "name",
+    "type",
+    "property",
+    "serialize_property",
+    "default",
+    "setter",
+    "parts",
+    "optional",
 }
 
 MEMBER_KEYS = {
@@ -130,6 +142,32 @@ class Member:
         return self.property
 
 
+class TextMember(Member):
+    def __init__(self, owner, entry):
+        check_keys(f"{owner}.{entry['name']}", entry, TEXT_KEYS)
+        super().__init__(owner, {"id": 0} | {key: value for key, value in entry.items() if key in MEMBER_KEYS})
+        self.parts = entry.get("parts")
+        self.optional = entry.get("optional", False)
+        self.setter = entry.get("setter")
+        self.is_read = "property" in entry or "setter" in entry
+
+    def read_into(self, result):
+        if not self.is_read:
+            return ""
+        value = self.read().removesuffix(";\n")
+        if self.parts:
+            tags = ", ".join(f'"{part}"' for part in self.parts)
+            value = f"text_form::ReadName(deserializer, {tags}, {str(self.optional).lower()})"
+        if self.setter:
+            target = "*result" if result == "result->" else "result"
+            return f"\ttext_form::{self.setter}({target}, {value});\n"
+        return f"\t{result}{self.property} = {value};\n"
+
+
+def in_text(stream, code):
+    return f"\tif ({stream}.IsText()) {{\n" + "".join(f"\t{line}" for line in code.splitlines(keepends=True)) + "\t}"
+
+
 class Class:
     def __init__(self, entry, classes):
         self.name = entry["class"]
@@ -137,6 +175,10 @@ class Class:
         self.base = classes[entry["base"]] if "base" in entry else None
         self.class_type = entry.get("class_type")
         self.members = [Member(self.name, member) for member in entry.get("members", [])]
+        self.text = [
+            self.find(member) if isinstance(member, str) else TextMember(self.name, member)
+            for member in entry.get("text", [])
+        ]
         self.is_generated = "members" in entry and not entry.get("custom_implementation", False)
         self.constructor = entry.get("constructor", [])
         self.switch_code = entry.get("custom_switch_code")
@@ -171,6 +213,8 @@ class Class:
 
     def serialize(self):
         code = f"\t{self.base.name}::Serialize(serializer);\n" if self.base else ""
+        if self.text:
+            code += in_text("serializer", "".join(member.write() for member in self.text) + "\treturn;\n") + "\n"
         code += "".join(member.write() for member in self.serialized())
         return f"\nvoid {self.name}::Serialize(Serializer &serializer) const {{\n{code}}}\n"
 
@@ -184,7 +228,16 @@ class Class:
     def dispatch(self):
         members = self.serialized()
         type = next(member for member in members if member.property == self.class_type)
-        code = "".join(member.read_local() for member in members)
+        if self.text:
+
+            def read(fields):
+                return "".join(f"\t{field.read(f', {field.local}')}" for field in fields)
+
+            code = "".join(f"\t{member.cpp_type} {member.local}{{}};\n" for member in members)
+            code += in_text("deserializer", read(self.text)) + " else {\n"
+            code += "".join(f"\t{line}" for line in read(members).splitlines(keepends=True)) + "\t}\n"
+        else:
+            code = "".join(member.read_local() for member in members)
         for member in self.set_parameters:
             code += f"\tdeserializer.Set<{member.type}>({member.local});\n"
         code += f"\tstd::{self.pointer_type}<{self.name}> result;\n\tswitch ({self.class_type}) {{\n"
@@ -220,11 +273,17 @@ class Class:
         else:
             code += f"\tauto result = std::{self.pointer_type}<{self.name}>(new {self.name}({arguments}));\n"
             result = "result->"
+        returned = "\treturn std::move(result);\n" if self.base else "\treturn result;\n"
+        if self.text:
+            if self.constructor:
+                raise ValueError(f"{self.name}: a class with a text form is made without arguments")
+            read = "".join(member.read_into(result) for member in self.text)
+            code += in_text("deserializer", read + returned) + "\n"
         for member in members[:first_read]:
             if member.name not in self.constructor:
                 code += f"\t{result}{member.property} = {member.taken()};\n"
         code += "".join(member.read_into(result) for member in members[first_read:])
-        return code + ("\treturn std::move(result);\n" if self.base else "\treturn result;\n")
+        return code + returned
 
     def copy(self):
         known = {member.name: member for member in self.base.members + self.members}

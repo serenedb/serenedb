@@ -217,8 +217,8 @@ WHERE column_name = 'id' AND table_name IN ('numbered', 'd')
 ORDER BY table_name;
 ----
 table_name	column_default
-d	nextval('after_rename.q')
-numbered	nextval('moved.ids2')
+d	nextval('after_rename.q'::regclass)
+numbered	nextval('moved.ids2'::regclass)
 
 
 query
@@ -326,8 +326,8 @@ WHERE column_name = 'id' AND table_name IN ('numbered', 'd')
 ORDER BY table_name;
 ----
 table_name	column_default
-d	nextval('after_rename.q')
-numbered	nextval('moved.ids2')
+d	nextval('after_rename.q'::regclass)
+numbered	nextval('moved.ids2'::regclass)
 
 
 connection after_crash

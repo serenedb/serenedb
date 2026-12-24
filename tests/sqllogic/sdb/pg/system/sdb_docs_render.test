@@ -64,7 +64,7 @@ t	t
 # A fence the SQL tokenizer cannot parse still renders.
 connection docs database=postgres
 query
-SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM …\n```', 80, true, NULL)) > 0;
+SELECT length(sdb_md_to_ansi(E'```sql\nSELECT <placeholder> FROM ...\n```', 80, true, NULL)) > 0;
 ----
 ?column?
 t

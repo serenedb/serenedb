@@ -19,8 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/pg/types/mapping.hpp>
@@ -75,11 +73,10 @@ std::optional<std::vector<uint32_t>> ResultTypes(
   return oids;
 }
 
-SystemRows<PreparedStatement> LoadPreparedStatements(SystemScan& scan) {
-  auto& context = scan.Context();
+SystemRows<PreparedStatement> LoadPreparedStatements(
+  duckdb::ClientContext& context) {
   std::vector<PreparedStatement> rows;
-  for (const auto& [name, entry] :
-       duckdb::ClientData::Get(context).prepared_statements) {
+  for (const auto& [name, entry] : context.prepared_statements) {
     if (duckdb::ClientContext::IsPreparedStatementHandle(name)) {
       continue;
     }

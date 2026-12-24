@@ -38,7 +38,7 @@ struct HbaRows {
   std::vector<HbaRule> rows = network::pg::hba::RenderHbaRules(*ruleset);
 };
 
-SystemRows<HbaRule> LoadHbaRules(SystemScan&) {
+SystemRows<HbaRule> LoadHbaRules(duckdb::ClientContext&) {
   auto holder = std::make_shared<const HbaRows>();
   const std::span<const HbaRule> rows = holder->rows;
   return {rows, std::move(holder)};

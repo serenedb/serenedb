@@ -33,6 +33,7 @@
 #include "catalog/names.h"
 #include "catalog/references.h"
 #include "catalog/rights.h"
+#include "catalog/search_path.h"
 #include "catalog/sequence.h"
 #include "catalog/source.h"
 #include "catalog/statement/alter.h"
@@ -300,12 +301,12 @@ class ObjectsCopy final {
     return it == _numbers.end() ? oid : it->second;
   }
 
-  void CheckUses(const Change& change, const Object& object) const {
+  void CheckUses(const Object& object) const {
     const auto tablespace = TablespaceOf(object);
     for (const auto& use : UsesOf(object)) {
       const auto oid = use.referenced;
-      const bool usable = !_from.elsewhere && change.View().Holding(oid) &&
-                          (_temporary || !sdb::catalog::IsSession(oid));
+      const bool usable =
+        !_from.elsewhere && (_temporary || !sdb::catalog::IsSession(oid));
       if (!usable && oid != tablespace && !_numbers.contains(oid)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -318,7 +319,7 @@ class ObjectsCopy final {
   }
 
   Object CopyOf(const Change& change, const Object& object) const {
-    CheckUses(change, object);
+    CheckUses(object);
     Object copy = *Renumbered(object, [&](Oid oid) { return NewOidOf(oid); });
     copy.running = nullptr;
     auto& header = copy.header;
@@ -361,16 +362,16 @@ class ServerCopy final {
   ServerCopy(ClientContext& context, const RunScope* scope,
              const Object& server, const Object& to)
     : _context{context}, _scope{scope}, _server{server}, _to{to} {
-    ListRemote(context, server, {}, [&](RemoteObject schema) {
-      _schemas.push_back(std::move(schema.path));
-    });
+    using Found = const std::shared_ptr<const RemoteObject>&;
+    ListRemote(context, server, {},
+               [&](Found schema) { _schemas.push_back(schema->path); });
     std::vector<RemotePath> tables;
     for (const auto& schema : _schemas) {
-      ListRemote(context, server, schema, [&](RemoteObject object) {
-        if (object.kind == RemoteKind::Table) {
-          tables.push_back(std::move(object.path));
-        } else if (object.kind == RemoteKind::Type) {
-          _types.push_back(std::move(object.path));
+      ListRemote(context, server, schema, [&](Found object) {
+        if (object->kind == RemoteKind::Table) {
+          tables.push_back(object->path);
+        } else if (object->kind == RemoteKind::Type) {
+          _types.push_back(object->path);
         }
       });
     }
@@ -437,7 +438,10 @@ class ServerCopy final {
   }
 
   LogicalType NamedType(const LogicalType& type) {
-    const auto name = QualifiedName::Parse(type.Name());
+    auto name = QualifiedName::Parse(type.Name());
+    if (name.schema.empty()) {
+      name.schema = Identifier{sdb::catalog::kPublicSchema};
+    }
     const auto local = Local(name.schema, name.name);
     if (_made.insert(type.Name()).second) {
       NeedSchema(name.schema);

@@ -97,7 +97,7 @@ statement ok
 REINDEX INDEX CONCURRENTLY reindex_idx;
 
 statement ok
-REINDEX INDEX ${__DATABASE__}.reindex_idx;
+REINDEX INDEX ${__DATABASE__}.public.reindex_idx;
 
 statement ok
 REINDEX INDEX public.reindex_idx;

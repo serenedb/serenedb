@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "catalog/builtin.h"
+#include "catalog/current_names.h"
 #include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
@@ -46,9 +47,6 @@ namespace sdb::pg {
 
 inline constexpr std::array<std::string_view, 3> kSequenceColumns{
   "last_value", "log_cnt", "is_called"};
-
-std::span<const catalog::ViewColumn> ViewColumns(duckdb::ClientContext& context,
-                                                 const catalog::Object& view);
 
 int16_t AttnumOf(const catalog::TableDefinition& table, catalog::Oid column);
 int16_t AttnumOf(duckdb::ClientContext& context,

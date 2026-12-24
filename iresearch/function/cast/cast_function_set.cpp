@@ -44,6 +44,11 @@ BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const 
 		result.SetStatisticsCallback(CastStatistics::Propagate);
 		return result;
 	}
+	const bool chooses_member = target.id() == LogicalTypeId::UNION && source.id() != LogicalTypeId::UNION;
+	if ((source.HasBase() && !chooses_member) || (target.HasBase() && !target.IsDomain())) {
+		return DefaultCasts::Reinterpreting(GetCastFunction(chooses_member ? source : source.Base(),
+		                                                    target.IsDomain() ? target : target.Base(), get_input));
+	}
 	if (registration_probe) {
 		// VARIANT selects additional casts from runtime values.
 		registered_cast_found |=
@@ -270,15 +275,15 @@ private:
 };
 
 bool CastFunctionSet::HasRegisteredCast(const LogicalType &source, const LogicalType &target) const {
-	return map_info && map_info->GetEntry(source, target);
+	return map_info && map_info->GetEntry(source.Base(), target.Base());
 }
 
 bool CastFunctionSet::HasExactRegisteredCast(const LogicalType &source, const LogicalType &target) const {
-	return map_info && map_info->HasExactEntry(source, target);
+	return map_info && map_info->HasExactEntry(source.Base(), target.Base());
 }
 
 bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType &source, const LogicalType &target) const {
-	if (!map_info || source == target) {
+	if (!map_info || source.Base() == target.Base()) {
 		return false;
 	}
 	if (HasRegisteredCast(source, target)) {
@@ -292,11 +297,11 @@ bool CastFunctionSet::CanOverrideDefaultCast(const LogicalType &source, const Lo
 }
 
 int64_t CastFunctionSet::ImplicitCastCost(const LogicalType &source, const LogicalType &target) {
+	if ((source.HasBase() || target.HasBase()) && source != target) {
+		return CastRules::WithBaseCost(ImplicitCastCost(source.Base(), target.Base()), source, target);
+	}
 	if (registration_probe && registration_probe->HasRegisteredCast(source, target)) {
 		registered_cast_found = true;
-	}
-	if (source.IsDomain() && source.WithoutDomain() == target) {
-		return 0;
 	}
 	// check if a cast has been registered - a type never casts to itself, so none applies to it
 	if (map_info && source != target) {

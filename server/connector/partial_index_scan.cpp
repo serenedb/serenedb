@@ -20,9 +20,9 @@
 
 #include "connector/partial_index_scan.h"
 
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
@@ -47,9 +47,10 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   if (relation.kind != ScanKind::TableIndex || !relation.index->predicate) {
     return;
   }
-  auto predicate = duckdb::Binder::BindOfRow(context, *relation.planned_table,
-                                             *relation.index->predicate,
-                                             duckdb::LogicalType::BOOLEAN);
+  auto predicate = duckdb::RowBinder::BindOfRow(
+    context, get.scope.get(), *relation.planned_table,
+    *relation.index->predicate, duckdb::LogicalType::BOOLEAN,
+    duckdb::RowBinder::kIndex);
   std::vector<duckdb::column_t> positions;
   positions.reserve(relation.table->columns.size());
   for (const auto& column : RowColumns(*relation.table)) {

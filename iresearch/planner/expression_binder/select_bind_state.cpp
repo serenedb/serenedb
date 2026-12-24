@@ -3,6 +3,8 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <span>
+
 namespace duckdb {
 
 idx_t SelectBindState::PlaceOf(idx_t position) const {
@@ -22,13 +24,31 @@ idx_t SelectBindState::ItemAt(Binder &binder, idx_t position) const {
 	return PlaceOf(position);
 }
 
-optional_idx SelectBindState::FindOutput(const Identifier &name) const {
-	if (const auto entry = alias_map.find(name); entry != alias_map.end()) {
-		return entry->second;
+void SelectBindState::NoteItem(Binder &binder, idx_t item) const {
+	if (item < sources.size()) {
+		binder.NotePositions(std::span {sources}.subspan(item, 1), 1);
+	}
+}
+
+optional_idx SelectBindState::FindAlias(Binder &binder, const Identifier &name) const {
+	const auto entry = alias_map.find(name);
+	if (entry == alias_map.end()) {
+		return optional_idx();
+	}
+	NoteItem(binder, entry->second);
+	return entry->second;
+}
+
+optional_idx SelectBindState::FindOutput(Binder &binder, const Identifier &name) const {
+	if (const auto alias = FindAlias(binder, name); alias.IsValid()) {
+		return alias;
 	}
 	const auto entry = name_map.find(name);
-	return entry == name_map.end() || entry->second == DConstants::INVALID_INDEX ? optional_idx()
-	                                                                             : optional_idx(entry->second);
+	if (entry == name_map.end() || entry->second == DConstants::INVALID_INDEX) {
+		return optional_idx();
+	}
+	NoteItem(binder, entry->second);
+	return entry->second;
 }
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {

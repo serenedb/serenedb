@@ -324,3 +324,113 @@ DROP TABLE cdi_r3 CASCADE
 
 statement ok
 DROP TABLE cdi_log
+
+
+# what a third session has renamed and not committed hides nothing
+
+statement ok
+CREATE SCHEMA cdi_s
+
+
+statement ok
+CREATE TABLE cdi_s.t(x INTEGER)
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE VIEW cdi_sv AS SELECT x FROM cdi_s.t
+
+
+connection s2
+statement ok
+ALTER SCHEMA cdi_s RENAME TO cdi_s2
+
+
+connection s3
+statement ok
+BEGIN
+
+
+connection s3
+statement ok
+ALTER TABLE cdi_s2.t RENAME TO t2
+
+
+connection s1
+statement ok
+COMMIT
+
+
+connection s3
+statement ok
+ROLLBACK
+
+
+query
+SELECT count(*) AS n FROM cdi_sv
+----
+n
+0
+
+
+connection s1
+statement ok
+BEGIN
+
+
+connection s1
+statement ok
+CREATE TABLE cdi_pin(x INTEGER)
+
+
+connection s2
+statement ok
+CREATE VIEW cdi_s2.v AS SELECT x FROM cdi_s2.t
+
+
+connection s3
+statement ok
+BEGIN
+
+
+connection s3
+statement ok
+ALTER VIEW cdi_s2.v RENAME TO v2
+
+
+connection s1
+statement ok
+DROP VIEW cdi_sv
+
+
+connection s1
+statement ok
+DROP TABLE cdi_s2.t
+
+
+connection s1
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
+
+connection s3
+statement ok
+ROLLBACK
+
+
+query
+SELECT count(*) AS n FROM cdi_s2.v
+----
+n
+0
+
+
+statement ok
+DROP SCHEMA cdi_s2 CASCADE

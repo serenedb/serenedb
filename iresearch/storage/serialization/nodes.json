@@ -551,7 +551,8 @@
   {
     "class": "QualifiedName",
     "includes": [
-      "iresearch/parser/qualified_name.hpp"
+      "iresearch/parser/qualified_name.hpp",
+      "iresearch/parser/text_form.hpp"
     ],
     "members": [
       {
@@ -575,6 +576,14 @@
         "type": "Identifier"
       }
     ],
+    "text": [
+      {
+        "name": "path",
+        "type": "std::vector<Identifier>",
+        "serialize_property": "Parts()",
+        "setter": "SetParts"
+      }
+    ],
     "pointer_type": "none"
   },
   {
@@ -594,6 +603,24 @@
         "name": "column",
         "type": "Identifier"
       }
+    ],
+    "text": [
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "property": "table.place"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "property": "table.schema"
+      },
+      {
+        "name": "table",
+        "type": "Identifier",
+        "property": "table.name"
+      },
+      "column"
     ],
     "pointer_type": "none"
   },
@@ -704,6 +731,11 @@
       {
         "id": 104,
         "name": "complete",
+        "type": "bool"
+      },
+      {
+        "id": 105,
+        "name": "starred",
         "type": "bool"
       }
     ],

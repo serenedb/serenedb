@@ -33,6 +33,7 @@
 #include "catalog/source.h"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
+#include "iresearch/parser/parser_options.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -101,9 +102,8 @@ void TakeAttributes(Binder& binder, const FunctionAttributes& given,
 
 class FunctionMaker final {
  public:
-  FunctionMaker(Binder& binder, const Change& change,
-                const CreateFunctionInfo& info, const ParsedFunction& parsed,
-                NewPlace& place)
+  FunctionMaker(Binder& binder, Change& change, const CreateFunctionInfo& info,
+                const ParsedFunction& parsed, NewPlace& place)
     : _binder{binder},
       _parsed{parsed},
       _place{place},
@@ -126,16 +126,37 @@ class FunctionMaker final {
     }
     TakeResult();
     TakeDefaults();
-    TakeBody();
+    Declare(change);
   }
 
-  NewObject Function() && {
-    return {.object = std::move(_function), .before = std::move(_before)};
+  const FunctionDefinition& Definition() const noexcept { return *_definition; }
+
+  NewObject Function(const sdb::catalog::CatalogView& view,
+                     OnCreateConflict on_conflict) && {
+    TakeBody(view);
+    return {
+      .object = std::move(_function),
+      .before = std::move(_before),
+      .on_conflict = on_conflict,
+    };
   }
 
  private:
+  void Declare(Change& change) const {
+    if (const auto* known = NameHolder(change, _function);
+        known && known->header.oid != _function.header.oid) {
+      change.Drop(known->header.oid);
+    }
+    auto declared = std::make_shared<FunctionDefinition>(*_definition);
+    if (IsMacro(*declared)) {
+      declared->body = sdb::catalog::StoredExpression{};
+    }
+    change.Put({_function.header, std::move(declared)});
+  }
+
   LogicalType Bound(const LogicalType& type) {
-    return BindStoredType(_binder, type, _place.session_object);
+    auto bound = BindStoredType(_binder, type, _place.session_object);
+    return IsMacro(*_definition) ? bound : WithoutModifiers(bound);
   }
 
   void TakeParameters() {
@@ -176,8 +197,7 @@ class FunctionMaker final {
           ThrowResultMustBe("record");
         }
       } else if (const auto& output = outputs.front().type;
-                 record ||
-                 WithoutModifiers(Bound(type)) != WithoutModifiers(output)) {
+                 record || Bound(type) != output) {
         const auto& view = _binder.View();
         ThrowResultMustBe(
           sdb::catalog::Printer{view, view.PlaceOf(_function)}.SqlType(
@@ -204,23 +224,26 @@ class FunctionMaker final {
   }
 
   template<typename Tree>
-  auto Stored(const Tree& tree) {
-    return StoreTree(
-             _binder,
-             {.place = StoredPlace::FunctionBody, .holder = _function}, tree,
-             _place.session_object)
+  auto Stored(const sdb::catalog::CatalogView& view, const Tree& tree) {
+    return StoreTree(_binder,
+                     {.place = StoredPlace::FunctionBody,
+                      .holder = _function,
+                      .view = &view},
+                     tree, _place.session_object)
       .tree;
   }
 
-  void TakeBody() {
+  void TakeBody(const sdb::catalog::CatalogView& view) {
     const bool text = std::visit(
       absl::Overload{
         [&](std::string_view body) {
           _definition->body = std::string{body};
+          _definition->integer_division =
+            _binder.context.GetParserOptions().integer_division;
           return true;
         },
         [&](const std::shared_ptr<const ParsedExpression>& body) {
-          _definition->body = Stored(*body);
+          _definition->body = Stored(view, *body);
           return false;
         },
         [&](const std::vector<std::shared_ptr<const QueryNode>>& body) {
@@ -229,7 +252,7 @@ class FunctionMaker final {
               .emplace<std::vector<sdb::catalog::StoredQuery>>();
           queries.reserve(body.size());
           for (const auto& query : body) {
-            queries.push_back(Stored(*query));
+            queries.push_back(Stored(view, *query));
           }
           return false;
         },
@@ -238,7 +261,7 @@ class FunctionMaker final {
     if (!IsMacro(*_definition) &&
         (!text ||
          Settings::Get<"check_function_bodies", bool>(_binder.context))) {
-      CheckBody(_binder, _function);
+      CheckBody(_binder, view, _function);
     }
   }
 
@@ -250,6 +273,36 @@ class FunctionMaker final {
   std::shared_ptr<const sdb::catalog::Definition> _before;
 };
 
+std::vector<NewObject> MakeFunctions(Binder& binder,
+                                     const CreateFunctionInfo& info,
+                                     NewPlace& place) {
+  Change change{binder.context, binder.GetRunScope().get()};
+  MakeTemporarySchema(change, place.in.schema);
+  irs::containers::FlatHashSet<std::string> signatures;
+  std::vector<FunctionMaker> makers;
+  makers.reserve(info.overloads.size());
+  for (const auto& parsed : info.overloads) {
+    const auto& maker =
+      makers.emplace_back(binder, change, info, parsed, place);
+    if (!signatures
+           .insert(
+             sdb::catalog::FunctionName({}, maker.Definition().parameters))
+           .second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+        ERR_MSG("Ambiguity in macro overloads - macro ", info.name.name,
+                "() has multiple definitions with the same parameters"));
+    }
+  }
+  const auto view = change.After();
+  std::vector<NewObject> made;
+  made.reserve(makers.size());
+  for (auto& maker : makers) {
+    made.push_back(std::move(maker).Function(view, info.on_conflict));
+  }
+  return made;
+}
+
 }  // namespace
 
 BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info) {
@@ -257,31 +310,12 @@ BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info) {
   if (place.in.server) {
     sdb::catalog::ThrowRemoteCannot(*place.in.server, "have functions");
   }
-  const Change change{binder.context, binder.GetRunScope().get()};
   const auto noun = info.type == FunctionDefinition::Type::Function ? "function"
                     : info.type == FunctionDefinition::Type::Procedure
                       ? "procedure"
                       : "macro";
-  auto functions = MakeIn(binder, place, noun, info.name.name, [&] {
-    irs::containers::FlatHashSet<std::string> signatures;
-    std::vector<NewObject> made;
-    made.reserve(info.overloads.size());
-    for (const auto& parsed : info.overloads) {
-      auto& created = made.emplace_back(
-        FunctionMaker{binder, change, info, parsed, place}.Function());
-      created.on_conflict = info.on_conflict;
-      if (!signatures
-             .insert(sdb::catalog::FunctionName(
-               {}, created.object.As<FunctionDefinition>().parameters))
-             .second) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
-          ERR_MSG("Ambiguity in macro overloads - macro ", info.name.name,
-                  "() has multiple definitions with the same parameters"));
-      }
-    }
-    return made;
-  });
+  auto functions = MakeIn(binder, place, noun, info.name.name,
+                          [&] { return MakeFunctions(binder, info, place); });
   functions.front().notice = std::move(place.notice);
   Writes(binder, functions.front().object.header.oid);
   return BindChange(binder, "CREATE_FUNCTION",

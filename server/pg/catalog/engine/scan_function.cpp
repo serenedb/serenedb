@@ -89,6 +89,11 @@ std::unique_ptr<duckdb::BaseStatistics> Statistics(
   return stats.ToUnique();
 }
 
+bool SupportsColumn(const duckdb::FunctionData& bind_data,
+                    duckdb::idx_t column) {
+  return column < InfoOf(bind_data).types.size();
+}
+
 bool PushExpression(duckdb::ClientContext&, const duckdb::LogicalGet& get,
                     duckdb::Expression& expr) {
   duckdb::column_t column = duckdb::DConstants::INVALID_INDEX;
@@ -96,13 +101,17 @@ bool PushExpression(duckdb::ClientContext&, const duckdb::LogicalGet& get,
     expr, [&](const duckdb::BoundColumnRefExpression& ref) {
       column = get.GetColumnIndex(ref.Binding()).GetPrimaryIndex();
     });
-  return SystemPushdown(InfoOf(*get.bind_data), column, expr) !=
-         duckdb::TableFilterPushdown::Reject;
+  return SupportsColumn(*get.bind_data, column) &&
+         SystemPushdown(InfoOf(*get.bind_data), column, expr) !=
+           duckdb::TableFilterPushdown::Reject;
 }
 
 duckdb::TableFilterPushdown SupportsFilter(duckdb::FunctionData& bind_data,
                                            duckdb::idx_t column,
                                            duckdb::TableFilter& filter) {
+  if (!SupportsColumn(bind_data, column)) {
+    return duckdb::TableFilterPushdown::Reject;
+  }
   return SystemPushdown(
     InfoOf(bind_data), column,
     *duckdb::ExpressionFilter::GetExpressionFilter(filter, "SystemScan").expr);
@@ -146,6 +155,7 @@ duckdb::TableFunction MakeScan(std::string name, const SystemTable& table,
   scan.filter_pushdown = true;
   scan.filter_prune = true;
   scan.pushdown_expression = PushExpression;
+  scan.supports_pushdown_type = SupportsColumn;
   scan.supports_pushdown_filter = SupportsFilter;
   scan.cardinality = Cardinality;
   scan.statistics_extended = Statistics;

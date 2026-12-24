@@ -1,16 +1,7 @@
-#include "catalog/tree.h"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/json/json_deserializer.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/json/json_serializer.hpp"
@@ -152,55 +143,6 @@ ScalarFunctionSet JSONFunctions::GetSerializeSqlFunction() {
 //----------------------------------------------------------------------
 // JSON DESERIALIZE
 //----------------------------------------------------------------------
-static void DropMarks(QueryNode &tree) {
-	sdb::catalog::VisitTree(
-	    tree, sdb::catalog::TreeVisitor {
-	              .expression =
-	                  [](ParsedExpression &node) {
-		                  switch (node.GetExpressionClass()) {
-		                  case ExpressionClass::COLUMN_REF:
-			                  node.Cast<ColumnRefExpression>().column = 0;
-			                  break;
-		                  case ExpressionClass::CONSTANT: {
-			                  auto &literal = node.Cast<ConstantExpression>().GetLiteralMutable();
-			                  literal.named_oid = 0;
-			                  literal.named_builtin = sdb::catalog::Kind::None;
-			                  break;
-		                  }
-		                  case ExpressionClass::FUNCTION:
-			                  node.Cast<FunctionExpression>().reference = {};
-			                  break;
-		                  case ExpressionClass::TYPE:
-			                  node.Cast<TypeExpression>().reference = {};
-			                  break;
-		                  case ExpressionClass::WINDOW:
-			                  node.Cast<WindowExpression>().reference = {};
-			                  break;
-		                  default:
-			                  break;
-		                  }
-	                  },
-	              .relation =
-	                  [](std::unique_ptr<TableRef> &node) {
-		                  if (node->type == TableReferenceType::BASE_TABLE) {
-			                  auto &table = node->Cast<BaseTableRef>();
-			                  table.reference = {};
-			                  table.seen = {};
-		                  } else if (node->type == TableReferenceType::TABLE_FUNCTION) {
-			                  node->Cast<TableFunctionRef>().seen = {};
-		                  }
-	                  },
-	              .query =
-	                  [](QueryNode &node) {
-		                  if (node.type == QueryNodeType::INSERT_QUERY_NODE) {
-			                  auto &insert = node.Cast<InsertQueryNode>();
-			                  insert.reference = {};
-			                  insert.seen = {};
-		                  }
-	                  },
-	          });
-}
-
 static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(string_t input, JSONTreeParser &parser) {
 	auto &root = JSONCommon::ReadDocument(parser, input);
 	auto err = root.Get("error");
@@ -236,7 +178,6 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
 				throw ParserException("Error parsing json: null expression found in json");
 			}
 		});
-		DropMarks(*stmt->node);
 		result.push_back(std::move(stmt));
 	}
 

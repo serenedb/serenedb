@@ -39,22 +39,12 @@ statement ok
 ALTER ROLE ers_vedernikoff SET session_replication_role = replica;
 
 
-skipif serenedb
 connection c_ved_again user=ers_vedernikoff password=ers_pw
 query
 SHOW session_replication_role;
 ----
 session_replication_role
 replica
-
-
-onlyif serenedb
-connection c_ved_again user=ers_vedernikoff password=ers_pw
-query
-SHOW session_replication_role;
-----
-session_replication_role
-origin
 
 
 skipif serenedb

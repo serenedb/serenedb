@@ -25,16 +25,16 @@
 #include <cstdint>
 #include <functional>
 #include <future>
-#include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string_view>
 #include <vector>
 
+#include "catalog/session.h"
 #include "test_source.h"
 
 namespace sdb::catalog {
@@ -60,32 +60,19 @@ class Gate final {
   std::atomic<bool> _open{false};
 };
 
-int ErrorOf(duckdb::QueryResult& result) {
-  if (!result.HasError()) {
-    return 0;
-  }
-  try {
-    result.GetErrorObject().Throw();
-  } catch (const irs::SqlException& error) {
-    return error.error().errcode;
-  } catch (const duckdb::InterruptException&) {
-    return ERRCODE_QUERY_CANCELED;
-  }
-}
-
 class SourceTest : public ::testing::Test {
  protected:
   void SetUp() final {
     Run("CREATE SERVER far FOREIGN DATA WRAPPER test_fdw");
-    Run("CREATE TABLE kept (a bigint)");
+    Run("CREATE TEMP TABLE mine (a bigint)");
   }
-  void TearDown() final {
-    Run("DROP SERVER far");
-    Run("DROP TABLE kept");
-  }
+  void TearDown() final { Run("DROP SERVER far"); }
 
   static int Error(duckdb::Connection& connection, std::string_view sql) {
-    return ErrorOf(*connection.Query(sql));
+    const auto result = connection.Query(sql);
+    return result->HasError()
+             ? irs::pg::ToSqlError(result->GetErrorObject()).errcode
+             : 0;
   }
 
   static int64_t Number(duckdb::Connection& connection, std::string_view sql) {
@@ -112,6 +99,7 @@ class SourceTest : public ::testing::Test {
 
 TEST_F(SourceTest, ADescriptionIsAskedForOnce) {
   EXPECT_EQ(Number(connection, "SELECT sum(a)::bigint FROM far.main.t"), 3);
+  Run("COMMENT ON SERVER far IS 'far away'");
   EXPECT_EQ(Number(other, "SELECT sum(a)::bigint FROM far.main.t"), 3);
   EXPECT_EQ(remote.Counts().described, 1);
 }
@@ -129,6 +117,19 @@ TEST_F(SourceTest, AnOldDescriptionIsComparedBeforeItIsUsed) {
   remote.unchanged = false;
   EXPECT_EQ(Number(connection, "SELECT sum(a)::bigint FROM far.main.t"), 3);
   EXPECT_GT(remote.Counts().described, first.described);
+}
+
+TEST_F(SourceTest, AListingShowsTheColumnsOfTheLastUse) {
+  constexpr std::string_view kColumns =
+    "SELECT count(*) FROM sdb_columns() WHERE database_name = 'far'";
+  Run("ALTER SERVER far OPTIONS (ADD max_staleness '0 seconds')");
+  EXPECT_EQ(Number(connection, kColumns), 0);
+
+  EXPECT_EQ(Number(connection, "SELECT sum(a)::bigint FROM far.main.t"), 3);
+  const auto used = remote.Counts();
+  EXPECT_EQ(Number(other, kColumns), 1);
+  EXPECT_EQ(remote.Counts().described, used.described);
+  EXPECT_EQ(remote.Counts().compared, used.compared);
 }
 
 TEST_F(SourceTest, AMissingNameIsAskedForAgainBeforeTheError) {
@@ -200,25 +201,43 @@ TEST_F(SourceTest, ASlowServerCanBeCancelled) {
 
 TEST_F(SourceTest, TheServerCommitsWhileOurTransactionIsStillOpen) {
   Run("BEGIN");
-  Run("INSERT INTO kept VALUES (1)");
+  Run("INSERT INTO mine VALUES (1)");
   Run("INSERT INTO far.main.t VALUES (3), (4)");
   EXPECT_EQ(Rows(), (std::vector<int64_t>{1, 2}));
 
-  int64_t seen = -1;
-  remote.on_commit = [&](auto&) {
-    seen = Number(other, "SELECT count(*) FROM kept");
+  bool open = false;
+  remote.on_commit = [&](auto& context) {
+    open = context.Session().InTransactionBlock();
   };
   Run("COMMIT");
-  EXPECT_EQ(seen, 0);
+  EXPECT_TRUE(open);
   EXPECT_EQ(remote.Counts().committed, 1);
   EXPECT_EQ(Rows(), (std::vector<int64_t>{1, 2, 3, 4}));
-  remote.on_commit = nullptr;
-  EXPECT_EQ(Number(other, "SELECT count(*) FROM kept"), 1);
+  EXPECT_EQ(Number(connection, "SELECT count(*) FROM mine"), 1);
+}
+
+TEST_F(SourceTest, ATransactionWritesHereOrToOneServer) {
+  Run("CREATE TABLE kept (a bigint)");
+  Run("BEGIN");
+  Run("INSERT INTO kept VALUES (1)");
+  EXPECT_EQ(Error(connection, "INSERT INTO far.main.t VALUES (3)"),
+            ERRCODE_FEATURE_NOT_SUPPORTED);
+  Run("ROLLBACK");
+
+  Run("BEGIN");
+  Run("INSERT INTO far.main.t VALUES (3)");
+  EXPECT_EQ(Error(connection, "INSERT INTO kept VALUES (1)"),
+            ERRCODE_FEATURE_NOT_SUPPORTED);
+  Run("ROLLBACK");
+
+  EXPECT_EQ(remote.Counts().committed, 0);
+  EXPECT_EQ(Number(connection, "SELECT count(*) FROM kept"), 0);
+  Run("DROP TABLE kept");
 }
 
 TEST_F(SourceTest, ARefusedCommitLeavesNothing) {
   Run("BEGIN");
-  Run("INSERT INTO kept VALUES (1)");
+  Run("INSERT INTO mine VALUES (1)");
   Run("INSERT INTO far.main.t VALUES (3)");
   const auto before = remote.Counts();
   remote.on_commit = [](auto&) {
@@ -230,14 +249,14 @@ TEST_F(SourceTest, ARefusedCommitLeavesNothing) {
 
   EXPECT_EQ(remote.Counts().committed, before.committed + 1);
   EXPECT_EQ(remote.Counts().rolled_back, before.rolled_back + 1);
-  EXPECT_EQ(Number(connection, "SELECT count(*) FROM kept"), 0);
+  EXPECT_EQ(Number(connection, "SELECT count(*) FROM mine"), 0);
   EXPECT_EQ(Number(connection, "SELECT sum(a)::bigint FROM far.main.t"), 3);
   EXPECT_EQ(remote.Counts().described, before.described + 1);
 }
 
 TEST_F(SourceTest, ALostAnswerIsUnknownAndNobodyTriesAgain) {
   Run("BEGIN");
-  Run("INSERT INTO kept VALUES (1)");
+  Run("INSERT INTO mine VALUES (1)");
   Run("INSERT INTO far.main.t VALUES (3)");
   const auto before = remote.Counts();
   remote.answer = CommitResult::Unknown;
@@ -246,7 +265,7 @@ TEST_F(SourceTest, ALostAnswerIsUnknownAndNobodyTriesAgain) {
   remote.answer = CommitResult::Done;
 
   EXPECT_EQ(remote.Counts().committed, before.committed + 1);
-  EXPECT_EQ(Number(connection, "SELECT count(*) FROM kept"), 0);
+  EXPECT_EQ(Number(connection, "SELECT count(*) FROM mine"), 0);
   EXPECT_EQ(Number(connection, "SELECT sum(a)::bigint FROM far.main.t"), 3);
   EXPECT_EQ(remote.Counts().described, before.described + 1);
 }

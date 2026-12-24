@@ -36,7 +36,7 @@
 #include <utility>
 #include <vector>
 
-#include "query/server_engine.h"
+#include "test_functions.h"
 
 namespace {
 
@@ -177,7 +177,7 @@ void RegisterRowsIn(duckdb::BuiltinFunctions& loader) {
     duckdb::TableFunction("rows_in", {}, RowsInScan, RowsInBind, RowsInInit));
 }
 
-SDB_SQL_FUNCTIONS kRowsIn{"rows in", &RegisterRowsIn};
+SDB_TEST_FUNCTIONS kRowsIn{"rows in", &RegisterRowsIn};
 
 class PresortedMergeTest : public ::testing::Test {
  protected:

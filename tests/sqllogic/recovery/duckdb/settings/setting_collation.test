@@ -42,7 +42,7 @@ wozld
 statement error
 PRAGMA default_collation='unknown'
 ----
-<REGEX>:.*Collation.*does not exist.*
+db error: ERROR: collation "unknown" for encoding "UTF8" does not exist<slt:ignore>
 
 
 statement ok

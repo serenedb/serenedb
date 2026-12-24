@@ -24,7 +24,7 @@ column_name	data_type	is_nullable	column_default
 id	integer	NO	NULL
 email	text	NO	NULL
 country	text	YES	NULL
-created	date	YES	current_date
+created	date	YES	CURRENT_DATE
 
 # DOCS_TEST: tables
 
@@ -72,6 +72,7 @@ information_schema	postgres
 pg_catalog	postgres
 public	pg_database_owner
 sales	postgres
+sdb_docs	postgres
 
 # DOCS_TEST: nullable
 
@@ -187,7 +188,7 @@ FROM information_schema.views
 WHERE table_schema = 'public';
 ----
 table_name	view_definition	is_updatable
-large_orders	SELECT id, amount FROM public.orders WHERE (amount > 100);	NO
+large_orders	SELECT id, amount FROM orders WHERE (amount > 100);	NO
 
 # DOCS_TEST: routines
 

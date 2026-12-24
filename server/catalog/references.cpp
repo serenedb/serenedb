@@ -309,12 +309,10 @@ void Visit(Is<JobDefinition> auto& job, auto& visitor) {
   }
 }
 
-class PartReader {
- public:
-  explicit PartReader(std::vector<Oid>& parts) : _parts{parts} {}
-
+struct NothingReader {
   void Refer(Oid) {}
   void Column(Oid) {}
+  void Part(Oid) {}
   void NumberOnly(Oid) {}
   void In(Oid) {}
   void Type(const duckdb::LogicalType&) {}
@@ -322,6 +320,12 @@ class PartReader {
   void Structure(const duckdb::LogicalType&) {}
   void Tree(const auto&) {}
   void Form(const auto&) {}
+};
+
+class PartReader : public NothingReader {
+ public:
+  explicit PartReader(std::vector<Oid>& parts) : _parts{parts} {}
+
   void Part(Oid part) {
     if (part != 0) {
       _parts.push_back(part);
@@ -330,6 +334,35 @@ class PartReader {
 
  private:
   std::vector<Oid>& _parts;
+};
+
+class StarReader : public NothingReader {
+ public:
+  explicit StarReader(std::vector<Oid>& relations) : _relations{relations} {}
+
+  void Tree(const auto& tree) {
+    if (!tree) {
+      return;
+    }
+    VisitTree(*tree,
+              TreeReader{
+                .expression = [](const duckdb::ParsedExpression&) {},
+                .relation =
+                  [&](const duckdb::TableRef& node) {
+                    if (node.type != duckdb::TableReferenceType::BASE_TABLE) {
+                      return;
+                    }
+                    const auto& table = node.Cast<duckdb::BaseTableRef>();
+                    if (table.seen.starred) {
+                      _relations.push_back(table.reference.oid);
+                    }
+                  },
+                .query = [](const duckdb::QueryNode&) {},
+              });
+  }
+
+ private:
+  std::vector<Oid>& _relations;
 };
 
 class UseReader {
@@ -425,6 +458,11 @@ class Renumber {
       });
     tree = std::move(copy);
   }
+  void Tree(ViewQuery& query) const {
+    auto tree = query.Get();
+    Tree(tree);
+    query = std::move(tree);
+  }
 
   void Form(std::shared_ptr<const search::IndexForm>& form) const {
     if (!form) {
@@ -446,9 +484,9 @@ class Renumber {
     auto array_oid = type.ArrayOid();
     Refer(oid);
     Refer(array_oid);
-    if (type.IsDomain()) {
-      return Numbered(type.WithoutDomain())
-        .AsDomain(oid, type.Name(), array_oid);
+    if (type.HasBase()) {
+      return Numbered(type.Base())
+        .Derive(oid, type.Name(), array_oid, type.IsDomain());
     }
     auto structure = duckdb::TypeVisitor::ReplaceChildren(
       type, [&](const duckdb::LogicalType& child) { return Numbered(child); });
@@ -496,6 +534,16 @@ std::vector<Use> UsesOf(const Object& object) {
   return uses;
 }
 
+std::vector<Oid> StarredBy(const Object& object) {
+  std::vector<Oid> relations;
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    StarReader reader{relations};
+    Visit(object.As<D>(), reader);
+  });
+  SortUnique(relations);
+  return relations;
+}
+
 std::vector<Oid> PartsOf(const Object& object) {
   std::vector<Oid> parts;
   if (!IsLogged(object.header.kind)) {
@@ -525,6 +573,21 @@ std::vector<Oid> UsesOf(const duckdb::LogicalType& type) {
   std::vector<Use> uses;
   UseReader{uses}.Type(type);
   return Referenced(uses);
+}
+
+std::vector<Oid> ColumnsIn(const TableDefinition& table,
+                           const duckdb::ParsedExpression& expression) {
+  std::vector<Use> uses;
+  UseReader{uses}.Read(expression);
+  std::vector<Oid> columns;
+  irs::containers::FlatHashSet<Oid> known;
+  for (const auto& use : uses) {
+    if (ColumnOf(table, use.referenced) &&
+        known.insert(use.referenced).second) {
+      columns.push_back(use.referenced);
+    }
+  }
+  return columns;
 }
 
 ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number) {

@@ -25,15 +25,17 @@
 
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "catalog/oid.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_context_state.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -49,7 +51,7 @@ void StoreRejects(ClientContext& context, const RejectsTables& tables,
                   std::span<const Identifier> names, CSVFileScan& file,
                   uint64_t scan, uint64_t number);
 
-class RejectedFiles final : public ClientContextState {
+class RejectedFiles final {
  public:
   static RejectedFiles& Of(ClientContext& context);
 
@@ -63,6 +65,8 @@ class RejectedFiles final : public ClientContextState {
   uint64_t _query ABSL_GUARDED_BY(_mutex) = 0;
   uint64_t _next ABSL_GUARDED_BY(_mutex) = 0;
   irs::containers::FlatHashMap<const void*, uint64_t> _first
+    ABSL_GUARDED_BY(_mutex);
+  irs::containers::NodeHashSet<std::pair<std::string, std::string>> _made
     ABSL_GUARDED_BY(_mutex);
 };
 

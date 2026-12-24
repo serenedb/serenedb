@@ -39,7 +39,7 @@ struct ConfigSetting {
   std::string_view setting;
 };
 
-SystemRows<ConfigSetting> LoadSettings(SystemScan&) {
+SystemRows<ConfigSetting> LoadSettings(duckdb::ClientContext&) {
   static const auto kVersion = absl::StrCat("PostgreSQL ", kPgServerVersion);
   static const std::array kSettings{
     ConfigSetting{"BINDIR", SERENEDB_BINDIR},

@@ -22,7 +22,6 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -165,7 +164,6 @@ Transaction& Session::Begin(duckdb::ClientContext& context, Isolation isolation,
   if (!std::exchange(_has_context, true)) {
     Transactions::Get().SetContext(_slot, context);
   }
-  SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
   return _transaction.emplace(*this, isolation, read_only);
 }
 

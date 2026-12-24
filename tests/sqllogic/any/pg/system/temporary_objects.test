@@ -28,6 +28,15 @@ t	f
 
 
 query
+SELECT has_schema_privilege(nspname::text, 'USAGE') AS usable, nspname::text::regnamespace::oid = oid AS found
+FROM pg_namespace
+WHERE oid = pg_my_temp_schema();
+----
+usable	found
+t	t
+
+
+query
 SELECT table_name, table_type, table_schema = (SELECT nspname FROM pg_namespace WHERE oid = pg_my_temp_schema()) AS mine
 FROM information_schema.tables
 WHERE table_name IN ('tmpo_t', 'tmpo_v')
@@ -62,6 +71,16 @@ SELECT pg_my_temp_schema() AS none;
 ----
 none
 0
+
+
+connection other
+query
+SELECT bool_and(has_schema_privilege(n.nspname::text, 'USAGE')) AS usable, bool_and(n.nspname::text::regnamespace::oid = n.oid) AS found
+FROM pg_namespace n JOIN pg_class c ON c.relnamespace = n.oid
+WHERE c.relname = 'tmpo_t';
+----
+usable	found
+t	t
 
 
 connection other

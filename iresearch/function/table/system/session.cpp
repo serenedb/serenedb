@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/algorithm/container.h>
-
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
 
@@ -32,7 +30,6 @@
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/secret/secret.hpp"
@@ -257,8 +254,7 @@ constexpr std::tuple kStatementColumns{
 ListedRows<ListedStatement> ListStatements(ClientContext& context,
                                            TableFunctionInitInput&) {
   std::vector<ListedStatement> rows;
-  for (const auto& [name, statement] :
-       context.client_data->prepared_statements) {
+  for (const auto& [name, statement] : context.prepared_statements) {
     rows.push_back({name, statement->plan});
   }
   return rows;
@@ -306,45 +302,36 @@ constexpr std::tuple kSettingColumns{
 
 ListedRows<ListedSetting> ListSettings(ClientContext& context,
                                        TableFunctionInitInput& input) {
+  static const auto kNames = RuntimeConfig::GetOptionNames();
   const auto& data = input.bind_data->Cast<SettingsBindData>();
   const auto& role = catalog::RunRole(context, input.scope);
-  irs::containers::FlatHashMap<std::string_view, std::vector<std::string_view>>
-    aliases;
-  for (const auto& [alias, name] : RuntimeConfig::GetAliases()) {
-    aliases[name].push_back(alias);
-  }
   std::vector<ListedSetting> rows;
-  for (const auto& option : RuntimeConfig::GetOptions()) {
+  for (const std::string_view name : kNames) {
+    const auto& option = *RuntimeConfig::GetOptionByName(name);
     if (data.debug != option.is_debug ||
         data.deprecated != option.is_deprecated ||
         !Settings::IsVisible(role, option.name)) {
       continue;
     }
-    ListedSetting row{
-      .name = option.name,
+    auto& row = rows.emplace_back(ListedSetting{
+      .name = name,
       .value = Value{option.type},
       .option = &option,
       .scope = option.scope == SettingScopeTarget::LOCAL_ONLY
                  ? SettingScope::LOCAL
                  : SettingScope::GLOBAL,
       .aliases = {},
-    };
+    });
     if (const auto found =
           Settings::Read(context, input.scope, option, row.value)) {
       row.scope = found.GetScope();
     }
-    if (const auto it = aliases.find(option.name); it != aliases.end()) {
-      for (const auto alias : it->second) {
-        rows.push_back(row);
-        rows.back().name = alias;
+    for (const auto& [alias, setting] : RuntimeConfig::GetAliases()) {
+      if (setting == name) {
+        row.aliases.push_back(alias);
       }
-      row.aliases = std::move(it->second);
     }
-    rows.push_back(std::move(row));
   }
-  absl::c_sort(rows, [](const ListedSetting& x, const ListedSetting& y) {
-    return x.name < y.name;
-  });
   return rows;
 }
 

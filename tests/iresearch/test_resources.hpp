@@ -67,6 +67,8 @@ duckdb::ClientContext& EngineContext();
 
 void CloseEngineContext();
 
+void BeginStatement(duckdb::ClientContext& context);
+
 class [[nodiscard]] ScopedSetting {
  public:
   explicit ScopedSetting(std::string_view name)

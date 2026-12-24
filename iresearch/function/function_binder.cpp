@@ -585,9 +585,9 @@ void RequireResolved(const BoundSimpleFunction& function) {
       if (part.id() == LogicalTypeId::TEMPLATE) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
-          ERR_MSG("Function '",
+          ERR_MSG("Function ",
                   SQLQuotedIdentifier::ToString(function.GetName()),
-                  "' has a template parameter type '",
+                  " has a template parameter type '",
                   TemplateType::GetName(part),
                   "' that could not be resolved to a concrete type"));
       }
@@ -613,9 +613,25 @@ std::vector<LogicalType> LogicalTypes(
   return types;
 }
 
+bool TakesFamily(const LogicalType& declared) {
+  return declared.id() != LogicalTypeId::ANY &&
+         declared.id() != LogicalTypeId::TEMPLATE && !declared.IsComplete();
+}
+
+void DropDomains(ClientContext& context, const BoundSimpleFunction& function,
+                 std::vector<std::unique_ptr<Expression>>& arguments) {
+  const auto& declared = function.GetArguments();
+  for (idx_t i = 0; i < arguments.size(); ++i) {
+    if (arguments[i]->GetReturnType().IsDomain() && TakesFamily(declared[i])) {
+      FunctionBinder::DropDomain(context, arguments[i]);
+    }
+  }
+}
+
 void Prepare(ClientContext& context, const SimpleFunction& function,
              BoundSimpleFunction& bound, Call& call) {
   Arrange(function, bound, call);
+  DropDomains(context, bound, call.positional);
   ResolveTemplates(context, bound, call.positional);
   bound.SetLogicalArguments(LogicalTypes(bound, call.positional));
 }
@@ -833,6 +849,7 @@ ResolvedFunction<BoundScalarFunction> Resolve(
         context, std::move(arguments[i]), WithoutModifiers(type));
     }
   }
+  DropDomains(context, bound, arguments);
   ResolveTemplates(context, bound, arguments);
   bound.SetLogicalArguments(LogicalTypes(bound, arguments));
 
@@ -1014,6 +1031,13 @@ FunctionBinder::FunctionBinder(Binder& binder) noexcept
 Value FunctionBinder::CastToParameterType(ClientContext& context, Value value,
                                           const LogicalType& type) {
   return NeedsCast(value.type(), type) ? value.CastAs(context, type) : value;
+}
+
+void FunctionBinder::DropDomain(ClientContext& context,
+                                std::unique_ptr<Expression>& argument) {
+  const auto base = argument->GetReturnType().Base();
+  argument =
+    BoundCastExpression::AddCastToType(context, std::move(argument), base);
 }
 
 void FunctionBinder::PlaceConstants(

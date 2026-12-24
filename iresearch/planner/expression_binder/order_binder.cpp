@@ -83,7 +83,7 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 		if (!ExpressionBinder::IsPotentialAlias(colref)) {
 			break;
 		}
-		return bind_state.FindOutput(colref.ColumnNames().back());
+		return bind_state.FindOutput(binders[0], colref.ColumnNames().back());
 	}
 	case ExpressionClass::POSITIONAL_REFERENCE: {
 		auto &posref = expr.Cast<PositionalReferenceExpression>();
@@ -169,6 +169,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> 
 		if (auto recorder = binders[0].get().GetRecorder()) {
 			recorder->SameAs(*expr, entry->first.get());
 		}
+		bind_state.NoteItem(binders[0], entry->second);
 		return CreateProjectionReference(*expr, entry->second);
 	}
 	if (!extra_list) {

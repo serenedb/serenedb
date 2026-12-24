@@ -104,7 +104,8 @@ class CatalogVersion final {
                          if (key.scope != scope || key.set != set) {
                            return false;
                          }
-                         if (const auto& object = Find(oid)) {
+                         const auto& object = Find(oid);
+                         if (object && SetOf(object->header.kind) == set) {
                            each(std::string_view{object->header.name}, object);
                          }
                          return true;

@@ -77,6 +77,15 @@
         "name": "extension_info",
         "type": "std::unique_ptr<ExtensionTypeInfo>"
       }
+    ],
+    "text": [
+      "type",
+      {
+        "name": "alias",
+        "type": "std::string",
+        "property": "name"
+      },
+      "extension_info"
     ]
   },
   {

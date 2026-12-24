@@ -116,54 +116,33 @@ void AddServer(ClientContext& context, const catalog::Object& server,
     return;
   }
   const auto& header = server.header;
-  catalog::ListRemote(context, server, {}, [&](catalog::RemoteObject found) {
-    listed.schemas.push_back({
-      .database = header.name,
-      .name = std::move(found.path.back()),
-      .database_oid = header.oid,
-      .server = &server,
-      .temporary = catalog::IsSession(header.oid),
+  catalog::ListRemote(
+    context, server, {},
+    [&](const std::shared_ptr<const catalog::RemoteObject>& found) {
+      listed.schemas.push_back({
+        .database = header.name,
+        .name = found->path.back(),
+        .database_oid = header.oid,
+        .server = &server,
+        .temporary = catalog::IsSession(header.oid),
+      });
     });
-  });
 }
 
 void AddRemoteObjects(ClientContext& context, const ListedSchema& schema,
-                      catalog::NameSet set,
                       std::span<const catalog::RemoteKind> kinds,
                       std::vector<ListedObject>& rows) {
-  std::vector<catalog::RemoteObject> found;
   TryToList(
     context, [&] { return absl::StrCat("schema ", Quoted(schema)); },
     [&] {
-      catalog::ListRemote(context, *schema.server, {schema.name},
-                          [&](catalog::RemoteObject object) {
-                            if (absl::c_linear_search(kinds, object.kind)) {
-                              found.push_back(std::move(object));
-                            }
-                          });
+      catalog::ListRemote(
+        context, *schema.server, {schema.name},
+        [&](std::shared_ptr<const catalog::RemoteObject> object) {
+          if (absl::c_linear_search(kinds, object->kind)) {
+            rows.push_back({.schema = &schema, .remote = std::move(object)});
+          }
+        });
     });
-  for (auto& object : found) {
-    if (!object.number) {
-      rows.push_back({
-        .schema = &schema,
-        .remote =
-          std::make_shared<const catalog::RemoteObject>(std::move(object)),
-      });
-      continue;
-    }
-    TryToList(
-      context,
-      [&] {
-        return absl::StrCat("entry ", Quoted(schema), ".",
-                            SQLQuotedIdentifier::ToString(object.path.back()));
-      },
-      [&] {
-        if (const auto& described = catalog::DescribeRemote(
-              context, *schema.server, object.path, nullptr, set)) {
-          rows.push_back({.schema = &schema, .remote = described});
-        }
-      });
-  }
 }
 
 std::optional<std::string> CreateRemoteText(
@@ -315,6 +294,9 @@ ListedCatalog ListCatalog(ClientContext& context,
   };
   view.Stored().ForEachIn(0, catalog::NameSet::Places, add_place);
   view.Session().ForEachIn(0, catalog::NameSet::Places, add_place);
+  for (auto& schema : listed.schemas) {
+    schema.context = &context;
+  }
   SDB_PARK_ONCE_ON_FAILURE("catalog_all_schemas_listed");
   return listed;
 }
@@ -327,7 +309,7 @@ std::vector<ListedObject> ListObjects(
   for (const auto& schema : listed.schemas) {
     if (!schema.view) {
       if (!remote_kinds.empty()) {
-        AddRemoteObjects(context, schema, set, remote_kinds, rows);
+        AddRemoteObjects(context, schema, remote_kinds, rows);
       }
       continue;
     }
@@ -356,7 +338,7 @@ catalog::Relation RelationOf(const ListedObject& row) {
 
 catalog::Printer PrinterOf(const ListedSchema& schema,
                            const catalog::Object& object) {
-  return {*schema.view, schema.view->PlaceOf(object)};
+  return {*schema.view, schema.view->PlaceOf(object), schema.context};
 }
 
 std::optional<std::string> CreateText(const ListedObject& row) {

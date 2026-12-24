@@ -169,9 +169,9 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
            absl::StrCat("domain ", data.domain, " does not allow null values"));
     converted = false;
   }
-  const auto rejected =
-    state.executor ? CheckValues(data, *state.executor, value, count, parameters)
-                   : std::vector<duckdb::idx_t>{};
+  const auto rejected = state.executor ? CheckValues(data, *state.executor,
+                                                     value, count, parameters)
+                                       : std::vector<duckdb::idx_t>{};
   if (rejected.empty()) {
     result.Reinterpret(value);
     return converted;
@@ -189,11 +189,10 @@ std::unique_ptr<duckdb::Expression> BindCheck(
   duckdb::ClientContext& context, const duckdb::ParsedExpression& check,
   const duckdb::LogicalType& value) {
   const auto binder = duckdb::Binder::CreateBinder(context);
-  binder->bind_context.AddGenericBinding(binder->GenerateTableIndex(),
-                                         duckdb::Identifier{"domain"},
-                                         {duckdb::Identifier{"value"}}, {value});
-  duckdb::RowBinder row{
-    *binder, context, {.one = "check constraint", .all = "check constraints"}};
+  binder->bind_context.AddGenericBinding(
+    binder->GenerateTableIndex(), duckdb::Identifier{"domain"},
+    {duckdb::Identifier{"value"}}, {value});
+  duckdb::RowBinder row{*binder, context, duckdb::RowBinder::kCheck};
   auto expression = check.Copy();
   return duckdb::BoundCastExpression::AddCastToType(
     context, row.BindOverRow(expression), duckdb::LogicalType::BOOLEAN);
@@ -223,19 +222,11 @@ void AddConstraints(duckdb::ClientContext& context,
             });
 }
 
-duckdb::BoundCastInfo Reinterpreting(duckdb::BoundCastInfo cast) {
-  return cast.IsNopCast()
-           ? duckdb::BoundCastInfo{duckdb::DefaultCasts::ReinterpretCast}
-           : std::move(cast);
-}
-
 duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
                                      const duckdb::LogicalType& source,
                                      const duckdb::LogicalType& target) {
   if (!target.IsDomain()) {
-    return source.IsDomain() ? Reinterpreting(input.GetCastFunction(
-                                 source.WithoutDomain(), target))
-                             : duckdb::BoundCastInfo{nullptr};
+    return duckdb::BoundCastInfo{nullptr};
   }
   const catalog::ObjectPtr* object =
     input.context ? &input.context->View().Find(target.Oid()) : nullptr;
@@ -244,36 +235,21 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
       ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("cache lookup failed for domain ", target.ToString()));
   }
-  auto base = target.WithoutDomain();
+  auto base = target.Base();
   auto cast = input.GetCastFunction(source, base);
   auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
                                                (*object)->header.name);
   AddConstraints(*input.context, **object, *data);
   if (!data->not_null && data->checks.empty()) {
-    return Reinterpreting(std::move(data->base_cast));
+    return duckdb::DefaultCasts::Reinterpreting(std::move(data->base_cast));
   }
   return {DomainCast, std::move(data), InitDomainCast};
-}
-
-bool CombinesAsBase(const duckdb::LogicalType& left,
-                    const duckdb::LogicalType& right) {
-  return (left.IsDomain() || right.IsDomain()) && left != right;
-}
-
-bool CombineAsBase(duckdb::LogicalTypeResolver& resolver,
-                   const duckdb::LogicalType& left,
-                   const duckdb::LogicalType& right,
-                   duckdb::LogicalType& result) {
-  return resolver.Operation(left.WithoutDomain(), right.WithoutDomain(),
-                            result);
 }
 
 }  // namespace
 
 void RegisterDomain(duckdb::CastFunctionSet& casts) {
   casts.RegisterBindCastFunction(BindDomainCast);
-  casts.RegisterCombineTypesRule(duckdb::CombineTypesRule{
-    .matches = CombinesAsBase, .function = CombineAsBase});
 }
 
 }  // namespace sdb::pg

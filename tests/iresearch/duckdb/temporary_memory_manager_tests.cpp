@@ -20,7 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 
-#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
@@ -73,8 +73,7 @@ TEST_F(TemporaryMemoryManagerTest, PreservesMinimumReservations) {
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {
   duckdb::Connection connection;
   auto& context = *connection.context;
-  context.client_data->client_buffer_manager =
-    std::make_unique<duckdb::StandardBufferManager>("");
+  context.buffer_manager = std::make_unique<duckdb::StandardBufferManager>("");
 
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);

@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -31,12 +32,12 @@
 
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/remote_plan.h"
 #include "catalog/source.h"
 #include "connector/relation_plan.hpp"
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/parser.hpp"
@@ -50,12 +51,12 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression_binder/returning_binder.hpp"
-#include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/jaro_winkler.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -116,8 +117,7 @@ class GeneratedValues final {
             value_of(static_cast<uint32_t>(_read[position].GetPrimaryIndex()));
         }
       });
-    return BoundCastExpression::AddCastToType(*_binder, std::move(value),
-                                              definition.columns[column].type);
+    return value;
   }
 
  private:
@@ -188,29 +188,34 @@ bool WriteTarget::HasUnknownDefault(uint32_t column) const {
   }
   const auto& described =
     std::get<RemoteRelation>(relation).object->columns[column];
-  return described.hidden_default || described.generated ||
-         !described.default_text.empty();
+  return described.hidden_default || described.generated;
 }
 
 uint32_t WriteTarget::Get(std::string_view column) const {
   if (const auto position = Find(column)) {
     return *position;
   }
-  std::vector<std::string> known;
-  known.reserve(names.bound.size());
-  for (const auto& name : names.bound) {
-    if (!name.StartsWith(kHiddenColumn)) {
-      known.push_back(name.GetIdentifierName());
+  const auto written = absl::AsciiStrToLower(column);
+  std::string_view nearest;
+  double best = 0;
+  for (const auto& known : names.bound) {
+    if (known.StartsWith(kHiddenColumn)) {
+      continue;
+    }
+    const auto similarity = irs::JaroWinklerSimilarity(
+      absl::AsciiStrToLower(known.GetIdentifierName()), written);
+    if (similarity > best) {
+      best = similarity;
+      nearest = known;
     }
   }
-  const auto near = StringUtil::TopNJaroWinkler(known, column, 1);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
     ERR_MSG("column \"", column, "\" of relation \"", name,
             "\" does not exist"),
-    ERR_HINT(near.empty()
+    ERR_HINT(nearest.empty()
                ? std::string{}
-               : absl::StrCat("Did you mean \"", near.front(), "\"?")));
+               : absl::StrCat("Did you mean \"", nearest, "\"?")));
 }
 
 void WriteTarget::RefuseInsert(uint32_t column) const {
@@ -245,19 +250,7 @@ size_t AssignedValues::Add(const WriteTarget& target, uint32_t column,
 
 void CheckWritable(std::string_view verb, const Relation& relation) {
   using sdb::catalog::Kind;
-  const auto kind = std::visit(
-    absl::Overload{
-      [](const LocalRelation& local) {
-        return local.part == 0 ? local.object->header.kind : Kind::Index;
-      },
-      [](const RemoteRelation& remote) {
-        return remote.object->text.empty() ? Kind::Table : Kind::View;
-      },
-      [](const sdb::catalog::SystemRelation& system) {
-        return system.object->header.kind;
-      },
-    },
-    relation);
+  const auto kind = sdb::connector::KindOf(relation);
   const auto name = sdb::connector::NameOf(relation);
   switch (kind) {
     case Kind::View:
@@ -267,10 +260,8 @@ void CheckWritable(std::string_view verb, const Relation& relation) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                       ERR_MSG("cannot change sequence \"", name, "\""));
     case Kind::Index:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("cannot open relation \"", name, "\""),
-        ERR_DETAIL("This operation is not supported for indexes."));
+    case Kind::Type:
+      sdb::catalog::ThrowCannotOpen(name, kind);
     default:
       return;
   }
@@ -393,12 +384,12 @@ std::unique_ptr<ParsedExpression> Binder::DefaultOf(const WriteTarget& target,
     if (const auto* value = DefaultValue(View(), table->columns[column])) {
       return value->Copy();
     }
-  } else if (target.source && target.source->fill) {
-    const auto& text = std::get<RemoteRelation>(target.relation)
-                         .object->columns[column]
-                         .default_text;
-    if (!text.empty()) {
-      return Parser::GetBuiltinParser().ParseSingleExpression(text);
+  } else if (target.source) {
+    const auto& described =
+      std::get<RemoteRelation>(target.relation).object->columns[column];
+    if (!described.hidden_default && !described.default_text.empty()) {
+      return Parser::GetBuiltinParser().ParseSingleExpression(
+        described.default_text);
     }
   }
   return ConstantExpression::FromValue(Value{*target.columns[column].type});
@@ -576,7 +567,7 @@ std::unique_ptr<TableBinding> Binder::WrittenRows(
     target.alias, TypesOf(target.columns),
     for_triggers ? NamesOfNow(target.columns) : target.names, index, columns,
     target.relation, target.columns, std::move(virtual_columns),
-    std::vector<column_t>{});
+    sdb::connector::RowIdOf(target.relation));
   if (!for_triggers) {
     rows->node = target.node;
     rows->star_is_list = target.star_is_list;
@@ -660,23 +651,6 @@ TableBinding& Binder::AddRows(const Object& relation,
       std::move(columns), sdb::connector::VirtualColumnsOf(local),
       std::vector<column_t>{}))
     .Cast<TableBinding>();
-}
-
-std::unique_ptr<Expression> Binder::BindOfRow(
-  ClientContext& context, const Object& relation,
-  const ParsedExpression& expression, const LogicalType& type) {
-  const auto binder = CreateBinder(context);
-  binder->Scope().unchecked = true;
-  std::vector<ColumnIndex> read;
-  auto value = expression.Copy();
-  binder->AddRows(relation, read).PointToColumns(value);
-  RowBinder row{*binder,
-                context,
-                {.one = "check constraint", .all = "check constraints"}};
-  if (type.id() != LogicalTypeId::ANY) {
-    row.target_type = type;
-  }
-  return InBody(relation, [&] { return row.BindOverRow(value); });
 }
 
 }  // namespace duckdb

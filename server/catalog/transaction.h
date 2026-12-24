@@ -33,6 +33,7 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "catalog/instance_directory.h"
@@ -78,12 +79,11 @@ class Transaction final {
   bool ReadOnly() const noexcept { return _read_only; }
   void SetReadOnly(bool on) noexcept { _read_only = on; }
   bool HadQuery() const noexcept { return _queried; }
-  void Queried() noexcept { _queried = true; }
+  void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
   bool KeepsSnapshot() const noexcept {
     return _keeps_snapshot ||
            (_queried && _isolation == Isolation::RepeatableRead);
   }
-  void HoldSnapshot() noexcept { _keeps_snapshot = true; }
   const CatalogView& View() const noexcept {
     return *_view.load(std::memory_order_acquire);
   }
@@ -95,8 +95,7 @@ class Transaction final {
   void Apply(duckdb::ClientContext& context, Operations operations);
   void ClaimLayout(const Object& relation, const search::LayoutChange& change);
   bool HasClaim(const search::Store& store) const noexcept;
-  [[nodiscard]] search::Store::ReindexClaim ClaimReindex(
-    duckdb::ClientContext& context, const Object& index);
+  void ClaimReindex(duckdb::ClientContext& context, const Object& index);
   void ClaimPlace(const Object& place);
   void ComputedFrom(const Object& object);
   void ReleaseVersions(const search::Store& store);
@@ -107,6 +106,7 @@ class Transaction final {
   void Took(const Object& sequence, Lsn place);
 
   bool HasMade(Oid oid) const noexcept;
+  VersionPtr SecretsNow() const;
   const Object* Newest(Oid oid) const noexcept {
     return NewestVersionOf(oid).Find(oid).get();
   }
@@ -128,6 +128,8 @@ class Transaction final {
   const std::shared_ptr<const InstanceDirectory>& Directory(
     duckdb::ClientContext& context, const Object& server)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
+  std::shared_ptr<const InstanceDirectory> DirectoryHolding(
+    const Object& object) ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   bool AskRemotesAgain() ABSL_LOCKS_EXCLUDED(_remotes_mutex);
   void ForEachRemote(absl::FunctionRef<void(RemoteSession&)> each)
     ABSL_LOCKS_EXCLUDED(_remotes_mutex);
@@ -146,8 +148,12 @@ class Transaction final {
     VersionPtr own;
     Operations operations;
   };
+  struct Drawn {
+    const Counter* counter = nullptr;
+    Oid sequence = 0;
+  };
   struct Advanced {
-    const Object* object = nullptr;
+    Oid object = 0;
     ProgressChange change;
     bool wakes = false;
   };
@@ -195,6 +201,7 @@ class Transaction final {
   Isolation _isolation;
   bool _read_only;
   bool _queried = false;
+  bool _first_query = false;
   bool _keeps_snapshot = false;
   bool _released_versions = false;
   bool _marked = false;
@@ -214,8 +221,9 @@ class Transaction final {
   std::vector<Oid> _computed_from;
   std::vector<ObjectPtr> _made;
   std::vector<search::Store*> _claims;
+  std::vector<search::Store::ReindexClaim> _reindexes;
   std::vector<Advanced> _advanced;
-  std::vector<const Counter*> _counters;
+  std::vector<Drawn> _drawn;
   std::vector<Counter*> _replacing;
   Lsn _sequences_place = 0;
   search::Writes _writes;

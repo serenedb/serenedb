@@ -416,20 +416,19 @@ static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &op
 	if (!rules || !rules->options.ignore_errors) {
 		return;
 	}
-	auto notices = context.registered_state->Get<CopyNotices>(CopyNotices::NAME);
-	if (!notices) {
-		return;
-	}
+	const auto notice = [&](std::string_view message) {
+		context.WarnUser(message, "SUCCESSFUL_COMPLETION");
+	};
 	const auto rows = handler.CopySkippedRows();
 	const auto verbosity = rules->options.log_verbosity;
 	if (verbosity == CopyLogVerbosity::VERBOSE) {
 		for (auto &row : rows) {
-			notices->Notice(row);
+			notice(row);
 		}
 	}
 	if (!rows.empty() && verbosity != CopyLogVerbosity::SILENT) {
-		notices->Notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
-		                             " skipped due to data type incompatibility"));
+		notice(absl::StrCat(rows.size(), rows.size() == 1 ? " row was" : " rows were",
+		                    " skipped due to data type incompatibility"));
 	}
 }
 

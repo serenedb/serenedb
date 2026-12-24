@@ -92,7 +92,7 @@ statement ok
 DROP TRIGGER tr ON t;
 
 # ---------------------------------------------------------------------------
-# Scenario C: con1 renames j→k AND adds a new column j (both uncommitted).
+# Scenario C: con1 renames j->k AND adds a new column j (both uncommitted).
 # The trigger that con2 creates meanwhile stays on the old column j.
 # ---------------------------------------------------------------------------
 statement ok

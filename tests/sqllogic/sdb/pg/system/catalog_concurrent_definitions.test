@@ -1,0 +1,474 @@
+# Two sessions change objects that refer to each other. A commit fails only when
+# the change would have been refused if the other session had been first.
+
+# --- another result breaks the view that was made meanwhile ---
+
+statement ok
+CREATE FUNCTION ccn_f(x INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE RETURN x + 1;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE FUNCTION ccn_f(x INTEGER) RETURNS BIGINT LANGUAGE SQL IMMUTABLE RETURN x + 2;
+
+
+connection s2
+statement ok
+CREATE VIEW ccn_fv AS SELECT ccn_f(1) AS r;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_f"
+
+
+statement ok
+DROP VIEW ccn_fv;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE VIEW ccn_fv AS SELECT ccn_f(1) AS r;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE FUNCTION ccn_f(y INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE RETURN y + 1;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_f"
+
+
+# --- an index keeps what the function gave, another body breaks it ---
+
+statement ok
+CREATE TABLE ccn_t(id INTEGER PRIMARY KEY, n INTEGER);
+
+
+statement ok
+INSERT INTO ccn_t VALUES (1, 10), (2, 20);
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE INDEX ccn_fi ON ccn_t USING inverted((ccn_f(n)));
+
+
+connection s2
+statement ok
+CREATE OR REPLACE FUNCTION ccn_f(y INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE RETURN y + 2;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_f"
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE FUNCTION ccn_f(y INTEGER) RETURNS INTEGER LANGUAGE SQL IMMUTABLE RETURN y + 3;
+
+
+connection s2
+statement ok
+CREATE INDEX ccn_fi ON ccn_t USING inverted((ccn_f(n)));
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_f"
+
+
+query
+SELECT id FROM ccn_t WHERE ccn_f(n) = 22;
+----
+id
+2
+
+
+# --- an index doesn't read the defaults of its table ---
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE INDEX ccn_ni ON ccn_t USING inverted(n);
+
+
+connection s2
+statement ok
+ALTER TABLE ccn_t ALTER COLUMN n SET DEFAULT 7;
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+statement ok
+INSERT INTO ccn_t(id) VALUES (3);
+
+
+query
+SELECT id FROM ccn_t WHERE n = 7;
+----
+id
+3
+
+
+# --- the default and the checks of a domain are read when a row is written ---
+
+statement ok
+CREATE DOMAIN ccn_d AS INTEGER;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+ALTER DOMAIN ccn_d SET DEFAULT 5;
+
+
+connection s2
+statement ok
+CREATE TABLE ccn_d1(k INTEGER, x ccn_d);
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE TABLE ccn_d2(k INTEGER, x ccn_d);
+
+
+connection s2
+statement ok
+ALTER DOMAIN ccn_d ADD CONSTRAINT ccn_d_small CHECK (VALUE < 100) NOT VALID;
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+statement ok
+INSERT INTO ccn_d1(k) VALUES (1);
+
+
+statement ok
+INSERT INTO ccn_d2(k) VALUES (2);
+
+
+query
+SELECT k, x FROM ccn_d1 UNION ALL SELECT k, x FROM ccn_d2 ORDER BY k;
+----
+k	x
+1	5
+2	5
+
+
+statement error
+INSERT INTO ccn_d2 VALUES (3, 100);
+----
+db error: ERROR: value for domain ccn_d violates check constraint "ccn_d_small"
+
+
+# --- rows of a table's type that another table stores ---
+
+statement ok
+CREATE TABLE ccn_r(a INTEGER);
+
+
+statement ok
+INSERT INTO ccn_r VALUES (1);
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+ALTER TABLE ccn_r ADD COLUMN b INTEGER;
+
+
+connection s2
+statement ok
+CREATE TABLE ccn_rs(r ccn_r);
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_r"
+
+
+statement error
+ALTER TABLE ccn_r ADD COLUMN b INTEGER;
+----
+db error: ERROR: cannot alter table "ccn_r" because column "ccn_rs.r" uses its row type
+
+
+statement ok
+DROP TABLE ccn_rs;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE TABLE ccn_rs(r ccn_r);
+
+
+connection s2
+statement ok
+ALTER TABLE ccn_r RENAME COLUMN a TO aa;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_r"
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE TABLE ccn_rs(r ccn_r);
+
+
+connection s2
+statement ok
+ALTER TABLE ccn_r ALTER COLUMN aa SET DEFAULT 3;
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+# --- a loop of views that neither session sees ---
+
+statement ok
+CREATE VIEW ccn_v1 AS SELECT 1 AS a;
+
+
+statement ok
+CREATE VIEW ccn_v2 AS SELECT 2 AS a;
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE VIEW ccn_v1 AS SELECT a FROM ccn_v2;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE VIEW ccn_v2 AS SELECT a FROM ccn_v1;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "ccn_v1"
+
+
+query
+SELECT a FROM ccn_v2;
+----
+a
+1
+
+
+# --- two functions that call each other are no reason to fail ---
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE FUNCTION ccn_a() RETURNS INTEGER LANGUAGE SQL RETURN 1;
+
+
+connection s1
+statement ok
+CREATE FUNCTION ccn_b() RETURNS INTEGER LANGUAGE SQL RETURN ccn_a();
+
+
+connection s1
+statement ok
+CREATE OR REPLACE FUNCTION ccn_a() RETURNS INTEGER LANGUAGE SQL RETURN ccn_b();
+
+
+connection s2
+statement ok
+CREATE TABLE ccn_other(a INTEGER);
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+# --- objects that have nothing to do with each other ---
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE TABLE ccn_p(id INTEGER PRIMARY KEY, u INTEGER UNIQUE, s SERIAL, d ccn_d, m INTEGER NOT NULL CHECK (m > 0));
+
+
+connection s1
+statement ok
+CREATE TABLE ccn_c(id INTEGER REFERENCES ccn_p(id), g INTEGER GENERATED ALWAYS AS (ccn_f(id)) STORED);
+
+
+connection s1
+statement ok
+CREATE INDEX ccn_ci ON ccn_c USING inverted(g);
+
+
+connection s1
+statement ok
+CREATE VIEW ccn_cv AS SELECT p.id, p.m, c.g FROM ccn_p p JOIN ccn_c c ON c.id = p.id;
+
+
+connection s1
+statement ok
+CREATE FUNCTION ccn_cf() RETURNS BIGINT LANGUAGE SQL RETURN (SELECT sum(m) FROM ccn_cv);
+
+
+connection s1
+statement ok
+CREATE TRIGGER ccn_ct AFTER INSERT ON ccn_p FOR EACH ROW INSERT INTO ccn_c(id) VALUES (NEW.id);
+
+
+connection s1
+statement ok
+INSERT INTO ccn_p(id, u, m) VALUES (1, 1, 10), (2, 2, 20);
+
+
+connection s1
+statement ok
+ALTER TABLE ccn_p RENAME COLUMN m TO mm;
+
+
+connection s1
+statement ok
+ALTER TABLE ccn_t ADD COLUMN z INTEGER DEFAULT 4;
+
+
+connection s1
+statement ok
+COMMENT ON VIEW ccn_v1 IS 'one';
+
+
+connection s2
+statement ok
+CREATE TABLE ccn_q(id INTEGER PRIMARY KEY, u INTEGER UNIQUE, r INTEGER REFERENCES ccn_q(id));
+
+
+connection s2
+statement ok
+CREATE OR REPLACE VIEW ccn_v2 AS SELECT 3 AS a, 4 AS b;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE FUNCTION ccn_b() RETURNS INTEGER LANGUAGE SQL RETURN 2;
+
+
+connection s2
+statement ok
+DROP TABLE ccn_other;
+
+
+connection s2
+statement ok
+INSERT INTO ccn_r VALUES (9);
+
+
+connection s1
+statement ok
+COMMIT;
+
+
+query
+SELECT id, m, g FROM ccn_cv ORDER BY id;
+----
+id	m	g
+1	10	3
+2	20	4
+
+
+query
+SELECT ccn_cf() AS f, ccn_a() AS a, (SELECT b FROM ccn_v2) AS b, (SELECT count(*) FROM ccn_r) AS r, (SELECT sum(z) FROM ccn_t) AS z;
+----
+f	a	b	r	z
+30	2	4	2	12

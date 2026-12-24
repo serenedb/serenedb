@@ -259,7 +259,7 @@ LIMIT 5;
 {"(value,4)"}
 {"(value,5)"}
 
-# Mixed field counts across rows
+# Mixed field counts across rows, where a and A are two fields in serened
 query rowsort
 SELECT col::MAP(VARCHAR, VARCHAR)
 FROM VALUES 
@@ -270,11 +270,11 @@ FROM VALUES
     ({"many": '1', "fields": '2', "here": '3', "total": '4', "five": '5'})
 AS tab(col);
 ----
-{"(a,)","(b,)","(c,)","(x,)","(many,1)","(fields,2)","(here,3)","(total,4)","(five,5)"}
-{"(a,)","(b,)","(c,)","(x,single)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,2)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
-{"(a,1)","(b,2)","(c,3)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,)","(A,)","(b,)","(B,)","(c,)","(x,)","(many,1)","(fields,2)","(here,3)","(total,4)","(five,5)"}
+{"(a,)","(A,)","(b,)","(B,)","(c,)","(x,single)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,)","(A,1)","(b,2)","(B,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(A,)","(b,)","(B,)","(c,)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
+{"(a,1)","(A,)","(b,)","(B,2)","(c,3)","(x,)","(many,)","(fields,)","(here,)","(total,)","(five,)"}
 
 # Type compatibility tests
 

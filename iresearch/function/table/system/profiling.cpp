@@ -28,7 +28,6 @@
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/function/table/system_functions.hpp"
-#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
@@ -86,7 +85,7 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
                      DataChunk&) {
   const auto& options = data.bind_data->Cast<ProfilingOptions>();
   const auto& role = data.global_state->Cast<ProfilingState>().role;
-  ClientConfig::GetConfig(context).enable_profiler = true;
+  context.config.enable_profiler = true;
 
   if (!options.format.IsNull() && !options.save_location.IsNull()) {
     const auto type = FileSystem::GetFileSystem(context).ExtractExtension(
@@ -118,7 +117,7 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
 }
 
 void DisableProfiling(ClientContext& context, TableFunctionInput&, DataChunk&) {
-  ClientConfig::GetConfig(context).enable_profiler = false;
+  context.config.enable_profiler = false;
 }
 
 }  // namespace

@@ -19,46 +19,46 @@ DROP ROLE IF EXISTS rubick_nsp_apprentice;
 
 
 query
-SELECT oid, nspname FROM pg_namespace WHERE oid IN (11, 2200, 13293) ORDER BY oid;
+SELECT oid >= 262144 AS stored, nspname FROM pg_namespace WHERE oid IN (11, 'public'::regnamespace, 13293) ORDER BY oid;
 ----
-oid	nspname
-11	pg_catalog
-2200	public
+stored	nspname
+f	pg_catalog
+t	public
 
 
 query
-SELECT oid, nspname FROM pg_namespace WHERE oid IN (11, 2200, 'information_schema'::regnamespace) ORDER BY oid;
+SELECT oid >= 262144 AS stored, nspname FROM pg_namespace WHERE oid IN (11, 'public'::regnamespace, 'information_schema'::regnamespace) ORDER BY oid;
 ----
-oid	nspname
-11	pg_catalog
-2200	public
-12240	information_schema
+stored	nspname
+f	pg_catalog
+f	information_schema
+t	public
 
 
 query
-SELECT oid, nspname FROM pg_namespace WHERE nspname IN ('pg_catalog', 'public', 'information_schema') ORDER BY oid;
+SELECT oid >= 262144 AS stored, nspname FROM pg_namespace WHERE nspname IN ('pg_catalog', 'public', 'information_schema') ORDER BY oid;
 ----
-oid	nspname
-11	pg_catalog
-2200	public
-12240	information_schema
+stored	nspname
+f	pg_catalog
+f	information_schema
+t	public
 
 
 query
-SELECT oid, nspname FROM pg_namespace WHERE nspname || '' IN ('pg_catalog', 'public', 'information_schema') ORDER BY oid;
+SELECT oid >= 262144 AS stored, nspname FROM pg_namespace WHERE nspname || '' IN ('pg_catalog', 'public', 'information_schema') ORDER BY oid;
 ----
-oid	nspname
-11	pg_catalog
-2200	public
-12240	information_schema
+stored	nspname
+f	pg_catalog
+f	information_schema
+t	public
 
 
 query
-SELECT 'pg_catalog'::regnamespace::oid AS pg_catalog, 'public'::regnamespace::oid AS public,
+SELECT 'pg_catalog'::regnamespace::oid AS pg_catalog, 'public'::regnamespace::oid >= 262144 AS public_stored,
        'information_schema'::regnamespace::oid AS information_schema;
 ----
-pg_catalog	public	information_schema
-11	2200	12240
+pg_catalog	public_stored	information_schema
+11	t	12240
 
 
 query

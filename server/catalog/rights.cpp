@@ -53,18 +53,6 @@ constexpr const KindRights& RightsFor(Kind kind) noexcept {
                                                                    : kind);
 }
 
-constexpr bool Fits(AclMode use, Kind kind) noexcept {
-  const auto& rights = RightsFor(kind);
-  auto known = rights.privileges;
-  if (rights.routine) {
-    known |= AclMode::Execute;
-  }
-  if (kind == Kind::Role) {
-    known |= AclMode::Usage;
-  }
-  return !Any(use & kGrantable, ~known);
-}
-
 bool IsTemporarySchema(const Object& object) noexcept {
   const auto& header = object.header;
   return header.kind == Kind::Schema && header.parent == 0 &&
@@ -526,6 +514,13 @@ AclMode RightsInVersion::Held(const RoleAccess& role, const Object& object,
              : Granted(role, grants, &Grant::options);
   }
   const auto& kind = RightsFor(header.kind);
+  if (IsTemporarySchema(object)) {
+    const auto* login = Find(object.As<SchemaDefinition>().temporary_in);
+    return !login || Holds(_version.Roles().In(role, login->header.oid), *login,
+                           AclMode::CreateTemp)
+             ? kind.privileges
+             : AclMode::Usage;
+  }
   auto held = PredefinedRights(role, kind);
   if (given) {
     return held | Granted(role, grants, &Grant::rights);
@@ -584,7 +579,7 @@ PrivilegeCheck RightsInVersion::Owns(const RoleAccess& role,
 PrivilegeCheck RightsInVersion::CreatesIn(const RoleAccess& role,
                                           const Object& container,
                                           Denial denial) const {
-  if (IsTemporarySchema(container) || Holds(role, container, AclMode::Create)) {
+  if (Holds(role, container, AclMode::Create)) {
     return {};
   }
   return {denial, &container};
@@ -639,7 +634,6 @@ PrivilegeCheck RightsInVersion::Rules(const RoleAccess& role,
 }
 
 PrivilegeCheck RightsInVersion::Check(const Object& object, AclMode use) {
-  SDB_ASSERT(Fits(use, object.header.kind));
   const auto& role = RoleIn(PlaceOf(object));
   if (role.superuser) {
     return {};
@@ -726,6 +720,10 @@ bool RightsInVersion::Sees(const Object& object) {
     const auto& role = RoleIn(header.oid);
     return role.superuser || (database->allow_connections &&
                               Holds(role, object, AclMode::Connect));
+  }
+  if (const auto* privileges = object.If<DefaultPrivilegesDefinition>()) {
+    const auto* schema = Find(privileges->schema);
+    return !schema || Sees(*schema);
   }
   const auto& version = VersionOf(header.oid);
   if (version.OwnerOf(object) == 0 || IsTemporarySchema(object)) {
@@ -918,7 +916,7 @@ std::optional<std::vector<Grant>> DefaultGrants(const CatalogView& view,
       Add(grants, grant);
     }
   }
-  if (absl::c_is_permutation(grants, standard)) {
+  if (grants.empty() || absl::c_is_permutation(grants, standard)) {
     return std::nullopt;
   }
   return grants;

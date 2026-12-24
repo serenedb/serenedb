@@ -20,7 +20,13 @@
 
 #pragma once
 
+#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
+
+#include <iresearch/common/types.hpp>
+#include <iresearch/function/function.hpp>
 #include <string>
+#include <string_view>
 
 #include "catalog/lookup.h"
 #include "catalog/object.h"
@@ -29,5 +35,21 @@
 namespace sdb::catalog {
 
 std::string Describe(const Lookup& names, const Object& object, Oid part = 0);
+std::string DescribeDependent(const Lookup& names, const Object& dependent);
+std::string OtherObjects(size_t count);
+
+std::string TypeName(const Lookup& names, const duckdb::LogicalType& type);
+std::string SignatureOf(const Lookup& names, const Object& function);
+const duckdb::FunctionSignature* OnlySignature(const Object& builtin);
+
+template<typename Names>
+std::string CaseHint(Names&& names, std::string_view written) {
+  for (const std::string_view name : names) {
+    if (absl::EqualsIgnoreCase(name, written)) {
+      return absl::StrCat("Did you mean \"", name, "\"?");
+    }
+  }
+  return {};
+}
 
 }  // namespace sdb::catalog

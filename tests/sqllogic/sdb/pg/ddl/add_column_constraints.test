@@ -14,8 +14,20 @@ statement error
 ALTER TABLE acc ADD COLUMN b INT PRIMARY KEY;
 
 
-statement error
+# CHECK is supported inline, the rows that are there have NULL
+statement ok
 ALTER TABLE acc ADD COLUMN b INT CHECK (b > 0);
+
+
+statement error
+INSERT INTO acc VALUES (2, -1);
+----
+db error: ERROR: new row for relation "acc" violates check constraint "acc_b_check"
+DETAIL: Failing row contains (2, -1).
+
+
+statement ok
+ALTER TABLE acc DROP COLUMN b;
 
 
 # UNIQUE is supported inline and enforced from the start
@@ -125,20 +137,28 @@ DETAIL: Key (id)=(5) is duplicated.
 
 
 
-statement error not supported
+statement ok
 ALTER TABLE acc_rows ADD COLUMN c INT CHECK (c > 0);
 
 
-statement error not supported
+statement ok
 ALTER TABLE acc_rows ADD COLUMN u INT CONSTRAINT u_named UNIQUE;
 
 
 query
 SELECT * FROM acc_rows ORDER BY a;
 ----
-a
-1
-2
+a	c	u
+1	NULL	NULL
+2	NULL	NULL
+
+
+query
+SELECT conname, contype FROM pg_constraint WHERE conrelid = 'acc_rows'::regclass ORDER BY conname;
+----
+conname	contype
+acc_rows_c_check	c
+u_named	u
 
 
 statement ok

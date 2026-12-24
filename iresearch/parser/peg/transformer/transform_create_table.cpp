@@ -233,13 +233,19 @@ ColumnWithClauses MakeColumn(
   if (!type && !generated) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("Column ", SQLIdentifier::ToString(name),
+      ERR_MSG("Column ", SQLQuotedIdentifier::ToString(name),
               " must have a type or be defined as a GENERATED column."));
   }
   ColumnWithClauses result;
   auto& column = result.column;
   column.name = std::move(name);
   column.type = type.value_or(LogicalType::ANY);
+  if (type) {
+    if (auto serial = TypeOfSerial(*UnboundType::GetTypeExpression(*type))) {
+      column.type = *std::move(serial);
+      column.serial = true;
+    }
+  }
   if (generated) {
     column.value = std::move(generated->value);
     column.content = generated->content;
@@ -251,13 +257,6 @@ ColumnWithClauses MakeColumn(
     for (auto& clause : *clauses) {
       Take(result, std::move(clause), explicit_null, two_defaults,
            has_collation);
-    }
-  }
-  if (type) {
-    if (auto serial =
-          TypeOfSerial(*UnboundType::GetTypeExpression(column.type))) {
-      column.type = *std::move(serial);
-      column.serial = true;
     }
   }
   two_defaults |= column.serial && column.value;
@@ -304,18 +303,10 @@ void PEGTransformerFactory::CheckConflict(std::string_view conflict,
 
 LogicalType PEGTransformerFactory::WithCollation(const LogicalType& type,
                                                  std::string_view collation) {
-  if (UnboundType::TryDefaultBind(type).id() != LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-                    ERR_MSG("Only VARCHAR columns can have collations!"));
-  }
-  const auto& written =
-    UnboundType::GetTypeExpression(type)->Cast<TypeExpression>();
-  std::vector<std::unique_ptr<ParsedExpression>> modifiers;
-  modifiers.push_back(ConstantExpression::String(std::string{collation}));
-  modifiers.back()->SetAlias("collation");
-  auto collated = std::make_unique<TypeExpression>(written.GetQualifiedName(),
-                                                   std::move(modifiers));
-  collated->reference = written.reference;
+  auto collated = TypeExpression::FromLogicalType(type);
+  auto modifier = ConstantExpression::String(std::string{collation});
+  modifier->SetAlias("collation");
+  collated->GetChildren().push_back(std::move(modifier));
   return LogicalType::UNBOUND(std::move(collated));
 }
 

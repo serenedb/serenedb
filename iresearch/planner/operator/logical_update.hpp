@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -33,8 +34,9 @@ class LogicalUpdate final : public LogicalWrite {
  public:
   static constexpr auto TYPE = LogicalOperatorType::LOGICAL_UPDATE;
 
-  explicit LogicalUpdate(sdb::catalog::Relation relation)
-    : LogicalWrite{TYPE, std::move(relation), TableIndex(0)} {}
+  LogicalUpdate(sdb::catalog::Relation relation,
+                std::shared_ptr<const sdb::catalog::RunScope> scope)
+    : LogicalWrite{TYPE, std::move(relation), std::move(scope), TableIndex{}} {}
 
   std::vector<ColumnBinding> GetColumnBindings() final;
 

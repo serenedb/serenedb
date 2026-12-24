@@ -42,7 +42,7 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/active_query_context.hpp"
-#include "iresearch/main/client_data.hpp"
+#include "iresearch/main/client_buffer_manager.hpp"
 #include "iresearch/main/parse_iterator.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
@@ -96,7 +96,8 @@ bool Covers(std::string_view granted, std::string_view path) {
 }  // namespace
 
 ClientContext::ClientContext(sdb::catalog::Login login)
-  : registered_state{std::make_unique<RegisteredStateManager>()},
+  : profiler{std::make_shared<QueryProfiler>(*this)},
+    buffer_manager{std::make_unique<ClientBufferManager>(*this)},
     _scheduler_account{irs::Runtime::Get().Scheduler().CreateAccount(
       SchedulerClass::FOREGROUND)},
     _session{std::make_unique<sdb::catalog::Session>(std::move(login))} {
@@ -105,7 +106,6 @@ ClientContext::ClientContext(sdb::catalog::Login login)
     .connection_id = GetConnectionId(),
   });
   logger = _session_logger;
-  client_data = std::make_unique<ClientData>(*this);
 }
 
 ClientContext::~ClientContext() {
@@ -220,9 +220,8 @@ bool ClientContext::IsPreparedStatementHandle(std::string_view name) {
 
 bool ClientContext::IsCurrent(
   std::string_view handle, const std::shared_ptr<PreparedStatementData>& plan) {
-  const auto& statements = client_data->prepared_statements;
-  const auto entry = statements.find(handle);
-  if (entry == statements.end() || entry->second->plan != plan ||
+  const auto entry = prepared_statements.find(handle);
+  if (entry == prepared_statements.end() || entry->second->plan != plan ||
       plan->properties.executes_prepared_statement) {
     return false;
   }
@@ -238,7 +237,7 @@ std::string ClientContext::NewHandle() {
   std::string handle;
   do {
     handle = absl::StrCat(kHandlePrefix, ++_handles);
-  } while (client_data->prepared_statements.contains(handle));
+  } while (prepared_statements.contains(handle));
   return handle;
 }
 
@@ -247,7 +246,7 @@ std::unique_ptr<PreparedStatement> ClientContext::HandleOf(
   auto lock = LockContext();
   auto handle = NewHandle();
   auto plan = entry->plan;
-  client_data->prepared_statements.try_emplace(handle, std::move(entry));
+  prepared_statements.try_emplace(handle, std::move(entry));
   return std::make_unique<PreparedStatement>(
     shared_from_this(), std::move(handle), std::move(plan));
 }
@@ -259,8 +258,7 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::AddUnplanned(
   prepared->properties.return_type = StatementReturnType::NOTHING;
   prepared->properties.always_require_rebind = true;
   auto entry = std::make_shared<PreparedStatementEntry>(std::move(prepared));
-  entry->from_sql = !IsPreparedStatementHandle(name);
-  if (!client_data->prepared_statements.try_emplace(name, entry).second) {
+  if (!prepared_statements.try_emplace(name, entry).second) {
     ThrowPreparedExists(name);
   }
   return entry;
@@ -283,12 +281,11 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   parameters.result_eagerness = ResultEagerness::FORCED;
   parameters.failure_keeps_block = failure_keeps_block;
   RunStatement(lock, std::move(prepare), parameters, false)->ThrowIfError();
-  auto& statements = client_data->prepared_statements;
-  const auto entry = statements.find(handle);
-  D_ASSERT(entry != statements.end());
+  const auto entry = prepared_statements.find(handle);
+  D_ASSERT(entry != prepared_statements.end());
   auto prepared = entry->second;
-  if (name && !statements.try_emplace(*name, prepared).second) {
-    statements.erase(handle);
+  if (name && !prepared_statements.try_emplace(*name, prepared).second) {
+    prepared_statements.erase(handle);
     ThrowPreparedExists(*name);
   }
   return std::make_unique<PreparedStatement>(
@@ -303,8 +300,7 @@ std::unique_ptr<PreparedStatement> ClientContext::Replan(
   try {
     InitialCleanup(lock);
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr);
-    auto& handle =
-      client_data->prepared_statements.find(prepared->GetName())->second;
+    auto& handle = prepared_statements.find(prepared->GetName())->second;
     entry->Replan(std::move(handle->plan));
     handle = entry;
     return prepared;
@@ -323,7 +319,7 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareCustomPlan(
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr,
                                     kFailureKeepsBlock);
     if (entry) {
-      client_data->prepared_statements.find(prepared->GetName())
+      prepared_statements.find(prepared->GetName())
         ->second->MakeCustomPlanOf(entry);
     }
     return prepared;
@@ -365,7 +361,7 @@ ClientContext::RegisterPreparedStatement(
 
 void ClientContext::RemovePreparedStatement(std::string_view name) {
   auto lock = LockContext();
-  client_data->prepared_statements.erase(name);
+  prepared_statements.erase(name);
 }
 
 bool ClientContext::HidesSecrets() const {

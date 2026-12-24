@@ -42,7 +42,8 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
                     std::string_view name);
 const Constraint* ConstraintNamed(const TableDefinition& table,
                                   std::string_view name) noexcept;
-const Constraint& RequireConstraint(const Object& table, std::string_view name);
+const Constraint& RequireConstraint(const Object& table, std::string_view name,
+                                    std::string_view place = "of relation");
 const Constraint& ConstraintOfIndex(const Object& table, Oid index);
 
 void CheckColumnIsNew(const Object& table, std::string_view name);
@@ -58,7 +59,7 @@ void RenameColumn(Change& change, const Object& table, const Column& column,
                   std::string new_name);
 void RenameConstraint(Change& change, const Object& table,
                       const Constraint& constraint, std::string new_name);
-void RefuseUsedRowType(const Change& change, const Object& table);
+void RefuseUsedRowType(const Change& change, const Object& relation);
 [[noreturn]] void ThrowCannotTruncate(const Object& table,
                                       const Object* referencing);
 

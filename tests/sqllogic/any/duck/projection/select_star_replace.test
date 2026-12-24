@@ -97,7 +97,7 @@ SELECT test_star.* REPLACE ('computed: ' || (id * 2)::VARCHAR AS col1) FROM test
 ----
 1	computed: 2	val2	42
 
-# Test: Full combo EXCLUDE + REPLACE (arithmetic) + RENAME (unified HandleRename, qualified)
+# Test: Full combo EXCLUDE + REPLACE (arithmetic) + RENAME (qualified)
 query
 SELECT test_star.* EXCLUDE (col2) REPLACE (id * 2 AS col1) RENAME (col3 AS final3) FROM test_star;
 ----

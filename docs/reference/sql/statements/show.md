@@ -52,13 +52,13 @@ To get the columns of one table, use [`DESCRIBE`](describe.md).
 
 ## `SHOW DATABASES`
 
-`SHOW DATABASES` lists every attached database:
+`SHOW DATABASES` lists the databases, the [foreign servers](create-server.md) and what the session attached with [`ATTACH`](attach.md):
 
 <SqlLogicTest id="reference/sql/statements/show/example_001" />
 
 ## `SHOW SCHEMAS`
 
-`SHOW SCHEMAS` lists the schemas of every attached database:
+`SHOW SCHEMAS` lists the schemas of every database:
 
 <SqlLogicTest id="reference/sql/statements/show/example_003" />
 

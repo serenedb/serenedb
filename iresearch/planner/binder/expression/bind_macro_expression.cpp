@@ -9,6 +9,7 @@
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/macro_arguments.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -597,7 +598,7 @@ BindResult ExpressionBinder::BindMacroArgumentType(std::unique_ptr<ParsedExpress
 	absl::Cleanup end_probe = [&probing] {
 		probing--;
 	};
-	return BindExpression(argument, depth);
+	return Bind(argument, depth);
 }
 
 std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression &function,
@@ -984,7 +985,7 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(const MacroBodyUse
 			continue;
 		}
 		if (scan.subquery) {
-			if (ResolvesInScope(*argument)) {
+			if (FindsColumns(*this, *argument)) {
 				LiftCallerExpressions(argument, depth);
 				values[i] = true;
 			}
@@ -1031,24 +1032,6 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::KeepBound(std::unique_ptr<Ex
 	Identifier name(absl::StrCat("0_macro_bound_", bound_arguments.size()));
 	bound_arguments.emplace(name, BoundMacroArgument {std::move(bound), *this});
 	return ColumnRefExpression::MacroArgument(std::move(name));
-}
-
-bool ExpressionBinder::ResolvesInScope(ParsedExpression &argument) {
-	switch (argument.GetExpressionClass()) {
-	case ExpressionClass::SUBQUERY:
-		return true;
-	case ExpressionClass::COLUMN_REF: {
-		auto &column = argument.Cast<ColumnRefExpression>();
-		return IsArgumentReference(column) || column.MacroParameter().IsValid() ||
-		       ResolveColumn(column, SearchOrder(0), false).found;
-	}
-	default:
-		break;
-	}
-	bool resolves = true;
-	ParsedExpressionIterator::EnumerateChildren(
-	    argument, [&](ParsedExpression &child) { resolves = resolves && ResolvesInScope(child); });
-	return resolves;
 }
 
 void ExpressionBinder::LiftCallerExpressions(std::unique_ptr<ParsedExpression> &expr, idx_t depth) {
@@ -1533,7 +1516,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(FunctionExpression &func
 	std::vector<std::unique_ptr<ParsedExpression>> shared_parsed;
 	if (use && !call_modifiers && (own_scope || use->query_body || use->subquery || ContainsSubquery(*expr))) {
 		auto values = BindSubqueryBodyArguments(*use, *new_macro_binding, positional_arguments, scans, prebound, depth);
-		if (own_scope && !BindAnywhere(positional_arguments)) {
+		if (own_scope && NeedCaller(*this, scope, positional_arguments)) {
 			const Identifier alias(
 			    absl::StrCat(DummyBinding::VALUES_NAME, binder.global_binder_state->shared_macro_arguments++));
 			expr = CallOverArgumentValues(alias, routine, call.positional, *new_macro_binding, positional_arguments);
@@ -1698,6 +1681,7 @@ BindResult ExpressionBinder::BindMacro(FunctionExpression &function, std::span<c
 		return Bind(expr, depth);
 	}
 	const bool own_scope = unfolded.scope.get() != &binder.Scope();
+	const bool shielded = definition.security_definer && binder.ReadsAsAnother(*unfolded.scope);
 	const auto inside = binder.Inside(*unfolded.scope);
 	const bool outer_body = std::exchange(binder.binds_function_body, own_scope);
 	absl::Cleanup leave_body = [&] {
@@ -1734,7 +1718,7 @@ BindResult ExpressionBinder::BindMacro(FunctionExpression &function, std::span<c
 	if (result.HasError()) {
 		return result;
 	}
-	if (own_scope && definition.security_definer) {
+	if (shielded) {
 		ExpressionIterator::EnumerateExpression(result.expression, [&](std::unique_ptr<Expression> &child) {
 			if (child->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 				auto &plan = child->Cast<BoundSubqueryExpression>().SubqueryMutable().plan;

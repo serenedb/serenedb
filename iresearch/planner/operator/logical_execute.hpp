@@ -41,7 +41,7 @@ protected:
 		types = prepared->types;
 	}
 	std::vector<ColumnBinding> GetColumnBindings() override {
-		return GenerateColumnBindings(TableIndex(0), types.size());
+		return GenerateColumnBindings(TableIndex(), types.size());
 	}
 };
 } // namespace duckdb

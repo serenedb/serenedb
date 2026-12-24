@@ -172,13 +172,13 @@ class ManualTransformRegistry:
         return rule_name in self.signatures
 
     def has_no_arg_rule(self, rule_name):
-        pattern = re.compile(rf"^PEGTransformerFactory::Transform{re.escape(rule_name)}\(PEGTransformer\s*&\s*\w+\)$")
+        pattern = re.compile(rf"^PEGTransformerFactory::Transform{re.escape(rule_name)}\(PEGTransformer\s*&\s*\w*\)$")
         return any(pattern.match(signature) for signature in self.signatures.get(rule_name, ()))
 
     def has_parse_result_rule(self, rule_name):
         pattern = re.compile(
             rf"^PEGTransformerFactory::Transform{re.escape(rule_name)}"
-            rf"\(PEGTransformer\s*&\s*\w+,\s*(?:const\s+)?ParseResult\s*&\s*\w+\)$"
+            rf"\(PEGTransformer\s*&\s*\w*,\s*(?:const\s+)?ParseResult\s*&\s*\w*\)$"
         )
         return any(pattern.match(signature) for signature in self.signatures.get(rule_name, ()))
 

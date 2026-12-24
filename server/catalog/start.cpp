@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <iresearch/common/enums/role_capability.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
@@ -57,6 +56,7 @@
 #include "catalog/names.h"
 #include "catalog/pins.h"
 #include "catalog/record.h"
+#include "catalog/role_graph.h"
 #include "catalog/running.h"
 #include "catalog/search_path.h"
 #include "catalog/transactions.h"
@@ -161,12 +161,6 @@ void ClaimTemp(LockedOwner& owner, const ServerDirectory& layout,
   }
 }
 
-enum class WalStart : uint8_t {
-  Continue,
-  Empty,
-  AtSnapshot,
-};
-
 enum class OwnerStart : uint8_t {
   Kept,
   Taken,
@@ -177,7 +171,6 @@ struct OpenedServer {
   std::optional<backup::BackupCopy> restore;
   Log::Identity identity;
   UniqueId wal_id;
-  WalStart wal = WalStart::Continue;
   OwnerStart owner = OwnerStart::Kept;
 };
 
@@ -271,17 +264,16 @@ void MakeFirstObjects(LogContents& contents, bool default_database) {
   if (!default_database) {
     return;
   }
-  const auto database = static_cast<Oid>(contents.oids++);
+  Header database{
+    .oid = static_cast<Oid>(contents.oids++),
+    .owner = kBootstrapRole,
+    .kind = Kind::Database,
+    .name = std::string{irs::StaticStrings::kDefaultDatabase},
+  };
   add(std::make_shared<Object>(
-    Header{.oid = database,
-           .owner = kBootstrapRole,
-           .kind = Kind::Database,
-           .name = std::string{irs::StaticStrings::kDefaultDatabase}},
-    std::make_shared<DatabaseDefinition>()));
-  add(std::make_shared<Object>(*MakePublicSchema(
-    static_cast<Oid>(contents.oids++), database,
-    static_cast<Oid>(
-      duckdb::PredefinedRoleOid(duckdb::RoleCapability::DatabaseOwner)))));
+    *MakePublicSchema(static_cast<Oid>(contents.oids++), database)));
+  add(std::make_shared<Object>(std::move(database),
+                               std::make_shared<DatabaseDefinition>()));
 }
 
 Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
@@ -349,13 +341,11 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
     if (!owner) {
       if (stored && !restore) {
         RequireNothingPast(fs, start, *stored, opened.wal_id.Hex());
-        opened.wal = WalStart::Empty;
       }
       opened.owner = OwnerStart::Taken;
     } else if (*owner != opened.wal_id) {
       if (!restore) {
         RequireAbandoned(start, owner->Hex());
-        opened.wal = WalStart::AtSnapshot;
       }
       opened.owner = OwnerStart::Replaced;
     }
@@ -366,9 +356,11 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
     backup::Restore(layout, *restore, opened.identity);
   } else if (stored) {
     opened.identity = stored->identity;
+    if (opened.owner != OwnerStart::Kept) {
+      Log::StartOver(fs, layout.wal, stored->number);
+    }
   } else {
     opened.identity = CreateServer(fs, start);
-    opened.wal = WalStart::Continue;
   }
   const auto& server = opened.identity.server_id;
   if (claimed != WalOwner{.server = server, .wal = opened.wal_id}) {
@@ -542,19 +534,20 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
 
 }  // namespace
 
-ObjectPtr MakePublicSchema(Oid oid, Oid database, Oid owner) {
+ObjectPtr MakePublicSchema(Oid oid, const Header& database) {
+  const auto owner = IsSession(database.oid) ? database.owner : kDatabaseOwner;
   return std::make_shared<Object>(
     Header{
       .oid = oid,
-      .parent = database,
+      .parent = database.oid,
       .owner = owner,
       .kind = Kind::Schema,
       .grants_given = true,
       .name = std::string{kPublicSchema},
-      .grants = {{.role = kPublic, .grantor = owner, .rights = AclMode::Usage},
-                 {.role = owner,
+      .grants = {{.role = owner,
                   .grantor = owner,
-                  .rights = AclMode::Usage | AclMode::Create}},
+                  .rights = AclMode::Usage | AclMode::Create},
+                 {.role = kPublic, .grantor = owner, .rights = AclMode::Usage}},
     },
     std::make_shared<SchemaDefinition>());
 }
@@ -581,11 +574,6 @@ void StartCatalog(const CatalogStart& start) {
   duckdb::Connection connection;
   auto& context = *connection.context;
   auto log = std::make_unique<Log>(fs, directory.wal, directory.SnapshotPath());
-  if (opened.wal == WalStart::AtSnapshot) {
-    Log::Discard(fs, directory.wal, directory.SnapshotPath());
-  } else if (opened.wal == WalStart::Empty) {
-    log->Clear();
-  }
   const auto replayed = log->Replay(
     [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
       ReadRecord(context, contents, payload, version);
@@ -666,34 +654,40 @@ void LogStop() {
   }
 }
 
-void ReleaseServerOwner(const ServerDirectory& directory) {
+void HandOver() {
+  auto& transactions = Transactions::Get();
+  const auto& directory = transactions.Directory();
   if (directory.Remote()) {
     auto& fs = StorageFileSystem();
     fs.TryRemoveFile(fs.JoinPath(directory.directory, kOwnerFile));
+    transactions.GetLog()->Clear();
   }
 }
 
 VersionPtr ReadInstance(duckdb::ClientContext& context,
                         const ServerDirectory& directory,
                         const std::string& snapshot, const std::string& log,
-                        std::string_view database) {
+                        std::string_view database,
+                        const std::shared_ptr<InstanceOids>& oids) {
   auto& fs = duckdb::FileSystem::GetFileSystem(context);
+  const auto give = [&](Oid type) { return oids->Give(type); };
   LogContents contents;
+  contents.renumber_type = give;
   Log::Read(fs, log, snapshot,
             [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
               ReadRecord(context, contents, payload, version);
             });
   {
     const auto whole = VersionOf(contents);
-    const auto place = whole->Find(
-      NameView{.scope = 0, .set = NameSet::Places, .name = database});
-    if (place == 0 || whole->Find(place)->header.kind != Kind::Database) {
+    const auto place = FindDatabase(*whole, database);
+    if (place == 0) {
       return nullptr;
     }
     absl::erase_if(contents.objects, [&](const auto& stored) {
       const auto& [oid, object] = stored;
       const auto kind = object->header.kind;
-      return oid != place &&
+      const bool listed = kind == Kind::Server || kind == Kind::Secret;
+      return oid != place && !listed &&
              (whole->PlaceOf(*object) != place || kind == Kind::Job ||
               kind == Kind::Subscription || kind == Kind::DefaultPrivileges);
     });
@@ -702,6 +696,9 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
     });
   }
   auto version = VersionOf(contents);
+  const auto home = version->Find(FindDatabase(*version, database))
+                      ->As<DatabaseDefinition>()
+                      .tablespace;
   const auto path = directory.StoreDir();
   std::vector<std::shared_ptr<search::Store>> stores;
   for (auto& [oid, object] : contents.objects) {
@@ -713,7 +710,7 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
       continue;
     }
     if (const auto tablespace = TablespaceOf(*version, *object);
-        tablespace != 0 && !IsBuiltin(tablespace)) {
+        tablespace != home && !IsBuiltin(tablespace)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("cannot read database \"", database, "\" of \"",
@@ -728,7 +725,8 @@ VersionPtr ReadInstance(duckdb::ClientContext& context,
                 " (oid ", oid, ") is missing"));
     }
     auto store = std::make_shared<search::Store>(
-      oid, path, true, search::MakeLayout(*version, *object));
+      oid, path, true, search::MakeLayout(*version, *object), nullptr,
+      [oids](Oid type) { return oids->Find(type); });
     if (const auto rows = contents.rows.find(oid);
         rows != contents.rows.end()) {
       store->Replay() = std::move(rows->second);

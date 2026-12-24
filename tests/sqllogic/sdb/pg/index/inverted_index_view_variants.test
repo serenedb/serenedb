@@ -591,5 +591,25 @@ statement ok
 DROP VIEW v_read_ndjson_objects;
 
 
+# The indexes of the views that are left still use the dictionary.
+statement error
+DROP TEXT SEARCH DICTIONARY variants_en;
+----
+db error: ERROR: cannot drop text search dictionary variants_en because other objects depend on it
+DETAIL: index v_cast_chain_idx depends on text search dictionary variants_en
+index v_cast_chain_with_p depends on text search dictionary variants_en
+index v_try_cast_idx depends on text search dictionary variants_en
+index v_try_cast_with_a depends on text search dictionary variants_en
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP VIEW v_cast_chain;
+
+
+statement ok
+DROP VIEW v_try_cast;
+
+
 statement ok
 DROP TEXT SEARCH DICTIONARY variants_en;

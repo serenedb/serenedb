@@ -62,7 +62,7 @@ connection con2
 statement ok
 commit
 
-# Re-applying con1 would leave (1, 'a2') behind — a row its predicate covers —
+# Re-applying con1 would leave (1, 'a2') behind -- a row its predicate covers --
 # so under serializable it must abort rather than retry.
 connection con1
 statement error conflicts with a concurrent commit

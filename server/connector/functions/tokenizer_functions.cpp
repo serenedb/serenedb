@@ -56,6 +56,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/planner/name_finder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -66,6 +67,7 @@
 #include "catalog/lookup.h"
 #include "catalog/print.h"
 #include "catalog/rights.h"
+#include "catalog/transaction.h"
 #include "catalog/tree.h"
 #include "catalog/view.h"
 #include "connector/common.h"
@@ -335,8 +337,8 @@ struct GivenOption {
 
 bool ReadsServerFiles(duckdb::BindScalarFunctionInput& input) {
   if (!input.HasBinder()) {
-    return static_cast<bool>(catalog::Check(
-      input.Role(), duckdb::RoleCapability::ReadServerFiles));
+    return static_cast<bool>(
+      catalog::Check(input.Role(), duckdb::RoleCapability::ReadServerFiles));
   }
   auto& binder = input.GetBinder();
   return binder.Scope().unchecked ||
@@ -743,36 +745,6 @@ bool RenameParameter(std::unique_ptr<duckdb::ParsedExpression>& expr,
   return used;
 }
 
-void ReferTypes(duckdb::Binder& binder, duckdb::ParsedExpression& tree) {
-  const auto refer = [&](duckdb::ParsedExpression& node) {
-    if (node.GetExpressionClass() != duckdb::ExpressionClass::TYPE) {
-      return;
-    }
-    auto& type = node.Cast<duckdb::TypeExpression>();
-    if (type.reference) {
-      return;
-    }
-    const auto object =
-      binder.GetLookup().Find(catalog::NameSet::Types,
-                              {.name = type.GetQualifiedName(),
-                               .location = type.GetQueryLocation()});
-    if (!object) {
-      return;
-    }
-    if (catalog::IsBuiltin(object->header.oid)) {
-      type.reference.builtin = catalog::Kind::Type;
-    } else {
-      type.reference.oid = object->header.oid;
-    }
-  };
-  catalog::VisitTree(tree,
-                     {
-                       .expression = refer,
-                       .relation = [](std::unique_ptr<duckdb::TableRef>&) {},
-                       .query = [](duckdb::QueryNode&) {},
-                     });
-}
-
 std::string Printed(duckdb::Binder& binder,
                     const duckdb::ParsedExpression& tree) {
   return catalog::Printer{binder.View(), 0}.Expression(tree);
@@ -803,7 +775,7 @@ TokenizerValue LambdaStage(duckdb::Binder& binder,
                            const duckdb::LambdaExpression& source) {
   constexpr std::string_view kSubject = "a lambda stage";
   const auto referring = source.Copy();
-  ReferTypes(binder, *referring);
+  duckdb::ReferToTypes(binder, *referring);
   const auto& lambda = referring->Cast<duckdb::LambdaExpression>();
   const auto body = CompileLambda(
     lambda, kSubject,
@@ -830,6 +802,27 @@ TokenizerValue BindTokenizer(duckdb::Binder& parent,
                              std::unique_ptr<duckdb::ParsedExpression> parsed,
                              std::string_view operation);
 
+std::shared_ptr<duckdb::Binder> StoredBinder(duckdb::Binder& parent) {
+  auto binder = duckdb::Binder::CreateBinder(parent.context, &parent);
+  duckdb::EnterUnchecked(*binder);
+  return binder;
+}
+
+TokenizerValue ValueOf(duckdb::Binder& parent,
+                       const catalog::Object& dictionary,
+                       std::string_view operation) {
+  const auto binder = StoredBinder(parent);
+  if (auto directory =
+        parent.context.Transaction().DirectoryHolding(dictionary)) {
+    binder->EnterDirectory(std::move(directory));
+  }
+  return BindTokenizer(
+    *binder,
+    duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
+      Printed(*binder, *dictionary.As<catalog::DictionaryDefinition>().stages)),
+    operation);
+}
+
 TokenizerValue BindDefinition(duckdb::Binder& binder,
                               std::string_view definition,
                               std::string_view operation) {
@@ -840,7 +833,22 @@ TokenizerValue BindDefinition(duckdb::Binder& binder,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("\"", definition, "\" is not a ", kTokenizerValueTypeName));
   }
+  if (parsed[0]->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    return ValueOf(binder,
+                   binder.GetNamed(catalog::NameSet::Dictionaries, definition,
+                                   catalog::AclMode::NoRights),
+                   operation);
+  }
   return BindTokenizer(binder, std::move(parsed[0]), operation);
+}
+
+bool HoldsLambdaSource(const duckdb::Expression& expr) {
+  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+    const auto& call = expr.Cast<duckdb::BoundFunctionExpression>();
+    return duckdb::BoundCastExpression::IsCast(call) &&
+           HoldsLambdaSource(duckdb::BoundCastExpression::Child(call));
+  }
+  return IsLambdaSourceType(expr.GetReturnType());
 }
 
 TokenizerValue TakeValueFrom(duckdb::Binder& binder,
@@ -875,7 +883,10 @@ TokenizerValue TakeValueFrom(duckdb::Binder& binder,
                     ERR_MSG(operation, ": the ", kTokenizerValueTypeName,
                             " must not be NULL"));
   }
-  return BindDefinition(binder, duckdb::StringValue::Get(value), operation);
+  const auto& definition = duckdb::StringValue::Get(value);
+  return HoldsLambdaSource(*expr)
+           ? BindDefinition(*StoredBinder(binder), definition, operation)
+           : BindDefinition(binder, definition, operation);
 }
 
 std::shared_ptr<duckdb::Binder> BinderOf(
@@ -999,8 +1010,8 @@ std::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
   const auto parsed = duckdb::Parser::GetBuiltinParser().ParseSingleExpression(
     duckdb::StringValue::Get(*source));
   SDB_ASSERT(parsed->GetExpressionClass() == duckdb::ExpressionClass::LAMBDA);
-  const auto binder = BinderOf(input);
-  ReferTypes(*binder, *parsed);
+  const auto binder = StoredBinder(*BinderOf(input));
+  duckdb::ReferToTypes(*binder, *parsed);
   const auto& lambda = parsed->Cast<duckdb::LambdaExpression>();
   const auto predicate = Printed(
     *binder, *CompileLambda(lambda, absl::StrCat(name, "(): the lambda"),
@@ -1376,7 +1387,7 @@ bool DictionaryExists(duckdb::Binder& binder,
 TokenizerValue SqlCallStage(duckdb::Binder& binder,
                             const duckdb::FunctionExpression& fn) {
   std::unique_ptr<duckdb::ParsedExpression> call = fn.Copy();
-  ReferTypes(binder, *call);
+  duckdb::ReferToTypes(binder, *call);
   RenameParameter(call, {});
   RejectNestedAnalyzers(fn);
   if (IsPlainCall(fn) &&
@@ -1572,9 +1583,7 @@ class DictionaryBinder final : public duckdb::ConstantBinder {
       {.name = duckdb::QualifiedName::FromParts(ref.ColumnNames()),
        .location = ref.GetQueryLocation()});
     auto bind = std::make_unique<TokenizerValueBindData>();
-    bind->value =
-      BindDefinition(*StoredBinder(binder), StagesOf(binder, dictionary),
-                     _operation);
+    bind->value = ValueOf(binder, dictionary, _operation);
     duckdb::BoundScalarFunction constructor{ConstructorFunction({}, nullptr)};
     constructor.SetName(dictionary.header.name);
     return duckdb::BindResult{std::make_unique<duckdb::BoundFunctionExpression>(
@@ -1634,10 +1643,9 @@ void StoreWords(duckdb::Binder& binder, duckdb::FunctionExpression& call) {
     return duckdb::ExpressionExecutor::EvaluateScalar(
       binder.context, *constant.Bind(argument->GetExpressionMutable()));
   };
-  auto words =
-    pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),
-                    value_of(pg::tokenizer_options::kStopwordsPath),
-                    value_of(pg::tokenizer_options::kHex));
+  auto words = pg::StopwordsOf(value_of(pg::tokenizer_options::kStopwords),
+                               value_of(pg::tokenizer_options::kStopwordsPath),
+                               value_of(pg::tokenizer_options::kHex));
   arguments.clear();
   const auto add = [&](const pg::OptionInfo& info, duckdb::Value value) {
     arguments.emplace_back(
@@ -1659,17 +1667,10 @@ const duckdb::LogicalType& TokenizerType() {
   return type;
 }
 
-std::shared_ptr<duckdb::Binder> StoredBinder(duckdb::Binder& parent) {
-  auto binder = duckdb::Binder::CreateBinder(parent.context, &parent);
-  auto& scope = binder->NewScope(parent.GetLookup());
-  scope.unchecked = true;
-  binder->Enter(scope);
-  return binder;
-}
-
-std::string StagesOf(duckdb::Binder& binder, const catalog::Object& object) {
-  return Printed(binder,
-                 *object.As<catalog::DictionaryDefinition>().stages);
+irs::analysis::TokenizerOptions OptionsOf(duckdb::Binder& binder,
+                                          const catalog::Object& dictionary,
+                                          std::string_view operation) {
+  return ValueOf(binder, dictionary, operation).options;
 }
 
 CompiledStages CompileStages(duckdb::Binder& binder,
@@ -1684,20 +1685,19 @@ std::shared_ptr<const duckdb::ParsedExpression> ParseStages(
   duckdb::Binder& binder, std::string_view definition) {
   auto stages =
     duckdb::Parser::GetBuiltinParser().ParseSingleExpression(definition);
-  ReferTypes(binder, *stages);
+  duckdb::ReferToTypes(binder, *stages);
   catalog::VisitTree(
-    *stages, {
-               .expression =
-                 [&](duckdb::ParsedExpression& node) {
-                   if (node.GetExpressionClass() ==
-                       duckdb::ExpressionClass::FUNCTION) {
-                     StoreWords(binder,
-                                node.Cast<duckdb::FunctionExpression>());
-                   }
-                 },
-               .relation = [](std::unique_ptr<duckdb::TableRef>&) {},
-               .query = [](duckdb::QueryNode&) {},
-             });
+    *stages,
+    {
+      .expression =
+        [&](duckdb::ParsedExpression& node) {
+          if (node.GetExpressionClass() == duckdb::ExpressionClass::FUNCTION) {
+            StoreWords(binder, node.Cast<duckdb::FunctionExpression>());
+          }
+        },
+      .relation = [](std::unique_ptr<duckdb::TableRef>&) {},
+      .query = [](duckdb::QueryNode&) {},
+    });
   return stages;
 }
 

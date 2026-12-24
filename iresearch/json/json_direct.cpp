@@ -153,6 +153,9 @@ const JsonKeyHint &JsonKeyMap::Find(std::string_view key, JsonKeyHint &hint) con
 
 idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, optional_ptr<const ColumnIndex> index,
                    const JsonPlanOptions &plan) {
+	if (type.HasBase() && !type.IsDomain()) {
+		return PlanJsonNode(nodes, type.Base(), index, plan);
+	}
 	if (index && index->ChildIndexCount() == 0) {
 		index = nullptr;
 	}
@@ -160,7 +163,7 @@ idx_t PlanJsonNode(std::vector<JsonDirectNode> &nodes, const LogicalType &type, 
 	const auto id = type.id();
 	if (JSONTransform::UsesDateFormats(type, plan.date_format_map)) {
 		node.kind = JsonDirectKind::STRING;
-	} else if (type.IsJSONType()) {
+	} else if (type.IsJSONType() && !type.IsDomain()) {
 		node.kind = JsonDirectKind::JSON;
 	} else if (plan.rendering && id != LogicalTypeId::VARCHAR && !type.IsNested()) {
 		node.kind = JsonDirectKind::TEXT;

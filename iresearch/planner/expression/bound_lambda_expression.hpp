@@ -58,6 +58,7 @@ public:
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
+	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 private:
 	//! The lambda expression that we'll use in the expression executor during execution

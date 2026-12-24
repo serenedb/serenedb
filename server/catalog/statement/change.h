@@ -102,5 +102,7 @@ class Change final {
 
 void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
               absl::FunctionRef<void()> bind);
+[[noreturn]] void ThrowMemberOfItself(const Lookup& names,
+                                      const Object& object);
 
 }  // namespace sdb::catalog

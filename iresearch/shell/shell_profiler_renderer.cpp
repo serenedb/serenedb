@@ -7,7 +7,7 @@
 
 #include "iresearch/common/tree_renderer.hpp"
 #include "iresearch/common/tree_renderer/text_tree_renderer.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -171,7 +171,7 @@ bool RenderExpandedQueryTree(ShellState &state) {
 		return false;
 	}
 	// force the renderer to expand every operator for this render (disable timing-based folding)
-	auto &settings = duckdb::ClientConfig::GetConfig(context).profiling_renderer_settings;
+	auto &settings = context.config.profiling_renderer_settings;
 	auto saved_settings = settings;
 	settings["expand_all"] = duckdb::Value::BOOLEAN(true);
 

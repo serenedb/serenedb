@@ -4,10 +4,10 @@
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -194,9 +194,8 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 		if (get.bind_info) {
 			return {nullptr, "process_local_input"};
 		}
-		const auto &builtins = sdb::catalog::Builtins::Get();
-		const auto *definition = builtins.Find(sdb::catalog::Kind::TableFunction, get.function.GetName());
-		if (!definition) {
+		const auto *builtin = BuiltinOf(get.function);
+		if (!builtin) {
 			return {nullptr, "function_identifier"};
 		}
 		auto guard = SQLFunctionCallGuard(get, input != nullptr);
@@ -204,7 +203,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			return {nullptr, std::move(guard)};
 		}
 		auto function = std::make_unique<TableFunctionRef>();
-		std::vector<std::unique_ptr<ParsedExpression>> parameters;
+		std::vector<FunctionArgument> parameters;
 		const auto &signature = get.function.GetArguments();
 		const bool table_parameter = absl::c_linear_search(signature, LogicalType::TABLE);
 		if (input && !table_parameter) {
@@ -212,7 +211,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				return {nullptr, "input_columns"};
 			}
 			for (idx_t i = 0; i < get.input_table_types.size(); i++) {
-				parameters.push_back(std::make_unique<ColumnRefExpression>(input->column_name_alias[i], input->alias));
+				parameters.emplace_back(std::make_unique<ColumnRefExpression>(input->column_name_alias[i], input->alias));
 			}
 		} else {
 			bool consumed_input = false;
@@ -238,7 +237,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 					subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 					subquery->SubqueryMutable() = std::make_unique<SelectStatement>();
 					subquery->SubqueryMutable()->node = std::move(query);
-					parameters.push_back(std::move(subquery));
+					parameters.emplace_back(std::move(subquery));
 					consumed_input = true;
 					continue;
 				}
@@ -246,7 +245,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				if (exported.HasError()) {
 					return {nullptr, "positional_parameter_expression"};
 				}
-				parameters.push_back(std::move(exported.GetValue()));
+				parameters.emplace_back(std::move(exported.GetValue()));
 			}
 			if (input) {
 				return {nullptr, "table_parameter"};
@@ -257,13 +256,11 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			if (exported.HasError()) {
 				return {nullptr, "named_parameter_expression"};
 			}
-			parameters.push_back(std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
-			                                                     std::make_unique<ColumnRefExpression>(parameter.first),
-			                                                     std::move(exported.GetValue())));
+			parameters.emplace_back(parameter.first, std::move(exported.GetValue()));
 		}
+		const auto &schema = sdb::catalog::Builtins::Get().Version().Find(builtin->header.parent);
 		function->function = std::make_unique<FunctionExpression>(
-		    QualifiedName {builtins.Version().Find(definition->header.parent)->header.name, definition->header.name},
-		    std::move(parameters));
+		    QualifiedName {schema->header.name, builtin->header.name}, std::move(parameters));
 		source = std::move(function);
 	}
 	if (get.at_clause) {

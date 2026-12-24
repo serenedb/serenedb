@@ -38,9 +38,11 @@ JOIN pg_namespace n
 WHERE s.schema_name NOT IN ('information_schema')
   AND s.schema_name NOT LIKE 'pg_%'
   AND has_schema_privilege(current_user, s.schema_name, 'USAGE')
+ORDER BY name
 ----
 id	name
 <slt:ignore>	public
+<slt:ignore>	sdb_docs
 
 
 # catalogs: list catalog schemas

@@ -42,6 +42,8 @@
 
 namespace duckdb {
 
+Reference ReferenceTo(const sdb::catalog::Object& object);
+
 class DefinitionRecorder final {
  public:
   enum class Stars : uint8_t {
@@ -70,7 +72,7 @@ class DefinitionRecorder final {
   void ReadNames(uint32_t node,
                  const irs::containers::FlatHashSet<std::string_view>& names);
   void Star(uint32_t node);
-  void Column(uint32_t node, sdb::catalog::Oid column, uint32_t part);
+  void Column(uint32_t node, sdb::catalog::Oid column, uint32_t fields);
 
   uint32_t DotCall(uint32_t node);
   void Arguments(uint32_t node,
@@ -104,6 +106,7 @@ class DefinitionRecorder final {
   };
   struct Answer {
     Reference reference;
+    std::string_view builtin_schema;
     SeenRelation seen;
     std::vector<bool> read;
     std::vector<SeenColumn> virtual_columns;
@@ -113,16 +116,20 @@ class DefinitionRecorder final {
     std::vector<PivotValues> enum_values;
     std::optional<SortOrder> order;
     sdb::catalog::Oid column = 0;
-    uint32_t part = 0;
+    uint32_t fields = 0;
     uint32_t dot_call = 0;
     uint32_t rows_of = 0;
     bool in_tree = false;
   };
 
   void Meets(sdb::catalog::Oid oid);
+  void Refer(uint32_t node, Reference reference,
+             const sdb::catalog::Object& object);
   void Share();
   template<typename Tree>
   void WriteInto(Tree& tree);
+  template<typename Node>
+  static void TakeReference(Node& node, Answer& answer);
   void WriteNode(ParsedExpression& node);
   void WriteNode(std::unique_ptr<TableRef>& node);
   void WriteNode(QueryNode& node);
@@ -136,6 +143,7 @@ class DefinitionRecorder final {
   bool _has_star = false;
 };
 
+void ForgetText(ParsedExpression& tree);
 void ForgetText(QueryNode& tree);
 
 }  // namespace duckdb

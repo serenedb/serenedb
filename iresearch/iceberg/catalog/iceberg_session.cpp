@@ -53,6 +53,7 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <tuple>
 #include <utility>
 
 #include "catalog/secret.h"
@@ -192,6 +193,12 @@ void IcebergSession::ListSchema(RemoteCall& call, std::string_view schema,
     absl::MutexLock lock{&_mutex};
     return FindChange(path) != _changes.end() || Hides(path);
   };
+  const auto is_described = [&](const RemotePath& path) {
+    auto& state = State();
+    absl::MutexLock lock{&state.mutex};
+    return state.seen.contains(
+      catalog::RemoteNameView{.set = NameSet::Relations, .path = path});
+  };
   const bool describes = _rest.Settings().describes_when_listing;
   std::vector<RemotePath> tables;
   const auto list = [&](std::string_view names, RemoteKind kind) {
@@ -200,10 +207,10 @@ void IcebergSession::ListSchema(RemoteCall& call, std::string_view schema,
       if (is_own(path)) {
         return;
       }
-      if (describes && kind == RemoteKind::Table) {
+      if (describes && kind == RemoteKind::Table && !is_described(path)) {
         tables.push_back(std::move(path));
       } else {
-        found({.path = std::move(path), .kind = kind});
+        found({.path = std::move(path), .kind = kind, .named_only = true});
       }
     });
   };
@@ -230,7 +237,7 @@ void IcebergSession::DescribeAll(RemoteCall& call,
         loaded[i].object = DescribeRelation(call, some[i], nullptr);
       } catch (const std::exception& error) {
         call.session.InterruptCheck();
-        loaded[i].object = RemoteObject{.path = some[i]};
+        loaded[i].object = RemoteObject{.path = some[i], .named_only = true};
         loaded[i].failure = duckdb::ErrorData{error}.RawMessage();
       }
     });
@@ -528,9 +535,11 @@ void IcebergSession::Change(RemoteCall& call,
     }
     case duckdb::StatementType::TRUNCATE_STATEMENT: {
       const OwnFiles files{call.session};
-      ChangeTable(
-        call, TableToChange(call, target),
-        [&](IcebergChange& change) { change.Truncate(call.session); });
+      const auto& table = TableToChange(call, target);
+      RequireWritableFormat(*TableOf(table).metadata, "Truncate");
+      ChangeTable(call, table, [&](IcebergChange& change) {
+        change.Truncate(call.session);
+      });
       return;
     }
     default:
@@ -541,6 +550,10 @@ void IcebergSession::Change(RemoteCall& call,
 void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
                             const RemotePath& target) {
   if (info.on_conflict == duckdb::OnCreateConflict::REPLACE_ON_CONFLICT) {
+    if (info.kind == catalog::Kind::Table) {
+      std::ignore =
+        DraftTable(call.session, info.Cast<duckdb::CreateTableInfo>());
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("CREATE OR REPLACE is not supported in Iceberg catalogs. Please "
@@ -574,6 +587,10 @@ void IcebergSession::Create(RemoteCall& call, const duckdb::CreateInfo& info,
   }();
   if (gone) {
     ThrowDroppedHere(call, "table", absl::StrJoin(target, "."));
+  }
+  if (!HasSchema(call, target.front())) {
+    THROW_SQL_ERROR_FROM_DATA(
+      catalog::NameMissing(NameSet::Schemas, target.front()));
   }
   if (!view) {
     CreateTable(call, info.Cast<duckdb::CreateTableInfo>(), target);

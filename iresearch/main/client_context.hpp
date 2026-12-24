@@ -46,17 +46,25 @@
 #include "iresearch/common/profiler.hpp"
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/query_context.hpp"
+#include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_config.hpp"
-#include "iresearch/main/client_context_state.hpp"
+#include "iresearch/main/client_context_file_opener.hpp"
 #include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/query_parameters.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/lazy.hpp"
 
+namespace irs::httpfs {
+
+class QueryState;
+
+}  // namespace irs::httpfs
 namespace sdb::catalog {
 
 class CatalogView;
@@ -69,6 +77,7 @@ enum class Isolation : uint8_t;
 namespace duckdb {
 
 class Binder;
+class BufferManager;
 class BufferedData;
 class CopyOutputGate;
 class Executor;
@@ -77,11 +86,13 @@ class LogicalOperator;
 class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
+class QueryProfiler;
+class RejectedFiles;
+class RowSource;
 class SQLStatement;
 class SchedulerAccount;
 struct BoundStatement;
 struct ActiveQueryContext;
-struct ClientData;
 struct ParserOptions;
 
 enum class ClientInterruptState : uint8_t {
@@ -98,6 +109,11 @@ class [[nodiscard]] ClientContextLock final {
   absl::MutexLock _lock;
 };
 
+struct RowStream {
+  std::string path;
+  std::shared_ptr<RowSource> source;
+};
+
 class ClientContext : public std::enable_shared_from_this<ClientContext> {
   friend class BufferedData;
   friend class QueryResult;
@@ -105,7 +121,6 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
  public:
   using ParameterTypes = optional_ptr<const identifier_map_t<LogicalType>>;
 
-  explicit ClientContext(sdb::catalog::Login login);
   virtual ~ClientContext();
 
   sdb::catalog::Session& Session() const noexcept { return *_session; }
@@ -278,13 +293,24 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
     ClientInterruptState::NOT_INTERRUPTED};
   optional_idx query_deadline;
   Profiler parser_timer;
-  std::unique_ptr<RegisteredStateManager> registered_state;
+  irs::Lazy<std::shared_ptr<irs::httpfs::QueryState>> http_state;
+  irs::Lazy<std::shared_ptr<RejectedFiles>> rejected_files;
+  RowStream row_stream;
   std::shared_ptr<Logger> logger;
   ClientConfig config;
-  std::unique_ptr<ClientData> client_data;
+  std::shared_ptr<QueryProfiler> profiler;
+  RandomEngine random_engine;
+  ClientFileSystem file_system{*this};
+  std::unique_ptr<BufferManager> buffer_manager;
+  irs::containers::FlatHashMap<std::string,
+                               std::shared_ptr<PreparedStatementEntry>>
+    prepared_statements;
   sdb::catalog::PlanUses* uses = nullptr;
   optional_ptr<const AccessScope> access_scope;
   optional_ptr<const StatementProperties> planned_properties;
+
+ protected:
+  explicit ClientContext(sdb::catalog::Login login);
 
  private:
   class NestedQuery;

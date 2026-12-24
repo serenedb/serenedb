@@ -47,7 +47,6 @@
 #include "catalog/progress.h"
 #include "catalog/session.h"
 #include "pg/connection_context.h"
-#include "pg/progress_registry.h"
 #include "replication/publisher_session.h"
 
 namespace sdb::replication {
@@ -153,9 +152,8 @@ class SyncSession {
 
   ReplicationTarget _target;
   irs::pg::Connection _publisher;
-  std::unique_ptr<duckdb::Connection> _conn;
+  std::optional<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
-  sdb::pg::ProgressRegistration _progress;
   std::atomic<bool> _disable_requested{false};
   std::atomic<bool> _transient{false};
   std::atomic<bool> _interrupted{false};

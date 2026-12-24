@@ -54,6 +54,7 @@
 #include "app/embedded.h"
 #include "gtest_command.h"
 #include "index/doc_generator.hpp"
+#include "test_functions.h"
 #include "test_resources.hpp"
 #include "tests_config.hpp"
 #include "tests_shared.hpp"
@@ -292,6 +293,7 @@ int RunIResearchTests(int argc, char* argv[], const char* command,
   // BlockAllocator dtor reads a thread_local cache that libc destroys
   // *before* static dtors, so a runtime whose lifetime extends to the
   // static-dtor phase trips heap-use-after-free.
+  sdb::test::AddTestFunctions();
   sdb::app::StartEmbedded(true);
 
   auto args = sdb::test::CommandArgv(argc, argv, command);

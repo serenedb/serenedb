@@ -60,17 +60,17 @@ int64_t CastCost(const ArgumentType& argument, const LogicalType& to) {
 
 bool HasParameterOf(const FunctionSignature& signature,
                     const LogicalType& argument) {
-  if (!HoldsNamedType(argument)) {
+  const auto plain = argument.Base();
+  if (!HoldsNamedType(plain)) {
     return false;
   }
-  const bool is_list = !argument.IsNamed();
-  const auto plain = argument.WithoutDomain();
+  const bool is_list = !plain.IsNamed();
   return absl::c_any_of(
     signature.GetParameters(), [&](const FunctionParameter& parameter) {
       const auto& type = parameter.GetType();
       return type == plain ||
              (is_list && type.IsNamed() &&
-              CastFunctionSet::Get().ImplicitCastCost(argument, type) >= 0);
+              CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
     });
 }
 

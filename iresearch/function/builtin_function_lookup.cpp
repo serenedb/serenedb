@@ -20,6 +20,8 @@
 
 #include "iresearch/function/builtin_function_lookup.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <utility>
 
 #include "catalog/builtin.h"
@@ -37,7 +39,37 @@ const auto& Overloads(std::string_view name) {
   return sdb::catalog::Builtins::Get().Get<D>(name).functions;
 }
 
+template<typename D, typename Function>
+const sdb::catalog::Object* ObjectWithOverload(const Function& function) {
+  const auto& overload = function.GetDefinition();
+  const auto& builtins = sdb::catalog::Builtins::Get().Version();
+  const sdb::catalog::Object* found = nullptr;
+  builtins.ForEachIn(
+    0, sdb::catalog::NameSet::Schemas,
+    [&](std::string_view, const sdb::catalog::ObjectPtr& schema) {
+      builtins.ForEachFunction(
+        schema->header.oid, overload->GetName(),
+        [&](const sdb::catalog::ObjectPtr& object) {
+          const auto* definition = object->If<D>();
+          if (definition &&
+              absl::c_linear_search(definition->functions.functions,
+                                    overload)) {
+            found = object.get();
+          }
+        });
+    });
+  return found;
+}
+
 }  // namespace
+
+const sdb::catalog::Object* BuiltinOf(const BoundScalarFunction& function) {
+  return ObjectWithOverload<sdb::catalog::ScalarFunctionDefinition>(function);
+}
+
+const sdb::catalog::Object* BuiltinOf(const BoundTableFunction& function) {
+  return ObjectWithOverload<sdb::catalog::TableFunctionDefinition>(function);
+}
 
 std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(
   ClientContext& context, std::string_view name,

@@ -72,7 +72,7 @@ std::string_view VarType(const absl::CommandLineFlag& flag) {
   return "string";
 }
 
-SystemRows<const absl::CommandLineFlag*> LoadFlags(SystemScan&) {
+SystemRows<const absl::CommandLineFlag*> LoadFlags(duckdb::ClientContext&) {
   static const auto kFlags = [] {
     auto flags = std::views::values(absl::GetAllFlags()) |
                  std::ranges::to<std::vector<const absl::CommandLineFlag*>>();

@@ -64,8 +64,8 @@ CREATE INDEX view_column_case_quoted_included ON view_column_case_quoted_v USING
 statement error
 CREATE INDEX view_column_case_unquoted_num ON view_column_case_quoted_v USING inverted (AdvEngineID);
 ----
-db error: ERROR: Referenced column "advengineid" not found in FROM clause!
-Candidate bindings: "AdvEngineID"
+db error: ERROR: column "advengineid" does not exist
+HINT: Did you mean "AdvEngineID"?
 
 
 query

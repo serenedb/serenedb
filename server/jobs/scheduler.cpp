@@ -22,6 +22,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/numeric/int128.h>
+#include <absl/strings/str_cat.h>
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
@@ -380,9 +381,8 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   run.manual = static_cast<bool>(caller);
   run.start = duckdb::Timestamp::GetCurrentTimestamp();
   duckdb::ErrorData error;
-  std::shared_ptr<duckdb::ClientContext> context;
   try {
-    RunWork(work, caller, context);
+    RunWork(work, caller);
   } catch (const std::exception& ex) {
     error = duckdb::ErrorData{ex};
   }
@@ -395,7 +395,6 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   scheduler.AddToHistory(run);
   {
     absl::MutexLock lock{_mutex};
-    std::erase(_contexts, context);
     if (_timer != 0 && !_schedule.concurrent) {
       _status.next_run = NextRun(_schedule, _job, run.finish);
     }
@@ -407,13 +406,11 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
       Arm();
     }
   }
-  context.reset();
   scheduler.RunEnded();
   return error;
 }
 
-void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
-                       std::shared_ptr<duckdb::ClientContext>& context) {
+void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
   uint32_t depth = 1;
   if (caller) {
     depth += ConnectionContext::Get(*caller).job_depth;
@@ -461,37 +458,42 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller,
     RequireConnect(stored, *stored->Roles().Find(work.owner, login.database),
                    *database);
   }
-  SystemConnection connection{{.login = login},
-                              {.what = "job", .name = work.run.name}};
-  auto& session = ConnectionContext::Get(*connection.conn->context);
-  session.job_depth = depth;
+  const duckdb::Connection connection{SessionIdentity{
+    .login = login,
+    .work = absl::StrCat("job \"", work.run.name, "\""),
+  }};
+  auto& context = ConnectionContext::Get(*connection.context);
+  context.job_depth = depth;
   if (definition.place != 0 && definition.place != login.database) {
-    session.Session().Use({.place = definition.place, .path = login.path});
+    context.Session().Use({.place = definition.place, .path = login.path});
   }
   {
     absl::MutexLock lock{_mutex};
     if (_ended) {
       ThrowInterrupted();
     }
-    context = connection.conn->context;
-    _contexts.push_back(context);
+    _contexts.push_back(&context);
   }
+  absl::Cleanup leave = [&] {
+    absl::MutexLock lock{_mutex};
+    std::erase(_contexts, &context);
+  };
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
     context
-      ->Query(std::make_unique<duckdb::ReindexStatement>(*work.index, false),
-              parameters)
+      .Query(std::make_unique<duckdb::ReindexStatement>(*work.index, false),
+             parameters)
       ->ThrowIfError();
     return;
   }
-  duckdb::Parser parser{*context};
+  duckdb::Parser parser{context};
   parser.ParseQuery(std::get<std::string>(definition.work));
   for (auto& statement : parser.statements) {
     if (Ended()) {
       ThrowInterrupted();
     }
-    context->Query(std::move(statement), parameters)->ThrowIfError();
+    context.Query(std::move(statement), parameters)->ThrowIfError();
     if (Ended()) {
       return;
     }

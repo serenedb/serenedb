@@ -23,7 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/operator/logical_aggregate.hpp>
 #include <iresearch/planner/operator/logical_cteref.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
@@ -161,12 +164,36 @@ class Origins final {
         default:
           return {};
       }
+      if (irs::pg::IsTid(shown->GetReturnType()) &&
+          duckdb::BoundCastExpression::IsCast(*shown)) {
+        return OfRow(duckdb::BoundCastExpression::Child(
+          shown->Cast<duckdb::BoundFunctionExpression>()));
+      }
       if (shown->GetExpressionClass() !=
           duckdb::ExpressionClass::BOUND_COLUMN_REF) {
         return {};
       }
       binding = shown->Cast<duckdb::BoundColumnRefExpression>().Binding();
     }
+  }
+
+  ColumnOrigin OfRow(const duckdb::Expression& address) const {
+    if (address.GetExpressionClass() !=
+        duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+      return {};
+    }
+    const auto binding =
+      address.Cast<duckdb::BoundColumnRefExpression>().Binding();
+    const auto maker = _makers.find(binding.table_index);
+    if (maker == _makers.end() ||
+        maker->second->type != LogicalOperatorType::LOGICAL_GET) {
+      return {};
+    }
+    const auto& get = maker->second->Cast<duckdb::LogicalGet>();
+    return get.relation && get.GetColumnIndex(binding).GetPrimaryIndex() ==
+                             connector::kColumnIdentifierDocAddress
+             ? ReadFrom(*get.relation, duckdb::COLUMN_IDENTIFIER_CTID)
+             : ColumnOrigin{};
   }
 
   ColumnOrigin At(duckdb::LogicalOperator& op, uint64_t column) {

@@ -166,6 +166,14 @@ std::string_view SystemScan::SchemaName(const catalog::Object& schema) const {
   return temporary ? _area->temporary_schema : header.name;
 }
 
+catalog::Printer SystemScan::PrinterForReader() const {
+  if (!_reader || &_reader->View() != &View()) {
+    const auto lookup = catalog::RunLookup(_context, _scope);
+    _reader.emplace(_context, View(), lookup.Scope(), lookup.ActsAs());
+  }
+  return catalog::Printer{*_reader};
+}
+
 bool SystemScan::SeesColumn(const catalog::Object& relation,
                             const catalog::Oid& column) {
   constexpr auto kUse = catalog::kColumnPrivileges | catalog::AclMode::Any;

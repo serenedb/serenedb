@@ -1,5 +1,5 @@
 # An escape string (E'...') is decoded wherever a string literal appears, not only where it is an expression:
-# a comment, a role's expiry, a typed literal and a string that names a column or a table see the decoded text.
+# a comment, a role's expiry, a typed literal and a string that names a column, a table or a file see the decoded text.
 
 statement ok
 CREATE TABLE esc_t (a INTEGER);
@@ -67,11 +67,11 @@ SELECT count(*) AS n FROM esc_u;
 n
 0
 
-query
+statement error
 SELECT column_name FROM (DESCRIBE E'esc_\x75');
 ----
-column_name
-a
+db error: ERROR: No reader can read the file "esc_u"<slt:ignore>
+
 
 statement error
 DESCRIBE E'';

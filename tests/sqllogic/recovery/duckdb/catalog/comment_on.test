@@ -15,8 +15,12 @@ COMMENT ON TABLE test IS 1337
 statement error relation "hahahoehoe" does not exist
 COMMENT ON TABLE hahahoehoe IS 'blablabloebloe'
 
-statement error permission denied for function add
+# without its arguments a function with several overloads is not unique, as in PostgreSQL
+statement error function name "add" is not unique
 COMMENT ON FUNCTION add IS 'foobar'
+
+statement error permission denied for function add
+COMMENT ON FUNCTION add(INTEGER, INTEGER) IS 'foobar'
 
 ### Comment on Tables
 statement ok

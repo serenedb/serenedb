@@ -24,15 +24,20 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/object.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/function/table_function.hpp"
 #include "iresearch/function/window_function.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
 namespace duckdb {
+
+const sdb::catalog::Object* BuiltinOf(const BoundScalarFunction& function);
+const sdb::catalog::Object* BuiltinOf(const BoundTableFunction& function);
 
 std::shared_ptr<const ScalarFunction> GetBuiltinScalarFunction(
   ClientContext& context, std::string_view name,

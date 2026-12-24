@@ -53,7 +53,12 @@ const catalog::Object* FindRole(const catalog::CatalogView& view,
                                 std::string_view name);
 std::string_view RoleName(const catalog::CatalogView& view, uint64_t role);
 duckdb::idx_t TablespaceOf(const catalog::DatabaseDefinition& database);
+const catalog::Object* FindOfOtherSession(const Session& session, uint64_t oid);
 bool IsOtherTemporarySchema(const Session& session, uint64_t oid);
+
+inline constexpr std::string_view kTemporarySchemaPrefix = "pg_temp_";
+const catalog::Object* FindTemporarySchema(const Session& session,
+                                           std::string_view name);
 
 const catalog::Object* FindShown(const Session& session, uint64_t oid);
 const catalog::Object* FindShown(const Session& session, uint64_t oid,
@@ -83,7 +88,13 @@ catalog::Oid RowTypeOf(const catalog::Object& relation);
 catalog::Oid TypeOidOf(const catalog::Object& object);
 catalog::Oid TypeOidOf(const catalog::Parameter& parameter);
 catalog::Oid ArrayTypeOf(const catalog::Object& object);
-bool IsComposite(const catalog::Object& object);
+
+struct OwnType {
+  const catalog::Object* object = nullptr;
+  bool array = false;
+};
+
+OwnType FindOwnType(const Session& session, uint64_t oid);
 
 std::string ArrayTypeName(const catalog::CatalogVersion& version,
                           const catalog::Object& element);

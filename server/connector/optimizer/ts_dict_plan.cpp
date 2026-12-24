@@ -32,6 +32,7 @@
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/optimizer/column_binding_replacer.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -1042,7 +1043,7 @@ class TsDictFacetPushdown {
 // optimizer-claimed @@ ts_* matcher with no scalar fallback: such a predicate
 // can only run as a claimed search filter, never as a post-filter.
 bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
-  if (connector::IsTSQueryStructType(expr.GetReturnType())) {
+  if (irs::pg::IsTsquery(expr.GetReturnType())) {
     return true;
   }
   bool found = false;

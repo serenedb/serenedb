@@ -29,12 +29,14 @@
 #include "catalog/source.h"
 #include "catalog/transaction.h"
 #include "catalog/transactions.h"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/execution/operator/helper/physical_result_collector.hpp"
 #include "iresearch/execution/operator/helper/physical_result_sink.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
+#include "iresearch/httpfs/file_system.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -43,7 +45,6 @@
 #include "iresearch/main/buffered_data/simple_buffered_data.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/parse_iterator.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
@@ -58,6 +59,7 @@
 #include "iresearch/parser/statement/prepare_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/statement/transaction_statement.hpp"
+#include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -72,17 +74,19 @@ bool IsExplainAnalyze(const SQLStatement& statement) {
            ExplainType::EXPLAIN_ANALYZE;
 }
 
+bool ShowsSetting(const QueryNode& node) {
+  if (node.type != QueryNodeType::SELECT_NODE) {
+    return false;
+  }
+  const auto& from = node.Cast<SelectNode>().from_table;
+  return from && from->type == TableReferenceType::SHOW_REF &&
+         from->Cast<ShowRef>().show_type == ShowType::SHOW;
+}
+
 bool IsQuery(const SQLStatement& statement) {
   switch (statement.type) {
-    case StatementType::SELECT_STATEMENT: {
-      const auto& node = *statement.Cast<SelectStatement>().node;
-      if (node.type != QueryNodeType::SELECT_NODE) {
-        return true;
-      }
-      const auto& from = node.Cast<SelectNode>().from_table;
-      return from && from->type != TableReferenceType::EMPTY_FROM &&
-             from->type != TableReferenceType::SHOW_REF;
-    }
+    case StatementType::SELECT_STATEMENT:
+      return !ShowsSetting(*statement.Cast<SelectStatement>().node);
     case StatementType::SET_STATEMENT:
     case StatementType::VARIABLE_SET_STATEMENT:
     case StatementType::PRAGMA_STATEMENT:
@@ -146,13 +150,16 @@ void ClientContext::ThrowPreparedMissing(std::string_view name) {
 
 const SQLStatement& ClientContext::ExecutedBy(
   const SQLStatement& statement) const {
-  if (statement.type != StatementType::EXECUTE_STATEMENT) {
-    return statement;
+  const auto* executed = &statement;
+  while (executed->type == StatementType::EXECUTE_STATEMENT) {
+    const auto entry =
+      prepared_statements.find(executed->Cast<ExecuteStatement>().name);
+    if (entry == prepared_statements.end()) {
+      break;
+    }
+    executed = entry->second->plan->unbound_statement.get();
   }
-  const auto& statements = client_data->prepared_statements;
-  const auto entry = statements.find(statement.Cast<ExecuteStatement>().name);
-  return entry == statements.end() ? statement
-                                   : *entry->second->plan->unbound_statement;
+  return *executed;
 }
 
 sdb::catalog::Isolation ClientContext::SupportedIsolation(
@@ -301,9 +308,6 @@ void ClientContext::StartQuery(std::string_view query) {
   } else {
     query_deadline.SetInvalid();
   }
-  for (const auto& state : registered_state->States()) {
-    state->QueryBegin(*this);
-  }
   OnQueryBegin();
   logger->Flush();
   _active_query->number = sdb::catalog::Transactions::Get().NextQuery();
@@ -351,7 +355,7 @@ void ClientContext::FinishQuery(ErrorData& error) {
     _query_progress.Initialize();
   }
   try {
-    client_data->profiler->EndQuery();
+    profiler->EndQuery();
   } catch (const std::exception& ex) {
     if (!error.HasError()) {
       error = ErrorData{ex};
@@ -359,8 +363,8 @@ void ClientContext::FinishQuery(ErrorData& error) {
   }
   logger->Flush();
   logger = _session_logger;
-  for (const auto& state : registered_state->States()) {
-    state->QueryEnd(*this);
+  if (auto* http = http_state.TryGet()) {
+    http->QueryEnd();
   }
   OnQueryEnd();
 }
@@ -580,10 +584,15 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
   const SQLStatement& statement, const TransactionInfo& info) {
   std::unique_ptr<QueryResult> result;
   try {
+    if (info.type == TransactionType::BEGIN_TRANSACTION &&
+        !_session->Aborted()) {
+      EnsureTransaction();
+    }
     StartQuery(statement.query);
     ExecuteTransaction(info);
     result = EmptyResult(StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
+    _active_query.reset();
     result = std::make_unique<QueryResult>(Failed(ex, statement.query));
   }
   _active_query.reset();
@@ -608,23 +617,20 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
   const auto query = statement->query;
   std::unique_ptr<QueryResult> result;
   try {
-    if (type == StatementType::PREPARE_STATEMENT) {
+    if (statement->type == StatementType::PREPARE_STATEMENT) {
       auto& prepare = statement->Cast<PrepareStatement>();
       if (prepare.statement->type == StatementType::TRANSACTION_STATEMENT) {
-        AddUnplanned(prepare.name, std::move(prepare.statement));
+        AddUnplanned(prepare.name, std::move(prepare.statement))->from_sql =
+          !IsPreparedStatementHandle(prepare.name);
         return EmptyResult(type);
       }
     }
     if (_session->Aborted()) {
       ThrowAborted();
     }
-    if (type == StatementType::INVALID_STATEMENT) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot execute prepared statement \"",
-                statement->Cast<ExecuteStatement>().name.GetIdentifierName(),
-                "\" with EXECUTE"),
-        ERR_DETAIL("Only the protocol that prepared it can run it."));
+    const bool is_query = IsQuery(executed);
+    if (is_query) {
+      SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
     }
     EnsureTransaction();
     StartQuery(query);
@@ -633,13 +639,11 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     profiler.AddParserTime(parser_timer);
     parser_timer.Reset();
     Transaction().BeginStatement();
-    if (IsQuery(executed)) {
+    if (is_query) {
       Transaction().Queried();
     }
-    if (!statement->named_param_map.empty()) {
-      PreparedStatement::VerifyParameters(ArgumentsOf(parameters),
-                                          statement->named_param_map, this);
-    }
+    PreparedStatement::VerifyParameters(ArgumentsOf(parameters),
+                                        statement->named_param_map, this);
     auto prepared = CreatePreparedStatement(std::move(statement), parameters);
     CheckWrites(prepared->properties, type);
     result = SubmitPlan(lock, std::move(prepared), parameters);
@@ -797,7 +801,7 @@ class ClientContext::NestedQuery final {
       std::swap(_context._read_progress_bar, _progress_bar);
     }
     std::swap(_context._active_query, _query);
-    std::swap(_context.client_data->profiler, _profiler);
+    std::swap(_context.profiler, _profiler);
   }
 
   ClientContext& _context;
@@ -817,6 +821,7 @@ void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
 
 std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
                                                      BoundStatement statement) {
+  binder.CheckPrivileges();
   const NestedQuery nested{*this, {}};
   Optimizer optimizer{binder, *this};
   auto plan =

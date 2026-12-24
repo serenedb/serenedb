@@ -1,0 +1,90 @@
+control substitution on
+
+# The columns of a view over files are those of the files. REINDEX finds that a
+# column has another type now, computes the index again and fills it with it.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY rvct_dict AS split_text()
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT 1::INT AS id, 7 AS code, 'first' AS body) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement ok
+CREATE VIEW rvct_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/rvct.parquet');
+
+
+statement ok
+CREATE INDEX rvct_idx ON rvct_v USING inverted (id, (id + 1), code, body rvct_dict);
+
+
+query
+SELECT id, code, body FROM rvct_idx WHERE id = 1;
+----
+id	code	body
+1	7	first
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (5000000000, 'x7', 'second'), (2, 'y8', 'third')) t(id, code, body)) TO '${__TEST_DIR__}/rvct.parquet';
+
+
+statement ok
+REINDEX INDEX rvct_idx;
+
+
+query
+SELECT id, code, body FROM rvct_idx WHERE id = 5000000000;
+----
+id	code	body
+5000000000	x7	second
+
+
+query
+SELECT id FROM rvct_idx WHERE id + 1 = 5000000001;
+----
+id
+5000000000
+
+
+query
+SELECT id FROM rvct_idx WHERE id < 100;
+----
+id
+2
+
+
+query
+SELECT id FROM rvct_idx WHERE code = 'y8';
+----
+id
+2
+
+
+query
+SELECT id FROM rvct_idx WHERE body @@ 'second';
+----
+id
+5000000000
+
+
+query
+SELECT count(*) AS n FROM rvct_idx;
+----
+n
+2
+
+
+# A second REINDEX has nothing to do.
+statement ok
+REINDEX INDEX rvct_idx;
+
+
+query
+SELECT id, code, body FROM rvct_idx ORDER BY id;
+----
+id	code	body
+2	y8	third
+5000000000	x7	second

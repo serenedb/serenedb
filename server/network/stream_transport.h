@@ -36,6 +36,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -461,19 +462,15 @@ class StreamTransport : public TransportBase {
   }
 
   void SetDeadline(Clock::time_point at) {
-    _deadline.store(at.time_since_epoch().count(), std::memory_order_release);
-    if (!_timer_running.exchange(true, std::memory_order_acq_rel)) {
+    const auto ticks = at.time_since_epoch().count();
+    _deadline.store(ticks);
+    if (ticks < _timer_at.load()) {
       asio_ns::post(_stream.Lowest().get_executor(),
-                    [this, pin = Pin()] { WaitTimer(); });
+                    [this, pin = Pin()] { ArmTimer(); });
     }
   }
 
-  void ClearDeadline() { _deadline.store(0, std::memory_order_release); }
-
-  Clock::time_point Deadline() const noexcept {
-    return Clock::time_point{
-      Clock::duration{_deadline.load(std::memory_order_acquire)}};
-  }
+  void ClearDeadline() { _deadline.store(0); }
 
   yaclib::Task<bool> ReadProxyPreface(
     ProxyMode mode, std::span<const pg::hba::Subnet> proxies) {
@@ -891,34 +888,34 @@ class StreamTransport : public TransportBase {
     }
   }
 
-  void WaitTimer() {
-    const auto at = _deadline.load(std::memory_order_acquire);
+  void ArmTimer() {
+    int64_t at = 0;
+    do {
+      at = _deadline.load();
+      _timer_at.store(at == 0 ? kNoTimer : at);
+    } while (_deadline.load() != at);
     if (at == 0 || SendBroken()) {
-      _timer_running.store(false, std::memory_order_release);
-      if (_deadline.load(std::memory_order_acquire) != 0 && !SendBroken() &&
-          !_timer_running.exchange(true, std::memory_order_acq_rel)) {
-        WaitTimer();
-      }
       return;
     }
     _timer.expires_at(Clock::time_point{Clock::duration{at}});
     _timer.async_wait([this, pin = Pin()](const asio_ns::error_code& ec) {
       if (ec) {
-        _timer_running.store(false, std::memory_order_release);
         return;
       }
-      const auto at = _deadline.load(std::memory_order_acquire);
-      if (at != 0 && Clock::now().time_since_epoch().count() >= at) {
-        _deadline.store(0, std::memory_order_release);
+      auto at = _deadline.load();
+      if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
+          _deadline.compare_exchange_strong(at, 0)) {
         Self().OnDeadline();
       }
-      WaitTimer();
+      ArmTimer();
     });
   }
 
+  static constexpr int64_t kNoTimer = std::numeric_limits<int64_t>::max();
+
   asio_ns::steady_timer _timer;
   std::atomic<int64_t> _deadline{0};
-  std::atomic<bool> _timer_running{false};
+  std::atomic<int64_t> _timer_at{kNoTimer};
   std::atomic<bool> _read_failed{false};
   std::atomic<uint32_t> _io_pins{1};
   std::atomic<Resumable*> _reader{nullptr};

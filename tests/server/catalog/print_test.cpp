@@ -326,7 +326,8 @@ TEST_F(PrintTest, ADomainSaysThatItDoesNotTakeTheDefaultOfItsBase) {
     return domain;
   };
   const auto over = [](Oid oid, std::string name) {
-    return LogicalType{LogicalType::INTEGER}.AsDomain(oid, std::move(name), 0);
+    return LogicalType{LogicalType::INTEGER}.Derive(oid, std::move(name), 0,
+                                                    true);
   };
   Put(Make(Stored(40), kPublicSchemaOid, "one",
            domain(LogicalType::INTEGER, true)));
@@ -481,7 +482,7 @@ TEST_F(PrintTest, AScriptFillsAnIndexOverAViewFromTheRows) {
            reads(kPath, TableOf(*search, "public",
                                 {{.name = "id", .column = kPath}}))));
   const auto view = View();
-  const auto script = ScriptOf(view, kShop, [](const Object& object) {
+  const auto script = ScriptOf({view, kShop}, kShop, [](const Object& object) {
     return object.header.oid >= kFiles;
   });
   EXPECT_EQ(script.before_rows,
@@ -521,8 +522,7 @@ TEST_F(PrintTest, AnInsertIntoARenamedTableKeepsItsName) {
     insert->select_statement = std::make_unique<duckdb::SelectStatement>();
     insert->select_statement->node =
       Select(Listed(duckdb::ConstantExpression::Integer(1)), nullptr)->Copy();
-    const auto part = static_cast<uint32_t>(returned.size() - 1);
-    insert->returning_list = Listed(ColumnRef(std::move(returned), kId, part));
+    insert->returning_list = Listed(ColumnRef(std::move(returned), kId));
     const auto view = View();
     return Printer{view, kShop}.Query(*insert);
   };
@@ -669,15 +669,16 @@ TEST_F(PrintTest, ARenamedColumn) {
   const auto unmarked = ViewOver(Listed(ColumnRef({"id"})), FromOrders());
   const auto marked = ViewOver(
     Listed(ColumnRef({"id"}, kId),
-           Call("rate", kRate, Listed(ColumnRef({"orders", "id"}, kId, 1)))),
+           Call("rate", kRate, Listed(ColumnRef({"orders", "id"}, kId))),
+           Call("rate", kRate, Listed(ColumnRef({"id", "id", "x"}, kId, 2)))),
     FromOrders());
   Put(Make(kOrders, kPublicSchemaOid, "orders", Orders("number")));
   EXPECT_EQ(QueryOf(unmarked),
             "SELECT id FROM (SELECT number AS id FROM public.orders) AS "
             "orders");
   EXPECT_EQ(QueryOf(marked),
-            "SELECT number AS id, public.rate(orders.number) FROM "
-            "public.orders");
+            "SELECT number AS id, public.rate(orders.number), "
+            "public.rate(number.id.x) FROM public.orders");
 }
 
 TEST_F(PrintTest, AStarMeansTheColumnsOfNow) {
@@ -774,7 +775,7 @@ TEST_F(PrintTest, ARenamedFunctionKeepsTheNameOfItsOutput) {
 
 TEST_F(PrintTest, AParameterBehindTheNameOfItsFunction) {
   auto function = Rate();
-  function.body = StoredExpression{ColumnRef({"rate", "x"}, kRate, 1)};
+  function.body = StoredExpression{ColumnRef({"rate", "x"}, kRate)};
   EXPECT_EQ(Create(Make(kRate, kPublicSchemaOid, "worth", std::move(function))),
             "CREATE OR REPLACE FUNCTION public.worth(x bigint)\n RETURNS "
             "text\n LANGUAGE sql\nRETURN worth.x");

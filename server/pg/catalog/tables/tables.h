@@ -75,7 +75,8 @@ template<auto Value>
 inline constexpr auto kAlways = [](const auto&) { return Value; };
 
 template<const auto& Rows>
-SystemRows<std::ranges::range_value_t<decltype(Rows)>> LoadStatic(SystemScan&) {
+SystemRows<std::ranges::range_value_t<decltype(Rows)>> LoadStatic(
+  duckdb::ClientContext&) {
   return {Rows};
 }
 
@@ -97,7 +98,7 @@ class ArrayTable final : public SystemTableScan<SystemShapeOf<RowShape>::kSql> {
 template<const auto& RowShape, const auto& Rows>
 using StaticTable = ArrayTable<RowShape, &LoadStatic<Rows>, std::size(Rows)>;
 
-inline SystemRows<BuiltinFunction> LoadBuiltins(SystemScan&) {
+inline SystemRows<BuiltinFunction> LoadBuiltins(duckdb::ClientContext&) {
   return BuiltinFunctions::Get().All();
 }
 

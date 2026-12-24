@@ -34,6 +34,7 @@
 #include "catalog/references.h"
 #include "catalog/search_path.h"
 #include "catalog/session.h"
+#include "catalog/transaction.h"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
@@ -131,6 +132,27 @@ sdb::catalog::SearchPathPtr PathIn(const sdb::catalog::CatalogView& view,
   return path;
 }
 
+BodyScope& RunsIn(Binder& binder, Oid place) {
+  auto& running = *binder.Scope().runs_in;
+  const auto& caller = running.lookup.Scope();
+  if (place == 0 || place == caller.place) {
+    return running;
+  }
+  auto*& known = running.bodies[place];
+  if (known) {
+    return *known;
+  }
+  auto names = caller;
+  names.place = place;
+  if (caller.path) {
+    names.path = PathIn(binder.View(), *caller.path, place);
+  }
+  const auto inside = binder.Inside(running);
+  known = &binder.NewScope({binder.context, binder.View(), std::move(names),
+                            running.lookup.ActsAs()});
+  return *known;
+}
+
 }  // namespace
 
 const RoleAccess& Binder::CheckAs() const {
@@ -164,8 +186,15 @@ BodyScope& Binder::NewScope(sdb::catalog::Lookup lookup) {
     lookup.Scope(),
     &role == &context.Role() || role.IsSystem() ? Oid{0} : role.role,
     role.database, acting.security_definer);
-  auto& created = global_binder_state->AddScope(std::move(lookup));
+  auto& created = NewBodyScope(std::move(lookup));
+  created.runs_in = &created;
   created.run = std::move(run);
+  return created;
+}
+
+BodyScope& Binder::NewBodyScope(sdb::catalog::Lookup lookup) {
+  auto& created = global_binder_state->AddScope(std::move(lookup));
+  created.runs_in = scope->runs_in;
   created.directory = scope->directory;
   created.server = scope->server;
   created.secrets = scope->secrets;
@@ -192,58 +221,59 @@ BodyScope& Binder::ScopeAs(const RoleAccess& role) {
 }
 
 BodyScope& Binder::ScopeOf(const Object& function) {
-  const auto& acting = scope->lookup.ActsAs();
-  if (sdb::catalog::IsBuiltin(function.header.oid) ||
-      acting.privileges->IsSystem()) {
+  if (sdb::catalog::IsBuiltin(function.header.oid)) {
     return *scope;
   }
+  if (!scope->directory) {
+    if (auto directory = context.Transaction().DirectoryHolding(function)) {
+      auto*& known = scope->bodies[function.header.oid];
+      if (!known) {
+        const auto inside = Inside(*scope);
+        EnterDirectory(std::move(directory));
+        known = &ScopeOf(function);
+      }
+      return *known;
+    }
+  }
+  const auto place = View().PlaceOf(function);
+  const auto inside = Inside(RunsIn(*this, place));
   auto*& known = scope->bodies[function.header.oid];
   if (known) {
     return *known;
   }
   const auto& definition = function.As<sdb::catalog::FunctionDefinition>();
   const auto& caller = scope->lookup.Scope();
-  const auto place = View().PlaceOf(function);
-  const bool here = place == 0 || place == caller.place;
-  const auto elsewhere = [&] {
-    return caller.path &&
-           absl::c_any_of(caller.path->entries, [](const PathEntry& entry) {
-             return !entry.place.empty();
-           });
-  };
-  if (!definition.security_definer && !definition.search_path && here &&
-      acting.privileges == acting.current_user &&
-      acting.lookups == acting.current_user && !elsewhere()) {
+  const bool elsewhere =
+    place != 0 && caller.path &&
+    absl::c_any_of(caller.path->entries,
+                   [](const PathEntry& entry) { return !entry.place.empty(); });
+  if (!definition.security_definer && !definition.search_path && !elsewhere) {
     known = scope;
     return *known;
   }
 
-  const auto& role =
-    definition.security_definer ? OwnerOf(function) : *acting.current_user;
   auto names = caller;
-  names.user_schema_role = role.role;
-  if (place != 0) {
-    names.place = place;
-  }
   if (definition.search_path) {
     names.path = std::make_shared<const sdb::catalog::SearchPath>(
       sdb::catalog::ParseSearchPath(*definition.search_path));
-  } else if (caller.path && place != 0) {
+  } else if (elsewhere) {
     names.path = PathIn(View(), *caller.path, place);
   }
+  auto acting = scope->lookup.ActsAs();
   if (definition.security_definer) {
     names.session_objects = false;
+    if (!acting.privileges->IsSystem()) {
+      const auto& owner = OwnerOf(function);
+      names.user_schema_role = owner.role;
+      acting = {
+        .lookups = &owner,
+        .privileges = &owner,
+        .current_user = &owner,
+        .security_definer = true,
+      };
+    }
   }
-  auto& created = NewScope({context,
-                            View(),
-                            std::move(names),
-                            {
-                              .lookups = &role,
-                              .privileges = &role,
-                              .current_user = &role,
-                              .security_definer = acting.security_definer ||
-                                                  definition.security_definer,
-                            }});
+  auto& created = NewScope({context, View(), std::move(names), acting});
   if (definition.security_definer) {
     created.secrets = sdb::catalog::SecretsOf::InstanceOnly;
   }
@@ -252,25 +282,32 @@ BodyScope& Binder::ScopeOf(const Object& function) {
 }
 
 BodyScope& Binder::ScopeOf(const Object& body, Oid place,
-                           const sdb::catalog::Acting& acting) {
+                           const sdb::catalog::Acting& acting,
+                           bool restricted) {
   auto names = scope->lookup.Scope();
-  if (!sdb::catalog::IsSession(body.header.oid)) {
+  const bool is_builtin = sdb::catalog::IsBuiltin(body.header.oid);
+  const bool is_session = sdb::catalog::IsSession(body.header.oid);
+  if (!is_session) {
+    const auto& schema = View().Get(View().SchemaOf(body)).header.name;
     auto path = std::make_shared<sdb::catalog::SearchPath>();
-    if (!sdb::catalog::IsBuiltin(body.header.oid)) {
-      const auto& schema = View().Get(View().SchemaOf(body)).header.name;
-      path->entries.push_back({.schema = schema});
-      if (schema != sdb::catalog::kPublicSchema) {
-        path->entries.push_back(
-          {.schema = std::string{sdb::catalog::kPublicSchema}});
-      }
+    path->entries.push_back({.schema = schema});
+    if (!is_builtin && schema != sdb::catalog::kPublicSchema) {
+      path->entries.push_back(
+        {.schema = std::string{sdb::catalog::kPublicSchema}});
     }
     names.path = std::move(path);
     names.place = place;
     names.session_objects = false;
   }
-  auto& created = NewScope({context, View(), std::move(names), acting});
+  sdb::catalog::Lookup lookup{context, View(), std::move(names), acting};
+  auto& created = restricted ? NewScope(std::move(lookup))
+                             : NewBodyScope(std::move(lookup));
+  if (!restricted) {
+    created.runs_in = &RunsIn(*this, place);
+  }
+  created.restricted |= restricted;
   const auto* view = body.If<sdb::catalog::ViewDefinition>();
-  if (!sdb::catalog::IsSession(body.header.oid) &&
+  if (!is_session && !is_builtin &&
       (view ? !view->security_invoker
             : acting.privileges != acting.current_user)) {
     created.secrets = sdb::catalog::SecretsOf::InstanceOnly;
@@ -280,9 +317,9 @@ BodyScope& Binder::ScopeOf(const Object& body, Oid place,
 
 void Binder::EnterTrigger(const Object& trigger) {
   cte_barrier = true;
-  if (!IsCreated(trigger)) {
-    Enter(ScopeOf(trigger, View().PlaceOf(trigger), scope->lookup.ActsAs()));
-  }
+  Enter(IsCreated(trigger) ? NewBodyScope(scope->lookup)
+                           : ScopeOf(trigger, View().PlaceOf(trigger),
+                                     scope->lookup.ActsAs()));
   scope->trigger_body = true;
 }
 
@@ -291,9 +328,11 @@ void Binder::EnterDirectory(
   const auto& version = directory->Version();
   const auto& view =
     global_binder_state->views.emplace_back(version, version, version);
-  const auto& outside = scope->lookup;
-  auto& created =
-    NewScope({context, view, outside.Scope(), outside.ActsAs()});
+  const auto& outside = scope->runs_in->lookup;
+  auto acting = outside.ActsAs();
+  acting.lookups = &RoleAccess::System();
+  acting.privileges = &RoleAccess::System();
+  auto& created = NewScope({context, view, outside.Scope(), acting});
   created.directory = std::move(directory);
   Enter(created);
 }
@@ -469,7 +508,7 @@ void Binder::RequireCalls(
 
 void Binder::CheckColumnRead(const Binding& binding, column_t column,
                              const ColumnRefExpression& written) {
-  NoteRead(binding, column, written, written.column_part);
+  NoteRead(binding, column, written, written.fields);
   if (!binding.checks.role) {
     return;
   }
@@ -513,14 +552,14 @@ void Binder::NoteRead(const Binding& binding, column_t column) {
 }
 
 void Binder::NoteRead(const Binding& binding, column_t column,
-                      const ColumnRefExpression& written, uint32_t part) {
+                      const ColumnRefExpression& written, uint32_t fields) {
   auto recorder = GetRecorder();
   if (!recorder || written.node == 0) {
     return;
   }
   NoteRead(binding, column);
   if (binding.GetRelation() && column < VIRTUAL_COLUMN_START) {
-    recorder->Column(written.node, binding.SourceOf(column).column, part);
+    recorder->Column(written.node, binding.SourceOf(column).column, fields);
   }
 }
 

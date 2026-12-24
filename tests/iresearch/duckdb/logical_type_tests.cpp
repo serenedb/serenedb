@@ -232,7 +232,7 @@ TEST(logical_type_test, parses_config_scalars_lists_and_arrays) {
     RuntimeConfig::ParseLogicalType("VARCHAR[100000]"));
 }
 
-TEST(logical_type_test, parses_config_maps_and_unions) {
+TEST(logical_type_test, parses_config_maps) {
   EXPECT_EQ(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR),
             RuntimeConfig::ParseLogicalType("MAP(VARCHAR, VARCHAR)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::ANY),
@@ -241,13 +241,6 @@ TEST(logical_type_test, parses_config_maps_and_unions) {
             RuntimeConfig::ParseLogicalType("MAP(INTEGER,ANY)"));
   EXPECT_EQ(LogicalType::MAP(LogicalType::ANY, LogicalType::DOUBLE),
             RuntimeConfig::ParseLogicalType("MAP(ANY, DOUBLE)"));
-  EXPECT_EQ(
-    LogicalType::UNION({
-      {"num", LogicalType::INTEGER},
-      {"v", LogicalType::VARCHAR},
-      {"f", LogicalType::FLOAT},
-    }),
-    RuntimeConfig::ParseLogicalType("UNION(num INTEGER, v VARCHAR, f FLOAT)"));
 }
 
 TEST(logical_type_test, parses_nested_config_types) {

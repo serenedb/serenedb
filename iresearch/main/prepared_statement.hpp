@@ -78,6 +78,13 @@ class PreparedStatement final {
   std::unique_ptr<QueryResult> Execute(const std::vector<Value>& values,
                                        const QueryParameters& parameters = {});
 
+  struct Missing {
+    idx_t position = 0;
+    std::string_view name;
+  };
+
+  [[noreturn]] static void ThrowMissing(std::vector<Missing> parameters);
+
   static bool AllowsUserVariableFallback(const Identifier& parameter) {
     const auto& name = parameter.GetIdentifierName();
     return !name.empty() && !absl::ascii_isdigit(name.front());
@@ -110,13 +117,7 @@ class PreparedStatement final {
   }
 
  private:
-  struct Missing {
-    idx_t position;
-    std::string_view name;
-  };
-
   [[noreturn]] static void ThrowExcess(std::vector<std::string_view> names);
-  [[noreturn]] static void ThrowMissing(std::vector<Missing> parameters);
 
   std::shared_ptr<ClientContext> RequireContext() const;
   std::unique_ptr<SQLStatement> ExecuteWith(

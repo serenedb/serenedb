@@ -76,33 +76,29 @@ NewObject NewDatabase(const Change& change, bool temporary, std::string name,
   const auto oid = change.NewOid(temporary);
   auto header = NewHeader(change, Kind::Database, oid, 0, std::move(name),
                           owner ? owner->header.oid : 0);
-  const auto owner_of_public =
-    temporary ? header.owner : sdb::catalog::kDatabaseOwner;
+  auto schema =
+    *sdb::catalog::MakePublicSchema(change.NewOid(temporary), header);
   return {
     .object =
       {
         .header = std::move(header),
         .definition = std::move(definition),
       },
-    .together = {*sdb::catalog::MakePublicSchema(change.NewOid(temporary), oid,
-                                                 owner_of_public)},
+    .together = {std::move(schema)},
   };
 }
 
 Oid TablespaceOf(Binder& binder, const Identifier& name) {
   const auto& tablespace = binder.GetLookup().Get(
     NameSet::Tablespaces, Asked{.name = QualifiedName{name}});
+  Check(binder.View(), binder.CheckAs(), tablespace, AclMode::Create).Require();
   const auto oid = tablespace.header.oid;
   if (oid == static_cast<Oid>(sdb::pg::kPgGlobalTablespace)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("pg_global cannot be used as default tablespace"));
   }
-  if (oid == static_cast<Oid>(sdb::pg::kPgDefaultTablespace)) {
-    return 0;
-  }
-  Check(binder.View(), binder.CheckAs(), tablespace, AclMode::Create).Require();
-  return oid;
+  return oid == static_cast<Oid>(sdb::pg::kPgDefaultTablespace) ? 0 : oid;
 }
 
 BoundStatement BindConnected(Binder& binder, std::string_view name,
@@ -183,9 +179,9 @@ void AwaitLeft(ClientContext& context, const Object& place,
 BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info) {
   const bool temporary =
     binder.context.Session().LoggedIn().database == 0;
-  Check(binder.CheckAs(), StatementRule::CreateDatabase).Require();
   const auto* owner =
     info.owner.empty() ? nullptr : FindRole(binder, info.owner);
+  Check(binder.CheckAs(), StatementRule::CreateDatabase).Require();
   if (owner) {
     Check(binder.View(), binder.CheckAs(), *owner, AclMode::SetRole).Require();
   }

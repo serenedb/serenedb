@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "catalog/object.h"
+#include "catalog/scope.h"
 
 namespace sdb::connector {
 
@@ -47,7 +48,8 @@ struct RowRules {
     uint32_t next_stored = 0;
   };
 
-  RowRules(duckdb::ClientContext& context, const catalog::Object& table,
+  RowRules(duckdb::ClientContext& context, const catalog::RunScope* scope,
+           const catalog::Object& table,
            std::span<const duckdb::PhysicalIndex> assigned = {});
 
   std::string schema;

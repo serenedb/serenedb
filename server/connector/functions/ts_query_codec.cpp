@@ -40,7 +40,7 @@
 #include <iresearch/parser/expression/type_expression.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/parser/parser.hpp>
-#include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
@@ -215,14 +215,14 @@ bool IsStructuredText(std::string_view text) {
 }
 
 bool IsTSQueryishType(const duckdb::LogicalType& type) {
-  if (IsTSQueryStructType(type)) {
+  if (irs::pg::IsTsquery(type)) {
     return true;
   }
   if (type.id() == duckdb::LogicalTypeId::LIST) {
-    return IsTSQueryStructType(duckdb::ListType::GetChildType(type));
+    return irs::pg::IsTsquery(duckdb::ListType::GetChildType(type));
   }
   if (type.id() == duckdb::LogicalTypeId::ARRAY) {
-    return IsTSQueryStructType(duckdb::ArrayType::GetChildType(type));
+    return irs::pg::IsTsquery(duckdb::ArrayType::GetChildType(type));
   }
   return false;
 }
@@ -487,7 +487,7 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
 
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {
   const auto& type = value.type();
-  if (IsTSQueryStructType(type)) {
+  if (irs::pg::IsTsquery(type)) {
     return RenderTSQueryValueConstant(value);
   }
   if (value.IsNull()) {
@@ -567,14 +567,14 @@ std::optional<std::string> RenderCast(
     return suffixed(
       [&](TSQueryTextWrite write) { WriteScoreSQL(write, *scorer); });
   }
-  if (IsTSQueryStructType(target)) {
+  if (irs::pg::IsTsquery(target)) {
     auto child = RenderTSQueryExpression(context, inner);
-    if (!child || IsTSQueryStructType(source)) {
+    if (!child || irs::pg::IsTsquery(source)) {
       return child;
     }
     return absl::StrCat(*child, "::tsquery");
   }
-  if ((IsTSQueryStructType(source) && IsStringishTypeId(target.id())) ||
+  if ((irs::pg::IsTsquery(source) && IsStringishTypeId(target.id())) ||
       (IsTSQueryishType(target) && !IsTSQueryishType(source) &&
        IsRenderableValueType(source))) {
     return RenderTSQueryExpression(context, inner);
@@ -615,7 +615,7 @@ void FoldStructuredConstants(duckdb::ClientContext& context,
   }
   const auto& type = expr->GetReturnType();
   const bool list_of_tsquery = IsTSQueryishType(type) &&
-                               !IsTSQueryStructType(type) &&
+                               !irs::pg::IsTsquery(type) &&
                                duckdb::BoundCastExpression::IsCast(*expr);
   if (!IsTSQueryishType(type) || list_of_tsquery) {
     if (auto value = TryFold(context, *expr)) {
@@ -725,13 +725,8 @@ std::optional<std::string> RenderTSQueryCall(
 
 }  // namespace
 
-bool IsTSQueryStructType(const duckdb::LogicalType& type) {
-  const auto oid = type.Oid();
-  return oid == irs::pg::kTsquery || oid == irs::pg::kSdbTsqueryModifier;
-}
-
 std::optional<TSQueryParts> TryGetTSQueryParts(const duckdb::Value& value) {
-  if (!IsTSQueryStructType(value.type()) || value.IsNull()) {
+  if (!irs::pg::IsTsquery(value.type()) || value.IsNull()) {
     return std::nullopt;
   }
   const auto& children = duckdb::StructValue::GetChildren(value);
@@ -793,7 +788,7 @@ TSQueryParts TSQueryPartsForType(const duckdb::LogicalType& type,
 
 duckdb::Value MakeTSQueryValue(const duckdb::LogicalType& type,
                                std::string_view text) {
-  SDB_ASSERT(IsTSQueryStructType(type));
+  SDB_ASSERT(irs::pg::IsTsquery(type));
   const auto parts = TSQueryPartsForType(type, text);
   std::vector<duckdb::Value> children;
   children.reserve(7);
@@ -838,7 +833,7 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
   } catch (const std::exception&) {
     return nullptr;
   }
-  if (bound && !IsTSQueryStructType(bound->GetReturnType())) {
+  if (bound && !irs::pg::IsTsquery(bound->GetReturnType())) {
     return nullptr;
   }
   return bound;

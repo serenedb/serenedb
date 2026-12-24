@@ -173,7 +173,7 @@ SELECT ai_embed('x', 'm', 'ai_dead_${__DATABASE__}', dimensions := -1);
 statement error ai_generate: no secret given
 SELECT ai_generate('x');
 
-statement error ai_generate: secret 'ai_missing' not found
+statement error secret "ai_missing" does not exist
 SELECT ai_generate('x', secret_name := 'ai_missing');
 
 statement error ai_generate: secret '.*' has type 'typesafe', expected 'openai'
@@ -194,7 +194,7 @@ SELECT ai_generate('x');
 statement ok
 SET sdb_ai_embedding_default_secret = 'ai_missing';
 
-statement error ai_embed: secret 'ai_missing' not found
+statement error secret "ai_missing" does not exist
 SELECT ai_embed('x', 'm');
 
 statement ok

@@ -486,6 +486,7 @@ Expression:
   by_value: true
   rules:
     - Expression
+    - TableFunctionCall
     - ExplainOptionValue
     - ExplainBooleanKeyword
     - ColumnDefaultExpr
@@ -988,6 +989,9 @@ QualifiedName:
   rules:
     - ExportSource
     - InDatabase
+    - UseTarget
+    - UseSchema
+    - UsePlace
     - PlaceName
     - QualifiedSequenceName
     - IdentifierOrStringLiteral
@@ -1950,6 +1954,7 @@ ParsedOptions:
   rules:
     - WithList
     - WithOptionList
+    - OptionList
     - RelOptionOrOids
     - RelOptionList
     - Oids

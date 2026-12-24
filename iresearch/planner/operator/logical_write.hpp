@@ -20,11 +20,13 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "catalog/relation.h"
+#include "catalog/scope.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -35,17 +37,20 @@ class LogicalWrite : public LogicalOperator {
   idx_t EstimateCardinality(ClientContext& context) final;
   std::vector<TableIndex> GetTableIndex() const final { return {table_index}; }
   std::string GetName() const final;
-  bool SupportSerialization() const final { return false; }
+  void Serialize(Serializer& serializer) const final;
 
   sdb::catalog::Relation relation;
+  std::shared_ptr<const sdb::catalog::RunScope> scope;
   TableIndex table_index;
   bool return_chunk = false;
 
  protected:
   LogicalWrite(LogicalOperatorType type, sdb::catalog::Relation relation,
+               std::shared_ptr<const sdb::catalog::RunScope> scope,
                TableIndex table_index)
     : LogicalOperator{type},
       relation{std::move(relation)},
+      scope{std::move(scope)},
       table_index{table_index} {}
 
   std::vector<LogicalType> RowTypes() const;

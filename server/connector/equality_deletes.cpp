@@ -37,6 +37,7 @@
 #include <iresearch/parser/query_node/select_node.hpp>
 #include <iresearch/parser/statement/select_statement.hpp>
 #include <iresearch/parser/tableref/column_data_ref.hpp>
+#include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <string>
@@ -103,26 +104,32 @@ std::vector<Covered> GroupByDeletes(const IcebergObserve& observe) {
   return groups;
 }
 
-std::optional<size_t> ColumnOfField(int32_t field,
-                                    const IcebergObserve& observe,
-                                    const ViewFastPath& source) {
-  const auto& columns = observe.GlobalColumns();
+std::optional<size_t> ColumnShowingStored(int32_t field,
+                                          const IcebergObserve& observe,
+                                          const ViewFastPath& source,
+                                          std::span<const ViewColumn> columns) {
+  const auto& stored = observe.GlobalColumns();
   const auto column = absl::c_find_if(
-    columns, [&](const duckdb::MultiFileColumnDefinition& each) {
+    stored, [&](const duckdb::MultiFileColumnDefinition& each) {
       return !each.identifier.IsNull() &&
              each.identifier.GetValue<int32_t>() == field;
     });
-  if (column == columns.end()) {
+  if (column == stored.end()) {
     return std::nullopt;
   }
+  const auto position = static_cast<size_t>(column - stored.begin());
+  const auto& name = column->name.GetIdentifierName();
+  const auto type = duckdb::WithoutRemoteName(column->type);
   const auto& shown = source.projection_columns;
-  if (shown.empty()) {
-    return column - columns.begin();
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const bool shows =
+      shown.empty() ? i == position : i < shown.size() && shown[i] == name;
+    const bool is_cast = columns[i].type != type;
+    if (shows && !is_cast) {
+      return i;
+    }
   }
-  const auto position =
-    absl::c_find(shown, column->name.GetIdentifierName()) - shown.begin();
-  return position == std::ssize(shown) ? std::nullopt
-                                       : std::optional<size_t>{position};
+  return std::nullopt;
 }
 
 std::string TextOf(const DeletedRow& row) {
@@ -134,19 +141,18 @@ std::string TextOf(const DeletedRow& row) {
   return text;
 }
 
-std::vector<DeletedRow> RowsOf(const DeleteFiles& deletes,
-                               const IcebergObserve& observe,
-                               const ViewFastPath& source,
-                               size_t column_count) {
+std::optional<std::vector<DeletedRow>> RowsOf(
+  const DeleteFiles& deletes, const IcebergObserve& observe,
+  const ViewFastPath& source, std::span<const ViewColumn> of_view) {
   std::vector<DeletedRow> rows;
   irs::containers::FlatHashSet<std::string> seen;
   for (const IcebergEqualityDeleteFile& file : deletes) {
     std::vector<size_t> columns;
     columns.reserve(file.equality_ids.size());
     for (const auto field : file.equality_ids) {
-      const auto column = ColumnOfField(field, observe, source);
-      if (!column || *column >= column_count) {
-        return {};
+      const auto column = ColumnShowingStored(field, observe, source, of_view);
+      if (!column) {
+        return std::nullopt;
       }
       columns.push_back(*column);
     }
@@ -323,12 +329,12 @@ std::optional<std::unique_ptr<ParsedExpression>> RowsDeletedByValue(
   }
   std::vector<std::unique_ptr<ParsedExpression>> branches;
   for (const auto& [files, deletes] : GroupByDeletes(observe)) {
-    const auto rows = RowsOf(deletes, observe, source, columns.size());
-    if (rows.empty()) {
+    const auto rows = RowsOf(deletes, observe, source, columns);
+    if (!rows) {
       return std::nullopt;
     }
     std::vector<std::unique_ptr<ParsedExpression>> both;
-    both.push_back(AnyOf(rows, columns));
+    both.push_back(AnyOf(*rows, columns));
     both.push_back(InFiles(files));
     branches.push_back(
       Combined(ExpressionType::CONJUNCTION_AND, std::move(both)));

@@ -83,7 +83,7 @@ struct Metric {
   std::string_view description;
 };
 
-SystemRows<Metric> LoadMetrics(SystemScan&) {
+SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
   std::vector<Metric> rows;
   rows.reserve(metrics::kGaugeCount + 14);
   for (size_t i = 0; i < metrics::kGaugeCount; ++i) {
@@ -152,12 +152,11 @@ class SdbMetrics final : public SystemTableScan<kSdbMetricsSql> {
   using SystemTableScan::SystemTableScan;
 
   static constexpr std::tuple kSources{
-    ArraySource<Metric>{&LoadMetrics, {}, {}},
-    CatalogSource{
-      .scope = SystemScope::Schemas,
-      .kinds = kWithStore,
-      .indexes = kStoreIndexes,
-    }};
+    ArraySource<Metric>{&LoadMetrics, {}, {}}, CatalogSource{
+                                                 .scope = SystemScope::Schemas,
+                                                 .kinds = kWithStore,
+                                                 .indexes = kStoreIndexes,
+                                               }};
 
   static constexpr auto kMetric = Shape<kSql, const Metric>(
     Col<"metric">(&Metric::metric), Col<"value">(&Metric::value),

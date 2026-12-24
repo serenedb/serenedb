@@ -110,6 +110,18 @@ k	v
 1	3
 
 
+# The key is compared as the column stores it.
+statement ok
+INSERT INTO excluded SELECT 1.4, 2 ON CONFLICT (k) DO UPDATE SET v = 4;
+
+
+query
+SELECT * FROM excluded;
+----
+k	v
+1	4
+
+
 statement error (?i)ambiguous
 INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
 

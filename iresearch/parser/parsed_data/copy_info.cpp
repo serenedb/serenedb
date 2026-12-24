@@ -89,13 +89,13 @@ std::string CopyInfo::OptionsToString() const {
     elements.push_back(absl::StrCat("FORMAT ", SQLString::ToString(format)));
   }
   for (const auto& [option, value] : parsed_options) {
-    elements.push_back(absl::StrCat(SQLQuotedIdentifier::ToString(option),
+    elements.push_back(absl::StrCat(SQLIdentifier::ToString(option),
                                     value ? " " : "",
                                     value ? value->ToString() : ""));
   }
   for (const auto& [option, values] : options) {
     elements.push_back(absl::StrCat(
-      SQLQuotedIdentifier::ToString(option), " ", values.size() > 1 ? "(" : "",
+      SQLIdentifier::ToString(option), " ", values.size() > 1 ? "(" : "",
       absl::StrJoin(values, ", ",
                     [](std::string* out, const Value& value) {
                       absl::StrAppend(out, value.ToSQLString());

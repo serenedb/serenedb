@@ -178,11 +178,8 @@ BoundStatement BindCreateDictionary(Binder& binder,
   const Change change{binder.context, binder.GetRunScope().get()};
   auto created =
     MakeIn(binder, place, "text search dictionary", info.name.name, [&] {
-      for (const auto used : sdb::catalog::UsesOf(*definition->stages)) {
-        if (sdb::catalog::IsSession(used)) {
-          place.session_object = binder.View().Holding(used).get();
-        }
-      }
+      place.session_object = SessionObjectOf(
+        binder.View(), sdb::catalog::UsesOf(*definition->stages));
       return Object{
         .header = NewHeader(change, Kind::Dictionary,
                             change.NewOid(place.in.temporary), place.in.schema,

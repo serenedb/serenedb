@@ -745,7 +745,7 @@ WHERE name LIKE '%logging%'
 ORDER BY name;
 ----
 name	value
-enable_logging	1
+enable_logging	on
 iceberg_logging_post_body_truncate_limit	10000
 logging_level	DEBUG
 logging_mode	LEVEL_ONLY

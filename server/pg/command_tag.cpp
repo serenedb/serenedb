@@ -21,7 +21,7 @@
 #include "pg/command_tag.h"
 
 #include <iresearch/common/enums/set_type.hpp>
-#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_object_info.hpp>
@@ -225,7 +225,7 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
 // SELECT-backed prepared statement yields "SELECT N").
 CommandTag ExecuteTag(const duckdb::ExecuteStatement& execute,
                       duckdb::ClientContext& context) {
-  const auto& statements = context.client_data->prepared_statements;
+  const auto& statements = context.prepared_statements;
   const auto it = statements.find(execute.name);
   return it != statements.end() && it->second
            ? BuildCommandTag(*it->second->plan->unbound_statement, context)

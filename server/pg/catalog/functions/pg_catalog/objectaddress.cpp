@@ -132,8 +132,8 @@ ObjectIdentity IdentifyFunction(const Session& session, uint64_t oid) {
   ObjectIdentity identity;
   if (const auto* builtin = BuiltinFunctions::Get().Find(oid)) {
     identity.type = builtin->kind == 'a' ? "aggregate" : "function";
-    identity.schema = std::string{
-      FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name};
+    identity.schema =
+      session.View().Get(static_cast<Oid>(builtin->nsp)).header.name;
   } else if (const auto* function = FindShown(session, oid, Kind::Function)) {
     const auto type = function->As<catalog::FunctionDefinition>().type;
     identity.type = type == Type::Procedure ? "procedure" : "function";

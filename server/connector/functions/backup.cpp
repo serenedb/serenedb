@@ -28,7 +28,6 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/client_context_state.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>

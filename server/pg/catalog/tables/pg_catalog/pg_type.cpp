@@ -22,6 +22,7 @@
 #include <optional>
 #include <string>
 
+#include "catalog/names.h"
 #include "catalog/print.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
@@ -55,7 +56,9 @@ constexpr SystemIndex kIndexes[] = {
   {kPgTypeSql["typelem"], SystemLookup::Object},
 };
 
-SystemRows<BuiltinType> LoadBuiltinTypes(SystemScan&) { return BuiltinTypes(); }
+SystemRows<BuiltinType> LoadBuiltinTypes(duckdb::ClientContext&) {
+  return BuiltinTypes();
+}
 
 void FindNamed(const SystemRows<BuiltinType>&, const SystemFilter& filter,
                std::vector<const BuiltinType*>& picked) {
@@ -127,13 +130,15 @@ class DomainRow {
 
   const BuiltinType& Builtin() const {
     if (!_builtin) {
-      const auto id = type.type.id();
-      if (id == duckdb::LogicalTypeId::ENUM) {
+      const auto base = type.type.Base();
+      const bool is_builtin = base.Oid() != 0 && catalog::IsBuiltin(base.Oid());
+      if (base.id() == duckdb::LogicalTypeId::ENUM) {
         _builtin = &kEnum;
-      } else if (duckdb::StructType::IsStruct(type.type)) {
+      } else if (!is_builtin && duckdb::StructType::IsStruct(base)) {
         _builtin = &kComposite;
       } else {
-        const auto* builtin = FindBuiltinType(Base().oid);
+        const auto* builtin =
+          FindBuiltinType(irs::pg::CatalogTypeOid(base.WithBases()));
         _builtin = builtin ? builtin : &kNoBuiltin;
       }
     }
@@ -265,8 +270,7 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
         if (!domain || !domain->default_value) {
           return std::nullopt;
         }
-        return catalog::Printer{scan.View(), scan.Area().place}.Expression(
-          *domain->default_value);
+        return scan.PrinterForReader().Expression(*domain->default_value);
       }));
 
   static constexpr auto kRowType = Shape<kSql, const Object>(
@@ -310,16 +314,16 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
   void Row(const Object& object, const catalog::TypeDefinition& type) {
     const auto visible = Visible(object.header.oid);
     const auto array = Visible(type.array_type);
-    if (!type.domain && type.type.id() == duckdb::LogicalTypeId::ENUM) {
-      Emit<kEnumType>(object, visible);
-      Emit<kArrayType>({object, kEnum.align, nullptr, _arrays}, array);
+    if (HasBaseType(object)) {
+      const DomainRow domain{object};
+      Emit<kDomainType>(domain, visible);
+      Emit<kArrayType>({object, char{}, &domain, _arrays}, array);
     } else if (IsComposite(object)) {
       Emit<kStructType>(object, visible);
       Emit<kArrayType>({object, kComposite.align, nullptr, _arrays}, array);
     } else {
-      const DomainRow domain{object};
-      Emit<kDomainType>(domain, visible);
-      Emit<kArrayType>({object, char{}, &domain, _arrays}, array);
+      Emit<kEnumType>(object, visible);
+      Emit<kArrayType>({object, kEnum.align, nullptr, _arrays}, array);
     }
   }
 

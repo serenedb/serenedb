@@ -60,7 +60,7 @@ optional_idx CostOf(CastFunctionSet& casts, const LogicalType& argument,
   const auto& type = *parameter.type;
   const bool plain_integer = argument.id() == LogicalTypeId::INTEGER_LITERAL &&
                              type.IsIntegral() && type.IsSigned() &&
-                             !type.IsNamed();
+                             !type.Base().IsNamed();
   const auto cost = casts.ImplicitCastCost(
     plain_integer ? IntegerLiteral::GetType(argument) : argument, type);
   return cost < 0 ? optional_idx{} : optional_idx{static_cast<idx_t>(cost)};

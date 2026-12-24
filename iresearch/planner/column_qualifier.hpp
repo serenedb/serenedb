@@ -49,6 +49,7 @@ void ReplaceColumns(
   std::unique_ptr<ParsedExpression>& expression,
   absl::FunctionRef<std::unique_ptr<ParsedExpression>(sdb::catalog::Oid)>
     replace);
+std::vector<Identifier> RowNames(const ParsedExpression& row);
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
                        std::unique_ptr<ParsedExpression>& body);
 
@@ -83,7 +84,6 @@ class ColumnQualifier final {
                           std::vector<identifier_set_t>& lambda_params,
                           bool within_function = false);
   FoundFunctions QualifyFunction(FunctionExpression& function);
-  std::vector<Identifier> RowNames(const ParsedExpression& expression);
 
   optional_ptr<const DummyBinding> body_parameters;
   bool report_errors = true;
@@ -101,7 +101,7 @@ class ColumnQualifier final {
     const ColumnRefExpression& column, uint32_t& used_parts);
   std::unique_ptr<ParsedExpression> ResolveParameter(
     const ColumnRefExpression& column, const DummyBinding& parameters);
-  bool IsColumnOfEnclosingTable(std::span<const Identifier> parts) const;
+  bool IsColumnOfEnclosingTable(const ColumnRefExpression& column) const;
   std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ReferenceTo(
     const ColumnRefExpression& written, const Binding& table,

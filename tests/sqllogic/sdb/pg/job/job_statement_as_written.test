@@ -1,0 +1,101 @@
+# The statement of a job is kept as it was written, so a run makes what the same
+# statement makes at the prompt.
+
+control substitution on
+
+statement ok
+CREATE JOB jsw_table AFTER 1 HOUR SUSPENDED AS
+CREATE TABLE jsw_made (id serial, "Mixed" int CONSTRAINT jsw_positive CHECK ("Mixed" > 0));
+
+
+query
+SELECT body FROM sdb_jobs() WHERE job_name = 'jsw_table';
+----
+body
+CREATE TABLE jsw_made (id serial, "Mixed" int CONSTRAINT jsw_positive CHECK ("Mixed" > 0))
+
+
+statement ok
+EXECUTE JOB jsw_table;
+
+
+query
+INSERT INTO jsw_made ("Mixed") VALUES (10) RETURNING id;
+----
+id
+1
+
+
+statement error violates check constraint "jsw_positive"
+INSERT INTO jsw_made ("Mixed") VALUES (0);
+
+
+statement ok
+DROP JOB jsw_table;
+
+
+statement ok
+DROP TABLE jsw_made;
+
+
+# Names and paths with quotes.
+statement ok
+CREATE DATABASE "jsw a-b ${__DATABASE__}";
+
+
+statement ok
+CREATE JOB jsw_export EVERY 1 DAY SUSPENDED AS
+EXPORT DATABASE "jsw a-b ${__DATABASE__}" TO '${__TEST_DIR__}/jsw it''s';
+
+
+statement ok
+EXECUTE JOB jsw_export;
+
+
+query
+SELECT failure_count, last_error FROM sdb_jobs() WHERE job_name = 'jsw_export';
+----
+failure_count	last_error
+0	NULL
+
+
+query
+SELECT count(*) AS files FROM glob('${__TEST_DIR__}/jsw it''s/schema.sql');
+----
+files
+1
+
+
+statement ok
+DROP JOB jsw_export;
+
+
+# A script that opens a transaction block has the rules of one, and what it
+# tried leaves the database usable.
+statement ok
+CREATE JOB jsw_block EVERY 1 DAY SUSPENDED AS 'BEGIN; DROP DATABASE "jsw a-b ${__DATABASE__}"; ROLLBACK';
+
+
+statement error
+EXECUTE JOB jsw_block;
+----
+db error: ERROR: DROP DATABASE cannot run inside a transaction block
+
+
+query
+SELECT failure_count, last_error FROM sdb_jobs() WHERE job_name = 'jsw_block';
+----
+failure_count	last_error
+1	DROP DATABASE cannot run inside a transaction block
+
+
+statement ok
+CREATE TABLE "jsw a-b ${__DATABASE__}".public.t (i INT);
+
+
+statement ok
+DROP JOB jsw_block;
+
+
+statement ok
+DROP DATABASE "jsw a-b ${__DATABASE__}";

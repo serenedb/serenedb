@@ -60,16 +60,15 @@ bool FindUserVariable(const PreparedStatementData& data, ClientContext& context,
          context.config.GetUserVariable(name, value);
 }
 
-const Value& ArgumentOf(const PreparedStatementData& data,
+const Value* ArgumentOf(const PreparedStatementData& data,
                         ClientContext& context,
                         const identifier_map_t<BoundParameterData>& values,
                         const Identifier& name, Value& variable) {
   const auto given = values.find(name);
   if (given != values.end()) {
-    return given->second.GetValue();
+    return &given->second.GetValue();
   }
-  FindUserVariable(data, context, name, variable);
-  return variable;
+  return FindUserVariable(data, context, name, variable) ? &variable : nullptr;
 }
 
 }  // namespace
@@ -135,8 +134,8 @@ bool PreparedStatementData::RequireRebind(
   return absl::c_any_of(value_map, [&](const auto& entry) {
     const auto& [name, parameter] = entry;
     Value variable;
-    return ArgumentOf(*this, context, values, name, variable).type() !=
-           parameter->return_type;
+    const auto* value = ArgumentOf(*this, context, values, name, variable);
+    return !value || value->type() != parameter->return_type;
   });
 }
 
@@ -152,23 +151,20 @@ void PreparedStatementData::Bind(
              properties.parameter_count);
   if (unbound_statement || !value_map.empty()) {
     VerifyParameters(*this, context, values);
-  } else if (!values.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("Parameter/argument count mismatch for prepared statement. "
-              "Expected ",
-              properties.parameter_count, ", got ", values.size()));
   }
   for (const auto& [name, parameter] : value_map) {
     Value variable;
-    const auto& value = ArgumentOf(*this, context, values, name, variable);
-    auto cast = value.DefaultTryCastAs(parameter->return_type);
+    const auto* value = ArgumentOf(*this, context, values, name, variable);
+    if (!value) {
+      PreparedStatement::ThrowMissing({{.name = name}});
+    }
+    auto cast = value->DefaultTryCastAs(parameter->return_type);
     if (!cast) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Type mismatch for binding parameter with identifier ", name,
                 ", expected type ", parameter->return_type.ToString(),
-                " but got type ", value.type().ToString()));
+                " but got type ", value->type().ToString()));
     }
     parameter->SetValue(std::move(*cast));
   }

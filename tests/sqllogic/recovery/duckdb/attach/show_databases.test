@@ -37,4 +37,4 @@ SELECT * FROM new_database.public.tbl
 statement error
 USE blablabla
 ----
-<slt:ignore>No catalog + schema named "blablabla" found<slt:ignore>
+db error: ERROR: database "blablabla" does not exist<slt:ignore>

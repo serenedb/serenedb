@@ -22,22 +22,14 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
 #include <type_traits>
-#include <variant>
 
-#include "catalog/tree.h"
+#include "catalog/builtin_text.h"
 #include "iresearch/function/default_types.hpp"
 #include "iresearch/function/function_list.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/expression/window_expression.hpp"
-#include "iresearch/parser/parsed_data/create_function_info.hpp"
-#include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/statement/create_statement.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/pg/catalog/oids.hpp"
 #include "iresearch/utils/assert.hpp"
 
@@ -57,17 +49,24 @@ Identifier BuiltinName(const Identifier& name) {
   return text.contains(' ') ? name : Identifier{absl::AsciiStrToLower(text)};
 }
 
-constexpr bool IsInSchema(Kind kind) noexcept {
-  switch (kind) {
-    case Kind::SecretType:
-    case Kind::SecretProvider:
-    case Kind::Wrapper:
-    case Kind::Language:
-    case Kind::AccessMethod:
-      return false;
-    default:
-      return true;
+LogicalType TypeNamed(std::string_view name) {
+  if (name.ends_with("[]")) {
+    return LogicalType::LIST(TypeNamed(name.substr(0, name.size() - 2)));
   }
+  const auto* definition = FindDefaultType(name);
+  SDB_ASSERT(definition);
+  return definition->type;
+}
+
+std::unique_ptr<ConstantExpression> LiteralOf(std::string_view text) {
+  if (text.starts_with('\'')) {
+    return ConstantExpression::String(
+      std::string{text.substr(1, text.size() - 2)});
+  }
+  if (text == "true" || text == "false") {
+    return ConstantExpression::Boolean(text == "true");
+  }
+  return ConstantExpression::Number(text);
 }
 
 }  // namespace
@@ -105,7 +104,6 @@ D& BuiltinFunctions::Merge(Set functions) {
     Add(D::kKind, name, std::move(added));
   }
   for (auto& function : functions.functions) {
-    function->GetSignature().Verify();
     definition->required |= function->required_capability;
     if (function->name != name) {
       auto renamed =
@@ -180,46 +178,42 @@ void BuiltinFunctions::AddFunction(CopyFunction function) {
         catalog::CopyFormatDefinition{.function = std::move(function)}));
 }
 
-std::vector<catalog::BuiltinMacroDefinition*> BuiltinFunctions::AddMacro(
-  std::string_view name, std::string_view definition) {
-  auto parser = Parser::GetBuiltinParser();
-  parser.ParseQuery(absl::StrCat("CREATE MACRO macro", definition));
-  SDB_ASSERT(parser.statements.size() == 1);
-  auto& info = parser.statements.front()
-                 ->Cast<CreateStatement>()
-                 .info->Cast<CreateFunctionInfo>();
-  std::vector<catalog::BuiltinMacroDefinition*> added;
-  added.reserve(info.overloads.size());
-  for (auto& overload : info.overloads) {
-    auto macro = std::make_shared<catalog::BuiltinMacroDefinition>();
-    macro->type = info.type;
-    macro->body = std::move(overload.body);
-    macro->parameters.reserve(overload.parameters.size());
-    for (auto& parameter : overload.parameters) {
-      if (parameter.type && parameter.type->IsUnbound()) {
-        parameter.type = UnboundType::TryDefaultBind(*parameter.type);
-      }
-      macro->parameters.push_back({
-        .name = parameter.name.GetIdentifierName(),
-        .type = std::move(parameter.type),
-        .default_value = std::move(parameter.default_value),
-        .mode = parameter.mode,
-      });
+catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
+  const BuiltinMacro& macro) {
+  using Type = catalog::FunctionDefinition::Type;
+  auto definition = std::make_shared<catalog::BuiltinMacroDefinition>();
+  const bool is_scalar = macro.query.empty();
+  definition->type = is_scalar ? Type::ScalarMacro : Type::TableMacro;
+  definition->body = std::string{is_scalar ? macro.expression : macro.query};
+  definition->parameters.reserve(macro.parameters.size());
+  for (const auto& parameter : macro.parameters) {
+    auto& added = definition->parameters.emplace_back();
+    added.name = parameter.name;
+    if (!parameter.type.empty()) {
+      added.type = TypeNamed(parameter.type);
     }
-    added.push_back(macro.get());
-    _state->macros.push_back(macro);
-    Add(Kind::Function, name, std::move(macro));
+    if (!parameter.default_value.empty()) {
+      added.default_value = LiteralOf(parameter.default_value);
+    }
   }
+  auto& added = *definition;
+  Add(Kind::Function, macro.name, std::move(definition));
   return added;
 }
 
-void BuiltinFunctions::AddView(std::string_view name, std::string_view query) {
+void BuiltinFunctions::AddView(std::string_view name, std::string_view query,
+                               bool superuser_only) {
   auto view = std::make_shared<catalog::ViewDefinition>();
-  view->query = Parser::GetBuiltinParser().ParseSelectNode(query);
+  view->query = catalog::ViewQuery{query};
+  view->rule = _state->builtins.NewOid();
   view->has_star = true;
-  view->security_invoker = true;
-  _state->views.push_back(view);
-  Add(Kind::View, name, std::move(view));
+  _state->builtins.AddView(
+    {
+      .parent = _schema,
+      .kind = Kind::View,
+      .name = std::string{name},
+    },
+    std::move(view), superuser_only);
 }
 
 void BuiltinFunctions::AddAlias(std::string_view alias, std::string_view name) {
@@ -283,96 +277,13 @@ void BuiltinFunctions::AddCollation(std::string_view name,
 void BuiltinFunctions::Add(Kind kind, std::string_view name,
                            std::shared_ptr<catalog::Definition> definition,
                            catalog::Oid oid) {
-  const auto schema = IsInSchema(kind) ? _schema : catalog::Oid{0};
   _state->entries[name].push_back(
-    {.schema = schema, .kind = kind, .definition = definition});
-  _state->builtins.Add(schema, kind, std::string{name}, std::move(definition),
+    {.schema = _schema, .kind = kind, .definition = definition});
+  _state->builtins.Add(_schema, kind, std::string{name}, std::move(definition),
                        oid);
 }
 
-Kind BuiltinFunctions::KindOfCall(std::string_view name,
-                                  catalog::FunctionDefinition::Type macro,
-                                  std::initializer_list<Kind> kinds) const {
-  const auto it =
-    absl::c_find_if(kinds, [&](Kind kind) { return FindEntry(kind, name); });
-  if (it != kinds.end()) {
-    return *it;
-  }
-  const auto* function = Find<catalog::FunctionDefinition>(name);
-  return function && function->type == macro ? Kind::Function : Kind::None;
-}
-
-template<typename Tree>
-void BuiltinFunctions::MarkBuiltins(std::shared_ptr<const Tree>& tree) const {
-  using Type = catalog::FunctionDefinition::Type;
-  if (!tree) {
-    return;
-  }
-  auto marked = tree->Copy();
-  catalog::VisitTree(
-    *marked,
-    catalog::TreeVisitor{
-      .expression =
-        [&](ParsedExpression& node) {
-          switch (node.GetExpressionClass()) {
-            case ExpressionClass::FUNCTION: {
-              auto& call = node.Cast<FunctionExpression>();
-              call.reference.builtin = KindOfCall(
-                call.FunctionName(), Type::ScalarMacro,
-                {Kind::ScalarFunction, Kind::Aggregate, Kind::WindowFunction});
-              break;
-            }
-            case ExpressionClass::WINDOW: {
-              auto& call = node.Cast<WindowExpression>();
-              call.reference.builtin =
-                KindOfCall(call.FunctionName(), Type::ScalarMacro,
-                           {Kind::WindowFunction, Kind::Aggregate});
-              break;
-            }
-            case ExpressionClass::TYPE: {
-              auto& type = node.Cast<TypeExpression>();
-              if (FindEntry(Kind::Type, type.GetTypeName())) {
-                type.reference.builtin = Kind::Type;
-              }
-              break;
-            }
-            default:
-              break;
-          }
-        },
-      .relation =
-        [&](std::unique_ptr<TableRef>& node) {
-          if (node->type == TableReferenceType::TABLE_FUNCTION) {
-            auto& call = node->Cast<TableFunctionRef>()
-                           .function->Cast<FunctionExpression>();
-            call.reference.builtin = KindOfCall(
-              call.FunctionName(), Type::TableMacro, {Kind::TableFunction});
-          }
-        },
-      .query = [](QueryNode&) {},
-    });
-  tree = std::move(marked);
-}
-
 void BuiltinFunctions::Close() {
-  SDB_ASSERT(_schema == kPgCatalog);
-  for (const auto& macro : _state->macros) {
-    for (auto& parameter : macro->parameters) {
-      MarkBuiltins(parameter.default_value);
-    }
-    if (auto* expression =
-          std::get_if<catalog::StoredExpression>(&macro->body)) {
-      MarkBuiltins(*expression);
-    } else {
-      for (auto& query :
-           std::get<std::vector<catalog::StoredQuery>>(macro->body)) {
-        MarkBuiltins(query);
-      }
-    }
-  }
-  for (const auto& view : _state->views) {
-    MarkBuiltins(view->query);
-  }
   for (const auto& [name, entries] : _state->entries) {
     for (const auto& entry : entries) {
       if (catalog::IsBuiltinFunction(entry.kind)) {

@@ -102,7 +102,7 @@ current_schemas
 {pg_catalog}
 
 
-# Multiple bare names in SET (PG list syntax — comma + optional whitespace)
+# Multiple bare names in SET (PG list syntax -- comma + optional whitespace)
 statement ok
 SET search_path TO public,some_schema;
 
@@ -125,7 +125,7 @@ search_path
 "public,some_schema"
 
 
-# Single double-quoted identifier with a comma — one atomic entry.
+# Single double-quoted identifier with a comma -- one atomic entry.
 statement ok
 SET search_path TO "a,b";
 
@@ -137,7 +137,7 @@ search_path
 "a,b"
 
 
-# Multi-arg of quoted identifiers, each with a comma — two atomic entries.
+# Multi-arg of quoted identifiers, each with a comma -- two atomic entries.
 statement ok
 SET search_path TO "a,b", "c,d";
 
@@ -149,7 +149,7 @@ search_path
 "a,b", "c,d"
 
 
-# Mix of quoted-with-comma and bare — three entries.
+# Mix of quoted-with-comma and bare -- three entries.
 statement ok
 SET search_path TO "a,b", z, "c,d";
 

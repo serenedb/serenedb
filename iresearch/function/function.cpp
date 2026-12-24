@@ -45,12 +45,14 @@ void RequireNew(Names& names, std::string_view name) {
              "\" is declared twice in a function signature");
 }
 
-std::string ArgumentText(const BindFunctionInput& input, idx_t index) {
+std::string ArgumentText(const BindFunctionInput& input,
+                         std::string_view function, idx_t index) {
   const auto name = input.GetArgumentName(index);
-  return name.empty()
-           ? absl::StrCat("Argument #", index + 1)
-           : absl::StrCat("The ", SQLQuotedIdentifier::ToString(name),
-                          " argument");
+  return absl::StrCat(
+    name.empty() ? absl::StrCat("Argument #", index + 1)
+                 : absl::StrCat("The ", SQLQuotedIdentifier::ToString(name),
+                                " argument"),
+    " in function ", SQLQuotedIdentifier::ToString(function));
 }
 
 bool IsUnresolved(const Expression& argument) {
@@ -60,8 +62,7 @@ bool IsUnresolved(const Expression& argument) {
 }  // namespace
 
 std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                  ERR_MSG("the bind data of this function can't be copied"));
+  return nullptr;
 }
 
 std::string FunctionParameter::ToString() const {
@@ -414,7 +415,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
   if (!argument.IsFoldable()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(ArgumentText(*this, index), " in function ", _function.GetName(),
+      ERR_MSG(ArgumentText(*this, _function.GetName(), index),
               " must be a constant expression"),
       CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }
@@ -424,7 +425,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
   if (!accept_null && value.IsNull()) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG(ArgumentText(*this, index), " in function ", _function.GetName(),
+      ERR_MSG(ArgumentText(*this, _function.GetName(), index),
               " must not be NULL"),
       CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
   }

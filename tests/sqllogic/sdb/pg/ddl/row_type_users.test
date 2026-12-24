@@ -1,0 +1,142 @@
+# A definition that has the row type of a table holds its columns, so the
+# columns can't change while a column, a type or a function uses the row type.
+
+statement ok
+CREATE TABLE rtu_t (a INT);
+
+
+statement ok
+CREATE FUNCTION rtu_f(r rtu_t) RETURNS INT LANGUAGE sql RETURN (r).a;
+
+
+statement error
+ALTER TABLE rtu_t ADD COLUMN b INT;
+----
+db error: ERROR: cannot alter table "rtu_t" because function rtu_f(rtu_t) uses its row type
+
+
+query
+SELECT rtu_f(ROW(3)::rtu_t) AS f;
+----
+f
+3
+
+
+statement ok
+DROP FUNCTION rtu_f;
+
+
+statement ok
+CREATE FUNCTION rtu_g() RETURNS rtu_t LANGUAGE sql RETURN ROW(1)::rtu_t;
+
+
+statement error
+ALTER TABLE rtu_t RENAME COLUMN a TO b;
+----
+db error: ERROR: cannot alter table "rtu_t" because function rtu_g() uses its row type
+
+
+statement ok
+DROP FUNCTION rtu_g;
+
+
+statement ok
+CREATE TYPE rtu_ty AS (x rtu_t);
+
+
+statement error
+ALTER TABLE rtu_t ALTER COLUMN a TYPE BIGINT;
+----
+db error: ERROR: cannot alter table "rtu_t" because type rtu_ty uses its row type
+
+
+statement ok
+DROP TYPE rtu_ty;
+
+
+statement ok
+CREATE TABLE rtu_u (c rtu_t[]);
+
+
+statement error
+ALTER TABLE rtu_t DROP COLUMN a;
+----
+db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
+
+
+# The same columns are no change.
+statement ok
+CREATE OR REPLACE TABLE rtu_t (a INT);
+
+
+statement error
+CREATE OR REPLACE TABLE rtu_t (a INT, b INT);
+----
+db error: ERROR: cannot alter table "rtu_t" because column "rtu_u.c" uses its row type
+
+
+statement ok
+DROP TABLE rtu_u;
+
+
+# A body that only names the type is no obstacle.
+statement ok
+CREATE FUNCTION rtu_body() RETURNS INT LANGUAGE sql AS 'SELECT count(*)::INT FROM rtu_t';
+
+
+statement ok
+ALTER TABLE rtu_t ADD COLUMN b INT;
+
+
+# The row type of a view.
+statement ok
+CREATE VIEW rtu_v AS SELECT 1 AS a;
+
+
+statement ok
+CREATE TABLE rtu_w (c rtu_v);
+
+
+statement ok
+INSERT INTO rtu_w VALUES (ROW(1));
+
+
+statement ok
+CREATE OR REPLACE VIEW rtu_v AS SELECT 2 AS a;
+
+
+statement error
+CREATE OR REPLACE VIEW rtu_v AS SELECT 1 AS a, 2 AS b;
+----
+db error: ERROR: cannot alter view "rtu_v" because column "rtu_w.c" uses its row type
+
+
+query
+SELECT c FROM rtu_w;
+----
+c
+(1)
+
+
+# Nothing is a member of itself.
+statement error
+CREATE OR REPLACE TABLE rtu_t (a INT, r rtu_t);
+----
+db error: ERROR: composite type rtu_t cannot be made a member of itself
+
+
+statement ok
+CREATE TYPE rtu_s AS STRUCT(x INT);
+
+
+statement error
+CREATE OR REPLACE TYPE rtu_s AS STRUCT(x rtu_s[]);
+----
+db error: ERROR: composite type rtu_s cannot be made a member of itself
+
+
+query
+SELECT ROW(4)::rtu_s AS s;
+----
+s
+(4)

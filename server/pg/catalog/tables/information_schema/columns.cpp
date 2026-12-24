@@ -28,6 +28,7 @@
 #include <string>
 #include <string_view>
 
+#include "catalog/names.h"
 #include "connector/table_columns.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/scan_function.h"
@@ -93,15 +94,14 @@ ColumnTypeInfo Describe(SystemScan& scan, const duckdb::LogicalType& type,
     info.type = FindType(scan, static_cast<uint32_t>(builtin->basetype));
     info.typmod = builtin->typmod;
     info.not_null = builtin->notnull;
-  } else if (const auto& object = scan.View().Find(described.oid)) {
-    const auto* definition = object->If<catalog::TypeDefinition>();
-    if (definition && definition->domain) {
-      const auto base = DescribeColumnType(definition->type);
-      info.domain = info.type;
-      info.type = FindType(scan, base.oid);
-      info.typmod = base.typmod;
-      info.not_null = definition->domain->not_null;
-    }
+  } else if (const auto& object = scan.View().Find(described.oid);
+             object && HasBaseType(*object)) {
+    const auto& definition = object->As<catalog::TypeDefinition>();
+    const auto base = DescribeColumnType(definition.type);
+    info.domain = info.type;
+    info.type = FindType(scan, base.oid);
+    info.typmod = base.typmod;
+    info.not_null = definition.domain && definition.domain->not_null;
   }
   return info;
 }
@@ -160,7 +160,7 @@ std::optional<SystemText> NameOfType(const SystemScan& scan,
 
 std::optional<std::string> ValueOf(const catalog::Column& column,
                                    const SystemScan& scan) {
-  return DefaultText({scan.View(), scan.Area().place}, column);
+  return DefaultText(scan.PrinterForReader(), column);
 }
 
 template<auto Measure>

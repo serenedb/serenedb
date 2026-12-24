@@ -106,7 +106,7 @@ catalog::SearchPathPtr PathAt(duckdb::ClientContext& context,
   const auto& object = view.Get(place);
   if (object.header.kind == catalog::Kind::Server) {
     catalog::SearchPath path;
-    if (auto inside = catalog::DefaultNamespaceOf(object)) {
+    if (auto inside = catalog::DefaultNamespaceOf(context, object)) {
       path.entries.push_back({.schema = std::move(inside->front())});
     }
     return std::make_shared<const catalog::SearchPath>(std::move(path));

@@ -29,6 +29,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/log.hpp>
@@ -231,11 +232,11 @@ void SubscriptionState::Disable(std::string_view name) {
   if (!subscription) {
     return;
   }
-  SystemConnection system{
-    {.login =
-       LoginAs(catalog::kBootstrapRole, subscription->header.parent)},
-    {.what = "disabling subscription", .name = name}};
-  auto& context = *system.conn->context;
+  const duckdb::Connection connection{SessionIdentity{
+    .login = LoginAs(catalog::kBootstrapRole, subscription->header.parent),
+    .work = absl::StrCat("disabling subscription \"", name, "\""),
+  }};
+  auto& context = *connection.context;
   context.RunFunctionInTransaction([&] {
     if (const auto& own = context.View().Find(_subscription)) {
       context.Transaction().Advance(

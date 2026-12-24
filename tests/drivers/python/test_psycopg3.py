@@ -484,11 +484,13 @@ def test_reset_restores_the_session_start():
             assert identity() == (group, group, login)
             c.execute("RESET role")
             assert identity() == (group, group, login)
+            c.execute("SET ROLE none")
+            assert identity() == (login, "none", login)
             c.execute("SET SESSION AUTHORIZATION DEFAULT")
-            assert identity() == (login, "none", login)
-            c.execute(f"SET ROLE {group}")
+            assert identity() == (group, group, login)
+            c.execute("SET ROLE none")
             c.execute("DISCARD ALL")
-            assert identity() == (login, "none", login)
+            assert identity() == (group, group, login)
     finally:
         admin.execute(f"DROP ROLE IF EXISTS {login}")
         admin.execute(f"DROP ROLE IF EXISTS {group}")
@@ -540,6 +542,38 @@ def test_role_settings_apply_at_login():
     finally:
         admin.execute(f"DROP ROLE IF EXISTS {login}")
         admin.close()
+
+
+def test_a_login_gets_what_a_superuser_stored_for_the_role():
+    # The rights of whoever ran ALTER ROLE ... SET count, not those of the login.
+    login = f"drv_role_policy_{os.getpid()}"
+    admin = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        admin.execute(f"CREATE ROLE {login} LOGIN PASSWORD 'policy_pw'")
+        admin.execute(f"ALTER ROLE {login} SET read_ahead_depth = 3")
+        notices: list[str] = []
+        with psycopg.connect(**{**conn_kwargs(), "user": login, "password": "policy_pw"},
+                             autocommit=True) as c:
+            c.add_notice_handler(lambda d: notices.append(d.message_primary))
+            assert c.execute("SHOW read_ahead_depth").fetchone() == ("3",)
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute("SET read_ahead_depth = 4")
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                c.execute(f"ALTER ROLE {login} SET read_ahead_depth = 4")
+            c.execute("RESET ALL")
+            assert c.execute("SHOW read_ahead_depth").fetchone() == ("3",)
+        assert notices == [], notices
+    finally:
+        admin.execute(f"DROP ROLE IF EXISTS {login}")
+        admin.close()
+
+
+def test_a_new_application_name_is_seen_in_the_same_message():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        cur = c.execute("SET application_name = 'same message'; "
+                        "SELECT application_name FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+        assert cur.nextset()
+        assert cur.fetchone() == ("same message",)
 
 
 def test_binder_error_sqlstates():
@@ -1172,10 +1206,10 @@ def test_engine_warning_reaches_the_client_as_a_notice():
 def test_distinct_statistics_on_a_boolean_or_bit_column_warn():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     diags: list[tuple] = []
-    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
     try:
         with c.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS distinct_warn")
+            c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
             cur.execute(
                 "CREATE TABLE distinct_warn "
                 "(id INT PRIMARY KEY, flag BOOLEAN, bits BIT, v BIGINT)"
@@ -1249,7 +1283,7 @@ def test_vacuum_walk_warns_only_about_tables_the_role_can_see():
         try:
             c.execute("VACUUM (COMPACT_ALL)")
             c.execute("VACUUM (FLUSH_ALL)")
-            with pytest.raises(psycopg.errors.UndefinedObject) as ei:
+            with pytest.raises(psycopg.errors.UndefinedTable) as ei:
                 c.execute(f"VACUUM (FLUSH_INDEX) {index}")
             assert ei.value.diag.message_primary == f'relation "{index}" does not exist'
         finally:
@@ -1377,6 +1411,103 @@ def test_repeated_membership_grant_and_revoke_notify_as_postgresql():
         admin.execute(f"DROP ROLE IF EXISTS {member}")
         admin.execute(f"DROP ROLE IF EXISTS {group}")
         admin.close()
+
+
+def test_a_statement_that_skips_says_so_as_postgresql():
+    table = f"skip_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    diags: list[tuple] = []
+    c.add_notice_handler(lambda d: diags.append((d.severity, d.message_primary)))
+    try:
+        c.execute(f"CREATE TABLE {table} (a integer)")
+        c.execute(f"DROP TABLE IF EXISTS {table}_none")
+        c.execute(f"DROP SCHEMA IF EXISTS {table}_none")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS a serial PRIMARY KEY")
+        c.execute(f"ALTER TABLE {table} DROP COLUMN IF EXISTS b")
+        c.execute(f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS b")
+        c.execute(f"ALTER TABLE IF EXISTS {table}_none ADD COLUMN a integer")
+        c.execute(f"CREATE TABLE IF NOT EXISTS {table} (b integer)")
+        c.execute(f"REINDEX TABLE {table}")
+        assert diags == [
+            ("NOTICE", message)
+            for message in (
+                f'table "{table}_none" does not exist, skipping',
+                f'schema "{table}_none" does not exist, skipping',
+                f'column "a" of relation "{table}" already exists, skipping',
+                f'column "b" of relation "{table}" does not exist, skipping',
+                f'constraint "b" of relation "{table}" does not exist, skipping',
+                f'relation "{table}_none" does not exist, skipping',
+                f'relation "{table}" already exists, skipping',
+                f'table "{table}" has no indexes to reindex',
+            )
+        ], diags
+    finally:
+        c.execute(f"DROP TABLE IF EXISTS {table}")
+        c.close()
+
+
+def test_what_becomes_temporary_says_so():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        notices: list[str] = []
+        c.add_notice_handler(lambda d: notices.append(d.message_primary))
+        c.execute("CREATE TEMP TABLE tmpn_t (a integer)")
+        c.execute("CREATE TEMP TYPE tmpn_e AS ENUM ('p')")
+        c.execute("CREATE VIEW tmpn_v AS SELECT a FROM tmpn_t")
+        c.execute("CREATE TABLE tmpn_p (x tmpn_e)")
+        c.execute("CREATE MACRO tmpn_m(a) AS a::tmpn_e")
+        c.execute("CREATE TEMP VIEW tmpn_quiet AS SELECT a FROM tmpn_t")
+        assert notices == [
+            'view "tmpn_v" will be a temporary view',
+            'table "tmpn_p" will be a temporary table',
+            'macro "tmpn_m" will be a temporary macro',
+        ], notices
+
+
+def test_a_second_index_on_a_table_fails_at_once_and_names_the_process():
+    table = f"second_index_{os.getpid()}"
+    with (
+        psycopg.connect(**conn_kwargs(), autocommit=True) as one,
+        psycopg.connect(**conn_kwargs(), autocommit=True) as two,
+    ):
+        one.execute(f"CREATE TABLE {table} (id integer, body text)")
+        try:
+            one.execute("BEGIN")
+            one.execute(f"CREATE INDEX {table}_1 ON {table} USING inverted (body)")
+            two.execute("SET statement_timeout = '60s'")
+            second = f"CREATE INDEX {table}_2 ON {table} USING inverted (id, body)"
+            with pytest.raises(psycopg.errors.SerializationFailure) as failed:
+                two.execute(second)
+            diag = failed.value.diag
+            assert diag.message_primary == f'table "{table}" is being changed by another transaction'
+            assert diag.message_detail == f"Process {one.info.backend_pid} is changing it."
+            assert diag.message_hint == "Retry once that transaction commits or rolls back."
+            one.execute("COMMIT")
+            two.execute(second)
+            assert two.execute(
+                "SELECT indexname FROM pg_indexes WHERE tablename = %s ORDER BY indexname", (table,)
+            ).fetchall() == [(f"{table}_1",), (f"{table}_2",)]
+        finally:
+            one.rollback()
+            one.execute(f"DROP TABLE {table}")
+
+
+def test_a_prepared_explain_is_planned_with_the_settings_of_now():
+    table = f"prepared_explain_{os.getpid()}"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
+        c.execute(f"CREATE TABLE {table} AS SELECT i AS a, i AS b FROM range(1000) t(i)")
+        try:
+            explain = f"EXPLAIN (FORMAT compact) SELECT * FROM {table} WHERE a = 1"
+
+            def has_filter() -> bool:
+                return any("FILTER" in line for line, in c.execute(explain, prepare=True))
+
+            assert not has_filter()
+            c.execute("SET disabled_optimizers = 'filter_pushdown'")
+            assert has_filter()
+            c.execute("RESET disabled_optimizers")
+            assert not has_filter()
+        finally:
+            c.execute(f"DROP TABLE {table}")
 
 
 def test_unenforced_setting_warns_when_its_value_changes():

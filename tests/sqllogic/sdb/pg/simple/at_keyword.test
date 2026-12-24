@@ -1,6 +1,6 @@
 # Regression tests for the AT keyword reclassification.
 #
-# Background: `AT` is consumed by two grammar productions —
+# Background: `AT` is consumed by two grammar productions --
 #   AT TIME ZONE expr                              (timezone conversion)
 #   AT '(' (VERSION|TIMESTAMP) '=>' expr ')'       (table-version time-travel)
 # Originally `AT` was a TYPE_FUNC_NAME keyword, which kept it out of
@@ -50,7 +50,7 @@ DROP TABLE at_col_test;
 
 # ----------------------------------------------------------------------
 # 2. AT as a SELECT-list alias (was already permitted via other_keyword
-#    → ColLabel; pinning to ensure recategorization didn't regress it).
+#    -> ColLabel; pinning to ensure recategorization didn't regress it).
 # ----------------------------------------------------------------------
 
 query
@@ -76,7 +76,7 @@ at
 # Pin the postfix-operator path that motivates the IDENT-only rule above:
 # `expr Op` must still parse as a postfix operator application.  `!` is
 # the factorial postfix operator; if the AT reclassification had broken
-# target_el → a_expr → `a_expr qual_Op %prec POSTFIXOP`, this would
+# target_el -> a_expr -> `a_expr qual_Op %prec POSTFIXOP`, this would
 # regress to a syntax error.
 query
 SELECT 5!;
@@ -169,7 +169,7 @@ timezone
 # ----------------------------------------------------------------------
 # 6. AT (VERSION => expr) / AT (TIMESTAMP => expr) still parse as
 #    time-travel productions.  The catalog underlying these tables
-#    does not support time travel, so the binder will reject — but
+#    does not support time travel, so the binder will reject -- but
 #    that's well past parsing, which is what we're verifying.
 # ----------------------------------------------------------------------
 
@@ -192,7 +192,7 @@ db error: ERROR: relation "at_tt_test" does not support time travel
 
 
 # Combination: aliased as AT *and* time-travel.  This is the scenario
-# that drove the AT_LA filter design — first AT becomes a plain
+# that drove the AT_LA filter design -- first AT becomes a plain
 # unreserved (alias), second AT becomes AT_LA (time-travel).
 query error
 SELECT * FROM at_tt_test AS at AT (VERSION => 1);

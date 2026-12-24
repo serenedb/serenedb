@@ -14,7 +14,7 @@ query
 EXPLAIN (SQL) SELECT * FROM exported_range;
 ----
 explain_key	explain_value
-sql	SELECT r0.column0 AS i FROM pg_catalog.range(CAST(3 AS BIGINT)) AS r0(column0)
+sql	SELECT r0.column0 AS i FROM pg_catalog.range(CAST(3 AS bigint)) AS r0(column0)
 
 statement ok
 SET sdb_faults = 'verify_statement_explain_sql_strict';

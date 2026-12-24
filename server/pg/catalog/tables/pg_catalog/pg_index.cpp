@@ -114,7 +114,7 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
     Col<"indimmediate">(kAlways<true>), kIndexColumns,
     Col<"indexprs">(
       [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
-        const catalog::Printer printer{scan.View(), scan.Area().place};
+        const auto printer = scan.PrinterForReader();
         std::string texts;
         for (const auto& element : IndexElements(row.Definition())) {
           if (element.expression) {
@@ -130,8 +130,7 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
         if (!predicate) {
           return std::nullopt;
         }
-        return catalog::Printer{scan.View(), scan.Area().place}.Expression(
-          *predicate);
+        return scan.PrinterForReader().Expression(*predicate);
       }));
 
   void Row(const Object& object, const catalog::TableDefinition& table) {

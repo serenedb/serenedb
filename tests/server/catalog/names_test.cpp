@@ -209,8 +209,8 @@ TEST_F(NewNamesTest, ReservedNamesAreRefused) {
   Expect(Make<SchemaDefinition>(kNew, kDatabase, "pg_mine"),
          ERRCODE_RESERVED_NAME, "unacceptable schema name \"pg_mine\"");
   Expect(Make<SchemaDefinition>(kNew, kDatabase, "information_schema"),
-         ERRCODE_RESERVED_NAME,
-         "unacceptable schema name \"information_schema\"");
+         ERRCODE_DUPLICATE_SCHEMA,
+         "schema \"information_schema\" already exists");
   Expect(Make<DatabaseDefinition>(kNew, 0, "pg_temp"), ERRCODE_RESERVED_NAME,
          "unacceptable database name \"pg_temp\"");
   Expect(Make<TablespaceDefinition>(kNew, 0, "pg_fast"), ERRCODE_RESERVED_NAME,

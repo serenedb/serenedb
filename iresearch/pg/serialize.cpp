@@ -1795,9 +1795,9 @@ struct XmlRender {
 struct RegRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
-    out.append(
-      sdb::pg::RegOut(*args.context->caches->session, args.reg,
-                      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
+    out.append(sdb::pg::RegOut(
+      *args.context->caches->session, args.reg,
+      static_cast<uint64_t>(ValueAt<int64_t>(*args.data, idx))));
   }
 };
 
@@ -2373,7 +2373,7 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
   _framed.reserve(types.size());
   TextBuilder builder{context};
   for (size_t column = 0; column < types.size(); ++column) {
-    const auto& type = types[column];
+    const auto type = types[column].Base();
     const auto format = formats[column];
     if (format != VarFormat::Binary) {
       _columns.emplace_back();

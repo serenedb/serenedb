@@ -109,7 +109,7 @@ void SystemScan::AddAreas() {
   }
   if (_place == session.Place()) {
     _areas.emplace_back(view, view.Session(), _role, 0).temporary_schema =
-      absl::StrCat("pg_temp_", session.Number());
+      absl::StrCat(kTemporarySchemaPrefix, session.Number());
   }
 }
 
@@ -126,7 +126,8 @@ void SystemScan::AddOtherSessions() {
     const auto& view = _views.emplace_back(_context.View().WithSession(
       session.objects->chain.Latest(transactions.SharedWalks())));
     auto& area = _areas.emplace_back(view, view.Session(), _role, 0);
-    area.temporary_schema = absl::StrCat("pg_temp_", session.number);
+    area.temporary_schema =
+      absl::StrCat(kTemporarySchemaPrefix, session.number);
     area.lasting = false;
   }
 }
@@ -245,13 +246,13 @@ void SystemScan::AddScopes(const CatalogSource& source,
         }
         break;
       case SystemScope::Schemas:
-        area.version.ForEachIn(
-          area.place, NameSet::Schemas,
-          [&](std::string_view, const ObjectPtr& schema) {
-            if (allows(area, *schema)) {
-              objects.scopes.emplace_back(&area, schema->header.oid);
-            }
-          });
+        area.version.ForEachIn(area.place, NameSet::Schemas,
+                               [&](std::string_view, const ObjectPtr& schema) {
+                                 if (allows(area, *schema)) {
+                                   objects.scopes.emplace_back(
+                                     &area, schema->header.oid);
+                                 }
+                               });
         break;
     }
   }
@@ -268,8 +269,8 @@ SystemObjects SystemScan::Resolve(const CatalogSource& source) {
         (kind == Kind::Schema && source.scope == SystemScope::Schemas)) {
       continue;
     }
-    if (const auto set = kind == Kind::Trigger ? NameSet::Relations
-                                               : catalog::SetOf(kind);
+    if (const auto set =
+          kind == Kind::Trigger ? NameSet::Relations : catalog::SetOf(kind);
         !absl::c_linear_search(objects.sets, set)) {
       objects.sets.emplace_back(set);
     }
@@ -286,9 +287,9 @@ SystemObjects SystemScan::Resolve(const CatalogSource& source) {
   if (names || !numbers) {
     AddScopes(source, objects);
   }
-  const auto* index = Choose(
-    source.indexes,
-    std::max<size_t>(objects.scopes.size() * objects.sets.size(), 1));
+  const auto* index =
+    Choose(source.indexes,
+           std::max<size_t>(objects.scopes.size() * objects.sets.size(), 1));
   if (!index) {
     objects.prefix = NamePrefix(source.indexes);
     if (objects.prefix.starts_with('_') &&
@@ -343,9 +344,8 @@ void SystemScan::Collect(SystemObjects& objects,
         names.scope, set,
         [&](std::string_view, const ObjectPtr& object) { add(object); });
     } else {
-      version.ForEachStartingWith(
-        names.scope, set, objects.prefix,
-        [&](Oid oid) { add(Holding(version, oid)); });
+      version.ForEachStartingWith(names.scope, set, objects.prefix,
+                                  [&](Oid oid) { add(Holding(version, oid)); });
     }
   }
   if (!objects.prefix.empty()) {
@@ -417,10 +417,10 @@ void SystemScan::FindOid(const CatalogSource& source, Oid oid, bool dependents,
       }
       add(object);
       if (dependents) {
-        area.view.ForEachReference(
-          object->header.oid, [&](const catalog::ReferenceKey& reference) {
-            add(area.view.Find(reference.object));
-          });
+        area.view.ForEachReference(object->header.oid,
+                                   [&](const catalog::ReferenceKey& reference) {
+                                     add(area.view.Find(reference.object));
+                                   });
       }
       return true;
     }

@@ -31,7 +31,6 @@
 #include <cstring>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
@@ -228,7 +227,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   yaclib::Task<> Serve();
   // The post-bring-up command loop: assemble one frame, dispatch it, resolve
   // sync points. Runs until Terminate / EOF / a fatal frame.
-  yaclib::Task<> RunCommandLoop();
+  yaclib::Task<bool> RunCommandLoop();
   // Drives one query as inline ExecuteTask slices on the SessionTask's
   // worker: yields between productive slices, parks on NO_TASKS/BLOCKED until
   // the executor's on_reschedule wake. With a wire context, every wake also
@@ -350,9 +349,8 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   irs::pg::OutputSettings _output_settings;
   uint64_t _output_version = std::numeric_limits<uint64_t>::max();
   uint64_t _output_global_version = 0;
-  std::unique_ptr<duckdb::Connection> _conn;
+  std::optional<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
-  sdb::pg::ProgressRegistration _progress;
   // Reused across queries (Reset per query); see MakeWireContext.
   std::shared_ptr<WireSinkContext> _wire_ctx;
   std::shared_ptr<IoResumer> _feeder_task;

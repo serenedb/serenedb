@@ -37,7 +37,7 @@ namespace irs::pg {
 namespace {
 
 bool ReportsInputErrors(const duckdb::LogicalType& type) {
-  switch (type.Oid()) {
+  switch (type.BaseOid()) {
     case 0:
       return type.id() == duckdb::LogicalTypeId::BLOB;
     case kTid:

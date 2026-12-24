@@ -301,7 +301,7 @@ ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO constr_test_positiv
 statement error
 ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO something;
 ----
-db error: ERROR: constraint "constr_test_pos" of relation "constr_test" does not exist
+db error: ERROR: constraint "constr_test_pos" for table "constr_test" does not exist
 
 
 statement ok
@@ -385,7 +385,7 @@ query
 SELECT pg_get_viewdef('pudge_view'::regclass) AS def;
 ----
 def
-SELECT * FROM (SELECT * FROM public.pudge) AS pudge_view(a_renamed, b);
+SELECT * FROM (SELECT * FROM pudge) AS pudge_view(a_renamed, b);
 
 
 statement ok

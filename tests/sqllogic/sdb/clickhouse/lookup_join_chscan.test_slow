@@ -46,10 +46,10 @@ QUERY PLAN
 LOOKUP_JOIN (est=5) Key: id
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     TOP_N (est=5) Top: 5; Order By: #0 ASC
-      IRESEARCH_SCAN (est=600) Index: ljch_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+      IRESEARCH_SCAN (est=600) Index: pg_temp.ljch_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: ljch_idx; Projections: n, pk
+    IRESEARCH_SCAN (est=5) Index: pg_temp.ljch_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: title
 
 query
@@ -114,10 +114,10 @@ QUERY PLAN
 LOOKUP_JOIN (est=5) Key: k
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     TOP_N (est=5) Top: 5; Order By: #0 ASC
-      IRESEARCH_SCAN (est=600) Index: ljd_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+      IRESEARCH_SCAN (est=600) Index: pg_temp.ljd_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: ljd_idx; Projections: n, pk
+    IRESEARCH_SCAN (est=5) Index: pg_temp.ljd_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: k, title
 
 query

@@ -109,7 +109,6 @@ The settings that hold credentials or authentication rules can be read only by a
 - `hba`
 - `http_proxy_password`
 - `http_proxy_username`
-- `pg_oauth_token`
 - `s3_access_key_id`
 - `s3_secret_access_key`
 - `s3_session_token`

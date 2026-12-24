@@ -103,7 +103,7 @@ DROP SEQUENCE seq;
 statement error
 DROP SEQUENCE seq;
 ----
-<REGEX>:.*Sequence.*does not exist.*
+<REGEX>:.*[Ss]equence.*does not exist.*
 
 
 # but doesn't fail with IF EXISTS

@@ -121,15 +121,18 @@ catalog::Options ParseAttached(std::string_view attached) {
 std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext& context, duckdb::CreateSecretInput& input) {
   const IcebergCredentials credentials{input.options};
-  const auto options = irs::cloud::TokenOptions(HttpOptionsOf(context));
+  const auto session = HttpOptionsOf(context);
+  auto options = irs::cloud::TokenOptions(session);
   if (input.provider == kGoogle) {
     if (!GoogleTokens(credentials, options)->Current()) {
       ThrowNoGoogleLogin();
     }
     return catalog::CreateSourceSecret(context, input);
   }
-  CheckIcebergLogin(context, credentials);
   if (credentials.token.empty()) {
+    CheckIcebergLogin(credentials);
+    LogGuessedServer(context, credentials);
+    options.logger = session.logger;
     auto token = FetchIcebergToken(credentials, options);
     const auto set = [&](const char* name, duckdb::Value value) {
       input.options.insert_or_assign(name, std::move(value));
@@ -172,7 +175,7 @@ namespace duckdb {
 
 void IcebergDefaultFormatVersionSetting::OnSet(SettingCallbackInfo&,
                                                Value& input) {
-  const auto version = input.IsNull() ? 0 : input.GetValue<uint64_t>();
+  const auto version = input.GetValue<uint64_t>();
   if (version == 1) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Writing Iceberg tables with format-version 1 is "
@@ -187,7 +190,7 @@ void IcebergDefaultFormatVersionSetting::OnSet(SettingCallbackInfo&,
 
 void IcebergMetadataLogClockSkewMsSetting::OnSet(SettingCallbackInfo&,
                                                  Value& input) {
-  if (input.IsNull() || input.GetValue<int64_t>() < 0) {
+  if (input.GetValue<int64_t>() < 0) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("'", Name, "' must be a non-negative number of milliseconds"));

@@ -64,6 +64,7 @@ void ClearSource(duckdb::Expression& expr) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_LAMBDA) {
     auto& lambda = expr.Cast<duckdb::BoundLambdaExpression>();
     lambda.SetLambdaExpr(WithoutSource(*lambda.LambdaExpr()));
+    lambda.SetParameterNames({});
   } else if (expr.GetExpressionClass() ==
              duckdb::ExpressionClass::BOUND_FUNCTION) {
     expr.Cast<duckdb::BoundFunctionExpression>().IsOperatorMutable() = false;

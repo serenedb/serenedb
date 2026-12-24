@@ -879,6 +879,9 @@ enum class FieldKind : uint8_t {
 };
 
 FieldKind KindOfField(const duckdb::LogicalType& type) {
+  if (type.IsDomain()) {
+    return FieldKind::Cast;
+  }
   if (type.IsJSONType()) {
     return FieldKind::Json;
   }

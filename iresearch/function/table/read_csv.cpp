@@ -9,7 +9,6 @@
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"

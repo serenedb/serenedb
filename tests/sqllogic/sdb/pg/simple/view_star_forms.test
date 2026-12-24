@@ -1,0 +1,126 @@
+# As any/pg/simple/view_star_order, for the forms that PostgreSQL doesn't have,
+# and with a new column that takes the old name: a star shows it, a name that is
+# written in the view never means it.
+
+statement ok
+CREATE TABLE vsf_t (i INT, j INT);
+
+
+statement ok
+INSERT INTO vsf_t VALUES (2, 1), (1, 2);
+
+
+statement ok
+CREATE VIEW vsf_star AS SELECT * FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_exclude AS SELECT * EXCLUDE (j) FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_replace AS SELECT * REPLACE (i + 10 AS i) FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_rename AS SELECT * RENAME (i AS k) FROM vsf_t ORDER BY k LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_columns AS SELECT COLUMNS(*) FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_alias AS SELECT COLUMNS(*) AS "x_\0", x_i + 1 AS k FROM vsf_t ORDER BY x_i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_qualify AS SELECT * FROM vsf_t QUALIFY row_number() OVER (ORDER BY i) = 1;
+
+
+statement ok
+CREATE VIEW vsf_having AS SELECT COLUMNS(*) FROM vsf_t GROUP BY ALL HAVING i < 2;
+
+
+statement ok
+CREATE VIEW vsf_order_all AS SELECT * FROM vsf_t ORDER BY ALL LIMIT 1;
+
+
+statement ok
+CREATE SECURE VIEW vsf_secure AS SELECT * FROM vsf_t ORDER BY i LIMIT 1;
+
+
+statement ok
+CREATE VIEW vsf_all AS
+SELECT 'star' AS v, i, j FROM vsf_star
+UNION ALL SELECT 'exclude', i, NULL FROM vsf_exclude
+UNION ALL SELECT 'replace', i, j FROM vsf_replace
+UNION ALL SELECT 'rename', k, j FROM vsf_rename
+UNION ALL SELECT 'columns', i, j FROM vsf_columns
+UNION ALL SELECT 'alias', x_i, k FROM vsf_alias
+UNION ALL SELECT 'qualify', i, j FROM vsf_qualify
+UNION ALL SELECT 'having', i, j FROM vsf_having
+UNION ALL SELECT 'order all', i, j FROM vsf_order_all
+UNION ALL SELECT 'secure', i, j FROM vsf_secure;
+
+
+query
+SELECT * FROM vsf_all ORDER BY v;
+----
+v	i	j
+alias	1	2
+columns	1	2
+exclude	1	NULL
+having	1	2
+order all	1	2
+qualify	1	2
+rename	1	2
+replace	11	2
+secure	1	2
+star	1	2
+
+
+statement ok
+CREATE VIEW vsf_by_name AS SELECT * FROM vsf_t UNION ALL BY NAME SELECT 3 AS j, 0 AS i ORDER BY i LIMIT 1;
+
+
+query
+SELECT * FROM vsf_by_name;
+----
+i	j
+0	3
+
+
+statement ok
+ALTER TABLE vsf_t RENAME COLUMN i TO before;
+
+
+statement ok
+ALTER TABLE vsf_t ADD COLUMN i INT DEFAULT 9;
+
+
+query
+SELECT * FROM vsf_all ORDER BY v;
+----
+v	i	j
+alias	1	2
+columns	1	2
+exclude	1	NULL
+having	1	2
+order all	1	2
+qualify	1	2
+rename	1	2
+replace	11	2
+secure	1	2
+star	1	2
+
+
+query
+SELECT * FROM vsf_star;
+----
+before	j	i
+1	2	9
+
+
+statement ok
+DROP TABLE vsf_t CASCADE;

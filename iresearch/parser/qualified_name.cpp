@@ -34,6 +34,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
 namespace {
@@ -126,7 +127,7 @@ std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
     skip_spaces();
     std::string part;
     if (pos < text.size() && text[pos] == '"') {
-      if (!StringUtil::TryParseQuotedString(text, pos, part) || part.empty()) {
+      if (!StringUtil::TryParseQuotedString(text, pos, part)) {
         return std::nullopt;
       }
     } else {
@@ -145,7 +146,7 @@ std::optional<std::vector<Identifier>> QualifiedName::SplitParts(
     if (pos == text.size()) {
       return parts;
     }
-    if (text[pos] != '.') {
+    if (text[pos] != '.' || parts.back().empty()) {
       return std::nullopt;
     }
     ++pos;
@@ -174,6 +175,32 @@ bool QualifiedName::EndsWith(const QualifiedNameView& written) const noexcept {
          (written.schema.empty() || schema == written.schema) &&
          (written.place.empty() || place == written.place) &&
          (!written.temporary || temporary);
+}
+
+std::string QualifiedName::ToBuiltinString() const {
+  return schema.empty() || schema == irs::StaticStrings::kPgCatalogSchema
+           ? SQLIdentifier::ToString(name)
+           : QualifiedName{schema, name}.ToString();
+}
+
+size_t EndOfName(std::string_view text) noexcept {
+  size_t pos = 0;
+  while (pos < text.size()) {
+    if (text[pos] == '"') {
+      const auto end = text.find('"', pos + 1);
+      if (end == std::string_view::npos) {
+        return text.size();
+      }
+      pos = end + 1;
+    } else if (absl::ascii_isalnum(text[pos]) || text[pos] == '_' ||
+               text[pos] == '$' || text[pos] == '.' ||
+               !absl::ascii_isascii(text[pos])) {
+      ++pos;
+    } else {
+      break;
+    }
+  }
+  return pos;
 }
 
 std::vector<Identifier> QualifiedName::Parts() const {

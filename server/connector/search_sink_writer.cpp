@@ -1030,7 +1030,6 @@ std::unique_ptr<SearchSinkInsertBaseImpl> MakeTableSink(
   for (const auto& key : config->constraint_keys) {
     constraint_keys.emplace_back(context, key);
   }
-  trx.SetFieldOptions(config);
   return std::make_unique<SearchSinkInsertBaseImpl>(
     trx,
     [&context, config](irs::field_id field) {

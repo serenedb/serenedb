@@ -100,8 +100,13 @@ PlanUses::PlanUses(duckdb::ClientContext& context)
     _session{&context.View().Session()} {}
 
 void PlanUses::NoteObject(const Object& object) {
-  if (!IsBuiltin(object.header.oid)) {
-    _objects.emplace_back(object.header.oid, object.definition.get());
+  const auto oid = object.header.oid;
+  if (IsBuiltin(oid)) {
+    return;
+  }
+  const auto& known = (IsSession(oid) ? *_session : *_stored).Find(oid);
+  if (known && known->definition == object.definition) {
+    _objects.emplace_back(oid, object.definition.get());
   }
 }
 
@@ -123,14 +128,21 @@ void PlanUses::NoteName(const CatalogVersion& version, const NameView& name,
 void PlanUses::NoteFunctions(const CatalogVersion& version, Oid schema,
                              std::string_view name) {
   if (&version == _stored || &version == _session) {
-    _functions.emplace_back(schema, std::string{name},
-                            OverloadsOf(version, schema, name));
+    auto found = OverloadsOf(version, schema, name);
+    for (const auto oid : found) {
+      NoteObject(*version.Find(oid));
+    }
+    _functions.emplace_back(schema, std::string{name}, std::move(found));
   }
 }
 
 void PlanUses::NoteList(const CatalogView& view, Oid referenced, Kind kind) {
   if (!IsBuiltin(referenced)) {
-    _lists.emplace_back(referenced, kind, Referring(view, referenced, kind));
+    auto found = Referring(view, referenced, kind);
+    for (const auto oid : found) {
+      NoteObject(view.Get(oid));
+    }
+    _lists.emplace_back(referenced, kind, std::move(found));
   }
 }
 

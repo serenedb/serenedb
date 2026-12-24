@@ -55,18 +55,23 @@ std::optional<std::string> Display(duckdb::ClientContext& context,
   return duckdb::Settings::FormatDisplayValue(context, value).ToString();
 }
 
-SystemRows<duckdb::Identifier> LoadSettings(SystemScan&) {
-  static const auto names = [] {
-    auto result = duckdb::RuntimeConfig::GetOptionNames();
-    absl::c_sort(result);
-    return result;
-  }();
-  return std::span<const duckdb::Identifier>{names};
+SystemRows<duckdb::Identifier> LoadSettings(duckdb::ClientContext&) {
+  static const auto kNames = duckdb::RuntimeConfig::GetOptionNames();
+  return std::span<const duckdb::Identifier>{kNames};
+}
+
+void FindNamed(const SystemRows<duckdb::Identifier>& rows,
+               const SystemFilter& filter,
+               std::vector<const duckdb::Identifier*>& picked) {
+  for (const auto& name : rows.Rows()) {
+    if (absl::c_linear_search(*filter.texts.keys, name.GetIdentifierName())) {
+      picked.push_back(&name);
+    }
+  }
 }
 
 constexpr ArrayKey<duckdb::Identifier> kKeys[] = {
-  {kPgShowAllSettingsSql["name"],
-   SortedBy<duckdb::Identifier, std::identity{}>},
+  {kPgShowAllSettingsSql["name"], FindNamed},
 };
 
 struct Setting {

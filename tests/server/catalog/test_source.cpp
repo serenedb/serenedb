@@ -56,8 +56,7 @@ class TestRows final : public RemoteRows {
       return false;
     }
     for (auto& column : out.data) {
-      absl::c_copy(_rows,
-                   duckdb::FlatVector::GetDataMutable<int64_t>(column));
+      absl::c_copy(_rows, duckdb::FlatVector::GetDataMutable<int64_t>(column));
     }
     out.SetChildCardinality(_rows.size());
     return true;
@@ -95,7 +94,7 @@ class TestSession final : public RemoteSession {
     }
     _remote.With([&](const auto& tables) {
       for (const auto& [name, table] : tables) {
-        found({.path = {std::string{kSchema}, name}});
+        found({.path = {std::string{kSchema}, name}, .named_only = true});
       }
     });
   }
@@ -142,10 +141,8 @@ class TestSession final : public RemoteSession {
       _remote.on_read(call.session);
     }
     std::vector<std::unique_ptr<RemoteRows>> readers;
-    readers.push_back(
-      std::make_unique<TestRows>(_remote.With([&](const auto& tables) {
-        return tables.at(object.path.back()).rows;
-      })));
+    readers.push_back(std::make_unique<TestRows>(_remote.With(
+      [&](const auto& tables) { return tables.at(object.path.back()).rows; })));
     return readers;
   }
 

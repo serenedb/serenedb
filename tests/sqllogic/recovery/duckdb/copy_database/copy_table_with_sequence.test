@@ -101,7 +101,7 @@ create sequence ${__DATABASE__}.backup.seq start 1;
 # serened reads backup.seq as schema backup of the current database, as PostgreSQL does, so nothing is ambiguous
 statement ok
 create table tbl (
-	id int default nextval('backup.public.seq')
+	id int default nextval('backup.seq')
 );
 
 statement ok

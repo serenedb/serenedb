@@ -23,6 +23,8 @@
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -33,6 +35,10 @@ Logger& ClientContextFileOpener::GetLogger() const {
 SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(
   const Identifier& key, Value& result) {
   return context.TryGetFileSetting(key, result);
+}
+
+FileSystem& ClientFileSystem::GetFileSystem() const {
+  return *irs::Runtime::Get().Config().file_system;
 }
 
 optional_ptr<ClientContext> FileOpener::TryGetClientContext(

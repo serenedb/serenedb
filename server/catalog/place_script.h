@@ -23,13 +23,19 @@
 #include <absl/functional/function_ref.h>
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/object.h"
 #include "catalog/oid.h"
-#include "catalog/view.h"
+#include "catalog/print.h"
 
 namespace sdb::catalog {
+
+inline constexpr std::string_view kScriptHead =
+  "SET search_path TO '';\n"
+  "SET check_function_bodies = false;\n"
+  "SET integer_division = false;\n";
 
 struct PlaceScript {
   std::string before_rows;
@@ -37,7 +43,7 @@ struct PlaceScript {
   std::string after_rows;
 };
 
-PlaceScript ScriptOf(const CatalogView& view, Oid place,
+PlaceScript ScriptOf(const Printer& printer, Oid place,
                      absl::FunctionRef<bool(const Object&)> wanted);
 
 }  // namespace sdb::catalog

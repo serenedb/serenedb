@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -109,18 +110,18 @@ BindResult ExpressionBinder::BindExpression(
                                    expr_ptr)) {
         return alias;
       }
-      if (std::unique_ptr<ParsedExpression> value =
-            FunctionExpression::OfKeyword(written.GetColumnName())) {
-        return BindExpression(value, depth);
-      }
     }
     auto repeated = RepeatedColumn(written);
+    auto keyword = KeywordFunction(written);
     auto result =
       BindInEnclosingScope(written, depth, expr_ptr, std::move(error));
     if (result.HasError() && repeated) {
       if (auto found = BindExpression(repeated, depth); !found.HasError()) {
         return found;
       }
+    }
+    if (result.HasError() && keyword) {
+      return BindExpression(keyword, depth);
     }
     return result;
   }

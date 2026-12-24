@@ -260,6 +260,7 @@ struct BodyScope {
   explicit BodyScope(sdb::catalog::Lookup lookup) : lookup{std::move(lookup)} {}
 
   sdb::catalog::Lookup lookup;
+  BodyScope* runs_in = this;
   std::shared_ptr<const sdb::catalog::RunScope> run;
   std::shared_ptr<const sdb::catalog::InstanceDirectory> directory;
   const sdb::catalog::Object* server = nullptr;
@@ -284,6 +285,7 @@ struct UnfoldedQuery {
 struct ViewOutput {
   std::vector<Identifier> names;
   std::vector<sdb::catalog::Oid> oids;
+  bool renamed = false;
 };
 
 struct NamedText {
@@ -381,6 +383,7 @@ struct GlobalBinderState {
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
   std::vector<sdb::catalog::Relation> relations_of_callers;
+  uint32_t open_calls = 0;
   bool tracks_sources = false;
 };
 
@@ -414,24 +417,32 @@ class Binder : public std::enable_shared_from_this<Binder> {
   const sdb::catalog::CatalogView& View() const { return scope->lookup.View(); }
   BodyScope& Scope() const { return *scope; }
   const std::shared_ptr<const sdb::catalog::RunScope>& GetRunScope() const {
-    return scope->run;
+    return scope->runs_in->run;
   }
   const sdb::catalog::RoleAccess& CheckAs() const;
   const sdb::catalog::RoleAccess& ActsAs() const;
   const sdb::catalog::RoleAccess& Role() const;
 
   BodyScope& NewScope(sdb::catalog::Lookup lookup);
+  BodyScope& NewBodyScope(sdb::catalog::Lookup lookup);
   BodyScope& ScopeAs(const sdb::catalog::RoleAccess& role);
   BodyScope& ScopeOf(const sdb::catalog::Object& function);
   BodyScope& ScopeOf(const sdb::catalog::Object& body, sdb::catalog::Oid place,
-                     const sdb::catalog::Acting& acting);
+                     const sdb::catalog::Acting& acting,
+                     bool restricted = false);
   const sdb::catalog::RoleAccess& OwnerOf(const sdb::catalog::Object& object);
+  bool ReadsAsAnother(const BodyScope& body) const {
+    return body.lookup.ActsAs().privileges !=
+           scope->lookup.ActsAs().privileges;
+  }
   void Enter(BodyScope& body) { scope = &body; }
   [[nodiscard]] auto Inside(BodyScope& body) {
     return absl::Cleanup{
       [this, outer = std::exchange(scope, &body)] { scope = outer; }};
   }
   void EnterTrigger(const sdb::catalog::Object& trigger);
+  void EnterDirectory(
+    std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   void AddBoundView(const sdb::catalog::Object& view);
 
   optional_ptr<DefinitionRecorder> GetRecorder() const {
@@ -452,6 +463,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   bool TracksSources() const { return global_binder_state->tracks_sources; }
 
   [[noreturn]] void RefuseInRemoteView(std::string_view what) const;
+  sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
+                                          const sdb::catalog::Object& object,
+                                          sdb::catalog::AclMode use);
   void Execute(const sdb::catalog::Object& function);
   void Call(const sdb::catalog::Object& routine, uint32_t node);
   RelationChecks NewRelationChecks();
@@ -469,7 +483,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
                        const ColumnRefExpression& written);
   void NoteRead(const Binding& binding, column_t column);
   void NoteRead(const Binding& binding, column_t column,
-                const ColumnRefExpression& written, uint32_t part);
+                const ColumnRefExpression& written, uint32_t fields);
   void NotePositions(const Binding& binding, idx_t count);
   void NotePositions(std::span<const ColumnSource> sources, idx_t count);
   void NoteNames(std::span<const Identifier> names);
@@ -524,10 +538,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void NoteText(const ConstantExpression& constant);
   void NoteCaller(ParsedExpression& argument) const;
   [[nodiscard]] auto TextsOfCall() {
-    return absl::Cleanup{[&texts = global_binder_state->named_texts,
-                          outermost = global_binder_state->named_texts.empty()] {
-      if (outermost) {
-        texts.clear();
+    ++global_binder_state->open_calls;
+    return absl::Cleanup{[&state = *global_binder_state] {
+      if (--state.open_calls == 0) {
+        state.named_texts.clear();
       }
     }};
   }
@@ -550,9 +564,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::vector<PivotColumnEntry> ValuesOfEnum(const PivotRef& ref, idx_t pivot);
   TableBinding& AddRows(const sdb::catalog::Object& relation,
                         std::vector<ColumnIndex>& read);
-  static std::unique_ptr<Expression> BindOfRow(
-    ClientContext& context, const sdb::catalog::Object& relation,
-    const ParsedExpression& expression, const LogicalType& type);
   std::unique_ptr<Expression> BindDefault(
     const sdb::catalog::Relation& relation, uint32_t column);
 
@@ -642,9 +653,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
   sdb::catalog::Relation InScope(sdb::catalog::Relation relation) const;
   const NamedText* KnownText(std::string_view text,
                              bool inside_of_constant = false) const;
-  sdb::catalog::PrivilegeCheck CheckRight(const sdb::catalog::RoleAccess& role,
-                                          const sdb::catalog::Object& object,
-                                          sdb::catalog::AclMode use);
   sdb::catalog::PrivilegeCheck CheckRight(
     const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
     std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
@@ -771,8 +779,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                                 sdb::catalog::Relation relation,
                                 ViewOutput output, RelationChecks checks,
                                 BoundStatement body);
-  void EnterDirectory(
-    std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   BoundStatement Bind(FileRef& ref);
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);

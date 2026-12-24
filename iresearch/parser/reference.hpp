@@ -77,6 +77,7 @@ struct SeenRelation {
   std::string name;
   std::vector<SeenColumn> columns;
   bool complete = false;
+  bool starred = false;
 
   bool operator==(const SeenRelation&) const = default;
 

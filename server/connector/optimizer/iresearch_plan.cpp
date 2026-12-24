@@ -2176,8 +2176,8 @@ std::unique_ptr<duckdb::Expression> RowValueOf(
     auto& cast = expr->Cast<duckdb::BoundFunctionExpression>();
     const auto& target = cast.GetReturnType();
     auto& operand = duckdb::BoundCastExpression::ChildMutable(cast);
-    if (connector::IsTSQueryStructType(target) ||
-        connector::IsTSQueryStructType(operand->GetReturnType())) {
+    if (irs::pg::IsTsquery(target) ||
+        irs::pg::IsTsquery(operand->GetReturnType())) {
       auto value = RowValueOf(std::move(operand), columns);
       SDB_ASSERT(value->GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN);
       const auto needed = connector::TryGetMinMatchModifier(target);

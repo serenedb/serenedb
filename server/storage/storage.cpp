@@ -267,7 +267,7 @@ bool Storage::Close() noexcept {
     attempt("the checkpoint of the stop", [&] {
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
-        catalog::ReleaseServerOwner(transactions.Directory());
+        catalog::HandOver();
         return;
       }
       SDB_ERROR(GENERAL,

@@ -20,8 +20,11 @@ WITH RECURSIVE r(k,v) USING KEY(k,max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,
 statement error can't be used
 WITH RECURSIVE r(k,v) USING KEY(k,system.not_a_schema.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r;
 
-statement error can't be used
+statement error
 WITH RECURSIVE r(k,v) USING KEY(k,system.not_a_schema.also_missing.max(v)) AS (VALUES(1,10) UNION ALL SELECT k+1,v+1 FROM r WHERE k<3) SELECT * FROM r;
+----
+db error: ERROR: improper qualified name (too many dotted names): system.not_a_schema.also_missing.max
+
 
 statement ok
 CREATE SCHEMA "payload calls";

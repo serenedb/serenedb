@@ -1118,13 +1118,13 @@ bool Store::Apply(duckdb::ClientContext& context, Tick tick,
   absl::MutexLock lock{&_state_mutex};
   auto next = std::make_shared<StoreVersion>(*Head().state);
   auto& entries = next->entries;
+  if (commit.manifest || commit.piece.written.segment ||
+      !commit.segments.empty() || !commit.removals.empty() ||
+      !commit.patches.empty() || commit.replaces_rows) {
+    next->written = tick;
+  }
   if (commit.manifest) {
     next->manifest = std::move(commit.manifest);
-  }
-  if (commit.piece.written.segment || !commit.segments.empty() ||
-      !commit.removals.empty() || !commit.patches.empty() ||
-      commit.replaces_rows) {
-    next->written = tick;
   }
   const bool replaced =
     commit.replaces_rows &&

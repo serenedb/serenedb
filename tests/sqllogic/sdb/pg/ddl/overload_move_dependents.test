@@ -42,7 +42,7 @@ query
 SELECT definition FROM pg_views WHERE viewname = 'omd_v';
 ----
 definition
-SELECT public.omd_g('abcd') AS r;
+SELECT omd_g('abcd') AS r;
 
 
 statement ok

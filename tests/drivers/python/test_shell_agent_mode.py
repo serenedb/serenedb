@@ -286,7 +286,7 @@ def test_tables_compact(shell):
         .statement(".tables")
     )
     result = test.run()
-    result.check_stdout("pg_temp.t1 (table): a INTEGER PK, b VARCHAR")
+    result.check_stdout("pg_temp.t1 (table, ~0 rows): a INTEGER PK, b VARCHAR")
     result.check_stdout("pg_temp.v1 (view): a INTEGER")
     result.check_not_exist("pg_temp.pg_temp")
     result.check_not_exist("\x1b[")

@@ -660,13 +660,20 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestValuesRef(PEGTr
 	return TransformValuesRef(transformer, table_alias_colon, std::move(values_clause), {}, {});
 }
 
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformTableFunctionCall(PEGTransformer &transformer,
+                                                  const QualifiedName &qualified_table_function,
+                                                  std::vector<FunctionArgument> table_function_arguments) {
+	return std::make_unique<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
+}
+
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableFunction(
-    PEGTransformer &transformer, const std::optional<bool> &lateral, const QualifiedName &qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality) {
+    PEGTransformer &transformer, const std::optional<bool> &lateral, std::unique_ptr<ParsedExpression> table_function_call,
+    const std::optional<bool> &with_ordinality) {
 	auto result = std::make_unique<TableFunctionRef>();
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	return std::move(result);
 }
 
@@ -768,9 +775,9 @@ JoinType PEGTransformerFactory::TransformInnerJoin(PEGTransformer &transformer) 
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOpt(
-    PEGTransformer &transformer, const std::optional<bool> &lateral, const QualifiedName &qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality,
-    const std::optional<TableAlias> &table_alias, std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+    PEGTransformer &transformer, const std::optional<bool> &lateral, std::unique_ptr<ParsedExpression> table_function_call,
+    const std::optional<bool> &with_ordinality, const std::optional<TableAlias> &table_alias,
+    std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
 	if (lateral.value_or(false) && sample_clause) {
 		throw ParserException("TABLESAMPLE cannot be applied to a LATERAL table function");
 	}
@@ -778,7 +785,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOp
 
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	if (table_alias) {
 		result->alias = table_alias->name;
 		result->column_name_alias = table_alias->column_name_alias;
@@ -790,13 +797,13 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOp
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionAliasColon(
-    PEGTransformer &transformer, const Identifier &table_alias_colon, const QualifiedName &qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality,
+    PEGTransformer &transformer, const Identifier &table_alias_colon,
+    std::unique_ptr<ParsedExpression> table_function_call, const std::optional<bool> &with_ordinality,
     std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
 	auto result = std::make_unique<TableFunctionRef>();
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	result->alias = table_alias_colon;
 	if (sample_clause) {
 		result->sample = std::move(*sample_clause);
@@ -1277,8 +1284,8 @@ std::unique_ptr<ResultModifier> PEGTransformerFactory::TransformFetchOnlyClause(
 }
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformTableStatement(PEGTransformer &transformer,
-                                                                           std::unique_ptr<BaseTableRef> base_table_name) {
-	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(base_table_name)));
+                                                                           std::unique_ptr<TableRef> target) {
+	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(target)));
 }
 
 std::unique_ptr<SelectStatement>

@@ -22,7 +22,12 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <vector>
+
+#include "iresearch/common/column_index.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -78,6 +83,22 @@ std::unique_ptr<Expression> RowBinder::BindOverRow(
         column.GetAlias(), column.GetReturnType(), position(column.Binding()));
     });
   return result;
+}
+
+std::unique_ptr<Expression> RowBinder::BindOfRow(
+  ClientContext& context, const sdb::catalog::RunScope* scope,
+  const sdb::catalog::Object& relation, const ParsedExpression& expression,
+  const LogicalType& type, Clause clause) {
+  const auto binder = BinderToRun(context, scope);
+  binder->Scope().unchecked = true;
+  std::vector<ColumnIndex> read;
+  auto value = expression.Copy();
+  binder->AddRows(relation, read).PointToColumns(value);
+  RowBinder row{*binder, context, clause};
+  if (type.id() != LogicalTypeId::ANY) {
+    row.target_type = type;
+  }
+  return InBody(relation, [&] { return row.BindOverRow(value); });
 }
 
 }  // namespace duckdb

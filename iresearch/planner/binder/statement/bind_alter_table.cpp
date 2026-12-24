@@ -25,6 +25,7 @@
 #include <atomic>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -33,6 +34,7 @@
 
 #include "catalog/names.h"
 #include "catalog/print.h"
+#include "catalog/statement/describe.h"
 #include "catalog/statement/drop.h"
 #include "catalog/statement/table.h"
 #include "catalog/transaction.h"
@@ -40,7 +42,9 @@
 #include "connector/table_columns.h"
 #include "connector/table_rewrite.h"
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -52,6 +56,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -162,13 +167,11 @@ std::string_view NameOf(const Action& action) {
 }
 
 [[noreturn]] void ThrowCannot(const Action& action, const Object& relation) {
-  const auto noun = sdb::catalog::NounOf(relation);
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
     ERR_MSG("ALTER action ", NameOf(action),
             " cannot be performed on relation \"", relation.header.name, "\""),
-    ERR_DETAIL("This operation is not supported for ", noun,
-               noun.ends_with('x') ? "es." : "s."));
+    ERR_DETAIL(sdb::catalog::NotSupportedFor(relation.header.kind)));
 }
 
 [[noreturn]] void ThrowNested(std::string_view change) {
@@ -276,6 +279,11 @@ struct Conversion {
   std::unique_ptr<ParsedExpression> value;
 };
 
+struct AddedColumn {
+  Oid column = 0;
+  sdb::catalog::StoredExpression value;
+};
+
 struct Child {
   Oid table = 0;
   std::vector<Constraint> references;
@@ -328,9 +336,10 @@ class TableAlteration final {
       }
       const bool touched = IsTouched(constraint);
       if (!constraint.validated) {
-        if (touched) {
-          static_cast<void>(Binder::BindOfRow(
-            _context, _table.Table(), *constraint.check, LogicalType::BOOLEAN));
+        if (touched && constraint.check) {
+          static_cast<void>(RowBinder::BindOfRow(
+            _context, _binder.GetRunScope().get(), _table.Table(),
+            *constraint.check, LogicalType::BOOLEAN, RowBinder::kCheck));
         }
         continue;
       }
@@ -475,8 +484,10 @@ class TableAlteration final {
 
   void CheckDefault(const Column& column) {
     try {
-      const auto value = Binder::BindOfRow(_context, _table.Table(),
-                                           *column.value, column.type);
+      const auto value =
+        RowBinder::BindOfRow(_context, _binder.GetRunScope().get(),
+                             _table.Table(), *column.value, column.type,
+                             RowBinder::kDefault);
       if (value->IsFoldable()) {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
@@ -484,14 +495,43 @@ class TableAlteration final {
       if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
         throw;
       }
-      const auto& view = _binder.View();
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("default for column \"", column.name,
-                "\" cannot be cast automatically to type ",
-                sdb::catalog::Printer{view, view.PlaceOf(_before)}.Type(
-                  column.type)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("default for column \"", column.name,
+                              "\" cannot be cast automatically to type ",
+                              TypeName(column.type)));
     }
+  }
+
+  std::string TypeName(const LogicalType& type) const {
+    const auto& view = _binder.View();
+    return sdb::catalog::Printer{view, view.PlaceOf(_before)}.SqlType(type);
+  }
+
+  void RequireCast(const Column& column, const LogicalType& type,
+                   const ParsedExpression* expression) const {
+    const auto from =
+      expression ? RowBinder::BindOfRow(_context, _binder.GetRunScope().get(),
+                                        _before, *expression, LogicalType::ANY,
+                                        RowBinder::kTransform)
+                     ->GetReturnType()
+                 : column.type;
+    GetCastFunctionInput input{_context};
+    if (from == type || !CastFunctionSet::Get()
+                           .GetCastFunction(from, type, input)
+                           .IsNullCast()) {
+      return;
+    }
+    const auto name = TypeName(type);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG(expression ? "result of USING clause for column \""
+                         : "column \"",
+              column.name, "\" cannot be cast automatically to type ", name),
+      ERR_HINT(expression
+                 ? std::string{"You might need to add an explicit cast."}
+                 : absl::StrCat("You might need to specify \"USING ",
+                                SQLIdentifier::ToString(column.name),
+                                "::", name, "\".")));
   }
 
   void Take(const Info::SetColumnType& set) {
@@ -508,13 +548,16 @@ class TableAlteration final {
     } else {
       value = std::make_unique<ColumnRefExpression>(Identifier{column.name});
     }
-    auto type = set.type ? BindStoredType(_binder, *set.type,
-                                          _table.session_object, column.name)
-                         : Binder::BindOfRow(_context, _before, *value,
-                                             LogicalType::ANY)
+    auto type = set.type ? _table.BindType(*set.type, column.name)
+                         : RowBinder::BindOfRow(
+                             _context, _binder.GetRunScope().get(), _before,
+                             *value, LogicalType::ANY, RowBinder::kTransform)
                              ->GetReturnType();
-    if (!set.expression && type == column.type) {
+    if (!set.expression && type.EqualsIncludingCollation(column.type)) {
       return;
+    }
+    if (set.type) {
+      RequireCast(column, type, set.expression.get());
     }
     Convert(column, std::move(type), std::move(value));
     if (column.value) {
@@ -554,10 +597,10 @@ class TableAlteration final {
     RefuseUsedRowType(_draft, _before);
     _table.AddColumn(add.column);
     _table.AddValues({&add.column, 1});
-    const auto oid = Definition().columns.back().oid;
-    _added.push_back(oid);
+    const auto& column = Definition().columns.back();
+    _added.push_back({column.oid, column.value});
     if (add.column.serial) {
-      _never_null.push_back(oid);
+      _never_null.push_back(column.oid);
     }
     for (const auto& constraint : add.constraints) {
       _constraints.push_back(&constraint);
@@ -567,8 +610,7 @@ class TableAlteration final {
   void AddField(const Info::AddColumn& add) {
     auto path = add.parent;
     path.push_back(add.column.name);
-    const auto type = BindStoredType(
-      _binder, add.column.type, _table.session_object, add.column.name);
+    const auto type = _table.BindType(add.column.type, add.column.name);
     ConvertField(path.front(), path,
                  AddedField{add.column.value
                               ? EvaluateOption(_binder, *add.column.value,
@@ -620,13 +662,13 @@ class TableAlteration final {
     auto& constraint = *absl::c_find_if(
       Definition().constraints,
       [&](const Constraint& candidate) { return candidate.oid == oid; });
-    if (constraint.type != Constraint::Type::Check &&
-        constraint.type != Constraint::Type::Foreign) {
+    if (constraint.IsKey()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-        ERR_MSG("constraint \"", constraint.name, "\" of relation \"",
-                _before.header.name,
-                "\" is not a foreign key or check constraint"));
+        ERR_MSG("cannot validate constraint \"", constraint.name,
+                "\" of relation \"", _before.header.name, "\""),
+        ERR_DETAIL("This operation is not supported for this type of "
+                   "constraint."));
     }
     if (!constraint.validated) {
       constraint.validated = true;
@@ -844,18 +886,17 @@ class TableAlteration final {
     }
   }
 
-  const ParsedExpression* ValueOfRows(const Column& column) {
-    if (column.value && !IsNull(*column.value)) {
-      return column.value.get();
+  const ParsedExpression* ValueOfRows(const LogicalType& type,
+                                      const ParsedExpression* value) {
+    if (value && !IsNull(*value)) {
+      return value;
     }
-    if (!column.type.IsDomain()) {
+    if (!type.IsDomain()) {
       return nullptr;
     }
-    const auto& domain = *_draft.View()
-                            .Get(column.type.Oid())
-                            .As<TypeDefinition>()
-                            .domain;
-    if (!column.value && domain.default_value) {
+    const auto& domain =
+      *_draft.View().Get(type.Oid()).As<TypeDefinition>().domain;
+    if (!value && domain.default_value) {
       return domain.default_value.get();
     }
     static const auto kNull = ConstantExpression::Null();
@@ -864,7 +905,9 @@ class TableAlteration final {
 
   std::unique_ptr<Expression> BoundValue(const Column& column,
                                          const ParsedExpression& value) {
-    auto bound = Binder::BindOfRow(_context, _before, value, column.type);
+    auto bound = RowBinder::BindOfRow(
+      _context, _binder.GetRunScope().get(), _before, value, column.type,
+      column.IsGenerated() ? RowBinder::kGenerated : RowBinder::kDefault);
     if (column.type.IsDomain() || !bound->IsFoldable()) {
       return bound;
     }
@@ -889,11 +932,13 @@ class TableAlteration final {
     };
     for (const auto& [oid, value] : _conversions) {
       const auto& column = *ColumnOf(Definition(), oid);
-      add(column, Binder::BindOfRow(_context, _before, *value, column.type));
+      add(column, RowBinder::BindOfRow(_context, _binder.GetRunScope().get(),
+                                       _before, *value, column.type,
+                                       RowBinder::kTransform));
     }
-    for (const auto oid : _added) {
-      const auto& column = *ColumnOf(Definition(), oid);
-      if (const auto* value = ValueOfRows(column)) {
+    for (const auto& added : _added) {
+      const auto& column = *ColumnOf(Definition(), added.column);
+      if (const auto* value = ValueOfRows(column.type, added.value.get())) {
         if (auto bound = BoundValue(column, *value)) {
           add(column, std::move(bound));
         }
@@ -970,7 +1015,7 @@ class TableAlteration final {
   const Object& _before;
   TableBuilder _table;
   std::vector<Conversion> _conversions;
-  std::vector<Oid> _added;
+  std::vector<AddedColumn> _added;
   std::vector<Oid> _never_null;
   std::vector<Oid> _validated;
   std::vector<const ParsedConstraint*> _constraints;
@@ -1067,8 +1112,10 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
           read(static_cast<column_t>(column - definition.columns.data())));
       continue;
     }
-    auto check = Binder::BindOfRow(binder.context, after, *constraint.check,
-                                   LogicalType::BOOLEAN);
+    auto check =
+      RowBinder::BindOfRow(binder.context, binder.GetRunScope().get(), after,
+                           *constraint.check, LogicalType::BOOLEAN,
+                           RowBinder::kCheck);
     ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
       check, [&](BoundReferenceExpression& reference,
                  std::unique_ptr<Expression>& expression) {
@@ -1139,9 +1186,10 @@ BoundStatement BindRenamePart(Binder& binder, Oid oid, const Rename& rename) {
                      sdb::catalog::RequireColumn(table, rename.column.front()),
                      std::move(new_name));
       } else {
-        RenameConstraint(change, table,
-                         sdb::catalog::RequireConstraint(table, rename.name),
-                         std::move(new_name));
+        RenameConstraint(
+          change, table,
+          sdb::catalog::RequireConstraint(table, rename.name, "for table"),
+          std::move(new_name));
       }
     });
 }
@@ -1169,9 +1217,13 @@ void RenameViewColumn(const Change& change, const Object& view,
     }
   }
   if (!renamed) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("column \"", name, "\" of relation \"",
-                            view.header.name, "\" does not exist"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("column \"", name, "\" of relation \"", view.header.name,
+              "\" does not exist"),
+      ERR_HINT(sdb::catalog::CaseHint(
+        columns | std::views::transform(&sdb::catalog::ViewColumn::name),
+        name)));
   }
   renamed->name = std::string{rename.new_name};
   for (const auto& column : definition.columns) {

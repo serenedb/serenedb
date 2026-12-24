@@ -411,8 +411,10 @@ statement ok
 GRANT CREATE ON DATABASE ${__DATABASE__} TO PUBLIC;
 
 
+# Not to PUBLIC: a wrapper belongs to the whole server, and other files check at
+# the same time that their roles have no right on it.
 statement ok
-GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO PUBLIC;
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO pg_database_owner;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
@@ -524,7 +526,7 @@ DROP TABLESPACE ecdr_ts;
 
 
 statement ok
-REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM PUBLIC;
+REVOKE USAGE ON FOREIGN DATA WRAPPER postgres_fdw FROM pg_database_owner;
 
 
 statement ok

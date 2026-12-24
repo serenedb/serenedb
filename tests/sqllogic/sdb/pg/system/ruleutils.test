@@ -122,7 +122,7 @@ query
 SELECT pg_get_indexdef('rs.docs_idx'::regclass) AS def;
 ----
 def
-CREATE INDEX docs_idx ON rs.docs USING inverted (id, body rs.docs_text, emb ivf (metric=l2), lower(tag)) INCLUDE (j) WHERE (id > 0)
+CREATE INDEX docs_idx ON rs.docs USING inverted (id, body rs.docs_text, emb ivf (metric = 'l2'), lower(tag)) INCLUDE (j) WHERE (id > 0)
 
 
 query
@@ -316,7 +316,7 @@ FROM pg_proc WHERE pronamespace = 'rs'::regnamespace ORDER BY proname;
 ----
 proname	def
 add1	CREATE OR REPLACE FUNCTION rs.add1(x integer, y integer)\n RETURNS integer\n LANGUAGE sql\nAS $function$SELECT x + y$function$\n
-m	CREATE MACRO rs.m (a, b := 3) AS ((a + b));
+m	CREATE MACRO rs.m (a, b := 3) AS ((a + b))\n
 p	CREATE OR REPLACE PROCEDURE rs.p(IN x integer)\n LANGUAGE sql\nAS $procedure$SELECT 1$procedure$\n
 tf	CREATE OR REPLACE FUNCTION rs.tf(n integer)\n RETURNS TABLE(i integer, s text)\n LANGUAGE sql\nAS $function$SELECT n, 'x'$function$\n
 

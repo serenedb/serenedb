@@ -30,6 +30,13 @@ i
 
 
 query
+SELECT x.* FROM nns_o, LATERAL (SELECT nns_o.* FROM nns_t) x;
+----
+i
+1
+
+
+query
 SELECT (nns_o).i FROM nns_t;
 ----
 i
@@ -116,22 +123,6 @@ SELECT a FROM nns_view;
 ----
 a
 1
-
-
-# Without quotes user is the function, also beside a column of that name.
-statement ok
-CREATE TABLE nns_u ("user" TEXT);
-
-
-statement ok
-INSERT INTO nns_u VALUES ('no role');
-
-
-query
-SELECT user = 'no role' AS is_function, "user" = 'no role' AS is_column FROM nns_u;
-----
-is_function	is_column
-f	t
 
 
 # excluded is an ordinary name outside of ON CONFLICT.

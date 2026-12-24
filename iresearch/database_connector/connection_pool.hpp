@@ -195,8 +195,9 @@ class ConnectionPool final
     auto& runtime = irs::AsyncRuntime::Get();
     runtime.Delay(absl::ToChronoNanoseconds(next - now))
       .Then(runtime.Background(),
-            [weak = this->weak_from_this()] {
-              if (const auto self = weak.lock()) {
+            [&runtime, weak = this->weak_from_this()] {
+              if (const auto self =
+                    runtime.IsStopping() ? nullptr : weak.lock()) {
                 self->CloseExpired();
               }
             })

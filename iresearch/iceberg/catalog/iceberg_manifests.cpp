@@ -293,7 +293,7 @@ std::optional<IcebergManifestListEntry> WithoutFiles(
 
 void MergeManifests(const IcebergWriter& writer,
                     std::vector<IcebergManifestListEntry>& manifests) {
-  if (manifests.size() < 2 || !Merges(writer.context, writer.metadata)) {
+  if (!Merges(writer.context, writer.metadata)) {
     return;
   }
   const auto number = [&](std::string_view property, int64_t otherwise) {
@@ -301,7 +301,11 @@ void MergeManifests(const IcebergWriter& writer,
   };
   const auto least =
     std::max<size_t>(static_cast<size_t>(number(kLeast, kLeastDefault)), 2);
-  const auto bins = BinsOf(manifests, least, number(kTarget, kTargetDefault));
+  const auto target = number(kTarget, kTargetDefault);
+  if (manifests.size() < least) {
+    return;
+  }
+  const auto bins = BinsOf(manifests, least, target);
   std::vector<IcebergManifestListEntry> merged;
   for (const auto& bin : bins) {
     LoadEntries(writer.context, writer.metadata, bin);

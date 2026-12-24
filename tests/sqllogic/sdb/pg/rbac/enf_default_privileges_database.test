@@ -32,7 +32,7 @@ ALTER DEFAULT PRIVILEGES REVOKE CREATE ON SCHEMAS FROM edpd_vedernikoff;
 
 
 statement ok
-SET search_path TO edpd_other_${__DATABASE__}.public;
+USE edpd_other_${__DATABASE__};
 
 
 statement ok
@@ -40,7 +40,7 @@ ALTER DEFAULT PRIVILEGES GRANT CREATE ON SCHEMAS TO edpd_vedernikoff;
 
 
 statement ok
-RESET search_path;
+USE ${__DATABASE__};
 
 
 statement ok

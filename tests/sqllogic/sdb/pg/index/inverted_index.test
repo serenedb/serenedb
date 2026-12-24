@@ -310,24 +310,21 @@ query
 EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 query
 EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 query
 EXPLAIN (FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes USING inverted(b, c);
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 statement ok
@@ -339,10 +336,6 @@ EXPLAIN (ANALYZE, FORMAT compact) CREATE INDEX donsimon_idx ON biksalen_memes US
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
-RESULT_COLLECTOR (rows=0, time=0.000000s)
-  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    EXTENSION (rows=1, time=0.000000s)
-      EMPTY_RESULT (rows=0, time=0.000000s)
 
 
 # EXPLAIN ANALYZE must actually create the index
@@ -816,7 +809,7 @@ query
 EXPLAIN (FORMAT compact) CREATE INDEX dense_csv_idx ON dense_csv_ext USING inverted(a, b test_english, c test_english);
 ----
 QUERY PLAN
-EXTENSION
+CREATE_INDEX
   READ_CSV (est=13) Function: READ_CSV; Projections: a, b, c
 
 

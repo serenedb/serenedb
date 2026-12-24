@@ -175,6 +175,11 @@ struct RemoteObject {
   RemoteKind kind = RemoteKind::Table;
   RowIdentity row_identity = RowIdentity::None;
   bool primary_key = false;
+  bool named_only = false;
+};
+
+struct RemoteTypeDefinition final : TypeDefinition {
+  RemotePath path;
 };
 
 struct RemoteQuery {
@@ -271,6 +276,8 @@ template<typename T>
 using RemoteNames =
   irs::containers::NodeHashMap<RemoteName, T, RemoteNameHash, RemoteNameEqual>;
 
+using RemoteList = std::vector<std::shared_ptr<const RemoteObject>>;
+
 struct Described {
   std::shared_ptr<const RemoteObject> object;
   std::unique_ptr<const Object> as_object;
@@ -293,6 +300,7 @@ struct RemoteState {
   bool read_only = false;
   mutable absl::Mutex mutex;
   RemoteNames<Described> seen ABSL_GUARDED_BY(mutex);
+  RemoteNames<std::shared_ptr<const RemoteList>> listed ABSL_GUARDED_BY(mutex);
   std::vector<RemoteNames<Described>::node_type> replaced
     ABSL_GUARDED_BY(mutex);
   std::vector<RemotePath> changed ABSL_GUARDED_BY(mutex);
@@ -359,6 +367,11 @@ class Descriptions final {
                 absl::Duration max_staleness) ABSL_LOCKS_EXCLUDED(_mutex);
   std::shared_ptr<const RemoteObject> Put(NameSet set, const AsOf& as_of,
                                           RemoteObject object)
+    ABSL_LOCKS_EXCLUDED(_mutex);
+  std::shared_ptr<const RemoteObject> Last(const RemoteNameView& name)
+    ABSL_LOCKS_EXCLUDED(_mutex);
+  void ForEachIn(NameSet set, std::string_view schema,
+                 absl::FunctionRef<void(std::string_view)> found)
     ABSL_LOCKS_EXCLUDED(_mutex);
   std::shared_ptr<const RemoteObject> GetQuery(RemoteCall& call,
                                                RemoteSession& session,
@@ -489,7 +502,6 @@ class RunningServer final : public Running {
     duckdb::ClientContext& context, const Object& server)
     ABSL_LOCKS_EXCLUDED(_mutex);
   void Forget() ABSL_LOCKS_EXCLUDED(_mutex);
-  void Changed() final ABSL_LOCKS_EXCLUDED(_mutex) { Dropped(); }
   void Dropped() noexcept final ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
@@ -514,7 +526,8 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
 void SetSourceOption(const SourceKind& kind, Options& options,
                      std::string_view name, duckdb::Value value);
 const SourceKind& SourceKindOf(const Object& server);
-std::optional<RemotePath> DefaultNamespaceOf(const Object& server);
+std::optional<RemotePath> DefaultNamespaceOf(duckdb::ClientContext& context,
+                                             const Object& server);
 
 std::shared_ptr<ServerDefinition> AttachedServer(duckdb::ClientContext& context,
                                                  std::string_view attached,
@@ -552,12 +565,21 @@ const std::shared_ptr<const RemoteObject>& GetRemote(
 const Object* FindRemoteObject(duckdb::ClientContext& context,
                                const Object& server, const RemotePath& path,
                                NameSet set);
+inline const RemoteTypeDefinition* RemoteTypeOf(const Object& object) noexcept {
+  return object.header.kind == Kind::Type && object.header.oid == 0
+           ? static_cast<const RemoteTypeDefinition*>(object.definition.get())
+           : nullptr;
+}
 std::shared_ptr<const RemoteObject> DescribeRemoteQuery(
   duckdb::ClientContext& context, const Object& server, std::string_view text,
   bool in_transaction);
-void ListRemote(duckdb::ClientContext& context, const Object& server,
-                const RemotePath& parent,
-                absl::FunctionRef<void(RemoteObject)> found);
+void ListRemote(
+  duckdb::ClientContext& context, const Object& server,
+  const RemotePath& parent,
+  absl::FunctionRef<void(std::shared_ptr<const RemoteObject>)> found);
+void ForEachKnownRemote(const RemoteState& state, NameSet set,
+                        std::string_view schema,
+                        absl::FunctionRef<void(std::string_view)> found);
 bool HoldsRemote(duckdb::ClientContext& context, const Object& server,
                  uint64_t number);
 bool AskRemoteAgain(RemoteSession& session);
@@ -566,8 +588,7 @@ irs::pg::SqlErrorData NameExists(NameSet set, std::string_view name);
 irs::pg::SqlErrorData NameMissing(NameSet set, std::string_view name);
 void SkipOrThrow(duckdb::ClientContext& context, bool skips,
                  irs::pg::SqlErrorData problem);
-[[noreturn]] void ThrowNotEmpty(std::string_view schema,
-                                std::string_view hint);
+[[noreturn]] void ThrowNotEmpty(std::string_view schema, std::string_view hint);
 
 bool MadeRemoteFile(duckdb::ClientContext& context, std::string_view path);
 

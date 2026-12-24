@@ -214,6 +214,11 @@ class LogTest : public ::testing::Test {
     log.WriteSnapshot(covered, 0, segments, Records(holds), clean);
   }
 
+  void StartOver() const {
+    Log::StartOver(*_fs, _dir.string(),
+                   Log::ReadHead(*_fs, SnapshotPath().string())->number);
+  }
+
   struct Written {
     Lsn begin = 0;
     Lsn end = 0;
@@ -465,7 +470,6 @@ TEST_F(LogTest, ASnapshotIsReadAcrossBuilds) {
       const ::tests::FakeBuild writer{c.data, c.data, c.data};
       auto log = Open();
       Snapshot(*log, log->Append(Bytes(Payload('A'))), {Payload('A')}, true);
-      log->Clear();
     }
     const ::tests::FakeBuild reader{c.written, c.oldest, c.newest};
     ExpectRead(c, "snapshot", {Payload('A')});
@@ -604,7 +608,7 @@ TEST_F(LogTest, ASnapshotListsTheSegmentsItHolds) {
   EXPECT_THROW(std::ignore = Log::ReadSegments(*_fs, path), irs::SqlException);
 }
 
-TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
+TEST_F(LogTest, ACleanSnapshotIsReadWithTheLogThatGoesOnFromIt) {
   {
     auto log = Open();
     log->Append(Bytes(Half('A')));
@@ -613,6 +617,8 @@ TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
     log->Clear();
   }
   EXPECT_TRUE(std::filesystem::is_empty(_dir));
+  EXPECT_NE(Refusal().find("which is missing"), std::string::npos);
+  StartOver();
   {
     auto log = Open();
     EXPECT_TRUE(_replayed.clean);
@@ -622,30 +628,33 @@ TEST_F(LogTest, ACleanSnapshotStartsWithoutTheLog) {
   Open();
   EXPECT_FALSE(_replayed.clean);
   EXPECT_EQ(_records, (std::vector{Half('A'), Half('B'), Payload('C')}));
+  std::filesystem::remove_all(_dir);
+  EXPECT_NE(Refusal().find("which is missing"), std::string::npos);
 }
 
-TEST_F(LogTest, TheFirstSnapshotStartsAServerWithoutALog) {
+TEST_F(LogTest, TheFirstSnapshotComesWithItsLog) {
   const Log::Identity identity{.server_id = UniqueId::New(), .mock_nonce = {7}};
-  std::filesystem::create_directories(_dir);
   Log::Create(*_fs, _dir.string(), SnapshotPath().string(), identity, 42,
               Records(std::vector{Payload('A')}));
   const auto head = Log::ReadHead(*_fs, SnapshotPath().string());
   ASSERT_TRUE(head);
   EXPECT_EQ(head->identity, identity);
-  EXPECT_TRUE(head->clean);
+  EXPECT_FALSE(head->clean);
+  EXPECT_TRUE(std::filesystem::exists(Chunk(head->number)));
   {
     auto log = Open();
-    EXPECT_TRUE(_replayed.clean);
+    EXPECT_FALSE(_replayed.clean);
     EXPECT_EQ(_replayed.oids, 42);
     EXPECT_EQ(_records, std::vector{Payload('A')});
     log->Append(Bytes(Payload('B')));
   }
   Open();
-  EXPECT_FALSE(_replayed.clean);
   EXPECT_EQ(_records, (std::vector{Payload('A'), Payload('B')}));
+  std::filesystem::remove_all(_dir);
+  EXPECT_NE(Refusal().find("which is missing"), std::string::npos);
 }
 
-TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {
+TEST_F(LogTest, ALogThatStartsOverContinuesAfterTheSnapshot) {
   {
     auto log = Open();
     const auto a = log->Append(Bytes(Half('A')));
@@ -654,7 +663,7 @@ TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {
     log->Append(Bytes(Half('C')));
   }
   EXPECT_TRUE(std::filesystem::exists(Chunk(1)));
-  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  StartOver();
   EXPECT_FALSE(std::filesystem::exists(Chunk(1)));
   {
     auto log = Open();
@@ -664,16 +673,6 @@ TEST_F(LogTest, ADiscardedLogContinuesAfterTheSnapshot) {
   }
   Open();
   EXPECT_EQ(_records, (std::vector{Half('A'), Payload('D')}));
-}
-
-TEST_F(LogTest, NoLogIsDiscardedWithoutASnapshot) {
-  {
-    Open()->Append(Bytes(Payload('A')));
-  }
-  EXPECT_THROW(Log::Discard(*_fs, _dir.string(), SnapshotPath().string()),
-               irs::SqlException);
-  Open();
-  EXPECT_EQ(_records, std::vector{Payload('A')});
 }
 
 TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
@@ -703,7 +702,7 @@ TEST_F(LogTest, APinKeepsTheSnapshotItCopied) {
     Snapshot(*log, b, {Payload('A'), Payload('B')});
   }
   Log::Copy(*_fs, pin, SnapshotPath().string());
-  Log::Discard(*_fs, _dir.string(), SnapshotPath().string());
+  StartOver();
   Open();
   EXPECT_EQ(_records, std::vector{Payload('A')});
 }
@@ -856,12 +855,21 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   size_t started = 0;
   size_t synced = 0;
   size_t crashes = 0;
+  bool handed_over = false;
+  const auto start_over = [](duckdb::FileSystem& fs,
+                             const std::filesystem::path& root) {
+    Log::StartOver(fs, (root / "wal").string(),
+                   Log::ReadHead(fs, (root / "snapshot").string())->number);
+  };
   const auto crash = [&] {
     ++crashes;
     std::filesystem::remove_all(crashed);
     std::filesystem::copy(live, crashed,
                           std::filesystem::copy_options::recursive);
     duckdb::LocalFileSystem fs;
+    if (handed_over) {
+      start_over(fs, crashed);
+    }
     std::vector<std::string> records;
     Log log{fs, (crashed / "wal").string(), (crashed / "snapshot").string()};
     log.Replay([&](std::span<uint8_t> payload, duckdb::StorageVersion) {
@@ -908,9 +916,12 @@ TEST_F(LogTest, ACrashAtAnyStepLosesNothingThatWasSynced) {
   {
     auto log = open();
     log->WriteSnapshot(log->End(), 0, {}, first(5), true);
+    handed_over = true;
     log->Clear();
   }
   {
+    start_over(fs, live);
+    handed_over = false;
     auto log = open();
     append(*log);
   }

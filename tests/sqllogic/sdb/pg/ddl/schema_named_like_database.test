@@ -18,8 +18,8 @@ INSERT INTO snd_${__DATABASE__}.public.t VALUES (1), (2);
 statement error
 SELECT count(*) AS database_rows FROM snd_${__DATABASE__}.t;
 ----
-db error: ERROR: relation "snd_${__DATABASE__}.t" does not exist
-HINT: "snd_${__DATABASE__}" is a database. Write the schema too: snd_${__DATABASE__}.public.t.
+db error: ERROR: relation "snd_<slt:ignore>.t" does not exist
+HINT: "snd_<slt:ignore>" is a database. Write the schema too: snd_<slt:ignore>.public.t.
 
 
 statement ok
@@ -135,6 +135,16 @@ SELECT a, f FROM snd_${__DATABASE__}.public.in_schema;
 ----
 a	f
 7	207
+
+
+# The information_schema of another database names that one.
+query
+SELECT table_catalog = 'snd_${__DATABASE__}' AS tables,
+       (SELECT DISTINCT table_catalog = 'snd_${__DATABASE__}' FROM snd_${__DATABASE__}.information_schema.columns WHERE table_name = 'in_database') AS columns
+FROM snd_${__DATABASE__}.information_schema.tables WHERE table_name = 'in_database';
+----
+tables	columns
+t	t
 
 
 statement ok

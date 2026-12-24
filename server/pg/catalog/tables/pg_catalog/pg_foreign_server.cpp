@@ -25,7 +25,7 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/source.h"
+#include "catalog/print.h"
 #include "pg/catalog/tables/tables.h"
 
 using sdb::catalog::Kind;
@@ -42,14 +42,12 @@ constexpr SystemIndex kForeignServerIndexes[] = {
   {kPgForeignServerSql["srvname"], SystemLookup::Object},
 };
 
-std::optional<std::vector<std::string>> Options(const Object& server) {
-  const auto& kind = catalog::SourceKindOf(server);
+std::optional<std::vector<std::string>> Options(const Object& server,
+                                                SystemScan& scan) {
   std::vector<std::string> options;
-  for (const auto& [name, value] : server.As<ServerDefinition>().options) {
-    const auto* option = catalog::FindSourceOption(kind, name);
-    if (!option || !option->password) {
-      options.push_back(absl::StrCat(name, "=", value.ToString()));
-    }
+  for (const auto& [name, value] :
+       catalog::OptionsOf(scan.View(), server.As<ServerDefinition>())) {
+    options.push_back(absl::StrCat(name, "=", value.ToString()));
   }
   return NonEmpty(std::move(options));
 }

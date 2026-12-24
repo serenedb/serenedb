@@ -88,7 +88,7 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
           const auto& call = relation.Cast<duckdb::TableFunctionRef>()
                                .function->Cast<duckdb::FunctionExpression>();
           const auto& arguments = call.GetArguments();
-          if (call.GetName() != kIcebergScan || arguments.empty()) {
+          if (call.FunctionName() != kIcebergScan || arguments.empty()) {
             return;
           }
           const auto& argument = arguments.front().GetExpression();

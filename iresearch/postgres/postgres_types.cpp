@@ -220,6 +220,9 @@ duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
 }
 
 duckdb::LogicalType ToPostgres(const duckdb::LogicalType& type) {
+  if (type.HasBase()) {
+    return ToPostgres(type.Base());
+  }
   if (IsSame(type)) {
     return type;
   }
@@ -292,6 +295,9 @@ int32_t SridOf(const duckdb::LogicalType& type) {
 }
 
 std::string PostgresTypeName(const duckdb::LogicalType& type) {
+  if (type.HasBase()) {
+    return PostgresTypeName(type.Base());
+  }
   if (type.id() == duckdb::LogicalTypeId::GEOMETRY) {
     const auto srid = SridOf(type);
     return srid != 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")

@@ -54,6 +54,7 @@ add_library(
     text_tree_renderer_test.cpp
     tsdictionary_test.cpp
     variant_cast_test.cpp
+    catalog/builtin_test.cpp
     catalog/definition_io_test.cpp
     catalog/directory_test.cpp
     catalog/every_kind.cpp

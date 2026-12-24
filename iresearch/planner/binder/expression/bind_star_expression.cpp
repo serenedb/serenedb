@@ -426,7 +426,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 		return AnyColumnNotNull(bind_context.ColumnsOfStar(star));
 	}
 	// struct.*
-	auto struct_binding = bind_context.GetMatchingBinding(star.RelationName(), star.GetQueryLocation());
+	auto struct_binding = bind_context.GetMatchingBinding({.name = star.RelationName()}, star.GetQueryLocation());
 	if (!struct_binding) {
 		bind_context.NotFound(relation).Throw();
 	}
@@ -605,7 +605,14 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		auto new_expr = expr->Copy();
 		ReplaceStarExpression(new_expr, column.expression);
 		auto &source = column.source;
-		if (is_columns && GetResolvedColumnExpression(*column.expression)) {
+		if (!is_columns) {
+			if (const auto &alias = copied_star.GetAlias(); !alias.empty()) {
+				source.key = KeyLike(source, alias);
+				source.name = alias;
+			}
+		} else if (!GetResolvedColumnExpression(*column.expression)) {
+			source = {};
+		} else {
 			if (const auto pattern = new_expr->GetAlias(); !pattern.empty()) {
 				const auto alias_of = [&](const Identifier &name) {
 					return Identifier(

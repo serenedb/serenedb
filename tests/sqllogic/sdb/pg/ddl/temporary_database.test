@@ -289,7 +289,7 @@ ATTACH ':memory:' AS tmpdb_both_${__DATABASE__};
 statement error
 SELECT place FROM tmpdb_both_${__DATABASE__}.public.t;
 ----
-db error: ERROR: relation "tmpdb_both_${__DATABASE__}.public.t" does not exist<slt:ignore>
+db error: ERROR: relation "tmpdb_both_<slt:ignore>.public.t" does not exist<slt:ignore>
 
 
 statement ok

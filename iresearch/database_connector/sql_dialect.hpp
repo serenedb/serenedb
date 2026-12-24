@@ -74,6 +74,7 @@ struct SqlDialect {
   std::string_view text_collation;
   bool compares_nulls = false;
   bool nests_everything = false;
+  bool describes_commands = false;
   bool (*append_constant)(std::string& out, const duckdb::Value& value);
   void (*append_field)(std::string& out, std::string_view parent,
                        std::string_view name) = nullptr;

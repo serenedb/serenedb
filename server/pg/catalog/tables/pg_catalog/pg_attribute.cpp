@@ -26,6 +26,7 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/names.h"
 #include "connector/table_columns.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/tables/tables.h"

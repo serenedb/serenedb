@@ -27,6 +27,7 @@
 #include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
+#include "catalog/view.h"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -58,6 +59,7 @@ struct StoredIn {
   const sdb::catalog::Object& holder;
   LogicalType target = LogicalType::ANY;
   std::string_view parameter = {};
+  const sdb::catalog::CatalogView* view = nullptr;
 };
 
 struct StoredResult {
@@ -83,9 +85,11 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
                       const QueryNode& parsed);
 
-void CheckBody(Binder& binder, const sdb::catalog::Object& function);
+void CheckBody(Binder& binder, const sdb::catalog::CatalogView& view,
+               const sdb::catalog::Object& function);
 void BindAgain(ClientContext& context, const sdb::catalog::Object& object);
 
 LogicalType WithoutRemoteName(const LogicalType& type);
+[[noreturn]] void ThrowOfAnotherInstance();
 
 }  // namespace duckdb

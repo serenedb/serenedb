@@ -63,7 +63,7 @@ duckdb::LogicalType TSMULTIRANGE();
 duckdb::LogicalType TSTZMULTIRANGE();
 
 inline bool IsRange(const duckdb::LogicalType& type) {
-  switch (type.Oid()) {
+  switch (type.BaseOid()) {
     case kInt4Range:
     case kInt8Range:
     case kNumrange:
@@ -77,7 +77,7 @@ inline bool IsRange(const duckdb::LogicalType& type) {
 }
 
 inline bool IsMultirange(const duckdb::LogicalType& type) {
-  switch (type.Oid()) {
+  switch (type.BaseOid()) {
     case kInt4Multirange:
     case kInt8Multirange:
     case kNummultirange:

@@ -132,16 +132,16 @@ QueryResult::~QueryResult() {
 	Close();
 }
 
-void QueryResult::DeduplicateColumns(std::vector<std::string> &names, const std::string &separator) {
-	DeduplicateNames(
+bool QueryResult::DeduplicateColumns(std::vector<std::string> &names, const std::string &separator) {
+	return DeduplicateNames(
 	    names.size(), [&](idx_t i) -> const std::string & { return names[i]; },
 	    [&](idx_t i, std::string &&name) { names[i] = std::move(name); }, [](idx_t) { return true; }, separator);
 }
 
-void QueryResult::DeduplicateColumns(std::vector<Identifier> &names,
+bool QueryResult::DeduplicateColumns(std::vector<Identifier> &names,
                                      const std::function<bool(const Identifier &)> &can_rename,
                                      const std::string &separator) {
-	DeduplicateNames(
+	return DeduplicateNames(
 	    names.size(), [&](idx_t i) -> const std::string & { return names[i].GetIdentifierName(); },
 	    [&](idx_t i, std::string &&name) { names[i] = Identifier(std::move(name)); },
 	    [&](idx_t i) { return !can_rename || can_rename(names[i]); }, separator);

@@ -68,9 +68,8 @@ struct DomainNotNullRow {
   const DomainNotNull constraint;
 };
 
-std::string CheckText(const catalog::StoredExpression& check,
-                      const SystemScan& scan) {
-  return catalog::Printer{scan.View(), scan.Area().place}.Expression(*check);
+std::string CheckText(const auto& check, const SystemScan& scan) {
+  return scan.PrinterForReader().Expression(check);
 }
 
 struct EqualityOperator {
@@ -90,7 +89,7 @@ int32_t ComparedAs(const duckdb::LogicalType& type) {
   if (irs::pg::IsArrayDimension(type)) {
     return irs::pg::kAnyarray;
   }
-  const auto oid = irs::pg::CatalogTypeOid(type.WithoutDomain());
+  const auto oid = irs::pg::CatalogTypeOid(type.Base());
   return oid == irs::pg::kVarchar ? irs::pg::kText : static_cast<int32_t>(oid);
 }
 
@@ -125,11 +124,11 @@ constexpr std::tuple kNoForeignKey{
   Col<"confmatchtype">(kAlways<' '>),
 };
 
-constexpr auto kTable = Col<"conrelid">(
-  [](const auto& row) { return row.object.header.oid; });
+constexpr auto kTable =
+  Col<"conrelid">([](const auto& row) { return row.object.header.oid; });
 
-constexpr auto kDomain = Col<"contypid">(
-  [](const auto& row) { return row.object.header.oid; });
+constexpr auto kDomain =
+  Col<"contypid">([](const auto& row) { return row.object.header.oid; });
 
 constexpr auto kColumns = Col<"conkey">([](const auto& row) {
   return row.attnums.Of(row.table, row.constraint.columns);
@@ -176,7 +175,7 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
       return NonEmpty(AttnumsIn(row.table, *row.constraint.check));
     }),
     Col<"conbin">([](const auto& row, SystemScan& scan) {
-      return CheckText(row.constraint.check, scan);
+      return CheckText(*row.constraint.check, scan);
     }));
 
   static constexpr auto kNotNull = Shape<kSql, const TableRow>(
@@ -201,7 +200,8 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
       return row.constraint.referenced_table;
     }),
     Col<"confkey">([](const auto& row, SystemScan& scan) {
-      return AttnumsOf(Referenced(row, scan), row.constraint.referenced_columns);
+      return AttnumsOf(Referenced(row, scan),
+                       row.constraint.referenced_columns);
     }),
     Col<"conpfeqop">([](const auto& row, SystemScan& scan) {
       return Operators(row, Referenced(row, scan), true, false);
@@ -221,7 +221,7 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
   static constexpr auto kDomainCheck = Shape<kSql, const DomainRow>(
     kConstraint, kNoForeignKey, kDomain, Col<"contype">(kAlways<'c'>),
     Col<"conbin">([](const auto& row, SystemScan& scan) {
-      return CheckText(row.constraint.expression, scan);
+      return CheckText(row.constraint, scan);
     }));
 
   static constexpr auto kDomainNotNull = Shape<kSql, const DomainNotNullRow>(

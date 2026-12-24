@@ -90,7 +90,8 @@ class Store final : public catalog::Running,
                     public std::enable_shared_from_this<Store> {
  public:
   Store(catalog::Oid id, std::string path, bool read_only, LayoutPtr layout,
-        std::shared_ptr<const catalog::LocationUse> location = nullptr);
+        std::shared_ptr<const catalog::LocationUse> location = nullptr,
+        irs::SegmentDirectory::RenumberType renumber = nullptr);
   ~Store() final;
 
   Store(const Store&) = delete;
@@ -133,7 +134,8 @@ class Store final : public catalog::Running,
     void operator()(Store* store) const noexcept;
   };
   using ReindexClaim = std::unique_ptr<Store, ReindexReleaser>;
-  [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context);
+  [[nodiscard]] ReindexClaim ClaimReindex(duckdb::ClientContext& context,
+                                          bool waits);
 
   void PruneVersions(std::span<const Tick> running, Tick published);
   bool FreeVersions();

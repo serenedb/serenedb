@@ -24,10 +24,11 @@
 
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "catalog/instance_oids.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/version.h"
@@ -43,27 +44,13 @@ void AddNewOids(const Object& object, NewOids& numbers,
 class InstanceDirectory final {
  public:
   InstanceDirectory(duckdb::ClientContext& context, const std::string& path,
-                    std::string_view database, Oid place);
+                    std::string_view database, const Header& server);
 
   const VersionPtr& Version() const noexcept { return _version; }
 
  private:
-  class Oids final {
-   public:
-    Oids() = default;
-    ~Oids();
-    Oids(const Oids&) = delete;
-    Oids& operator=(const Oids&) = delete;
-
-    Oid Next();
-
-   private:
-    std::vector<Oid> _blocks;
-    Oid _next = 0;
-  };
-
   FileLock _lock;
-  Oids _oids;
+  std::shared_ptr<InstanceOids> _oids = std::make_shared<InstanceOids>();
   VersionPtr _version;
 };
 

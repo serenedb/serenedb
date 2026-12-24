@@ -99,8 +99,17 @@ duckdb::QualifiedName InEsSchema(std::string_view name) {
   return result;
 }
 
-std::optional<catalog::LocalRelation> FindEsTable(
-  const catalog::Lookup& lookup, std::string_view index, catalog::AclMode use) {
+catalog::Lookup LookupForCreate(duckdb::ClientContext& context,
+                                const catalog::RunScope* scope) {
+  const auto lookup = catalog::RunLookup(context, scope);
+  auto acting = lookup.ActsAs();
+  acting.lookups = &catalog::RoleAccess::System();
+  return {context, context.View(), lookup.Scope(), acting};
+}
+
+std::optional<catalog::LocalRelation> FindEsTable(const catalog::Lookup& lookup,
+                                                  std::string_view index,
+                                                  catalog::AclMode use) {
   const auto name = InEsSchema(index);
   auto found = lookup.FindRelation({.name = name, .use = use});
   auto* table = found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
@@ -336,19 +345,22 @@ constexpr std::tuple kMappings{Col{"mappings", std::identity{}}};
 void CreateTextIndex(duckdb::ClientContext& context,
                      const catalog::RunScope* scope, std::string_view index,
                      std::span<const std::string_view> text_columns) {
+  const auto create = [&](duckdb::CreateStatement&& statement) {
+    const auto binder = duckdb::Binder::CreateBinder(context);
+    binder->Enter(binder->NewScope(LookupForCreate(context, scope)));
+    duckdb::RunStatement(*binder, std::move(statement));
+  };
   const auto tokenizer = InEsSchema(kTextTokenizer);
-  if (!catalog::RunLookup(context, scope)
+  if (!LookupForCreate(context, scope)
          .Find(catalog::NameSet::Dictionaries, {.name = tokenizer})) {
     auto info = std::make_unique<duckdb::CreateDictionaryInfo>();
     info->name = tokenizer;
     info->stages =
       duckdb::Parser::GetBuiltinParser().ParseSingleExpression(kTextStages);
     for (const auto* feature : {"frequency", "position", "norm"}) {
-      info->options.emplace(feature,
-                            duckdb::ConstantExpression::Boolean(true));
+      info->options.emplace(feature, duckdb::ConstantExpression::Boolean(true));
     }
-    duckdb::RunStatement(context, scope,
-                         duckdb::CreateStatement{std::move(info)});
+    create(duckdb::CreateStatement{std::move(info)});
   }
 
   auto info = std::make_unique<duckdb::CreateIndexInfo>();
@@ -363,8 +375,7 @@ void CreateTextIndex(duckdb::ClientContext& context,
       .opclass = tokenizer,
     });
   }
-  duckdb::RunStatement(context, scope,
-                       duckdb::CreateStatement{std::move(info)});
+  create(duckdb::CreateStatement{std::move(info)});
 }
 
 bool CreateEsIndex(duckdb::ClientContext& context,
@@ -372,15 +383,17 @@ bool CreateEsIndex(duckdb::ClientContext& context,
   ValidateIndexName(data.index);
   const auto request = ParseCreateIndexBody(data.index, data.body);
   const auto* scope = data.scope.get();
-  const auto lookup = catalog::RunLookup(context, scope);
 
   const duckdb::QualifiedName schema{duckdb::Identifier{kEsSchema}};
-  if (!lookup.Find(catalog::NameSet::Schemas, {.name = schema})) {
+  if (!catalog::RunLookup(context, scope)
+         .Find(catalog::NameSet::Schemas,
+               {.name = schema, .use = catalog::AclMode::Create})) {
     auto info = std::make_unique<duckdb::CreateSchemaInfo>();
     info->name = schema;
     duckdb::RunStatement(context, scope,
                          duckdb::CreateStatement{std::move(info)});
-  } else if (FindEsTable(lookup, data.index, catalog::AclMode::NoRights)) {
+  } else if (FindEsTable(LookupForCreate(context, scope), data.index,
+                         catalog::AclMode::NoRights)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
                     ERR_MSG("index [", data.index, "] already exists"));
   }
@@ -471,9 +484,10 @@ bool RefreshEsIndex(duckdb::ClientContext& context,
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   if (const auto& place = context.View().Find(lookup.Scope().place);
       place && place->header.kind == catalog::Kind::Server) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
-                    ERR_MSG("cannot run es_refresh on database \"",
-                            place->header.name, "\": it is attached read-only"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot run es_refresh on database \"", place->header.name,
+              "\": it is attached read-only"));
   }
   if (!data.index.empty()) {
     GetEsTable(lookup, data.index, catalog::AclMode::Maintain);
@@ -498,8 +512,8 @@ duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   const auto place = lookup.Scope().place;
   const auto directory = pg::DirectoryView(context, place);
   const auto& view = directory ? *directory : context.View();
-  const auto schema = view.VersionOf(place).Find(
-    {place, catalog::NameSet::Schemas, kEsSchema});
+  const auto schema =
+    view.VersionOf(place).Find({place, catalog::NameSet::Schemas, kEsSchema});
   catalog::Observer observer{view, catalog::RunRole(context, input.scope)};
   std::vector<EsIndexRow> rows;
   view.ForEachIn(schema, catalog::NameSet::Relations,
@@ -1355,8 +1369,8 @@ void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
 
   loader.AddFunction(
     duckdb::ListingFunction<kAcknowledged, ListOnce<CreateEsIndex>,
-                            BindIndexChange>(
-      "es_create_index", TextArguments({"index", "body"})));
+                            BindIndexChange>("es_create_index",
+                                             TextArguments({"index", "body"})));
   loader.AddFunction(
     duckdb::ListingFunction<kAcknowledged, ListOnce<DropEsIndex>,
                             BindIndexChange>("es_drop_index",

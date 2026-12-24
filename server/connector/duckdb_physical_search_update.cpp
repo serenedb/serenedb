@@ -76,8 +76,9 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     _row_id{child.GetTypes().size() - 1},
     _row_id_handling{update.row_id_handling},
     _patch{!update.update_is_del_and_insert} {
+  const auto& definition = table.As<catalog::TableDefinition>();
   const auto columns =
-    RowColumns(table.As<catalog::TableDefinition>()) |
+    RowColumns(definition) |
     std::views::transform([](const catalog::Column& c) { return &c; }) |
     std::ranges::to<std::vector>();
   const bool whole_row = !_patch || _return_chunk;
@@ -91,9 +92,8 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
   }
   for (size_t i = 0; i != update.columns.size(); ++i) {
     const auto index = update.columns[i].index;
-    const auto input = update.expressions[i]
-                         ->Cast<duckdb::BoundReferenceExpression>()
-                         .Index();
+    const auto input =
+      update.expressions[i]->Cast<duckdb::BoundReferenceExpression>().Index();
     if (_patch && i < update.update_column_count) {
       const auto& column = *columns[index];
       _patched.emplace_back(column.storage, column.type, input, column.name);
@@ -106,6 +106,19 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     }
     if (whole_row) {
       _new_row[index] = input;
+    }
+  }
+  _keeps_references =
+    !_patch &&
+    absl::c_any_of(
+      definition.constraints, [](const catalog::Constraint& constraint) {
+        return constraint.type == catalog::Constraint::Type::Foreign &&
+               !constraint.validated;
+      });
+  if (_keeps_references) {
+    _assigned.reserve(update.update_column_count);
+    for (size_t i = 0; i != update.update_column_count; ++i) {
+      _assigned.push_back(columns[update.columns[i].index]->storage);
     }
   }
   if (update.capture_old_rows) {
@@ -187,6 +200,11 @@ duckdb::SinkResultType SereneDBSearchUpdate::Sink(
   } else {
     gstate.removed.Add(chunk.data[_row_id], lstate.positions);
     lstate.checker->Check(new_row);
+    if (_keeps_references) {
+      context.client.Transaction().Writes().KeepReferences(
+        context.client, gstate.table.store, new_row, gstate.table.column_ids,
+        chunk.data[_row_id], _assigned);
+    }
     lstate.rows.Append(context.client, gstate.table, new_row);
   }
 

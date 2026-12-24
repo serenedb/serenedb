@@ -53,6 +53,7 @@
 #include "catalog/definition.h"
 #include "catalog/secret.h"
 #include "catalog/view.h"
+#include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
@@ -821,7 +822,8 @@ size_t Limiter::Available() {
 }
 
 AIQuery& AIQuery::Get(duckdb::ClientContext& context) {
-  auto& query = *context.registered_state->GetOrCreate<AIQuery>("sdb_ai_query");
+  auto& query = *ConnectionContext::Get(context).ai_query.Get(
+    [] { return std::make_shared<AIQuery>(); });
   if (!query._active.load(std::memory_order_acquire)) {
     absl::MutexLock lock{&query._mutex};
     if (!query._active.load(std::memory_order_relaxed)) {
@@ -855,15 +857,6 @@ void AIQuery::Begin(duckdb::ClientContext& context) {
   limiter.Reset(settings.concurrency);
   _targets.clear();
   _active.store(true, std::memory_order_release);
-}
-
-void AIQuery::QueryBegin(duckdb::ClientContext& context) {
-  absl::MutexLock lock{&_mutex};
-  Begin(context);
-}
-
-void AIQuery::QueryEnd(duckdb::ClientContext&) {
-  _active.store(false, std::memory_order_release);
 }
 
 const AIQuery::Target& AIQuery::Resolve(duckdb::ClientContext& context,

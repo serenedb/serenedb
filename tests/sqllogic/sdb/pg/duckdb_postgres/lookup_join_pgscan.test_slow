@@ -47,13 +47,13 @@ query
 EXPLAIN (FORMAT compact) SELECT title, n FROM ljpg_keyed_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(ljpg_keyed_idx.tableoid) ASC LIMIT 5;
 ----
 QUERY PLAN
-LOOKUP_JOIN (est=5) Key: ctid
+LOOKUP_JOIN (est=5) Key: id
   LOOKUP_JOIN (est=5) Key: iresearch_pk
     TOP_N (est=5) Top: 5; Order By: #0 ASC
-      IRESEARCH_SCAN (est=600) Index: ljpg_keyed_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
+      IRESEARCH_SCAN (est=600) Index: pg_temp.ljpg_keyed_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
         Index Filter:
           Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: ljpg_keyed_idx; Projections: n, pk
+    IRESEARCH_SCAN (est=5) Index: pg_temp.ljpg_keyed_idx; Projections: n, pk
   INDEX_SOURCE (est=5) Projections: title
 
 query
@@ -63,8 +63,8 @@ QUERY PLAN
 LOOKUP_JOIN (est=2500) Key: ctid
   LOOKUP_JOIN (est=2500) Key: iresearch_pk
     STREAMING_LIMIT (est=0) Limit: 2500; Offset: 7
-      IRESEARCH_SCAN (est=3000) Index: ljpg_unkeyed_idx; Projections: iresearch_pk
-    IRESEARCH_SCAN (est=2500) Index: ljpg_unkeyed_idx; Projections: n, pk
+      IRESEARCH_SCAN (est=3000) Index: pg_temp.ljpg_unkeyed_idx; Projections: iresearch_pk
+    IRESEARCH_SCAN (est=2500) Index: pg_temp.ljpg_unkeyed_idx; Projections: n, pk
   INDEX_SOURCE (est=2500) Projections: title
 
 query

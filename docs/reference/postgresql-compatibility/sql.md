@@ -813,7 +813,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 |------------------------------------|---------------|---------|
 | pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
 | pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
-| pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form |
+| pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form, each name without its schema where the `search_path` leads to it |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |
 | pg_get_functiondef                 | Yes           | A body given as a string is printed as written, a `RETURN` or `BEGIN ATOMIC` body in SereneDB's form. A macro is printed as `CREATE MACRO` |
@@ -993,7 +993,7 @@ Most parts extracted by the [`date_part` function](../sql/functions/date-and-tim
 
 ### Resolution of Type Names in the Schema
 
-For [`CREATE TABLE` statements](../sql/statements/create-table.md), SereneDB attempts to resolve type names in the schema where a table is created. For example:
+SereneDB looks for the type of a column along the `search_path`, as PostgreSQL does, and then in the schema of the table, in [`CREATE TABLE`](../sql/statements/create-table.md) and in `ALTER TABLE`. For example:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_011" />
 

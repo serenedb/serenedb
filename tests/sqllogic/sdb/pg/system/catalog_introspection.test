@@ -37,6 +37,7 @@ schema_name
 information_schema
 pg_catalog
 public
+sdb_docs
 
 
 # information_schema.tables: list user tables
@@ -137,7 +138,7 @@ WHERE event_object_schema = 'public'
 trigger_name	timing	manipulation	action	condition
 
 
-# information_schema.routines: no user routines
+# information_schema.routines: no user routines, sdb_docs is a schema of the server
 
 query
 SELECT
@@ -148,7 +149,7 @@ SELECT
   r.data_type
 FROM information_schema.routines r
 WHERE r.routine_schema NOT IN ('sys', 'information_schema',
-                               'pg_catalog', 'performance_schema')
+                               'pg_catalog', 'performance_schema', 'sdb_docs')
 ORDER BY r.routine_schema, r.routine_name
 ----
 id	routine_schema	name	routine_type	data_type

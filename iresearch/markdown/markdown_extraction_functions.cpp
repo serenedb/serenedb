@@ -294,7 +294,6 @@ void MarkdownExtractionFunctions::Register(BuiltinFunctions &loader) {
 	const auto add = [&](ScalarFunction function, std::string description, std::string example) {
 		loader.AddFunction(std::move(function))
 		    .descriptions.push_back({
-		        .parameter_names = {"markdown"},
 		        .description = std::move(description),
 		        .examples = {std::move(example)},
 		        .categories = {"markdown"},
@@ -377,19 +376,16 @@ void MarkdownExtractionFunctions::Register(BuiltinFunctions &loader) {
 
 	loader.AddFunction(std::move(sections_set)).descriptions = {
 	    {
-	        .parameter_names = {"markdown"},
 	        .description = "Extract all sections from Markdown content.",
 	        .examples = {"md_extract_sections('# Header\nContent')"},
 	        .categories = {"markdown"},
 	    },
 	    {
-	        .parameter_names = {"markdown", "min_level", "max_level"},
 	        .description = "Extract sections within a heading level range from Markdown content.",
 	        .examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2)"},
 	        .categories = {"markdown"},
 	    },
 	    {
-	        .parameter_names = {"markdown", "min_level", "max_level", "content_mode"},
 	        .description = "Extract sections with specified level range and content mode.",
 	        .examples = {"md_extract_sections('# Header\n## Sub\nContent', 1, 2, 'minimal')"},
 	        .categories = {"markdown"},

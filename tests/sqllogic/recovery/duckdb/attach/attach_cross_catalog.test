@@ -21,12 +21,9 @@ CREATE INDEX db1.public.index ON test(a)
 statement ok
 CREATE TYPE db1.public.mood AS ENUM('ok', 'sad', 'happy');
 
-# serened looks a type up from where the statement is written, so the one of db1 is named in full, also for a table of db1
-statement error type "mood" does not exist
-CREATE TABLE db1.public.integers(i mood)
-
+# the type of a column is also looked up in the schema of its table
 statement ok
-CREATE TABLE db1.public.integers(i db1.public.mood)
+CREATE TABLE db1.public.integers(i mood)
 
 statement error does not exist
 CREATE TABLE integers(i mood)

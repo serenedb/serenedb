@@ -26,9 +26,14 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/query_node.hpp>
+#include <iresearch/parser/reference.hpp>
+#include <iresearch/parser/result_modifier.hpp>
+#include <span>
 #include <string>
+#include <vector>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/view.h"
@@ -42,19 +47,32 @@ enum class Script : uint8_t {
 
 class Printer final {
  public:
-  Printer(const CatalogView& view, Oid home) noexcept
-    : _view{view}, _home{home} {}
+  Printer(const CatalogView& view, Oid home,
+          duckdb::ClientContext* context = nullptr) noexcept
+    : _view{view}, _context{context}, _home{home} {}
+  explicit Printer(const Lookup& reader, bool pretty = false) noexcept
+    : _view{reader.View()},
+      _reader{&reader},
+      _context{&reader.Context()},
+      _home{reader.Scope().place},
+      _pretty{pretty} {}
 
   const CatalogView& View() const noexcept { return _view; }
-  Oid Home() const noexcept { return _home; }
+  Printer Whole() const noexcept { return {_view, _home, _context}; }
 
+  std::span<const ViewColumn> ColumnsOf(const Object& view) const;
   duckdb::QualifiedName NameOf(const Object& object, Oid part = 0) const;
+  duckdb::QualifiedName NameOf(Oid place,
+                               const duckdb::SeenRelation& builtin) const;
+  duckdb::QualifiedName SubjectOf(const Object& object) const;
+  void Shorten(std::vector<duckdb::OrderByNode>& orders) const;
   std::string Name(const Object& object) const;
   std::string Signature(const Object& function) const;
   std::string ArgumentTypes(const Object& function) const;
   std::string Type(const duckdb::LogicalType& type) const;
   std::string SqlType(const duckdb::LogicalType& type) const;
   std::string Expression(const duckdb::ParsedExpression& expression) const;
+  std::string Expression(const DomainCheck& check) const;
   std::string Query(const duckdb::QueryNode& query) const;
 
   std::string Create(const Object& object, Script part = Script::Whole) const;
@@ -68,14 +86,19 @@ class Printer final {
   std::string KeyIndex(const Object& table, const Constraint& key) const;
   std::string IndexElement(const Object& index, size_t position) const;
   std::string IndexAttribute(const Object& index, size_t position) const;
+  std::string IndexAttributeName(const Object& index, size_t position) const;
   std::string Arguments(const Object& function, bool defaults) const;
   std::string Result(const Object& function) const;
 
  private:
   const CatalogView& _view;
+  const Lookup* _reader = nullptr;
+  duckdb::ClientContext* _context = nullptr;
   Oid _home;
+  bool _pretty = false;
 };
 
 std::string ScheduleText(const JobSchedule& schedule);
+Options OptionsOf(const CatalogView& view, const ServerDefinition& server);
 
 }  // namespace sdb::catalog

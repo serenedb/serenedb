@@ -1225,19 +1225,19 @@ SELECT * FROM t;
 statement error
 CREATE VIEW v_bad AS WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH upd AS (UPDATE t SET j = 0 RETURNING i) SELECT * FROM upd;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH del AS (DELETE FROM t RETURNING i) SELECT * FROM del;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 # The outer SELECT must observe rows inserted by a DML CTE in the same WITH clause.

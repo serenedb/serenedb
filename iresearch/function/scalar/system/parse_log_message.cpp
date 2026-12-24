@@ -2,7 +2,6 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/logging/log_manager.hpp"

@@ -66,7 +66,6 @@ constexpr const char* kPlainOptions[] = {
   "http_proxy_password",
   "extra_http_headers",
 };
-constexpr int64_t kRenewalMarginMs = 5 * 60 * 1000;
 constexpr int64_t kFallbackLifetimeMs = 900 * 1000;
 
 int64_t NowMs() {
@@ -466,13 +465,6 @@ std::vector<sdb::catalog::SecretProvider> HfProviders() {
 }
 
 }  // namespace
-
-bool Expiring(const duckdb::KeyValueSecret& secret) {
-  duckdb::Value expiration;
-  return secret.TryGetValue("expiration_epoch_ms", expiration) &&
-         !expiration.IsNull() &&
-         NowMs() + kRenewalMarginMs >= expiration.GetValue<int64_t>();
-}
 
 void RegisterSecrets(duckdb::BuiltinFunctions& loader) {
   const auto add = [&](std::string_view name,

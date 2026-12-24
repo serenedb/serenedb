@@ -43,6 +43,7 @@
 #include <variant>
 
 #include "catalog/builtin.h"
+#include "catalog/names.h"
 #include "catalog/plan_uses.h"
 #include "catalog/references.h"
 #include "catalog/remote_plan.h"
@@ -69,15 +70,25 @@ using catalog::LocalRelation;
 using catalog::RemoteRelation;
 using catalog::SystemRelation;
 
+bool HasRows(const catalog::Relation& relation) noexcept {
+  switch (KindOf(relation)) {
+    case Kind::Sequence:
+    case Kind::Type:
+      return false;
+    case Kind::Index: {
+      const auto* local = std::get_if<LocalRelation>(&relation);
+      return local && local->part == 0;
+    }
+    default:
+      return true;
+  }
+}
+
 const catalog::Object& HostOf(const LocalRelation& relation) {
   const auto& object = *relation.object;
   return object.header.kind == Kind::Index
            ? *relation.version->Find(object.header.parent)
            : object;
-}
-
-const catalog::TableDefinition* TableOf(const LocalRelation& relation) {
-  return HostOf(relation).If<catalog::TableDefinition>();
 }
 
 search::Store& StoreOf(const LocalRelation& relation) {
@@ -245,9 +256,10 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                                      const catalog::Object& table,
                                      duckdb::LogicalInsert& insert,
                                      duckdb::PhysicalOperator& child) {
+  const auto* scope = insert.scope.get();
   if (insert.action_type == duckdb::OnConflictAction::THROW) {
     auto& result = planner.Make<SereneDBSearchInsert>(
-      table, RowRules{context, table}, std::move(insert.types),
+      table, RowRules{context, scope, table}, std::move(insert.types),
       insert.estimated_cardinality, insert.return_chunk);
     result.children.emplace_back(child);
     ShareScanPayloads(child);
@@ -272,8 +284,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                            column.name);
     }
   }
-  auto rules = replace ? RowRules{context, table, insert.set_columns}
-                       : RowRules{context, table};
+  auto rules = replace ? RowRules{context, scope, table, insert.set_columns}
+                       : RowRules{context, scope, table};
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
     insert.estimated_cardinality, insert.return_chunk, replace, in_place,
@@ -290,7 +302,8 @@ duckdb::PhysicalOperator& PlanUpdate(duckdb::ClientContext& context,
   const auto assigned =
     std::span{update.columns}.first(update.update_column_count);
   auto& result = planner.Make<SereneDBSearchUpdate>(
-    table, RowRules{context, table, assigned}, update, child);
+    table, RowRules{context, update.scope.get(), table, assigned}, update,
+    child);
   ShareScanPayloads(child);
   return result;
 }
@@ -357,16 +370,21 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
   };
   switch (action.action_type) {
     case duckdb::MergeActionType::MERGE_UPDATE: {
-      duckdb::LogicalUpdate update{merge.relation};
+      duckdb::LogicalUpdate update{merge.relation, merge.scope};
       update.expressions.reserve(action.expressions.size());
       result->expressions.reserve(action.expressions.size() +
                                   input.types.size() - merge.row_id_start);
       for (size_t i = 0; i != action.expressions.size(); ++i) {
         auto& value = action.expressions[i];
+        if (value->GetExpressionType() ==
+            duckdb::ExpressionType::VALUE_DEFAULT) {
+          update.expressions.push_back(std::move(value));
+          continue;
+        }
         cast_to(value, action.columns[i].index);
         update.expressions.push_back(
           std::make_unique<duckdb::BoundReferenceExpression>(
-            value->GetReturnType(), i));
+            value->GetReturnType(), result->expressions.size()));
         result->expressions.push_back(std::move(value));
       }
       absl::c_move(RowIdReferences(merge, input),
@@ -381,7 +399,8 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
     }
     case duckdb::MergeActionType::MERGE_DELETE: {
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
-      duckdb::LogicalDelete del{merge.relation, duckdb::TableIndex{0}};
+      duckdb::LogicalDelete del{merge.relation, merge.scope,
+                                duckdb::TableIndex{0}};
       del.expressions = RowIdReferences(merge, input);
       del.return_chunk = merge.return_chunk;
       del.return_columns.reserve(merge.delete_return_columns.size());
@@ -400,11 +419,14 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
     }
     case duckdb::MergeActionType::MERGE_INSERT: {
       for (size_t i = 0; i != action.expressions.size(); ++i) {
-        cast_to(action.expressions[i], i);
+        cast_to(action.expressions[i],
+                action.columns.empty() ? i : action.columns[i].index);
       }
       result->expressions = std::move(action.expressions);
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
-      duckdb::LogicalInsert insert{merge.relation, duckdb::TableIndex{0}};
+      duckdb::LogicalInsert insert{merge.relation, merge.scope,
+                                   duckdb::TableIndex{0}};
+      insert.columns = std::move(action.columns);
       insert.return_chunk = merge.return_chunk;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
@@ -424,6 +446,10 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
 }
 
 }  // namespace
+
+const catalog::TableDefinition* TableOf(const LocalRelation& relation) {
+  return HostOf(relation).If<catalog::TableDefinition>();
+}
 
 uint32_t PositionOf(const catalog::TableDefinition& table, catalog::Oid oid) {
   const auto* column = ColumnOf(table, oid);
@@ -456,8 +482,30 @@ std::string_view NameOf(const catalog::Relation& relation) noexcept {
     relation);
 }
 
+Kind KindOf(const catalog::Relation& relation) noexcept {
+  return std::visit(
+    absl::Overload{
+      [](const LocalRelation& local) {
+        return local.part == 0 ? local.object->header.kind : Kind::Index;
+      },
+      [](const RemoteRelation& remote) {
+        const auto& object = *remote.object;
+        if (object.kind == catalog::RemoteKind::Index) {
+          return Kind::Index;
+        }
+        return object.text.empty() && object.refused.empty() ? Kind::Table
+                                                             : Kind::View;
+      },
+      [](const SystemRelation& system) { return system.object->header.kind; },
+    },
+    relation);
+}
+
 std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
                                       const catalog::Relation& relation) {
+  if (!HasRows(relation)) {
+    catalog::ThrowCannotOpen(NameOf(relation), KindOf(relation));
+  }
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
@@ -498,16 +546,11 @@ std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
 RelationScan ScanOf(duckdb::ClientContext& context,
                     const catalog::Relation& relation,
                     const duckdb::BoundAtClause* at) {
+  SDB_ASSERT(HasRows(relation));
   SDB_ASSERT(!at || std::holds_alternative<RemoteRelation>(relation));
   return std::visit(
     absl::Overload{
       [&](const LocalRelation& local) {
-        if (local.part != 0) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-            ERR_MSG("cannot open relation \"", NameOf(relation), "\""),
-            ERR_DETAIL("This operation is not supported for indexes."));
-        }
         return RelationScan{
           .function = CreateIResearchScanFunction(),
           .bind_data = BindScan(context, local),
@@ -622,9 +665,8 @@ std::vector<duckdb::ColumnSegmentInfo> SegmentsOf(
   if (!local) {
     return {};
   }
-  return SegmentsOf(
-    *context.Transaction().Writes().Read(context, StoreOf(*local)).version,
-    ColumnsOf(context, relation), details);
+  return SegmentsOf(*StoreOf(*local).State(), ColumnsOf(context, relation),
+                    details);
 }
 
 bool UpdatesInPlace(duckdb::ClientContext& context,

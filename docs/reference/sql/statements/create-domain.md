@@ -55,12 +55,13 @@ DROP DOMAIN [ IF EXISTS ] name [, ...] [ RESTRICT | CASCADE ]
 
 A `CHECK` expression refers to the value being checked as `VALUE`. A constraint without a name is named `<domain>_check` or `<domain>_not_null`, with a number added when that name is taken. `COLLATE` is allowed only for a text base type.
 
-A column or a value of a domain over a built-in type is described by the base type: to clients, in `pg_attribute` and `information_schema.columns`, and by `pg_typeof`. A domain over an enum or a composite type is described by the domain itself. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains` and `domain_constraints` list domains and their constraints.
+`pg_typeof` and `pg_attribute` show a column or a value of a domain with the domain, clients receive it with its base type, and `information_schema.columns` lists both: the base type in `data_type` and the domain in `domain_name`. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains` and `domain_constraints` list domains and their constraints, and `column_domain_usage` lists the columns that use them.
+
+A function or an operator takes a value of a domain as a value of the base type. What it computes has the base type too, so `-price` can be negative although the domain of `price` forbids it, and is checked where it becomes a value of the domain, for example when it is stored. The domain stays where a value is returned as it is, as by `first_value`, and in the result of a function that is declared with it. With an overload for the domain and another one for its base type, a value of the domain calls the one for the domain.
 
 ## Limitations
 
 - `ALTER DOMAIN ... ADD CONSTRAINT` without `NOT VALID`, `ALTER DOMAIN ... ADD CONSTRAINT ... NOT NULL`, `ALTER DOMAIN ... SET NOT NULL` and `ALTER DOMAIN ... VALIDATE CONSTRAINT` are not supported.
 - A domain cannot be defined over a domain of another database.
 - A type alias (`CREATE TYPE name AS type`) cannot be defined over a domain.
-- `information_schema.column_domain_usage` does not list a column of a domain over a built-in type.
 - A query parameter cast to a domain (`$1::name`) is not checked until a table stores it.

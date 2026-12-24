@@ -77,6 +77,15 @@ namespace {
 
 constexpr auto kNoSlot = duckdb::DConstants::INVALID_INDEX;
 
+template<typename Visit>
+void ForEachRead(std::span<const ColumnId> columns, const NewColumn& added,
+                 Visit&& visit) {
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundReferenceExpression>(
+    *added.value, [&](const duckdb::BoundReferenceExpression& reference) {
+      visit(columns[reference.Index()]);
+    });
+}
+
 struct Rewrite {
   Rewrite(duckdb::ClientContext& context, const catalog::Object& table,
           std::span<const NewColumn> added, pg::ProgressMetrics* progress)
@@ -84,20 +93,26 @@ struct Rewrite {
       store{std::static_pointer_cast<search::Store>(table.running)},
       added{added},
       progress{progress} {
+    irs::containers::FlatHashSet<ColumnId> known;
+    for (const auto& column : added) {
+      known.insert(column.storage);
+    }
+    const auto read = [&](ColumnId id, const duckdb::LogicalType& type) {
+      if (known.insert(id).second) {
+        column_ids.push_back(id);
+        column_types.push_back(type);
+      }
+    };
     for (const auto& column :
          RowColumns(table.As<catalog::TableDefinition>())) {
-      column_ids.emplace_back(column.storage);
-      column_types.push_back(column.type);
+      read(column.storage, column.type);
     }
-  }
-
-  template<typename Visit>
-  void ForEachRead(const NewColumn& column, Visit&& visit) const {
-    duckdb::ExpressionIterator::VisitExpression<
-      duckdb::BoundReferenceExpression>(
-      *column.value, [&](const duckdb::BoundReferenceExpression& reference) {
-        visit(column_ids[reference.Index()]);
-      });
+    const auto layout = store->CurrentLayout();
+    for (const auto* parts : {&layout->Committed(), &layout->Added()}) {
+      for (const auto& column : parts->columns) {
+        read(column.id, column.type);
+      }
+    }
   }
 
   duckdb::ClientContext& context;
@@ -168,18 +183,6 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
       plan.scanned.insert(column);
     }
   }
-  if (kept != irs::SegmentPart::Columns) {
-    irs::containers::FlatHashSet<ColumnId> written{rewrite.column_ids.begin(),
-                                                   rewrite.column_ids.end()};
-    for (const auto& column : rewrite.added) {
-      written.insert(column.storage);
-    }
-    for (const auto column : config.table_columns) {
-      if (!written.contains(column)) {
-        plan.carried.push_back(column);
-      }
-    }
-  }
   if (kept == irs::SegmentPart::Index) {
     for (const auto column : StoredColumns(config)) {
       if (!config.table_columns.contains(column)) {
@@ -201,8 +204,8 @@ ColumnPlan PlanColumns(const Rewrite& rewrite,
     }
   }
   for (const auto& column : rewrite.added) {
-    rewrite.ForEachRead(column,
-                        [&](ColumnId read) { plan.scanned.insert(read); });
+    ForEachRead(rewrite.column_ids, column,
+                [&](ColumnId read) { plan.scanned.insert(read); });
   }
   return plan;
 }
@@ -230,12 +233,13 @@ void AddComputed(const Rewrite& rewrite, RowSource& source,
         reference.IndexMutable() = slot;
       });
     const auto type = expression->GetReturnType();
-    auto& guarded =
-      source.expressions.emplace_back(std::make_unique<duckdb::BoundCaseExpression>(
+    auto& guarded = source.expressions.emplace_back(
+      std::make_unique<duckdb::BoundCaseExpression>(
         std::make_unique<duckdb::BoundReferenceExpression>(
           duckdb::LogicalType::BOOLEAN, visible),
         std::move(expression),
-        std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{type})));
+        std::make_unique<duckdb::BoundConstantExpression>(
+          duckdb::Value{type})));
     source.executor->AddExpression(*guarded);
     added_types.push_back(type);
     types.push_back(type);
@@ -334,8 +338,8 @@ uint64_t FeedRange(const Rewrite& rewrite, const Range& range,
   }
   uint64_t fed = 0;
   ScanLiveRows(
-    rewrite.context, *range.segment, range.begin, range.end,
-    source.projections, source.filter_states, source.live, source.chunk,
+    rewrite.context, *range.segment, range.begin, range.end, source.projections,
+    source.filter_states, source.live, source.chunk,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
       if (source.executor) {
@@ -530,9 +534,9 @@ class KeepPlan {
   }
 
   bool HoldsColumns(const search::Numbers& holds) const {
-    return absl::c_all_of(
-      _layout.Added().filled,
-      [&](irs::field_id column) { return holds.Has(column); });
+    return absl::c_all_of(_layout.Added().filled, [&](irs::field_id column) {
+      return holds.Has(column);
+    });
   }
 
   const search::Layout& _layout;
@@ -697,7 +701,8 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
         const auto row = static_cast<uint64_t>(static_cast<double>(at) /
                                                static_cast<double>(cost) *
                                                static_cast<double>(docs));
-        cuts.push_back({m, BlockBoundaryNear(*member.segment, copied, row, docs)});
+        cuts.push_back(
+          {m, BlockBoundaryNear(*member.segment, copied, row, docs)});
       }
     }
     start += cost;
@@ -735,7 +740,10 @@ class FeedSlice final : public duckdb::BaseExecutorTask {
  public:
   FeedSlice(duckdb::TaskExecutor& executor, const Rewrite& rewrite,
             Slice& slice, irs::SegmentPart kept)
-    : BaseExecutorTask{executor}, _rewrite{rewrite}, _slice{slice}, _kept{kept} {}
+    : BaseExecutorTask{executor},
+      _rewrite{rewrite},
+      _slice{slice},
+      _kept{kept} {}
 
   duckdb::TaskExecutionResult ExecuteTaskStep() final {
     const auto& work = _slice.work;
@@ -850,8 +858,8 @@ class GroupRewrite {
   }
 
   void Assign() {
-    const auto plan = PlanColumns(_rewrite, *_slices.front()->sink,
-                                  *_layout.Config(), _part);
+    const auto plan =
+      PlanColumns(_rewrite, *_slices.front()->sink, *_layout.Config(), _part);
     PriceMembers(_group, _part, plan.scanned, _slices.size());
     auto assignment =
       CutPieces(_group, _slices.size(), _slices.front()->source.copied);
@@ -937,22 +945,27 @@ void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
   });
 }
 
-void ReinsertPatched(const Rewrite& rewrite, const catalog::Object& table,
-                     absl::FunctionRef<bool(const search::SegmentPatch&)> take) {
-  auto& context = rewrite.context;
+void ReinsertPatched(
+  duckdb::ClientContext& context, const catalog::Object& table,
+  absl::FunctionRef<bool(const search::SegmentPatch&)> take) {
   auto& writes = context.Transaction().Writes();
-  const Rewrite unchanged{context, table, {}, nullptr};
+  const auto store = std::static_pointer_cast<search::Store>(table.running);
   std::optional<SearchSinkTable> sink;
   std::optional<RowSource> source;
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
   writes.TakePatches(
-    context, *rewrite.store, take,
+    context, *store, take,
     [&](const search::StoreVersion& version, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
         sink.emplace(context, table);
-        Prepare(unchanged, source.emplace());
+        source.emplace();
+        for (const auto column : sink->column_ids) {
+          source->projections.push_back(
+            {.output_slot = source->projections.size(), .column_id = column});
+        }
+        source->chunk.Initialize(duckdb::Allocator::Get(context), sink->types);
       }
       irs::DocumentMask::Cursor cursor{docs};
       std::array<irs::MaskRun, 64> runs;
@@ -973,15 +986,22 @@ void ReinsertPatched(const Rewrite& rewrite, const catalog::Object& table,
   if (positions.Empty()) {
     return;
   }
-  writes.AddRemoval(context, rewrite.store, std::move(positions));
+  writes.AddRemoval(context, store, std::move(positions));
   rows.Combine(context, *sink);
   FinishSearchSink(context, *sink);
 }
 
 struct ReadColumns {
-  ReadColumns(const Rewrite& rewrite, const search::LayoutChange& change) {
-    for (const auto& column : rewrite.added) {
-      rewrite.ForEachRead(column, [&](ColumnId read) { columns.insert(read); });
+  ReadColumns(const catalog::TableDefinition& table,
+              const search::LayoutChange& change,
+              std::span<const NewColumn> added) {
+    std::vector<ColumnId> stored;
+    stored.reserve(table.columns.size());
+    for (const auto& column : RowColumns(table)) {
+      stored.push_back(column.storage);
+    }
+    for (const auto& column : added) {
+      ForEachRead(stored, column, [&](ColumnId read) { columns.insert(read); });
     }
     for (const auto& index : change.indexes) {
       const auto& form = *index->As<catalog::IndexDefinition>().form;
@@ -1058,19 +1078,19 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
                   const search::LayoutChange& change,
                   std::span<const NewColumn> added,
                   pg::ProgressMetrics* progress) {
-  const Rewrite rewrite{context, table, added, progress};
   auto& transaction = context.Transaction();
   auto& writes = transaction.Writes();
-  auto& store = *rewrite.store;
   {
-    const ReadColumns read{rewrite, change};
-    ReinsertPatched(rewrite, table, [&](const search::SegmentPatch& patch) {
+    const ReadColumns read{table.As<catalog::TableDefinition>(), change, added};
+    ReinsertPatched(context, table, [&](const search::SegmentPatch& patch) {
       return absl::c_any_of(patch.fields, [&](const irs::FieldPatch& field) {
         return read.Has(field.field);
       });
     });
   }
   transaction.ClaimLayout(table, change);
+  const Rewrite rewrite{context, table, added, progress};
+  auto& store = *rewrite.store;
   const auto hidden = HiddenIn(rewrite);
   {
     RowSource source;

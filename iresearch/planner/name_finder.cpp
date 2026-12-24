@@ -29,7 +29,9 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/builtin.h"
 #include "catalog/definition.h"
+#include "catalog/role_graph.h"
 #include "catalog/tree.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/exception.hpp"
@@ -56,10 +58,14 @@
 #include "iresearch/planner/expression_binder/match_recognize_binder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
 namespace {
 
+using sdb::catalog::Builtins;
+using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
 using sdb::catalog::Object;
 using sdb::catalog::ScopedTreeReader;
 using sdb::catalog::TreeReader;
@@ -440,6 +446,59 @@ void FindNames(Binder& binder, const Object& function,
 
 void FindNames(Binder& binder, const Object& function, const QueryNode& body) {
   NameFinder{binder, function}.Read(body);
+}
+
+const Object* FindBuiltinCall(const FunctionExpression& call) {
+  const auto& name = call.GetQualifiedName();
+  if (call.IsBuiltin()) {
+    return Builtins::Get().Find(call.reference.builtin, name.name);
+  }
+  if (name.IsQualified() &&
+      (name.temporary || !name.place.empty() ||
+       name.schema != irs::StaticStrings::kPgCatalogSchema)) {
+    return nullptr;
+  }
+  for (const auto kind :
+       {Kind::ScalarFunction, Kind::Function, Kind::Aggregate}) {
+    if (const auto* builtin = Builtins::Get().Find(kind, name.name)) {
+      return builtin;
+    }
+  }
+  return nullptr;
+}
+
+void ReferToTypes(Binder& binder, ParsedExpression& tree) {
+  const auto refer = [&](ParsedExpression& node) {
+    if (node.GetExpressionClass() != ExpressionClass::TYPE) {
+      return;
+    }
+    auto& type = node.Cast<TypeExpression>();
+    if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
+      return;
+    }
+    const auto& object =
+      binder.GetObject(NameSet::Types, type.GetQualifiedName(), type.reference,
+                       type.GetQueryLocation());
+    if (auto recorder = binder.GetRecorder()) {
+      recorder->Found(type.node, object);
+    }
+    type.reference = ReferenceTo(object);
+  };
+  VisitTree(tree, {
+                    .expression = refer,
+                    .relation = [](std::unique_ptr<TableRef>&) {},
+                    .query = [](QueryNode&) {},
+                  });
+}
+
+void EnterUnchecked(Binder& binder) {
+  const auto& names = binder.GetLookup();
+  auto acting = names.ActsAs();
+  acting.lookups = &sdb::catalog::RoleAccess::System();
+  auto& scope = binder.NewBodyScope(
+    {binder.context, binder.View(), names.Scope(), acting});
+  scope.unchecked = true;
+  binder.Enter(scope);
 }
 
 }  // namespace duckdb

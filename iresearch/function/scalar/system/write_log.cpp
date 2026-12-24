@@ -1,7 +1,6 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/function/scalar/system_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -103,7 +102,7 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			bound_function.SetReturnType(result->return_type);
 		} else {
 			throw BinderException(
-			    absl::StrCat("write_log: Unknown argument '", SQLQuotedIdentifier::ToString(name), "'"));
+			    absl::StrCat("write_log: Unknown argument ", SQLQuotedIdentifier::ToString(name)));
 		}
 	}
 
@@ -113,14 +112,11 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 }
 
 Logger &LoggerOf(const WriteLogBindData &info) {
-	if (info.scope.empty() || info.scope == "connection") {
+	if (info.scope.empty() || info.scope == "connection" || info.scope == "file_opener") {
 		return info.context->GetLogger();
 	}
 	if (info.scope == "database") {
 		return irs::Runtime::Get().Logs().GlobalLogger();
-	}
-	if (info.scope == "file_opener") {
-		return Logger::Get(*info.context->client_data->file_opener);
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 	                ERR_MSG("write_log: 'scope' argument unknown: '", info.scope,

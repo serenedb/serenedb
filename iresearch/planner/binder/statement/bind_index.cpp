@@ -35,11 +35,15 @@
 #include "catalog/rights.h"
 #include "catalog/source.h"
 #include "catalog/statement/alter.h"
+#include "catalog/statement/describe.h"
 #include "catalog/statement/index.h"
 #include "catalog/transaction.h"
+#include "connector/file_manifest.h"
 #include "connector/index_form.h"
 #include "connector/index_options.h"
+#include "connector/index_rows.h"
 #include "connector/reindex.h"
+#include "connector/relation_plan.hpp"
 #include "connector/table_rewrite.h"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -49,6 +53,7 @@
 #include "iresearch/parser/statement/reindex_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/operator/logical_build_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -136,8 +141,7 @@ const ColumnRefExpression* AsColumn(const ParsedExpression& tree) {
     return nullptr;
   }
   const auto& column = tree.Cast<ColumnRefExpression>();
-  return column.column_part + 1 == column.ColumnNames().size() ? &column
-                                                               : nullptr;
+  return column.fields == 0 ? &column : nullptr;
 }
 
 bool IsPlain(const CreateIndexInfo& info) {
@@ -196,6 +200,8 @@ class IndexBuilder final {
       key.method = method;
       key.options = *parsed.options;
     } else if (parsed.opclass) {
+      sdb::connector::CheckTakesDictionary(element.label, element.type,
+                                           parsed.opclass->name);
       key.dictionary = FindDictionary(*parsed.opclass, element.label);
     } else if (_plain && !sdb::connector::HasTermDictionary(element.type)) {
       key.method = sdb::catalog::kPlainKeyMethod;
@@ -247,7 +253,7 @@ class IndexBuilder final {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("argument of WHERE must be type boolean, not type ",
-                type.ToString()));
+                TypeName(_binder.GetLookup(), type)));
     }
     _definition.predicate = std::move(stored.tree);
   }
@@ -311,7 +317,31 @@ class IndexBuilder final {
              : nullptr;
   }
 
+  void RequireColumn(const ColumnRefExpression& written) const {
+    const auto& name = written.GetColumnName();
+    if (written.IsQualified() || Find(0, name)) {
+      return;
+    }
+    const sdb::catalog::LocalRelation relation{
+      .version = &_binder.View().VersionOf(_relation.header.oid),
+      .object = &_relation,
+    };
+    if (!absl::c_any_of(sdb::connector::VirtualColumnsOf(relation),
+                        [&](const auto& column) {
+                          return column.second.name == name;
+                        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("column \"", name, "\" does not exist"),
+        ERR_HINT(sdb::catalog::CaseHint(
+          _columns | std::views::transform(&IndexableColumn::name), name)));
+    }
+  }
+
   Element Take(const ParsedExpression& parsed) {
+    if (const auto* column = AsColumn(parsed)) {
+      RequireColumn(*column);
+    }
     auto stored = Store(StoredPlace::IndexKey, parsed);
     Element element{.type = std::move(stored.types.front())};
     const auto* name = AsColumn(*stored.tree);
@@ -362,7 +392,8 @@ class IndexBuilder final {
         !name.IsQualified() && absl::c_linear_search(kBuiltinMethods, name.name);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG("Unknown opclass '", name.ToString(), "' on column '", label,
+        ERR_MSG("Unknown opclass '", absl::StrJoin(name.Parts(), "."),
+                "' on column '", label,
                 "': no text dictionary by that name in schema '",
                 view.Get(schema).header.name, "'"),
         ERR_HINT(builtin ? absl::StrCat("'", name.name,
@@ -372,8 +403,8 @@ class IndexBuilder final {
                          : ""));
     }
     const auto oid = dictionary->header.oid;
-    if (!_session_object && sdb::catalog::IsSession(oid)) {
-      _session_object = dictionary;
+    if (!_session_object) {
+      _session_object = SessionObjectOf(_binder.View(), {&oid, 1});
     }
     return oid;
   }
@@ -407,11 +438,19 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
   auto settings =
     sdb::catalog::NewIndexSettings(binder.context, info.options, of_view);
   definition->options = std::move(settings.options);
+  const auto without_tablespace = [&] -> std::string_view {
+    if (temporary) {
+      return "temporary objects cannot be placed in a tablespace";
+    }
+    if (!of_view) {
+      return "an index on a table is stored with the table and cannot be "
+             "placed in a tablespace";
+    }
+    return {};
+  }();
   definition->tablespace =
     TablespaceFor(binder, info.tablespace, binder.View().PlaceOf(relation),
-                  temporary ? "temporary objects cannot be placed in a "
-                              "tablespace"
-                            : "");
+                  without_tablespace);
   definition->unique = info.unique;
   IndexBuilder builder{binder, relation, index, *definition, plain};
   for (const auto& key : info.keys) {
@@ -437,18 +476,14 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
   return created;
 }
 
-void KeepSources(ClientContext& context, const Object& relation,
+void KeepSources(ClientContext& context, const Object& view,
                  const IndexDefinition& index) {
   auto& transaction = context.Transaction();
-  transaction.ComputedFrom(relation);
-  const auto keep = [&](Oid oid) {
-    if (const auto& source = context.View().Holding(oid)) {
+  transaction.ComputedFrom(view);
+  for (const auto oid : index.used) {
+    if (const auto& source = context.View().Find(oid)) {
       transaction.ComputedFrom(*source);
     }
-  };
-  absl::c_for_each(index.used, keep);
-  for (const auto& key : index.keys) {
-    keep(key.dictionary);
   }
 }
 
@@ -458,7 +493,6 @@ void BuildOnTable(ClientContext& context, const Object& table,
   sdb::search::LayoutChange layout;
   layout.indexes.reserve(indexes.size());
   for (const auto* index : indexes) {
-    KeepSources(context, table, index->As<IndexDefinition>());
     layout.indexes.push_back(std::make_shared<const Object>(*index));
   }
   sdb::connector::RewriteTable(context, table, layout, {}, &progress);
@@ -471,33 +505,94 @@ void BuildOnTable(ClientContext& context, const Object& table,
   }
 }
 
-void CreateAndBuild(ClientContext& context, const RunScope* scope,
-                    const NewObject& created) {
+ProgressMetrics& StartBuild(ClientContext& context, const NewObject& created) {
   auto& progress = sdb::ConnectionContext::Get(context).Progress();
   progress.SetCommand(sdb::pg::ProgressCommand::CreateIndex);
   progress.SetPhase(CreatePhase::Initializing);
-  Change change{context, scope};
-  const auto& relation = change.Get(created.object.header.parent);
-  ProgressMetrics::Set(progress.relid, relation.header.oid);
-  const auto* index = Create(change, created);
-  if (!index) {
-    std::move(change).Apply();
-    return;
-  }
-  progress.SetPhase(CreatePhase::BuildingIndex);
-  if (relation.header.kind == Kind::Table) {
-    BuildOnTable(context, relation, {&index, 1}, progress);
-    std::move(change).Apply();
-  } else {
-    KeepSources(context, relation, index->As<IndexDefinition>());
-    std::move(change).Apply();
-    sdb::connector::FillIndex(context, context.View().Get(index->header.oid));
-  }
+  ProgressMetrics::Set(progress.relid, created.object.header.parent);
+  return progress;
+}
+
+void FinishBuild(ClientContext& context) {
+  auto& progress = sdb::ConnectionContext::Get(context).Progress();
   progress.SetPhase(CreatePhase::Committing);
   SDB_IF_FAILURE("crash_before_finish_creation") { SDB_IMMEDIATE_ABORT(); }
   progress.SetPhase(CreatePhase::Finalizing);
   SDB_WAIT_ON_FAILURE("pause_create_index_before_commit");
   SDB_IF_FAILURE("crash_before_commit") { SDB_IMMEDIATE_ABORT(); }
+}
+
+void CreateOnTable(ClientContext& context, const RunScope* scope,
+                   const NewObject& created) {
+  auto& progress = StartBuild(context, created);
+  Change change{context, scope};
+  const auto& table = change.Get(created.object.header.parent);
+  const auto* index = Create(change, created);
+  if (index) {
+    progress.SetPhase(CreatePhase::BuildingIndex);
+    BuildOnTable(context, table, {&index, 1}, progress);
+  }
+  std::move(change).Apply();
+  if (index) {
+    FinishBuild(context);
+  }
+}
+
+class CreateOnView final : public Command {
+ public:
+  CreateOnView(NewObject created,
+               std::shared_ptr<const sdb::search::FileManifest> manifest,
+               std::shared_ptr<const RunScope> scope)
+    : _created{std::move(created)},
+      _manifest{std::move(manifest)},
+      _scope{std::move(scope)} {}
+
+  std::string_view Name() const noexcept final { return kCreateIndex; }
+
+  std::unique_ptr<GlobalSinkState> Begin(ClientContext& context) const final {
+    auto& progress = StartBuild(context, _created);
+    Change change{context, _scope.get()};
+    const auto& view = change.Get(_created.object.header.parent);
+    if (const auto* index = Create(change, _created)) {
+      progress.SetPhase(CreatePhase::BuildingIndex);
+      KeepSources(context, view, index->As<IndexDefinition>());
+    }
+    std::move(change).Apply();
+    return nullptr;
+  }
+
+  void Run(ClientContext& context, GlobalSinkState*) const final {
+    const auto& index = context.View().Find(_created.object.header.oid);
+    if (!index) {
+      return;
+    }
+    if (_manifest) {
+      context.Transaction().Writes().SetManifest(
+        std::static_pointer_cast<sdb::search::Store>(index->running),
+        _manifest);
+    }
+    FinishBuild(context);
+  }
+
+ private:
+  NewObject _created;
+  std::shared_ptr<const sdb::search::FileManifest> _manifest;
+  std::shared_ptr<const RunScope> _scope;
+};
+
+BoundStatement BuildOnView(Binder& binder, const Object& view,
+                           NewObject created) {
+  auto rows = sdb::connector::BindIndexRows(binder, view, created.object);
+  SDB_ASSERT(rows);
+  rows->fill.plan->Cast<LogicalBuildIndex>().command =
+    std::make_unique<CreateOnView>(std::move(created),
+                                   std::move(rows->manifest),
+                                   binder.GetRunScope());
+  auto& properties = binder.GetStatementProperties();
+  properties.return_type = StatementReturnType::NOTHING;
+  properties.result_eagerness = ResultEagerness::FORCED;
+  properties.always_require_rebind = true;
+  return std::move(rows->fill);
 }
 
 void BuildAgain(Change& change, Oid table, std::span<const Oid> indexes) {
@@ -535,23 +630,33 @@ BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
                         std::make_unique<CreateStatement>(info.Copy()));
   }
   const auto& relation = *found.object;
-  if (relation.header.kind != Kind::Table &&
-      relation.header.kind != Kind::View) {
+  const auto kind = relation.header.kind;
+  if (kind == Kind::Index || kind == Kind::Type) {
+    sdb::catalog::ThrowCannotOpen(relation.header.name, kind);
+  }
+  if (kind != Kind::Table && kind != Kind::View) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("cannot create index on relation \"",
                             relation.header.name, "\""),
-                    ERR_DETAIL("This operation is not supported for ",
-                               sdb::catalog::NounOf(relation), "s."));
+                    ERR_DETAIL(sdb::catalog::NotSupportedFor(kind)));
   }
+  const auto& view = binder.View();
+  Check(view, binder.CheckAs(), view.Get(relation.header.parent),
+        AclMode::Create)
+    .Require();
   if (auto skipped = SkipExisting(binder, kCreateIndex, info,
                                   relation.header.parent)) {
     return *std::move(skipped);
   }
   Writes(binder, relation.header.oid);
+  auto created = MakeIndex(binder, info, relation);
+  if (kind == Kind::View) {
+    return BuildOnView(binder, relation, std::move(created));
+  }
   return BindRun(binder, kCreateIndex,
-                 [created = MakeIndex(binder, info, relation),
+                 [created = std::move(created),
                   scope = binder.GetRunScope()](ClientContext& context) {
-                   CreateAndBuild(context, scope.get(), created);
+                   CreateOnTable(context, scope.get(), created);
                  });
 }
 

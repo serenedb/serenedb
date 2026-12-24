@@ -37,7 +37,7 @@ const duckdb::LogicalType& NamedType(Structure&& structure) {
 
 #define DECLARE_PG_TYPE(UPPER, Name, oid, Structure)                         \
   inline bool Is##Name(const duckdb::LogicalType& type) {                    \
-    return type.Oid() == oid;                                                \
+    return type.BaseOid() == oid;                                            \
   }                                                                          \
   inline duckdb::LogicalType UPPER() {                                       \
     return NamedType<oid>([] { return duckdb::LogicalTypeId::Structure; });  \
@@ -106,7 +106,7 @@ constexpr bool IsOidLike(int32_t oid) noexcept {
 }
 
 inline bool IsOidLike(const duckdb::LogicalType& type) {
-  return IsOidLike(static_cast<int32_t>(type.Oid()));
+  return IsOidLike(static_cast<int32_t>(type.BaseOid()));
 }
 
 enum class RegKind : uint8_t {
@@ -153,7 +153,7 @@ constexpr std::optional<RegKind> RegKindOf(int32_t oid) noexcept {
 }
 
 inline std::optional<RegKind> RegKindOf(const duckdb::LogicalType& type) {
-  return RegKindOf(static_cast<int32_t>(type.Oid()));
+  return RegKindOf(static_cast<int32_t>(type.BaseOid()));
 }
 
 inline bool IsRegLike(const duckdb::LogicalType& type) {
@@ -170,15 +170,16 @@ inline duckdb::LogicalType CTID() {
 }
 
 inline bool IsCtid(const duckdb::LogicalType& type) {
-  return type.Oid() == kSdbCtid;
+  return type.BaseOid() == kSdbCtid;
 }
 
 inline bool IsTsquery(const duckdb::LogicalType& type) {
-  return type.Oid() == kTsquery;
+  const auto oid = type.BaseOid();
+  return oid == kTsquery || oid == kSdbTsqueryModifier;
 }
 
 inline bool IsMoney(const duckdb::LogicalType& type) {
-  return type.Oid() == kMoney;
+  return type.BaseOid() == kMoney;
 }
 
 inline duckdb::LogicalType MONEY() {
@@ -189,11 +190,11 @@ inline duckdb::LogicalType MONEY() {
 }
 
 inline bool IsInt2vector(const duckdb::LogicalType& type) {
-  return type.Oid() == kInt2Vector;
+  return type.BaseOid() == kInt2Vector;
 }
 
 inline bool IsOidvector(const duckdb::LogicalType& type) {
-  return type.Oid() == kOidvector;
+  return type.BaseOid() == kOidvector;
 }
 
 inline duckdb::LogicalType INT2VECTOR() {
@@ -214,11 +215,11 @@ inline constexpr duckdb::idx_t kInetChildCount = 3;
 inline constexpr uint64_t kInetV6SortBit = uint64_t{1} << 63;
 
 inline bool IsInet(const duckdb::LogicalType& type) {
-  return type.Oid() == kInet;
+  return type.BaseOid() == kInet;
 }
 
 inline bool IsCidr(const duckdb::LogicalType& type) {
-  return type.Oid() == kCidr;
+  return type.BaseOid() == kCidr;
 }
 
 inline bool IsInetOrCidr(const duckdb::LogicalType& type) {

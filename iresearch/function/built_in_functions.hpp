@@ -42,6 +42,19 @@
 
 namespace duckdb {
 
+struct MacroParameter {
+  std::string_view name;
+  std::string_view type;
+  std::string_view default_value;
+};
+
+struct BuiltinMacro {
+  std::string_view name;
+  std::initializer_list<MacroParameter> parameters;
+  std::string_view expression;
+  std::string_view query;
+};
+
 class BuiltinFunctions final {
  public:
   explicit BuiltinFunctions(sdb::catalog::Builtins& builtins);
@@ -71,14 +84,9 @@ class BuiltinFunctions final {
     PragmaFunctionSet functions);
   void AddFunction(CopyFunction function);
 
-  std::vector<sdb::catalog::BuiltinMacroDefinition*> AddMacro(
-    std::string_view name, std::string_view definition);
-  void AddView(std::string_view name, std::string_view query);
-  void AddView(sdb::catalog::Header header,
-               std::shared_ptr<sdb::catalog::ViewDefinition> view) {
-    _state->views.push_back(view);
-    _state->builtins.Add(std::move(header), std::move(view));
-  }
+  sdb::catalog::BuiltinMacroDefinition& AddMacro(const BuiltinMacro& macro);
+  void AddView(std::string_view name, std::string_view query,
+               bool superuser_only);
   void AddAlias(std::string_view alias, std::string_view name);
 
   bool HasFunction(std::string_view name) const {
@@ -132,8 +140,6 @@ class BuiltinFunctions final {
   struct State {
     sdb::catalog::Builtins& builtins;
     irs::containers::FlatHashMap<std::string, std::vector<Entry>> entries;
-    std::vector<std::shared_ptr<sdb::catalog::BuiltinMacroDefinition>> macros;
-    std::vector<std::shared_ptr<sdb::catalog::ViewDefinition>> views;
   };
 
   const std::shared_ptr<sdb::catalog::Definition>* FindEntry(
@@ -142,12 +148,6 @@ class BuiltinFunctions final {
   D* Find(std::string_view name) const;
   template<typename D, typename Set>
   D& Merge(Set functions);
-
-  sdb::catalog::Kind KindOfCall(
-    std::string_view name, sdb::catalog::FunctionDefinition::Type macro,
-    std::initializer_list<sdb::catalog::Kind> kinds) const;
-  template<typename Tree>
-  void MarkBuiltins(std::shared_ptr<const Tree>& tree) const;
 
   std::shared_ptr<State> _state;
   sdb::catalog::Oid _schema;

@@ -24,6 +24,7 @@
 #include "catalog/lookup.h"
 #include "catalog/rights.h"
 #include "catalog/source.h"
+#include "catalog/statement/table.h"
 #include "catalog/view.h"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
@@ -45,14 +46,15 @@ struct ListedPlace {
     return object->If<catalog::ServerDefinition>();
   }
 
+  const catalog::CatalogView* view = nullptr;
   const catalog::Object* object = nullptr;
 };
 
 InsertionOrderPreservingMap<std::string> OptionsOf(const ListedPlace& row) {
   InsertionOrderPreservingMap<std::string> options;
   const auto* server = row.Server();
-  const auto& values =
-    server ? server->options
+  const auto values =
+    server ? catalog::OptionsOf(*row.view, *server)
            : row.object->As<catalog::DatabaseDefinition>().options;
   for (const auto& [name, value] : values) {
     if (!server || !catalog::IsPassword(*server, name)) {
@@ -104,7 +106,7 @@ ListedRows<ListedPlace> ListPlaces(ClientContext& context,
   std::vector<ListedPlace> rows;
   ForEachPlace(view, [&](std::string_view, const catalog::ObjectPtr& place) {
     if (observer.Sees(*place)) {
-      rows.push_back({place.get()});
+      rows.push_back({&view, place.get()});
     }
   });
   return rows;
@@ -176,7 +178,9 @@ ListedRows<ListedSize> ListSizes(ClientContext& context,
         .memory_usage = usage,
         .memory_limit = limit,
         .bytes = sdb::pg::DatabaseBytes(view, place->header.oid),
-        .block_size = sdb::search::OptionsOf(database->options).block_size,
+        .block_size = sdb::search::OptionsOf(catalog::NewTableOptions(
+                                               context, database->options, {}))
+                        .block_size,
       });
     }
   });

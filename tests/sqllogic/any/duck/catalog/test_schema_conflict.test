@@ -16,17 +16,33 @@ statement ok
 CREATE SCHEMA test;
 
 # this should cause a conflict
+onlyif duckdb
 connection con2
 statement error
+CREATE SCHEMA test;
+
+# serened looks for conflicts when a transaction commits
+skipif duckdb
+connection con2
+statement ok
 CREATE SCHEMA test;
 
 connection con1
 statement ok
 COMMIT
 
+onlyif duckdb
 connection con2
 statement ok
 ROLLBACK
+
+skipif duckdb
+connection con2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "test"
+
 
 # now try the same with DROP SCHEMA
 connection con1
@@ -42,8 +58,14 @@ statement ok
 DROP SCHEMA test;
 
 # this should cause a conflict
+onlyif duckdb
 connection con2
 statement error
+DROP SCHEMA test;
+
+skipif duckdb
+connection con2
+statement ok
 DROP SCHEMA test;
 
 # rollback the drop
@@ -59,3 +81,42 @@ ROLLBACK
 connection con1
 statement ok
 DROP SCHEMA test;
+
+# of two transactions that drop the same schema only the first one commits
+skipif duckdb
+connection con1
+statement ok
+CREATE SCHEMA test;
+
+skipif duckdb
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+skipif duckdb
+connection con2
+statement ok
+BEGIN TRANSACTION;
+
+skipif duckdb
+connection con1
+statement ok
+DROP SCHEMA test;
+
+skipif duckdb
+connection con2
+statement ok
+DROP SCHEMA test;
+
+skipif duckdb
+connection con1
+statement ok
+COMMIT
+
+skipif duckdb
+connection con2
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "test"
+

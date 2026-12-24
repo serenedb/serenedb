@@ -137,14 +137,6 @@ class TpcFunctions final {
     options.Add("sf", LogicalType::DOUBLE);
   }
 
-  static double ScaleOf(const Value& sf) {
-    if (sf.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                      ERR_MSG("Cannot use NULL as scale factor"));
-    }
-    return sf.GetValue<double>();
-  }
-
   static std::unique_ptr<FunctionData> Bind(
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
@@ -193,20 +185,27 @@ class TpcFunctions final {
   static std::unique_ptr<FunctionData> BindScale(
     ClientContext&, TableFunctionBindInput& input) {
     auto data = std::make_unique<ScaleData>();
-    if (!input.inputs.empty()) {
-      data->sf = ScaleOf(input.inputs.front());
-    }
+    const Value* sf = input.inputs.empty() ? nullptr : &input.inputs.front();
     if (const auto named = input.named_parameters.find("sf");
         named != input.named_parameters.end()) {
-      if (data->sf) {
+      if (sf) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(Benchmark::kName,
                   "_queries: the scale factor can be given as a positional "
                   "argument or as \"sf\", not both"));
       }
-      data->sf = ScaleOf(named->second);
+      sf = &named->second;
     }
+    if (!sf) {
+      return data;
+    }
+    if (sf->IsNull()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+        ERR_MSG(Benchmark::kName, "_queries: cannot use NULL as scale factor"));
+    }
+    data->sf = sf->GetValue<double>();
     return data;
   }
 
@@ -244,7 +243,12 @@ class TpcFunctions final {
     std::optional<double> sf;
     if (const auto named = parameters.named_parameters.find("sf");
         named != parameters.named_parameters.end()) {
-      sf = ScaleOf(named->second);
+      if (named->second.IsNull()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                        ERR_MSG("Cannot use NULL as scale factor for the ",
+                                Benchmark::kTitle, " query"));
+      }
+      sf = named->second.GetValue<double>();
     }
     return Benchmark::Query(number.GetValue<int32_t>(), sf);
   }

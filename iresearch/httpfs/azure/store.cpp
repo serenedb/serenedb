@@ -34,7 +34,6 @@
 #include <iresearch/cloud/xml_reader.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
 
 #include "catalog/secret.h"
 
@@ -139,6 +138,7 @@ AzureStore::AzureStore(Config config, Service service, Url url,
     _unused_secret{sdb::catalog::WhySecretIsUnused(
       duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
       kSecretTypes, _refresh_path)},
+    _session{opener},
     _layout{layout} {
   _options = _config->options;
   _options.follow_redirects = false;
@@ -293,18 +293,19 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  duckdb::RuntimeFileOpener opener;
-  auto config = Resolve(&opener, _refresh_path, _url, _service);
-  if (config.SameAuth(failed)) {
-    return false;
-  }
-  auto options = _options;
-  options.proxy = std::move(config.options.proxy);
-  config.options = std::move(options);
-  config.refreshed = true;
-  absl::MutexLock lock{&_mutex};
-  _config = std::make_shared<const Config>(std::move(config));
-  return true;
+  return _session.With([&](duckdb::FileOpener& opener) {
+    auto config = Resolve(&opener, _refresh_path, _url, _service);
+    if (config.SameAuth(failed)) {
+      return false;
+    }
+    auto options = _options;
+    options.proxy = std::move(config.options.proxy);
+    config.options = std::move(options);
+    config.refreshed = true;
+    absl::MutexLock lock{&_mutex};
+    _config = std::make_shared<const Config>(std::move(config));
+    return true;
+  });
 }
 
 std::string AzureStore::Explain(const Call& call,

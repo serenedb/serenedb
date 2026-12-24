@@ -21,16 +21,20 @@
 #pragma once
 
 #include "catalog/object.h"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
+#include "iresearch/planner/binder.hpp"
 
 namespace duckdb {
-
-class Binder;
 
 void FindNames(Binder& binder, const sdb::catalog::Object& function,
                const ParsedExpression& body);
 void FindNames(Binder& binder, const sdb::catalog::Object& function,
                const QueryNode& body);
+
+const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
+void ReferToTypes(Binder& binder, ParsedExpression& tree);
+void EnterUnchecked(Binder& binder);
 
 }  // namespace duckdb

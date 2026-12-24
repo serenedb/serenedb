@@ -110,20 +110,6 @@ void CheckGlueWarehouse(std::string_view warehouse) {
   }
 }
 
-std::vector<IcebergHeader> HeadersOf(const catalog::Options& options) {
-  std::vector<IcebergHeader> headers;
-  if (const auto it = options.find("extra_http_headers");
-      it != options.end() && !it->second.IsNull()) {
-    const auto& entries = duckdb::MapValue::GetChildren(it->second);
-    headers.reserve(entries.size());
-    for (const auto& entry : entries) {
-      const auto& pair = duckdb::StructValue::GetChildren(entry);
-      headers.emplace_back(pair[0].ToString(), pair[1].ToString());
-    }
-  }
-  return headers;
-}
-
 bool IsGiven(const catalog::ServerDefinition& server) {
   return absl::c_any_of(IcebergOptions(),
                         [&](const catalog::SourceOption& option) {
@@ -134,9 +120,12 @@ bool IsGiven(const catalog::ServerDefinition& server) {
 
 }  // namespace
 
-IcebergCredentials::IcebergCredentials(const catalog::Options& options)
-  : headers{HeadersOf(options)} {
+IcebergCredentials::IcebergCredentials(const catalog::Options& options) {
   const Reader reader{options};
+  if (const auto it = options.find("extra_http_headers");
+      it != options.end()) {
+    headers = it->second;
+  }
   token = reader.Text("token");
   client_id = reader.Text("client_id");
   client_secret = reader.Text("client_secret");
@@ -164,6 +153,33 @@ IcebergCredentials::IcebergCredentials(const catalog::Options& options)
     server_uri = absl::StrCat(WithoutSlashes(reader.Text("uri")),
                               "/v1/oauth/tokens");
     guessed_server_uri = true;
+  }
+}
+
+void CheckIcebergLogin(const IcebergCredentials& credentials) {
+  const bool has_client =
+    !credentials.client_id.empty() && !credentials.client_secret.empty();
+  if (!credentials.token.empty()) {
+    if (!credentials.refresh_token.empty() && !has_client) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
+                      ERR_MSG("Refresh-token credentials require both "
+                              "'client_id' and 'client_secret'"));
+    }
+    return;
+  }
+  if (credentials.server_uri.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
+      ERR_MSG("AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was "
+              "provided, and no 'uri' was provided to fall back on. Please "
+              "provide one or change the 'authorization_type'."));
+  }
+  if (!has_client) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
+      ERR_MSG("Missing required parameter '",
+              credentials.client_id.empty() ? "client_id" : "client_secret",
+              "' for authorization_type 'oauth2'"));
   }
 }
 
@@ -353,9 +369,13 @@ void CompleteIceberg(catalog::RemoteCall& call,
       absl::StrAppend(&text, " ", name, " ", printed.size(), " ", printed);
     }
     const auto region =
-      catalog::ValuesOf(&call.session, *signer)->TryGetValue("region");
-    if (region.IsNull() && !reader.Has("sigv4_region") &&
-        reader.Endpoint() == IcebergEndpoint::Glue) {
+      reader.Has("sigv4_region")
+        ? duckdb::Value{}
+        : catalog::ValuesOf(&call.session, *signer)->TryGetValue("region");
+    if (!region.IsNull()) {
+      settings.insert_or_assign(std::string{kSignerRegion}, region);
+    } else if (!reader.Has("sigv4_region") &&
+               reader.Endpoint() == IcebergEndpoint::Glue) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
         ERR_MSG("secret \"", signer->header.name, "\" has no region"),
@@ -363,9 +383,6 @@ void CompleteIceberg(catalog::RemoteCall& call,
     }
     settings.insert_or_assign(std::string{kSigner},
                               duckdb::Value{std::move(text)});
-    if (!region.IsNull()) {
-      settings.insert_or_assign(std::string{kSignerRegion}, region);
-    }
     return;
   }
   if (server.secret != 0 &&
@@ -375,8 +392,9 @@ void CompleteIceberg(catalog::RemoteCall& call,
                             "\" is not of type iceberg"));
   }
   const bool given = IsGiven(server);
-  if (secret && !given &&
-      std::string_view{secret->GetProvider()} == "google") {
+  const bool google = secret && !given &&
+                      std::string_view{secret->GetProvider()} == "google";
+  if (google) {
     settings.insert_or_assign(std::string{kLogin}, duckdb::Value{"google"});
   }
   if (login != IcebergLogin::OAuth2) {
@@ -408,6 +426,9 @@ void CompleteIceberg(catalog::RemoteCall& call,
       ERR_CODE(ERRCODE_FDW_OPTION_NAME_NOT_FOUND),
       ERR_MSG("No 'uri' was given to attach, and no 'uri' could be retrieved "
               "from the ICEBERG secret!"));
+  }
+  if (!google) {
+    CheckIcebergLogin(IcebergCredentials{settings});
   }
   if (secret && !server.options.contains("uri")) {
     settings.insert_or_assign(

@@ -109,4 +109,6 @@ enum class NameSet : uint8_t {
   AccessMethods = 25,
 };
 
+NameSet SetOf(Kind kind) noexcept;
+
 }  // namespace sdb::catalog

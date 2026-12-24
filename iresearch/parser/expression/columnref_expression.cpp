@@ -24,6 +24,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
@@ -79,6 +80,9 @@ Identifier ColumnRefExpression::GetName() const {
 }
 
 std::string ColumnRefExpression::ToString() const {
+  if (IsKeyword(*this)) {
+    return column_names.back().GetIdentifierName();
+  }
   return absl::StrJoin(column_names, ".", SQLIdentifierFormatter{});
 }
 

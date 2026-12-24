@@ -106,7 +106,8 @@ db error: ERROR: syntax error at or near "+"
 statement error
 ALTER INDEX opt_default SET (segment_memory_max = big);
 ----
-db error: ERROR: Alter index option must be a constant value
+db error: ERROR: segment_memory_max is a table option
+HINT: Set it in CREATE TABLE ... WITH (segment_memory_max = ...).
 
 
 # Unknown WITH options are rejected at CREATE, not silently ignored.
@@ -202,7 +203,7 @@ query
 SELECT reloptions FROM pg_class WHERE relname = 'opt_t';
 ----
 reloptions
-{compaction_interval=250,compaction_max_segments=4,compaction_max_segments_bytes=1073741824,compaction_floor_segment_bytes=4194304,row_group_size=4096,segment_memory_max=67108864}
+{compaction_floor_segment_bytes=4194304,compaction_interval=250,compaction_max_segments=4,compaction_max_segments_bytes=1073741824,row_group_size=4096,segment_memory_max=67108864}
 
 
 statement ok

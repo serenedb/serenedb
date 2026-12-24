@@ -14,7 +14,6 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/logging/file_system_logger.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/common/windows_util.hpp"
@@ -110,8 +109,7 @@ FileSystem::~FileSystem() {
 }
 
 FileSystem &FileSystem::GetFileSystem(ClientContext &context) {
-	auto &client_data = ClientData::Get(context);
-	return *client_data.client_file_system;
+	return context.file_system;
 }
 
 bool PathMatched(const std::string &path, const std::string &sub_path) {

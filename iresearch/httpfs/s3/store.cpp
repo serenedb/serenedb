@@ -36,8 +36,6 @@
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -283,17 +281,13 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
                  std::string refresh_path)
   : _config{std::make_shared<const Config>(std::move(config))},
     _bucket{std::move(bucket)},
-    _refresh_path{std::move(refresh_path)} {
+    _refresh_path{std::move(refresh_path)},
+    _unused_secret{sdb::catalog::WhySecretIsUnused(
+      duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
+      kSecretTypes, _refresh_path)},
+    _session{opener} {
   _options = std::move(options);
   _extra = TakeHeaders(_options, _config->route.kind);
-  auto* context =
-    duckdb::FileOpener::TryGetClientContext(opener).get_mutable();
-  _unused_secret =
-    sdb::catalog::WhySecretIsUnused(context, kSecretTypes, _refresh_path);
-  if (_config->refresh && context) {
-    _context = context->shared_from_this();
-    _has_client = true;
-  }
 }
 
 std::shared_ptr<const Config> S3Store::Settings() const {
@@ -595,31 +589,24 @@ bool S3Store::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto context = _context.lock();
-  std::unique_ptr<duckdb::FileOpener> opener;
-  if (context) {
-    opener = std::make_unique<duckdb::ClientContextFileOpener>(*context);
-  } else if (_has_client) {
-    return false;
-  } else {
-    opener = std::make_unique<duckdb::RuntimeFileOpener>();
-  }
-  auto config = Resolve(opener.get(), _refresh_path, failed.secret.get());
-  if (Redirected()) {
-    config.region = failed.region;
-    config.endpoint = failed.endpoint;
-  }
-  if (SameAuth(config, failed)) {
-    return false;
-  }
-  auto transport = std::make_shared<Config::Transport>();
-  transport->options = RequestOptions(opener.get(), _refresh_path);
-  transport->options.stats = _options.stats;
-  transport->extra = TakeHeaders(transport->options, config.route.kind);
-  config.refreshed = std::move(transport);
-  absl::MutexLock lock{&_mutex};
-  _config = std::make_shared<const Config>(std::move(config));
-  return true;
+  return _session.With([&](duckdb::FileOpener& opener) {
+    auto config = Resolve(&opener, _refresh_path, failed.secret.get());
+    if (Redirected()) {
+      config.region = failed.region;
+      config.endpoint = failed.endpoint;
+    }
+    if (SameAuth(config, failed)) {
+      return false;
+    }
+    auto transport = std::make_shared<Config::Transport>();
+    transport->options = RequestOptions(&opener, _refresh_path);
+    transport->options.stats = _options.stats;
+    transport->extra = TakeHeaders(transport->options, config.route.kind);
+    config.refreshed = std::move(transport);
+    absl::MutexLock lock{&_mutex};
+    _config = std::make_shared<const Config>(std::move(config));
+    return true;
+  });
 }
 
 void S3Store::Select(Call& call, const ReadOptions& read) const {

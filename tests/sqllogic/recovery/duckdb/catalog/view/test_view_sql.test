@@ -53,11 +53,11 @@ statement ok
 alter table tbl rename column b to x;
 
 # sql is not affected by the column names of the table
-# serened prints a view's definition with its schemas, and the view keeps its column names after the rename (docs/reference/sql/statements/create-view.md)
+# serened prints a view's definition with its schemas, and the star has the names that the table has after the rename (docs/reference/sql/statements/create-view.md)
 query
 select trim(sql, chr(10)) from sdb_views() where internal = false;
 ----
-CREATE VIEW public.vw (a, b) AS SELECT * FROM public.tbl;
+CREATE VIEW public.vw AS SELECT * FROM public.tbl;
 
 # serened, as PostgreSQL, can't rename a column of a view it replaces
 statement error

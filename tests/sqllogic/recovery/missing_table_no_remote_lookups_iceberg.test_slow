@@ -36,6 +36,7 @@ statement error
 SELECT * FROM mtr_pudg;
 ----
 db error: ERROR: relation "mtr_pudg" does not exist
+HINT: Did you mean "mtr_http_mark"?
 
 
 connection fresh

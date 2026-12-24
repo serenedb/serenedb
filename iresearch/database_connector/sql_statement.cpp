@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
 #include <iresearch/database_connector/sql_writer.hpp>
@@ -72,8 +73,8 @@ using Content = catalog::Column::Content;
                                  const duckdb::QualifiedName& name) {
   THROW_SQL_ERROR(
     ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("cannot use \"", name.ToString(), "\" on server \"",
-            server.header.name, "\""),
+    ERR_MSG("cannot use \"", absl::StrJoin(name.Parts(), "."),
+            "\" on server \"", server.header.name, "\""),
     ERR_DETAIL("A statement for a server can only use what is on it."));
 }
 

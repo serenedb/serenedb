@@ -84,11 +84,11 @@ inline Column MakeColumn(
 }
 
 inline std::unique_ptr<duckdb::ColumnRefExpression> ColumnRef(
-  std::vector<duckdb::Identifier> names, Oid column = 0, uint32_t part = 0) {
+  std::vector<duckdb::Identifier> names, Oid column = 0, uint32_t fields = 0) {
   auto reference =
     std::make_unique<duckdb::ColumnRefExpression>(std::move(names));
   reference->column = column;
-  reference->column_part = part;
+  reference->fields = fields;
   return reference;
 }
 

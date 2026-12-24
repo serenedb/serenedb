@@ -62,7 +62,7 @@ class PgRewrite final : public SystemTableScan<kPgRewriteSql> {
       return view.template As<catalog::ViewDefinition>().rule;
     }),
     Col<"ev_action">([](const auto& view, SystemScan& scan) {
-      return catalog::Printer{scan.View(), scan.Area().place}.ViewQuery(view);
+      return scan.PrinterForReader().ViewQuery(view);
     }));
 
   static constexpr auto kNativeRule = Shape<kSql, const Object>(

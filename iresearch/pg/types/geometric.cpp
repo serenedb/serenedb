@@ -2952,7 +2952,7 @@ duckdb::LogicalType CIRCLE() {
 }
 
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type) {
-  switch (type.Oid()) {
+  switch (type.BaseOid()) {
     case kPoint:
       return Geometric::Point;
     case kLine:

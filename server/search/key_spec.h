@@ -39,6 +39,7 @@ enum class KeyKind : uint8_t {
 struct KeySpec {
   KeyKind kind = KeyKind::Unique;
   bool deferred = false;
+  bool validated = true;
   catalog::Oid oid = 0;
   catalog::Oid referenced_table = 0;
   irs::field_id referenced_field = 0;

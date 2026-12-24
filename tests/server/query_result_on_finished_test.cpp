@@ -37,7 +37,7 @@
 #include <string_view>
 #include <thread>
 
-#include "query/server_engine.h"
+#include "test_functions.h"
 #include "test_resources.hpp"
 
 namespace sdb {
@@ -158,7 +158,7 @@ void RegisterFinishGate(duckdb::BuiltinFunctions& loader) {
                           FinishGateInitGlobal, FinishGateInitLocal));
 }
 
-SDB_SQL_FUNCTIONS kFinishGate{"finish gate", &RegisterFinishGate};
+SDB_TEST_FUNCTIONS kFinishGate{"finish gate", &RegisterFinishGate};
 
 class QueryResultOnFinished : public ::testing::Test {
  private:

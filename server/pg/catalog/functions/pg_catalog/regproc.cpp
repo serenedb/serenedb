@@ -691,26 +691,6 @@ int32_t TypmodIn(uint64_t oid, std::span<const std::string> texts,
   return IntervalTypmod(typmods);
 }
 
-struct OwnType {
-  const Object* object = nullptr;
-  bool array = false;
-};
-
-OwnType FindOwnType(const Session& session, uint64_t oid) {
-  if (oid < irs::pg::kMaxSystem) {
-    return {};
-  }
-  const auto* object = FindShownOwner(session, oid);
-  if (!object) {
-    return {};
-  }
-  if (TypeOidOf(*object) == oid) {
-    return {.object = object};
-  }
-  return ArrayTypeOf(*object) == oid ? OwnType{.object = object, .array = true}
-                                     : OwnType{};
-}
-
 const irs::pg::BuiltinType* FindBuiltinTypeNamed(
   const duckdb::QualifiedName& name) {
   if (name.temporary) {
@@ -735,13 +715,10 @@ std::optional<uint64_t> FindTypeNamed(const Session& session,
              ? TypeOidOf(*found)
              : ArrayTypeOf(*found);
   }
-  if (const auto* builtin = FindBuiltinTypeNamed(name);
-      builtin && (found || name.place.empty())) {
-    return static_cast<uint64_t>(builtin->oid);
-  }
-  return found ? irs::pg::CatalogTypeOid(
-                   found->As<catalog::TypeDefinition>().type)
-               : kInvalidOid;
+  const auto* builtin = FindBuiltinTypeNamed(name);
+  return builtin && (found || name.place.empty())
+           ? static_cast<uint64_t>(builtin->oid)
+           : kInvalidOid;
 }
 
 uint64_t ArrayOf(const Session& session, uint64_t oid) {
@@ -829,9 +806,8 @@ OutText OwnTypeName(const Session& session, const OwnType& type,
                     std::optional<int32_t> typmod, bool qualify) {
   const auto schema = session.View().SchemaOf(*type.object);
   const std::string_view name = type.object->header.name;
-  auto text = qualify
-                ? OutText{QualifiedOutName(session, schema, name)}
-                : ShortestName(session, schema, NameSet::Types, name);
+  auto text = qualify ? OutText{QualifiedOutName(session, schema, name)}
+                      : ShortestName(session, schema, NameSet::Types, name);
   const std::string_view suffix = type.array ? "[]" : "";
   if (typmod && *typmod >= 0) {
     return absl::StrCat(AsView(text), "(", *typmod, ")", suffix);
@@ -886,31 +862,26 @@ std::optional<uint64_t> ClassIn(const Session& session, std::string_view text,
                             Joined(*parts)));
   }
   const auto name = duckdb::QualifiedName::FromParts(std::move(*parts));
-  const catalog::Asked asked{.name = name};
-  const auto found = soft_error
-                       ? session.lookup.FindRelation(asked)
-                       : std::optional{session.lookup.GetRelation(asked)};
+  const auto found = session.lookup.FindRelation({.name = name});
   if (!found) {
-    return Miss(soft_error,
-                SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                               ERR_MSG("relation \"", Joined(name),
-                                       "\" does not exist")));
+    return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                                           ERR_MSG("relation \"", Joined(name),
+                                                   "\" does not exist")));
   }
   using Found = std::optional<uint64_t>;
-  return std::visit(
-    absl::Overload{
-      [](const catalog::LocalRelation& relation) -> Found {
-        return relation.part != 0 ? relation.part
-                                  : relation.object->header.oid;
-      },
-      [](const catalog::SystemRelation& relation) -> Found {
-        return relation.object->header.oid;
-      },
-      [&](const catalog::RemoteRelation&) -> Found {
-        return MissOfServer(soft_error, "relation", name);
-      },
-    },
-    *found);
+  return std::visit(absl::Overload{
+                      [](const catalog::LocalRelation& relation) -> Found {
+                        return relation.part != 0 ? relation.part
+                                                  : relation.object->header.oid;
+                      },
+                      [](const catalog::SystemRelation& relation) -> Found {
+                        return relation.object->header.oid;
+                      },
+                      [&](const catalog::RemoteRelation&) -> Found {
+                        return MissOfServer(soft_error, "relation", name);
+                      },
+                    },
+                    *found);
 }
 
 struct Proc {
@@ -983,7 +954,7 @@ std::vector<Proc> FindProcs(const Session& session,
        session.lookup.FindFunctions({.name = name}, {.types = types})) {
     if (catalog::IsBuiltin(found->header.oid)) {
       add_builtins(found);
-    } else {
+    } else if (session.Sees(*found)) {
       add(ProcOf(*found));
     }
   }
@@ -1258,10 +1229,10 @@ std::optional<uint64_t> ConfigIn(std::string_view text,
   if (!name) {
     return std::nullopt;
   }
-  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                         ERR_MSG("text search configuration \"",
-                                                 Joined(*name),
-                                                 "\" does not exist")));
+  return Miss(soft_error,
+              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                             ERR_MSG("text search configuration \"",
+                                     Joined(*name), "\" does not exist")));
 }
 
 std::optional<uint64_t> DictionaryIn(const Session& session,
@@ -1271,17 +1242,14 @@ std::optional<uint64_t> DictionaryIn(const Session& session,
   if (!name) {
     return std::nullopt;
   }
-  const catalog::Asked asked{.name = *name};
-  const auto* found = soft_error
-                        ? session.lookup.Find(NameSet::Dictionaries, asked)
-                        : &session.lookup.Get(NameSet::Dictionaries, asked);
-  if (found) {
+  if (const auto* found =
+        session.lookup.Find(NameSet::Dictionaries, {.name = *name})) {
     return found->header.oid;
   }
-  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                                         ERR_MSG("text search dictionary \"",
-                                                 Joined(*name),
-                                                 "\" does not exist")));
+  return Miss(soft_error,
+              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                             ERR_MSG("text search dictionary \"", Joined(*name),
+                                     "\" does not exist")));
 }
 
 OutText DictionaryOut(const Session& session, uint64_t oid) {
@@ -1304,10 +1272,9 @@ std::optional<uint64_t> RoleIn(const Session& session, std::string_view text,
   if (const auto* role = FindRole(session.View(), parts->front())) {
     return role->header.oid;
   }
-  return Miss(soft_error,
-              SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                             ERR_MSG("role \"", Joined(*parts),
-                                     "\" does not exist")));
+  return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                                         ERR_MSG("role \"", Joined(*parts),
+                                                 "\" does not exist")));
 }
 
 OutText RoleOut(const Session& session, uint64_t oid) {
@@ -1323,10 +1290,11 @@ std::optional<uint64_t> NamespaceIn(const Session& session,
     return std::nullopt;
   }
   const auto name = duckdb::QualifiedName::SchemaFromParts(std::move(*parts));
-  const catalog::Asked asked{.name = name};
-  const auto* found = soft_error
-                        ? session.lookup.Find(NameSet::Schemas, asked)
-                        : &session.lookup.Get(NameSet::Schemas, asked);
+  const auto* found =
+    name.IsQualified() ? nullptr : FindTemporarySchema(session, name.name);
+  if (!found) {
+    found = session.lookup.Find(NameSet::Schemas, {.name = name});
+  }
   if (!found) {
     return Miss(soft_error, SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
                                            ERR_MSG("schema \"", Joined(name),
@@ -1579,7 +1547,10 @@ bool TypeExists(const Session& session, uint64_t oid) {
 std::optional<bool> RelationIsVisible(const Session& session, uint64_t oid) {
   const auto relation = FindRelation(session, oid);
   if (!relation) {
-    return std::nullopt;
+    const auto* other = FindOfOtherSession(session, oid);
+    return other && catalog::IsRelation(other->header.kind)
+             ? std::optional{false}
+             : std::nullopt;
   }
   return session.lookup.LeadsTo(session.View().SchemaOf(*relation.object),
                                 NameSet::Relations, NameOf(relation));
@@ -1592,15 +1563,23 @@ std::optional<bool> TypeIsVisible(const Session& session, uint64_t oid) {
   }
   const auto type = FindOwnType(session, oid);
   if (!type.object) {
-    return std::nullopt;
+    const auto* other = FindOfOtherSession(session, oid);
+    return other && (TypeOidOf(*other) == oid || ArrayTypeOf(*other) == oid)
+             ? std::optional{false}
+             : std::nullopt;
   }
   return session.lookup.LeadsTo(session.View().SchemaOf(*type.object),
                                 NameSet::Types, type.object->header.name);
 }
 
 std::optional<bool> FunctionIsVisible(const Session& session, uint64_t oid) {
-  const auto proc = FindProc(session, oid);
-  return proc ? std::optional{ProcIsVisible(session, *proc)} : std::nullopt;
+  if (const auto proc = FindProc(session, oid)) {
+    return ProcIsVisible(session, *proc);
+  }
+  const auto* other = FindOfOtherSession(session, oid);
+  return other && other->header.kind == catalog::Kind::Function
+           ? std::optional{false}
+           : std::nullopt;
 }
 
 std::optional<bool> CollationIsVisible(const Session&, uint64_t oid) {

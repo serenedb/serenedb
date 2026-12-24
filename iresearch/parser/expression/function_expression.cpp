@@ -21,19 +21,43 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
+#include <iterator>
+#include <string_view>
 #include <utility>
 
-#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
+namespace {
+
+struct FunctionWord {
+  std::string_view word;
+  std::string_view name;
+};
+
+constexpr FunctionWord kFunctionWords[]{
+  {"current_catalog", "current_database"},
+  {"current_date", "current_date"},
+  {"current_role", "current_role"},
+  {"current_schema", "current_schema"},
+  {"current_time", "get_current_time"},
+  {"current_timestamp", "get_current_timestamp"},
+  {"current_user", "current_user"},
+  {"localtime", "current_localtime"},
+  {"localtimestamp", "current_localtimestamp"},
+  {"session_user", "session_user"},
+  {"system_user", "system_user"},
+  {"user", "current_user"},
+};
+
+}  // namespace
 
 FunctionExpression::FunctionExpression()
   : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION} {}
@@ -94,28 +118,17 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(
 
 std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
   std::string_view word) {
-  static const irs::containers::FlatHashMap<std::string_view, std::string_view>
-    kFunctions{
-      {"current_catalog", "current_database"},
-      {"current_date", "current_date"},
-      {"current_role", "current_role"},
-      {"current_schema", "current_schema"},
-      {"current_time", "get_current_time"},
-      {"current_timestamp", "get_current_timestamp"},
-      {"current_user", "current_user"},
-      {"localtime", "current_localtime"},
-      {"localtimestamp", "current_localtimestamp"},
-      {"session_user", "session_user"},
-      {"system_user", "system_user"},
-      {"user", "current_user"},
-    };
-  const auto entry = kFunctions.find(word);
-  if (entry == kFunctions.end()) {
+  const auto* entry =
+    absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
+      return function.word == word;
+    });
+  if (entry == std::end(kFunctionWords)) {
     return nullptr;
   }
-  auto result = Builtin(Identifier{entry->second},
+  auto result = Builtin(Identifier{entry->name},
                         std::vector<std::unique_ptr<ParsedExpression>>{});
-  if (entry->second != word) {
+  result->from_keyword = true;
+  if (entry->name != word) {
     result->SetAlias(Identifier{word});
   }
   return result;
@@ -123,6 +136,12 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
 
 std::string FunctionExpression::ToString() const {
   const std::string_view name = qualified_name.name;
+  if (from_keyword) {
+    return absl::AsciiStrToUpper(
+      absl::c_find_if(kFunctionWords, [&](const FunctionWord& function) {
+        return function.name == name;
+      })->word);
+  }
   if (is_operator) {
     SDB_ASSERT(!distinct);
     if (arguments.size() == 1) {
@@ -143,7 +162,7 @@ std::string FunctionExpression::ToString() const {
     IsBuiltin() && name == "count_star" && arguments.empty();
   return absl::StrCat(
     counts_rows   ? "count"
-    : IsBuiltin() ? SQLIdentifier::ToString(name)
+    : IsBuiltin() ? qualified_name.ToBuiltinString()
                   : qualified_name.ToString(),
     "(", distinct ? "DISTINCT " : "", counts_rows ? "*" : "",
     absl::StrJoin(arguments, ", ", ToStringFormatter()),

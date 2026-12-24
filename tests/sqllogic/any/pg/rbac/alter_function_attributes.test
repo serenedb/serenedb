@@ -170,20 +170,11 @@ by_int	by_text
 int	text
 
 
-onlyif postgres
 connection c_owner user=afa_owner password=afa_pw
 statement error
 ALTER FUNCTION afa_ov(boolean) STABLE;
 ----
 db error: ERROR: function afa_ov(boolean) does not exist
-
-
-skipif postgres
-connection c_owner user=afa_owner password=afa_pw
-statement error
-ALTER FUNCTION afa_ov(boolean) STABLE;
-----
-db error: ERROR: function afa_ov(BOOLEAN) does not exist
 
 
 connection c_owner user=afa_owner password=afa_pw
@@ -224,18 +215,10 @@ SELECT afa_read(1);
 db error: ERROR: function "afa_read" does not exist<slt:ignore>
 
 
-onlyif postgres
 statement error
 ALTER FUNCTION afa_missing(int) STABLE;
 ----
 db error: ERROR: function afa_missing(integer) does not exist
-
-
-skipif postgres
-statement error
-ALTER FUNCTION afa_missing(int) STABLE;
-----
-db error: ERROR: function afa_missing(INTEGER) does not exist
 
 
 statement error

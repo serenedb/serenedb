@@ -31,6 +31,7 @@
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
@@ -84,6 +85,15 @@ optional_ptr<UsingColumnSet> SetWith(
   return nullptr;
 }
 
+std::string InQuotes(const QualifiedColumnName& column) {
+  auto parts = column.table.Parts();
+  parts.push_back(column.column);
+  return absl::StrJoin(
+    parts, ".", [](std::string* out, const Identifier& part) {
+      absl::StrAppend(out, SQLQuotedIdentifier::ToString(part));
+    });
+}
+
 class StarList final {
  public:
   explicit StarList(const StarExpression& star) : _star{star} {}
@@ -114,6 +124,8 @@ class StarList final {
         }
         expression = entry->second->Copy();
         expression->SetAlias(entry->first);
+        source.name = entry->first;
+        source.key.clear();
         source.column = 0;
         source.node = 0;
       }
@@ -153,7 +165,7 @@ class StarList final {
     if (_excluded.size() != _star.ExcludeList().size()) {
       for (const auto& column : _star.ExcludeList()) {
         if (!_excluded.contains(&column)) {
-          missing("EXCLUDE", column.ToString(), column.column);
+          missing("EXCLUDE", InQuotes(column), column.column);
         }
       }
     }
@@ -193,19 +205,19 @@ std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set) {
 }
 
 optional_ptr<Binding> BindContext::GetMatchingBinding(
-  const Identifier& column_name, QueryLocation location,
-  sdb::catalog::Oid known) {
+  const SoughtColumn& sought, QueryLocation location) {
   const auto is_known = [&](const Binding& table) {
-    return known != 0 && table.GetRelation() &&
-           table.SourceOf(table.GetBindingIndex(column_name)).column == known;
+    return sought.oid != 0 && table.GetRelation() &&
+           table.SourceOf(table.GetBindingIndex(*table.NameOf(sought))).column ==
+             sought.oid;
   };
   optional_ptr<Binding> result;
   for (const auto& binding : bindings_list) {
-    if (!binding->HasMatchingBinding(column_name)) {
+    if (!binding->NameOf(sought)) {
       continue;
     }
     if (const auto set =
-          GetUsingBinding(column_name, binding->GetBindingAlias());
+          GetUsingBinding(sought.name, binding->GetBindingAlias());
         set && set->has_name) {
       continue;
     }
@@ -218,7 +230,10 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
     }
     const auto& first = result->GetBindingAlias();
     const auto& second = binding->GetBindingAlias();
-    const auto column = SQLIdentifier::ToString(column_name);
+    if (first == second && !first.empty()) {
+      ThrowAmbiguous(first);
+    }
+    const auto column = SQLIdentifier::ToString(sought.name);
     const auto use =
       first.empty() || second.empty()
         ? std::string{}
@@ -227,7 +242,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
                        "')");
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                     ERR_MSG("Ambiguous reference to column name \"",
-                            column_name.GetIdentifierName(), "\"", use),
+                            sought.name.GetIdentifierName(), "\"", use),
                     CURSOR_POS(location.CursorPosition()));
   }
   return result;
@@ -295,6 +310,10 @@ optional_ptr<UsingColumnSet> BindContext::GetUsingBinding(
       continue;
     }
     if (found) {
+      const auto& table = found->columns.front().table;
+      if (table == set.get().columns.front().table) {
+        ThrowAmbiguous(table);
+      }
       ThrowAmbiguous(column_name, entry->second);
     }
     found = &set.get();
@@ -315,7 +334,7 @@ void BindContext::NoteRead(const UsingColumnSet& set) {
     return;
   }
   for (const auto& column : set.columns) {
-    if (const auto table = GetBinding(column.table, column.name)) {
+    if (const auto table = GetBinding(column.table, {.name = column.name})) {
       binder.NoteRead(*table, table->GetBindingIndex(column.name));
     }
   }
@@ -373,6 +392,7 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
       tables.push_back(&binding->GetBindingAlias());
     }
   }
+  const auto written = NameLike(table, table);
   std::string names;
   for (size_t i = 0; i < tables.size(); ++i) {
     std::string name;
@@ -381,11 +401,10 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
         continue;
       }
       if (*tables[i] == *tables[k]) {
-        const auto text = table.ToString();
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
-          ERR_MSG("Ambiguous reference to table \"", text,
-                  "\" (duplicate alias \"", text,
+          ERR_MSG("Ambiguous reference to table \"", written,
+                  "\" (duplicate alias \"", written,
                   "\", explicitly alias one of the tables using \"AS "
                   "my_alias\")"));
       }
@@ -401,17 +420,17 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
                     name);
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
-                  ERR_MSG("Ambiguous reference to table \"", table.ToString(),
+                  ERR_MSG("Ambiguous reference to table \"", written,
                           "\" (use: ", names, ")"));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
-                                              const Identifier& column) {
+                                              const SoughtColumn& column) {
   SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
   for (const auto& binding : bindings_list) {
     if (!binding->GetBindingAlias().EndsWith(table) ||
-        !binding->HasMatchingBinding(column)) {
+        !binding->NameOf(column)) {
       continue;
     }
     if (result) {
@@ -462,6 +481,21 @@ optional_ptr<Binding> BindContext::FindInScopes(
   return nullptr;
 }
 
+NearestTable BindContext::FindNearest(const QualifiedNameView& table) {
+  NearestTable nearest;
+  FindInScopes([&](BindContext& scope) {
+    optional_ptr<Binding> found;
+    for (const auto& binding : scope.bindings_list) {
+      if (binding->GetBindingAlias().EndsWith(table)) {
+        nearest = {&scope.binder, found ? nullptr : binding.get()};
+        found = binding.get();
+      }
+    }
+    return found;
+  });
+  return nearest;
+}
+
 Identifier BindContext::GetColumnDisplayName(
   const ColumnRefExpression& colref) {
   const auto& name = colref.GetColumnName();
@@ -486,7 +520,7 @@ Identifier BindContext::GetColumnDisplayName(
 BindResult BindContext::BindColumn(ColumnRefExpression& colref, idx_t depth) {
   const std::span<const Identifier> parts{colref.ColumnNames()};
   const QualifiedNameView table{parts.first(parts.size() - 1)};
-  auto binding = GetBinding(table, colref.GetColumnName());
+  auto binding = GetBinding(table, {.name = colref.GetColumnName()});
   if (!binding) {
     return BindResult(NotFound(table, colref.GetColumnName()));
   }
@@ -573,7 +607,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       NoteRead(set);
       return;
     }
-    const auto table = GetBinding(known.table, known.name);
+    const auto table = GetBinding(known.table, {.name = known.name});
     SDB_ASSERT(table);
     auto source = table->PassOn(table->GetBindingIndex(known.name), tracks);
     source.name = set.name;
@@ -625,12 +659,17 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
 
   const QualifiedName relation{star.RelationName()};
-  auto binding = FindInScopes(
-    [&](BindContext& scope) { return scope.GetBinding(relation); });
-  const bool is_struct = !binding;
-  if (is_struct) {
+  optional_ptr<Binding> binding = FindNearest(relation).only;
+  bool is_struct = false;
+  if (!binding) {
     binding = FindInScopes([&](BindContext& scope) {
-      return scope.GetMatchingBinding(relation.name, star.GetQueryLocation());
+      auto found = scope.GetBinding(relation);
+      if (!found) {
+        found = scope.GetMatchingBinding({.name = relation.name},
+                                         star.GetQueryLocation());
+        is_struct = static_cast<bool>(found);
+      }
+      return found;
     });
   }
   if (!binding) {
@@ -717,6 +756,10 @@ ColumnNames NamesOf(const BoundStatement& statement) {
     names.bound[i] = key;
   }
   return names;
+}
+
+bool MakeDistinct(std::vector<Identifier>& names) {
+  return QueryResult::DeduplicateColumns(names, nullptr, "_");
 }
 
 void NameColumns(BoundStatement& statement, const ColumnNames& names) {

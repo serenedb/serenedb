@@ -597,7 +597,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		auto &column = group.Cast<ColumnRefExpression>();
 		auto &name = column.GetColumnName();
 		return !column.IsQualified() && !column.MacroParameter().IsValid() &&
-		       bind_state.FindOutput(name).IsValid() && bind_context.GetMatchingBindings(name).empty() &&
+		       bind_state.FindOutput(*this, name).IsValid() && bind_context.GetMatchingBindings(name).empty() &&
 		       !(macro_binding && macro_binding->HasMatchingBinding(name));
 	};
 	for (idx_t i = 0; i < statement.groups.group_expressions.size(); i++) {

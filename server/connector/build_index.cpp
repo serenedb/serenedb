@@ -60,26 +60,35 @@ struct BuildPart final : duckdb::LocalSinkState {
 
 class BuildIndex final : public duckdb::PhysicalOperator {
  public:
-  BuildIndex(duckdb::PhysicalPlan& plan, catalog::Oid index,
-             duckdb::IndexInput input, duckdb::PhysicalOperator& rows)
+  BuildIndex(duckdb::PhysicalPlan& plan, duckdb::LogicalBuildIndex& build,
+             duckdb::PhysicalOperator& rows)
     : PhysicalOperator{plan,
                        duckdb::PhysicalOperatorType::EXTENSION,
                        {duckdb::LogicalType::BOOLEAN},
                        rows.estimated_cardinality},
-      _index{index},
-      _input{std::move(input)} {
+      _name{build.GetName()},
+      _index{build.index},
+      _input{std::move(build.input)},
+      _command{std::move(build.command)} {
     children.emplace_back(rows);
   }
 
-  std::string GetName() const final { return "BUILD_INDEX"; }
+  std::string GetName() const final { return _name; }
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
   bool IsSource() const final { return true; }
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {
+    if (_command) {
+      _command->Begin(context);
+    }
     auto state = std::make_unique<BuildState>();
-    const auto& index = context.View().Get(_index);
+    const auto& made = context.View().Find(_index);
+    if (!made) {
+      return state;
+    }
+    const auto& index = *made;
     state->name = index.header.name;
     state->store = std::static_pointer_cast<search::Store>(index.running);
     auto& writes = context.Transaction().Writes();
@@ -96,8 +105,11 @@ class BuildIndex final : public duckdb::PhysicalOperator {
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const final {
     const auto& state = irs::utils::downCast<BuildState>(*sink_state);
-    const auto& config = *state.layout->Config();
     auto part = std::make_unique<BuildPart>();
+    if (!state.store) {
+      return part;
+    }
+    const auto& config = *state.layout->Config();
     part->trx = std::make_unique<irs::SegmentSession>(
       state.store->Session(*state.layout));
     part->sink.emplace(
@@ -113,6 +125,9 @@ class BuildIndex final : public duckdb::PhysicalOperator {
                               duckdb::DataChunk& chunk,
                               duckdb::OperatorSinkInput& input) const final {
     auto& part = irs::utils::downCast<BuildPart>(input.local_state);
+    if (!part.trx) {
+      return duckdb::SinkResultType::FINISHED;
+    }
     const auto rows = chunk.size();
     const std::span values{chunk.data};
     const auto keys = values.subspan(_input.columns.size(), _input.key_parts);
@@ -140,6 +155,9 @@ class BuildIndex final : public duckdb::PhysicalOperator {
     duckdb::OperatorSinkCombineInput& input) const final {
     const auto& state = irs::utils::downCast<BuildState>(input.global_state);
     auto& part = irs::utils::downCast<BuildPart>(input.local_state);
+    if (!part.trx) {
+      return duckdb::SinkCombineResultType::FINISHED;
+    }
     part.sink.reset();
     std::span<const irs::WrittenSegment> flushed;
     try {
@@ -155,8 +173,11 @@ class BuildIndex final : public duckdb::PhysicalOperator {
   }
 
   duckdb::SourceResultType GetDataInternal(
-    duckdb::ExecutionContext&, duckdb::DataChunk&,
+    duckdb::ExecutionContext& context, duckdb::DataChunk&,
     duckdb::OperatorSourceInput&) const final {
+    if (_command) {
+      _command->Run(context.client, nullptr);
+    }
     return duckdb::SourceResultType::FINISHED;
   }
 
@@ -177,8 +198,10 @@ class BuildIndex final : public duckdb::PhysicalOperator {
     return &*part.key;
   }
 
+  std::string _name;
   catalog::Oid _index;
   duckdb::IndexInput _input;
+  std::unique_ptr<const duckdb::Command> _command;
 };
 
 }  // namespace
@@ -186,7 +209,7 @@ class BuildIndex final : public duckdb::PhysicalOperator {
 duckdb::PhysicalOperator& PlanBuildIndex(duckdb::PhysicalPlanGenerator& planner,
                                          duckdb::LogicalBuildIndex& build,
                                          duckdb::PhysicalOperator& rows) {
-  return planner.Make<BuildIndex>(build.index, std::move(build.input), rows);
+  return planner.Make<BuildIndex>(build, rows);
 }
 
 }  // namespace sdb::connector

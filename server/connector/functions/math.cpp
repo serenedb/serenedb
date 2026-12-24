@@ -51,6 +51,7 @@
 #include <iresearch/function/scalar/date_bucket_rewrite.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/icu/icu-datefunc.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/expression_rewriter.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -111,7 +112,7 @@ struct RandomNormalLocalState : duckdb::FunctionLocalState {
 std::unique_ptr<duckdb::FunctionLocalState> RandomNormalInitLocalState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  auto& random_engine = duckdb::RandomEngine::Get(state.GetContext());
+  auto& random_engine = state.GetContext().random_engine;
   absl::MutexLock guard(random_engine.lock);
   return std::make_unique<RandomNormalLocalState>(
     random_engine.NextRandomInteger64());

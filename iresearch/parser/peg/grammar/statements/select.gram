@@ -23,7 +23,7 @@ OffsetLimitClause <- OffsetClause LimitClause?
 OffsetFetchClause <- OffsetClause FetchClause
 FetchOffsetClause <- FetchClause OffsetClause
 FetchOnlyClause <- FetchClause
-TableStatement <- 'TABLE' BaseTableName
+TableStatement <- 'TABLE' DescribeTarget
 OptionalParensSimpleSelect <- SimpleSelectParens / SimpleSelect
 SimpleSelectParens <- Parens(SimpleSelect)
 SimpleSelect <- SelectFrom WhereClause? GroupByClause? HavingClause? WindowClause? QualifyClause? SelectSampleClause?
@@ -92,8 +92,9 @@ SchemaReservedTable <- SchemaQualification ReservedTableName
 CatalogReservedSchemaTable <- CatalogQualification ReservedSchemaQualification+ ReservedTableName
 
 TableFunction <- TableFunctionLateralOpt / TableFunctionAliasColon
-TableFunctionLateralOpt <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality? TableAlias? SampleClause?
-TableFunctionAliasColon <- TableAliasColon QualifiedTableFunction TableFunctionArguments WithOrdinality? SampleClause?
+TableFunctionLateralOpt <- Lateral? TableFunctionCall WithOrdinality? TableAlias? SampleClause?
+TableFunctionAliasColon <- TableAliasColon TableFunctionCall WithOrdinality? SampleClause?
+TableFunctionCall <- QualifiedTableFunction TableFunctionArguments
 WithOrdinality <- 'WITH' 'ORDINALITY'
 QualifiedTableFunction <- CatalogReservedSchemaTableFunctionName / TableFunctionNameAsQualifiedName
 CatalogReservedSchemaTableFunctionName <- CatalogQualification SchemaQualification* ReservedTableFunctionName
@@ -126,7 +127,7 @@ NearestJoinBare <- JoinType? 'JOIN' NearestBareTableRef ApproxOrExact? 'NEAREST'
 NearestBareTableRef <- NearestValuesRef / NearestTableFunction / NearestTableSubquery / NearestFileRef / NearestBaseTableRef / NearestParensTableRef
 NearestFileRef <- TableAliasColon? StringLiteral SampleClause?
 NearestValuesRef <- TableAliasColon? ValuesClause
-NearestTableFunction <- Lateral? QualifiedTableFunction TableFunctionArguments WithOrdinality?
+NearestTableFunction <- Lateral? TableFunctionCall WithOrdinality?
 NearestTableSubquery <- TableAliasColon? Lateral? SubqueryReference
 NearestBaseTableRef <- TableAliasColon? BaseTableName AtClause? SampleClause?
 NearestParensTableRef <- TableAliasColon? Parens(JoinedTableRef) SampleClause?

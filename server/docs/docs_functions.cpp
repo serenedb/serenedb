@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <array>
@@ -220,6 +219,7 @@ using Produce = std::vector<Row> (*)(const Args&,
 
 struct Table {
   std::string_view name;
+  std::string_view view;
   std::span<const Column> columns;
   std::span<const duckdb::LogicalTypeId> arguments;
   bool path_claims = false;
@@ -228,11 +228,14 @@ struct Table {
 
 constexpr std::array kTables{
   Table{.name = "docs",
+        .view = "SELECT * FROM sdb_docs.docs()",
         .columns = kDocsColumns,
         .path_claims = true,
         .produce = ProduceDocs},
-  Table{
-    .name = "objects", .columns = kObjectsColumns, .produce = ProduceObjects},
+  Table{.name = "objects",
+        .view = "SELECT * FROM sdb_docs.objects()",
+        .columns = kObjectsColumns,
+        .produce = ProduceObjects},
   Table{.name = "search",
         .columns = kSearchColumns,
         .arguments = kSearchArguments,
@@ -551,10 +554,8 @@ void RegisterDocsFunctions(duckdb::BuiltinFunctions& builtins) {
       set.AddFunction(std::move(function));
     }
     loader.AddFunction(std::move(set));
-    if (table.arguments.empty()) {
-      loader.AddView(table.name, absl::StrCat("SELECT * FROM ",
-                                              irs::StaticStrings::kDocsSchema,
-                                              ".", table.name, "()"));
+    if (!table.view.empty()) {
+      loader.AddView(table.name, table.view, false);
     }
   }
 }

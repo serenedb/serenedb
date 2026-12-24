@@ -4,6 +4,10 @@
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 namespace duckdb {
 
 using expression_list_t = std::vector<std::unique_ptr<ParsedExpression>>;
@@ -41,15 +45,17 @@ static void ReplaceInFunction(std::unique_ptr<ParsedExpression> &expr, std::vect
 	auto &function_expr = expr->Cast<FunctionExpression>();
 
 	// Replace children
-	expression_list_t new_children;
-	for (auto &child : function_expr.GetArgumentsMutable()) {
-		AddChild(child.GetExpressionMutable(), new_children, star_list, star, regex);
+	std::vector<FunctionArgument> arguments;
+	for (auto &argument : function_expr.GetArgumentsMutable()) {
+		if (!StarExpression::IsColumnsUnpacked(argument.GetExpression())) {
+			arguments.push_back(std::move(argument));
+			continue;
+		}
+		expression_list_t columns;
+		AddChild(argument.GetExpressionMutable(), columns, star_list, star, regex);
+		absl::c_move(columns, std::back_inserter(arguments));
 	}
-
-	function_expr.GetArgumentsMutable().clear();
-	for (auto &child : new_children) {
-		function_expr.GetArgumentsMutable().emplace_back(std::move(child));
-	}
+	function_expr.GetArgumentsMutable() = std::move(arguments);
 
 	// Replace ORDER_BY
 	if (function_expr.OrderBy()) {

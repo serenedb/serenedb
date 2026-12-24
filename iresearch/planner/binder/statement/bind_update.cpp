@@ -147,7 +147,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   const auto& bases = global_binder_state->trigger_bases;
   const auto base = bases.find(&node);
   const bool captures = base != bases.end() && base->second.old_row;
-  auto update = std::make_unique<LogicalUpdate>(target.relation);
+  auto update = std::make_unique<LogicalUpdate>(target.relation, GetRunScope());
   update->table_index = GenerateTableIndex();
   update->return_chunk = captures || !node.returning_list.empty();
   update->capture_old_rows = captures;

@@ -82,7 +82,7 @@ statement ok
 CREATE TABLE ndc_e (c "Text", d TEXT);
 
 
-statement error invalid input value for enum "Text": "b"
+statement error (invalid input value for enum "Text": "b"|Could not convert string 'b' to Text)
 INSERT INTO ndc_e VALUES ('b', 'b');
 
 

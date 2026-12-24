@@ -22,11 +22,13 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 
 #include "catalog/secret.h"
 #include "catalog/source.h"
+#include "iresearch/cloud/refresh.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
@@ -68,6 +70,18 @@ bool KeyValueSecret::TrySetValue(const Identifier& key,
   }
   secret_map[key] = entry->second;
   return true;
+}
+
+absl::Time KeyValueSecret::Expiration() const {
+  Value end;
+  return TryGetValue("expiration_epoch_ms", end) && !end.IsNull()
+           ? absl::FromUnixMillis(end.GetValue<int64_t>())
+           : absl::InfiniteFuture();
+}
+
+bool KeyValueSecret::ExpiresSoon() const {
+  return Expiration() <=
+         absl::Now() + absl::Seconds(irs::cloud::kRefreshBefore);
 }
 
 KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
@@ -122,9 +136,6 @@ bool KeyValueSecretReader::Renew() {
   if (!renewed || renewed == secret) {
     return false;
   }
-  DUCKDB_LOG_DEBUG(opener, "Successfully refreshed secret: %s, new key_id: %s",
-                   secret->GetName(),
-                   renewed->TryGetValue("key_id").ToString());
   secret = std::move(renewed);
   return true;
 }

@@ -276,13 +276,13 @@ n
 
 ####################  Filter pushdown  ####################
 
-# Equality: pushed into the scan as Filters: (name = 'gadget').
+# Equality: pushed into the scan as Filters: (name = 'gadget'). ClickHouse
+# answers the filter alone, so its column isn't read when nobody else needs it.
 query
 EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget';
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: name, id; Column Filter: (name = 'gadget')
+CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: id; Column Filter: (name = 'gadget')
 
 # rows 1 and 4.
 query ?
@@ -312,8 +312,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE price < 5;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: price, id; Column Filter: (price < 5.00)
+CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: id; Column Filter: (price < 5.00)
 
 # only row 3 (price 4.50).
 query ?
@@ -327,8 +326,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE price > 10;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: price, id; Column Filter: (price > 10.00)
+CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: id; Column Filter: (price > 10.00)
 
 # rows 2,4,5.
 query ?
@@ -374,8 +372,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id FROM chexp.chtest.widgets WHERE name = 'gadget' AND price > 10;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: id
-  CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: name, price, id; Column Filter: (name = 'gadget'), (price > 10.00)
+CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: id; Column Filter: (name = 'gadget'), (price > 10.00)
 
 # only row 4 (gadget, 14.99).
 query ?
@@ -402,15 +399,13 @@ id
 3
 5
 
-# IS NULL on a Nullable(Int32): DuckDB applies the null test through a FILTER
-# operator above the scan (c_nullable IS NULL). Fixture row c_uint8=2 is NULL.
+# IS NULL on a Nullable(Int32) is an exact filter of the scan as well. Fixture
+# row c_uint8=2 is NULL.
 query
 EXPLAIN (FORMAT compact) SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_nullable IS NULL;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: #1
-  FILTER (est=1) Expression: (c_nullable IS NULL)
-    CLICKHOUSE_SCAN (est=2) Table: chtest.types_all; Projections: c_nullable, c_uint8
+CLICKHOUSE_SCAN (est=1) Table: chtest.types_all; Projections: c_uint8; Column Filter: (c_nullable IS NULL)
 
 # c_uint8 = 2.
 query ?
@@ -434,7 +429,7 @@ EXPLAIN (FORMAT compact) SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_fixe
 ----
 QUERY PLAN
 PROJECTION (est=1) Projections: #1
-  FILTER (est=1) Expression: (CAST(c_fixedstr AS BLOB) = 'abcd'::BLOB)
+  FILTER (est=1) Expression: (CAST(c_fixedstr AS BLOB) = '\\x61626364'::BLOB)
     CLICKHOUSE_SCAN (est=2) Table: chtest.types_all; Projections: c_fixedstr, c_uint8
 
 # c_uint8 = 1.
@@ -467,8 +462,7 @@ query
 EXPLAIN (FORMAT compact) SELECT name FROM chexp.chtest.widgets WHERE id >= 4;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: name
-  CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: id, name; Column Filter: (id >= 4)
+CLICKHOUSE_SCAN (est=1) Table: chtest.widgets; Projections: name; Column Filter: (id >= 4)
 
 # names for rows 4,5.
 query ?

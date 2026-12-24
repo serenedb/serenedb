@@ -118,14 +118,18 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		                                written);
 	}
 	//	Check for macros pretending to be aggregates
-	if (!found.routines.empty()) {
-		auto macro_expr = window.Copy();
-		FunctionExpression macro(window.GetQualifiedName(), std::move(window.GetArgumentsMutable()),
-		                         std::move(window.FilterMutable()), nullptr, window.Distinct());
+	if (!found.routines.empty() || !found.behind.empty()) {
+		auto copy = window.Copy();
+		auto &call = copy->Cast<WindowExpression>();
+		FunctionExpression macro(window.GetQualifiedName(), std::move(call.GetArgumentsMutable()),
+		                         std::move(call.FilterMutable()), nullptr, window.Distinct());
 		macro.reference = window.reference;
 		macro.node = window.node;
 		macro.SetQueryLocation(window.GetQueryLocation());
-		return BindMacro(macro, found.routines, depth, macro_expr);
+		if (const auto routines = RoutinesToCall(macro, found, found.function, depth); !routines.empty()) {
+			auto macro_expr = window.Copy();
+			return BindMacro(macro, routines, depth, macro_expr);
+		}
 	}
 	auto count_star = binder.TryRewriteQualifiedCountStar(window);
 	if (count_star) {

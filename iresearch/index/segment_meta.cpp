@@ -343,19 +343,23 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
 #endif
 }
 
-SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body) {
+SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body,
+                             std::optional<duckdb::RenumberType> renumber) {
   SegmentMeta meta;
   format_utils::UnpackMeta(
     [&] { return SegFile(files); }, body,
     [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
+      if (renumber) {
+        in.Set(*renumber);
+      }
       ReadColumns(in, files.Size(kColFile), meta);
       ReadIndex(in, stream, files, meta);
     });
   return meta;
 }
 
-SegmentMeta ParseSegmentMeta(const SegmentFiles& files,
-                             std::string_view bytes) {
+SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes,
+                             std::optional<duckdb::RenumberType> renumber) {
   if (bytes.size() < kChecksumBytes) {
     Corrupted(files, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
   }
@@ -364,7 +368,7 @@ SegmentMeta ParseSegmentMeta(const SegmentFiles& files,
       absl::little_endian::Load32(bytes.data() + body.size())) {
     Corrupted(files, "does not match its checksum");
   }
-  return ParseSegmentBody(files, body);
+  return ParseSegmentBody(files, body, renumber);
 }
 
 duckdb::MemoryStream WriteSegment(FileTracker& tracker,
@@ -378,8 +382,9 @@ duckdb::MemoryStream WriteSegment(FileTracker& tracker,
   return body;
 }
 
-SegmentMeta ReadSegment(duckdb::FileSystem& fs,
-                        std::string_view root, const SegmentFiles& files) {
+SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
+                        const SegmentFiles& files,
+                        std::optional<duckdb::RenumberType> renumber) {
   const auto path = fs.JoinPath(root, SegFileName(files));
   const auto size = files.Size(kSegFile);
   const duckdb::WrittenFile written{size, files.Tag(kSegFile), true};
@@ -388,13 +393,14 @@ SegmentMeta ReadSegment(duckdb::FileSystem& fs,
     blocks->Prefetch(0, size);
     absl::Cleanup evict = [&] { blocks->Evict(0, size); };
     const auto pin = blocks->Pin(0, size);
-    return ParseSegmentMeta(files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()});
+    return ParseSegmentMeta(
+      files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()}, renumber);
   }
   const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   CheckSegSize(files, handle->GetFileSize());
   const auto bytes = std::make_unique_for_overwrite<char[]>(size);
   handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
-  return ParseSegmentMeta(files, {bytes.get(), size});
+  return ParseSegmentMeta(files, {bytes.get(), size}, renumber);
 }
 
 }  // namespace irs

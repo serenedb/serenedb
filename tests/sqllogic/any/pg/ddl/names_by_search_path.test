@@ -96,7 +96,7 @@ CREATE TABLE nsp_s.nsp_defaults (id INT, f TEXT DEFAULT nsp_f())
 
 
 statement ok
-INSERT INTO nsp_s.nsp_defaults VALUES (1)
+INSERT INTO nsp_s.nsp_defaults (id) VALUES (1)
 
 
 query
@@ -118,7 +118,7 @@ public	1
 
 
 statement ok
-INSERT INTO nsp_defaults VALUES (2)
+INSERT INTO nsp_defaults (id) VALUES (2)
 
 
 query

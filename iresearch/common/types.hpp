@@ -304,8 +304,9 @@ public:
 	sdb::catalog::Oid oid = 0;
 	sdb::catalog::Oid array_oid = 0;
 	sdb::catalog::Oid server = 0;
+	bool is_domain = false;
 	std::string name;
-	std::unique_ptr<const LogicalType> domain_base;
+	std::unique_ptr<const LogicalType> base;
 	std::unique_ptr<ExtensionTypeInfo> extension_info;
 
 protected:
@@ -460,8 +461,15 @@ struct LogicalType {
 	const std::string &Name() const {
 		return type_info_.get().name;
 	}
+	bool HasBase() const {
+		return static_cast<bool>(type_info_.get().base);
+	}
 	bool IsDomain() const {
-		return static_cast<bool>(type_info_.get().domain_base);
+		return type_info_.get().is_domain;
+	}
+	sdb::catalog::Oid BaseOid() const {
+		auto &info = type_info_.get();
+		return info.base ? info.base->Oid() : info.oid;
 	}
 	bool HasSameName(const LogicalType &other) const {
 		auto &info = type_info_.get();
@@ -473,9 +481,9 @@ struct LogicalType {
 	bool ContainsDomain() const;
 	LogicalType WithOid(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid = 0) const;
 	LogicalType WithServer(sdb::catalog::Oid server, std::string name) const;
-	LogicalType AsDomain(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid) const;
-	LogicalType WithoutDomain() const;
-	LogicalType WithoutDomains() const;
+	LogicalType Derive(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid, bool is_domain) const;
+	LogicalType Base() const;
+	LogicalType WithBases() const;
 	LogicalType WithoutName() const;
 	static LogicalType Builtin(const LogicalType &structure, sdb::catalog::Oid oid, std::string name);
 

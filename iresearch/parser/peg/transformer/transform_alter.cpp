@@ -422,7 +422,11 @@ TableActionClause PEGTransformerFactory::TransformAlterType(
   PEGTransformer& transformer, const bool& set_data,
   const std::optional<LogicalType>& type, std::optional<ColumnClause> collation,
   std::optional<std::unique_ptr<ParsedExpression>> conversion) {
-  if (!type && (!conversion || collation)) {
+  if (!type && collation) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Specify the VARCHAR type to set a collation"));
+  }
+  if (!type && !conversion) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Omitting the type is only possible in combination with USING"));

@@ -416,6 +416,42 @@ def test_a_crash_of_the_first_start_leaves_a_whole_server(
         server.stop()
 
 
+def test_a_foreign_server_that_was_down_at_the_start_is_read_once_it_is_back(
+        tmp_path: Path) -> None:
+    query = "SELECT i FROM far.public.t"
+    remote = _Server(tmp_path / "remote")
+    try:
+        assert remote.wait_ready(), remote.output()
+        _execute(remote, "CREATE TABLE t (i INT)", "INSERT INTO t VALUES (1)")
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            _execute(local, "CREATE SERVER far FOREIGN DATA WRAPPER postgres_fdw OPTIONS "
+                     f"(host '127.0.0.1', port '{remote.port}', dbname 'postgres', user 'postgres')")
+            assert _rows(local, query) == [(1,)]
+        finally:
+            local.stop()
+        remote.proc.terminate()
+        remote.proc.wait(timeout=60)
+
+        local = _Server(tmp_path / "local")
+        try:
+            assert local.wait_ready(), local.output()
+            with pytest.raises(psycopg.Error) as down:
+                _rows(local, query)
+            assert down.value.sqlstate == "08001", down.value
+            back = _Server(tmp_path / "remote", listen=f"postgres://127.0.0.1:{remote.port}")
+            try:
+                _wait_listening(back, remote.port)
+                assert _rows(local, query) == [(1,)]
+            finally:
+                back.stop()
+        finally:
+            local.stop()
+    finally:
+        remote.stop()
+
+
 REPLAY_FAULT = "search_replay_piece_fails"
 UNREADABLE = "could not be read when the server started"
 

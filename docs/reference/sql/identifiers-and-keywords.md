@@ -101,6 +101,8 @@ A reserved keyword needs double quotes to name a table, a column or any other ob
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/reserved_names" />
 
+Without quotes, `current_user`, `session_user`, `system_user`, `current_role`, `current_catalog`, `current_schema`, `current_date`, `current_time`, `current_timestamp`, `localtime` and `localtimestamp` always call the function of that name, also where a column has the name, while `user` is the column `user` where there is one and the current role otherwise.
+
 Without `AS`, an output column name must be an identifier or a keyword PostgreSQL allows there, a bare label. Reserved keywords are not bare labels, and neither are a few others, such as the interval units `day` and `year`, so `SELECT d + 1 day` is a syntax error rather than a column named `day`:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/bare_labels" />
@@ -137,7 +139,7 @@ SereneDB keeps names of any length in full. `max_identifier_length` shows 63 for
 
 ## Duplicate column names {#duplicate-identifiers}
 
-A query result can have several columns with the same name, such as the two `id` columns of a join, and keeps them as they are, as in PostgreSQL. `CREATE TABLE ... AS` stores such a result with a number added to the repeated name:
+A query result can have several columns with the same name, such as the two `id` columns of a join, and keeps them as they are, as in PostgreSQL. `CREATE TABLE ... AS` and `CREATE VIEW` add a number to the repeated name:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/duplicates" />
 

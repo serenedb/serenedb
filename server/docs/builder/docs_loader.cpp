@@ -320,9 +320,11 @@ std::vector<IndexBlob> ExportImage(duckdb::ClientContext& context,
 class Loader final {
  public:
   Loader(catalog::Oid database, std::span<const Doc> docs)
-    : _system{{.login = LoginAs(catalog::kBootstrapRole, database)},
-              {.what = "embedded docs in database",
-               .name = irs::StaticStrings::kDefaultDatabase}},
+    : _system{SessionIdentity{
+        .login = LoginAs(catalog::kBootstrapRole, database),
+        .work = absl::StrCat("embedded docs in database \"",
+                             irs::StaticStrings::kDefaultDatabase, "\""),
+      }},
       _docs{docs} {}
 
   Image Build() {
@@ -335,7 +337,7 @@ class Loader final {
           Sql(kObjectsSql), ")"))) {
       return {};
     }
-    auto& context = *_system.conn->context;
+    auto& context = *_system.context;
     return {
       .docs = ExportImage(context, "docs"),
       .objects = ExportImage(context, "objects"),
@@ -343,7 +345,7 @@ class Loader final {
   }
 
   bool Run(std::string_view sql) {
-    auto result = _system.conn->Query(sql);
+    auto result = _system.Query(sql);
     if (!result->HasError()) {
       return true;
     }
@@ -365,7 +367,7 @@ class Loader final {
       }
       sql.push_back(')');
     }
-    auto prepared = _system.conn->Prepare(sql);
+    auto prepared = _system.Prepare(sql);
     if (prepared->HasError()) {
       SDB_WARN(GENERAL,
                "embedded docs: prepare insert failed: ", prepared->GetError());
@@ -405,7 +407,7 @@ class Loader final {
     return true;
   }
 
-  SystemConnection _system;
+  duckdb::Connection _system;
   std::span<const Doc> _docs;
 };
 

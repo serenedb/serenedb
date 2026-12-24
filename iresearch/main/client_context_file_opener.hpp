@@ -21,6 +21,7 @@
 #pragma once
 
 #include "iresearch/common/file_opener.hpp"
+#include "iresearch/common/opener_file_system.hpp"
 
 namespace duckdb {
 
@@ -40,6 +41,17 @@ class ClientContextFileOpener final : public FileOpener {
 
  private:
   ClientContext& context;
+};
+
+class ClientFileSystem final : public OpenerFileSystem {
+ public:
+  explicit ClientFileSystem(ClientContext& context) : _opener{context} {}
+
+  FileSystem& GetFileSystem() const final;
+  optional_ptr<FileOpener> GetOpener() const final { return _opener; }
+
+ private:
+  mutable ClientContextFileOpener _opener;
 };
 
 }  // namespace duckdb

@@ -18,8 +18,25 @@ db error: ERROR: Referenced column "a" not found in FROM clause!
 Candidate bindings: "A"
 
 
+onlyif duckdb
 query
 with "CTE" AS (SELECT 42)
 select * from cte
+----
+42
+
+# a quoted name matches only its own case in serened, as in PostgreSQL
+skipif duckdb
+statement error
+with "CTE" AS (SELECT 42)
+select * from cte
+----
+db error: ERROR: relation "cte" does not exist<slt:ignore>
+
+
+skipif duckdb
+query
+with "CTE" AS (SELECT 42)
+select * from "CTE"
 ----
 42

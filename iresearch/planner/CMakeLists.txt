@@ -29,6 +29,7 @@ add_library_unity(
   binder.cpp
   binder_privileges.cpp
   bind_context.cpp
+  macro_arguments.cpp
   name_finder.cpp
   planner.cpp
   routine.cpp

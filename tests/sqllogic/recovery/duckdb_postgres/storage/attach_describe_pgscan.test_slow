@@ -24,7 +24,7 @@ column_name	column_type	null	key	default	extra
 i	BIGINT	NO	PRI	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
 
-# more complex default
+# A changed table is described again, so the default is shown as PostgreSQL prints it.
 statement ok
 CREATE OR REPLACE TABLE s1.public.test2(s VARCHAR DEFAULT 'hello, '||'world');
 
@@ -32,7 +32,7 @@ query
 DESCRIBE s1.public.test2
 ----
 column_name	column_type	null	key	default	extra
-s	VARCHAR	YES	NULL	('hello, ' || 'world')	NULL
+s	VARCHAR	YES	NULL	('hello, '::text || 'world'::text)	NULL
 
 # DEFAULT in INSERT
 statement ok

@@ -19,6 +19,7 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
@@ -233,15 +234,17 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformColumnReference(
   PEGTransformer& transformer, std::unique_ptr<ColumnRefExpression> child,
   optional_idx location) {
-  if (!child->IsQualified()) {
-    const auto& first = transformer.token_iterator.GetToken(0);
-    const bool quoted =
-      first.text.data()[location.GetIndex() - first.offset] == '"';
-    if (auto function = quoted ? nullptr
-                               : FunctionExpression::OfKeyword(
-                                   child->GetColumnName())) {
-      return function;
-    }
+  const auto& first = transformer.token_iterator.GetToken(0);
+  if (child->IsQualified() ||
+      first.text.data()[location.GetIndex() - first.offset] == '"') {
+    return child;
+  }
+  if (child->GetColumnName() == "user") {
+    MarkKeyword(*child);
+    return child;
+  }
+  if (auto function = FunctionExpression::OfKeyword(child->GetColumnName())) {
+    return function;
   }
   return child;
 }
@@ -2477,7 +2480,9 @@ PEGTransformerFactory::TransformExcludeNameList(PEGTransformer &transformer,
 	qualified_column_set_t result;
 	for (auto &exclude_column : exclude_name) {
 		if (result.find(exclude_column) != result.end()) {
-			throw ParserException("Duplicate entry \"%s\" in EXCLUDE list", exclude_column.ToString());
+			auto parts = exclude_column.table.Parts();
+			parts.push_back(exclude_column.column);
+			throw ParserException("Duplicate entry \"%s\" in EXCLUDE list", absl::StrJoin(parts, "."));
 		}
 		result.insert(exclude_column);
 	}

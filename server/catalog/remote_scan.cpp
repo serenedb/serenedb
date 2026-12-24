@@ -236,10 +236,10 @@ duckdb::TableFilterPushdown Pushes(duckdb::FunctionData& bind_data,
                                    duckdb::idx_t column,
                                    duckdb::TableFilter& filter) {
   return duckdb::ExpressionFilter::IsOptionalFilter(filter) ||
-             Renders(DataOf(bind_data), column,
-                     *duckdb::ExpressionFilter::GetExpressionFilter(filter,
-                                                                    "remote")
-                        .expr)
+             Renders(
+               DataOf(bind_data), column,
+               *duckdb::ExpressionFilter::GetExpressionFilter(filter, "remote")
+                  .expr)
            ? duckdb::TableFilterPushdown::BeforeLimit
            : duckdb::TableFilterPushdown::Reject;
 }
@@ -280,14 +280,14 @@ duckdb::InsertionOrderPreservingMap<std::string> Describe(
     result["Pushed Order"] =
       remote::OrderText(*data.kind->dialect, *data.object, data.order);
   }
-  if (auto limit = remote::LimitText(data.limit, data.offset);
-      !limit.empty()) {
+  if (auto limit = remote::LimitText(data.limit, data.offset); !limit.empty()) {
     result["Pushed Limit"] = std::move(limit);
   }
   return result;
 }
 
-bool SupportsFetch(duckdb::ClientContext& context, const duckdb::LogicalGet& get,
+bool SupportsFetch(duckdb::ClientContext& context,
+                   const duckdb::LogicalGet& get,
                    duckdb::TableFunctionLookupInfo& info) {
   const auto& data = DataOf(*get.bind_data);
   info.row_storage = true;
@@ -455,8 +455,8 @@ ObjectPtr UnnamedServer(duckdb::ClientContext& context, const SourceKind& kind,
 }
 
 bool NamesNoServer(std::string_view text) {
-  return !text.starts_with('"') && (absl::StrContains(text, '=') ||
-                                    absl::StrContains(text, "://"));
+  return !text.starts_with('"') &&
+         (absl::StrContains(text, '=') || absl::StrContains(text, "://"));
 }
 
 const Object& NamedServer(duckdb::Binder& binder, const SourceKind& kind,
@@ -508,8 +508,8 @@ std::unique_ptr<duckdb::FunctionData> BindScan(
   std::vector<duckdb::Identifier>& names) {
   RequireArguments(input);
   const auto& info = input.info->Cast<RemoteFunctionInfo>();
-  auto server = UnnamedServer(
-    context, info.kind, duckdb::StringValue::Get(input.inputs[0]), true);
+  auto server = UnnamedServer(context, info.kind,
+                              duckdb::StringValue::Get(input.inputs[0]), true);
   const RemotePath path{duckdb::StringValue::Get(input.inputs[1]),
                         duckdb::StringValue::Get(input.inputs[2])};
   const auto& object = GetRemote(context, *server, path);
@@ -531,9 +531,6 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
                    : nullptr;
   const auto& server =
     unnamed ? *unnamed : NamedServer(*input.binder, info.kind, name);
-  if (info.plain) {
-    input.binder->GetStatementProperties().Writes(server.header.oid);
-  }
   auto text = StatementOf(input.inputs[1]);
   RemoteQuery query{
     .parameters = ParametersOf(input),
@@ -541,7 +538,8 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
     .plain = info.plain,
   };
   auto object = [&] {
-    if (Flag(input, "prepare", true)) {
+    if (Flag(input, "prepare",
+             !info.plain || info.kind.dialect->describes_commands)) {
       return DescribeRemoteQuery(context, server, text, query.in_transaction);
     }
     if (!query.parameters.empty()) {
@@ -559,10 +557,14 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
               query.parameters.size(), " values are given"));
   }
   if (object->columns.empty()) {
+    query.plain = true;
     types.push_back(duckdb::LogicalType::BIGINT);
     names.emplace_back("rowcount");
   } else {
     ColumnsOf(*object, types, names);
+  }
+  if (query.plain) {
+    input.binder->GetStatementProperties().Writes(server.header.oid);
   }
   auto data = DataFor(context, server, std::move(object));
   data->unnamed = std::move(unnamed);
@@ -573,9 +575,12 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
 duckdb::TableFunction Reading(std::string name,
                               duckdb::FunctionSignature signature,
                               duckdb::table_function_bind_t bind) {
-  duckdb::TableFunction function{
-    duckdb::Identifier{std::move(name)}, std::move(signature), Scan, bind,
-    InitScan,                            InitReader};
+  duckdb::TableFunction function{duckdb::Identifier{std::move(name)},
+                                 std::move(signature),
+                                 Scan,
+                                 bind,
+                                 InitScan,
+                                 InitReader};
   function.required_capability = duckdb::RoleCapability::Superuser;
   function.verify_serialization = false;
   function.get_partition_data = BatchOf;
@@ -603,8 +608,8 @@ duckdb::FunctionSignature QuerySignature() {
 
 duckdb::TableFunction ScanFunction(const SourceKind& kind,
                                    duckdb::FunctionSignature signature = {}) {
-  auto function = Reading(absl::StrCat(kind.name, "_scan"),
-                          std::move(signature), BindScan);
+  auto function =
+    Reading(absl::StrCat(kind.name, "_scan"), std::move(signature), BindScan);
   function.filter_pushdown = true;
   function.filter_prune = true;
   function.supports_pushdown_filter = Pushes;
@@ -642,14 +647,15 @@ void RegisterRemoteFunctions(duckdb::BuiltinFunctions& loader,
   auto scan = ScanFunction(kind, std::move(signature));
   scan.function_info = reads;
   loader.AddFunction(std::move(scan));
-  auto query = Reading(absl::StrCat(kind.name, "_query"), QuerySignature(),
-                       BindQuery);
+  auto query =
+    Reading(absl::StrCat(kind.name, "_query"), QuerySignature(), BindQuery);
   query.function_info = reads;
   loader.AddFunction(std::move(query));
-  auto execute = Reading(absl::StrCat(kind.name, "_execute"), QuerySignature(),
-                         BindQuery);
+  auto execute =
+    Reading(absl::StrCat(kind.name, "_execute"), QuerySignature(), BindQuery);
   execute.function_info = std::make_shared<RemoteFunctionInfo>(kind, true);
   execute.projection_pushdown = false;
+  execute.get_virtual_columns = nullptr;
   loader.AddFunction(std::move(execute));
 }
 
@@ -659,11 +665,11 @@ connector::RelationScan ScanRemote(duckdb::ClientContext& context,
   const auto& kind = SourceKindOf(*relation.server);
   const auto& object = *relation.object;
   if (!object.refused.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cannot query view \"",
-                            absl::StrJoin(object.path, "."), "\" on server \"",
-                            relation.server->header.name, "\""),
-                    ERR_DETAIL("The reason is: ", object.refused, "."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot query view \"", absl::StrJoin(object.path, "."),
+              "\" on server \"", relation.server->header.name, "\""),
+      ERR_DETAIL("The reason is: ", object.refused, "."));
   }
   connector::RelationScan scan{.location = object.location};
   if (kind.reads_files) {
@@ -678,8 +684,10 @@ connector::RelationScan ScanRemote(duckdb::ClientContext& context,
                     ERR_MSG("server \"", relation.server->header.name,
                             "\" does not keep older versions of its tables"));
   }
+  auto data = DataFor(context, *relation.server, relation.object);
   scan.function = ScanFunction(kind);
-  scan.bind_data = DataFor(context, *relation.server, relation.object);
+  scan.function.filter_pushdown = data->filters;
+  scan.bind_data = std::move(data);
   return scan;
 }
 

@@ -124,22 +124,18 @@ Two constructs keep the fast path but turn every refresh that finds a change int
 
 ### Referencing the source
 
-Names in a view body are resolved each time the view is used — first in the view's own schema, then along the `search_path` of the session running the query. Write a table that lives outside the view's schema in full: a short name makes the view resolve differently, or not at all, depending on who queries it.
+Names in a view body are looked up once, when the view is created, along the `search_path` of the session that creates it. The view stays with what it found: it means the same for every session that queries it, and it follows a table or a server that gets another name. A table of a foreign server is found by the server and the path of the table there, so a table that is renamed in its own database is missing for the view.
 
-<DocCallout type="attention">
+A query that the index answers alone makes no request to an Iceberg catalog. One that reads [columns the index doesn't store](#materializing-real-columns) asks the catalog for the state of the table, unless the server has the option `max_staleness` and what SereneDB knows of the table is not older than that.
 
-**Write an Iceberg table by its full path, `server.namespace.table`.** Any part you leave out has to be looked up in the catalog: SereneDB asks for the table in each Iceberg namespace the name could live in until it finds it — one catalog request for the namespace that holds it, plus a wasted one for every namespace tried before it. These lookups happen when each query is planned, even a query answered entirely from the index, whenever the catalog's cached answer is older than `max_table_staleness` (so on every query if it is not set). With the full path the location is already known, and a query answered from the index makes no catalog request at all.
-
-</DocCallout>
-
-- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../reference/sql/statements/create-server.md) and use the full path:
+- **Iceberg** — attach the REST catalog with [`CREATE SERVER … FOREIGN DATA WRAPPER iceberg_fdw`](../reference/sql/statements/create-server.md) and name the table by its path, `server.namespace.table`:
 
   ```sql
   CREATE SERVER lake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (
       warehouse '⟨warehouse⟩',
       uri '⟨https://your-rest-catalog/iceberg/v1/restcatalog⟩',
       authorization_type '⟨oauth2⟩', token '⟨...⟩',
-      max_table_staleness '10 minutes');
+      max_staleness '10 minutes');
 
   CREATE VIEW events_v AS SELECT id, body FROM lake.analytics.events;
   ```
@@ -190,13 +186,13 @@ Its index keeps no row identity, so only the columns it stores can be read back:
 
 ## `INCLUDE` columns
 
-`INCLUDE`d columns on a view are stored in the index's columnstore, so they are returned **without** materializing the source — the same as on a base table. Use `INCLUDE` for columns you frequently return but never search, to avoid the per-row source lookup. A query that returns only columns the index stores, counts and scores never touches the source at all: over a catalog-attached Iceberg table [named in full](#referencing-the-source) it does not even contact the catalog, so its latency does not depend on the server's `max_table_staleness`.
+`INCLUDE`d columns on a view are stored in the index's columnstore, so they are returned **without** materializing the source — the same as on a base table. Use `INCLUDE` for columns you frequently return but never search, to avoid the per-row source lookup. A query that returns only columns the index stores, counts and scores never touches the source at all: over a table of an Iceberg catalog it does not even [contact the catalog](#referencing-the-source), so its latency does not depend on the server's `max_staleness`.
 
 ## Refreshing the index
 
 The postings are a snapshot; the source moves on. `REINDEX INDEX <name>` runs **one refresh pass**: it compares the current source state against what the index holds, applies the difference **incrementally** when the source supports it and falls back to a **full rebuild** when it does not, then publishes the result atomically — readers see either the previous complete state or the new one, never a partial index. (`REINDEX INDEX CONCURRENTLY` is accepted too: the pass never blocks readers either way.)
 
-A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it forces a fresh table load even inside the server's `max_table_staleness` window. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`).
+A pass always compares against the source's **current committed state** — for a catalog-attached Iceberg table it asks the catalog even when the server has the option `max_staleness`. That is what makes `REINDEX` a freshness barrier: when it returns, everything committed before it is searchable. It requires the `MAINTAIN` privilege on the view (the same class as `VACUUM`).
 
 A pass reads the source in a transaction of its own, not the caller's. Inside an explicit transaction it still sees every commit made before it started, and it never sees the caller's own uncommitted writes to the source. The index itself must be committed: an index created in the same, still-open transaction cannot be refreshed yet.
 

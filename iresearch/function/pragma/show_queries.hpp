@@ -50,11 +50,14 @@ WITH relations AS (
 )
 SELECT r.database_name AS database, r.schema_name AS schema,
        r.table_name AS name,
-       list(c.column_name ORDER BY c.column_index) AS column_names,
-       list(c.data_type ORDER BY c.column_index) AS column_types,
+       coalesce(list(c.column_name ORDER BY c.column_index)
+                  FILTER (WHERE c.column_name IS NOT NULL), []) AS column_names,
+       coalesce(list(c.data_type ORDER BY c.column_index)
+                  FILTER (WHERE c.data_type IS NOT NULL), []) AS column_types,
        first(r.temporary) AS temporary
 FROM relations r
-JOIN pg_catalog.sdb_columns c USING (database_name, schema_name, table_name)
+LEFT JOIN pg_catalog.sdb_columns c
+  USING (database_name, schema_name, table_name)
 GROUP BY ALL ORDER BY ALL)";
 
 std::string ShowTablesQuery(std::string_view place = {},

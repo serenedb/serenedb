@@ -20,6 +20,7 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -116,12 +117,12 @@ public:
 	//! Deduplicate column names for interop with external libraries: a repeated name becomes the name, `separator`
 	//! and the lowest repetition number no column has. `can_rename` restricts which repeated names may be renamed -
 	//! a repeated name it rejects is left alone
-	static void DeduplicateColumns(std::vector<Identifier> &names,
+	static bool DeduplicateColumns(std::vector<Identifier> &names,
 	                               const std::function<bool(const Identifier &)> &can_rename = nullptr,
 	                               const std::string &separator = ":");
-	static void DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
+	static bool DeduplicateColumns(std::vector<std::string> &names, const std::string &separator = ":");
 	template <class NAME_OF, class RENAME, class CAN_RENAME>
-	static void DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
+	static bool DeduplicateNames(idx_t count, NAME_OF &&name_of, RENAME &&rename, CAN_RENAME &&can_rename,
 	                             const std::string &separator) {
 		irs::containers::FlatHashSet<std::string> taken;
 		taken.reserve(count);
@@ -129,23 +130,25 @@ public:
 			taken.insert(name_of(i));
 		}
 		if (taken.size() == count) {
-			return;
+			return false;
 		}
-		irs::containers::FlatHashSet<std::string> seen;
-		seen.reserve(count);
+		irs::containers::FlatHashMap<std::string, idx_t> numbers;
+		numbers.reserve(count);
+		bool any_renamed = false;
 		for (idx_t i = 0; i < count; i++) {
 			const std::string &name = name_of(i);
-			if (seen.insert(name).second || !can_rename(i)) {
+			const auto [number, is_first] = numbers.try_emplace(name, 0);
+			if (is_first || !can_rename(i)) {
 				continue;
 			}
-			idx_t index = 1;
-			auto renamed = absl::StrCat(name, separator, index);
-			while (!taken.insert(renamed).second) {
-				renamed = absl::StrCat(name, separator, ++index);
-			}
-			seen.insert(renamed);
+			std::string renamed;
+			do {
+				renamed = absl::StrCat(name, separator, ++number->second);
+			} while (!taken.insert(renamed).second);
 			rename(i, std::move(renamed));
+			any_renamed = true;
 		}
+		return any_renamed;
 	}
 
 public:

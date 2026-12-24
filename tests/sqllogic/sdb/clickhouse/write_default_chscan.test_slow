@@ -44,6 +44,26 @@ SELECT id, (created IS NULL)::INTEGER AS created_is_null FROM chdef.default.dd_f
 id	created_is_null
 1	0
 
+# Any constant is a value, not only a plain literal.
+statement ok
+DROP TABLE IF EXISTS chdef.default.dd_const;
+
+statement ok
+CREATE TABLE chdef.default.dd_const (id BIGINT PRIMARY KEY, a DATE DEFAULT '2020-01-02', b DATE DEFAULT DATE '2020-01-02', c INTEGER DEFAULT 1 + 1,
+  d TIMESTAMP DEFAULT TIMESTAMP '2020-01-02 03:04:05', e VARCHAR DEFAULT 'y'::VARCHAR);
+
+statement ok
+INSERT INTO chdef.default.dd_const (id) VALUES (1);
+
+query
+SELECT * FROM chdef.default.dd_const;
+----
+id	a	b	c	d	e
+1	2020-01-02	2020-01-02	2	2020-01-02 03:04:05	y
+
+statement ok
+DROP TABLE chdef.default.dd_const;
+
 statement ok
 DROP TABLE chdef.default.dd_ved;
 

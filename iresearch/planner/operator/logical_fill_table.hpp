@@ -58,7 +58,6 @@ class LogicalFillTable final : public LogicalOperator {
 
   std::string GetName() const final { return "CREATE_TABLE_AS"; }
   idx_t EstimateCardinality(ClientContext&) final { return 1; }
-  bool SupportSerialization() const final { return false; }
 
   Table table;
   std::shared_ptr<const sdb::catalog::RunScope> scope;

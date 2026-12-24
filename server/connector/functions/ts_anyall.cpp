@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -53,7 +54,7 @@ bool IsTokenizeListCall(const duckdb::Expression& expr) {
     return false;
   }
   return f.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
-         IsTSQueryStructType(duckdb::ListType::GetChildType(f.GetReturnType()));
+         irs::pg::IsTsquery(duckdb::ListType::GetChildType(f.GetReturnType()));
 }
 
 void FromTokenizeListInAnyAllOf(

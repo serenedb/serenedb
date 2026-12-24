@@ -94,8 +94,7 @@ class JobState final : public catalog::Running,
   void Arm() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   duckdb::ErrorData Run(Work work, duckdb::ClientContext* caller,
                         uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
-  void RunWork(const Work& work, duckdb::ClientContext* caller,
-               std::shared_ptr<duckdb::ClientContext>& context)
+  void RunWork(const Work& work, duckdb::ClientContext* caller)
     ABSL_LOCKS_EXCLUDED(_mutex);
 
   const catalog::Oid _job;
@@ -107,8 +106,7 @@ class JobState final : public catalog::Running,
   uint64_t _timer ABSL_GUARDED_BY(_mutex) = 0;
   bool _suspended ABSL_GUARDED_BY(_mutex) = false;
   bool _ended ABSL_GUARDED_BY(_mutex) = false;
-  std::vector<std::shared_ptr<duckdb::ClientContext>> _contexts
-    ABSL_GUARDED_BY(_mutex);
+  std::vector<duckdb::ClientContext*> _contexts ABSL_GUARDED_BY(_mutex);
 };
 
 class JobScheduler final {

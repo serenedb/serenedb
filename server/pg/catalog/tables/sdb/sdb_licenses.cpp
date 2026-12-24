@@ -45,7 +45,9 @@ constexpr SystemSql kSdbLicensesSql{
 
 using credits::License;
 
-SystemRows<License> LoadLicenses(SystemScan&) { return credits::Licenses(); }
+SystemRows<License> LoadLicenses(duckdb::ClientContext&) {
+  return credits::Licenses();
+}
 
 constexpr auto kLicense = Shape<kSdbLicensesSql, const License>(
   Col<"name">(&License::name), Col<"license">(&License::license),

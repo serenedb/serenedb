@@ -25,11 +25,13 @@
 
 #include <cstdint>
 #include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/storage/versions/storage_version.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -102,6 +104,7 @@ struct LogContents {
   irs::containers::FlatHashMap<Oid, ProgressValue> progress;
   irs::containers::FlatHashMap<Oid, std::string> unreleased;
   irs::containers::NodeHashMap<Oid, search::StoreReplay> rows;
+  std::optional<duckdb::RenumberType> renumber_type;
   uint64_t oids = 0;
   bool stopped = false;
 };

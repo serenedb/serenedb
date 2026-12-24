@@ -1330,18 +1330,26 @@ void LogicalType::Serialize(Serializer &serializer) const {
 		type_info = type_info_.get();
 	}
 	serializer.WritePropertyWithDefault<optional_ptr<const LogicalTypeInfo>>(101, "type_info", type_info);
-	serializer.WritePropertyWithDefault<LogicalType>(102, "domain_base", IsDomain() ? WithoutDomain() : LogicalType(),
-	                                                 LogicalType());
+	if (HasBase()) {
+		serializer.WriteProperty<LogicalType>(102, "base", Base());
+		serializer.WritePropertyWithDefault<bool>(103, "is_domain", IsDomain());
+	}
 }
 
 LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	auto id = deserializer.ReadProperty<LogicalTypeId>(100, "id");
 	auto type_info = deserializer.ReadPropertyWithDefault<std::unique_ptr<LogicalTypeInfo>>(101, "type_info");
-	auto domain_base =
-	    deserializer.ReadPropertyWithExplicitDefault<LogicalType>(102, "domain_base", LogicalType());
+	auto base = deserializer.ReadPropertyWithExplicitDefault<LogicalType>(102, "base", LogicalType());
+	const auto is_domain = deserializer.ReadPropertyWithDefault<bool>(103, "is_domain");
 	auto info_type = type_info ? type_info->type : LogicalTypeInfoType::INVALID_TYPE_INFO;
-	if (type_info && domain_base.IsValid()) {
-		type_info->domain_base = std::make_unique<const LogicalType>(std::move(domain_base));
+	if (type_info && base.IsValid()) {
+		type_info->base = std::make_unique<const LogicalType>(std::move(base));
+		type_info->is_domain = is_domain;
+	}
+	if (type_info && deserializer.Has<RenumberType>()) {
+		const auto renumber = deserializer.Get<RenumberType>();
+		type_info->oid = renumber(type_info->oid);
+		type_info->array_oid = renumber(type_info->array_oid);
 	}
 	if (info_type == LogicalTypeInfoType::DECIMAL_TYPE_INFO) {
 		auto &decimal_info = type_info->Cast<DecimalTypeInfo>();
@@ -1408,9 +1416,11 @@ LogicalType LogicalType::WithServer(sdb::catalog::Oid server, std::string name) 
 	return LogicalType(id(), std::move(new_info));
 }
 
-LogicalType LogicalType::AsDomain(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid) const {
+LogicalType LogicalType::Derive(sdb::catalog::Oid oid, std::string name, sdb::catalog::Oid array_oid,
+                                bool is_domain) const {
 	auto new_info = CopyTypeInfo(type_info_.get());
-	new_info->domain_base = std::make_unique<const LogicalType>(WithoutDomain());
+	new_info->base = std::make_unique<const LogicalType>(Base());
+	new_info->is_domain = is_domain;
 	new_info->oid = oid;
 	new_info->array_oid = array_oid;
 	new_info->server = 0;
@@ -1418,16 +1428,17 @@ LogicalType LogicalType::AsDomain(sdb::catalog::Oid oid, std::string name, sdb::
 	return LogicalType(id(), std::move(new_info));
 }
 
-LogicalType LogicalType::WithoutDomain() const {
-	auto &base = type_info_.get().domain_base;
+LogicalType LogicalType::Base() const {
+	auto &base = type_info_.get().base;
 	return base ? *base : *this;
 }
 
-LogicalType LogicalType::WithoutDomains() const {
-	if (!ContainsDomain()) {
+LogicalType LogicalType::WithBases() const {
+	if (!TypeVisitor::Contains(*this, [](const LogicalType &type) { return type.HasBase(); })) {
 		return *this;
 	}
-	return TypeVisitor::VisitReplace(*this, [](const LogicalType &type) { return type.WithoutDomain(); });
+	return TypeVisitor::VisitReplace(
+	    *this, [](const LogicalType &type) { return type.HasBase() ? type.Base().WithBases() : type; });
 }
 
 LogicalType LogicalType::WithoutName() const {
@@ -1443,7 +1454,8 @@ LogicalType LogicalType::WithoutName() const {
 	new_info->array_oid = 0;
 	new_info->server = 0;
 	new_info->name.clear();
-	new_info->domain_base.reset();
+	new_info->base.reset();
+	new_info->is_domain = false;
 	new_info->extension_info.reset();
 	return LogicalType(id(), std::move(new_info));
 }
@@ -1516,6 +1528,10 @@ LogicalType LogicalType::VARCHAR_COLLATION(std::string collation) { // NOLINT
 
 LogicalType LogicalType::VARCHAR_COLLATION(const LogicalType &base, std::string_view collation) { // NOLINT
 	D_ASSERT(base.id() == LogicalTypeId::VARCHAR);
+	if (base.HasBase()) {
+		return VARCHAR_COLLATION(base.Base(), collation)
+		    .Derive(base.Oid(), base.Name(), base.ArrayOid(), base.IsDomain());
+	}
 	auto result = collation.empty() ? LogicalType::VARCHAR : VARCHAR_COLLATION(std::string(collation));
 	return base.Oid() != 0 ? result.WithOid(base.Oid(), base.Name(), base.ArrayOid()) : result;
 }
@@ -1808,7 +1824,7 @@ LogicalType LogicalType::JSON() {
 }
 
 bool LogicalType::IsJSONType() const {
-	return Oid() == irs::pg::kJson;
+	return BaseOid() == irs::pg::kJson;
 }
 
 bool LogicalType::IsAggregateState() const {

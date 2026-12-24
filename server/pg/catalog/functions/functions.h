@@ -45,14 +45,8 @@
 
 namespace sdb::pg {
 
-struct SystemMacro {
-  std::string_view schema;
-  std::string_view name;
-  std::string_view macro_definition;
-};
-
-extern const std::span<const SystemMacro> kPgCatalogMacros;
-extern const std::span<const SystemMacro> kInformationSchemaMacros;
+extern const std::span<const duckdb::BuiltinMacro> kPgCatalogMacros;
+extern const std::span<const duckdb::BuiltinMacro> kInformationSchemaMacros;
 
 struct SystemScalar {
   std::string_view name;

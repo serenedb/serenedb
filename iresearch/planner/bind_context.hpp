@@ -69,13 +69,17 @@ struct StarColumn {
   ColumnSource source;
 };
 
+struct NearestTable {
+  const Binder* binder = nullptr;
+  Binding* only = nullptr;
+};
+
 class BindContext {
  public:
   explicit BindContext(Binder& binder) : binder(binder) {}
 
-  optional_ptr<Binding> GetMatchingBinding(
-    const Identifier& column_name, QueryLocation location,
-    sdb::catalog::Oid known = 0);
+  optional_ptr<Binding> GetMatchingBinding(const SoughtColumn& sought,
+                                           QueryLocation location);
   std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(
     const Identifier& column_name);
   std::vector<Identifier> GetSimilarBindings(const Identifier& column_name);
@@ -131,8 +135,9 @@ class BindContext {
 
   optional_ptr<Binding> GetBinding(const QualifiedNameView& table);
   optional_ptr<Binding> GetBinding(const QualifiedNameView& table,
-                                   const Identifier& column);
+                                   const SoughtColumn& column);
   optional_ptr<Binding> GetBinding(TableIndex index);
+  NearestTable FindNearest(const QualifiedNameView& table);
   ErrorData NotFound(const QualifiedNameView& table) const;
   ErrorData NotFound(const QualifiedNameView& table,
                      const Identifier& column) const;
@@ -163,6 +168,7 @@ ColumnNames ListedNames(const SeenRelation& seen,
                         std::span<const sdb::connector::RelationColumn> columns,
                         const virtual_column_map_t& virtual_columns);
 ColumnNames NamesOf(const BoundStatement& statement);
+bool MakeDistinct(std::vector<Identifier>& names);
 void NameColumns(BoundStatement& statement, const ColumnNames& names);
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
                              std::span<const Identifier> column_aliases);

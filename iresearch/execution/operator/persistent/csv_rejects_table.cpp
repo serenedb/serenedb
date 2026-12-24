@@ -285,8 +285,8 @@ void StoreRejects(ClientContext& context, const RejectsTables& tables,
 }
 
 RejectedFiles& RejectedFiles::Of(ClientContext& context) {
-  return *context.registered_state->GetOrCreate<RejectedFiles>(
-    "csv_rejected_files");
+  return *context.rejected_files.Get(
+    [] { return std::make_shared<RejectedFiles>(); });
 }
 
 RejectsTables RejectedFiles::Tables(ClientContext& context,
@@ -299,17 +299,15 @@ RejectsTables RejectedFiles::Tables(ClientContext& context,
               "the same. Use different names for these tables."));
   }
   absl::MutexLock lock{&_mutex};
+  std::pair names{std::string{scans}, std::string{errors}};
+  const auto fits = [made = _made.contains(names)](
+                      const Object* table,
+                      std::span<const RejectsColumn> columns) {
+    return !table || (made && HasColumns(*table, columns));
+  };
   const auto* known_scans = Find(context, scans);
   const auto* known_errors = Find(context, errors);
-  if (!known_scans && !known_errors) {
-    MakeErrorType(context);
-    MakeTable(context, scans, kScanColumns);
-    MakeTable(context, errors, kErrorColumns);
-    known_scans = Find(context, scans);
-    known_errors = Find(context, errors);
-  } else if (!known_scans || !known_errors ||
-             !HasColumns(*known_scans, kScanColumns) ||
-             !HasColumns(*known_errors, kErrorColumns)) {
+  if (!fits(known_scans, kScanColumns) || !fits(known_errors, kErrorColumns)) {
     const auto in_use = [](const Object* table, std::string_view what) {
       return table ? absl::StrCat(what, " Table name \"", table->header.name,
                                   "\" is already in use. ")
@@ -321,6 +319,18 @@ RejectsTables RejectedFiles::Tables(ClientContext& context,
               in_use(known_errors, "Reject Error"),
               "Either drop the used name(s), or give other name options in the "
               "CSV Reader function."));
+  }
+  if (!known_scans || !known_errors) {
+    MakeErrorType(context);
+    if (!known_scans) {
+      MakeTable(context, scans, kScanColumns);
+    }
+    if (!known_errors) {
+      MakeTable(context, errors, kErrorColumns);
+    }
+    _made.insert(std::move(names));
+    known_scans = Find(context, scans);
+    known_errors = Find(context, errors);
   }
   return {known_scans->header.oid, known_errors->header.oid};
 }

@@ -154,6 +154,7 @@ SELECT i FROM t2 ORDER BY i;
 3
 
 # alter/create collision
+# serened compares the changes of two transactions when they commit, so no statement fails here and both roll back
 
 connection con1
 statement ok
@@ -168,7 +169,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con2
-statement error
+statement ok
 CREATE TABLE t3 (i INTEGER)
 
 connection con1
@@ -194,7 +195,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con1
-statement error
+statement ok
 ALTER TABLE t2 RENAME TO t4
 
 connection con1
@@ -234,11 +235,11 @@ statement ok
 DROP TABLE e1
 
 connection con1
-statement error
+statement ok
 ALTER TABLE e1 RENAME TO e2
 
 connection con2
-statement error
+statement ok
 ALTER TABLE e2 RENAME TO e1
 
 connection con1

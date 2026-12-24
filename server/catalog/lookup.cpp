@@ -29,6 +29,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/dispatch.hpp>
@@ -54,8 +55,16 @@ namespace sdb::catalog {
 namespace {
 
 struct Similar {
+  void Add(double similarity, std::string name) {
+    if (similarity > score) {
+      score = similarity;
+      names.clear();
+    }
+    names.push_back(std::move(name));
+  }
+
   double score = 0;
-  std::vector<const Object*> objects;
+  std::vector<std::string> names;
 };
 
 struct Reason {
@@ -123,18 +132,26 @@ bool Takes(const duckdb::FunctionSignature& signature,
           }));
 }
 
+bool IsSameCatalogType(const duckdb::LogicalType& a,
+                       const duckdb::LogicalType& b) {
+  return a == b || (a.IsComplete() && b.IsComplete() &&
+                    irs::pg::CatalogTypeOid(a) == irs::pg::CatalogTypeOid(b));
+}
+
 bool HasTypes(const duckdb::FunctionSignature& signature,
               std::span<const duckdb::LogicalType> types) {
-  if (signature.IsVariadic() ||
-      signature.GetPositionalParameterCount() != types.size()) {
-    return false;
-  }
-  for (size_t i = 0; i != types.size(); ++i) {
-    if (signature.GetParameter(i).GetType() != types[i]) {
+  size_t next = 0;
+  for (const auto& parameter : signature.GetParameters()) {
+    if (parameter.IsVariadic()) {
+      continue;
+    }
+    if (next == types.size() ||
+        !IsSameCatalogType(parameter.GetType(), types[next])) {
       return false;
     }
+    ++next;
   }
-  return true;
+  return next == types.size();
 }
 
 template<typename Fits>
@@ -178,7 +195,7 @@ class Search final {
   std::vector<SchemaOnPath> SchemasOnPath(bool implicit);
   CreateTarget WhereToCreate(bool temporary);
   bool LeadsTo(Oid schema, NameSet set, std::string_view key);
-  bool LeadsTo(const Object& place);
+  bool LeadsTo(const Object& object, Oid part);
 
   [[noreturn]] void ThrowMissing(NameSet set);
 
@@ -239,6 +256,8 @@ class Search final {
 
   void Compare(const CatalogVersion& version, Oid scope, NameSet set,
                std::string_view written, Similar& best) const;
+  void Compare(const SchemaPlace& in, NameSet set, std::string_view written,
+               Similar& best) const;
   std::string Suggestions(NameSet set, std::string_view written,
                           bool only_same);
   Reason WhyMissing(NameSet set, std::string_view schema);
@@ -754,13 +773,17 @@ Functions Search::FindFunctions(const ArgumentNames& arguments) {
     if (_context.uses) {
       _context.uses->NoteFunctions(*in.version, schema, name);
     }
+    bool sees = false;
     bool takes = false;
     in.version->ForEachFunction(schema, name, [&](const ObjectPtr& function) {
-      if (_names.Sees(*function)) {
-        takes = takes || Takes(*function, arguments);
-        found.push_back(function.get());
-      }
+      sees = sees || _names.Sees(*function);
+      takes = takes || Takes(*function, arguments);
+      found.push_back(function.get());
     });
+    if (!sees) {
+      found.resize(before);
+      return false;
+    }
     if (!takes) {
       if (others.empty()) {
         others.assign(found.begin() + static_cast<ptrdiff_t>(before),
@@ -874,7 +897,8 @@ CreateTarget Search::CreateIn(const SchemaPlace& in) const {
     ThrowRemoteCannot(*in.server, "create objects");
   }
   Use(*in.schema, AclMode::Create);
-  return {.schema = in.schema->header.oid};
+  const auto schema = in.schema->header.oid;
+  return {.schema = schema, .temporary = IsSession(schema)};
 }
 
 CreateTarget Search::CreateInTemporary() const {
@@ -951,9 +975,50 @@ bool Search::LeadsTo(Oid schema, NameSet set, std::string_view key) {
   return leads;
 }
 
-bool Search::LeadsTo(const Object& place) {
-  const auto* found = PlaceNamed(place.header.name, false);
-  return found && found->header.oid == place.header.oid;
+bool Search::LeadsTo(const Object& object, Oid part) {
+  const auto& header = object.header;
+  if (IsPlace(header.kind)) {
+    const auto* found = PlaceNamed(header.name, false);
+    return found && found->header.oid == header.oid;
+  }
+  const auto schema = _view.SchemaOf(object);
+  if (schema == 0) {
+    return false;
+  }
+  if (IsBuiltin(header.oid) && SetOf(header.kind) == NameSet::Functions) {
+    bool on_path = false;
+    bool hidden = false;
+    ForEachSchema(NameSet::Functions, [&](const SchemaPlace& in) {
+      if (in.IsRemote()) {
+        return false;
+      }
+      const auto oid = in.schema->header.oid;
+      if (oid == schema) {
+        on_path = true;
+        return false;
+      }
+      in.version->ForEachFunction(oid, header.name,
+                                  [&](const ObjectPtr&) { hidden = true; });
+      return hidden;
+    });
+    return on_path && !hidden;
+  }
+  if (const auto* function = object.If<FunctionDefinition>()) {
+    std::vector<duckdb::LogicalType> types;
+    types.reserve(function->parameters.size());
+    for (const auto& parameter : function->parameters) {
+      if (parameter.IsInput()) {
+        types.push_back(parameter.type.value_or(duckdb::LogicalType::UNKNOWN));
+      }
+    }
+    const auto found = FindExactly(types);
+    return !found.empty() && found.front()->header.oid == header.oid;
+  }
+  const auto names = NamesOf(object, schema);
+  const auto oid = part == 0 ? header.oid : part;
+  const auto it = absl::c_find_if(
+    names, [&](const ObjectName& name) { return name.oid == oid; });
+  return it != names.end() && LeadsTo(schema, it->key.set, it->key.name);
 }
 
 void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
@@ -969,13 +1034,34 @@ void Search::Compare(const CatalogVersion& version, Oid scope, NameSet set,
         closest = object.get();
       }
     });
-  if (!closest || score < best.score) {
+  if (closest && score >= best.score) {
+    best.Add(score, _names.NameFor(*closest));
+  }
+}
+
+void Search::Compare(const SchemaPlace& in, NameSet set,
+                     std::string_view written, Similar& best) const {
+  double score = 0;
+  std::string closest;
+  const auto& state =
+    _context.Transaction().Remote(_context, *in.server).State();
+  ForEachKnownRemote(state, set, in.name, [&](std::string_view name) {
+    const auto similarity =
+      irs::JaroWinklerSimilarity(absl::AsciiStrToLower(name), written);
+    if (similarity > score || (similarity == score && name < closest)) {
+      score = similarity;
+      closest = name;
+    }
+  });
+  if (score == 0 || score < best.score) {
     return;
   }
-  if (score > best.score) {
-    best = {.score = score};
-  }
-  best.objects.push_back(closest);
+  auto parts = _name.Parts();
+  parts.back() = duckdb::Identifier{closest};
+  best.Add(score, absl::StrJoin(parts, ".",
+                                [](std::string* out, std::string_view part) {
+                                  *out += duckdb::SQLIdentifier::ToString(part);
+                                }));
 }
 
 std::string Search::Suggestions(NameSet set, std::string_view written,
@@ -1000,10 +1086,13 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
     case Types:
     case Functions:
     case Dictionaries:
-    case Jobs: {
+    case Jobs:
+    case Collations: {
       irs::containers::FlatHashSet<Oid> searched;
       ForEachSchema(set, [&](const SchemaPlace& in) {
-        if (in.version && !in.directory) {
+        if (in.IsRemote()) {
+          Compare(in, set, lowered, near);
+        } else if (!in.directory) {
           const auto schema = in.schema->header.oid;
           searched.insert(schema);
           Compare(*in.version, schema, set, lowered, near);
@@ -1034,15 +1123,14 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
   }
   auto& best =
     far.score == kSame || far.score - kPenaltyOffPath > near.score ? far : near;
-  if (best.objects.empty() || (only_same && best.score != kSame)) {
+  auto& names = best.names;
+  if (names.empty() || (only_same && best.score != kSame)) {
     return {};
   }
-  std::vector<std::string> names;
-  names.reserve(best.objects.size());
-  for (const auto* object : best.objects) {
-    auto name = _names.NameFor(*object);
-    names.push_back(name.contains('"') ? std::move(name)
-                                       : absl::StrCat("\"", name, "\""));
+  for (auto& name : names) {
+    if (!name.contains('"')) {
+      name = absl::StrCat("\"", name, "\"");
+    }
   }
   absl::c_sort(names);
   names.erase(std::ranges::unique(names).begin(), names.end());
@@ -1069,7 +1157,7 @@ Reason Search::WhyMissing(NameSet set, std::string_view schema) {
   if (const auto* place = PlaceNamed(schema, _name.temporary)) {
     std::string inside{kPublicSchema};
     if (place->header.kind == Kind::Server) {
-      const auto namespace_path = DefaultNamespaceOf(*place);
+      const auto namespace_path = DefaultNamespaceOf(_context, *place);
       inside = namespace_path && !namespace_path->empty()
                  ? namespace_path->front()
                  : "schema";
@@ -1228,30 +1316,14 @@ bool Lookup::LeadsTo(Oid schema, NameSet set, std::string_view key) const {
                                                                    key);
 }
 
+bool Lookup::LeadsTo(const Object& object, Oid part) const {
+  const duckdb::QualifiedName name{duckdb::Identifier{object.header.name}};
+  return Search{_context, *this, _on_path, {.name = name}}.LeadsTo(object,
+                                                                   part);
+}
+
 std::string Lookup::NameFor(const Object& object) const {
-  const auto& header = object.header;
-  const auto set = SetOf(header.kind);
-  const bool leads = [&] {
-    switch (set) {
-      using enum NameSet;
-      case Relations:
-      case Types:
-      case Dictionaries:
-      case Jobs:
-        return LeadsTo(_view.SchemaOf(object), set, header.name);
-      case Functions:
-        return LeadsTo(header.parent, set, NamesOf(object, 0).front().key.name);
-      case Places: {
-        const duckdb::QualifiedName name;
-        return Search{_context, *this, _on_path, {.name = name}}.LeadsTo(
-          object);
-      }
-      default:
-        return false;
-    }
-  }();
-  return leads ? duckdb::SQLIdentifier::ToString(header.name)
-               : Printer{_view, _scope.place}.Name(object);
+  return Printer{*this}.Name(object);
 }
 
 std::string Lookup::NameFor(Oid schema, NameSet set,

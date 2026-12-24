@@ -105,8 +105,9 @@ inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
 struct ViewFastPath {
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
-  std::shared_ptr<const catalog::RemoteObject> remote;
   catalog::Oid server = 0;
+  catalog::RemotePath path;
+  std::shared_ptr<const catalog::RemoteObject> remote;
   // Source-side names post CAST-peel. Empty for `SELECT *`.
   std::vector<std::string> projection_columns;
   std::string function_name;

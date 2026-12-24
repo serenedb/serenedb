@@ -42,10 +42,14 @@ constexpr Kind kTriggers[] = {Kind::Trigger};
 constexpr Kind kServers[] = {Kind::Server};
 
 constexpr SystemKinds kClasses[] = {
-  {kPgNamespaceTable, kSchemas},      {kPgClassTable, kInPgClass},
-  {kPgTypeTable, kTypes},             {kPgProcTable, kFunctions},
-  {kPgTsDictTable, kDictionaries},    {kPgTriggerTable, kTriggers},
-  {kPgConstraintTable, kConstrained}, {kPgForeignServerTable, kServers},
+  {kPgNamespaceTable, kSchemas},
+  {kPgClassTable, kInPgClass},
+  {kPgTypeTable, kTypes},
+  {kPgProcTable, kFunctions},
+  {kPgTsDictTable, kDictionaries},
+  {kPgTriggerTable, kTriggers},
+  {kPgConstraintTable, kConstrained},
+  {kPgForeignServerTable, kServers},
   {kPgSubscriptionTable, kSubscriptions},
 };
 
@@ -54,7 +58,7 @@ constexpr SystemIndex kIndexes[] = {
   {kPgDescriptionSql["classoid"], SystemLookup::Kind, kClasses},
 };
 
-SystemRows<BuiltinDescription> LoadBuiltinDescriptions(SystemScan&) {
+SystemRows<BuiltinDescription> LoadBuiltinDescriptions(duckdb::ClientContext&) {
   return BuiltinDescriptions();
 }
 
@@ -97,12 +101,13 @@ class PgDescription final : public SystemTableScan<kPgDescriptionSql> {
       .indexes = kIndexes,
     }};
 
-  static constexpr auto kDescription = Shape<kSql, const Description>(
-    Col<"objoid">(&Description::objoid),
-    Col<"classoid">(&Description::classoid),
-    Col<"objsubid">(&Description::objsubid),
-    Col<"description">(
-      [](const auto& row) { return SystemStableText{row.text}; }));
+  static constexpr auto kDescription =
+    Shape<kSql, const Description>(Col<"objoid">(&Description::objoid),
+                                   Col<"classoid">(&Description::classoid),
+                                   Col<"objsubid">(&Description::objsubid),
+                                   Col<"description">([](const auto& row) {
+                                     return SystemStableText{row.text};
+                                   }));
 
   void Row(const BuiltinDescription& row) {
     if (IsListed(row)) {

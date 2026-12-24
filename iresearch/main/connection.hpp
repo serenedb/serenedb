@@ -37,13 +37,17 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 
+namespace sdb {
+
+struct SessionIdentity;
+
+}  // namespace sdb
 namespace duckdb {
 
 class Connection {
  public:
   Connection();
-  explicit Connection(std::shared_ptr<ClientContext> context)
-    : context{std::move(context)} {}
+  explicit Connection(const sdb::SessionIdentity& identity);
 
   void Interrupt() { context->Interrupt(); }
 

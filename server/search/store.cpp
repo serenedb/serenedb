@@ -114,22 +114,15 @@ std::vector<std::string> UnpinnedFiles(
   return files;
 }
 
-void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
-  auto segments = released.Take();
-  const auto files = UnpinnedFiles(root, segments);
-  if (!irs::RemoveIndexFiles(catalog::StorageFileSystem(), root, files)) {
-    released.Return(std::move(segments));
-  }
-}
-
 bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment> segments) {
-  auto& fs = catalog::StorageFileSystem();
+                    std::vector<irs::ReleasedSegment>& segments) {
   const auto files = UnpinnedFiles(root, segments);
+  if (files.empty()) {
+    return true;
+  }
+  auto& fs = catalog::StorageFileSystem();
   SDB_IF_FAILURE("pause_removal_midway") {
-    if (!files.empty()) {
-      fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
-    }
+    fs.RemoveFile(fs.JoinPath(root, *absl::c_min_element(files)));
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
   }
   SDB_IF_FAILURE("storage_removal_fails") {
@@ -137,6 +130,13 @@ bool RemoveSegments(const std::string& root,
     return false;
   }
   return irs::RemoveIndexFiles(fs, root, files);
+}
+
+void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
+  auto segments = released.Take();
+  if (!RemoveSegments(root, segments)) {
+    released.Return(std::move(segments));
+  }
 }
 
 struct RecoveryTask final : duckdb::BaseExecutorTask {
@@ -243,7 +243,8 @@ irs::SegmentWriterOptions Store::MergeOptions(const Layout& layout,
 
 Store::Store(catalog::Oid id, std::string path, bool read_only,
              LayoutPtr layout,
-             std::shared_ptr<const catalog::LocationUse> location)
+             std::shared_ptr<const catalog::LocationUse> location,
+             irs::SegmentDirectory::RenumberType renumber)
   : _id{id},
     _on_disk{!path.empty()},
     _read_only{read_only},
@@ -259,7 +260,8 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
   const bool detached = _on_disk && _read_only;
   const auto hnsw = std::make_shared<irs::HnswBases>();
   _segments = std::make_shared<const irs::SegmentDirectory>(
-    fs, _root, detached ? nullptr : _released, hnsw, !IsDurable());
+    fs, _root, detached ? nullptr : _released, hnsw, !IsDurable(),
+    std::move(renumber));
   _writes = detached
               ? std::make_shared<const irs::SegmentDirectory>(
                   fs, fs.JoinPath(_memory, "segments"), nullptr, hnsw, true)
@@ -291,7 +293,7 @@ Store::~Store() {
         catalog::RemoveStorage([root = std::move(root),
                                 location = std::move(location),
                                 segments = std::move(segments)] mutable {
-          const bool tidy = RemoveSegments(root, std::move(segments));
+          const bool tidy = RemoveSegments(root, segments);
           location.reset();
           return tidy;
         });
@@ -417,14 +419,16 @@ void Store::EndClaim(Tick transaction) noexcept {
   }
 }
 
-Store::ReindexClaim Store::ClaimReindex(duckdb::ClientContext& context) {
+Store::ReindexClaim Store::ClaimReindex(duckdb::ClientContext& context,
+                                        bool waits) {
   _reindex_state.fetch_add(kReindexWaiter);
   absl::Cleanup leave = [this] { _reindex_state.fetch_sub(kReindexWaiter); };
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-  context.Await([this] { return !(_reindex_state.load() & kReindexing); });
-  [[maybe_unused]] const auto previous = _reindex_state.fetch_or(kReindexing);
-  SDB_ASSERT(!(previous & kReindexing));
-  return ReindexClaim{this};
+  if (waits) {
+    context.Await([this] { return !(_reindex_state.load() & kReindexing); });
+  }
+  const bool taken = _reindex_state.fetch_or(kReindexing) & kReindexing;
+  return ReindexClaim{taken ? nullptr : this};
 }
 
 void Store::ReindexReleaser::operator()(Store* store) const noexcept {
@@ -498,14 +502,16 @@ irs::SegmentLimits Store::Limits(const Layout& layout) const noexcept {
 }
 
 irs::SegmentSession Store::Session(const Layout& layout) const {
-  return {_writes,
-          {
-            .scorer = layout.Scorer(),
-            .workers = &BuildWorkers(),
-            .sort = layout.Sort(),
-          },
-          *catalog::SegmentIds(),
-          Limits(layout)};
+  irs::SegmentSession session{_writes,
+                              {
+                                .scorer = layout.Scorer(),
+                                .workers = &BuildWorkers(),
+                                .sort = layout.Sort(),
+                              },
+                              *catalog::SegmentIds(),
+                              Limits(layout)};
+  session.SetFieldOptions(layout.Config());
+  return session;
 }
 
 Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
@@ -517,6 +523,7 @@ Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
                 Limits(layout)},
     .id = id,
   };
+  piece.session.SetFieldOptions(layout.Config());
   piece.session.SetHot(piece.id);
   return piece;
 }

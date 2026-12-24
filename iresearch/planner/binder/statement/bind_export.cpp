@@ -34,6 +34,7 @@
 #include "connector/table_columns.h"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/function/copy_function.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
@@ -51,7 +52,10 @@ namespace {
 
 constexpr std::string_view kSchemaFile = "schema.sql";
 constexpr std::string_view kLoadFile = "load.sql";
-constexpr std::string_view kNoSearchPath = "SET search_path TO '';\n";
+constexpr std::array<std::string_view, 2> kScriptSettings{
+  "check_function_bodies",
+  "integer_division",
+};
 
 std::string PlainName(std::string_view name) {
   std::string plain{name};
@@ -75,17 +79,19 @@ class Exporter final {
                 .As<sdb::catalog::CopyFormatDefinition>()
                 .function},
       _read{Readable()},
-      _load{kNoSearchPath} {}
+      _load{sdb::catalog::kScriptHead} {}
 
   void Run() {
     const auto& directory = _written.file_path;
+    const auto place = _place.header.oid;
     const auto script =
-      ScriptOf(_context.View(), _place.header.oid,
-               [](const Object&) { return true; });
+      sdb::catalog::ScriptOf({_context.View(), place, &_context}, place,
+                             [](const Object&) { return true; });
     if (!_files.DirectoryExists(directory)) {
       _files.CreateDirectory(directory);
     }
-    Write(kSchemaFile, absl::StrCat(kNoSearchPath, script.before_rows));
+    Write(kSchemaFile,
+          absl::StrCat(sdb::catalog::kScriptHead, script.before_rows));
     for (const auto* table : script.tables) {
       Add(*table);
     }
@@ -213,6 +219,13 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
 void Import(ClientContext& context, std::string_view directory) {
   auto& session = context.Session();
   const sdb::catalog::CurrentPlace before{session.Place(), session.Path()};
+  std::array<Value, kScriptSettings.size()> settings;
+  for (size_t i = 0; i < settings.size(); ++i) {
+    if (const auto* own = context.config.user_settings.Find(
+          Settings::IndexOf(kScriptSettings[i]))) {
+      settings[i] = own->value;
+    }
+  }
   auto& files = FileSystem::GetFileSystem(context);
   for (const auto name : {kSchemaFile, kLoadFile}) {
     auto parser = Parser::GetBuiltinParser();
@@ -227,6 +240,9 @@ void Import(ClientContext& context, std::string_view directory) {
     }
   }
   session.Use(before);
+  for (size_t i = 0; i < settings.size(); ++i) {
+    Settings::Restore(context, kScriptSettings[i], settings[i]);
+  }
 }
 
 }  // namespace

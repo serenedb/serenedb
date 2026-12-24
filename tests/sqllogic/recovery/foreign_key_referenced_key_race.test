@@ -99,6 +99,48 @@ statement ok
 INSERT INTO fkrk_c3 VALUES (1);
 
 
+# A key that the transaction itself takes back is checked by nobody, neither at
+# the commit nor at the next start.
+
+statement ok
+CREATE TABLE fkrk_p4 (id INT PRIMARY KEY);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE fkrk_c4 (pid INT REFERENCES fkrk_p4 (id));
+
+
+connection a
+statement ok
+CREATE TABLE fkrk_c5 (pid INT);
+
+
+connection a
+statement ok
+ALTER TABLE fkrk_c5 ADD FOREIGN KEY (pid) REFERENCES fkrk_p4 (id);
+
+
+connection b
+statement ok
+ALTER TABLE fkrk_p4 DROP CONSTRAINT fkrk_p4_pkey;
+
+
+connection a
+statement ok
+DROP TABLE fkrk_c4, fkrk_c5;
+
+
+connection a
+statement ok
+COMMIT;
+
+
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 

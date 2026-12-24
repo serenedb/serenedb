@@ -38,9 +38,12 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <ranges>
+#include <span>
 #include <utility>
 #include <vector>
 
+#include "catalog/dependents.h"
 #include "catalog/names.h"
 #include "catalog/references.h"
 #include "catalog/statement/describe.h"
@@ -148,7 +151,7 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
                   }
                   auto& reference = node.Cast<duckdb::ColumnRefExpression>();
                   if (reference.column == column) {
-                    reference.ColumnNamesMutable()[reference.column_part] =
+                    reference.ColumnNamesMutable()[reference.ColumnPart()] =
                       duckdb::Identifier{name};
                   }
                 },
@@ -158,10 +161,12 @@ void RenameIn(StoredExpression& tree, Oid column, std::string_view name) {
   tree = std::move(renamed);
 }
 
-[[noreturn]] void ThrowNoColumn(const Object& relation, std::string_view name) {
+[[noreturn]] void ThrowNoColumn(const Object& relation, std::string_view name,
+                                std::string_view hint) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                   ERR_MSG("column \"", name, "\" of relation \"",
-                          relation.header.name, "\" does not exist"));
+                          relation.header.name, "\" does not exist"),
+                  ERR_HINT(hint));
 }
 
 }  // namespace
@@ -174,9 +179,13 @@ const Column* ColumnNamed(const TableDefinition& table,
 }
 
 const Column& RequireColumn(const Object& table, std::string_view name) {
-  const auto* column = ColumnNamed(table.As<TableDefinition>(), name);
+  const auto& definition = table.As<TableDefinition>();
+  const auto* column = ColumnNamed(definition, name);
   if (!column) {
-    ThrowNoColumn(table, name);
+    ThrowNoColumn(
+      table, name,
+      CaseHint(definition.columns | std::views::transform(&Column::name),
+               name));
   }
   return *column;
 }
@@ -186,14 +195,15 @@ Oid RequireColumnOf(duckdb::ClientContext& context, const Object& relation,
   if (relation.header.kind == Kind::Table) {
     return RequireColumn(relation, name).oid;
   }
-  if (relation.header.kind != Kind::View) {
-    ThrowNoColumn(relation, name);
-  }
-  const auto columns = duckdb::Binder::ColumnsOfView(context, relation);
+  const auto columns = relation.header.kind == Kind::View
+                         ? duckdb::Binder::ColumnsOfView(context, relation)
+                         : std::span<const ViewColumn>{};
   const auto it = absl::c_find_if(
     columns, [&](const ViewColumn& column) { return column.name == name; });
   if (it == columns.end()) {
-    ThrowNoColumn(relation, name);
+    ThrowNoColumn(
+      relation, name,
+      CaseHint(columns | std::views::transform(&ViewColumn::name), name));
   }
   if (it->oid == 0) {
     THROW_SQL_ERROR(
@@ -213,12 +223,12 @@ const Constraint* ConstraintNamed(const TableDefinition& table,
   return it == table.constraints.end() ? nullptr : &*it;
 }
 
-const Constraint& RequireConstraint(const Object& table,
-                                    std::string_view name) {
+const Constraint& RequireConstraint(const Object& table, std::string_view name,
+                                    std::string_view place) {
   const auto* constraint = ConstraintNamed(table.As<TableDefinition>(), name);
   if (!constraint) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("constraint \"", name, "\" of relation \"",
+                    ERR_MSG("constraint \"", name, "\" ", place, " \"",
                             table.header.name, "\" does not exist"));
   }
   return *constraint;
@@ -360,29 +370,36 @@ void RenameConstraint(Change& change, const Object& table,
   change.PutNamed({table.header, std::move(definition), table.running});
 }
 
-void RefuseUsedRowType(const Change& change, const Object& table) {
-  const auto row_type = table.As<TableDefinition>().row_type;
-  if (row_type == 0) {
-    return;
-  }
-  const auto& view = change.View();
-  const auto refuse_users_of = [&](Oid type) {
-    view.ForEachReference(type, [&](const ReferenceKey& key) {
+void RefuseUsedRowType(const Change& change, const Object& relation) {
+  const auto& names = change.Names();
+  const auto user_name = [&](const Object& user, Oid part) {
+    const auto* table = user.If<TableDefinition>();
+    return table && names.Sees(user)
+             ? absl::StrCat("column \"", user.header.name, ".",
+                            ColumnOf(*table, part)->name, "\"")
+             : DescribeDependent(names, user);
+  };
+  const auto types = [&] -> std::array<Oid, 2> {
+    if (const auto* table = relation.If<TableDefinition>()) {
+      return {table->row_type, table->array_type};
+    }
+    const auto& view = relation.As<ViewDefinition>();
+    return {view.row_type, view.array_type};
+  }();
+  for (const auto type : types) {
+    const Broken broken{.referenced = type, .how = Broken::How::RowType};
+    change.View().ForEachReference(type, [&](const ReferenceKey& key) {
       const auto* user = change.Find(key.object);
-      const auto* definition = user ? user->If<TableDefinition>() : nullptr;
-      const auto* column =
-        definition ? ColumnOf(*definition, key.part) : nullptr;
-      if (column && column->content != Column::Content::Virtual &&
-          Uses(view, column->type, table.header.oid)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("cannot alter table \"", table.header.name,
-                                "\" because column \"", user->header.name, ".",
-                                column->name, "\" uses its row type"));
+      if (user && key.object != relation.header.oid &&
+          Breaks(broken, *user, key.part)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG("cannot alter ", NounOf(relation), " \"",
+                  relation.header.name, "\" because ",
+                  user_name(*user, key.part), " uses its row type"));
       }
     });
-  };
-  refuse_users_of(row_type);
-  refuse_users_of(table.As<TableDefinition>().array_type);
+  }
 }
 
 void TakeSessionValue(duckdb::ClientContext& context, Options& options,

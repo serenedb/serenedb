@@ -101,8 +101,8 @@
 #include "hook_file_system.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
-#include "query/server_engine.h"
 #include "scripted_file_system.hpp"
+#include "test_functions.h"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 
@@ -4547,7 +4547,7 @@ void RegisterSinkVariant(duckdb::BuiltinFunctions& loader) {
   loader.AddFunction(std::move(sink));
 }
 
-SDB_SQL_FUNCTIONS kSinkVariant{"sink variant", &RegisterSinkVariant};
+SDB_TEST_FUNCTIONS kSinkVariant{"sink variant", &RegisterSinkVariant};
 
 void AppendVariantViaSql(irs::ColumnWriter& cw, const std::string& sql,
                          std::vector<duckdb::Value>* values = nullptr) {

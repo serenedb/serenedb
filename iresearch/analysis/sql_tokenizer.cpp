@@ -20,8 +20,6 @@
 
 #include "sql_tokenizer.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <array>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/common/serializer/binary_serializer.hpp>
@@ -44,45 +42,21 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
-#include <iterator>
+#include <iresearch/planner/name_finder.hpp>
 #include <memory>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
 #include "catalog/session.h"
 #include "iresearch/analysis/token_type.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/static_strings.hpp"
 #include "pg/connection_context.h"
 
 namespace irs::analysis {
 namespace {
 
 constexpr uint32_t kBatch = STANDARD_VECTOR_SIZE;
-
-namespace catalog = sdb::catalog;
-
-catalog::Kind BuiltinKindOf(const duckdb::FunctionExpression& call) {
-  if (call.IsBuiltin()) {
-    return call.reference.builtin;
-  }
-  const auto& name = call.GetQualifiedName();
-  if (name.IsQualified() &&
-      (name.temporary || !name.place.empty() ||
-       name.schema != irs::StaticStrings::kPgCatalogSchema)) {
-    return catalog::Kind::None;
-  }
-  constexpr catalog::Kind kKinds[] = {catalog::Kind::ScalarFunction,
-                                      catalog::Kind::Function,
-                                      catalog::Kind::Aggregate};
-  const auto* kind = absl::c_find_if(kKinds, [&](catalog::Kind each) {
-    return catalog::Builtins::Get().Find(each, name.name);
-  });
-  return kind == std::end(kKinds) ? catalog::Kind::None : *kind;
-}
 
 void MarkBuiltins(std::string_view owner, duckdb::ParsedExpression& expr) {
   switch (expr.GetExpressionClass()) {
@@ -95,12 +69,13 @@ void MarkBuiltins(std::string_view owner, duckdb::ParsedExpression& expr) {
     case duckdb::ExpressionClass::FUNCTION: {
       auto& call = expr.Cast<duckdb::FunctionExpression>();
       const std::string_view name = call.FunctionName();
-      call.reference.builtin = BuiltinKindOf(call);
-      if (!call.IsBuiltin()) {
+      const auto* builtin = duckdb::FindBuiltinCall(call);
+      if (!builtin) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                         ERR_MSG(owner, ": function \"", name,
                                 "\": only built-in functions are allowed"));
       }
+      call.reference.builtin = builtin->header.kind;
       if (name.starts_with("ts_")) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
@@ -139,9 +114,7 @@ std::unique_ptr<duckdb::Expression> BindInputExpression(
   std::unique_ptr<duckdb::ParsedExpression> parsed,
   const duckdb::LogicalType& input) {
   const auto binder = duckdb::Binder::CreateBinder(ctx);
-  auto& scope = binder->NewScope(catalog::SessionLookup(ctx));
-  scope.unchecked = true;
-  binder->Enter(scope);
+  duckdb::EnterUnchecked(*binder);
   binder->bind_context.AddGenericBinding(
     binder->GenerateTableIndex(), duckdb::Identifier{owner},
     {duckdb::Identifier{kInputColumn}}, {input});
@@ -422,8 +395,8 @@ const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   if (!_expr) {
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
-    const auto session = sdb::MakeConnection({});
-    auto& context = *session->context;
+    const duckdb::Connection session{sdb::SessionIdentity{}};
+    auto& context = *session.context;
     duckdb::BinaryDeserializer deserializer{stream};
     deserializer.Set<duckdb::ClientContext&>(context);
     std::unique_ptr<duckdb::Expression> expression;

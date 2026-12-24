@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "catalog/definition.h"
-#include "catalog/plan_uses.h"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -235,11 +234,6 @@ std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
   auto triggers = sdb::connector::TriggersOf(target.relation);
   if (triggers.empty()) {
     return triggers;
-  }
-  if (context.uses) {
-    for (const auto* trigger : triggers) {
-      context.uses->NoteObject(*trigger);
-    }
   }
   const auto role = sdb::GetReplicationRole(context);
   std::erase_if(triggers, [&](const Object* trigger) {

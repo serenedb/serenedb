@@ -64,8 +64,10 @@
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
 #include "catalog/kind.h"
+#include "catalog/lookup.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
+#include "catalog/print.h"
 #include "catalog/rights.h"
 #include "catalog/role_graph.h"
 #include "catalog/version.h"
@@ -509,7 +511,7 @@ struct ArrayKey {
 
 template<typename Row, typename Holder = void>
 struct ArraySource {
-  SystemRows<Row, Holder> (*load)(SystemScan& scan);
+  SystemRows<Row, Holder> (*load)(duckdb::ClientContext& context);
   std::span<const ArrayKey<Row, Holder>> keys;
   std::span<const SystemFact> facts;
 };
@@ -587,6 +589,7 @@ class SystemScan {
   catalog::Oid OwnerOf(const catalog::Object& object) const noexcept;
   SystemAcl AclOf(const catalog::Object& object) const;
   std::string_view SchemaName(const catalog::Object& schema) const;
+  catalog::Printer PrinterForReader() const;
   bool Sees(const catalog::Object& object) {
     return _area->observer.Sees(object);
   }
@@ -600,7 +603,7 @@ class SystemScan {
     if (!Possible(source.facts)) {
       return {std::span<const Row>{}, std::nullopt};
     }
-    auto rows = source.load(*this);
+    auto rows = source.load(_context);
     for (const auto& key : source.keys) {
       const auto* filter = FilterOf(key.column);
       if (filter && (filter->numbers.keys || filter->texts.keys)) {
@@ -981,6 +984,7 @@ class SystemScan {
   std::deque<catalog::CatalogView> _views;
   std::deque<SystemArea> _areas;
   SystemArea* _area = nullptr;
+  mutable std::optional<catalog::Lookup> _reader;
   bool _has_other_sessions = false;
   bool _all_columns = false;
   const catalog::Object* _columns_of = nullptr;
@@ -1172,14 +1176,10 @@ void SystemScanRun(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 template<typename T>
 constexpr SystemTable::SystemTable(std::type_identity<T>,
                                    const SystemSql& sql) noexcept
-  : SystemTable{sql,
-                {&SystemScanInit<T>, &SystemScanRun<T>},
-                T::kFacts,
-                T::kVisibility,
-                T::kShapes,
-                T::kColumnKeys,
-                T::kRows,
-                T::kSuperuserOnly} {}
+  : SystemTable{sql,        {&SystemScanInit<T>, &SystemScanRun<T>},
+                T::kFacts,  T::kVisibility,
+                T::kShapes, T::kColumnKeys,
+                T::kRows,   T::kSuperuserOnly} {}
 
 template<typename T>
 constexpr SystemTable SystemTableOf() {

@@ -31,6 +31,7 @@ namespace duckdb {
 class KeywordHelper final {
  public:
   static KeywordCategory KeywordCategoryType(std::string_view text);
+  static bool NamesColumns(std::string_view word);
   static std::string WriteQuotedAndEscaped(std::string_view text, char quote);
   static void AppendQuotedAndEscaped(std::string* out, std::string_view text,
                                      char quote);

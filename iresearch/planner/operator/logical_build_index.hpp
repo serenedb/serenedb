@@ -30,6 +30,7 @@
 #include "connector/column_id.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/logical_command.hpp"
 
 namespace duckdb {
 
@@ -50,12 +51,15 @@ class LogicalBuildIndex final : public LogicalOperator {
     children.push_back(std::move(rows));
   }
 
-  std::string GetName() const final { return "BUILD_INDEX"; }
+  std::string GetName() const final {
+    return std::string{command ? command->Name() : "BUILD_INDEX"};
+  }
   idx_t EstimateCardinality(ClientContext&) final { return 1; }
   bool SupportSerialization() const final { return false; }
 
   sdb::catalog::Oid index;
   IndexInput input;
+  std::unique_ptr<const Command> command;
 
  private:
   void ResolveTypes() final { types.emplace_back(LogicalType::BOOLEAN); }

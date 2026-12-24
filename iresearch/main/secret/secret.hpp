@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/time/time.h>
+
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -71,6 +73,8 @@ class KeyValueSecret final {
   Value TryGetValue(const Identifier& key) const;
   bool TryGetValue(const Identifier& key, Value& result) const;
   bool TrySetValue(const Identifier& key, const CreateSecretInput& input);
+  absl::Time Expiration() const;
+  bool ExpiresSoon() const;
 
   identifier_tree_t<Value> secret_map;
   identifier_set_t redact_keys;

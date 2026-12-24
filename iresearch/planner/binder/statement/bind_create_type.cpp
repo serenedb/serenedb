@@ -30,14 +30,12 @@
 #include <vector>
 
 #include "catalog/statement/alter.h"
-#include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/planner/binder/statement/label_command.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -115,8 +113,7 @@ sdb::catalog::StoredExpression StoreDefault(Binder& binder, const Object& type,
   return StoreTree(binder,
                    {.place = StoredPlace::DomainDefault,
                     .holder = type,
-                    .target =
-                      type.As<TypeDefinition>().type.WithoutDomain()},
+                    .target = type.As<TypeDefinition>().type.Base()},
                    value, session_object)
     .tree;
 }
@@ -158,12 +155,7 @@ Object MakeType(Binder& binder, const CreateTypeInfo& info, LogicalType type,
   return object;
 }
 
-struct EnumLabels final : GlobalSinkState {
-  irs::containers::NodeHashSet<std::string> seen;
-  std::vector<std::string_view> labels;
-};
-
-class CreateEnum final : public Command {
+class CreateEnum final : public LabelCommand {
  public:
   CreateEnum(sdb::catalog::NewObject created,
              std::shared_ptr<const sdb::catalog::RunScope> scope)
@@ -171,39 +163,18 @@ class CreateEnum final : public Command {
 
   std::string_view Name() const noexcept final { return kCreateType; }
 
-  std::unique_ptr<GlobalSinkState> Begin(ClientContext&) const final {
-    return std::make_unique<EnumLabels>();
-  }
-
-  void Take(GlobalSinkState& state, DataChunk& chunk) const final {
-    auto& taken = irs::utils::downCast<EnumLabels>(state);
-    UnifiedVectorFormat format;
-    chunk.data[0].ToUnifiedFormat(format);
-    const auto* values = UnifiedVectorFormat::GetData<string_t>(format);
-    for (idx_t i = 0; i != chunk.size(); ++i) {
-      const auto row = format.sel->get_index(i);
-      if (!format.validity.RowIsValid(row)) {
-        continue;
-      }
-      if (const auto [it, added] = taken.seen.emplace(values[row].AsView());
-          added) {
-        taken.labels.push_back(*it);
-      }
-    }
-    if (taken.labels.size() > std::numeric_limits<uint32_t>::max()) {
+  void Run(ClientContext& context, GlobalSinkState* taken) const final {
+    const auto labels = LabelsOf(*taken);
+    if (labels.size() > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("an ENUM can have at most ",
                               std::numeric_limits<uint32_t>::max(),
                               " labels"));
     }
-  }
-
-  void Run(ClientContext& context, GlobalSinkState* taken) const final {
     auto created = _created;
     auto definition = std::make_shared<TypeDefinition>(
       created.object.As<TypeDefinition>());
-    definition->type =
-      EnumOf(irs::utils::downCast<EnumLabels>(*taken).labels);
+    definition->type = EnumOf(labels);
     created.object.definition = std::move(definition);
     Change change{context, _scope.get()};
     Create(change, std::move(created));
@@ -242,12 +213,16 @@ std::unique_ptr<LogicalOperator> PlanLabels(Binder& binder,
 
 BoundStatement BindCreateType(Binder& binder, CreateTypeInfo& info) {
   auto place = WhereToCreate(binder, info);
+  if (place.in.server) {
+    binder.BindLogicalType(info.type);
+  }
   if (auto done = SendOrSkip(binder, kCreateType, info, place)) {
     return *std::move(done);
   }
   const auto type =
     info.values ? LogicalType::VARCHAR
-                : BindStoredType(binder, info.type, place.session_object);
+                : BindStoredType(*BinderOfTypesIn(binder, place.in.schema),
+                                 info.type, place.session_object);
   auto created =
     MakeIn(binder, place, info.domain ? "domain" : "type", info.name.name,
            [&] { return MakeType(binder, info, type, place); });

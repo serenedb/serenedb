@@ -21,10 +21,12 @@
 #pragma once
 
 #include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 
 #include "catalog/directory.h"
+#include "catalog/instance_oids.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/version.h"
@@ -42,13 +44,14 @@ struct CatalogStart {
 
 void StartCatalog(const CatalogStart& start);
 void LogStop();
-void ReleaseServerOwner(const ServerDirectory& directory);
+void HandOver();
 
-ObjectPtr MakePublicSchema(Oid oid, Oid database, Oid owner);
+ObjectPtr MakePublicSchema(Oid oid, const Header& database);
 
 VersionPtr ReadInstance(duckdb::ClientContext& context,
                         const ServerDirectory& directory,
                         const std::string& snapshot, const std::string& log,
-                        std::string_view database);
+                        std::string_view database,
+                        const std::shared_ptr<InstanceOids>& oids);
 
 }  // namespace sdb::catalog

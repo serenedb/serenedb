@@ -44,6 +44,7 @@ Oid ConstraintNamed(const Domain& domain, std::string_view name) noexcept;
 std::vector<const Object*> OwnedSequences(const Change& change,
                                           const Object& table);
 const Object* RefreshJobOf(const Change& change, const Object& index);
+void RequirePassword(const RoleAccess& role, bool password_required);
 void CheckNewOwner(const Change& change, const Object& object,
                    const Object& owner);
 

@@ -31,6 +31,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
+#include "pg/sql_utils.h"
+
 namespace sdb::catalog {
 namespace {
 
@@ -53,12 +55,10 @@ PathEntry EntryOf(std::string_view written, std::string_view text) {
   return entry;
 }
 
-void AppendName(std::string& out, std::string_view name) {
-  if (!name.empty() && absl::c_all_of(name, absl::ascii_isdigit)) {
-    out.append(name);
-  } else {
-    duckdb::SQLIdentifierFormatter{}(&out, name);
-  }
+std::string FirstPart(std::string_view name) {
+  return !name.empty() && absl::c_all_of(name, absl::ascii_isdigit)
+           ? std::string{name}
+           : pg::QuoteIdentifier(name);
 }
 
 }  // namespace
@@ -83,14 +83,15 @@ SearchPath ParseSearchPath(std::string_view text) {
 }
 
 std::string ToString(const SearchPath& path) {
-  return absl::StrJoin(path.entries, ", ",
-                       [](std::string* out, const PathEntry& entry) {
-                         if (!entry.place.empty()) {
-                           AppendName(*out, entry.place);
-                           out->push_back('.');
-                         }
-                         AppendName(*out, entry.schema);
-                       });
+  return absl::StrJoin(
+    path.entries, ", ", [](std::string* out, const PathEntry& entry) {
+      if (entry.place.empty()) {
+        absl::StrAppend(out, FirstPart(entry.schema));
+      } else {
+        absl::StrAppend(out, FirstPart(entry.place), ".",
+                        duckdb::SQLIdentifier::ToString(entry.schema));
+      }
+    });
 }
 
 bool SessionObjectsFirst(const SearchPath& path) noexcept {

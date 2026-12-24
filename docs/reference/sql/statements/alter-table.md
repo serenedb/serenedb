@@ -94,6 +94,8 @@ One `ALTER TABLE` takes several actions, separated by commas. They take effect t
 
 As in PostgreSQL, the order of the list doesn't matter: columns, constraints and defaults are dropped first, then types change, then columns are added, and the constraints and defaults of the list are set last. `RENAME`, `SET SCHEMA` and `OWNER TO` are statements of their own.
 
+`ALTER TABLE` needs ownership of the table. Renaming it, and adding a primary key, a unique constraint or a `SERIAL` column, also needs the `CREATE` privilege on its schema, because the index or the sequence gets a name there.
+
 <!--
 All the changes made by `ALTER TABLE` fully respect the transactional semantics, i.e., they will not be visible to other transactions until committed, and can be fully reverted through a rollback.
 -->
@@ -112,7 +114,7 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 <SqlLogicTest id="sql/statements/alter_table/rename_column_short/example_016" />
 
-The `RENAME [COLUMN]` clause renames a single column within a table. Constraints, indexes, views, macros and triggers that use the column follow it, and so does a trigger's `UPDATE OF` list. The columns of a view keep their own names. A column of a table can't be renamed, added, dropped or changed in its type while a column of another table has the row type of the table: the statement fails with `cannot alter table "⟨table⟩" because column "⟨other table⟩.⟨column⟩" uses its row type`.
+The `RENAME [COLUMN]` clause renames a single column within a table. Constraints, indexes, views, macros and triggers that use the column follow it, and so does a trigger's `UPDATE OF` list. The columns of a view keep their own names. A column of a table can't be renamed, added, dropped or changed in its type while a column of another table, a type or the parameters or result of a function use the row type of the table: the statement fails with `cannot alter table "⟨table⟩" because column "⟨other table⟩.⟨column⟩" uses its row type`, or with the type or the function in place of the column.
 
 ## `ADD COLUMN`
 
@@ -242,7 +244,7 @@ The `ADD CONSTRAINT` clause adds a `CHECK`, `UNIQUE`, `PRIMARY KEY` or `FOREIGN 
 
 The rows already in the table are checked against the new constraint: a duplicate key fails the statement with `could not create unique index "⟨name⟩"`, and a foreign key value missing from the referenced table with the error an `INSERT` of that row would raise.
 
-`NOT VALID` after a `CHECK` or `FOREIGN KEY` constraint leaves the rows that are in the table alone and holds for the rows written from then on. `VALIDATE CONSTRAINT` checks the others later:
+`NOT VALID` after a `CHECK` or `FOREIGN KEY` constraint leaves the rows that are in the table alone and holds for the rows written from then on. An `UPDATE` of an older row has to satisfy the `CHECK`; the foreign key only when it changes the key. `VALIDATE CONSTRAINT` checks the others later:
 
 <SqlLogicTest id="reference/sql/statements/alter-table/not_valid" />
 

@@ -927,9 +927,8 @@ def test_set_local_revert_not_reported(conn):
 
 
 def test_rowdescription_domain_sends_base_type(conn):
-    # A domain over a builtin type is sent as that type, so clients decode it without knowing the domain, a
-    # domain over a domain as the bottom base, an array of a domain as the base's array type, and a domain over a
-    # user type as the domain itself.
+    # A domain is sent as its base type, so clients decode it without knowing the domain, a domain over a domain as
+    # the bottom base, and an array of a domain as the base's array type (PG sends the array type of the domain).
     setup = [
         "create type wire_dom_enum as enum ('x', 'y')",
         "create domain wire_dom_int as int4",
@@ -940,13 +939,13 @@ def test_rowdescription_domain_sends_base_type(conn):
         for sql in setup:
             m = conn.run(sql)
             assert "E" not in types(m), errors(m)
-        domain_oid = int(first_field(conn.run("select 'wire_dom_e'::regtype::oid")))
+        enum_oid = int(first_field(conn.run("select 'wire_dom_enum'::regtype::oid")))
         conn.send("Q", _cstr(
             "select 1::wire_dom_int as a, 2::wire_dom_over as b, 'x'::wire_dom_e as c, array[1]::wire_dom_int[] as d"))
         m = conn.drain_to_ready()
         assert "E" not in types(m), errors(m)
         cols = row_description(m)
-        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", domain_oid, -1), ("d", 1007, -1)], cols
+        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", enum_oid, -1), ("d", 1007, -1)], cols
     finally:
         for name in ("wire_dom_e", "wire_dom_over", "wire_dom_int"):
             conn.run(f"drop domain if exists {name}")
@@ -5610,6 +5609,13 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
         ("SELECT '\u00e9', nocol", "13"),
         ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
         ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
+        ("SELECT * FROM nosuch(1)", "15"),
+        ("SELECT * FROM pg_catalog.nosuch(1)", "15"),
+        ("SELECT * FROM (SELECT 1) t, LATERAL nosuch(1)", "37"),
+        ("SELECT * FROM (SELECT 1) t CROSS JOIN nosuch(1)", "39"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM nosuch(1)", "47"),
+        ("CALL nosuch(1)", "6"),
+        ("CALL pg_catalog.nosuch(1)", "6"),
     ],
 )
 def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
@@ -5722,13 +5728,17 @@ def domain_table(conn):
         ("insert into pw_dom_t (id, v, n) values (1, $1, 1)",
          (struct.pack("!i", -1),), (1,), "23514"),
         ("update pw_dom_t set v = $1", (b"-7",), (), "23514"),
+        ("select $1::pw_dom_pos", (b"-1",), (), "23514"),
+        ("select $1::pw_dom_pos", (struct.pack("!i", -1),), (1,), "23514"),
+        ("select $1::pw_dom_nn", (None,), (), "23502"),
+        ("select $1::pw_dom_pos[]", (b"{1,-1}",), (), "23514"),
     ],
 )
 def test_domain_parameter_is_checked(conn, domain_table, query, params, formats,
                                      sqlstate):
-    # A parameter written to a domain column is checked against the domain,
-    # whatever the format: PG rejects it at Bind, serenedb when the table checks
-    # the row.
+    # A parameter written to a domain column or cast to the domain is checked
+    # against the domain, whatever the format: PG rejects it at Bind, serenedb
+    # when it casts the value or the table checks the row.
     conn.run_ok("insert into pw_dom_t (id, v, n) values (0, 1, 1)")
     m = run_params(conn, query, params, formats)
     assert sqlstates(m) == [sqlstate], errors(m)

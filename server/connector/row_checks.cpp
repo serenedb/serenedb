@@ -29,9 +29,9 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -39,6 +39,7 @@
 #include <utility>
 
 #include "catalog/definition.h"
+#include "catalog/lookup.h"
 #include "catalog/plan_uses.h"
 #include "catalog/rights.h"
 #include "catalog/view.h"
@@ -54,9 +55,10 @@ namespace {
                           "\": ", duckdb::ErrorData{reason}.RawMessage()));
 }
 
-bool MaySeeRows(duckdb::ClientContext& context, const catalog::Object& table) {
+bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
+                const catalog::Object& table) {
   constexpr auto kUse = catalog::AclMode::Select;
-  const auto& role = context.Role();
+  const auto& role = catalog::RunRole(context, scope);
   const bool allowed{catalog::Check(context.View(), role, table, kUse)};
   if (allowed && context.uses) {
     context.uses->NoteRight(role, table, kUse);
@@ -116,19 +118,22 @@ void ThrowCheckFailed(std::string_view table, std::string_view check,
                   ERR_CONSTRAINT(check));
 }
 
-RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object,
+RowRules::RowRules(duckdb::ClientContext& context,
+                   const catalog::RunScope* scope,
+                   const catalog::Object& object,
                    std::span<const duckdb::PhysicalIndex> assigned)
   : schema{context.View().Get(context.View().SchemaOf(object)).header.name},
     table{object.header.name},
-    shows_rows{MaySeeRows(context, object)} {
+    shows_rows{MaySeeRows(context, scope, object)} {
   const auto& definition = object.As<catalog::TableDefinition>();
   const NotNullColumns required{definition.constraints};
   uint32_t in_row = 0;
   for (const auto& column : definition.columns) {
     if (column.content == catalog::Column::Content::Virtual) {
-      generated.emplace_back(
-        duckdb::Binder::BindOfRow(context, object, *column.value, column.type),
-        column.name, in_row);
+      generated.emplace_back(duckdb::RowBinder::BindOfRow(
+                               context, scope, object, *column.value,
+                               column.type, duckdb::RowBinder::kGenerated),
+                             column.name, in_row);
       continue;
     }
     const auto position = in_row++;
@@ -144,15 +149,16 @@ RowRules::RowRules(duckdb::ClientContext& context, const catalog::Object& object
           context,
           std::make_unique<duckdb::BoundReferenceExpression>(column.type,
                                                              position),
-          column.type.WithoutDomains()),
+          column.type.WithBases()),
         column.type));
     }
   }
   for (const auto& constraint : definition.constraints) {
     if (constraint.type == catalog::Constraint::Type::Check) {
       checks.emplace_back(
-        duckdb::Binder::BindOfRow(context, object, *constraint.check,
-                                  duckdb::LogicalType::BOOLEAN),
+        duckdb::RowBinder::BindOfRow(context, scope, object, *constraint.check,
+                                     duckdb::LogicalType::BOOLEAN,
+                                     duckdb::RowBinder::kCheck),
         constraint.name);
     }
   }

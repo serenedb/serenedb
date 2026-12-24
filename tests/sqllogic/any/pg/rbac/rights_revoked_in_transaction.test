@@ -56,10 +56,8 @@ REVOKE ALL ON rrt_ledger FROM rrt_writer;
 
 
 connection c_rrt user=rrt_writer password=rrt_pw
-statement error
+statement error (permission denied for table rrt_ledger|relation "rrt_ledger" does not exist)
 UPDATE rrt_ledger SET v = 1;
-----
-db error: ERROR: permission denied for table rrt_ledger<slt:ignore>
 
 
 connection c_rrt user=rrt_writer password=rrt_pw

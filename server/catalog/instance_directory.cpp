@@ -23,11 +23,13 @@
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
-#include <filesystem>
+#include <cerrno>
+#include <cstdlib>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <string>
 #include <system_error>
 #include <utility>
 
@@ -40,25 +42,26 @@
 #include "catalog/running.h"
 #include "catalog/start.h"
 #include "catalog/statement/alter.h"
-#include "catalog/transactions.h"
 #include "search/store.h"
 
 namespace sdb::catalog {
 namespace {
 
 ServerDirectory LayoutOf(const std::string& path) {
-  std::error_code error;
-  auto root = std::filesystem::canonical(path, error).string();
-  if (error) {
+  const std::unique_ptr<char, decltype(&std::free)> resolved{
+    ::realpath(path.c_str(), nullptr), &std::free};
+  if (!resolved) {
+    const std::error_code error{errno, std::generic_category()};
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
                     ERR_MSG("could not open server directory \"", path,
                             "\": ", error.message()));
   }
+  std::string root{resolved.get()};
   auto wal = ServerDirectory::DefaultWal(root);
   return {.directory = std::move(root), .wal = std::move(wal)};
 }
 
-ObjectPtr Kept(const Object& object, absl::FunctionRef<Oid(Oid)> number) {
+Object WithoutOwner(const Object& object) {
   auto own = object;
   auto& header = own.header;
   header.owner = 0;
@@ -68,7 +71,7 @@ ObjectPtr Kept(const Object& object, absl::FunctionRef<Oid(Oid)> number) {
     part.grants.clear();
   }
   DropEmptyParts(header);
-  return Renumbered(own, number);
+  return own;
 }
 
 }  // namespace
@@ -101,7 +104,8 @@ void AddNewOids(const Object& object, NewOids& numbers,
 
 InstanceDirectory::InstanceDirectory(duckdb::ClientContext& context,
                                      const std::string& path,
-                                     std::string_view database, Oid place) {
+                                     std::string_view database,
+                                     const Header& server) {
   const auto layout = LayoutOf(path);
   const duckdb::ClientContext::AccessScope scope{
     .catalog = true,
@@ -127,50 +131,40 @@ InstanceDirectory::InstanceDirectory(duckdb::ClientContext& context,
   }
   _lock = std::move(*lock);
 
-  const auto theirs = ReadInstance(context, layout, snapshot,
-                                   copy ? std::string{} : layout.wal, database);
+  const auto theirs =
+    ReadInstance(context, layout, snapshot, copy ? std::string{} : layout.wal,
+                 database, _oids);
   if (!theirs) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
       ERR_MSG("database \"", database, "\" does not exist in \"", path, "\""));
   }
-  NewOids numbers;
   theirs->ForEach([&](const ObjectPtr& object) {
     if (object->header.kind == Kind::Database) {
-      numbers.emplace(object->header.oid, place);
-    } else {
-      AddNewOids(*object, numbers, [&] { return _oids.Next(); });
+      _oids->Set(object->header.oid, server.oid);
     }
   });
-  const auto number = [&](Oid oid) {
-    if (IsBuiltin(oid)) {
-      return oid;
-    }
-    const auto [it, outside] = numbers.try_emplace(oid);
-    if (outside) {
-      it->second = _oids.Next();
-    }
-    return it->second;
-  };
+  const auto number = [&](Oid oid) { return _oids->Give(oid); };
   Operations objects;
   theirs->ForEach([&](const ObjectPtr& object) {
     if (HasStore(*theirs, *object)) {
       object->RunningAs<search::Store>().Renumber(number);
     }
-    objects.emplace_back(Put{Kept(*object, number)});
+    auto own = WithoutOwner(*object);
+    auto& header = own.header;
+    if (header.kind == Kind::Database) {
+      header.name = server.name;
+    }
+    if (header.kind != Kind::Server) {
+      objects.emplace_back(Put{Renumbered(own, number)});
+    } else if (header.name != server.name) {
+      const auto listed = _oids->Next();
+      objects.emplace_back(Put{Renumbered(own, [&](Oid oid) {
+        return oid == header.oid ? listed : number(oid);
+      })});
+    }
   });
   _version = CatalogVersion{}.With(objects);
-}
-
-InstanceDirectory::Oids::~Oids() {
-  Transactions::Get().ReturnSessionOids(_blocks);
-}
-
-Oid InstanceDirectory::Oids::Next() {
-  if (_next % kSessionOidBlock == 0) {
-    _next = _blocks.emplace_back(Transactions::Get().TakeSessionOids());
-  }
-  return _next++;
 }
 
 }  // namespace sdb::catalog

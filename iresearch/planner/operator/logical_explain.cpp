@@ -78,13 +78,7 @@ void LogicalExplain::ResolveTypes() {
 	}
 }
 std::vector<ColumnBinding> LogicalExplain::GetColumnBindings() {
-	std::vector<ColumnBinding> result;
-	TableIndex explain_tbl_idx(0);
-	auto column_count = output_shape == ExplainFormatShape::SERVER ? 1 : 2;
-	for (auto explain_col_idx : ProjectionIndex::GetIndexes(column_count)) {
-		result.emplace_back(explain_tbl_idx, explain_col_idx);
-	}
-	return result;
+	return GenerateColumnBindings(TableIndex(), output_shape == ExplainFormatShape::SERVER ? 1 : 2);
 }
 
 } // namespace duckdb

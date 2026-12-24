@@ -3,22 +3,12 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Regression test for the double-decrement bug in StandardBufferManager::ReadTemporaryBuffer
-
-#              for the .block (variable-sized) eviction path.
-#
-# Bug location (src/storage/standard_buffer_manager.cpp):
-#   ReadTemporaryBuffer (.block path) called DeleteTemporaryFile(), which itself does
-#   `evicted_data_per_tag[tag] -= memory.GetMemoryUsage()` (~line 602). Then ReadTemporaryBuffer
-#   immediately did a SECOND `evicted_data_per_tag[tag] -= buffer->AllocSize()`.
-#   For OVERFLOW_STRINGS those two decrements have equal magnitude, so the counter was
-#   decremented by 2× the eviction size on every .block read-back. After enough cycles the
-#   uint64 counter wrapped; ClampReportedMemory then returned 0 for the tag while .block
-#   files still existed on disk.
+# description: Regression test for a counter of evicted bytes that every read-back of a .block
+#              (variable-sized) file decremented twice, until it wrapped and was reported as 0
 #
 # Test invariant (catches the bug):
 #   When .block files exist on disk for OVERFLOW_STRINGS data, the per-tag accounting in
-#   duckdb_memory() must not be 0 — that combination is only possible if the counter
+#   duckdb_memory() must not be 0 -- that combination is only possible if the counter
 #   underflowed and got clamped.
 #
 # Why this triggers in the harness reliably:
@@ -51,7 +41,7 @@ statement ok
 CREATE TABLE acct.public.t (id INTEGER, val VARCHAR);
 
 # Write ~57 MB of incompressible OVERFLOW_STRINGS data in 20-row batches.
-# Each row → one OVERFLOW_STRINGS block of ~576 KB → one .block file on eviction.
+# Each row -> one OVERFLOW_STRINGS block of ~576 KB -> one .block file on eviction.
 # 50 MB budget vs ~57 MB workload guarantees eviction during inserts.
 loop b 0 5
 

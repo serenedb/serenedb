@@ -22,9 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <ranges>
 #include <utility>
 #include <vector>
 
+#include "catalog/statement/describe.h"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -126,7 +128,7 @@ class FieldChange final {
       fields.emplace_back(field, _added->value.type());
       added = Pack(field, ConstantExpression::FromValue(_added->value));
     } else if (!found) {
-      return Missing(field, _path[depth]);
+      return Missing(field, _path[depth], fields);
     }
     if (last) {
       CheckFields(fields);
@@ -176,19 +178,24 @@ class FieldChange final {
   }
 
   std::optional<ChangedStruct> Missing(const Identifier& field,
-                                       const Identifier& container) const {
+                                       const Identifier& container,
+                                       const Fields& fields) const {
+    if (_tolerate && !_added) {
+      return std::nullopt;
+    }
+    const auto hint =
+      sdb::catalog::CaseHint(fields | std::views::keys, field);
     if (_added) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                       ERR_MSG("Sub-field \"", field,
                               "\" does not exist in column \"", container,
-                              "\""));
-    }
-    if (_tolerate) {
-      return std::nullopt;
+                              "\""),
+                      ERR_HINT(hint));
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("Cannot ", Verb(), " field \"", field,
-                            "\" - it does not exist"));
+                            "\" - it does not exist"),
+                    ERR_HINT(hint));
   }
 
   void CheckFields(const Fields& fields) const {

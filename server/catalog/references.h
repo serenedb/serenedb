@@ -28,6 +28,7 @@
 #include <iresearch/parser/query_node.hpp>
 #include <vector>
 
+#include "catalog/definition.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 
@@ -41,11 +42,14 @@ struct Use {
 };
 
 std::vector<Use> UsesOf(const Object& object);
+std::vector<Oid> StarredBy(const Object& object);
 std::vector<Oid> PartsOf(const Object& object);
 
 std::vector<Oid> UsesOf(const duckdb::ParsedExpression& expression);
 std::vector<Oid> UsesOf(const duckdb::QueryNode& query);
 std::vector<Oid> UsesOf(const duckdb::LogicalType& type);
+std::vector<Oid> ColumnsIn(const TableDefinition& table,
+                           const duckdb::ParsedExpression& expression);
 
 ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number);
 

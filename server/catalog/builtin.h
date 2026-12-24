@@ -27,6 +27,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/function/type_constructor.hpp>
+#include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <string>
@@ -44,7 +45,6 @@ namespace sdb::catalog {
 
 struct FunctionDescription {
   std::vector<duckdb::LogicalType> parameter_types;
-  std::vector<std::string> parameter_names;
   std::string description;
   std::vector<std::string> examples;
   std::vector<std::string> categories;
@@ -127,10 +127,13 @@ class Builtins final {
 
   Builtins();
 
+  Oid NewOid() noexcept { return _next++; }
   Oid AddSchema(std::string name, Oid oid);
   Oid Add(Oid schema, Kind kind, std::string name,
           std::shared_ptr<const Definition> definition, Oid oid = 0);
   Oid Add(Header header, std::shared_ptr<const Definition> definition);
+  Oid AddView(Header header, std::shared_ptr<const ViewDefinition> definition,
+              bool superuser_only);
   void Close();
 
   bool Closed() const noexcept { return static_cast<bool>(_version); }
@@ -139,10 +142,13 @@ class Builtins final {
     return *_version;
   }
 
-  const Object* Find(NameSet set, std::string_view name) const noexcept {
-    return Find(set, Kind::None, name);
+  const Object* Find(NameSet set, std::string_view name,
+                     Oid schema = kPgCatalog) const noexcept {
+    return Find(set, Kind::None, name, schema);
   }
-  const Object* Find(Kind kind, std::string_view name) const noexcept;
+  const Object* Find(Kind kind, std::string_view name) const noexcept {
+    return Find(SetOf(kind), kind, name, kPgCatalog);
+  }
 
   duckdb::CastFunctionSet& Casts() noexcept { return _casts; }
 
@@ -154,8 +160,10 @@ class Builtins final {
   }
 
  private:
-  const Object* Find(NameSet set, Kind kind,
-                     std::string_view name) const noexcept;
+  static constexpr auto kPgCatalog = static_cast<Oid>(irs::pg::kPgCatalogSchema);
+
+  const Object* Find(NameSet set, Kind kind, std::string_view name,
+                     Oid schema) const noexcept;
 
   Operations _added;
   VersionPtr _version;

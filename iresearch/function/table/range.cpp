@@ -7,7 +7,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -55,6 +55,10 @@ struct RangeFunctionBindData : public TableFunctionData {
 		}
 	}
 
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeFunctionBindData>(*this);
+	}
+
 	idx_t cardinality;
 };
 
@@ -90,7 +94,7 @@ struct RangeFunctionGlobalState : public GlobalTableFunctionState {
 
 static idx_t RangeMorselSize(ClientContext &context, optional_ptr<const OperatorPartitionInfo> partition_info) {
 	if (!partition_info || !partition_info->RequiresBatchIndex() || !partition_info->preferred_batch_size.IsValid() ||
-	    ClientConfig::GetConfig(context).verify_parallelism) {
+	    context.config.verify_parallelism) {
 		return STANDARD_VECTOR_SIZE;
 	}
 	auto vector_count =
@@ -404,6 +408,10 @@ struct RangeDateTimeBindData : public TableFunctionData {
 		start = start_p;
 		sequenced = true;
 		return true;
+	}
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RangeDateTimeBindData>(*this);
 	}
 
 	idx_t cardinality;

@@ -8,6 +8,7 @@
     "includes": [
       "iresearch/parser/expression/list.hpp",
       "iresearch/parser/result_modifier.hpp",
+      "iresearch/parser/text_form.hpp",
       "iresearch/utils/down_cast.hpp"
     ],
     "functions": [
@@ -26,7 +27,8 @@
       {
         "id": 101,
         "name": "type",
-        "type": "ExpressionType"
+        "type": "ExpressionType",
+        "serialize_property": "serializer.IsText() ? text_form::TypeOf(*this) : type"
       },
       {
         "id": 102,
@@ -187,7 +189,7 @@
       },
       {
         "id": 202,
-        "name": "column_part",
+        "name": "fields",
         "type": "uint32_t",
         "default": "0",
         "equals_skip": true
@@ -203,6 +205,13 @@
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true
+      }
+    ],
+    "text": [
+      {
+        "name": "column_names",
+        "type": "std::vector<Identifier>",
+        "setter": "SetNames"
       }
     ]
   },
@@ -337,6 +346,14 @@
         "accessor": "IsFromOperator()"
       },
       {
+        "id": 208,
+        "name": "from_keyword",
+        "type": "bool",
+        "equals_skip": true,
+        "accessor_mut": "FromKeywordMutable()",
+        "accessor": "IsFromKeyword()"
+      },
+      {
         "id": 202,
         "name": "reference",
         "type": "Reference",
@@ -356,6 +373,46 @@
         "type": "std::vector<FunctionArgument>",
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
+      }
+    ],
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      "filter",
+      "order_bys",
+      "distinct",
+      "is_operator",
+      "export_state",
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      },
+      "from_operator",
+      {
+        "name": "builtin",
+        "type": "bool",
+        "serialize_property": "IsBuiltin()",
+        "setter": "SetBuiltin"
       }
     ]
   },
@@ -609,6 +666,46 @@
         "accessor_mut": "GetArgumentsMutable()",
         "accessor": "GetArguments()"
       }
+    ],
+    "text": [
+      {
+        "name": "function_name",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.name"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      "partitions",
+      "orders",
+      "start",
+      "end",
+      "start_expr",
+      "end_expr",
+      "ignore_nulls",
+      "filter_expr",
+      "exclude_clause",
+      "distinct",
+      "arg_orders",
+      "has_ignore_nulls",
+      "arguments",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "property": "qualified_name",
+        "parts": [
+          "catalog",
+          "schema",
+          "function_name"
+        ]
+      }
     ]
   },
   {
@@ -641,6 +738,36 @@
         "default": "LogicalType::INVALID",
         "hash_skip": true
       }
+    ],
+    "text": [
+      {
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.place"
+      },
+      {
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "text_form::SchemaOf(qualified_name)"
+      },
+      {
+        "name": "type_name",
+        "type": "Identifier",
+        "serialize_property": "text_form::NameOf(*this).name"
+      },
+      "children",
+      {
+        "name": "qualified_name",
+        "type": "QualifiedName",
+        "serialize_property": "text_form::NameOf(*this)",
+        "setter": "SetName",
+        "parts": [
+          "catalog",
+          "schema",
+          "type_name"
+        ]
+      },
+      "bound_type"
     ]
   }
 ]

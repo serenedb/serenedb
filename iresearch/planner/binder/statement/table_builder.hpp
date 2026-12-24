@@ -22,8 +22,10 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -51,6 +53,7 @@ class TableBuilder final {
   sdb::catalog::TableDefinition& Definition() noexcept { return *_definition; }
   sdb::catalog::Oid NewOid() const;
 
+  LogicalType BindType(const LogicalType& type, std::string_view column);
   void AddColumn(const ParsedColumn& column, sdb::catalog::Oid oid = 0);
   void AddValues(std::span<const ParsedColumn> columns);
   void SetValue(sdb::catalog::Column& column, const ParsedExpression& value);
@@ -64,17 +67,21 @@ class TableBuilder final {
   const sdb::catalog::Object* session_object = nullptr;
 
  private:
+  const sdb::catalog::CatalogView& After();
+  void RequireNewName() const;
   void AddSerial(sdb::catalog::Column& column);
   void AddCheck(const ParsedConstraint& constraint);
   void AddKey(const ParsedConstraint& constraint);
   void AddReference(const ParsedConstraint& constraint);
-  const sdb::catalog::Object& Referenced(
-    const sdb::catalog::Relation& relation, const QualifiedName& written) const;
+  const sdb::catalog::Object& Referenced(const sdb::catalog::Relation& relation,
+                                         const QualifiedName& written);
 
   Binder& _binder;
   sdb::catalog::Change& _change;
+  std::optional<sdb::catalog::CatalogView> _after;
   std::shared_ptr<sdb::catalog::TableDefinition> _definition;
   sdb::catalog::Object _table;
+  std::shared_ptr<Binder> _types;
   size_t _constraints_before;
 };
 

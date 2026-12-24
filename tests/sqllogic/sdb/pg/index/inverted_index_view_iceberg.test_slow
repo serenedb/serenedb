@@ -194,7 +194,7 @@ id	body
 6	gayazov plays mass effect
 
 
-# Cross-shape consistency: same query → same answer.
+# Cross-shape consistency: same query -> same answer.
 query
 SELECT id FROM s1_lit_idx WHERE body @@ ts_phrase('mass effect') ORDER BY id;
 ----

@@ -31,6 +31,7 @@
 #include "catalog/rights.h"
 #include "catalog/statement/table.h"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/binder/statement/table_builder.hpp"
 #include "iresearch/planner/operator/logical_fill_table.hpp"
@@ -51,18 +52,19 @@ namespace {
 constexpr std::string_view kCreateTable = "CREATE_TABLE";
 
 std::vector<ParsedColumn> ColumnsOfQuery(const CreateTableInfo& info,
-                                         const BoundStatement& query) {
+                                         BoundStatement& query) {
   if (info.columns.size() > query.names.size()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("too many column names were specified"));
   }
+  auto listed = info.columns | std::views::transform(&ParsedColumn::name);
+  CheckColumnNames(listed);
+  std::ranges::copy(listed, query.names.begin());
+  MakeDistinct(query.names);
   std::vector<ParsedColumn> columns;
   columns.reserve(query.names.size());
   for (size_t i = 0; i != query.names.size(); ++i) {
-    columns.push_back({
-      .name = i < info.columns.size() ? info.columns[i].name : query.names[i],
-      .type = query.types[i],
-    });
+    columns.push_back({.name = query.names[i], .type = query.types[i]});
   }
   return columns;
 }
@@ -105,8 +107,8 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
     empty.row_type = change.NewOid(place.in.temporary);
     empty.array_type = change.NewOid(place.in.temporary);
   }
+  change.PutNamed({header, std::make_shared<const TableDefinition>(empty)});
   TableBuilder table{binder, change, std::move(header), empty};
-  change.PutNamed(table.Table());
   for (const auto& column : columns) {
     const auto* same =
       before ? sdb::catalog::ColumnNamed(*before, column.name) : nullptr;

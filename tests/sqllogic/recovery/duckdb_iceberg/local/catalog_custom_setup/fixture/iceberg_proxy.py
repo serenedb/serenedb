@@ -20,6 +20,7 @@ BUCKET = os.environ["MINIO_BUCKET"]
 WAREHOUSE = f"/{BUCKET}/warehouse/"
 ROOT = "vended_credentials_refresh/"
 URL = Path("proxy.url")
+KEYS_ENDPOINT = "GET /v1/{prefix}/namespaces/{namespace}/tables/{table}/credentials"
 TABLES = {
     "empty_table": "SCAN",
     "vended_refresh_table": "TABLE_SCAN",
@@ -129,6 +130,9 @@ class Proxy(BaseHTTPRequestHandler):
         if name and self.command == "GET" and table[2]:
             return json_response(200, {"storage-credentials": [vend(name)]})
         result = forward(REST, self.command, path, headers, body)
+        if urlsplit(path).path == "/v1/config" and result[0] == 200:
+            config = json.loads(result[2])
+            return json_response(200, {**config, "endpoints": [*config["endpoints"], KEYS_ENDPOINT]})
         if name and self.command == "GET" and result[0] == 200:
             return json_response(200, {**json.loads(result[2]), "storage-credentials": [vend(name)]})
         return result

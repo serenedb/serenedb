@@ -2,6 +2,7 @@
 
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/parser/keyword_reference.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
@@ -39,11 +40,6 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 		if (lambda_ref) {
 			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
 		}
-		// column was not found - check if it is a SQL value function
-		std::unique_ptr<ParsedExpression> value_function = FunctionExpression::OfKeyword(col_ref.GetColumnName());
-		if (value_function) {
-			return BindExpression(value_function, depth);
-		}
 	}
 
 	// Bind the alias.
@@ -62,7 +58,12 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 		    ExceptionType::BINDER,
 		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
 		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
-		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
+		auto result =
+		    BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
+		if (auto keyword = KeywordFunction(col_ref); keyword && result.HasError()) {
+			return BindExpression(keyword, depth);
+		}
+		return result;
 	}
 
 	if (depth > 0) {

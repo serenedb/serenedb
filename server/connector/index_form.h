@@ -25,6 +25,7 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -36,6 +37,9 @@
 namespace sdb::connector {
 
 bool HasTermDictionary(const duckdb::LogicalType& type);
+void CheckTakesDictionary(std::string_view label,
+                          const duckdb::LogicalType& type,
+                          std::string_view dictionary);
 
 std::vector<ColumnId> IndexedColumns(duckdb::ClientContext& context,
                                      const catalog::Object& relation,

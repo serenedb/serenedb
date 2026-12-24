@@ -2,11 +2,11 @@ control substitution on
 
 
 statement ok
-CREATE DATABASE eif_src;
+CREATE DATABASE eif_src_${__DATABASE__};
 
 
 statement ok
-USE eif_src;
+USE eif_src_${__DATABASE__};
 
 
 statement ok
@@ -117,12 +117,19 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/eif';
 
 
-statement ok
-CREATE DATABASE eif_imported;
+query
+SELECT count(*) AS late FROM (SELECT unnest(string_split(content, E'\n')) AS line FROM read_text('${__TEST_DIR__}/eif/load.sql')) WHERE line LIKE 'ALTER TABLE%';
+----
+late
+1
 
 
 statement ok
-USE eif_imported;
+CREATE DATABASE eif_imported_${__DATABASE__};
+
+
+statement ok
+USE eif_imported_${__DATABASE__};
 
 
 statement ok
@@ -130,22 +137,22 @@ IMPORT DATABASE '${__TEST_DIR__}/eif';
 
 
 statement ok
-USE eif_src;
+USE eif_src_${__DATABASE__};
 
 
 statement ok
-CREATE DATABASE eif_copied;
+CREATE DATABASE eif_copied_${__DATABASE__};
 
 
 statement ok
-COPY FROM DATABASE eif_src TO eif_copied;
+COPY FROM DATABASE eif_src_${__DATABASE__} TO eif_copied_${__DATABASE__};
 
 
 foreach db eif_imported eif_copied
 
 
 statement ok
-USE ${db};
+USE ${db}_${__DATABASE__};
 
 
 query
@@ -185,11 +192,11 @@ DETAIL: Key (boss)=(6001) is not present in table "staff".
 
 
 statement ok
-USE eif_src;
+USE eif_src_${__DATABASE__};
 
 
 statement ok
-DROP DATABASE ${db};
+DROP DATABASE ${db}_${__DATABASE__};
 
 
 endloop
@@ -200,4 +207,4 @@ USE ${__DATABASE__};
 
 
 statement ok
-DROP DATABASE eif_src;
+DROP DATABASE eif_src_${__DATABASE__};

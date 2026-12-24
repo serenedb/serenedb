@@ -309,7 +309,10 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 		auto &target = Catalog::GetCatalog(context, copy.to_database).GetName();
 		auto transaction = source.GetCatalogTransaction(context);
 		const DatabaseRenamer to_target(context, source, target);
-		for (auto &entry : PhysicalExport::GetNaiveExportOrder(context, source)) {
+		auto entries = PhysicalExport::GetNaiveExportOrder(context, source);
+		PhysicalExport::OrderEntries(source, transaction, entries);
+		catalog_entry_set_t created;
+		for (auto &entry : entries) {
 			if (entry.get().type == CatalogType::SEQUENCE_ENTRY) {
 				auto owner = source.OwnerOf(transaction, entry);
 				if (!owner || owner->type != CatalogType::TABLE_ENTRY) {
@@ -333,19 +336,25 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				expanded.push_back(std::move(alter));
 				continue;
 			}
-			for (auto &alter_info : PhysicalExport::LateConstraints(transaction, entry, target)) {
-				if (alter_info->type == AlterType::ALTER_DOMAIN) {
-					auto &constraint = *alter_info->Cast<AlterDomainInfo>().constraint;
-					if (constraint.type == ConstraintType::CHECK) {
-						Binder::QualifyWithDatabase(context, entry.get().ParentSchema(transaction),
-						                            *constraint.Cast<CheckConstraint>().expression);
+			if (entry.get().type == CatalogType::TABLE_ENTRY || entry.get().type == CatalogType::TYPE_ENTRY) {
+				auto info = entry.get().GetInfo(transaction);
+				for (auto &alter_info :
+				     PhysicalExport::TakeLateConstraints(transaction, entry, *info, created, target)) {
+					if (alter_info->type == AlterType::ALTER_DOMAIN) {
+						auto &constraint = *alter_info->Cast<AlterDomainInfo>().constraint;
+						if (constraint.type == ConstraintType::CHECK) {
+							Binder::QualifyWithDatabase(context, entry.get().ParentSchema(transaction),
+							                            *constraint.Cast<CheckConstraint>().expression);
+						}
 					}
+					to_target.Rename(*alter_info);
+					auto alter = std::make_unique<AlterStatement>();
+					alter->info = std::move(alter_info);
+					alter->query = alter->ToString();
+					late_constraints.push_back(std::move(alter));
 				}
-				to_target.Rename(*alter_info);
-				auto alter = std::make_unique<AlterStatement>();
-				alter->info = std::move(alter_info);
-				alter->query = alter->ToString();
-				late_constraints.push_back(std::move(alter));
+				created.insert(entry);
+				continue;
 			}
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;

@@ -106,23 +106,10 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 		throw NotImplementedException("COPY TO is not supported for FORMAT \"%s\"", stmt.info->format);
 	}
 
-	// gather a list of all the tables
 	std::string catalog = stmt.database;
-	catalog_entry_vector_t tables;
-	auto schemas = Catalog::GetSchemas(context, catalog);
-	for (auto &schema : schemas) {
-		auto &schema_catalog = schema.get().ParentCatalog();
-		if (schema_catalog.IsSystemCatalog() || schema_catalog.IsTemporaryCatalog()) {
-			continue;
-		}
-		schema.get().Scan(context, CatalogType::TABLE_ENTRY, [&](CatalogEntry &entry) {
-			if (entry.type == CatalogType::TABLE_ENTRY && !entry.internal) {
-				tables.push_back(entry.Cast<TableCatalogEntry>());
-			}
-		});
-	}
 	auto &source = Catalog::GetCatalog(context, Identifier(catalog));
-	PhysicalExport::OrderEntries(source, source.GetCatalogTransaction(context), tables);
+	auto entries = PhysicalExport::GetNaiveExportOrder(context, source);
+	PhysicalExport::OrderEntries(source, source.GetCatalogTransaction(context), entries);
 
 	// now generate the COPY statements for each of the tables
 	auto &fs = FileSystem::GetFileSystem(context);
@@ -131,8 +118,11 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 
 	irs::containers::NodeHashSet<std::string> table_name_index;
 	std::vector<std::unique_ptr<LogicalOperator>> export_nodes;
-	for (auto &t : tables) {
-		auto &table = t.get().Cast<TableCatalogEntry>();
+	for (auto &entry : entries) {
+		if (entry.get().type != CatalogType::TABLE_ENTRY) {
+			continue;
+		}
+		auto &table = entry.get().Cast<TableCatalogEntry>();
 		auto info = std::make_unique<CopyInfo>();
 		// we copy the options supplied to the EXPORT
 		info->format = stmt.info->format;

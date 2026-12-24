@@ -38,13 +38,15 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 		}
 	}
 	const DatabaseRenamer to_target(context, from_database, target_database_name);
+	catalog_entry_set_t created;
 	for (auto &entry : catalog_entries) {
 		if (entry.get().type == CatalogType::JOB_ENTRY || entry.get().type == CatalogType::INDEX_ENTRY) {
 			continue;
 		}
 		auto create_info = entry.get().GetInfo(transaction);
 		create_info->permissions = entry.get().permissions;
-		PhysicalExport::RemoveLateConstraints(transaction, entry, *create_info);
+		PhysicalExport::TakeLateConstraints(transaction, entry, *create_info, created, target_database_name);
+		created.insert(entry);
 		if (create_info->type == CatalogType::TABLE_ENTRY) {
 			auto &columns = create_info->Cast<CreateTableInfo>().columns;
 			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {

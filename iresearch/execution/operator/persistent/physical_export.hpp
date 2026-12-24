@@ -70,10 +70,10 @@ public:
 	static void QualifyUserTypes(CreateInfo &info, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types);
 	static optional_ptr<const ColumnDefinition> OwningColumn(CatalogTransaction transaction,
 	                                                         const TableCatalogEntry &table, const CatalogEntry &owned);
-	static void RemoveLateConstraints(CatalogTransaction transaction, const CatalogEntry &entry, CreateInfo &info);
-	static std::vector<std::unique_ptr<AlterInfo>> LateConstraints(CatalogTransaction transaction,
-	                                                               const CatalogEntry &entry,
-	                                                               const Identifier &target_catalog);
+	static std::vector<std::unique_ptr<AlterInfo>> TakeLateConstraints(CatalogTransaction transaction,
+	                                                                   const CatalogEntry &entry, CreateInfo &info,
+	                                                                   const catalog_entry_set_t &created,
+	                                                                   const Identifier &target_catalog);
 
 public:
 	// Sink interface

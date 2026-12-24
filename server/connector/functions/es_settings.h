@@ -28,4 +28,12 @@ namespace sdb::connector {
 
 EsIndexSettings ReadEsSettings(simdjson::ondemand::value settings);
 
+// Applies the body of PUT _settings to the tags of an index. preserve = keep
+// the settings that the index has.
+void UpdateEsSettings(std::string_view index, std::string_view body,
+                      bool preserve, EsTags& tags);
+
+// {"number_of_shards":"1",...}, without "index.".
+std::string EsSettingsJson(std::string_view index, const EsTags& tags);
+
 }  // namespace sdb::connector

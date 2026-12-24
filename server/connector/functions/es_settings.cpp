@@ -25,6 +25,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
 #include <array>
@@ -32,12 +33,16 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
+#include <limits>
 #include <map>
+#include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_similarity.h"
+#include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
 namespace sdb::connector {
@@ -46,9 +51,9 @@ namespace {
 using JsonType = simdjson::ondemand::json_type;
 using Settings = EsSettings;
 
-// The index settings of Elasticsearch, without "index.".
-constexpr auto kKnown = std::to_array<std::string_view>({
-  "allocation.existing_shards_allocator",
+// The index settings of Elasticsearch, without "index.": those that can change
+// later, and those that an index keeps from its creation.
+constexpr auto kDynamic = std::to_array<std::string_view>({
   "allocation.max_retries",
   "analyze.max_char_count",
   "analyze.max_token_count",
@@ -59,33 +64,14 @@ constexpr auto kKnown = std::to_array<std::string_view>({
   "blocks.read_only_allow_delete",
   "blocks.write",
   "bloom_filter_for_id_field.enabled",
-  "codec",
   "compound_format",
-  "data_path",
   "default_pipeline",
-  "dense_vector.experimental_features",
   "dense_vector.hnsw_enable_early_termination",
   "dense_vector.hnsw_filter_heuristic",
   "dense_vector.post_filter_selectivity_threshold",
-  "dimensions",
-  "dimensions_tsid_strategy_enabled",
-  "disable_sequence_numbers",
-  "dlm.frozen.created",
-  "downsample.interval",
-  "downsample.origin.name",
-  "downsample.origin.uuid",
-  "downsample.sampling_method",
-  "downsample.source.name",
-  "downsample.source.uuid",
-  "downsample.status",
   "esql.stored_fields_sequential_proportion",
-  "failure_store.version",
-  "fast_refresh",
-  "fielddata.cache",
   "final_pipeline",
   "flush_after_merge",
-  "force_memory_term_dictionary",
-  "format",
   "gc_deletes",
   "hidden",
   "highlight.max_analyzed_offset",
@@ -108,48 +94,23 @@ constexpr auto kKnown = std::to_array<std::string_view>({
   "lifecycle.rollover_alias",
   "lifecycle.skip",
   "lifecycle.step.wait_time_threshold",
-  "load_fixed_bitset_filters_eagerly",
-  "logsdb.add_host_name_field",
-  "logsdb.default_sort_on_message_template",
-  "logsdb.route_on_sort_fields",
-  "logsdb.sort_on_host_name",
-  "logsdb.sort_on_message_template",
   "look_ahead_time",
   "look_back_time",
   "mapping.array_objects.limit",
-  "mapping.coerce",
   "mapping.combine_dynamic_updates",
   "mapping.depth.limit",
   "mapping.dimension_fields.limit",
-  "mapping.doc_values.multi_value",
-  "mapping.doc_values.nullability",
-  "mapping.doc_values.on_failure",
   "mapping.dynamic_strings.auto_keyword_subfield",
   "mapping.dynamic_strings.auto_text",
-  "mapping.empty_keyword_string_as_null",
-  "mapping.exclude_source_vectors",
   "mapping.field_name_length.ignore_dynamic_beyond_limit",
   "mapping.field_name_length.limit",
-  "mapping.flattened.store_root_doc_values",
-  "mapping.flattened_unmapped_fields.enabled",
-  "mapping.ignore_above",
-  "mapping.ignore_malformed",
-  "mapping.index_disabled_by_default",
   "mapping.nested_fields.limit",
   "mapping.nested_objects.limit",
   "mapping.nested_parents.limit",
-  "mapping.non_indexed_field.max_value_length",
-  "mapping.pattern_text.disable_templating",
-  "mapping.semantic_text.use_legacy_format",
-  "mapping.source.mode",
-  "mapping.synthetic_id",
   "mapping.synthetic_source.skip_ignored_source_read",
   "mapping.synthetic_source.skip_ignored_source_write",
-  "mapping.synthetic_source_keep",
   "mapping.total_fields.ignore_dynamic_beyond_limit",
   "mapping.total_fields.limit",
-  "mapping.use_columnar_id_mode_by_default",
-  "mapping.use_doc_values_skipper",
   "max_adjacency_matrix_filters",
   "max_docvalue_fields_search",
   "max_inner_result_window",
@@ -175,30 +136,16 @@ constexpr auto kKnown = std::to_array<std::string_view>({
   "merge.scheduler.auto_throttle",
   "merge.scheduler.max_merge_count",
   "merge.scheduler.max_thread_count",
-  "mode",
   "number_of_replicas",
-  "number_of_routing_shards",
-  "number_of_shards",
   "optimize_auto_generated_id",
   "override_write_load_forecast",
-  "percolator.map_unmapped_fields_as_text",
   "priority",
-  "queries.cache.enabled",
   "query.default_field",
-  "query.parse.allow_unmapped_fields",
-  "query_string.lenient",
-  "recovery.type",
-  "recovery.use_synthetic_source",
   "refresh_interval",
   "requests.cache.enable",
-  "rollup.source.name",
-  "rollup.source.uuid",
-  "routing.allocation.disk.watermark.ignore",
   "routing.allocation.enable",
   "routing.allocation.total_shards_per_node",
   "routing.rebalance.enable",
-  "routing_partition_size",
-  "routing_path",
   "search.idle.after",
   "search.slowlog.include.user",
   "search.slowlog.level",
@@ -210,14 +157,88 @@ constexpr auto kKnown = std::to_array<std::string_view>({
   "search.slowlog.threshold.query.info",
   "search.slowlog.threshold.query.trace",
   "search.slowlog.threshold.query.warn",
+  "soft_deletes.retention.operations",
+  "soft_deletes.retention_lease.period",
+  "time_series.end_time",
+  "top_metrics_max_size",
+  "translog.durability",
+  "translog.flush_threshold_age",
+  "translog.flush_threshold_size",
+  "translog.generation_threshold_size",
+  "translog.retention.age",
+  "translog.retention.size",
+  "translog.sync_interval",
+  "unassigned.node_left.delayed_timeout",
+  "warmer.enabled",
+  "write.wait_for_active_shards",
+});
+
+constexpr auto kFinal = std::to_array<std::string_view>({
+  "allocation.existing_shards_allocator",
+  "codec",
+  "data_path",
+  "dense_vector.experimental_features",
+  "dimensions",
+  "dimensions_tsid_strategy_enabled",
+  "disable_sequence_numbers",
+  "dlm.frozen.created",
+  "downsample.interval",
+  "downsample.origin.name",
+  "downsample.origin.uuid",
+  "downsample.sampling_method",
+  "downsample.source.name",
+  "downsample.source.uuid",
+  "downsample.status",
+  "failure_store.version",
+  "fast_refresh",
+  "fielddata.cache",
+  "force_memory_term_dictionary",
+  "format",
+  "load_fixed_bitset_filters_eagerly",
+  "logsdb.add_host_name_field",
+  "logsdb.default_sort_on_message_template",
+  "logsdb.route_on_sort_fields",
+  "logsdb.sort_on_host_name",
+  "logsdb.sort_on_message_template",
+  "mapping.coerce",
+  "mapping.doc_values.multi_value",
+  "mapping.doc_values.nullability",
+  "mapping.doc_values.on_failure",
+  "mapping.empty_keyword_string_as_null",
+  "mapping.exclude_source_vectors",
+  "mapping.flattened.store_root_doc_values",
+  "mapping.flattened_unmapped_fields.enabled",
+  "mapping.ignore_above",
+  "mapping.ignore_malformed",
+  "mapping.index_disabled_by_default",
+  "mapping.non_indexed_field.max_value_length",
+  "mapping.pattern_text.disable_templating",
+  "mapping.semantic_text.use_legacy_format",
+  "mapping.source.mode",
+  "mapping.synthetic_id",
+  "mapping.synthetic_source_keep",
+  "mapping.use_columnar_id_mode_by_default",
+  "mapping.use_doc_values_skipper",
+  "mode",
+  "number_of_routing_shards",
+  "number_of_shards",
+  "percolator.map_unmapped_fields_as_text",
+  "queries.cache.enabled",
+  "query.parse.allow_unmapped_fields",
+  "query_string.lenient",
+  "recovery.type",
+  "recovery.use_synthetic_source",
+  "rollup.source.name",
+  "rollup.source.uuid",
+  "routing.allocation.disk.watermark.ignore",
+  "routing_partition_size",
+  "routing_path",
   "semantic_text.default_inference_id",
   "seq_no.index_options",
   "shard.check_on_startup",
   "shard_limit.group",
   "slice.enabled",
   "soft_deletes.enabled",
-  "soft_deletes.retention.operations",
-  "soft_deletes.retention_lease.period",
   "sort.field",
   "sort.missing",
   "sort.mode",
@@ -249,38 +270,29 @@ constexpr auto kKnown = std::to_array<std::string_view>({
   "synthetic_id.bloom_filter.optimized_merge",
   "synthetic_id.bloom_filter.small_segment_max_docs",
   "time_series.batch_indexing",
-  "time_series.end_time",
   "time_series.es87tsdb_codec.enabled",
   "time_series.es95_codec.enabled",
   "time_series.start_time",
   "time_series.temporality_field",
-  "top_metrics_max_size",
-  "translog.durability",
-  "translog.flush_threshold_age",
-  "translog.flush_threshold_size",
-  "translog.generation_threshold_size",
-  "translog.retention.age",
-  "translog.retention.size",
-  "translog.sync_interval",
-  "unassigned.node_left.delayed_timeout",
   "use_legacy_postings_format",
   "use_time_series_doc_values_format",
   "use_time_series_doc_values_format_large_binary_block_size",
   "use_time_series_doc_values_format_large_block_size",
   "verified_before_close",
   "verified_read_only",
-  "warmer.enabled",
-  "write.wait_for_active_shards",
   "xpack.ccr.following_index",
   "xpack.watcher.template.version",
 });
 
-constexpr auto kKnownGroups = std::to_array<std::string_view>({
-  "analysis.",
+constexpr auto kDynamicGroups = std::to_array<std::string_view>({
   "routing.allocation.exclude.",
   "routing.allocation.include.",
   "routing.allocation.initial_recovery.",
   "routing.allocation.require.",
+});
+
+constexpr auto kFinalGroups = std::to_array<std::string_view>({
+  "analysis.",
   "similarity.",
 });
 
@@ -307,6 +319,9 @@ constexpr auto kFixed = std::to_array<Fixed>({
   {"mapping.index_disabled_by_default", "false"},
   {"mapping.total_fields.ignore_dynamic_beyond_limit", "false"},
 });
+
+// The text of a null.
+constexpr std::string_view kNull = "null";
 
 [[noreturn]] IRS_NO_INLINE void Refuse(std::string_view reason) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
@@ -371,9 +386,9 @@ void CheckValue(std::string_view name, std::string_view value) {
                         "] for setting [index.", name, "]", detail));
   };
   if (name == "number_of_shards" || name == "number_of_replicas" ||
-      name == "max_result_window") {
-    const int32_t least = name == "number_of_replicas" ? 0 : 1;
-    int32_t count = 0;
+      name == "mapping.total_fields.limit") {
+    const int64_t least = name == "number_of_shards" ? 1 : 0;
+    int64_t count = 0;
     if (!absl::SimpleAtoi(value, &count)) {
       refuse_parse("");
     }
@@ -382,6 +397,17 @@ void CheckValue(std::string_view name, std::string_view value) {
     }
     if (name == "number_of_shards" && count > 1024) {
       refuse_parse(" must be <= 1024");
+    }
+  } else if (name == "max_result_window") {
+    int64_t window = 0;
+    if (!absl::SimpleAtoi(value, &window)) {
+      refuse_parse("");
+    }
+    if (window < 1) {
+      refuse_parse(" must be >= 1");
+    }
+    if (window > std::numeric_limits<int32_t>::max()) {
+      refuse_parse(" must be <= 2147483647");
     }
   } else if (name == "refresh_interval") {
     auto number = value;
@@ -409,7 +435,8 @@ void CheckValue(std::string_view name, std::string_view value) {
                           "[standard,time_series,logsdb,lookup,columnar,"
                           "logsdb_columnar]"));
     }
-  } else if (name == "mapping.coerce" || name == "mapping.ignore_malformed") {
+  } else if (name == "mapping.coerce" || name == "mapping.ignore_malformed" ||
+             name == "hidden") {
     if (value != "true" && value != "false") {
       Refuse(absl::StrCat("Failed to parse value [", value,
                           "] as only [true] or [false] are allowed."));
@@ -440,29 +467,152 @@ void CheckValue(std::string_view name, std::string_view value) {
   }
 }
 
-}  // namespace
+bool IsIn(std::string_view name, std::span<const std::string_view> names,
+          std::span<const std::string_view> groups) {
+  return absl::c_binary_search(names, name) ||
+         absl::c_any_of(groups, [&](std::string_view group) {
+           return absl::StartsWith(name, group);
+         });
+}
 
-EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
-  Settings given;
-  Flatten(value, {}, given);
-  Settings settings;
-  for (auto& [key, setting] : given) {
-    const auto name = absl::StripPrefix(key, "index.");
-    if (!name.empty() && setting.text != "null") {
-      settings.emplace(name, std::move(setting));
-    }
-  }
+bool IsDynamic(std::string_view name) {
+  return IsIn(name, kDynamic, kDynamicGroups);
+}
+
+void CheckSettings(const Settings& settings) {
   for (const auto& [name, setting] : settings) {
-    if (!absl::c_binary_search(kKnown, name) &&
-        !absl::c_any_of(kKnownGroups, [&](std::string_view group) {
-          return absl::StartsWith(name, group);
-        })) {
+    if (!IsDynamic(name) && !IsIn(name, kFinal, kFinalGroups)) {
       Refuse(absl::StrCat("unknown setting [index.", name,
                           "] please check that any required plugins are "
                           "installed, or check the breaking changes "
                           "documentation for removed settings"));
     }
-    CheckValue(name, setting.text);
+    if (setting.text != kNull) {
+      CheckValue(name, setting.text);
+    }
+  }
+}
+
+// Without "index.", null as kNull.
+Settings ReadSettings(simdjson::ondemand::value value) {
+  Settings given;
+  Flatten(value, {}, given);
+  Settings settings;
+  for (auto& [key, setting] : given) {
+    if (const auto name =
+          absl::StripPrefix(absl::StripPrefix(key, "settings."), "index.");
+        !name.empty()) {
+      settings.emplace(name, std::move(setting));
+    }
+  }
+  return settings;
+}
+
+Settings StoredSettings(const EsTags& tags) {
+  Settings settings;
+  if (const auto tag = tags.find(kEsSettingsTag); tag != tags.end()) {
+    utils::JsonParser json;
+    if (const auto ec = json.Parse(tag->second); ec != simdjson::SUCCESS) {
+      Refuse(simdjson::error_message(ec));
+    }
+    Flatten(json.Document().get_value(), {}, settings);
+  }
+  return settings;
+}
+
+void StoreSettings(const Settings& settings, EsTags& tags) {
+  const auto store = [&](std::string_view tag, std::string value) {
+    if (value.empty()) {
+      tags.erase(std::string{tag});
+    } else {
+      tags[std::string{tag}] = std::move(value);
+    }
+  };
+  store(kEsSettingsTag, settings.empty() ? "" : Json(settings));
+  const auto window = settings.find("max_result_window");
+  store(kEsMaxResultWindowTag,
+        window == settings.end() ? "" : window->second.text);
+}
+
+}  // namespace
+
+void UpdateEsSettings(std::string_view index, std::string_view body,
+                      bool preserve, EsTags& tags) {
+  utils::JsonParser json;
+  if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG(simdjson::error_message(ec)));
+  }
+  simdjson::ondemand::value root;
+  if (json.Document().get_value().get(root) != simdjson::SUCCESS ||
+      root.type() != JsonType::object) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                    ERR_MSG("request body must be a JSON object"));
+  }
+  auto given = ReadSettings(root);
+  if (given.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Validation Failed: 1: no settings to update;"));
+  }
+  auto settings = StoredSettings(tags);
+  if (const auto all = given.find("*");
+      all != given.end() && all->second.text == kNull) {
+    std::erase_if(settings,
+                  [](const auto& entry) { return IsDynamic(entry.first); });
+    given.erase(all);
+  }
+  CheckSettings(given);
+  std::vector<std::string> kept;
+  for (const auto& [name, setting] : given) {
+    if (!IsDynamic(name)) {
+      kept.push_back(absl::StrCat("[index.", name, "]"));
+    }
+  }
+  if (!kept.empty()) {
+    Refuse(absl::StrCat(
+      "Can't update non dynamic setting(s) [", absl::StrJoin(kept, ", "),
+      "] for open indices [[", index,
+      "]]. Create a new index with the desired setting(s) and reindex your "
+      "data."));
+  }
+  for (auto& [name, setting] : given) {
+    if (setting.text == kNull) {
+      settings.erase(name);
+    } else if (preserve) {
+      settings.try_emplace(name, std::move(setting));
+    } else {
+      settings.insert_or_assign(name, std::move(setting));
+    }
+  }
+  StoreSettings(settings, tags);
+}
+
+std::string EsSettingsJson(std::string_view index, const EsTags& tags) {
+  auto settings = StoredSettings(tags);
+  settings.try_emplace("number_of_shards", "1");
+  settings.try_emplace("number_of_replicas", "0");
+  settings.try_emplace("provided_name", std::string{index});
+  return Json(settings);
+}
+
+EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
+  auto settings = ReadSettings(value);
+  std::erase_if(settings,
+                [](const auto& entry) { return entry.second.text == kNull; });
+  CheckSettings(settings);
+  if (const auto order = settings.find("sort.order"); order != settings.end()) {
+    if (!settings.contains("sort.field")) {
+      Refuse(
+        "setting [index.sort.order] requires [index.sort.field] to be "
+        "configured");
+    }
+    const auto check = [](std::string_view value) {
+      if (!value.empty() && value != "asc" && value != "desc") {
+        Refuse(absl::StrCat("Illegal sort order:", value));
+      }
+    };
+    check(order->second.text);
+    absl::c_for_each(order->second.list, check);
   }
   const auto mode = settings.find("mode");
   const auto shards = settings.find("number_of_shards");
@@ -477,12 +627,18 @@ EsIndexSettings ReadEsSettings(simdjson::ondemand::value value) {
     const auto setting = settings.find(name);
     return setting != settings.end() && setting->second.text == text;
   };
+  EsTags tags;
+  StoreSettings(settings, tags);
+  if (is("mapping.coerce", "false")) {
+    tags[std::string{kEsCoerceTag}] = "false";
+  }
+  if (is("mapping.ignore_malformed", "true")) {
+    tags[std::string{kEsIgnoreMalformedTag}] = "true";
+  }
   return {.analyzers = ReadEsAnalyzers(settings),
           .normalizers = ReadEsNormalizers(settings),
           .similarities = ReadEsSimilarities(settings),
-          .coerce = !is("mapping.coerce", "false"),
-          .ignore_malformed = is("mapping.ignore_malformed", "true"),
-          .json = Json(settings)};
+          .tags = std::move(tags)};
 }
 
 }  // namespace sdb::connector

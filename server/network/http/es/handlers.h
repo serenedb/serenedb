@@ -65,6 +65,8 @@ enum class Endpoint : uint8_t {
   PutAlias,
   DeleteAlias,
   UpdateAliases,
+  GetSettings,
+  PutSettings,
 };
 
 std::unique_ptr<HttpHandler> Make(Endpoint endpoint);

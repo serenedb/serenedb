@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <optional>
 #include <string>
 #include <string_view>
 
 #include "network/http/common.h"
+#include "network/http/handler.h"
 #include "network/http/response_writer.h"
 #include "server/utils/message_buffer.h"
 #include "utils/json_builder.h"
@@ -75,5 +77,9 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index);
 // index_not_found reason when the handler passes its index name.
 void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
                    std::string_view index = {});
+
+// nullopt = the error is written.
+std::optional<std::string> ReadTextBody(const HttpRequest& request,
+                                        HttpResponseWriter& writer);
 
 }  // namespace sdb::network::http::es

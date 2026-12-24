@@ -52,6 +52,7 @@ struct FieldType {
   // Set for a field that isn't read as its own column: a `keyword` subfield,
   // whose column is the parent's, or a field with an ignore_above.
   std::string column;
+  std::string subfield;  // of a `text` subfield, its name
   std::string ignore_above;
   std::string format;
   bool store = false;

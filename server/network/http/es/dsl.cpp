@@ -252,6 +252,7 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     RefuseDisabled(name, *top);
   }
   Field field{.name = name, .column = SqlIdentifier(name)};
+  std::string_view subfield;
   if (name == "_id") {
     field.type = "keyword";
   } else if (const auto it = fields.find(name); it != fields.end()) {
@@ -271,6 +272,7 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     field.scorer = it->second.scorer;
     field.searchable =
       field.indexed || (it->second.doc_values && field.type != "text");
+    subfield = it->second.subfield;
     if (!it->second.column.empty()) {
       field.column = SqlIdentifier(it->second.column);
     }
@@ -278,7 +280,9 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
   if (!field.type.empty()) {
     field.kind = KindOf(field.type);
   }
-  field.sql = field.ignore_above.empty()
+  field.sql = !subfield.empty() ? absl::StrCat("sdb_es_text(", field.column,
+                                               ", ", SqlLiteral(subfield), ")")
+              : field.ignore_above.empty()
                 ? field.column
                 : absl::StrCat("sdb_es_keyword(", field.column, ", ",
                                field.ignore_above, ")");
@@ -4084,6 +4088,47 @@ bool HasPositions(std::string_view index_options) {
   return index_options == "positions" || index_options == "offsets";
 }
 
+namespace {
+
+void ReadOption(std::string_view key, simdjson::ondemand::value value,
+                FieldType& out) {
+  static constexpr auto kTexts =
+    std::to_array<std::pair<std::string_view, std::string FieldType::*>>({
+      {"type", &FieldType::type},
+      {"format", &FieldType::format},
+      {"dictionary", &FieldType::dictionary},
+      {"search_dictionary", &FieldType::search_dictionary},
+      {"quote_dictionary", &FieldType::quote_dictionary},
+      {"normalization", &FieldType::normalization},
+      {"scorer", &FieldType::scorer},
+    });
+  static constexpr auto kFlags =
+    std::to_array<std::pair<std::string_view, bool FieldType::*>>({
+      {"indexed", &FieldType::indexed},
+      {"store", &FieldType::store},
+      {"doc_values", &FieldType::doc_values},
+    });
+  for (const auto& [name, member] : kTexts) {
+    if (key == name) {
+      out.*member = std::string_view{value.get_string()};
+      return;
+    }
+  }
+  for (const auto& [name, member] : kFlags) {
+    if (key == name) {
+      out.*member = bool{value.get_bool()};
+      return;
+    }
+  }
+  if (key == "index_options") {
+    out.positions = HasPositions(value.get_string());
+  } else if (key == "ignore_above") {
+    out.ignore_above = absl::StrCat(int64_t{value.get_int64()});
+  }
+}
+
+}  // namespace
+
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
   try {
     utils::JsonParser json;
@@ -4101,6 +4146,7 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
       }
       if (section_key == "max_result_window") {
         out.max_result_window = section.value().get_int64();
+        continue;
       }
       if (section_key != "properties") {
         continue;
@@ -4123,62 +4169,21 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
           if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
             return false;
           }
-          if (key == "type") {
-            std::string_view type;
-            if (param.value().get_string().get(type) != simdjson::SUCCESS) {
-              return false;
-            }
-            out[name].type = type;
-          } else if (key == "format") {
-            out[name].format = std::string_view{param.value().get_string()};
-          } else if (key == "indexed") {
-            out[name].indexed = bool{param.value().get_bool()};
-          } else if (key == "store") {
-            out[name].store = bool{param.value().get_bool()};
-          } else if (key == "doc_values") {
-            out[name].doc_values = bool{param.value().get_bool()};
-          } else if (key == "index_options") {
-            out[name].positions = HasPositions(param.value().get_string());
-          } else if (key == "search_dictionary") {
-            out[name].search_dictionary =
-              std::string_view{param.value().get_string()};
-          } else if (key == "quote_dictionary") {
-            out[name].quote_dictionary =
-              std::string_view{param.value().get_string()};
-          } else if (key == "normalization") {
-            out[name].normalization =
-              std::string_view{param.value().get_string()};
-          } else if (key == "scorer") {
-            out[name].scorer = std::string_view{param.value().get_string()};
-          } else if (key == "dictionary") {
-            out[name].dictionary = std::string_view{param.value().get_string()};
-          } else if (key == "ignore_above") {
-            auto& field = out[name];
-            field.column = name;
-            field.ignore_above =
-              absl::StrCat(int64_t{param.value().get_int64()});
-          } else if (key == "fields") {
+          if (key == "ignore_above") {
+            out[name].column = name;
+          }
+          if (key != "fields") {
+            ReadOption(key, param.value(), out[name]);
+          } else {
             for (auto sub : param.value().get_object()) {
               FieldType alias{.type = "keyword", .column = std::string{name}};
-              const auto path =
-                absl::StrCat(name, ".", std::string_view{sub.unescaped_key()});
+              const std::string subfield{std::string_view{sub.unescaped_key()}};
+              const auto path = absl::StrCat(name, ".", subfield);
               for (auto option : sub.value().get_object()) {
-                const std::string_view parameter{option.unescaped_key()};
-                if (parameter == "ignore_above") {
-                  alias.ignore_above =
-                    absl::StrCat(int64_t{option.value().get_int64()});
-                } else if (parameter == "indexed") {
-                  alias.indexed = bool{option.value().get_bool()};
-                } else if (parameter == "store") {
-                  alias.store = bool{option.value().get_bool()};
-                } else if (parameter == "doc_values") {
-                  alias.doc_values = bool{option.value().get_bool()};
-                } else if (parameter == "normalization") {
-                  alias.normalization =
-                    std::string_view{option.value().get_string()};
-                } else if (parameter == "scorer") {
-                  alias.scorer = std::string_view{option.value().get_string()};
-                }
+                ReadOption(option.unescaped_key(), option.value(), alias);
+              }
+              if (alias.type == "text") {
+                alias.subfield = subfield;
               }
               out.insert_or_assign(path, std::move(alias));
             }
@@ -4215,14 +4220,21 @@ bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
       out.after = TranslateSearchAfter(values, out.sort_fields, fields);
     }
     if (out.from + out.size > fields.max_result_window) {
-      Fail(absl::StrCat(
-        "Result window is too large, from + size must be less "
-        "than or equal to: [",
-        fields.max_result_window, "] but was [", out.from + out.size,
-        "]. See the scroll api for a more efficient way to "
-        "request large data sets. This limit can be set by "
-        "changing the [index.max_result_window] index level "
-        "setting."));
+      Fail(FindParam(query, "scroll").empty()
+             ? absl::StrCat(
+                 "Result window is too large, from + size must be less than or "
+                 "equal to: [",
+                 fields.max_result_window, "] but was [", out.from + out.size,
+                 "]. See the scroll api for a more efficient way to request "
+                 "large data sets. This limit can be set by changing the "
+                 "[index.max_result_window] index level setting.")
+             : absl::StrCat(
+                 "Batch size is too large, size must be less than or equal to: "
+                 "[",
+                 fields.max_result_window, "] but was [", out.size,
+                 "]. Scroll batch sizes cost as much memory as result windows "
+                 "so they are controlled by the [index.max_result_window] "
+                 "index level setting."));
     }
   });
 }

@@ -407,10 +407,10 @@ void ParseSubfields(std::string_view name, simdjson::ondemand::value value,
                                    "differs only in case"));
     }
     auto field = ParseField(path, sub.value(), {}, sub_name);
-    if (field.type != "keyword") {
+    if (field.type != "keyword" && field.type != "text") {
       RefuseEsMapping(absl::StrCat("type [", field.type, "] on field [", path,
                                    "] is not supported yet: a subfield can "
-                                   "only be a [keyword]"));
+                                   "only be a [keyword] or a [text]"));
     }
     out.fields.insert_or_assign(sub_name, std::move(field));
   }
@@ -1077,6 +1077,11 @@ void EsKeywordFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
+void EsTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                    duckdb::Vector& result) {
+  result.Reference(args.data[0]);
+}
+
 absl::Mutex& MappingLock(duckdb::ClientContext& context,
                          std::string_view index) {
   static std::array<absl::Mutex, 64> locks;
@@ -1122,6 +1127,11 @@ void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
     {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT},
     duckdb::LogicalType::VARCHAR,
     EsKeywordFunction});
+  loader.AddFunction(duckdb::ScalarFunction{
+    duckdb::Identifier{kEsTextFunction},
+    {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
+    duckdb::LogicalType::VARCHAR,
+    EsTextFunction});
 }
 
 std::string_view EsParameterValue(std::string_view parameter,
@@ -1381,20 +1391,12 @@ void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   }
 }
 
-void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
-                  const EsIndicesOptions& options, bool write_index_only,
-                  std::string_view body) {
-  const auto mapping = [&] {
-    try {
-      utils::JsonParser json;
-      if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
-        RefuseEsMapping(simdjson::error_message(ec));
-      }
-      return ParseEsMapping(json.Document().get_object());
-    } catch (const simdjson::simdjson_error& error) {
-      RefuseEsMapping(error.what());
-    }
-  }();
+namespace {
+
+void ChangeEsIndices(
+  duckdb::ClientContext& context, std::string_view expression,
+  const EsIndicesOptions& options, bool write_index_only,
+  absl::FunctionRef<void(const duckdb::RoleAccess&, std::string_view)> change) {
   constexpr int kAttempts = 64;
   for (int attempt = 1;; ++attempt) {
     std::vector<std::string> indices;
@@ -1405,7 +1407,7 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
     try {
       ChangeEsMapping(context, indices, [&](const duckdb::RoleAccess& role) {
         for (const auto& index : indices) {
-          AddEsFields(context, role, index, mapping);
+          change(role, index);
         }
       });
       return;
@@ -1421,6 +1423,37 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
       AwaitEsCommits();
     }
   }
+}
+
+}  // namespace
+
+void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
+                  const EsIndicesOptions& options, bool write_index_only,
+                  std::string_view body) {
+  const auto mapping = [&] {
+    try {
+      utils::JsonParser json;
+      if (const auto ec = json.Parse(body); ec != simdjson::SUCCESS) {
+        RefuseEsMapping(simdjson::error_message(ec));
+      }
+      return ParseEsMapping(json.Document().get_object());
+    } catch (const simdjson::simdjson_error& error) {
+      RefuseEsMapping(error.what());
+    }
+  }();
+  ChangeEsIndices(context, expression, options, write_index_only,
+                  [&](const duckdb::RoleAccess& role, std::string_view index) {
+                    AddEsFields(context, role, index, mapping);
+                  });
+}
+
+void PutEsSettings(duckdb::ClientContext& context, std::string_view expression,
+                   const EsIndicesOptions& options, bool preserve,
+                   std::string_view body) {
+  ChangeEsIndices(context, expression, options, false,
+                  [&](const duckdb::RoleAccess& role, std::string_view index) {
+                    SetEsSettings(context, role, index, body, preserve);
+                  });
 }
 
 void ChangeEsMapping(

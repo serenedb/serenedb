@@ -67,10 +67,8 @@ struct EsIndexSettings {
   std::map<std::string, std::string> analyzers;
   std::map<std::string, std::string> normalizers;
   std::map<std::string, std::string> similarities;
-  bool coerce = true;
-  bool ignore_malformed = false;
-  // All of them as a flat JSON object, without "index.".
-  std::string json;
+  // What the index keeps of them.
+  EsTags tags;
 };
 
 struct EsTypeMapping {
@@ -89,6 +87,8 @@ inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
 inline constexpr std::string_view kEsSettingsTag = "es.settings";
 // Settings that writes read, only where they aren't the default.
 inline constexpr std::string_view kEsCoerceTag = "es.mapping.coerce";
+inline constexpr std::string_view kEsMaxResultWindowTag =
+  "es.max_result_window";
 inline constexpr std::string_view kEsIgnoreMalformedTag =
   "es.mapping.ignore_malformed";
 inline constexpr std::string_view kEsDisabledType = "object";
@@ -106,6 +106,9 @@ inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
 // subfield or a field with an ignore_above. Predicates have to use the same
 // expression.
 inline constexpr std::string_view kEsKeywordFunction = "sdb_es_keyword";
+// The text of a `text` subfield: its value, told from that of the others by the
+// name of the subfield.
+inline constexpr std::string_view kEsTextFunction = "sdb_es_text";
 inline constexpr std::string_view kEsNoIgnoreAbove = "2147483647";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
@@ -163,6 +166,10 @@ void CreateEsIndex(duckdb::ClientContext& context,
 void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
                  std::string_view index, const EsTypeMapping& mapping);
 
+void SetEsSettings(duckdb::ClientContext& context,
+                   const duckdb::RoleAccess& role, std::string_view index,
+                   std::string_view body, bool preserve);
+
 struct EsUnmappedDoc {
   EsWriteItem* item;
   std::string_view source;
@@ -182,6 +189,11 @@ void MapEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
 void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
                   const EsIndicesOptions& options, bool write_index_only,
                   std::string_view body);
+
+// Changes the settings of every index the expression names, or of none.
+void PutEsSettings(duckdb::ClientContext& context, std::string_view expression,
+                   const EsIndicesOptions& options, bool preserve,
+                   std::string_view body);
 
 void ChangeEsMapping(duckdb::ClientContext& context,
                      std::span<const std::string> indices,

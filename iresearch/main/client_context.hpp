@@ -238,6 +238,7 @@ public:
 	DUCKDB_API void InterruptCheck() const;
 	//! Whether InterruptCheck would throw
 	DUCKDB_API bool InterruptPending() const;
+	DUCKDB_API absl::Duration TimeLeft() const;
 
 	template <typename F>
 	void Await(const F &condition) {

@@ -108,7 +108,7 @@ PostgresCatalog::PostgresCatalog(ClientContext &ctx, AttachedDatabase &db_p, std
 	PostgresPoolConnection connection;
 	{
 		auto oauth_token_holder = SetThreadLocalOAuthTokenFromSessionOption(ctx);
-		connection = connection_pool->Acquire();
+		connection = connection_pool->Acquire(ctx);
 	}
 	this->version = connection.GetConnection().GetPostgresVersion(ctx);
 }
@@ -283,7 +283,7 @@ void PostgresCatalog::RegisterSecretStorage() {
 	}
 
 	// Look up whether the table exists in DB
-	auto connection = connection_pool->Acquire();
+	auto connection = connection_pool->Acquire(nullptr);
 	bool secret_storage_table_exists = secret_storage_table.Exists(connection.GetConnection());
 
 	std::string attached_database_name = GetAttached().GetName().GetIdentifierName();

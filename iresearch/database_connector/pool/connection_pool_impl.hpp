@@ -5,6 +5,7 @@
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -12,6 +13,9 @@
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
 #include "iresearch/database_connector/pool/pool_exception.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/interrupt_listeners.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -147,7 +151,8 @@ void ConnectionPool<ConnectionT>::ReturnFromThreadLocalCache(CachedConnection<Co
 }
 
 template <typename ConnectionT>
-PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
+PooledConnection<ConnectionT>
+ConnectionPool<ConnectionT>::Acquire(duckdb::optional_ptr<duckdb::ClientContext> context) {
 	bool pool_disabled = false;
 	AcquireMode mode = AcquireMode::FORCE;
 	{
@@ -164,7 +169,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 	case AcquireMode::FORCE:
 		return ForceAcquire();
 	case AcquireMode::WAIT:
-		return WaitAcquire();
+		return WaitAcquire(context);
 	case AcquireMode::TRY:
 		return TryAcquire();
 	default:
@@ -173,7 +178,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 }
 
 template <typename ConnectionT>
-PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
+PooledConnection<ConnectionT>
+ConnectionPool<ConnectionT>::WaitAcquire(duckdb::optional_ptr<duckdb::ClientContext> context) {
 	{
 		const absl::MutexLock lock(pool_lock);
 		if (IsPoolDisabled()) {
@@ -191,6 +197,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 
 	const auto deadline = std::chrono::steady_clock::now() +
 	                      std::chrono::milliseconds(wait_timeout_millis.load(std::memory_order_relaxed));
+	duckdb::InterruptFlag interrupted(context ? &context->GetSchedulerAccount()->interrupts : nullptr, pool_lock);
 
 	while (true) {
 		CachedConnection<ConnectionT> cached_conn;
@@ -201,8 +208,21 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 				       total_connections.load(std::memory_order_relaxed) <
 				           max_connections.load(std::memory_order_relaxed);
 			};
-			if (!pool_lock.AwaitWithTimeout(absl::Condition(&ready),
-			                                absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
+			if (!ready()) {
+				const auto settled = [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(pool_lock) {
+					return ready() || interrupted.Raised();
+				};
+				auto left = absl::FromChrono(deadline - std::chrono::steady_clock::now());
+				if (context) {
+					left = std::min(left, context->TimeLeft());
+				}
+				duckdb::TaskScheduler::BlockingScope blocking;
+				pool_lock.AwaitWithTimeout(absl::Condition(&settled), left);
+			}
+			if (!ready()) {
+				if (context) {
+					context->InterruptCheck();
+				}
 				throw PoolException(absl::StrCat("Connection pool timeout: all ",
 				                                 max_connections.load(std::memory_order_relaxed),
 				                                 " connections in use, waited ",

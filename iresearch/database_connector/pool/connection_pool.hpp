@@ -16,6 +16,10 @@
 #include "iresearch/database_connector/pool/thread_local_connection_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
+namespace duckdb {
+class ClientContext;
+} // namespace duckdb
+
 namespace dbconnector {
 namespace pool {
 
@@ -25,8 +29,8 @@ public:
 	ConnectionPool(ConnectionPoolConfig config = ConnectionPoolConfig());
 	virtual ~ConnectionPool();
 
-	PooledConnection<ConnectionT> Acquire();
-	PooledConnection<ConnectionT> WaitAcquire();
+	PooledConnection<ConnectionT> Acquire(duckdb::optional_ptr<duckdb::ClientContext> context);
+	PooledConnection<ConnectionT> WaitAcquire(duckdb::optional_ptr<duckdb::ClientContext> context);
 	PooledConnection<ConnectionT> TryAcquire();
 	PooledConnection<ConnectionT> ForceAcquire();
 

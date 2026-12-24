@@ -928,11 +928,11 @@ void ClientContext::WarnUser(const std::string &message, std::string_view subtyp
 
 ABSL_CONST_INIT static absl::Mutex await_mutex(absl::kConstInit);
 
-static absl::Duration TimeLeft(const optional_idx &deadline) {
-	if (!deadline.IsValid()) {
+absl::Duration ClientContext::TimeLeft() const {
+	if (!query_deadline.IsValid()) {
 		return absl::InfiniteDuration();
 	}
-	auto left = static_cast<int64_t>(deadline.GetIndex()) - TimePoint::Now();
+	auto left = static_cast<int64_t>(query_deadline.GetIndex()) - TimePoint::Now();
 	return absl::Nanoseconds(TimePoint::ToNanos(left));
 }
 
@@ -1032,7 +1032,8 @@ void ClientContext::Notify() {
 }
 
 void ClientContext::Block(const absl::Condition &ready) {
-	while (!await_mutex.AwaitWithTimeout(ready, TimeLeft(query_deadline)) || IsInterrupted()) {
+	TaskScheduler::BlockingScope blocking;
+	while (!await_mutex.AwaitWithTimeout(ready, TimeLeft()) || IsInterrupted()) {
 		InterruptCheck();
 	}
 }

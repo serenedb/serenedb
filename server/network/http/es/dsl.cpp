@@ -2142,7 +2142,8 @@ Clause Negate(const Scope& scope, const Clause& clause) {
     out.sql = clause.sql == "TRUE" ? kMatchNone : "TRUE";
   } else {
     out.sql = absl::StrCat(
-      "NOT (", clause.indexed ? clause.sql : ColumnSql(scope, clause), ")");
+      "NOT (",
+      clause.indexed ? clause.sql : ColumnsSql(ColumnSql(scope, clause)), ")");
   }
   return out;
 }

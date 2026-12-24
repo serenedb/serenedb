@@ -6376,6 +6376,21 @@ def test_queries_follow_the_options_of_a_field(conn, option_index, query, expect
         assert hit["_explanation"]["value"] == pytest.approx(hit["_score"])
 
 
+def test_excluded_documents_add_no_score(conn, fresh_indices):
+    name = fresh_indices("excluded")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "k": {"type": "keyword"}, "n": {"type": "long"}}}})[0] == 200
+    lines = "".join(json.dumps(line) + "\n" for key, doc in enumerate(({"k": "a"}, {"k": "a", "n": 1}, {"k": "a", "n": 2}))
+                    for line in ({"index": {"_id": str(key)}}, doc))
+    assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
+    status, body = _search(conn, name, {"query": {"bool": {
+        "must": [{"term": {"k": "a"}}],
+        "must_not": [{"bool": {"should": [{"terms": {"n": [1]}}, {"ids": {"values": ["7"]}}]}}]}}})
+    assert status == 200, body
+    assert [(h["_id"], h["_score"]) for h in body["hits"]["hits"]] == [
+        ("0", pytest.approx(0.13353139)), ("2", pytest.approx(0.13353139))]
+
+
 def test_phrases_need_positions(conn, option_index):
     status, body = _search(conn, option_index, {"query": {"match_phrase": {"fq": "fox dog"}}})
     assert status == 400

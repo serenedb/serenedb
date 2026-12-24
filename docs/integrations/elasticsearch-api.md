@@ -399,7 +399,7 @@ In the URL, `size` and `from` apply unless the body sets them, `_source`, `_sour
 | Clause | Form | Matches |
 |---|---|---|
 | `match_all` | `{}` | every document |
-| `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}` | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
+| `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with [fuzziness](#fuzziness) | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
@@ -408,7 +408,9 @@ In the URL, `size` and `from` apply unless the body sets them, `_source`, `_sour
 | `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
 | `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
-| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type` and `operator` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
+| `regexp` | `{"<field>": "te.*"}` or `{"<field>": {"value": "te.*", "flags": "ALL", "case_insensitive": true}}` | the same for a [regular expression](#regular-expressions) |
+| `fuzzy` | `{"<field>": "tset"}` or `{"<field>": {"value": "tset", "fuzziness": 1}}`, with `transpositions` | documents with a term of a `text` field that is close to the text; see [Fuzziness](#fuzziness) |
+| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type`, `operator` and `fuzziness` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
 | `constant_score` | `{"filter": {<query>}, "boost": 2}` | what the query in `filter` finds, each document with the `boost` as its score |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
@@ -421,11 +423,33 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `constant_score` and `bool`.
-- Other clause types fail with `400`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `fuzziness`, `slop` and `format`.
+- Other clause types fail with `400`, for example `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `slop`, `rewrite` and `format`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
-- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
+- `prefix`, `wildcard` and `regexp` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
 - Accents are folded in every clause on a `text` field, as in the index, also where the text is not analyzed: `{"term": {"title": "café"}}` finds `Café`, and so does `cafe`.
 - `exists` finds an empty string, but not `null`.
+
+### Fuzziness
+
+`fuzziness` in `match`, `multi_match` and `fuzzy` finds terms a few edits away. An edit adds, removes or replaces a character, or swaps two neighbours.
+
+- `fuzziness` is `0`, `1`, `2` or `"AUTO"`, which allows no edit in terms of up to two characters, one in terms of up to five and two in longer ones. `"AUTO:4,8"` moves these limits to 4 and 8. It is `"AUTO"` by default in `fuzzy`, and off in `match` and `multi_match`.
+- With `"transpositions": false`, called `fuzzy_transpositions` in `match` and `multi_match`, a swap counts as two edits.
+- `prefix_length` is the number of characters at the beginning that have to be equal, `0` by default.
+- A word stands for the `max_expansions` closest terms of the index, `50` by default and at most 1024. Of equally close terms, the alphabetically first count.
+- A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
+- When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
+- `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
+- `fuzziness` on a field other than `text` fails with `400`.
+
+### Regular expressions
+
+`regexp` takes the syntax of Elasticsearch. An expression has to match the whole term, or the whole value of a `keyword` field.
+
+- `.`, `?`, `+`, `*`, `{2}`, `{1,3}`, `|`, `(...)`, `[a-c]`, `[^a]`, `"text"`, `@` for any text, and the classes `\d`, `\D`, `\s`, `\S`, `\w` and `\W` work as in Elasticsearch. `^` and `$` are plain characters.
+- The operators `&`, `~`, `<1-5>` and `#` fail with `400`. Escape them with `\`, or set `"flags": "NONE"`, to match the characters themselves.
+- With `case_insensitive`, a range such as `[a-c]` still matches only what it names.
+- An expression has at most 1000 characters.
 
 ### Several fields
 
@@ -463,7 +487,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ### Scores
 
 - A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
-- `terms`, `prefix`, `wildcard`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add their `boost`, `1.0` by default, to the score of a document they match.
+- `terms`, `prefix`, `wildcard`, `regexp`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add their `boost`, `1.0` by default, to the score of a document they match.
 - `term` and `match` on a `keyword` or `boolean` field add the rarity of the value, as in Elasticsearch, where they can change the order of the hits, such as in `should`. Where every hit matches the clause, it adds its `boost` instead, `1.0` by default, so `_score` differs from Elasticsearch by the same amount in every hit. `min_score` compares with the score Elasticsearch computes.
 - A query with nothing but `filter` and `must_not` clauses scores `0.0`.
 - In a `should` with clauses on fields other than `text`, hits come in score order too, which takes reading all matching documents. In `filter`, the same clauses don't.

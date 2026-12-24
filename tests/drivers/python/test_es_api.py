@@ -2031,7 +2031,7 @@ def test_search_sees_a_written_document_at_once(conn, corpus):
 
 def test_search_errors(conn, corpus):
     cases = [
-        ({"query": {"fuzzy": {"title": "x"}}}, "illegal_argument_exception"),
+        ({"query": {"nested": {"path": "x"}}}, "illegal_argument_exception"),
         ({"size": 20000}, "illegal_argument_exception"),
         ({"highlight": {}}, "illegal_argument_exception"),
     ]
@@ -2784,6 +2784,30 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
     {"bool": {"should": [FOX], "minimum_should_match": "x"}},
+    {"fuzzy": {"author": "abc"}},
+    {"fuzzy": {"year": 5}},
+    {"fuzzy": {"_id": "1"}},
+    {"fuzzy": {"title": {"fuzziness": 1}}},
+    {"fuzzy": {"title": {"value": "x", "fuzziness": 3}}},
+    {"fuzzy": {"title": {"value": "x", "fuzziness": "x"}}},
+    {"fuzzy": {"title": {"value": "x", "fuzziness": "AUTO:3"}}},
+    {"fuzzy": {"title": {"value": "x", "fuzziness": "AUTO:4,3"}}},
+    {"fuzzy": {"title": {"value": "x", "max_expansions": 0}}},
+    {"fuzzy": {"title": {"value": "x", "prefix_length": -1}}},
+    {"fuzzy": {"title": {"value": "x", "rewrite": "constant_score"}}},
+    {"match": {"author": {"query": "abc", "fuzziness": 1}}},
+    {"match": {"year": {"query": "5", "fuzziness": 1}}},
+    {"match_phrase": {"title": {"query": "abc", "fuzziness": 1}}},
+    {"regexp": {"year": "5"}},
+    {"regexp": {"_id": "1"}},
+    {"regexp": {"title": {"flags": "ALL"}}},
+    {"regexp": {"title": {"value": "x", "flags": "X"}}},
+    {"regexp": {"title": {"value": "x", "rewrite": "constant_score"}}},
+    {"regexp": {"title": "a" * 1001}},
+    {"regexp": {"title": "((.{1000}){1000}){1000}"}},
+    *({"regexp": {"author": pattern}} for pattern in (
+        "a&b", "~a", "<1-5>", "#", "a|", "a)", "(a", "[a", "[]", "\\", "\\q",
+        "a{2,1}", "a{x}", '"a', "[b-a]")),
     {"bool": {"should": [FOX], "minimum_should_match": 1.5}},
 ])
 def test_clauses_refuse(conn, clauses, query):
@@ -3047,6 +3071,75 @@ SCORES = [
                                               "boost": 1.5}}],
                "boost": 2}},
      {"1": 4.2814484, "5": 1.8372576}),
+    ({"fuzzy": {"t": "fxo"}},
+     {"1": 0.42714947, "5": 0.6124191}),
+    ({"fuzzy": {"t": {"value": "qick"}}},
+     {"1": 0.48054332, "2": 0.6767414}),
+    ({"fuzzy": {"t": {"value": "lzy", "boost": 2}}},
+     {"3": 1.4838881}),
+    ({"fuzzy": {"t": {"value": "bronw", "transpositions": False}}},
+     {}),
+    ({"fuzzy": {"t": {"value": "Fox", "fuzziness": 1}}},
+     {"1": 0.42714947, "5": 0.6124191}),
+    ({"fuzzy": {"t": {"value": "fog", "fuzziness": 2}}},
+     {"1": 0.42714947, "2": 0.42714947, "3": 0.42714947, "5": 0.6124191}),
+    ({"fuzzy": {"t": {"value": "fog",
+                      "fuzziness": 2,
+                      "max_expansions": 1}}},
+     {"2": 0.42714947, "3": 0.42714947}),
+    ({"fuzzy": {"t": {"value": "qick", "prefix_length": 2}}},
+     {}),
+    ({"fuzzy": {"t": {"value": "fx", "fuzziness": "AUTO:2,4"}}},
+     {"1": 0.32036215, "5": 0.4593144}),
+    ({"fuzzy": {"t": {"value": "fox", "fuzziness": 0}}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"fuzzy": {"t": {"value": "cat"}}},
+     {}),
+    ({"fuzzy": {"zz": {"value": "cat"}}},
+     {}),
+    ({"match": {"t": {"query": "borwn dgo", "fuzziness": "AUTO"}}},
+     {"1": 0.5125795, "2": 0.42714947, "3": 0.939729}),
+    ({"match": {"t": {"query": "borwn dgo",
+                      "fuzziness": "AUTO",
+                      "operator": "and"}}},
+     {"3": 0.939729}),
+    ({"match": {"t": {"query": "fx dog", "fuzziness": "auto"}}},
+     {"2": 0.6407243, "3": 0.6407243}),
+    ({"match": {"t": {"query": "Lazi",
+                      "fuzziness": 1,
+                      "prefix_length": 3}}},
+     {"3": 0.8346871}),
+    ({"match": {"t": {"query": "borwn",
+                      "fuzziness": 1,
+                      "fuzzy_transpositions": False}}},
+     {}),
+    ({"multi_match": {"query": "foks rad",
+                      "fields": ["t", "u^2"],
+                      "fuzziness": 2}},
+     {"1": 0.6980644, "3": 1.0631044, "5": 0.30620956}),
+    ({"multi_match": {"query": "onyl fxo",
+                      "fields": ["t", "u"],
+                      "type": "most_fields",
+                      "fuzziness": 1}},
+     {"1": 0.42714947, "3": 0.5428488, "4": 0.819427, "5": 0.6124191}),
+    ({"bool": {"must": [{"match": {"t": {"query": "dgo",
+                                         "fuzziness": 1}}}],
+               "should": [{"fuzzy": {"u": {"value": "rad"}}},
+                          {"term": {"n": 3}}]}},
+     {"2": 0.42714947, "3": 1.6872773}),
+    ({"bool": {"must_not": [{"fuzzy": {"t": {"value": "fxo"}}}]}},
+     {"2": 0.0, "3": 0.0, "4": 0.0}),
+    ({"regexp": {"t": {"value": "q.*"}}},
+     {"1": 1.0, "2": 1.0}),
+    ({"regexp": {"t": {"value": "(fo|do)[gx]", "boost": 2}}},
+     {"1": 2.0, "2": 2.0, "3": 2.0, "5": 2.0}),
+    ({"regexp": {"k": {"value": "[a-b]"}}},
+     {"1": 1.0, "2": 1.0, "3": 1.0}),
+    ({"regexp": {"k": {"value": "A", "case_insensitive": True}}},
+     {"1": 1.0, "3": 1.0}),
+    ({"bool": {"must": [{"match": {"t": "fox"}}],
+               "should": [{"regexp": {"t": {"value": "bro.*"}}}]}},
+     {"1": 1.6407243, "5": 0.9186288}),
 ]
 
 
@@ -3157,6 +3250,92 @@ def test_min_score_refuses(conn, score_index):
     status, body = _request(conn, "POST", f"/{score_index}/_count",
                             {"min_score": 1})
     assert status == 400, body
+
+
+REGEXP_VALUES = ["a", "A", "b", "k", "K", "\u212a", "\u00e9", "\u00c9", "", "a\nb", "a b", "a-b", "a&b", "a|b", "\\", "0", "_", "aa", "ab]", "*a"]
+
+# what Elasticsearch 9.6.0 answers
+REGEXPS = [
+    ("a.b", {}, ["a\nb", "a b", "a-b", "a&b", "a|b"]),
+    ("a@", {}, ["a", "a\nb", "a b", "a-b", "a&b", "a|b", "aa", "ab]"]),
+    ("a@", {"flags": "NONE"}, []),
+    ("a&b", {"flags": "NONE"}, ["a&b"]),
+    ("a\\&b", {}, ["a&b"]),
+    ("k", {"case_insensitive": True}, ["k", "K", "\u212a"]),
+    ("[a-z]", {"case_insensitive": True}, ["a", "b", "k"]),
+    ("[\u00e9b]", {"case_insensitive": True}, ["b", "\u00e9", "\u00c9"]),
+    ("\\w", {}, ["a", "A", "b", "k", "K", "0", "_"]),
+    ("[^\\w]", {}, ["\u212a", "\u00e9", "\u00c9", "\\"]),
+    ("\\D", {}, ["a", "A", "b", "k", "K", "\u212a", "\u00e9", "\u00c9", "\\", "_"]),
+    ("a\\sb", {}, ["a\nb", "a b"]),
+    ("\"a|b\"", {}, ["a|b"]),
+    ("*a", {}, ["*a"]),
+    ("a{2}|b", {}, ["b", "aa"]),
+    ("a{1,}", {}, ["a", "aa"]),
+    ("(a|b)*", {}, ["a", "b", "", "aa"]),
+    ("()", {}, [""]),
+    ("", {}, [""]),
+    ("^a$", {}, []),
+    ("(?i)a", {}, []),
+    ("ab]", {}, ["ab]"]),
+    ("[]b]b?", {}, ["b"]),
+]
+
+
+def test_regexp_values(conn, index):
+    payload = "".join(
+        json.dumps({"index": {"_id": str(key)}}) + "\n"
+        + json.dumps({"author": value}) + "\n"
+        for key, value in enumerate(REGEXP_VALUES))
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    for pattern, options, expected in REGEXPS:
+        status, body = _search(conn, index, {"size": 100, "query": {
+            "regexp": {"author": {"value": pattern, **options}}}})
+        assert status == 200, (pattern, body)
+        found = sorted(int(hit["_id"]) for hit in body["hits"]["hits"])
+        assert [REGEXP_VALUES[key] for key in found] == expected, pattern
+
+
+def test_fuzzy_expansions(conn, index):
+    """The closest terms of the whole index count, whichever refresh wrote
+    them, and equally close ones in their order."""
+    words = [f"ab{chr(97 + i)}{chr(97 + j)}" for i in range(8) for j in range(8)]
+    for part in range(4):
+        payload = "".join(
+            json.dumps({"index": {"_id": word}}) + "\n"
+            + json.dumps({"title": word}) + "\n" for word in words[part::4])
+        status, body = _bulk(conn, index, payload, refresh=True)
+        assert status == 200 and not body["errors"], body
+    near = sorted(words, key=lambda word: (
+        (word[2] != "a") + (word[3] != "a"), word))
+    for limit in (1, 5, 30, None):
+        clause = {"value": "abaa", "fuzziness": 2}
+        if limit is not None:
+            clause["max_expansions"] = limit
+        query = {"fuzzy": {"title": clause}}
+        status, body = _search(conn, index, {"size": 100, "query": query})
+        assert status == 200, body
+        assert ({hit["_id"] for hit in body["hits"]["hits"]}
+                == set(near[:limit or 50])), limit
+        status, body = _request(conn, "POST", f"/{index}/_count",
+                                {"query": query})
+        assert body["count"] == (limit or 50)
+
+    status, body = _request(conn, "POST", f"/{index}/_search?scroll=1m&size=20",
+                            {"query": query})
+    seen = []
+    while body["hits"]["hits"]:
+        seen += [hit["_id"] for hit in body["hits"]["hits"]]
+        status, body = _request(conn, "POST", "/_search/scroll",
+                                {"scroll_id": body["_scroll_id"]})
+        assert status == 200, body
+    assert sorted(seen) == sorted(near[:50])
+
+    status, body = _request(
+        conn, "POST", f"/{index}/_delete_by_query?refresh=true",
+        {"query": query})
+    assert (status, body["deleted"]) == (200, 50)
 
 
 # --- _source filtering -------------------------------------------------------
@@ -3395,7 +3574,7 @@ def test_msearch(conn, corpus):
         {"index": corpus, "preference": "x", "search_type": "query_then_fetch"},
         {"query": {"match": {"title": "quick"}}, "_source": False},
         {"index": "drv_es_missing"}, {},
-        {"index": [corpus]}, {"query": {"fuzzy": {"title": "x"}}},
+        {"index": [corpus]}, {"query": {"nested": {"path": "x"}}},
         {}, {},
         {"index": corpus}, {"size": 1, "sort": ["year"]})
     assert status == 200, body
@@ -3584,7 +3763,7 @@ def test_delete_by_query_beside_writes(index):
      "[wait_for_completion]"),
     ({"query": {"match_all": {}}, "slice": {"id": 0, "max": 2}}, "", "[slice]"),
     ({"query": {"match_all": {}}, "size": 1}, "", "[size]"),
-    ({"query": {"fuzzy": {"title": "x"}}}, "", "[fuzzy]"),
+    ({"query": {"nested": {"path": "x"}}}, "", "[nested]"),
 ])
 def test_delete_by_query_refuses(conn, corpus, body, qs, reason):
     status, response = _delete_by_query(conn, corpus, body, qs)

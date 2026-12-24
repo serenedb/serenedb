@@ -48,6 +48,8 @@
 #include "connector/functions/es_doc.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
+#include "network/http/es/dsl_error.h"
+#include "network/http/es/lucene_regexp.h"
 #include "server/utils/simdjson_sink.h"
 
 namespace sdb::network::http::es {
@@ -58,18 +60,6 @@ constexpr int64_t kMaxResultWindow = 10000;
 
 using JsonValue = simdjson::ondemand::value;
 using JsonObject = simdjson::ondemand::object;
-
-// Translation failures throw this and the entry points turn it into a 400;
-// the message is the ES error reason.
-struct DslError {
-  std::string type;
-  std::string reason;
-};
-
-[[noreturn]] void Fail(std::string_view reason,
-                       std::string_view type = "illegal_argument_exception") {
-  throw DslError{std::string{type}, std::string{reason}};
-}
 
 std::string_view Key(auto& field) {
   std::string_view key;
@@ -321,6 +311,8 @@ enum class Scoring : uint8_t {
 struct Scope {
   const FieldTypes& fields;
   std::string_view index;
+  Lookups* lookups = nullptr;
+
   Scoring scoring = Scoring::Scored;
   bool negated = false;
   double boost = 1;
@@ -330,6 +322,7 @@ struct Scope {
   Scope Boosted(double factor) const {
     auto out = *this;
     out.boost *= factor;
+
     return out;
   }
 };
@@ -409,7 +402,8 @@ Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
   return {.sql = std::move(sql), .uses_match = true, .ranks = scope.Scored()};
 }
 
-// The one place that knows how a text field is analyzed.
+// The one place that knows how a text field is analyzed: these two and
+// IndexTerm.
 bool FoldsAccents(const Field& /*field*/) { return true; }
 
 std::vector<std::string> Analyze(const Field& /*field*/,
@@ -425,17 +419,26 @@ std::vector<std::string> Analyze(const Field& /*field*/,
 }
 
 // A term as the index has it, for clauses that do not analyze it.
-std::string TermLiteral(const Field& field, std::string_view term) {
+std::string IndexTerm(const Field& field, std::string_view term) {
   if (field.kind != FieldKind::Text || !FoldsAccents(field) ||
       absl::c_all_of(term, absl::ascii_isascii)) {
-    return SqlLiteral(term);
+    return std::string{term};
   }
   using duckdb::text::Normalizer;
   std::string folded;
   folded.resize_and_overwrite(
     Normalizer::StripMarksBound(term.size()),
     [&](char* out, size_t) { return Normalizer::StripMarks(term, out); });
-  return SqlLiteral(folded);
+  return folded;
+}
+
+std::string TermLiteral(const Field& field, std::string_view term) {
+  return SqlLiteral(IndexTerm(field, term));
+}
+
+// Matches a term of the index as it is.
+std::string TermQuery(std::string_view literal) {
+  return absl::StrCat("ts_tokenize(", literal, ", 'keyword')");
 }
 
 enum class TextMatch : uint8_t {
@@ -540,6 +543,210 @@ Clause EqualityClause(const Scope& scope, const Field& field,
 }
 
 Clause TranslateQuery(JsonValue value, const Scope& scope);
+Clause AllOf(const Scope& scope, std::vector<Clause> clauses);
+Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
+             bool best);
+
+// The rows of a statement, or null in the pass that finds out it is needed.
+const LookupRows* Lookup(const Scope& scope, std::string sql) {
+  const auto it = scope.lookups->found.find(sql);
+  if (it != scope.lookups->found.end()) {
+    return &it->second;
+  }
+  scope.lookups->wanted.insert(std::move(sql));
+  return nullptr;
+}
+
+// The type of a field whose terms a clause cannot search is an error.
+void RequireTerms(const Scope& scope, const Field& field, std::string_view what,
+                  std::string_view kinds) {
+  if (field.kind == FieldKind::Text ||
+      (field.kind == FieldKind::Keyword && field.name != "_id")) {
+    return;
+  }
+  Fail(absl::StrCat("Can only use ", what, " queries on ", kinds,
+                    " fields - not on [", field.name, "] which is of type [",
+                    field.name == "_id" ? field.name
+                                        : scope.fields.find(field.name)->second,
+                    "]"),
+       "query_shard_exception");
+}
+
+struct Fuzziness {
+  int64_t distance = -1;  // negative: by the length of the word
+  size_t low = 3;
+  size_t high = 6;
+
+  int64_t For(size_t length) const {
+    return distance >= 0 ? distance : length < low ? 0 : length < high ? 1 : 2;
+  }
+};
+
+Fuzziness ParseFuzziness(std::string_view text) {
+  if (absl::EqualsIgnoreCase(text, "AUTO")) {
+    return {};
+  }
+  Fuzziness out;
+  if (absl::StartsWithIgnoreCase(text, "AUTO:")) {
+    const std::vector<std::string_view> bounds =
+      absl::StrSplit(text.substr(5), ',');
+    if (bounds.size() != 2 || !absl::SimpleAtoi(bounds[0], &out.low) ||
+        !absl::SimpleAtoi(bounds[1], &out.high)) {
+      Fail("failed to find low and high distance values", "parse_exception");
+    }
+    if (out.low == 0 || out.low > out.high) {
+      Fail(absl::StrCat("fuzziness wrongly configured [", text,
+                        "]. Must be 0 < lower value <= higher value."),
+           "parse_exception");
+    }
+    return out;
+  }
+  double number = 0;
+  if (!absl::SimpleAtod(text, &number) || !(std::abs(number) < 1e9)) {
+    Fail(absl::StrCat("fuzziness cannot be [", text, "]."));
+  }
+  out.distance = static_cast<int64_t>(number);
+  if (out.distance < 0 || out.distance > 2) {
+    Fail(absl::StrCat("Valid edit distances are [0, 1, 2] but was [",
+                      out.distance, "]"));
+  }
+  return out;
+}
+
+struct FuzzyOptions {
+  Fuzziness fuzziness;
+  int64_t prefix = 0;
+  int64_t expansions = 50;
+  bool transpositions = true;
+
+  // A parameter that sits beside the fuzziness of a clause.
+  bool Read(std::string_view key, JsonValue value) {
+    // Elasticsearch takes as many as a query may have clauses.
+    static constexpr int64_t kMaxExpansions = 1024;
+    if (key == "prefix_length") {
+      prefix = Int(value, key);
+      if (prefix < 0) {
+        Fail("prefixLength cannot be negative.");
+      }
+    } else if (key == "max_expansions") {
+      expansions = Int(value, key);
+      if (expansions <= 0) {
+        Fail("maxExpansions must be positive.");
+      }
+      if (expansions > kMaxExpansions) {
+        Fail(absl::StrCat("[max_expansions] is limited to ", kMaxExpansions));
+      }
+    } else {
+      return false;
+    }
+    return true;
+  }
+};
+
+Clause TermClause(const Scope& scope, const Field& field,
+                  std::string_view query) {
+  return FieldClause(
+    scope, field,
+    absl::StrCat("(", FieldSql(scope.fields, field.name), " @@ ts_any([", query,
+                 "]))", BoostSql(scope)),
+    /*uses_match=*/true);
+}
+
+// Elasticsearch searches the closest terms of the index and scores each like
+// the most frequent of them, times its similarity.
+Clause FuzzyClause(const Scope& scope, const Field& field,
+                   std::string_view word, const FuzzyOptions& options) {
+  if (field.kind != FieldKind::Text) {
+    Fail(absl::StrCat("fuzziness is supported only on [text] fields, not on [",
+                      field.name, "]"));
+  }
+  if (word.empty()) {
+    return {std::string{kMatchNone}};
+  }
+  const auto points = ToCodePoints(word);
+  const auto distance = options.fuzziness.For(points.size());
+  if (distance == 0) {
+    return TermClause(scope, field, TermQuery(SqlLiteral(word)));
+  }
+  std::string prefix;
+  std::string rest;
+  for (size_t i = 0; i < points.size(); ++i) {
+    AppendCodePoint(i < static_cast<size_t>(options.prefix) ? prefix : rest,
+                    points[i]);
+  }
+  const auto name = FieldSql(scope.fields, field.name);
+  const auto index = absl::StrCat(
+    "\"es\".",
+    SqlIdentifier(absl::StrCat(scope.index, connector::kEsTextIndexSuffix)));
+  const auto* const terms = Lookup(
+    scope,
+    absl::StrCat(
+      "SELECT term, score, docs FROM (SELECT unnest(ts_dict_agg(", name,
+      ")) AS term, unnest(ts_dict_score(", name,
+      ")) AS score, unnest(ts_dict_count(", name, ")) AS docs FROM ", index,
+      ") WHERE term @@ ts_levenshtein(", SqlLiteral(rest), ", ", distance, ", ",
+      options.transpositions ? "true" : "false", ", ", SqlLiteral(prefix),
+      ") ORDER BY score DESC, term LIMIT ", options.expansions));
+  if (terms == nullptr || terms->empty()) {
+    return {std::string{kMatchNone}};
+  }
+  const auto docs = [](const auto& row) {
+    double out = 0;
+    std::ignore = absl::SimpleAtod(row[2], &out);
+    return out;
+  };
+  const auto& frequent = *absl::c_max_element(
+    *terms, [&](const auto& l, const auto& r) { return docs(l) < docs(r); });
+  std::vector<double> boosts;
+  for (const auto& row : *terms) {
+    double similarity = 0;
+    std::ignore = absl::SimpleAtod(row[1], &similarity);
+    boosts.push_back(std::max(similarity, 0.0));
+  }
+  if (scope.Scored() && absl::c_any_of(*terms, [&](const auto& row) {
+        return docs(row) != docs(frequent);
+      })) {
+    // The rarity of the most frequent term gives the number of documents with
+    // the field, and so the rarity that the engine will use for each term.
+    const auto* const rows = Lookup(
+      scope,
+      absl::StrCat("SELECT idf(t.tableoid) FROM ", index, " AS t WHERE ", name,
+                   " @@ ", TermQuery(SqlLiteral(frequent[0])), " LIMIT 1"));
+    double rarity = 0;
+    if (rows != nullptr && !rows->empty()) {
+      std::ignore = absl::SimpleAtod(rows->front()[0], &rarity);
+    }
+    const double all = std::exp(rarity) * (docs(frequent) + 0.5);
+    for (size_t i = 0; i < boosts.size() && rarity > 0; ++i) {
+      boosts[i] *= rarity / std::log(all / (docs((*terms)[i]) + 0.5));
+    }
+  }
+  size_t next = 0;
+  return TermClause(
+    scope, field,
+    absl::StrJoin(*terms, ", ", [&](std::string* out, const auto& row) {
+      absl::StrAppend(out, TermQuery(SqlLiteral(row[0])));
+      if (scope.Scored()) {
+        absl::StrAppend(out, " ^ ", NumberSql(boosts[next++]));
+      }
+    }));
+}
+
+Clause FuzzyTextClause(const Scope& scope, const Field& field,
+                       std::string_view text, const FuzzyOptions& options,
+                       bool conjunction) {
+  RequireTerms(scope, field, "fuzzy", "keyword and text");
+  if (field.kind != FieldKind::Text) {
+    return FuzzyClause(scope, field, text, options);
+  }
+  std::vector<Clause> words;
+  for (const auto& word : Analyze(field, text)) {
+    words.push_back(FuzzyClause(scope, field, word, options));
+  }
+  return conjunction && !words.empty()
+           ? AllOf(scope, std::move(words))
+           : AnyOf(scope, std::move(words), 1, /*best=*/false);
+}
 
 template<typename F>
 Field ReadFieldClause(JsonValue value, std::string_view what,
@@ -600,11 +807,18 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   std::optional<Needle> query;
   bool conjunction = false;
   double boost = 1;
+  std::optional<Fuzziness> fuzziness;
+  FuzzyOptions fuzzy;
   const auto field = ReadFieldClause(
     value, what, "query", scope,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key == "query") {
         query = ReadNeedle(param, field);
+      } else if (key == "fuzziness" && !phrase) {
+        fuzziness = ParseFuzziness(Text(param, key));
+      } else if (key == "fuzzy_transpositions" && !phrase) {
+        fuzzy.transpositions = Bool(param, key);
+      } else if (!phrase && fuzzy.Read(key, param)) {
       } else if (key == "operator" && !phrase) {
         conjunction = IsConjunction(param);
       } else if (key == "boost") {
@@ -617,12 +831,49 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   if (!query) {
     Fail(absl::StrCat("[", what, "] requires a query"));
   }
+  if (fuzziness && field.kind != FieldKind::Unmapped) {
+    fuzzy.fuzziness = *fuzziness;
+    return FuzzyTextClause(scope.Boosted(boost), field, query->text, fuzzy,
+                           conjunction);
+  }
+
   return field.kind == FieldKind::Text
            ? TextClause(scope.Boosted(boost), field, query->text,
                         phrase        ? TextMatch::Phrase
                         : conjunction ? TextMatch::All
                                       : TextMatch::Any)
            : EqualityClause(scope.Boosted(boost), field, query->operand);
+}
+
+Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
+  std::optional<std::string> word;
+  double boost = 1;
+  FuzzyOptions options;
+  const auto field =
+    ReadFieldClause(value, "fuzzy", "value", scope,
+                    [&](const Field&, std::string_view key, JsonValue param) {
+                      if (key == "value") {
+                        word = Text(param, "fuzzy");
+                      } else if (key == "fuzziness") {
+                        options.fuzziness = ParseFuzziness(Text(param, key));
+                      } else if (key == "transpositions") {
+                        options.transpositions = Bool(param, key);
+                      } else if (key == "boost") {
+                        boost = ReadBoost(param, "fuzzy");
+                      } else {
+                        return options.Read(key, param);
+                      }
+                      return true;
+                    });
+  if (!word) {
+    Fail("[fuzzy] requires a value");
+  }
+  if (field.kind == FieldKind::Unmapped) {
+    return {std::string{kMatchNone}};
+  }
+  RequireTerms(scope, field, "fuzzy", "keyword and text");
+  return FuzzyClause(scope.Boosted(boost), field, IndexTerm(field, *word),
+                     options);
 }
 
 Clause TranslateTerm(JsonValue value, const Scope& scope) {
@@ -882,6 +1133,54 @@ Clause PatternClause(const Scope& scope, const Field& field,
     /*uses_match=*/true);
 }
 
+Clause RegexpClause(const Scope& scope, const Field& field,
+                    std::string_view literal) {
+  if (field.kind == FieldKind::Text) {
+    return PatternClause(scope, field,
+                         absl::StrCat("ts_regexp(", literal, ")"));
+  }
+  return FieldClause(
+    scope, field,
+    absl::StrCat("regexp_full_match(", FieldSql(scope.fields, field.name), ", ",
+                 literal, ")"),
+    /*uses_match=*/false);
+}
+
+Clause TranslateRegexp(JsonValue value, const Scope& scope) {
+  std::optional<std::string> pattern;
+  uint8_t flags = kRegexpAll;
+  bool any_case = false;
+  double boost = 1;
+  const auto field =
+    ReadFieldClause(value, "regexp", "value", scope,
+                    [&](const Field&, std::string_view key, JsonValue param) {
+                      if (key == "value") {
+                        pattern = Text(param, "regexp");
+                      } else if (key == "flags") {
+                        flags = ParseRegexpFlags(String(param, "flags"));
+                      } else if (key == "case_insensitive") {
+                        any_case = Bool(param, key);
+                      } else if (key == "boost") {
+                        boost = ReadBoost(param, "regexp");
+                      } else {
+                        return false;
+                      }
+                      return true;
+                    });
+  if (!pattern) {
+    Fail("[regexp] requires a value");
+  }
+  if (field.kind == FieldKind::Unmapped) {
+    return {std::string{kMatchNone}};
+  }
+  RequireTerms(scope, field, "regexp", "keyword and text");
+  return RegexpClause(scope.Boosted(boost), field,
+                      SqlLiteral(RegexpToRe2(*pattern, flags, any_case,
+                                             [&](std::string_view text) {
+                                               return IndexTerm(field, text);
+                                             })));
+}
+
 Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
   const std::string_view what = wildcard ? "wildcard" : "prefix";
   std::optional<std::string> pattern;
@@ -909,17 +1208,7 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
     return {std::string{kMatchNone}};
   }
   const bool text = field.kind == FieldKind::Text;
-  if (field.name == "_id" || (!text && field.kind != FieldKind::Keyword)) {
-    Fail(
-      absl::StrCat("Can only use ", what,
-                   " queries on keyword, text and wildcard fields - not on "
-                   "[",
-                   field.name, "] which is of type [",
-                   field.name == "_id" ? field.name
-                                       : scope.fields.find(field.name)->second,
-                   "]"),
-      "query_shard_exception");
-  }
+  RequireTerms(scope, field, what, "keyword, text and wildcard");
   const auto name = FieldSql(scope.fields, field.name);
   const auto literal = TermLiteral(
     field, any_case
@@ -929,19 +1218,19 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
            : wildcard ? ConvertPattern(*pattern, wildcard, kLike)
                       : *pattern);
   const auto within = scope.Boosted(boost);
-  if (text) {
-    return PatternClause(within, field,
-                         absl::StrCat(any_case   ? "ts_regexp("
-                                      : wildcard ? "ts_like("
-                                                 : "ts_starts_with(",
-                                      literal, ")"));
+  if (any_case) {
+    return RegexpClause(within, field, literal);
   }
-  return FieldClause(
-    within, field,
-    any_case   ? absl::StrCat("regexp_full_match(", name, ", ", literal, ")")
-    : wildcard ? absl::StrCat(name, " LIKE ", literal)
-               : absl::StrCat("starts_with(", name, ", ", literal, ")"),
-    /*uses_match=*/false);
+  if (text) {
+    return PatternClause(
+      within, field,
+      absl::StrCat(wildcard ? "ts_like(" : "ts_starts_with(", literal, ")"));
+  }
+  return FieldClause(within, field,
+                     wildcard
+                       ? absl::StrCat(name, " LIKE ", literal)
+                       : absl::StrCat("starts_with(", name, ", ", literal, ")"),
+                     /*uses_match=*/false);
 }
 
 // The planner takes an OR over the index as a whole or not at all, so its
@@ -965,11 +1254,12 @@ std::string JoinSql(std::span<const Clause> clauses, std::string_view op) {
 // An OR of full-text clauses that the index answers and scores.
 std::string JoinText(const Scope& scope, std::span<const Clause> clauses,
                      int64_t min_match, bool best) {
+  const bool max = best && scope.Scored();
   std::vector<std::string> parts;
   for (const auto& clause : clauses) {
     parts.push_back(absl::StrCat(
       "(", SqlWithScores(clause), ")",
-      min_match > 1 && clause.open_or ? "::merge('default')" : ""));
+      (max || min_match > 1) && clause.open_or ? "::merge('default')" : ""));
   }
   // The planner drops a branch that repeats another one, and its score.
   auto sorted = parts;
@@ -977,7 +1267,7 @@ std::string JoinText(const Scope& scope, std::span<const Clause> clauses,
   const bool repeats =
     scope.Scored() && absl::c_adjacent_find(sorted) != sorted.end();
   return absl::StrCat("(", absl::StrJoin(parts, " OR "), ")",
-                      best && scope.Scored() ? "::merge('max')"
+                      max ? "::merge('max')"
                       : min_match > 1 || repeats
                         ? absl::StrCat("::min_match(", min_match, ")")
                         : "");
@@ -1153,6 +1443,8 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
   bool best = true;
   bool conjunction = false;
   double boost = 1;
+  std::optional<Fuzziness> fuzziness;
+  FuzzyOptions fuzzy;
 
   const auto add = [&](JsonValue item) {
     auto field = ReadMatchField(String(item, "multi_match.fields"));
@@ -1191,6 +1483,11 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
       conjunction = IsConjunction(body);
     } else if (key == "boost") {
       boost = ReadBoost(body, "multi_match");
+    } else if (key == "fuzziness") {
+      fuzziness = ParseFuzziness(Text(body, key));
+    } else if (key == "fuzzy_transpositions") {
+      fuzzy.transpositions = Bool(body, key);
+    } else if (fuzzy.Read(key, body)) {
     } else {
       Fail(absl::StrCat("[multi_match] parameter [", key,
                         "] is not supported yet"));
@@ -1202,6 +1499,8 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
   if (fields.empty()) {
     Fail("[multi_match] requires fields");
   }
+  fuzzy.fuzziness = fuzziness.value_or(Fuzziness{});
+
   std::vector<Clause> options;
   for (const auto& [name, factor] : fields) {
     const auto field = FindField(scope.fields, name);
@@ -1209,8 +1508,10 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
       continue;
     }
     const auto within = scope.Boosted(boost * factor);
+
     options.push_back(
-      field.kind == FieldKind::Text
+      fuzziness ? FuzzyTextClause(within, field, *query, fuzzy, conjunction)
+      : field.kind == FieldKind::Text
         ? TextClause(within, field, *query,
                      conjunction ? TextMatch::All : TextMatch::Any)
         : EqualityClause(within, field, TextOperand(*query, field)));
@@ -1471,6 +1772,10 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslatePattern(Value(entry), scope, key == "wildcard");
     } else if (key == "multi_match") {
       out = TranslateMultiMatch(Value(entry), scope);
+    } else if (key == "fuzzy") {
+      out = TranslateFuzzy(Value(entry), scope);
+    } else if (key == "regexp") {
+      out = TranslateRegexp(Value(entry), scope);
     } else if (key == "constant_score") {
       out = TranslateConstantScore(Value(entry), scope);
     } else if (key == "bool") {
@@ -2130,7 +2435,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
 
 bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
                      SearchRequest& out, HttpResponseWriter& writer) {
-  const Scope scope{.fields = fields, .index = out.index};
+  const Scope scope{
+    .fields = fields, .index = out.index, .lookups = &out.lookups};
   auto clause = ColumnClause(scope, "TRUE");
   std::optional<float> min_score;
   const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
@@ -2237,6 +2543,7 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
            }
            FinishQuery(TranslateQuery(query, {.fields = fields,
                                               .index = out.index,
+                                              .lookups = &out.lookups,
                                               .scoring = Scoring::None}),
                        std::nullopt, out);
          });
@@ -2261,6 +2568,7 @@ bool ParseCountBody(std::string_view body, const FieldTypes& fields,
   return ParseQueryBody(body, out, writer,
                         {.fields = fields,
                          .index = out.index,
+                         .lookups = &out.lookups,
                          .scoring = bound ? Scoring::Scored : Scoring::None},
                         bound, false,
                         [](std::string_view, JsonValue) { return false; });
@@ -2280,7 +2588,10 @@ bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
                      HttpResponseWriter& writer) {
   return ParseQueryBody(
     body, out, writer,
-    {.fields = fields, .index = out.index, .scoring = Scoring::None},
+    {.fields = fields,
+     .index = out.index,
+     .lookups = &out.lookups,
+     .scoring = Scoring::None},
     std::nullopt, true, [&](std::string_view key, JsonValue value) {
       if (key == "max_docs") {
         max_docs = Int(value, key);
@@ -2299,8 +2610,9 @@ bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
 bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
                       SearchRequest& out, HttpResponseWriter& writer) {
   return ParseQueryBody(
-    body, out, writer, {.fields = fields, .index = out.index}, std::nullopt,
-    true, [](std::string_view, JsonValue) { return false; });
+    body, out, writer,
+    {.fields = fields, .index = out.index, .lookups = &out.lookups},
+    std::nullopt, true, [](std::string_view, JsonValue) { return false; });
 }
 
 }  // namespace sdb::network::http::es

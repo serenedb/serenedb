@@ -925,6 +925,44 @@ yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, std::string_view index,
   co_return true;
 }
 
+// Parses a request, which fills spec, and again with the rows of the statements
+// the first pass asked for.
+template<typename Parse>
+yaclib::Task<bool> Translate(RequestContext& ctx, std::string_view index,
+                             SearchRequest& spec,
+                             http::HttpResponseWriter& writer, Parse parse) {
+  spec.index = index;
+  const auto initial = spec;
+  while (parse()) {
+    if (spec.lookups.wanted.empty()) {
+      co_return true;
+    }
+    auto lookups = std::move(spec.lookups);
+    for (const auto& sql : lookups.wanted) {
+      auto result = co_await RunSql(ctx, sql, writer, index);
+      if (!result) {
+        co_return false;
+      }
+      std::vector<ColumnTexts> columns;
+      for (size_t i = 0; i < result->ColumnCount(); ++i) {
+        columns.emplace_back(*result, i, CellText::kSqlText);
+      }
+      auto& rows = lookups.found[sql];
+      for (size_t row = 0; row < columns.front().size(); ++row) {
+        rows.emplace_back(columns |
+                          std::views::transform([&](const auto& column) {
+                            return std::string{column[row]};
+                          }) |
+                          std::ranges::to<std::vector>());
+      }
+    }
+    lookups.wanted.clear();
+    spec = initial;
+    spec.lookups = std::move(lookups);
+  }
+  co_return false;
+}
+
 // ES sends scroll/sort as URL params on the initial scroll search; only the
 // _doc order is supported (the cursor is the "_id" keyset).
 bool WantsScroll(const HttpRequest& request) {
@@ -1006,9 +1044,10 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
   if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
     co_return {};
   }
-  spec.index = index;
   // The body overrides URL params; no body = match_all.
-  if (!ParseSearchBody(body, fields, spec, writer)) {
+  if (!co_await Translate(ctx, index, spec, writer, [&] {
+        return ParseSearchBody(body, fields, spec, writer);
+      })) {
     co_return {};
   }
   ReadSourceFilter(request, spec.source);
@@ -1302,7 +1341,9 @@ class ScrollHandler final : public HttpHandler {
       co_return {};
     }
     SearchRequest spec;
-    if (!TranslateStoredQuery(state.query, fields, spec, writer)) {
+    if (!co_await Translate(ctx, state.index, spec, writer, [&] {
+          return TranslateStoredQuery(state.query, fields, spec, writer);
+        })) {
       co_return {};
     }
     auto result = co_await RunSql(
@@ -1376,9 +1417,12 @@ class CountHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec{.index = std::string{index}};
-    if (!ParseCountBody(FlattenBody(request.body), fields,
-                        request.Query("min_score"), spec, writer)) {
+    SearchRequest spec;
+    const auto body = FlattenBody(request.body);
+    if (!co_await Translate(ctx, index, spec, writer, [&] {
+          return ParseCountBody(body, fields, request.Query("min_score"), spec,
+                                writer);
+        })) {
       co_return {};
     }
     const auto sql =
@@ -1454,10 +1498,12 @@ class DeleteByQueryHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec{.index = std::string{index}};
+    SearchRequest spec;
     std::optional<int64_t> body_max_docs;
-    if (!ParseDeleteBody(FlattenBody(request.body), fields, spec, body_max_docs,
-                         writer)) {
+    const auto body = FlattenBody(request.body);
+    if (!co_await Translate(ctx, index, spec, writer, [&] {
+          return ParseDeleteBody(body, fields, spec, body_max_docs, writer);
+        })) {
       co_return {};
     }
     if (max_docs && body_max_docs && *max_docs != *body_max_docs) {
@@ -1529,8 +1575,11 @@ class ExplainHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec{.index = std::string{index}};
-    if (!ParseExplainBody(FlattenBody(request.body), fields, spec, writer)) {
+    SearchRequest spec;
+    const auto body = FlattenBody(request.body);
+    if (!co_await Translate(ctx, index, spec, writer, [&] {
+          return ParseExplainBody(body, fields, spec, writer);
+        })) {
       co_return {};
     }
     const auto key = SqlLiteral(id);

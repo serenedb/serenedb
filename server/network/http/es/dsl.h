@@ -22,6 +22,7 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,11 +71,21 @@ struct SortField {
   duckdb::LogicalTypeId as;
 };
 
+using LookupRows = std::vector<std::vector<std::string>>;
+
+// Statements whose rows a translation needs. A parse that finds one missing
+// adds it to wanted: run them and parse again.
+struct Lookups {
+  irs::containers::FlatHashMap<std::string, LookupRows> found;
+  irs::containers::FlatHashSet<std::string> wanted;
+};
+
 // A parsed _search/_count request body, translated to SQL fragments. Full-text
 // clauses become @@ predicates, which only plan on a relation with the inverted
 // index: the caller must target "<index>$text" when uses_match is set.
 struct SearchRequest {
   std::string index;  // set by the caller, before it parses a body
+  Lookups lookups;
   std::string where;  // translated query, empty = match_all
   // A condition every row passes, for the scores of optional clauses.
   std::string optional;

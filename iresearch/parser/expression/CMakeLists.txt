@@ -1,6 +1,7 @@
 add_library_unity(
   duckdb_expression
   OBJECT
+  array_operator_expression.cpp
   between_expression.cpp
   case_expression.cpp
   cast_expression.cpp

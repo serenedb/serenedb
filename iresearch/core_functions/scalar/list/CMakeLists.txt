@@ -9,6 +9,7 @@ add_library_unity(
   list_has_any_or_all.cpp
   list_aggregates.cpp
   list_distinct_strings.cpp
+  list_quantifier.cpp
   array_slice.cpp
   list_sort.cpp
   list_reduce.cpp)

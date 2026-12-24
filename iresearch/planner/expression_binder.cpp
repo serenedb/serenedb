@@ -65,6 +65,8 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 
 	auto &expr_ref = *expr;
 	switch (expr_ref.GetExpressionClass()) {
+	case ExpressionClass::ARRAY_OPERATOR:
+		return BindExpression(expr_ref.Cast<ArrayOperatorExpression>(), depth);
 	case ExpressionClass::BETWEEN:
 		return BindExpression(expr_ref.Cast<BetweenExpression>(), depth);
 	case ExpressionClass::CASE:

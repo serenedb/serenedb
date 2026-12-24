@@ -1217,6 +1217,7 @@ bool ExpressionBinder::BindsAnywhere(const ParsedExpression &argument) {
 	case ExpressionClass::COMPARISON:
 	case ExpressionClass::CONJUNCTION:
 	case ExpressionClass::OPERATOR:
+	case ExpressionClass::ARRAY_OPERATOR:
 	case ExpressionClass::BETWEEN:
 	case ExpressionClass::CASE:
 		break;

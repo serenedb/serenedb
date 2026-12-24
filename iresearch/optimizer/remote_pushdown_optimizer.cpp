@@ -1276,6 +1276,7 @@ ExpressionPushdownResult RemotePushdownOptimizer::AnalyzeExpression(const Parsed
 	case ExpressionClass::CONSTANT:
 	case ExpressionClass::CAST:
 	case ExpressionClass::COMPARISON:
+	case ExpressionClass::ARRAY_OPERATOR:
 	case ExpressionClass::BETWEEN:
 	case ExpressionClass::CONJUNCTION:
 	case ExpressionClass::OPERATOR:

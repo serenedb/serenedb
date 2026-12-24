@@ -1,6 +1,4 @@
-#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -97,15 +95,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression &expr, idx_t dept
 			return child_result;
 		}
 		bound_child = std::move(child_result.expression);
-		auto element_type = LogicalType::NormalizeType(ExpressionBinder::GetExpressionReturnType(*bound_child));
-		auto parameters = binder.GetParameters();
-		if (parameters && element_type.IsValid() && !element_type.IsUnknown() &&
-		    element_type.id() != LogicalTypeId::SQLNULL) {
-			auto parameter_type = parameters->GetReturnType((*parameter)->Cast<ParameterExpression>().Identifier());
-			if (parameter_type.IsUnknown() || parameter_type.id() == LogicalTypeId::STRING_LITERAL) {
-				*parameter = std::make_unique<CastExpression>(LogicalType::LIST(element_type), std::move(*parameter));
-			}
-		}
+		CastUnknownArray(*parameter, GetExpressionReturnType(*bound_child));
 	}
 	// bind the subquery in its own binder
 	auto subquery_binder = Binder::CreateBinder(context, binder);

@@ -405,6 +405,7 @@ ENUM_TYPES = frozenset(
         'WindowExcludeMode',
         'SubqueryType',
         'LambdaSyntaxType',
+        'ArrayQuantifier',
     }
 )
 

@@ -1,0 +1,268 @@
+query
+SELECT v, v ~~ ANY (ARRAY['x%']) AS any_like, v ~~ ALL (ARRAY['x%']) AS all_like, v = ANY (ARRAY['x1']) AS any_eq FROM (VALUES ('x1'), ('b'), (NULL)) q(v) ORDER BY v;
+----
+v	any_like	all_like	any_eq
+b	f	f	f
+x1	t	t	t
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT w, w ~~ ANY (ARRAY['x%', NULL]) AS any_like, w ~~ ALL (ARRAY['x%', NULL]) AS all_like, w !~~ ALL (ARRAY['x%', NULL]) AS none_like FROM (VALUES ('x1'), ('b')) q(w) ORDER BY w;
+----
+w	any_like	all_like	none_like
+b	NULL	f	NULL
+x1	t	NULL	f
+
+
+query
+SELECT w FROM (VALUES ('x1'), ('b')) q(w) WHERE w !~~ ALL (ARRAY['x%', NULL]);
+----
+w
+
+
+query
+SELECT w ~~ ANY (NULL::text[]) AS any_null, w ~~ ALL (NULL::text[]) AS all_null, w ~ ANY (NULL::text[]) AS regex_null, w = ANY (NULL) AS eq_null, w ~~ ANY (ARRAY[]::text[]) AS any_empty, w ~~ ALL (ARRAY[]::text[]) AS all_empty FROM (VALUES ('x1')) q(w);
+----
+any_null	all_null	regex_null	eq_null	any_empty	all_empty
+NULL	NULL	NULL	NULL	f	t
+
+
+query
+SELECT NULL = ANY (ARRAY[1]) AS any_eq, NULL = ANY ('{}'::int[]) AS any_empty, NULL <> ALL ('{}'::int[]) AS all_empty;
+----
+any_eq	any_empty	all_empty
+NULL	f	t
+
+
+query
+SELECT v, v ~ ANY (ARRAY['^x']) AS any_match, v ~* ANY (ARRAY['^X', NULL]) AS any_nocase, v !~ ALL (ARRAY['^x', NULL]) AS none FROM (VALUES ('x1'), ('b'), (NULL)) q(v) ORDER BY v;
+----
+v	any_match	any_nocase	none
+b	f	NULL	NULL
+x1	t	t	f
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT p, p LIKE ANY ('{a%,b%}') AS any_like, p NOT LIKE ALL ('{a%,b%}') AS none, p ILIKE ANY (ARRAY['A%']) AS any_ilike, p NOT ILIKE ANY (ARRAY['A%', 'B%']) AS not_every, p LIKE SOME (ARRAY['a%']) AS some_like FROM (VALUES ('ab'), ('cd'), (NULL)) q(p) ORDER BY p;
+----
+p	any_like	none	any_ilike	not_every	some_like
+ab	t	f	t	t	t
+cd	f	t	f	t	f
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT 5 = ANY ('{1,5}') AS int, 2.5 = ANY ('{1.5,2.5}') AS numeric, DATE '2024-01-02' = ANY ('{2024-01-02,2024-01-03}') AS date, 'x' = ANY ('{x,y}') AS text, true = ANY ('{f}') AS bool;
+----
+int	numeric	date	text	bool
+t	t	t	t	f
+
+
+query
+SELECT 1 < ALL (ARRAY[2, 3]) AS all_lt, 1 < ANY (ARRAY[0, NULL]) AS any_lt, 1 >= ALL (ARRAY[0, 1]) AS all_ge, 1::bigint = ANY (ARRAY[1, 2]::smallint[]) AS mixed;
+----
+all_lt	any_lt	all_ge	mixed
+t	NULL	t	t
+
+
+query
+SELECT w, w <@ ANY (ARRAY['[1,3)'::int4range, '[4,9)'::int4range]) AS inside FROM (VALUES (2), (3), (4)) q(w) ORDER BY w;
+----
+w	inside
+2	t
+3	f
+4	t
+
+
+query
+SELECT ROW(1, 2) = ANY (ARRAY[ROW(1, 2), ROW(3, 4)]) AS any_eq, ROW(1, 2) <> ALL (ARRAY[ROW(3, 4)]) AS none;
+----
+any_eq	none
+t	t
+
+
+query
+SELECT 1 = ANY (ARRAY[2]) = ALL (ARRAY[false]) AS chained, NOT 1 = ANY (ARRAY[1]) AS negated;
+----
+chained	negated
+t	f
+
+
+query
+SELECT w FROM (VALUES ('ab'), ('cd')) q(w) WHERE w ~~ ANY (SELECT 'a%' UNION SELECT 'b%');
+----
+w
+ab
+
+
+statement ok
+CREATE TABLE aro_posts (id int PRIMARY KEY, author text, tags text[], pinned int[]);
+
+
+statement ok
+INSERT INTO aro_posts VALUES (1, 'ann', '{sql,pg}', '{1,2}'), (2, 'bob', NULL, NULL), (3, 'cat', '{sql,NULL}', '{}'), (4, NULL, '{}', '{4}');
+
+
+query
+SELECT id, 'sql' = ANY (tags) AS has, 'pg' = ANY (tags) AS pg, 'pg' <> ALL (tags) AS no_pg, 's%' ~~ ANY (tags) AS odd, id = ANY (pinned) AS pinned FROM aro_posts ORDER BY id;
+----
+id	has	pg	no_pg	odd	pinned
+1	t	t	f	f	t
+2	NULL	NULL	NULL	NULL	NULL
+3	t	NULL	NULL	NULL	f
+4	f	f	t	f	t
+
+
+query
+SELECT id FROM aro_posts WHERE NOT ('pg' = ANY (tags)) ORDER BY id;
+----
+id
+4
+
+
+query
+SELECT id, author || '%' ~~ ANY (tags) AS matched, id = ANY (CASE WHEN id > 2 THEN ARRAY[id, 9] END) AS mine FROM aro_posts ORDER BY id;
+----
+id	matched	mine
+1	f	NULL
+2	NULL	NULL
+3	NULL	t
+4	f	t
+
+
+query
+SELECT 'sql' = ANY (tags) AS has, count(*) AS n FROM aro_posts GROUP BY 'sql' = ANY (tags) ORDER BY 1;
+----
+has	n
+f	1
+t	2
+NULL	1
+
+
+query
+SELECT id FROM aro_posts WHERE id = ANY ((SELECT array_agg(x) FROM generate_series(1, 5000, 2) x)::int[]) ORDER BY id;
+----
+id
+1
+3
+
+
+query
+SELECT p.id, (SELECT count(*) FROM aro_posts o WHERE o.id = ANY (p.pinned)) AS pins FROM aro_posts p ORDER BY p.id;
+----
+id	pins
+1	2
+2	0
+3	0
+4	1
+
+
+query
+DELETE FROM aro_posts WHERE id = ANY ('{2,3}') RETURNING id;
+----
+id
+2
+3
+
+
+statement ok
+DROP TABLE aro_posts;
+
+
+statement ok
+CREATE SEQUENCE aro_seq;
+
+
+query
+SELECT nextval('aro_seq') = ANY ('{}'::bigint[]) AS empty, nextval('aro_seq')::text ~ ANY (ARRAY['^x', '^y']) AS regex, nextval('aro_seq')::text !~ ALL (ARRAY['^x', '^y', '^z']) AS no_regex, nextval('aro_seq')::text ~~ ANY (ARRAY['x%', 'y%']) AS pattern;
+----
+empty	regex	no_regex	pattern
+f	f	t	f
+
+
+query
+SELECT currval('aro_seq') AS calls;
+----
+calls
+4
+
+
+statement ok
+DROP SEQUENCE aro_seq;
+
+
+statement ok
+PREPARE aro_ints(int[]) AS SELECT 1 = ANY ($1) AS any_eq, 1 <> ALL ($1) AS none, 1 < ANY ($1) AS any_lt;
+
+
+query
+EXECUTE aro_ints(NULL);
+----
+any_eq	none	any_lt
+NULL	NULL	NULL
+
+
+query
+EXECUTE aro_ints('{}');
+----
+any_eq	none	any_lt
+f	t	f
+
+
+query
+EXECUTE aro_ints('{1,NULL}');
+----
+any_eq	none	any_lt
+t	f	NULL
+
+
+query
+EXECUTE aro_ints('{2,NULL}');
+----
+any_eq	none	any_lt
+NULL	NULL	t
+
+
+statement ok
+DEALLOCATE aro_ints;
+
+
+statement ok
+PREPARE aro_texts(text[]) AS SELECT w FROM (VALUES ('abc'), ('xyz')) q(w) WHERE w ~~ ANY ($1);
+
+
+query
+EXECUTE aro_texts('{a%,NULL}');
+----
+w
+abc
+
+
+query
+EXECUTE aro_texts(NULL);
+----
+w
+
+
+statement ok
+DEALLOCATE aro_texts;
+
+
+statement error
+SELECT 1 = ANY (5);
+----
+db error: ERROR: op ANY/ALL (array) requires array on right side
+
+
+statement error
+SELECT 1 + ANY (ARRAY[1]);
+----
+db error: ERROR: op ANY/ALL (array) requires operator to yield boolean
+
+
+statement error
+SELECT 1 = ANY ('{1,x}');
+----
+<REGEX>:.*(invalid input syntax for type integer: "x"|Could not convert string 'x' to INT32).*

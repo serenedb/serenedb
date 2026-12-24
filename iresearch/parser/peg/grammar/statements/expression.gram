@@ -222,7 +222,9 @@ OperatorGreaterThanEquals <- '>='
 BetweenInLikeExpression <- OtherOperatorExpression InPredicate* BetweenLikeOp?
 InPredicate <- 'NOT'? InClause CastOperator*
 BetweenLikeOp <- 'NOT'? BetweenLikeOpExpression
-BetweenLikeOpExpression <- BetweenClause / LikeClause
+BetweenLikeOpExpression <- BetweenClause / LikeAnyAllClause / LikeClause
+LikeAnyAllClause <- LikeAnyAllToken AnyOrAll AnyAllOperand
+LikeAnyAllToken <- ILikeToken / LikeToken
 LikeClause <- LikeVariations OtherOperatorExpression EscapeClause?
 EscapeClause <- 'ESCAPE' OtherOperatorExpression
 

@@ -271,6 +271,7 @@ private:
 	idx_t binds_since_interrupt_check = 0;
 
 protected:
+	BindResult BindExpression(ArrayOperatorExpression &expr, idx_t depth);
 	BindResult BindExpression(BetweenExpression &expr, idx_t depth);
 	BindResult BindExpression(CaseExpression &expr, idx_t depth);
 	BindResult BindExpression(CollateExpression &expr, idx_t depth);
@@ -292,6 +293,9 @@ protected:
 	BindResult BindOperatorAsFunction(OperatorExpression &op, const Identifier &function_name,
 	                                  std::vector<std::unique_ptr<Expression>> children);
 	BindResult BindExpression(ParameterExpression &expr, idx_t depth);
+	void CastUnknownArray(std::unique_ptr<ParsedExpression> &array, const LogicalType &compared_to);
+	std::unique_ptr<Expression> BindElementOperator(const ArrayOperatorExpression &expr, std::unique_ptr<Expression> left,
+	                                                std::unique_ptr<Expression> element);
 	BindResult BindExpression(SubqueryExpression &expr, idx_t depth);
 	BindResult BindPositionalReference(std::unique_ptr<ParsedExpression> &expr, idx_t depth, bool root_expression);
 

@@ -828,10 +828,6 @@ FoundGroups::FoundGroups(CountedGroups& found, size_t threads)
 
 void FoundGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                         duckdb::DataChunk& groups) {
-  if (!_may_reach_limit) {
-    table.AddChunk(groups, _no_payload, _no_filter);
-    return;
-  }
   const size_t count = groups.size();
   for (size_t begin = 0; begin < count && _found.IsOpen();) {
     const size_t end = std::min(begin + _step, count);
@@ -845,6 +841,9 @@ void FoundGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
       _part.Slice(groups, begin, end);
       added = AddPart(table, _part);
     }
+    if (!table.SkipsLookups() && table.Count() >= _found.Most()) {
+      _found.Close();
+    }
     if (4 * added < end - begin) {
       _step = std::min<size_t>(2 * _step, STANDARD_VECTOR_SIZE);
     }
@@ -854,26 +853,13 @@ void FoundGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
 
 size_t FoundGroups::AddPart(duckdb::GroupedAggregateHashTable& table,
                             duckdb::DataChunk& groups) {
-  constexpr size_t kSampledGroups = 4096;
   table.KeepNewRows(true);
   const size_t added = table.AddChunk(groups, _no_payload, _no_filter);
-  if (added == 0) {
-    return 0;
-  }
   const auto rows = table.NewRows();
   AddAll(
     _found, rows.size(), [&](size_t i) { return table.HashOf(rows[i]); },
-    [&](size_t, LimitedGroups::Answer answer) {
-      _known += answer == LimitedGroups::Answer::Known;
-    });
+    [](size_t, LimitedGroups::Answer) {});
   table.ForgetNewRows();
-  _counted += added;
-  if (_counted >= kSampledGroups) {
-    _may_reach_limit = _found.Size() * _counted >= _found.Most() * _known;
-    _counted = 0;
-    _known = 0;
-    table.KeepNewRows(_may_reach_limit);
-  }
   return added;
 }
 

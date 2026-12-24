@@ -189,14 +189,17 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	}
 	auto &group_limit = aggregate->group_limit;
 	const auto groups = aggregate->EstimateCardinality(context);
+	const auto rows = aggregate->children[0]->EstimateCardinality(context);
 	if (aggregate->expressions.empty()) {
-		if (GroupedAggregateData::LimitCutsGroups(context, total, groups, false)) {
+		if (GroupedAggregateData::LimitCutsGroups(context, total, groups, rows, false)) {
 			group_limit.limit = total;
 		}
 		return;
 	}
 	const auto order = RowGroupPruner::FindGroupLimitOrder(context, *aggregate, PartOfGroups(total, groups));
-	if (!SavesReading(context, order, total) && !GroupedAggregateData::LimitCutsGroups(context, total, groups, true)) {
+	const auto saves_reading = SavesReading(context, order, total) &&
+	                           GroupedAggregateData::LimitSavesRows(context, total, order.part_read, rows);
+	if (!saves_reading && !GroupedAggregateData::LimitCutsGroups(context, total, groups, rows, true)) {
 		return;
 	}
 	const auto [order_type, null_type] = order.modifiers;

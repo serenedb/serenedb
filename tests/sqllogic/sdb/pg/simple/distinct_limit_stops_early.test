@@ -1,0 +1,46 @@
+# description: A DISTINCT with a LIMIT ends the scan below a selective filter or join as soon as it has enough values, without waiting for full vectors
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE facts AS SELECT i AS k, i * 7919 % 1000003 AS v FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE picked AS SELECT i * 5000 + 3 AS p FROM range(200) t(i);
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT v FROM facts WHERE hash(k + v) % 5000 = 0 LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+      PROJECTION (est=200000, rows=4, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+        HASH_GROUP_BY (est=200000, rows=4, time=0.000000s) Groups: #0; Group Limit: 3
+          PROJECTION (est=200000, rows=4, time=0.000000s) Projections: CAST(v AS INTEGER)
+            PROJECTION (est=200000, rows=4, time=0.000000s) Projections: #1
+              FILTER (est=200000, rows=4, time=0.000000s) Expression: ((hash((k + v)) % 5000) = 0)
+                TABLE_SCAN (est=1000000, rows=8192, time=0.000000s) Table: facts; Projections: k, v
+                  Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT DISTINCT v FROM facts JOIN picked ON hash(k + 0) = hash(p + 0) LIMIT 3;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    STREAMING_LIMIT (est=0, rows=3, time=0.000000s) Limit: 3
+      PROJECTION (est=200, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT)
+        HASH_GROUP_BY (est=200, rows=3, time=0.000000s) Groups: #0; Group Limit: 3
+          PROJECTION (est=200, rows=3, time=0.000000s) Projections: CAST(v AS INTEGER)
+            HASH_JOIN (est=200, rows=3, time=0.000000s) Join Type: INNER; Conditions: hash(k) = hash(p)
+              TABLE_SCAN (est=1000000, rows=10240, time=0.000000s) Table: facts; Projections: k, v
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              TABLE_SCAN (est=200, rows=200, time=0.000000s) Table: picked; Projections: p
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

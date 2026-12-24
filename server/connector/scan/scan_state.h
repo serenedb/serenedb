@@ -141,6 +141,21 @@ class ScanUnits {
   void Seal(size_t segments, uint32_t workers);
   void Slice();
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
+  template<typename KeysOf>
+  void OrderFewRuns(KeysOf&& keys_of) {
+    constexpr uint32_t kFewUnits = 32;
+    if (_size > kFewUnits) {
+      return;
+    }
+    {
+      const absl::MutexLock lock{&_order_mutex};
+      _heap.clear();
+      _sorting = static_cast<uint32_t>(_runs.size());
+    }
+    for (uint32_t run = 0; run != _runs.size(); ++run) {
+      OrderRun(run, keys_of);
+    }
+  }
 
   uint32_t Size() const noexcept { return _size; }
   ScanUnit At(uint32_t run, uint32_t i) const noexcept {

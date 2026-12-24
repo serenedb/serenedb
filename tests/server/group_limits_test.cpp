@@ -381,6 +381,63 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
   return {.groups = Joined(kept), .bound = last ? *last : std::string{}};
 }
 
+TEST(FoundGroupsTest, AThreadThatFirstMeetsWhatOthersKnowStillReachesTheLimit) {
+  constexpr size_t kLimit = 20000;
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  irs::CountedGroups found{allocator, kLimit};
+  const auto add = [&](irs::FoundGroups& groups,
+                       duckdb::GroupedAggregateHashTable& table, int64_t begin,
+                       int64_t end) {
+    while (begin < end && found.IsOpen()) {
+      std::vector<int64_t> keys(
+        std::min<size_t>(end - begin, STANDARD_VECTOR_SIZE));
+      absl::c_iota(keys, begin);
+      begin += static_cast<int64_t>(keys.size());
+      duckdb::DataChunk chunk;
+      chunk.Initialize(allocator, types);
+      SetKeys(chunk, keys);
+      groups.AddTo(table, chunk);
+    }
+  };
+  duckdb::GroupedAggregateHashTable first_table{context, allocator, types};
+  irs::FoundGroups first{found, 2};
+  add(first, first_table, 0, 8000);
+  duckdb::GroupedAggregateHashTable second_table{context, allocator, types};
+  irs::FoundGroups second{found, 2};
+  add(second, second_table, 0, 8000);
+  ASSERT_TRUE(found.IsOpen());
+  EXPECT_LE(found.Size(), 8000);
+  EXPECT_GE(found.Size(), 7800);
+  add(second, second_table, 8000, 100000);
+  EXPECT_FALSE(found.IsOpen());
+  EXPECT_LE(second_table.Count(), kLimit + STANDARD_VECTOR_SIZE);
+}
+
+TEST(FoundGroupsTest, AThreadWithTheWholeLimitStopsAll) {
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  for (const size_t limit : {10, 1000, 65536, 100000}) {
+    SCOPED_TRACE(limit);
+    irs::CountedGroups found{allocator, limit};
+    irs::FoundGroups groups{found, 1};
+    duckdb::GroupedAggregateHashTable table{context, allocator, types};
+    std::vector<int64_t> keys(limit);
+    absl::c_iota(keys, 0);
+    VisitChunks(keys, 0, 1, [&](auto rows) {
+      EXPECT_TRUE(found.IsOpen());
+      duckdb::DataChunk chunk;
+      chunk.Initialize(allocator, types);
+      SetKeys(chunk, rows);
+      groups.AddTo(table, chunk);
+    });
+    EXPECT_EQ(limit, table.Count());
+    EXPECT_FALSE(found.IsOpen());
+  }
+}
+
 class BoundedTable {
  public:
   BoundedTable(irs::GroupBound& bound, size_t threads)

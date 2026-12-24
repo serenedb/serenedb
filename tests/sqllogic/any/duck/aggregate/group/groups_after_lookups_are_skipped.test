@@ -1,0 +1,28 @@
+# description: A thread that stops looking up its groups, because the first million rows hardly repeated any, still gives one row per group
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE keys_in_runs AS SELECT 'key ' || (i % 500) AS k FROM range(4000) t(i);
+
+statement ok
+CREATE TABLE run AS SELECT i AS j FROM range(2048) t(i);
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, min(c) AS least, max(c) AS most FROM (SELECT k, count(j) AS c FROM (SELECT k, j FROM keys_in_runs, run) q GROUP BY k HAVING count(j) >= 100) p;
+----
+groups	keys	least	most
+500	500	16384	16384
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, min(c) AS least, max(c) AS most FROM (SELECT k, count(j) AS c FROM (SELECT k, j FROM keys_in_runs, run) q GROUP BY k ORDER BY c DESC LIMIT 100000) p;
+----
+groups	keys	least	most
+500	500	16384	16384
+
+query
+SELECT count(*) AS groups, count(DISTINCT k) AS keys, min(s) AS least, max(s) AS most FROM (SELECT k, sum(j) AS s FROM (SELECT k, j FROM keys_in_runs, run) q GROUP BY k ORDER BY s DESC LIMIT 100000) p;
+----
+groups	keys	least	most
+500	500	16769024	16769024

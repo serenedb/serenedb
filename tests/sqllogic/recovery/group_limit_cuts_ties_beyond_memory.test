@@ -21,7 +21,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     TOP_N (est=150000, rows=150000, time=0.000000s) Top: 150000; Order By: a ASC
       HASH_GROUP_BY (est=879241, rows=150000, time=0.000000s) Groups: #0, #1; Aggregates: count_star(), min(#1), max(#1), sum_no_overflow(#1); Group Limit: 150000
-        TABLE_SCAN (est=1000000, rows=525456, time=0.000000s) Table: ties; Projections: a, b
+        TABLE_SCAN (est=1000000, rows=537744, time=0.000000s) Table: ties; Projections: a, b
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
             Dynamic Column {Field: a; Check: optional: Dynamic Filter (a <= ?)}

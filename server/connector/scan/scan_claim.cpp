@@ -335,6 +335,23 @@ bool OrderPruned(const ScanGlobalState& g,
   return order > 0 || (order == 0 && g.order_strict);
 }
 
+auto KeysOfRuns(const ScanGlobalState& g) {
+  return [&g](const duckdb::RowGroupOrderKey& segment_key,
+              std::span<const ScanUnit> run,
+              std::span<duckdb::RowGroupOrderKey> keys) {
+    const auto seg = run.front().seg;
+    const auto* column = run.front().whole ? nullptr : OrderColumn(g, seg);
+    const auto& groups = g.segments[seg].groups;
+    irs::BlockWindow window;
+    for (size_t i = 0; i != run.size(); ++i) {
+      const auto rg = run[i].rg_begin;
+      keys[i] = column ? RowGroupKey(g, *column, groups.Begin(rg),
+                                     groups.End(rg), window)
+                       : segment_key;
+    }
+  };
+}
+
 void OrderUnits(ScanGlobalState& g,
                 std::vector<duckdb::RowGroupOrderKey> keys) {
   g.order_dynamic_filter = FindOrderDynamicFilter(g);
@@ -347,21 +364,8 @@ void OrderUnits(ScanGlobalState& g,
   }
   g.ordered = true;
   g.units.Order(std::move(keys));
-}
-
-void RunKeys(const ScanGlobalState& g,
-             const duckdb::RowGroupOrderKey& segment_key,
-             std::span<const ScanUnit> run,
-             std::span<duckdb::RowGroupOrderKey> keys) {
-  const auto seg = run.front().seg;
-  const auto* column = run.front().whole ? nullptr : OrderColumn(g, seg);
-  const auto& groups = g.segments[seg].groups;
-  irs::BlockWindow window;
-  for (size_t i = 0; i != run.size(); ++i) {
-    const auto rg = run[i].rg_begin;
-    keys[i] =
-      column ? RowGroupKey(g, *column, groups.Begin(rg), groups.End(rg), window)
-             : segment_key;
+  if (!g.remote) {
+    g.units.OrderFewRuns(KeysOfRuns(g));
   }
 }
 
@@ -602,12 +606,7 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
       g.units.Finished(std::exchange(l.finished, 0));
       const auto* bound = OrderBound(g, l);
       more = g.units.ClaimOrdered(
-        claimed, l.claimed_run,
-        [&](const duckdb::RowGroupOrderKey& segment_key,
-            std::span<const ScanUnit> run,
-            std::span<duckdb::RowGroupOrderKey> keys) {
-          RunKeys(g, segment_key, run, keys);
-        },
+        claimed, l.claimed_run, KeysOfRuns(g),
         [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
         [&](const duckdb::RowGroupOrderKey& key) {
           return OrderPruned(g, bound, key);

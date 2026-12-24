@@ -144,6 +144,10 @@ public:
 	bool IsSink() const override {
 		return true;
 	}
+	PipelineSourceConsumption GetSourceConsumption() const override {
+		return grouped_aggregate_data.StopsAtLimit() ? PipelineSourceConsumption::MAY_STOP_EARLY
+		                                             : PipelineSourceConsumption::ALL_INPUT;
+	}
 
 	bool ParallelSink() const override {
 		return true;

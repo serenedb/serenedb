@@ -80,12 +80,22 @@ statement ok
 SET threads = 8
 
 query
-EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 124000
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 670000
 ----
-physical_plan	<REGEX>:.*Group Limit: 124000.*
+physical_plan	<REGEX>:.*Group Limit: 670000.*
 
 query
-EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 126000
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 690000
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k LIMIT 170000
+----
+physical_plan	<REGEX>:.*Group Limit: 170000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k LIMIT 180000
 ----
 physical_plan	<!REGEX>:.*Group Limit.*
 
@@ -121,9 +131,14 @@ EXPLAIN SELECT k, count(*) FROM stored_out_of_order GROUP BY k ORDER BY k LIMIT 
 physical_plan	<!REGEX>:.*Group Limit.*
 
 query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 110000
+----
+physical_plan	<REGEX>:.*Group Limit: 110000.*
+
+query
 EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 200000
 ----
-physical_plan	<REGEX>:.*Group Limit: 200000.*
+physical_plan	<!REGEX>:.*Group Limit.*
 
 query
 EXPLAIN SELECT k, count(*) FROM stored_out_of_order GROUP BY k LIMIT 200000
@@ -136,9 +151,9 @@ SELECT count(*), min(k), max(k) FROM (SELECT k, count(*) FROM stored_in_order GR
 200000	800000	999999
 
 query
-SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k LIMIT 200000) q
+SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k LIMIT 110000) q
 ----
-200000	200000	1	1
+110000	110000	1	1
 
 statement ok
 INSERT INTO stored_in_order SELECT CASE WHEN range = 0 THEN NULL ELSE range * 10 END FROM range(100000)

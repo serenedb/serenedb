@@ -89,6 +89,7 @@ class LimitedGroups {
       _state.fetch_add(added);
     }
   }
+  void Close() { Count(_most); }
 
  private:
   static constexpr uint64_t kAdder = uint64_t{1} << 48;
@@ -368,9 +369,6 @@ class FoundGroups {
 
   CountedGroups& _found;
   size_t _step;
-  size_t _counted = 0;
-  size_t _known = 0;
-  bool _may_reach_limit = true;
   duckdb::DataChunk _part;
   duckdb::DataChunk _no_payload;
   const std::vector<duckdb::idx_t> _no_filter;

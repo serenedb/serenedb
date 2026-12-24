@@ -46,6 +46,14 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 		create_info->permissions = entry.get().permissions;
 		if (create_info->type == CatalogType::TYPE_ENTRY) {
 			PhysicalExport::RemoveNotValidatedConstraints(create_info->Cast<CreateTypeInfo>());
+		} else if (create_info->type == CatalogType::TABLE_ENTRY) {
+			auto &columns = create_info->Cast<CreateTableInfo>().columns;
+			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
+				auto &column = columns.GetColumnMutable(LogicalIndex(i));
+				if (column.Category() == TableColumnType::REMOTE_DEFAULT) {
+					column.SetDefaultValue(nullptr);
+				}
+			}
 		}
 		PhysicalExport::QualifyUserTypes(*create_info, user_types);
 		to_target.Rename(*create_info);

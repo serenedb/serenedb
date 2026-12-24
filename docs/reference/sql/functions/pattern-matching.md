@@ -123,6 +123,12 @@ The regular-expression match operators `~`, `~*`, `!~` and `!~*` match any part 
 
 </DocCallout>
 
+### `substring` with `SIMILAR`
+
+`substring(string SIMILAR pattern ESCAPE escape)` returns the part of the string that two markers in the pattern enclose. A marker is the escape character followed by a double quote. The part of the pattern before the first marker matches as few characters as possible, and the part between the markers as many as possible. With one marker, everything after it is returned, and without a marker the whole string. The result is `NULL` when the pattern doesn't match the whole string.
+
+<SqlLogicTest id="reference/sql/functions/pattern-matching/substring_similar" />
+
 ## Globbing
 
 Glob patterns describe file names. In a glob pattern:

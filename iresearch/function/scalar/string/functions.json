@@ -486,8 +486,8 @@
     },
     {
         "name": "similar_to_escape",
-        "parameters": "pattern,escape_character",
-        "description": "Translates a SQL `SIMILAR TO` pattern into the equivalent regular expression, so that `string SIMILAR TO pattern` can be evaluated as `regexp_full_match(string, similar_to_escape(pattern))`. `escape_character` defaults to a backslash.",
+        "parameters": "pattern,escape_character,shortest_prefix",
+        "description": "Translates a SQL `SIMILAR TO` pattern into the equivalent regular expression, so that `string SIMILAR TO pattern` can be evaluated as `regexp_full_match(string, similar_to_escape(pattern))`. `escape_character` defaults to a backslash. With `shortest_prefix`, the part before the first escaped double quote matches as little text as possible, which `substring(string SIMILAR pattern ESCAPE escape_character)` uses.",
         "example": "similar_to_escape('a%c')",
         "categories": ["string"],
         "type": "scalar_function_set"

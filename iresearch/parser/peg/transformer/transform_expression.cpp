@@ -2924,6 +2924,7 @@ PEGTransformerFactory::TransformSubstringSimilar(PEGTransformer &transformer, st
 	std::vector<std::unique_ptr<ParsedExpression>> similar_args;
 	similar_args.push_back(std::move(expression_1));
 	similar_args.push_back(std::move(expression_2));
+	similar_args.push_back(ConstantExpression::Boolean(true));
 	std::vector<std::unique_ptr<ParsedExpression>> regex_args;
 	regex_args.push_back(std::move(expression));
 	regex_args.push_back(SimilarToPattern(transformer, std::move(similar_args)));

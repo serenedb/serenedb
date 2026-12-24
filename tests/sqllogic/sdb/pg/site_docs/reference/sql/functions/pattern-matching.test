@@ -92,6 +92,20 @@ SELECT
 exact	part_only	percent	alternatives	has_x_or_z	starts_e_or_n	dot_is_literal	not_similar
 t	f	t	t	f	f	f	f
 
+# DOCS_TEST: substring_similar
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    substring('2026-12-24' SIMILAR '____-#"__#"-__' ESCAPE '#') AS month,
+    substring('foobar obb' SIMILAR '%#"o_b#"%' ESCAPE '#') AS first_match,
+    substring('key=value' SIMILAR '%=#"%' ESCAPE '#') AS after_marker,
+    substring('serene' SIMILAR 'x#"%#"' ESCAPE '#') IS NULL AS no_match;
+----
+month	first_match	after_marker	no_match
+12	oob	value	t
+
 # DOCS_TEST: example_007
 
 # DOCS_TEST_BODY

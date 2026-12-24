@@ -976,13 +976,15 @@ static void AppendEscape(std::string &result, std::string_view pattern, idx_t &i
 	absl::StrAppend(&result, "\\", std::string_view(&escaped, 1));
 }
 
-static std::string SimilarToRegex(const string_t &pattern_str, std::string_view escape) {
+static std::string SimilarToRegex(const string_t &pattern_str, std::string_view escape, bool shortest_prefix) {
 	auto pattern = pattern_str.GetData();
 	auto plen = pattern_str.GetSize();
 
-	std::string result;
+	static constexpr std::string_view GROUP = "(?:";
+	std::string result = "^";
 	result.reserve(plen + 6);
-	result += "^(?:";
+	const auto prefix_group = result.size();
+	result += GROUP;
 
 	bool after_escape = false;
 	idx_t nquotes = 0;
@@ -994,7 +996,10 @@ static std::string SimilarToRegex(const string_t &pattern_str, std::string_view 
 		if (after_escape) {
 			if (pchar == '"' && bracket_depth < 1) {
 				// escape-double-quote marks the start/end of the captured substring
-				if (nquotes == 0) {
+				if (nquotes == 0 && shortest_prefix) {
+					result.replace(prefix_group, GROUP.size(), "(?U:");
+					result += ")(";
+				} else if (nquotes == 0) {
 					result += "){1,1}?(";
 				} else if (nquotes == 1) {
 					result += "){1,1}(?:";
@@ -1052,16 +1057,27 @@ static std::string SimilarToRegex(const string_t &pattern_str, std::string_view 
 
 static void SimilarToEscapeFunction(DataChunk &args, ExpressionState &, Vector &result) {
 	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &pattern) {
-		return StringVector::AddString(result, SimilarToRegex(pattern, "\\"));
+		return StringVector::AddString(result, SimilarToRegex(pattern, "\\", false));
 	});
+}
+
+static string_t SimilarToRegex(Vector &result, const string_t &pattern, const string_t &escape, bool shortest_prefix) {
+	CheckEscapeString(escape, false);
+	return StringVector::AddString(
+	    result, SimilarToRegex(pattern, std::string_view {escape.GetData(), escape.GetSize()}, shortest_prefix));
 }
 
 static void SimilarToEscapeWithEscapeFunction(DataChunk &args, ExpressionState &, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, args.size(), [&](const string_t &pattern, const string_t &escape) {
-		    CheckEscapeString(escape, false);
-		    return StringVector::AddString(
-		        result, SimilarToRegex(pattern, std::string_view {escape.GetData(), escape.GetSize()}));
+	    args.data[0], args.data[1], result, args.size(),
+	    [&](const string_t &pattern, const string_t &escape) { return SimilarToRegex(result, pattern, escape, false); });
+}
+
+static void SimilarToEscapeShortestPrefixFunction(DataChunk &args, ExpressionState &, Vector &result) {
+	TernaryExecutor::Execute<string_t, string_t, bool, string_t>(
+	    args.data[0], args.data[1], args.data[2], result,
+	    [&](const string_t &pattern, const string_t &escape, bool shortest_prefix) {
+		    return SimilarToRegex(result, pattern, escape, shortest_prefix);
 	    });
 }
 
@@ -1071,6 +1087,8 @@ ScalarFunctionSet SimilarToEscapeFun::GetFunctions() {
 	    ScalarFunction({LogicalType::VARCHAR}, LogicalType::VARCHAR, SimilarToEscapeFunction));
 	similar_to_escape.AddFunction(ScalarFunction({LogicalType::VARCHAR, LogicalType::VARCHAR}, LogicalType::VARCHAR,
 	                                             SimilarToEscapeWithEscapeFunction));
+	similar_to_escape.AddFunction(ScalarFunction({LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::BOOLEAN},
+	                                             LogicalType::VARCHAR, SimilarToEscapeShortestPrefixFunction));
 	similar_to_escape.SetFallible();
 	return similar_to_escape;
 }

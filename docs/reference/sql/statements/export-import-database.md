@@ -40,7 +40,7 @@ For details regarding the writing of Parquet files, see [Write Parquet files](..
 
 ## `EXPORT DATABASE`
 
-The `EXPORT DATABASE` command exports the full contents of the database – including schema information, tables, views and sequences – to a specific directory that can then be loaded again. It needs a superuser: another role gets `permission denied: superuser required`. A database with a table that has a foreign key to itself cannot be exported: the statement fails with `table "<name>" has a self-referencing foreign key constraint`. The created directory will be structured as follows:
+The `EXPORT DATABASE` command exports the full contents of the database – including schema information, tables, views and sequences – to a specific directory that can then be loaded again. It needs a superuser: another role gets `permission denied: superuser required`. The created directory will be structured as follows:
 
 ```text
 target_directory/schema.sql

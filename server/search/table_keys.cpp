@@ -210,9 +210,9 @@ TableKeys ResolveTableKeys(const catalog::SearchTableEntry& table,
 const catalog::SearchTableEntry* ReferencedTable(
   const catalog::SearchTableEntry& table, const KeySpec& spec,
   duckdb::CatalogTransaction transaction) {
-  return TableByOid(table,
-                    spec.self_reference ? table.oid : spec.referenced_table,
-                    transaction);
+  return spec.self_reference
+           ? &table
+           : TableByOid(table, spec.referenced_table, transaction);
 }
 
 std::vector<ReferencingKey> LiveReferencing(

@@ -9,8 +9,8 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/execution/operator/persistent/physical_export.hpp"
 #include "iresearch/parser/parsed_data/exported_table_data.hpp"
-#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
@@ -44,73 +44,6 @@ std::string SanitizeExportIdentifier(const Identifier &str) {
 	}
 
 	return result;
-}
-
-bool ReferencedTableIsOrdered(const Identifier &referenced_table, catalog_entry_vector_t &ordered) {
-	for (auto &entry : ordered) {
-		auto &table_entry = entry.get().Cast<TableCatalogEntry>();
-		if (table_entry.name == referenced_table) {
-			// The referenced table is already ordered
-			return true;
-		}
-	}
-	return false;
-}
-
-void ScanForeignKeyTable(catalog_entry_vector_t &ordered, catalog_entry_vector_t &unordered,
-                         bool move_primary_keys_only) {
-	catalog_entry_vector_t remaining;
-
-	for (auto &entry : unordered) {
-		auto &table_entry = entry.get().Cast<TableCatalogEntry>();
-		bool move_to_ordered = true;
-		auto &constraints = table_entry.GetConstraints();
-
-		for (auto &cond : constraints) {
-			if (cond->type != ConstraintType::FOREIGN_KEY) {
-				continue;
-			}
-			auto &fk = cond->Cast<ForeignKeyConstraint>();
-			if (fk.info.type != ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
-				continue;
-			}
-
-			if (move_primary_keys_only) {
-				// This table references a table, don't move it yet
-				move_to_ordered = false;
-				break;
-			} else if (!ReferencedTableIsOrdered(fk.info.table, ordered)) {
-				// The table that it references isn't ordered yet
-				move_to_ordered = false;
-				break;
-			}
-		}
-
-		if (move_to_ordered) {
-			ordered.push_back(table_entry);
-		} else {
-			remaining.push_back(table_entry);
-		}
-	}
-	unordered = remaining;
-}
-
-void ReorderTableEntries(catalog_entry_vector_t &tables) {
-	catalog_entry_vector_t ordered;
-	catalog_entry_vector_t unordered = tables;
-	// First only move the tables that don't have any dependencies
-	ScanForeignKeyTable(ordered, unordered, true);
-	while (!unordered.empty()) {
-		// Now we will start moving tables that have foreign key constraints
-		// if the tables they reference are already moved
-		const auto remaining = unordered.size();
-		ScanForeignKeyTable(ordered, unordered, false);
-		if (unordered.size() == remaining) {
-			ordered.insert(ordered.end(), unordered.begin(), unordered.end());
-			break;
-		}
-	}
-	tables = ordered;
 }
 
 std::string CreateFileName(std::string_view id_suffix, TableCatalogEntry &table, std::string_view extension) {
@@ -188,26 +121,8 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 			}
 		});
 	}
-
-	// reorder tables because of foreign key constraint
-	ReorderTableEntries(tables);
-
-	// check for self-referencing foreign keys, which cannot be exported currently, until ALTER TABLE constraints
-	// is supported, and we can export additional ALTER TABLEs for the self-references.
-	for (auto &t : tables) {
-		auto &table = t.get().Cast<TableCatalogEntry>();
-		for (auto &constraint : table.GetConstraints()) {
-			if (constraint->type != ConstraintType::FOREIGN_KEY) {
-				continue;
-			}
-			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			if (fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				throw BinderException("Failed to export database: table %s has a self-referencing foreign key "
-				                      "constraint which is currently not supported for exporting",
-				                      table.name);
-			}
-		}
-	}
+	auto &source = Catalog::GetCatalog(context, Identifier(catalog));
+	PhysicalExport::OrderEntries(source, source.GetCatalogTransaction(context), tables);
 
 	// now generate the COPY statements for each of the tables
 	auto &fs = FileSystem::GetFileSystem(context);

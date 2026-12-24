@@ -294,7 +294,7 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 
 void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const {
 	std::vector<std::unique_ptr<SQLStatement>> expanded;
-	std::vector<std::unique_ptr<SQLStatement>> not_valid_constraint_alters;
+	std::vector<std::unique_ptr<SQLStatement>> late_constraints;
 	for (auto &statement : statements) {
 		expanded.push_back(std::move(statement));
 		if (expanded.back()->type != StatementType::COPY_DATABASE_STATEMENT) {
@@ -333,20 +333,19 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				expanded.push_back(std::move(alter));
 				continue;
 			}
-			if (entry.get().type == CatalogType::TYPE_ENTRY) {
-				for (auto &alter_info :
-				     PhysicalExport::CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), target)) {
-					if (alter_info->constraint->type == ConstraintType::CHECK) {
+			for (auto &alter_info : PhysicalExport::LateConstraints(transaction, entry, target)) {
+				if (alter_info->type == AlterType::ALTER_DOMAIN) {
+					auto &constraint = *alter_info->Cast<AlterDomainInfo>().constraint;
+					if (constraint.type == ConstraintType::CHECK) {
 						Binder::QualifyWithDatabase(context, entry.get().ParentSchema(transaction),
-						                            *alter_info->constraint->Cast<CheckConstraint>().expression);
+						                            *constraint.Cast<CheckConstraint>().expression);
 					}
-					to_target.Rename(*alter_info);
-					auto alter = std::make_unique<AlterStatement>();
-					alter->info = std::move(alter_info);
-					alter->query = alter->ToString();
-					not_valid_constraint_alters.push_back(std::move(alter));
 				}
-				continue;
+				to_target.Rename(*alter_info);
+				auto alter = std::make_unique<AlterStatement>();
+				alter->info = std::move(alter_info);
+				alter->query = alter->ToString();
+				late_constraints.push_back(std::move(alter));
 			}
 			if (entry.get().type != CatalogType::INDEX_ENTRY) {
 				continue;
@@ -376,7 +375,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			}
 		}
 	}
-	absl::c_move(not_valid_constraint_alters, std::back_inserter(expanded));
+	absl::c_move(late_constraints, std::back_inserter(expanded));
 	statements = std::move(expanded);
 }
 

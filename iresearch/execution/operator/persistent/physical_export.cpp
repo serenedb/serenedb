@@ -10,6 +10,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/parser/constraints/foreign_key_constraint.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
 #include "iresearch/parser/parsed_data/alter_job_info.hpp"
@@ -254,29 +255,71 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	return nullptr;
 }
 
-void PhysicalExport::RemoveNotValidatedConstraints(CreateTypeInfo &info) {
-	if (info.domain_info) {
-		std::erase_if(info.domain_info->constraints,
-		              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+static bool DependsOn(CatalogTransaction transaction, CatalogEntry &entry, const CatalogEntry &on,
+                      catalog_entry_set_t &visited) {
+	if (RefersToSameObject(entry, on)) {
+		return true;
+	}
+	if (!visited.insert(entry).second) {
+		return false;
+	}
+	bool depends = false;
+	entry.ParentCatalog().ScanSubjects(transaction, entry, [&](CatalogEntry &subject) {
+		depends = depends || DependsOn(transaction, subject, on, visited);
+	});
+	return depends;
+}
+
+static bool WaitsForData(CatalogTransaction transaction, const CatalogEntry &entry, const Constraint &constraint) {
+	if (!constraint.validated) {
+		return true;
+	}
+	if (constraint.type != ConstraintType::FOREIGN_KEY) {
+		return false;
+	}
+	auto &key = constraint.Cast<ForeignKeyConstraint>().info;
+	if (key.type != ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
+		return false;
+	}
+	auto referenced = entry.ParentSchema(transaction).GetEntry(transaction, CatalogType::TABLE_ENTRY, key.table);
+	catalog_entry_set_t visited;
+	return referenced && DependsOn(transaction, *referenced, entry, visited);
+}
+
+void PhysicalExport::RemoveLateConstraints(CatalogTransaction transaction, const CatalogEntry &entry,
+                                           CreateInfo &info) {
+	const auto is_late = [&](const std::unique_ptr<Constraint> &constraint) {
+		return WaitsForData(transaction, entry, *constraint);
+	};
+	if (info.type == CatalogType::TABLE_ENTRY) {
+		std::erase_if(info.Cast<CreateTableInfo>().constraints, is_late);
+	} else if (info.type == CatalogType::TYPE_ENTRY && info.Cast<CreateTypeInfo>().domain_info) {
+		std::erase_if(info.Cast<CreateTypeInfo>().domain_info->constraints, is_late);
 	}
 }
 
-std::vector<std::unique_ptr<AlterDomainInfo>>
-PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, const Identifier &target_catalog) {
-	std::vector<std::unique_ptr<AlterDomainInfo>> result;
-	if (!type.domain_info) {
-		return result;
-	}
-	for (auto &constraint : type.domain_info->constraints) {
-		if (constraint->validated) {
-			continue;
+std::vector<std::unique_ptr<AlterInfo>> PhysicalExport::LateConstraints(CatalogTransaction transaction,
+                                                                        const CatalogEntry &entry,
+                                                                        const Identifier &target_catalog) {
+	std::vector<std::unique_ptr<AlterInfo>> result;
+	const AlterEntryData target(QualifiedName::FromCatalogSchema(target_catalog, entry.ParentSchemaPath(), entry.name),
+	                            OnEntryNotFound::THROW_EXCEPTION);
+	if (entry.type == CatalogType::TABLE_ENTRY) {
+		for (auto &constraint : entry.Cast<TableCatalogEntry>().GetConstraints()) {
+			if (WaitsForData(transaction, entry, *constraint)) {
+				auto late = constraint->Copy();
+				late->oid = 0;
+				result.push_back(std::make_unique<AddConstraintInfo>(target, std::move(late)));
+			}
 		}
-		auto alter = std::make_unique<AlterDomainInfo>(
-		    AlterDomainType::ADD_CONSTRAINT,
-		    AlterEntryData(QualifiedName::FromCatalogSchema(target_catalog, type.ParentSchemaPath(), type.name),
-		                   OnEntryNotFound::THROW_EXCEPTION));
-		alter->constraint = constraint->Copy();
-		result.push_back(std::move(alter));
+	} else if (entry.type == CatalogType::TYPE_ENTRY && entry.Cast<TypeCatalogEntry>().domain_info) {
+		for (auto &constraint : entry.Cast<TypeCatalogEntry>().domain_info->constraints) {
+			if (WaitsForData(transaction, entry, *constraint)) {
+				auto alter = std::make_unique<AlterDomainInfo>(AlterDomainType::ADD_CONSTRAINT, target);
+				alter->constraint = constraint->Copy();
+				result.push_back(std::move(alter));
+			}
+		}
 	}
 	return result;
 }
@@ -325,9 +368,7 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			continue;
 		}
 		auto create_info = entry.get().GetInfo(transaction);
-		if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::RemoveNotValidatedConstraints(create_info->Cast<CreateTypeInfo>());
-		}
+		PhysicalExport::RemoveLateConstraints(transaction, entry, *create_info);
 		PhysicalExport::QualifyUserTypes(*create_info, user_types);
 		std::string setval;
 		if (create_info->type == CatalogType::SEQUENCE_ENTRY) {
@@ -521,8 +562,6 @@ catalog_entry_vector_t PhysicalExport::GetNaiveExportOrder(ClientContext &contex
 	auto schema_list = catalog.GetSchemas(context);
 	PhysicalExport::ExtractEntries(context, schema_list, entries);
 
-	ReorderTableEntries(entries.tables);
-
 	// order macro's by timestamp so nested macro's are imported nicely
 	absl::c_sort(entries.macros, [](const std::reference_wrapper<CatalogEntry> &lhs, const std::reference_wrapper<CatalogEntry> &rhs) {
 		return lhs.get().oid < rhs.get().oid;
@@ -581,13 +620,9 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 		auto exported_table_info = exported_tables->data[i].table_data;
 		WriteCopyStatement(fs, load_sql, *info, exported_table_info, exported_tables->data[i].entry);
 	}
-	// NOT VALID domain constraints go after the data
 	const DatabaseRenamer without_database(context.client, catalog);
 	for (auto &entry : catalog_entries) {
-		if (entry.get().type != CatalogType::TYPE_ENTRY) {
-			continue;
-		}
-		for (auto &alter : CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), Identifier())) {
+		for (auto &alter : LateConstraints(transaction, entry, Identifier())) {
 			without_database.Rename(*alter);
 			absl::StrAppend(&load_sql, alter->ToString(), "\n");
 		}

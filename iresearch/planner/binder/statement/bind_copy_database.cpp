@@ -44,9 +44,8 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 		}
 		auto create_info = entry.get().GetInfo(transaction);
 		create_info->permissions = entry.get().permissions;
-		if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::RemoveNotValidatedConstraints(create_info->Cast<CreateTypeInfo>());
-		} else if (create_info->type == CatalogType::TABLE_ENTRY) {
+		PhysicalExport::RemoveLateConstraints(transaction, entry, *create_info);
+		if (create_info->type == CatalogType::TABLE_ENTRY) {
 			auto &columns = create_info->Cast<CreateTableInfo>().columns;
 			for (idx_t i = 0; i < columns.LogicalColumnCount(); i++) {
 				auto &column = columns.GetColumnMutable(LogicalIndex(i));
@@ -91,7 +90,6 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseData(Catalog &source_ca
 
 	ExportEntries entries;
 	PhysicalExport::ExtractEntries(context, source_schemas, entries);
-	ReorderTableEntries(entries.tables);
 
 	std::vector<std::unique_ptr<LogicalOperator>> insert_nodes;
 	for (auto &table_ref : entries.tables) {

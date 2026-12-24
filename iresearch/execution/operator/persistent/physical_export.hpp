@@ -35,8 +35,6 @@ struct ExportEntries {
 	std::vector<std::reference_wrapper<CatalogEntry>> jobs;
 };
 
-void ReorderTableEntries(catalog_entry_vector_t &tables);
-
 //! Parse a file from disk using a specified copy function and return the set of chunks retrieved from the file
 class PhysicalExport : public PhysicalOperator {
 public:
@@ -72,9 +70,10 @@ public:
 	static void QualifyUserTypes(CreateInfo &info, const irs::containers::NodeHashMap<idx_t, QualifiedName> &user_types);
 	static optional_ptr<const ColumnDefinition> OwningColumn(CatalogTransaction transaction,
 	                                                         const TableCatalogEntry &table, const CatalogEntry &owned);
-	static void RemoveNotValidatedConstraints(CreateTypeInfo &info);
-	static std::vector<std::unique_ptr<AlterDomainInfo>> CollectNotValidatedConstraints(const TypeCatalogEntry &type,
-	                                                                               const Identifier &target_catalog);
+	static void RemoveLateConstraints(CatalogTransaction transaction, const CatalogEntry &entry, CreateInfo &info);
+	static std::vector<std::unique_ptr<AlterInfo>> LateConstraints(CatalogTransaction transaction,
+	                                                               const CatalogEntry &entry,
+	                                                               const Identifier &target_catalog);
 
 public:
 	// Sink interface

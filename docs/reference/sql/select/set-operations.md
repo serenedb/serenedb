@@ -35,6 +35,10 @@ The vanilla `UNION` clause follows set semantics, therefore it performs duplicat
 
 <SqlLogicTest id="reference/sql/select/set-operations/example_002" />
 
+A query in parentheses can have an `ORDER BY` of its own. The result then has the rows of each query one after another, with those of the sorted query in its order:
+
+<SqlLogicTest id="reference/sql/select/set-operations/sorted_part" />
+
 ### `UNION [ALL] BY NAME`
 
 The `UNION [ALL] BY NAME` clause can be used to combine rows from different tables by name, instead of by position. `UNION BY NAME` does not require both queries to have the same number of columns. Any columns that are only found in one of the queries are filled with `NULL` values for the other query.

@@ -16,6 +16,7 @@ OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(Physical
 		return op.SourceOrder();
 	}
 
+	auto result = OrderPreservationType::INSERTION_ORDER;
 	idx_t child_idx = 0;
 	for (auto &child : op.children) {
 		// Do not take the materialization phase of physical CTEs into account
@@ -24,12 +25,16 @@ OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(Physical
 			continue;
 		}
 		auto child_preservation = OrderPreservationRecursive(child);
-		if (child_preservation != OrderPreservationType::INSERTION_ORDER) {
+		const bool later_child_may_fix_order =
+		    op.type == PhysicalOperatorType::UNION && child_preservation == OrderPreservationType::NO_ORDER;
+		if (later_child_may_fix_order) {
+			result = child_preservation;
+		} else if (child_preservation != OrderPreservationType::INSERTION_ORDER) {
 			return child_preservation;
 		}
 		child_idx++;
 	}
-	return OrderPreservationType::INSERTION_ORDER;
+	return result;
 }
 
 bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext &context, PhysicalOperator &plan) {

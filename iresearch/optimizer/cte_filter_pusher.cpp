@@ -1,65 +1,30 @@
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/optimizer/cte_join_filter_pusher.hpp"
 
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
+#include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
-
-CTEFilterPusher::MaterializedCTEInfo::MaterializedCTEInfo(LogicalOperator &materialized_cte_p)
-    : materialized_cte(materialized_cte_p),
-      has_filter_dependency(materialized_cte_p.Cast<LogicalMaterializedCTE>().filter_dependency != nullptr) {
-}
-
-std::vector<std::reference_wrapper<LogicalOperator>> CTEFilterPusher::MaterializedCTEInfo::Filters() {
-	std::vector<std::reference_wrapper<LogicalOperator>> result;
-	for (auto &entry : references) {
-		if (entry.second.filter) {
-			result.push_back(*entry.second.filter);
-		}
-	}
-	return result;
-}
-
-std::vector<std::reference_wrapper<LogicalCTERef>> CTEFilterPusher::MaterializedCTEInfo::References() const {
-	std::vector<std::reference_wrapper<LogicalCTERef>> result;
-	result.reserve(references.size());
-	for (auto &entry : references) {
-		result.push_back(entry.second.ref);
-	}
-	return result;
-}
-
-bool CTEFilterPusher::MaterializedCTEInfo::AllReferencesAreFiltered() const {
-	for (auto &entry : references) {
-		if (!entry.second.filter) {
-			return false;
-		}
-	}
-	return true;
-}
 
 CTEFilterPusher::CTEFilterPusher(Optimizer &optimizer_p) : optimizer(optimizer_p) {
 }
 
-static void CollectReferencedCTEs(const LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &referenced_ctes) {
-	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-		referenced_ctes.insert(op.Cast<LogicalCTERef>().cte_index);
-	}
-	for (auto &child : op.children) {
-		CollectReferencedCTEs(*child, referenced_ctes);
-	}
-}
-
 std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(std::unique_ptr<LogicalOperator> op) {
-	FindCandidates(*op);
-	if (ctes.empty()) {
+	FindWritingDefinitions(*op);
+	if (!has_cte) {
 		return op;
 	}
 	// Scalar producer pushdown must preserve markers referenced by CTE consumers.
@@ -67,62 +32,11 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(std::unique_ptr<Logic
 	irs::containers::NodeHashSet<TableIndex> referenced_bindings;
 	pushdown.CheckMarkToSemi(*op, referenced_bindings);
 
-	std::vector<std::reference_wrapper<MaterializedCTEInfo>> candidates;
-	for (auto &cte : ctes) {
-		auto &info = *cte;
-		if (info.Filters().empty() || (!info.AllReferencesAreFiltered() && !info.has_filter_dependency)) {
-			continue;
-		}
-		candidates.push_back(info);
-	}
+	Visit(op, nullptr);
 
-	// Iterate once over all materialized CTEs
-	for (idx_t candidate_idx = candidates.size(); candidate_idx > 0; candidate_idx--) {
-		auto &info = candidates[candidate_idx - 1].get();
-		if (!CanPushFilter(info)) {
-			continue;
-		}
-		irs::containers::NodeHashSet<TableIndex> referenced_ctes;
-		CollectReferencedCTEs(*info.materialized_cte.children[0], referenced_ctes);
-		PushFilterIntoCTE(info);
-		RefreshDefinition(info, referenced_ctes);
-#ifdef D_ASSERT_IS_ENABLED
-		if (DUCKDB_DEBUG_VERIFY_ENABLED()) {
-			CTEFilterPusher fresh(optimizer);
-			fresh.FindCandidates(*op);
-			for (auto &fresh_entry : fresh.cte_info_map) {
-				auto current = cte_info_map.find(fresh_entry.first);
-				D_ASSERT(current != cte_info_map.end());
-				auto &fresh_references = fresh_entry.second->references;
-				auto &current_references = current->second->references;
-				D_ASSERT(fresh_references.size() == current_references.size());
-				for (auto fresh_ref = fresh_references.begin(), current_ref = current_references.begin();
-				     fresh_ref != fresh_references.end(); fresh_ref++, current_ref++) {
-					D_ASSERT(fresh_ref->second.filter.get() == current_ref->second.filter.get());
-					D_ASSERT(&fresh_ref->second.ref.get() == &current_ref->second.ref.get());
-				}
-			}
-		}
-#endif
-	}
 	CTEJoinFilterPusher join_pusher(optimizer);
 	join_pusher.Optimize(*op);
 	return op;
-}
-
-void CTEFilterPusher::RefreshDefinition(MaterializedCTEInfo &info, const irs::containers::NodeHashSet<TableIndex> &referenced_ctes) {
-	for (auto &cte_index : referenced_ctes) {
-		auto entry = cte_info_map.find(cte_index);
-		if (entry == cte_info_map.end()) {
-			continue;
-		}
-		auto &references = entry->second->references;
-		references.erase(references.lower_bound(info.definition_begin), references.lower_bound(info.definition_end));
-	}
-	position = info.definition_begin;
-	refreshing = true;
-	FindCandidates(*info.materialized_cte.children[0]);
-	refreshing = false;
 }
 
 void CTEFilterPusher::ClearDependencies(LogicalOperator &op) {
@@ -134,136 +48,181 @@ void CTEFilterPusher::ClearDependencies(LogicalOperator &op) {
 	}
 }
 
-bool CTEFilterPusher::CanPushFilter(MaterializedCTEInfo &info) {
-	if (info.AllReferencesAreFiltered()) {
-		return true;
-	}
-	auto filters = info.Filters();
-	if (filters.size() != 1 || !HasValidDependency(info)) {
-		return false;
-	}
-	auto &cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
-	D_ASSERT(filters[0].get().children[0]->type == LogicalOperatorType::LOGICAL_CTE_REF);
-	auto &filtered_ref = filters[0].get().children[0]->Cast<LogicalCTERef>();
-	return filtered_ref.table_index == cte.filter_dependency->row_scan;
+static bool CallsWritingFunction(const Expression &expr) {
+	return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+	        expr.Cast<BoundFunctionExpression>().Function().HasModifiedDatabasesCallback()) ||
+	       ExpressionIterator::AnyChild(expr, CallsWritingFunction);
 }
 
-bool CTEFilterPusher::HasValidDependency(const MaterializedCTEInfo &info) {
-	auto &cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
-	return cte.filter_dependency && cte.filter_dependency->MatchesConsumers(info.References());
-}
-
-void CTEFilterPusher::FindCandidates(LogicalOperator &op) {
-	auto op_position = refreshing ? position : position++;
-	if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE && !refreshing) {
-		// We encountered a new CTE, add it to the map
-		auto value = std::make_unique<MaterializedCTEInfo>(op);
-		auto &info = *value;
-		if (cte_info_map.try_emplace(op.Cast<LogicalMaterializedCTE>().table_index, &info).second) {
-			ctes.push_back(std::move(value));
-		}
-		info.definition_begin = position;
-		FindCandidates(*op.children[0]);
-		info.definition_end = position;
-		FindCandidates(*op.children[1]);
-		return;
-	}
-	if (op.type == LogicalOperatorType::LOGICAL_FILTER &&
-	    op.children[0]->type == LogicalOperatorType::LOGICAL_CTE_REF) {
-		// We encountered a filtered CTE ref, update the according CTE info
-		auto &cte_ref = op.children[0]->Cast<LogicalCTERef>();
-		auto it = cte_info_map.find(cte_ref.cte_index);
-		if (it != cte_info_map.end()) {
-			it->second->references.emplace(op_position, CTEReference {op, cte_ref});
-		}
-		return;
-	}
-	if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-		// We encountered a CTE ref without a filter on top, so we can't do the optimization
-		auto &cte_ref = op.Cast<LogicalCTERef>();
-		auto it = cte_info_map.find(cte_ref.cte_index);
-		if (it != cte_info_map.end()) {
-			it->second->references.emplace(op_position, CTEReference {nullptr, cte_ref});
-		}
-		return;
-	}
-	for (auto &child : op.children) {
-		FindCandidates(*child);
-	}
-}
-
-void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo &info) {
-	D_ASSERT(info.materialized_cte.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE);
-	auto filters = info.Filters();
-	if (filters.empty()) {
-		return;
-	}
-
-	// Create an OR expression with all the filters on all references of the CTE
-	auto outer_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_OR);
-	for (auto &filter : filters) {
-		D_ASSERT(filter.get().type == LogicalOperatorType::LOGICAL_FILTER);
-
-		auto old_bindings = filter.get().children[0]->GetColumnBindings();
-		auto new_bindings = info.materialized_cte.children[0]->GetColumnBindings();
-		D_ASSERT(old_bindings.size() == new_bindings.size());
-
-		ColumnBindingReplacer replacer;
-		replacer.replacement_bindings.reserve(old_bindings.size());
-		for (idx_t i = 0; i < old_bindings.size(); i++) {
-			replacer.replacement_bindings.emplace_back(old_bindings[i], new_bindings[i]);
-		}
-
-		bool all_conjuncts_repeatable = true;
-		for (auto &expr : filter.get().expressions) {
-			all_conjuncts_repeatable &= !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
-		}
-
-		// We copy the filters and replace the CTE reference bindings with the bindings in the CTE definition
-		auto inner_expr = std::make_unique<BoundConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
-		for (auto &filter_expr : filter.get().expressions) {
-			// Dropping a conjunct must not expose errors it previously short-circuited.
-			if (filter_expr->IsVolatile() || ExpressionBarrier::Contains(*filter_expr) ||
-			    (!all_conjuncts_repeatable && filter_expr->CanThrow())) {
-				continue;
+bool CTEFilterPusher::FindWritingDefinitions(const LogicalOperator &op) {
+	bool writes = op.HasOwnSideEffects();
+	LogicalOperatorVisitor::EnumerateExpressions(
+	    op, [&](const std::unique_ptr<Expression> *expr) { writes = writes || CallsWritingFunction(**expr); });
+	for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+		const bool child_writes = FindWritingDefinitions(*op.children[child_idx]);
+		if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE && child_idx == 0) {
+			has_cte = true;
+			if (child_writes) {
+				writing_ctes.insert(op.Cast<LogicalMaterializedCTE>().table_index);
 			}
-			auto filter_expr_copy = filter_expr->Copy();
-			replacer.VisitExpression(&filter_expr_copy);
-			inner_expr->GetChildrenMutable().push_back(std::move(filter_expr_copy));
 		}
+		writes = writes || child_writes;
+	}
+	return writes;
+}
 
-		// An unrestricted consumer makes the disjunction true.
-		if (inner_expr->GetChildren().empty()) {
+void CTEFilterPusher::Visit(std::unique_ptr<LogicalOperator> &op,
+                            optional_ptr<std::unique_ptr<LogicalOperator>> filter) {
+	StackDepth::Check();
+	if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+		auto &cte = op->Cast<LogicalMaterializedCTE>();
+		cte_consumers.try_emplace(cte.table_index);
+		Visit(cte.children[1], nullptr);
+		auto consumers = std::move(cte_consumers.extract(cte.table_index).mapped());
+		Restrict(cte, consumers);
+		Visit(cte.children[0], nullptr);
+		return;
+	}
+	if (op->type == LogicalOperatorType::LOGICAL_CTE_REF) {
+		auto &ref = op->Cast<LogicalCTERef>();
+		if (auto entry = cte_consumers.find(ref.cte_index); entry != cte_consumers.end()) {
+			entry->second.push_back(Consumer {ref, filter, recursive_steps > 0});
+		}
+		return;
+	}
+	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
+		const bool recursive_step = op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE && child_idx == 1;
+		recursive_steps += recursive_step;
+		if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
+			Visit(op->children[child_idx], op);
+		} else {
+			Visit(op->children[child_idx], nullptr);
+		}
+		recursive_steps -= recursive_step;
+	}
+}
+
+static ColumnBindingReplacer ReplaceByPosition(LogicalOperator &cte_ref,
+                                               const std::vector<ColumnBinding> &cte_bindings) {
+	const auto ref_bindings = cte_ref.GetColumnBindings();
+	D_ASSERT(ref_bindings.size() == cte_bindings.size());
+	ColumnBindingReplacer replacer;
+	replacer.replacement_bindings.reserve(ref_bindings.size());
+	for (idx_t i = 0; i < ref_bindings.size(); i++) {
+		replacer.replacement_bindings.emplace_back(ref_bindings[i], cte_bindings[i]);
+	}
+	return replacer;
+}
+
+static std::unique_ptr<Expression> Combine(ExpressionType type, std::vector<std::unique_ptr<Expression>> expressions) {
+	if (expressions.size() == 1) {
+		return std::move(expressions[0]);
+	}
+	auto result = std::make_unique<BoundConjunctionExpression>(type);
+	result->GetChildrenMutable() = std::move(expressions);
+	return result;
+}
+
+static std::unique_ptr<Expression> CopyConjuncts(const LogicalOperator &filter, ColumnBindingReplacer &replacer,
+                                                 bool can_be_skipped) {
+	const auto is_repeatable = [](const std::unique_ptr<Expression> &expr) {
+		return !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
+	};
+	// Dropping a conjunct must not expose errors it previously short-circuited.
+	const bool can_expose_errors = can_be_skipped || !absl::c_all_of(filter.expressions, is_repeatable);
+	std::vector<std::unique_ptr<Expression>> conjuncts;
+	for (auto &expr : filter.expressions) {
+		if (!is_repeatable(expr) || (can_expose_errors && expr->CanThrow())) {
+			continue;
+		}
+		conjuncts.push_back(expr->Copy());
+		replacer.VisitExpression(&conjuncts.back());
+	}
+	return conjuncts.empty() ? nullptr : Combine(ExpressionType::CONJUNCTION_AND, std::move(conjuncts));
+}
+
+void CTEFilterPusher::Restrict(LogicalMaterializedCTE &cte, std::vector<Consumer> &consumers) {
+	optional_ptr<const Consumer> filtered;
+	idx_t filter_count = 0;
+	std::vector<std::reference_wrapper<LogicalCTERef>> references;
+	for (auto &consumer : consumers) {
+		references.push_back(consumer.ref);
+		if (consumer.filter) {
+			filtered = consumer;
+			filter_count++;
+		}
+	}
+	const auto unfiltered_read_the_same_rows = [&] {
+		return filter_count == 1 && cte.filter_dependency && cte.filter_dependency->MatchesConsumers(references) &&
+		       filtered->ref.get().table_index == cte.filter_dependency->row_scan;
+	};
+	if (filter_count == 0 || writing_ctes.contains(cte.table_index) ||
+	    (filter_count != consumers.size() && !unfiltered_read_the_same_rows())) {
+		return;
+	}
+
+	const auto cte_bindings = cte.children[0]->GetColumnBindings();
+	std::vector<std::unique_ptr<Expression>> alternatives;
+	for (auto &consumer : consumers) {
+		if (!consumer.filter) {
+			continue;
+		}
+		auto replacer = ReplaceByPosition(consumer.ref.get(), cte_bindings);
+		auto conjuncts = CopyConjuncts(**consumer.filter, replacer, consumer.can_be_skipped);
+		if (!conjuncts) {
 			return;
 		}
-
-		if (inner_expr->GetChildren().size() == 1) {
-			outer_expr->GetChildrenMutable().push_back(std::move(inner_expr->GetChildrenMutable()[0]));
-		} else {
-			outer_expr->GetChildrenMutable().push_back(std::move(inner_expr));
-		}
+		alternatives.push_back(std::move(conjuncts));
 	}
+	auto cte_filter = std::make_unique<LogicalFilter>(Combine(ExpressionType::CONJUNCTION_OR, std::move(alternatives)));
+	optimizer.rewriter.VisitOperator(*cte_filter);
+	LogicalFilter::SplitPredicates(cte_filter->expressions);
+	RemoveEnforcedConjuncts(*cte_filter, cte_bindings, consumers);
+	cte_filter->children.push_back(std::move(cte.children[0]));
 
-	// Add the filter on top of the CTE definition and split the predicates
-	std::unique_ptr<Expression> cte_filter;
-	if (outer_expr->GetChildren().size() == 1) {
-		cte_filter = std::move(outer_expr->GetChildrenMutable()[0]);
-	} else {
-		cte_filter = std::move(outer_expr);
-	}
-	std::unique_ptr<LogicalOperator> new_cte = std::make_unique<LogicalFilter>(std::move(cte_filter));
-	LogicalFilter::SplitPredicates(new_cte->Cast<LogicalFilter>().expressions);
-
-	// Rewrite the operator expressions before adding the child op (children should be rewritten already)
-	optimizer.rewriter.VisitOperator(*new_cte);
-	new_cte->children.push_back(std::move(info.materialized_cte.children[0]));
-
-	// Push down the filter
 	FilterPushdown pushdown(optimizer,
 	                        {.projection_mode = FilterPushdown::ProjectionMode::PRESERVE_COMPUTED_EXPRESSIONS});
-	new_cte = pushdown.Rewrite(std::move(new_cte));
+	cte.children[0] = pushdown.Rewrite(std::move(cte_filter));
+}
 
-	info.materialized_cte.children[0] = std::move(new_cte);
+//! Expressions that compare equal can still differ in a constant like -0.0, which a function can tell from 0.0
+static bool EqualMeansIdentical(const Expression &expr) {
+	if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+		return BoundComparisonExpression::EqualityPreservesValueRepresentation(expr.GetReturnType());
+	}
+	bool result = expr.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA;
+	ExpressionIterator::EnumerateChildren(expr, [&](const Expression &child) { result &= EqualMeansIdentical(child); });
+	return result;
+}
+
+static bool CanDropIfEnforced(const Expression &expr) {
+	return !expr.IsVolatile() && !expr.CanThrow() && !expr.HasParameter() && !ExpressionBarrier::Contains(expr) &&
+	       EqualMeansIdentical(expr);
+}
+
+void CTEFilterPusher::RemoveEnforcedConjuncts(const LogicalFilter &cte_filter,
+                                              const std::vector<ColumnBinding> &cte_bindings,
+                                              std::vector<Consumer> &consumers) {
+	for (auto &consumer : consumers) {
+		if (!consumer.filter) {
+			continue;
+		}
+		auto &filter = *consumer.filter;
+		auto replacer = ReplaceByPosition(consumer.ref.get(), cte_bindings);
+		std::erase_if(filter->expressions, [&](const std::unique_ptr<Expression> &expr) {
+			if (!CanDropIfEnforced(*expr)) {
+				return false;
+			}
+			auto conjunct = expr->Copy();
+			replacer.VisitExpression(&conjunct);
+			return absl::c_any_of(cte_filter.expressions, [&](const std::unique_ptr<Expression> &enforced) {
+				return CanDropIfEnforced(*enforced) && enforced->Equals(*conjunct);
+			});
+		});
+		if (filter->expressions.empty() && !filter->HasProjectionMap()) {
+			filter = std::move(filter->children[0]);
+		}
+	}
 }
 
 } // namespace duckdb

@@ -1,0 +1,87 @@
+# A filter on every reader of a materialized CTE restricts its definition, through any chain of CTEs, without changing what is computed.
+
+statement ok
+CREATE TABLE cfd(i INT, s TEXT);
+
+
+statement ok
+INSERT INTO cfd SELECT i, CASE WHEN i % 10 = 0 THEN 'x' ELSE i::text END FROM generate_series(1, 5000) AS r(i);
+
+
+query
+WITH a AS MATERIALIZED (SELECT * FROM cfd), b AS MATERIALIZED (SELECT * FROM a) SELECT count(*) AS n, min(s) AS s FROM b WHERE i = 42;
+----
+n	s
+1	42
+
+
+query
+WITH a AS MATERIALIZED (WITH b AS MATERIALIZED (SELECT i, i + 1 AS j, s FROM cfd) SELECT * FROM b) SELECT sum(j) AS n FROM a WHERE i BETWEEN 3 AND 5;
+----
+n
+15
+
+
+query
+WITH a AS MATERIALIZED (SELECT * FROM cfd), b AS MATERIALIZED (SELECT i FROM a WHERE s = 'x'), c AS MATERIALIZED (SELECT i FROM a WHERE i % 7 = 0)
+SELECT (SELECT count(*) FROM b WHERE i < 100) AS b, (SELECT count(*) FROM c WHERE i < 100) AS c, (SELECT count(*) FROM b JOIN c USING (i) WHERE i < 1000) AS both_of_them;
+----
+b	c	both_of_them
+9	14	14
+
+
+query
+WITH a AS MATERIALIZED (SELECT * FROM cfd) SELECT count(*) AS n FROM a WHERE i > 10 AND s <> 'x' UNION ALL SELECT count(*) FROM a WHERE i > 10 AND i < 20;
+----
+n
+4491
+9
+
+
+# The rows that a filter removes have no number to cast, and every reader still guards its cast.
+query
+WITH a AS MATERIALIZED (SELECT * FROM cfd) SELECT sum(CASE WHEN s <> 'x' THEN s::int END) AS n FROM a WHERE i < 50;
+----
+n
+1125
+
+
+# A volatile definition is computed in full.
+statement ok
+CREATE SEQUENCE cfd_calls;
+
+
+query
+WITH a AS MATERIALIZED (SELECT nextval('cfd_calls') AS call, i FROM cfd WHERE i <= 5) SELECT count(*) AS n FROM a WHERE i = 1;
+----
+n
+1
+
+
+query
+SELECT nextval('cfd_calls') AS next_call;
+----
+next_call
+6
+
+
+query
+WITH a AS (SELECT nextval('cfd_calls') AS call, i FROM cfd WHERE i <= 5) SELECT (SELECT count(*) FROM a WHERE i = 1) + (SELECT count(*) FROM a WHERE i = 2) AS n;
+----
+n
+2
+
+
+query
+SELECT nextval('cfd_calls') AS next_call;
+----
+next_call
+12
+
+
+statement ok
+DROP SEQUENCE cfd_calls;
+
+
+statement ok
+DROP TABLE cfd;

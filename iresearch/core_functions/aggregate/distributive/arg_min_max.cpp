@@ -293,10 +293,10 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 
 			if (!bdata.validity.RowIsValid(bidx)) {
 				if (bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ANY_NULL && !state.is_set) {
+					state.is_set = true;
 					state.value_is_valid = false;
+					state.arg_is_valid = !arg_null;
 					if (!arg_null) {
-						state.is_set = true;
-						state.arg_is_valid = true;
 						if (&state == last_state) {
 							assign_count--;
 						}

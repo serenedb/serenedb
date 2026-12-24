@@ -6,7 +6,6 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/operator/logical_delim_get.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
@@ -184,19 +183,6 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(LogicalGet &get, ClientC
 	}
 	result.stats_initialized = true;
 	D_ASSERT(base_table_cardinality >= cardinality_after_filters);
-	return result;
-}
-
-RelationStats RelationStatisticsHelper::ExtractDelimGetStats(LogicalDelimGet &delim_get, ClientContext &context) {
-	RelationStats result;
-	result.table_name = Identifier(delim_get.GetName());
-	result.cardinality = delim_get.EstimateCardinality(context);
-	result.stats_initialized = true;
-	for (auto &binding : delim_get.GetColumnBindings()) {
-		result.columns.emplace_back(binding, DistinctCount(1, DistinctCountSource::CARDINALITY),
-		                            Identifier(absl::StrCat("column", binding.column_index.GetIndex())));
-	}
-	result.Verify(delim_get.GetColumnBindings());
 	return result;
 }
 

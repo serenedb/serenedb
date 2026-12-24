@@ -34,7 +34,6 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
     case duckdb::LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       return true;
     case duckdb::LogicalOperatorType::LOGICAL_JOIN:
-    case duckdb::LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ANY_JOIN:
     case duckdb::LogicalOperatorType::LOGICAL_ASOF_JOIN:

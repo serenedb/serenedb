@@ -65,7 +65,8 @@ bool Expression::PropagatesNullValues() const {
 	if (type == ExpressionType::OPERATOR_IS_NULL || type == ExpressionType::OPERATOR_IS_NOT_NULL ||
 	    type == ExpressionType::COMPARE_NOT_DISTINCT_FROM || type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	    type == ExpressionType::CONJUNCTION_OR || type == ExpressionType::CONJUNCTION_AND ||
-	    type == ExpressionType::OPERATOR_COALESCE || type == ExpressionType::CASE_EXPR) {
+	    type == ExpressionType::OPERATOR_COALESCE || type == ExpressionType::CASE_EXPR ||
+	    type == ExpressionType::COMPARE_IN || type == ExpressionType::COMPARE_NOT_IN) {
 		return false;
 	}
 	return ExpressionIterator::AllChild(*this, [](const Expression &child) { return child.PropagatesNullValues(); });

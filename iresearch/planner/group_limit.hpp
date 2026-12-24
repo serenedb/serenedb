@@ -22,6 +22,7 @@ struct GroupLimit {
 	std::vector<OrderModifiers> order;
 	std::shared_ptr<DynamicFilterData> filter;
 	idx_t filter_column = 0;
+	bool filters_most_groups = false;
 
 	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
 		if (!absl::c_linear_search(columns, column)) {

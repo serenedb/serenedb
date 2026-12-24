@@ -68,8 +68,7 @@ BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext &context, Logical
 static void FlipChildren(LogicalOperator &op) {
 	std::swap(op.children[0], op.children[1]);
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
+	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		auto &join = op.Cast<LogicalComparisonJoin>();
 		join.join_type = InverseJoinType(join.join_type);
 		for (idx_t i = 0; i < join.conditions.size(); i++) {
@@ -161,8 +160,7 @@ BuildSize BuildProbeSideOptimizer::GetBuildSizes(const LogicalOperator &op, cons
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-	case LogicalOperatorType::LOGICAL_ANY_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
+	case LogicalOperatorType::LOGICAL_ANY_JOIN: {
 		ret.left_side = GetBuildSize(op.children[0]->types, lhs_cardinality);
 		ret.right_side = GetBuildSize(op.children[1]->types, rhs_cardinality);
 		return ret;
@@ -328,23 +326,6 @@ bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(const LogicalOper
 	return false;
 }
 
-bool BuildProbeSideOptimizer::ContainsCorrelationSensitiveOperators(const LogicalOperator &op) const {
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-	case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-		return true;
-	default:
-		break;
-	}
-	for (auto &child : op.children) {
-		if (ContainsCorrelationSensitiveOperators(*child)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 RecursiveProbeSidePreference BuildProbeSideOptimizer::GetRecursiveProbeSidePreference(const LogicalOperator &op) const {
 	if (active_recursive_cte_indexes.empty() || op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		return RecursiveProbeSidePreference::NONE;
@@ -363,10 +344,7 @@ RecursiveProbeSidePreference BuildProbeSideOptimizer::GetRecursiveProbeSidePrefe
 		return RecursiveProbeSidePreference::NONE;
 	}
 
-	const auto &current_build_side = *op.children[1];
-	auto current_orientation_can_reuse = left_depends_on_recursive_cte && !PropagatesBuildSide(join.join_type) &&
-	                                     !ContainsCorrelationSensitiveOperators(current_build_side);
-	if (current_orientation_can_reuse) {
+	if (left_depends_on_recursive_cte && !PropagatesBuildSide(join.join_type)) {
 		return RecursiveProbeSidePreference::KEEP;
 	}
 
@@ -374,11 +352,7 @@ RecursiveProbeSidePreference BuildProbeSideOptimizer::GetRecursiveProbeSidePrefe
 		return RecursiveProbeSidePreference::NONE;
 	}
 
-	const auto &swapped_build_side = *op.children[0];
-	auto swapped_orientation_can_reuse = right_depends_on_recursive_cte &&
-	                                     !PropagatesBuildSide(InverseJoinType(join.join_type)) &&
-	                                     !ContainsCorrelationSensitiveOperators(swapped_build_side);
-	if (swapped_orientation_can_reuse) {
+	if (right_depends_on_recursive_cte && !PropagatesBuildSide(InverseJoinType(join.join_type))) {
 		return RecursiveProbeSidePreference::SWAP;
 	}
 
@@ -454,13 +428,6 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator &op) {
 
 	// then the currentoperator
 	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-		auto &join = op.Cast<LogicalComparisonJoin>();
-		if (HasInverseJoinType(join.join_type)) {
-			join.delim_flipped = TryFlipJoinChildren(join);
-		}
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		auto &join = op.Cast<LogicalComparisonJoin>();
 		switch (join.join_type) {

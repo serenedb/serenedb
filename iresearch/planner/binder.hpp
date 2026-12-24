@@ -149,25 +149,26 @@ private:
 	using container_type = std::vector<CorrelatedColumnInfo>;
 
 public:
-	CorrelatedColumns() : delim_index(1ULL << 63) {
+	CorrelatedColumns() : row_number_index(1ULL << 63) {
 	}
 
 	void AddColumn(container_type::value_type info) {
 		// Add to beginning
 		correlated_columns.insert(correlated_columns.begin(), std::move(info));
-		delim_index++;
+		row_number_index++;
 	}
 	void AddColumnToBack(container_type::value_type info) {
 		// Add to end
 		correlated_columns.push_back(std::move(info));
 	}
 
-	void SetDelimIndexToZero() {
-		delim_index = 0;
+	void AddRowNumber(container_type::value_type info) {
+		AddColumn(std::move(info));
+		row_number_index = 0;
 	}
 
-	idx_t GetDelimIndex() const {
-		return delim_index;
+	idx_t GetRowNumberIndex() const {
+		return row_number_index;
 	}
 
 	const container_type::value_type &operator[](const idx_t &index) const {
@@ -204,7 +205,7 @@ public:
 
 private:
 	container_type correlated_columns;
-	idx_t delim_index;
+	idx_t row_number_index;
 };
 
 //! GlobalBinderState is state shared over the ENTIRE query, including subqueries, views, etc
@@ -761,6 +762,9 @@ private:
 	BoundStatement BindNode(CopyQueryNode &node);
 
 	std::unique_ptr<LogicalOperator> VisitQueryNode(BoundQueryNode &node, std::unique_ptr<LogicalOperator> root);
+	std::unique_ptr<LogicalOperator> PlanDistinct(BoundDistinctModifier &distinct,
+	                                              optional_ptr<BoundOrderModifier> order,
+	                                              std::unique_ptr<LogicalOperator> root);
 	std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode &statement);
 	std::unique_ptr<LogicalOperator> PlanLateralAliases(BoundSelectNode &statement, std::unique_ptr<LogicalOperator> root);
 	std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode &node);

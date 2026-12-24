@@ -1,7 +1,6 @@
 #include "iresearch/common/render_tree.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/scan/physical_positional_scan.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 
@@ -25,7 +24,6 @@ namespace {
 
 using duckdb::LogicalOperator;
 using duckdb::LogicalOperatorType;
-using duckdb::PhysicalDelimJoin;
 using duckdb::PhysicalOperator;
 using duckdb::PhysicalOperatorType;
 using duckdb::PhysicalPositionalScan;

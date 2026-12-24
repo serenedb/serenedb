@@ -70,7 +70,6 @@ static std::optional<Value> ConstantSQLInput(const Expression &expression, Logic
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_TOP_N:
 	case LogicalOperatorType::LOGICAL_LIMIT:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 		return ConstantSQLInput(expression, *input.children[0]);
 	default:
 		return {};
@@ -265,10 +264,6 @@ std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(const Log
 
 LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>
 LogicalOperator::ToSQL(LogicalPlanSQLExportContext &, const LogicalPlanVerificationPath &path) {
-	if (type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::UnsupportedSource(
-		    path, LogicalPlanSQLExportHelpers::LogicalSourceIdentity(), "delim_get")});
-	}
 	D_ASSERT(type != LogicalOperatorType::LOGICAL_INVALID);
 	return LogicalPlanSQLExportResult::Failure({UnsupportedOperator(path, type)});
 }

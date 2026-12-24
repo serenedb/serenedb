@@ -20,13 +20,10 @@ public:
 
 public:
 	PhysicalLimitedDistinct(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
-	                        std::vector<std::unique_ptr<Expression>> groups, std::vector<std::unique_ptr<Expression>> aggregates,
-	                        idx_t limit, idx_t estimated_cardinality);
+	                        std::vector<std::unique_ptr<Expression>> groups, idx_t limit, idx_t estimated_cardinality);
 
 	//! The group-by columns
 	std::vector<std::unique_ptr<Expression>> groups;
-	//! The aggregate expressions (FIRST() for DISTINCT ON non-group cols; empty for plain DISTINCT)
-	std::vector<std::unique_ptr<Expression>> aggregates;
 	//! The types of the group columns
 	std::vector<LogicalType> group_types;
 	//! The maximum number of distinct groups to collect (includes offset, enforced by LIMIT on top)

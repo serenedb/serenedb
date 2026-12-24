@@ -61,11 +61,6 @@ const ClickHouseConnectionParams& ClickHouseTableEntry::Params() const {
   return catalog.Cast<ClickHouseCatalog>().params;
 }
 
-std::unique_ptr<BaseStatistics> ClickHouseTableEntry::GetStatistics(
-  ClientContext&, column_t) {
-  return nullptr;
-}
-
 std::string ClickHouseTableEntry::QualifiedName() const {
   return absl::StrCat(ClickHouseQuoteIdentifier(Database()), ".",
                       ClickHouseQuoteIdentifier(Table()));

@@ -68,4 +68,4 @@ EXPLAIN (FORMAT JSON)
 SELECT first(i ORDER BY j), last(i ORDER BY j), any_value(i ORDER BY j)
 FROM (VALUES (1, 2)) t(i, j);
 ----
-logical_opt	<REGEX>:.*create_sort_key\(j, 'ASC NULLS LAST'\).*arg_min_null\(i, #[0-9]+\).*arg_max_null\(i, #[0-9]+\).*arg_min\(i, #[0-9]+\).*
+logical_opt	<REGEX>:.*create_sort_key\(j, 'ASC NULLS LAST'\).*arg_min_nulls_last\(i, j\).*arg_max_null\(i, #[0-9]+\).*arg_min\(i, #[0-9]+\).*

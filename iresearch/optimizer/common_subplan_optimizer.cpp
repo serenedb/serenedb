@@ -28,7 +28,6 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(LogicalOperator &op)
 	case LogicalOperatorType::LOGICAL_ORDER_BY:
 	case LogicalOperatorType::LOGICAL_LIMIT:
 	case LogicalOperatorType::LOGICAL_TOP_N:
-	case LogicalOperatorType::LOGICAL_DISTINCT:
 		return GetExpandedColumnBindings(*op.children[0]);
 	case LogicalOperatorType::LOGICAL_WINDOW:
 	case LogicalOperatorType::LOGICAL_UNNEST: {
@@ -665,7 +664,6 @@ private:
 		case LogicalOperatorType::LOGICAL_LIMIT:
 		case LogicalOperatorType::LOGICAL_ORDER_BY:
 		case LogicalOperatorType::LOGICAL_TOP_N:
-		case LogicalOperatorType::LOGICAL_DISTINCT:
 		case LogicalOperatorType::LOGICAL_PIVOT:
 		case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
 		case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
@@ -698,11 +696,9 @@ private:
 			// - case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
 			// - case LogicalOperatorType::LOGICAL_SAMPLE:
 			// - case LogicalOperatorType::LOGICAL_COPY_DATABASE:
-			// - case LogicalOperatorType::LOGICAL_DELIM_GET:
 			// - case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
 			// - case LogicalOperatorType::LOGICAL_CTE_REF:
 			// - case LogicalOperatorType::LOGICAL_JOIN:
-			// - case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 			// - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
 			// - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
 			// - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
@@ -1277,7 +1273,7 @@ private:
 
 	bool ShouldMaterialize(const SubplanInfo &subplan_info) const {
 		auto &subplan = subplan_info.subplans[0].op.get();
-		return CTEInlining::EndsInAggregateOrDistinct(*subplan) || IsSelectiveMultiTablePlan(subplan);
+		return CTEInlining::EndsInAggregate(*subplan) || IsSelectiveMultiTablePlan(subplan);
 	}
 
 	static SubplanStats GetSubplanStats(const LogicalOperator &op) {

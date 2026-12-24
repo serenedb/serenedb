@@ -155,7 +155,6 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
 	case LogicalOperatorType::LOGICAL_CHUNK_GET:
 	case LogicalOperatorType::LOGICAL_GET:
 	case LogicalOperatorType::LOGICAL_UNNEST:
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 	case LogicalOperatorType::LOGICAL_WINDOW:
 	case LogicalOperatorType::LOGICAL_SAMPLE:
@@ -228,6 +227,11 @@ static bool ContainsRecurringCTERef(const LogicalOperator &op) {
 	return false;
 }
 
+static bool ConditionIsVolatile(const JoinCondition &condition) {
+	return condition.IsComparison() ? condition.GetLHS().IsVolatile() || condition.GetRHS().IsVolatile()
+	                                : condition.GetJoinExpression().IsVolatile();
+}
+
 static bool JoinIsReorderable(LogicalOperator &op, bool in_recursive_cte) {
 	if (op.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
 		return true;
@@ -235,7 +239,7 @@ static bool JoinIsReorderable(LogicalOperator &op, bool in_recursive_cte) {
 
 	if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
 		auto &join = op.Cast<LogicalComparisonJoin>();
-		if (join.HasProjectionMap()) {
+		if (join.HasProjectionMap() || absl::c_any_of(join.conditions, ConditionIsVolatile)) {
 			return false;
 		}
 		if (in_recursive_cte &&
@@ -753,81 +757,6 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 			return RecursiveCTERefCanReorder(parent);
 		}
 		return true;
-	}
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-		auto &delim_join = op->Cast<LogicalComparisonJoin>();
-
-		// optimize LHS (duplicate-eliminated) child
-		RelationStats lhs_stats;
-		auto lhs_optimizer = optimizer.CreateChildOptimizer();
-		OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
-
-		// create dummy aggregation for the duplicate elimination
-		auto dummy_aggr = std::make_unique<LogicalAggregate>(TableIndex(DConstants::INVALID_INDEX - 1), TableIndex(),
-		                                              std::vector<std::unique_ptr<Expression>>());
-		dummy_aggr->grouping_sets.emplace_back();
-		for (auto &delim_col : delim_join.duplicate_eliminated_columns) {
-			dummy_aggr->grouping_sets.back().insert(ProjectionIndex(dummy_aggr->groups.size()));
-			dummy_aggr->groups.push_back(delim_col->Copy());
-		}
-		auto lhs_delim_stats = RelationStatisticsHelper::ExtractAggregationStats(*dummy_aggr, lhs_stats);
-		if (!lhs_delim_stats) {
-			stats_complete = false;
-			return false;
-		}
-
-		// optimize the other child, which will now have access to the stats
-		RelationStats rhs_stats;
-		auto rhs_optimizer = optimizer.CreateChildOptimizer();
-		rhs_optimizer.AddDelimScanStats(*lhs_delim_stats);
-		OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
-
-		RelationStats dj_stats;
-		switch (delim_join.join_type) {
-		case JoinType::LEFT:
-		case JoinType::INNER:
-		case JoinType::OUTER:
-		case JoinType::SINGLE:
-		case JoinType::MARK:
-		case JoinType::SEMI:
-		case JoinType::ANTI:
-			dj_stats = lhs_stats;
-			break;
-		case JoinType::RIGHT:
-		case JoinType::RIGHT_SEMI:
-		case JoinType::RIGHT_ANTI:
-			dj_stats = rhs_stats;
-			break;
-		default:
-			throw NotImplementedException("Unsupported join type");
-		}
-
-		if (delim_join.join_type == JoinType::SEMI || delim_join.join_type == JoinType::ANTI ||
-		    delim_join.join_type == JoinType::RIGHT_SEMI || delim_join.join_type == JoinType::RIGHT_ANTI) {
-			dj_stats.cardinality =
-			    std::max<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(dj_stats.cardinality) /
-			                                            CardinalityEstimator::DEFAULT_SEMI_ANTI_SELECTIVITY),
-			                    1);
-		}
-
-		if (!AddRelation(input_op, parent, dj_stats)) {
-			return false;
-		}
-
-		return false;
-	}
-	case LogicalOperatorType::LOGICAL_DELIM_GET: {
-		// Used to not be possible to reorder these. We added reordering (without stats) before,
-		// but ran into terrible join orders (see internal issue #596), so we removed it again
-		// We now have proper statistics for DelimGets, and get an even better query plan for #596
-		auto delim_scan_stats = optimizer.GetDelimScanStats();
-		auto rebound_stats = RelationStatisticsHelper::RebindOutputStats(delim_scan_stats, *op);
-		if (!rebound_stats) {
-			stats_complete = false;
-			return false;
-		}
-		op->SetEstimatedCardinality(delim_scan_stats.cardinality);
-		return AddRelation(input_op, parent, *rebound_stats);
 	}
 	default:
 		return false;

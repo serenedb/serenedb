@@ -18,7 +18,6 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_lookup_join.hpp"
@@ -666,7 +665,6 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		return;
 	}
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
 		if (analyze || everything_referenced) {
 			break;
@@ -918,21 +916,6 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		}
 		return;
 	}
-	case LogicalOperatorType::LOGICAL_DISTINCT: {
-		auto &distinct = op.Cast<LogicalDistinct>();
-		if (distinct.distinct_type == DistinctType::DISTINCT_ON) {
-			// distinct type references columns that need to be distinct on, so no
-			// need to implicitly reference everything.
-			break;
-		}
-		// Preserve all DISTINCT inputs without affecting sibling branches.
-		const auto previous_everything_referenced = everything_referenced;
-		everything_referenced = true;
-		LogicalOperatorVisitor::VisitOperatorExpressions(op);
-		VisitPrunableChildren(op);
-		everything_referenced = previous_everything_referenced;
-		return;
-	}
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
 		if (analyze) {
 			LogicalOperatorVisitor::VisitOperatorExpressions(op);
@@ -970,21 +953,11 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		}
 #endif
 		cte_map_entry.everything_referenced = false;
-		auto output_bindings = cte.GetColumnBindings();
-		bool has_output_references = false;
-		for (auto &binding : output_bindings) {
-			if (column_references.find(binding) != column_references.end()) {
-				has_output_references = true;
-				break;
-			}
-		}
-
-		// A materialized CTE returns the RHS/continuation columns. If this pass is allowed to prune outputs and a
-		// parent registered explicit references to those columns, use them to prune the continuation. Respect
-		// everything_referenced barriers, e.g. DML operators that rely on a fixed child schema.
-		auto prune_rhs_outputs = !everything_referenced && has_output_references;
-		RemoveUnusedColumns rhs_child_optimizer(*this, !prune_rhs_outputs);
-		if (prune_rhs_outputs) {
+		// A materialized CTE returns the RHS/continuation columns. If this pass is allowed to prune outputs, the
+		// references of the parent prune the continuation. Respect everything_referenced barriers, e.g. DML
+		// operators that rely on a fixed child schema.
+		RemoveUnusedColumns rhs_child_optimizer(*this, everything_referenced);
+		if (!everything_referenced) {
 			rhs_child_optimizer.column_references.reserve(column_references.size());
 			for (auto &entry : column_references) {
 				rhs_child_optimizer.column_references.emplace(entry.first, entry.second);
@@ -1125,9 +1098,8 @@ void RemoveUnusedColumns::PruneOperator(std::unique_ptr<LogicalOperator> &op_ref
 		root.projection_map_replacements[replaced] = {key.Cast<BoundColumnRefExpression>().Binding()};
 	}
 
-	if (!analyze &&
-	    (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN || op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
-	     op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
+	if (!analyze && (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN ||
+	                 op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
 		auto &comp_join = op.Cast<LogicalComparisonJoin>();
 		// after removing duplicate columns we may have duplicate join conditions (if the join graph is cyclical)
 		std::vector<JoinCondition> unique_conditions;

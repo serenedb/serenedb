@@ -285,7 +285,9 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 	// use a partitioned or perfect hash aggregate if possible
 	std::vector<column_t> partition_columns;
 	std::vector<idx_t> required_bits;
-	if (can_use_simple_aggregation && CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
+	const bool filters_scan = op.group_limit.filters_most_groups;
+	if (!filters_scan && can_use_simple_aggregation &&
+	    CanUsePartitionedAggregate(context, op, plan, partition_columns)) {
 		auto &group_by =
 		    Make<PhysicalPartitionedAggregate>(context, op.types, std::move(op.expressions), std::move(op.groups),
 		                                       std::move(partition_columns), op.estimated_cardinality);
@@ -293,7 +295,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalAggregate &op) {
 		return group_by;
 	}
 
-	if (CanUsePerfectHashAggregate(context, op, required_bits)) {
+	if (!filters_scan && CanUsePerfectHashAggregate(context, op, required_bits)) {
 		auto &group_by = Make<PhysicalPerfectHashAggregate>(context, op.types, std::move(op.expressions),
 		                                                    std::move(op.groups), std::move(op.group_stats),
 		                                                    std::move(required_bits), op.estimated_cardinality);

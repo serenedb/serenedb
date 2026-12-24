@@ -12,7 +12,6 @@
 #include "iresearch/optimizer/cse_optimizer.hpp"
 #include "iresearch/optimizer/cte_inlining.hpp"
 #include "iresearch/optimizer/cte_filter_pusher.hpp"
-#include "iresearch/optimizer/deliminator.hpp"
 #include "iresearch/optimizer/multi_stage_aggregate_rewriter.hpp"
 #include "iresearch/optimizer/empty_result_pullup.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
@@ -54,6 +53,7 @@
 #include "iresearch/optimizer/row_number_rewriter.hpp"
 #include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/optimizer/outer_join_simplification.hpp"
+#include "iresearch/optimizer/subquery_join_optimizer.hpp"
 #include "iresearch/optimizer/partial_aggregate_pushdown.hpp"
 #include "iresearch/optimizer/projection_pullup.hpp"
 #include "iresearch/optimizer/projection_placement.hpp"
@@ -437,12 +437,6 @@ void Optimizer::RunBuiltInOptimizers() {
 		plan = ic_rewriter.Rewrite(std::move(plan));
 	});
 
-	// removes any redundant DelimGets/DelimJoins
-	RunOptimizer(OptimizerType::DELIMINATOR, [&]() {
-		Deliminator deliminator(context);
-		plan = deliminator.Optimize(std::move(plan));
-	});
-
 	// rewrite aggregates over multiple grouping sets (ROLLUP/CUBE/GROUPING SETS) into explicit aggregate plans
 	RunOptimizer(OptimizerType::GROUPING_SETS, [&]() {
 		GroupingSetsOptimizer grouping_sets_optimizer(*this);
@@ -505,6 +499,8 @@ void Optimizer::RunBuiltInOptimizers() {
 	RunOptimizer(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN, [&]() {
 		PartialAggregatePushdown partial_aggregate_pushdown(*this);
 		partial_aggregate_pushdown.VisitOperator(plan);
+		SubqueryJoinOptimizer subquery_joins(*this, plan);
+		subquery_joins.Optimize();
 	});
 
 	RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&]() {
@@ -521,7 +517,7 @@ void Optimizer::RunBuiltInOptimizers() {
 		remove_redundant_order_keys.Optimize(*plan);
 	});
 
-	// rewrites UNNESTs in DelimJoins by moving them to the projection
+	// rewrites UNNESTs over the distinct keys of correlated rows by moving them to the projection
 	RunOptimizer(OptimizerType::UNNEST_REWRITER, [&]() {
 		UnnestRewriter unnest_rewriter;
 		plan = unnest_rewriter.Optimize(std::move(plan));

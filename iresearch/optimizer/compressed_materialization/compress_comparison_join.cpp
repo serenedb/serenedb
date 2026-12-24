@@ -164,7 +164,7 @@ void CompressedMaterialization::CompressComparisonJoin(std::unique_ptr<LogicalOp
 	}
 
 	for (auto &condition : join.conditions) {
-		if (join.conditions.size() == 1 && join.type != LogicalOperatorType::LOGICAL_DELIM_JOIN) {
+		if (join.conditions.size() == 1) {
 			const bool compressed_variant_key =
 			    condition.IsComparison() && TryCompressVariantComparisonJoinKey(condition);
 			if (compressed_variant_key) {
@@ -209,12 +209,6 @@ void CompressedMaterialization::CompressComparisonJoin(std::unique_ptr<LogicalOp
 		if (condition.IsComparison()) {
 			GetReferencedBindings(condition.GetLHS(), referenced_bindings);
 			GetReferencedBindings(condition.GetRHS(), referenced_bindings);
-		}
-	}
-
-	if (join.type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		for (auto &dec : join.duplicate_eliminated_columns) {
-			GetReferencedBindings(*dec, referenced_bindings);
 		}
 	}
 

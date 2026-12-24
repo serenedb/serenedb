@@ -1,19 +1,16 @@
 #include "iresearch/optimizer/remove_redundant_order_keys.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/function/window/window_boundaries_state.hpp"
-#include "iresearch/parser/constraints/not_null_constraint.hpp"
-#include "iresearch/parser/constraints/unique_constraint.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -32,7 +29,6 @@ public:
 private:
 	void VisitLogicalGet(LogicalGet &get);
 	void VisitLogicalAggregate(LogicalAggregate &aggr);
-	void VisitLogicalDistinct(LogicalDistinct &distinct);
 	void VisitLogicalProjection(LogicalProjection &projection);
 	void VisitLogicalOrder(LogicalOrder &order);
 
@@ -46,56 +42,7 @@ private:
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet &get) {
 	VisitOperatorChildren(get);
-
-	// the keys of any table its catalog enforces the unique constraints of - its scan produces each row once
-	auto table = get.GetTable();
-	if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
-		return;
-	}
-	irs::containers::NodeHashMap<idx_t, ColumnBinding> column_bindings;
-	for (auto &binding : get.GetColumnBindings()) {
-		auto &column_index = get.GetColumnIndex(binding);
-		if (!column_index.HasPrimaryIndex() || column_index.HasChildren() || column_index.IsVirtualColumn()) {
-			continue;
-		}
-		column_bindings.emplace(column_index.GetPrimaryIndex(), binding);
-	}
-	auto &columns = table->GetColumns();
-	auto &constraints = table->GetConstraints();
-	irs::containers::NodeHashSet<idx_t> not_null_columns;
-	for (auto &constraint : constraints) {
-		if (constraint->type == ConstraintType::NOT_NULL) {
-			not_null_columns.insert(constraint->Cast<NotNullConstraint>().index.index);
-		}
-	}
-	for (auto &constraint : constraints) {
-		if (constraint->type != ConstraintType::UNIQUE) {
-			continue;
-		}
-		auto &unique = constraint->Cast<UniqueConstraint>();
-		if (unique.IsDeferred()) {
-			continue;
-		}
-		auto &names = unique.GetColumnNames();
-		if (!unique.HasIndex() &&
-		    !absl::c_all_of(names, [&](const Identifier &name) { return columns.ColumnExists(name); })) {
-			continue;
-		}
-		column_binding_set_t key;
-		bool usable = true;
-		for (auto &column : unique.GetLogicalIndexes(columns)) {
-			auto entry = column_bindings.find(column.index);
-			if (entry == column_bindings.end() ||
-			    (!unique.IsPrimaryKey() && not_null_columns.find(column.index) == not_null_columns.end())) {
-				usable = false;
-				break;
-			}
-			key.insert(entry->second);
-		}
-		if (usable && !key.empty()) {
-			result.push_back(std::move(key));
-		}
-	}
+	result = GetUniqueKeys(get);
 }
 
 void ApplyFunctionalDependencies::VisitLogicalAggregate(LogicalAggregate &aggr) {
@@ -121,26 +68,6 @@ void ApplyFunctionalDependencies::VisitLogicalAggregate(LogicalAggregate &aggr) 
 		}
 	}
 	if (!key.empty()) {
-		result.push_back(std::move(key));
-	}
-}
-
-void ApplyFunctionalDependencies::VisitLogicalDistinct(LogicalDistinct &distinct) {
-	VisitOperatorChildren(distinct);
-
-	//	TODO: use child FDs to simplify groupings.
-	result.clear();
-
-	column_binding_set_t key;
-	bool all_columns = true;
-	for (auto &target : distinct.distinct_targets) {
-		if (target->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			all_columns = false;
-			break;
-		}
-		key.insert(target->Cast<BoundColumnRefExpression>().Binding());
-	}
-	if (all_columns && !key.empty()) {
 		result.push_back(std::move(key));
 	}
 }
@@ -357,9 +284,6 @@ void ApplyFunctionalDependencies::VisitOperator(LogicalOperator &op) {
 		break;
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 		VisitLogicalAggregate(op.Cast<LogicalAggregate>());
-		break;
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		VisitLogicalDistinct(op.Cast<LogicalDistinct>());
 		break;
 	default:
 		VisitOperatorChildren(op);

@@ -16,6 +16,27 @@ namespace duckdb {
 
 namespace {
 
+bool ComparesLikeOrderBy(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::TINYINT:
+	case LogicalTypeId::SMALLINT:
+	case LogicalTypeId::INTEGER:
+	case LogicalTypeId::BIGINT:
+	case LogicalTypeId::UTINYINT:
+	case LogicalTypeId::USMALLINT:
+	case LogicalTypeId::UINTEGER:
+	case LogicalTypeId::FLOAT:
+	case LogicalTypeId::DOUBLE:
+	case LogicalTypeId::DECIMAL:
+	case LogicalTypeId::DATE:
+	case LogicalTypeId::TIMESTAMP:
+	case LogicalTypeId::TIMESTAMP_TZ:
+		return true;
+	default:
+		return false;
+	}
+}
+
 template <bool LAST, bool SKIP_NULLS>
 std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	if (!input.aggregate.GetOrderBys()) {
@@ -24,25 +45,25 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput &input) {
 	auto aggregate = irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
 	FunctionBinder binder(input.context);
-	std::vector<std::unique_ptr<Expression>> sort_children;
-	for (auto &order : aggregate->GetOrderBysMutable()->orders) {
-		sort_children.emplace_back(std::move(order.expression));
-		sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
+	auto children = std::move(aggregate->GetChildrenMutable());
+	const char *function_name;
+	auto &orders = aggregate->GetOrderBysMutable()->orders;
+	const bool nulls_lose = (orders[0].null_order == OrderByNullType::NULLS_LAST) != LAST;
+	if (!SKIP_NULLS && orders.size() == 1 && nulls_lose && ComparesLikeOrderBy(orders[0].expression->GetReturnType())) {
+		const bool smallest = (orders[0].type == OrderType::ASCENDING) != LAST;
+		function_name = smallest ? "arg_min_nulls_last" : "arg_max_nulls_last";
+		children.push_back(std::move(orders[0].expression));
+	} else {
+		std::vector<std::unique_ptr<Expression>> sort_children;
+		for (auto &order : orders) {
+			sort_children.emplace_back(std::move(order.expression));
+			sort_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order.GetOrderModifier())));
+		}
+		children.push_back(
+		    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(sort_children)));
+		function_name = LAST ? "arg_max_null" : SKIP_NULLS ? "arg_min" : "arg_min_null";
 	}
 	aggregate->GetOrderBysMutable().reset();
-
-	auto sort_key = binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(sort_children));
-
-	auto children = std::move(aggregate->GetChildrenMutable());
-	children.emplace_back(std::move(sort_key));
-	const char *function_name;
-	if (LAST) {
-		function_name = "arg_max_null";
-	} else if (SKIP_NULLS) {
-		function_name = "arg_min";
-	} else {
-		function_name = "arg_min_null";
-	}
 
 	auto &entry = Catalog::GetBuiltinEntry<AggregateFunctionCatalogEntry>(input.context, Identifier(function_name));
 	std::vector<LogicalType> child_types;

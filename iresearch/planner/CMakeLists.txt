@@ -29,11 +29,13 @@ add_library_unity(
   binder_privileges.cpp
   bind_context.cpp
   planner.cpp
+  single_row_check.cpp
   statement_preprocessor.cpp
   logical_operator_deep_copy.cpp
   logical_operator_visitor.cpp
   table_filter_set.cpp
-  table_filter_state.cpp)
+  table_filter_state.cpp
+  unique_keys.cpp)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_planner>
     PARENT_SCOPE)

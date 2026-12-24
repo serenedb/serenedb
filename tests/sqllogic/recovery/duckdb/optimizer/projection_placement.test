@@ -356,7 +356,7 @@ logical_opt	<!REGEX>:.*ANTI.*PROJECTION.*Expressions:([^\n]*\n){0,8}[^\n]*[ ,]s[
 
 # MARK joins remain placement barriers
 query
-EXPLAIN SELECT s, i IN (SELECT i FROM placement_fact) AS matched
+EXPLAIN SELECT s, i IN (SELECT nullif(i, 5) FROM placement_fact) AS matched
 FROM (SELECT i, substring(v, 1, 20) AS s FROM placement_dimension) d;
 ----
 logical_opt	<REGEX>:.*MARK.*PROJECTION.*Expressions:([^\n]*\n){0,8}[^\n]*[ ,]s[ ,│].*

@@ -42,10 +42,6 @@ const ColumnList &IcebergTableSchemaVersion::GetColumns() const {
 	return columns;
 }
 
-std::unique_ptr<BaseStatistics> IcebergTableSchemaVersion::GetStatistics(ClientContext &context, column_t column_id) {
-	return nullptr;
-}
-
 void IcebergTableSchemaVersion::PrepareIcebergScanFromEntry(ClientContext &context) const {
 	table_info.LoadCredentials(context);
 }

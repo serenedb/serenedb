@@ -18,8 +18,6 @@ namespace duckdb {
 class ClientContext;
 class LogicalAggregate;
 class LogicalColumnDataGet;
-class LogicalDelimGet;
-class LogicalDistinct;
 class LogicalDummyScan;
 class LogicalEmptyResult;
 class LogicalExpressionGet;
@@ -34,7 +32,6 @@ public:
 public:
 	static idx_t InspectTableFilter(idx_t cardinality, const TableFilter &filter, BaseStatistics &base_stats);
 	static RelationStats ExtractGetStats(LogicalGet &get, ClientContext &context);
-	static RelationStats ExtractDelimGetStats(LogicalDelimGet &delim_get, ClientContext &context);
 	static RelationStats ExtractDummyScanStats(LogicalDummyScan &dummy_scan, ClientContext &context);
 	static RelationStats ExtractExpressionGetStats(LogicalExpressionGet &expression_get, ClientContext &context);
 	static RelationStats ExtractColumnDataGetStats(LogicalColumnDataGet &column_data_get, ClientContext &context);
@@ -46,7 +43,6 @@ public:
 	static std::optional<RelationStats> ExtractAggregationStats(LogicalAggregate &aggregate,
 	                                                       const RelationStats &child_stats);
 	static std::optional<RelationStats> ExtractWindowStats(LogicalWindow &window, const RelationStats &child_stats);
-	static std::optional<RelationStats> ExtractDistinctStats(LogicalDistinct &distinct, const RelationStats &child_stats);
 	static RelationStats ExtractEmptyResultStats(LogicalEmptyResult &empty);
 	static std::optional<RelationStats> ProjectOutputStats(const RelationStats &stats, LogicalOperator &op);
 	static std::optional<RelationStats> RebindOutputStats(const RelationStats &stats, LogicalOperator &op);

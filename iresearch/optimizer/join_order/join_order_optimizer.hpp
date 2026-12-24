@@ -28,9 +28,6 @@ public:
 	bool AddMaterializedCTEStats(TableIndex index, RelationStats &&stats);
 	void RemoveMaterializedCTEStats(TableIndex index);
 	RelationStats GetMaterializedCTEStats(TableIndex index);
-	//! Adds/gets delim scan stats
-	void AddDelimScanStats(RelationStats &stats);
-	RelationStats GetDelimScanStats();
 
 private:
 	struct CTEScopes {
@@ -55,9 +52,6 @@ private:
 	expression_map_t<std::vector<FilterInfo *>> equivalence_sets;
 
 	irs::containers::NodeHashSet<std::string> join_nodes_in_full_plan;
-
-	//! Stats of Delim Scans of the Delim Join that is currently being optimized
-	optional_ptr<RelationStats> delim_scan_stats;
 
 public:
 	irs::containers::NodeHashSet<TableIndex> &recursive_cte_indexes;

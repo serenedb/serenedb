@@ -29,8 +29,8 @@ add_library_unity(
   cte_join_filter_pusher.cpp
   cte_runtime_filter_pushdown.cpp
   cte_inlining.cpp
-  deliminator.cpp
   multi_stage_aggregate_rewriter.cpp
+  subquery_join_optimizer.cpp
   expression_heuristics.cpp
   expression_rewriter.cpp
   filter_statistics.cpp

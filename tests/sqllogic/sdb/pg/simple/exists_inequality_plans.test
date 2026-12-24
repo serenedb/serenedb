@@ -1,0 +1,127 @@
+# EXISTS with one inequality takes time linear in its inputs, with or without an equality, however often a key repeats.
+
+control substitution on
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE many AS SELECT i AS id, (i % 20)::INT AS k, 7::INT AS v FROM range(1000000) r(i);
+
+
+statement ok
+CREATE TABLE few AS SELECT i AS id, (i % 20)::INT AS k, 7::INT AS w FROM range(100000) r(i);
+
+
+statement ok
+SET max_execution_time = 10000 * ${SDB_SLOWDOWN};
+
+
+# No row has another value in its group, so nothing matches and no comparison ends early.
+
+query
+SELECT count(*) AS n FROM many o WHERE EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v <> o.v);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM few o WHERE EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v <> o.w);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM few o WHERE NOT EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v > o.w);
+----
+n
+100000
+
+
+query
+SELECT count(*) AS n FROM few o WHERE NOT EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v <> o.w AND i.id > 10);
+----
+n
+100000
+
+
+query
+SELECT count(*) AS n FROM few o WHERE EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.id < o.id);
+----
+n
+99980
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS n FROM (SELECT EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v <> o.w) AS found FROM few o) s;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM few o WHERE o.id < 0 OR EXISTS (SELECT 1 FROM many i WHERE i.k = o.k AND i.v > o.w);
+----
+n
+0
+
+
+# Without an equality all rows share one group.
+
+query
+SELECT count(*) AS n FROM few o WHERE EXISTS (SELECT 1 FROM many i WHERE i.v <> o.w);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM many o WHERE NOT EXISTS (SELECT 1 FROM few i WHERE i.id > o.id);
+----
+n
+900001
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS n FROM (SELECT EXISTS (SELECT 1 FROM many i WHERE i.v > o.w) AS found FROM few o) s;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM few o ANTI JOIN many i ON o.w <> i.v;
+----
+n
+100000
+
+
+# The join itself keeps only the rows that decide the inequality, also when the plan has no bounds to join.
+
+statement ok
+SET disabled_optimizers = 'partial_aggregate_pushdown';
+
+
+query
+SELECT count(*) AS n FROM many o WHERE EXISTS (SELECT 1 FROM few i WHERE i.k = o.k AND i.w <> o.v);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM many o WHERE NOT EXISTS (SELECT 1 FROM few i WHERE i.k::TEXT = o.k::TEXT AND i.w < o.v);
+----
+n
+1000000
+
+
+statement ok
+RESET disabled_optimizers;
+
+
+statement ok
+RESET max_execution_time;

@@ -12,8 +12,6 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "GET";
 	case LogicalOperatorType::LOGICAL_CHUNK_GET:
 		return "CHUNK_GET";
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-		return "DELIM_GET";
 	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
 		return "EMPTY_RESULT";
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
@@ -26,8 +24,6 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "DEPENDENT_JOIN";
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		return "COMPARISON_JOIN";
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-		return "DELIM_JOIN";
 	case LogicalOperatorType::LOGICAL_PROJECTION:
 		return "PROJECTION";
 	case LogicalOperatorType::LOGICAL_FILTER:
@@ -68,8 +64,6 @@ std::string_view LogicalOperatorToString(LogicalOperatorType type) {
 		return "INTERSECT";
 	case LogicalOperatorType::LOGICAL_INSERT:
 		return "INSERT";
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return "DISTINCT";
 	case LogicalOperatorType::LOGICAL_DELETE:
 		return "DELETE";
 	case LogicalOperatorType::LOGICAL_UPDATE:

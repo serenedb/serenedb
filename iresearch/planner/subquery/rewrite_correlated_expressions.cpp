@@ -22,20 +22,6 @@ void RewriteCorrelatedExpressions::Rewrite(LogicalOperator &op, column_binding_m
 	rewriter.VisitOperator(op);
 }
 
-void RewriteCorrelatedExpressions::RewriteJoinOperands(LogicalComparisonJoin &join,
-                                                       column_binding_map_t<ColumnBinding> left_binding_map,
-                                                       column_binding_map_t<ColumnBinding> right_binding_map,
-                                                       column_binding_map_t<ColumnBinding> &correlated_aliases) {
-	RewriteCorrelatedExpressions left_rewriter(std::move(left_binding_map), correlated_aliases);
-	RewriteCorrelatedExpressions right_rewriter(std::move(right_binding_map), correlated_aliases);
-	for (auto &condition : join.conditions) {
-		if (condition.IsComparison()) {
-			left_rewriter.VisitExpression(&condition.LeftReference());
-			right_rewriter.VisitExpression(&condition.RightReference());
-		}
-	}
-}
-
 void RewriteCorrelatedExpressions::RegisterCorrelatedBinding(const ColumnBinding &source_binding,
                                                              const ColumnBinding &target_binding) {
 	auto source_entry = correlated_aliases.find(source_binding);

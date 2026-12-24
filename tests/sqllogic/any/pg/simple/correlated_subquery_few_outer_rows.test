@@ -1,0 +1,294 @@
+# Few outer rows and a large table in the subquery: the join reads only the rows that share a key with an outer row.
+
+statement ok
+CREATE TABLE fo_big AS SELECT i AS id, i % 40000 AS k, 'the key of row ' || (i % 40000) AS name, i % 7 AS v FROM generate_series(0, 119999) r(i);
+
+
+statement ok
+CREATE TABLE fo_few AS SELECT i AS id, CASE WHEN i % 5 = 4 THEN NULL ELSE i * 997 END AS k, 'the key of row ' || (i * 997) AS name, i % 4 AS v FROM generate_series(0, 59) r(i);
+
+
+statement ok
+CREATE TABLE fo_kind AS SELECT i AS v, 'the kind of number ' || i AS kind, i * 10 AS id FROM generate_series(0, 3) r(i);
+
+
+query
+SELECT o.id, (SELECT count(*) FROM fo_big b WHERE b.k = o.k AND b.v <> o.v) AS n, (SELECT b.name FROM fo_big b WHERE b.id = o.k AND b.v > o.v) AS name FROM fo_few o ORDER BY o.id;
+----
+id	n	name
+0	2	NULL
+1	3	the key of row 997
+2	3	the key of row 1994
+3	3	NULL
+4	0	NULL
+5	2	NULL
+6	3	the key of row 5982
+7	3	NULL
+8	2	the key of row 7976
+9	0	NULL
+10	2	NULL
+11	3	the key of row 10967
+12	3	the key of row 11964
+13	2	the key of row 12961
+14	0	NULL
+15	2	NULL
+16	3	the key of row 15952
+17	3	the key of row 16949
+18	2	the key of row 17946
+19	0	NULL
+20	3	the key of row 19940
+21	3	NULL
+22	3	the key of row 21934
+23	2	the key of row 22931
+24	0	NULL
+25	3	the key of row 24925
+26	3	NULL
+27	3	the key of row 26919
+28	2	NULL
+29	0	NULL
+30	3	the key of row 29910
+31	3	NULL
+32	2	the key of row 31904
+33	2	NULL
+34	0	NULL
+35	3	NULL
+36	2	the key of row 35892
+37	2	the key of row 36889
+38	2	NULL
+39	0	NULL
+40	3	the key of row 39880
+41	0	the key of row 877
+42	0	NULL
+43	0	NULL
+44	0	NULL
+45	0	the key of row 4865
+46	0	the key of row 5862
+47	0	NULL
+48	0	the key of row 7856
+49	0	NULL
+50	0	the key of row 9850
+51	0	the key of row 10847
+52	0	the key of row 11844
+53	0	the key of row 12841
+54	0	NULL
+55	0	the key of row 14835
+56	0	NULL
+57	0	the key of row 16829
+58	0	the key of row 17826
+59	0	NULL
+
+
+query
+SELECT o.id, EXISTS (SELECT 1 FROM fo_big b WHERE b.k = o.k AND b.v < o.v) AS less, o.name IN (SELECT b.name FROM fo_big b WHERE b.v = 3) AS found FROM fo_few o ORDER BY o.id;
+----
+id	less	found
+0	f	f
+1	t	t
+2	t	t
+3	t	f
+4	f	f
+5	f	t
+6	t	f
+7	t	f
+8	f	t
+9	f	t
+10	f	f
+11	t	f
+12	f	t
+13	f	f
+14	f	f
+15	t	t
+16	f	t
+17	f	f
+18	t	f
+19	f	t
+20	f	f
+21	t	f
+22	t	t
+23	t	t
+24	f	f
+25	t	f
+26	t	t
+27	t	f
+28	f	f
+29	f	t
+30	t	t
+31	t	f
+32	f	f
+33	f	t
+34	f	f
+35	t	f
+36	f	t
+37	f	t
+38	f	f
+39	f	f
+40	f	t
+41	f	f
+42	f	f
+43	f	f
+44	f	f
+45	f	f
+46	f	f
+47	f	f
+48	f	f
+49	f	f
+50	f	f
+51	f	f
+52	f	f
+53	f	f
+54	f	f
+55	f	f
+56	f	f
+57	f	f
+58	f	f
+59	f	f
+
+
+# The outer side is a join, and what the subqueries do not read is read above them.
+
+query
+SELECT o.id, f.kind, f.id AS kind_id, o.name, (SELECT b.name FROM fo_big b WHERE b.id = o.k AND b.v <> f.id) AS big_name, EXISTS (SELECT 1 FROM fo_big b WHERE b.name = o.name AND b.v < f.v) AS less FROM fo_few o JOIN fo_kind f ON f.v = o.v WHERE o.id < 24 ORDER BY o.id;
+----
+id	kind	kind_id	name	big_name	less
+0	the kind of number 0	0	the key of row 0	NULL	f
+1	the kind of number 1	10	the key of row 997	the key of row 997	t
+2	the kind of number 2	20	the key of row 1994	the key of row 1994	t
+3	the kind of number 3	30	the key of row 2991	the key of row 2991	t
+4	the kind of number 0	0	the key of row 3988	NULL	f
+5	the kind of number 1	10	the key of row 4985	the key of row 4985	f
+6	the kind of number 2	20	the key of row 5982	the key of row 5982	t
+7	the kind of number 3	30	the key of row 6979	the key of row 6979	t
+8	the kind of number 0	0	the key of row 7976	the key of row 7976	f
+9	the kind of number 1	10	the key of row 8973	NULL	f
+10	the kind of number 2	20	the key of row 9970	the key of row 9970	f
+11	the kind of number 3	30	the key of row 10967	the key of row 10967	t
+12	the kind of number 0	0	the key of row 11964	the key of row 11964	f
+13	the kind of number 1	10	the key of row 12961	the key of row 12961	f
+14	the kind of number 2	20	the key of row 13958	NULL	t
+15	the kind of number 3	30	the key of row 14955	the key of row 14955	t
+16	the kind of number 0	0	the key of row 15952	the key of row 15952	f
+17	the kind of number 1	10	the key of row 16949	the key of row 16949	f
+18	the kind of number 2	20	the key of row 17946	the key of row 17946	t
+19	the kind of number 3	30	the key of row 18943	NULL	t
+20	the kind of number 0	0	the key of row 19940	the key of row 19940	f
+21	the kind of number 1	10	the key of row 20937	the key of row 20937	t
+22	the kind of number 2	20	the key of row 21934	the key of row 21934	t
+23	the kind of number 3	30	the key of row 22931	the key of row 22931	t
+
+
+query
+SELECT f.kind, count(*) AS n, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM fo_big b WHERE b.name = o.name AND b.v > f.v)) AS greater FROM fo_kind f JOIN fo_few o ON f.v = o.v GROUP BY f.kind ORDER BY f.kind;
+----
+kind	n	greater
+the kind of number 0	15	11
+the kind of number 1	15	10
+the kind of number 2	15	10
+the kind of number 3	15	10
+
+
+query
+SELECT o.id, o.k FROM fo_few o WHERE o.name IN (SELECT b.name FROM fo_big b WHERE b.v = 5) OR o.id % 20 = 1 ORDER BY o.id;
+----
+id	k
+1	997
+4	NULL
+5	4985
+8	7976
+11	10967
+12	11964
+15	14955
+18	17946
+19	NULL
+21	20937
+22	21934
+25	24925
+26	25922
+29	NULL
+32	31904
+33	32901
+36	35892
+39	NULL
+40	39880
+41	40877
+
+
+query
+SELECT o.id, (SELECT (SELECT max(x.id) FROM fo_big x WHERE x.k = b.k AND x.v <> o.v) FROM fo_big b WHERE b.id = o.k AND b.v >= o.v) AS nested FROM fo_few o ORDER BY o.id;
+----
+id	nested
+0	80000
+1	80997
+2	81994
+3	NULL
+4	NULL
+5	84985
+6	85982
+7	NULL
+8	47976
+9	NULL
+10	89970
+11	90967
+12	91964
+13	52961
+14	NULL
+15	94955
+16	95952
+17	96949
+18	57946
+19	NULL
+20	99940
+21	NULL
+22	101934
+23	62931
+24	NULL
+25	104925
+26	NULL
+27	106919
+28	107916
+29	NULL
+30	109910
+31	NULL
+32	111904
+33	112901
+34	NULL
+35	NULL
+36	75892
+37	116889
+38	117886
+39	NULL
+40	119880
+41	80877
+42	NULL
+43	82871
+44	NULL
+45	84865
+46	85862
+47	NULL
+48	87856
+49	NULL
+50	89850
+51	90847
+52	91844
+53	92841
+54	NULL
+55	94835
+56	95832
+57	96829
+58	97826
+59	NULL
+
+
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT o.id, (SELECT b.id FROM fo_big b WHERE b.k = o.k AND b.v <> o.v) AS several FROM fo_few o;
+
+
+statement ok
+DROP TABLE fo_big;
+
+
+statement ok
+DROP TABLE fo_few;
+
+
+statement ok
+DROP TABLE fo_kind;

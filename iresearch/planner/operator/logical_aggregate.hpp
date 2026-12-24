@@ -60,6 +60,7 @@ public:
 
 	const Expression &GetExpression(ColumnBinding binding) const;
 	const Expression &GetGroupExpression(ProjectionIndex group_index) const;
+	bool IgnoresDuplicates() const;
 
 protected:
 	void ResolveTypes() override;

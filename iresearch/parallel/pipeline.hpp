@@ -71,8 +71,6 @@ public:
 	~PipelineBuildState(); // NOLINT: PipelineBuildStateData is incomplete here
 
 public:
-	//! Duplicate eliminated join scan dependencies
-	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> delim_join_dependencies;
 	//! Materialized CTE scan dependencies
 	reference_map_t<const PhysicalOperator, std::reference_wrapper<Pipeline>> cte_dependencies;
 

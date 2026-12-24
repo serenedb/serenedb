@@ -7,6 +7,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
@@ -990,15 +991,10 @@ static void ApplyPlacementGroup(Optimizer &optimizer, column_binding_map_t<std::
 	}
 }
 
-static void OptimizeOperator(Optimizer &optimizer, column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map,
-                             std::unique_ptr<LogicalOperator> &op) {
-	for (auto &child : op->children) {
-		OptimizeOperator(optimizer, statistics_map, child);
-	}
-	if (op->type != LogicalOperatorType::LOGICAL_PROJECTION) {
-		return;
-	}
-	auto &projection = op->Cast<LogicalProjection>();
+static bool PlaceExpressions(Optimizer &optimizer,
+                             column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map,
+                             LogicalProjection &projection) {
+	bool placed = false;
 	while (true) {
 		PlacementGroup group;
 		auto reference_counts = CountReferencingExpressions(projection);
@@ -1015,9 +1011,59 @@ static void OptimizeOperator(Optimizer &optimizer, column_binding_map_t<std::uni
 			}
 		}
 		if (group.placements.empty()) {
-			break;
+			return placed;
 		}
 		ApplyPlacementGroup(optimizer, statistics_map, projection, group);
+		placed = true;
+	}
+}
+
+static void PlaceDistinctKeys(Optimizer &optimizer,
+                              column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map,
+                              LogicalAggregate &aggregate) {
+	auto &child = aggregate.children[0];
+	if (!aggregate.expressions.empty() || !IsEligibleJoin(*child) ||
+	    absl::c_all_of(aggregate.groups, [](const std::unique_ptr<Expression> &group) {
+		    return group->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF;
+	    })) {
+		return;
+	}
+	const auto table_index = optimizer.binder.GenerateTableIndex();
+	std::vector<std::unique_ptr<Expression>> keys;
+	for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
+		keys.push_back(aggregate.groups[group_idx]->Copy());
+		if (group_idx < aggregate.group_stats.size() && aggregate.group_stats[group_idx]) {
+			statistics_map[ColumnBinding(table_index, ProjectionIndex(group_idx))] =
+			    aggregate.group_stats[group_idx]->ToUnique();
+		}
+	}
+	auto projection = std::make_unique<LogicalProjection>(table_index, std::move(keys));
+	if (child->has_estimated_cardinality) {
+		projection->SetEstimatedCardinality(child->estimated_cardinality);
+	}
+	projection->children.push_back(std::move(child));
+	if (!PlaceExpressions(optimizer, statistics_map, *projection)) {
+		child = std::move(projection->children[0]);
+		return;
+	}
+	for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
+		auto &group = aggregate.groups[group_idx];
+		group = std::make_unique<BoundColumnRefExpression>(group->GetReturnType(),
+		                                                   ColumnBinding(table_index, ProjectionIndex(group_idx)));
+	}
+	child = std::move(projection);
+}
+
+static void OptimizeOperator(Optimizer &optimizer,
+                             column_binding_map_t<std::unique_ptr<BaseStatistics>> &statistics_map,
+                             std::unique_ptr<LogicalOperator> &op) {
+	for (auto &child : op->children) {
+		OptimizeOperator(optimizer, statistics_map, child);
+	}
+	if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+		PlaceExpressions(optimizer, statistics_map, op->Cast<LogicalProjection>());
+	} else if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+		PlaceDistinctKeys(optimizer, statistics_map, op->Cast<LogicalAggregate>());
 	}
 }
 

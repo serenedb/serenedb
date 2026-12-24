@@ -181,7 +181,6 @@ WHERE nn.wh IS NOT NULL;
 logical_opt	<REGEX>:.*Join Type: MARK.*wh IS DISTINCT FROM wh.*
 
 # INNER joins do not introduce NULLs and retain the same optimization.
-# serened keeps the duplicate-eliminated join here, so its MARK join matches wh with IS NOT DISTINCT FROM: https://github.com/serenedb/serenedb/issues/3695
 query
 EXPLAIN
 SELECT ids.id, nn.wh,
@@ -194,7 +193,7 @@ SELECT ids.id, nn.wh,
 FROM ids
 JOIN nn ON ids.id = nn.k;
 ----
-logical_opt	<REGEX>:.*Join Type: MARK.*wh IS NOT DISTINCT FROM wh.*
+logical_opt	<REGEX>:.*Join Type: MARK.*wh IS DISTINCT FROM wh.*
 
 # Nested equality follows PostgreSQL composite semantics: NULL children compare equal.
 # Delimiter join elimination must preserve those semantics.

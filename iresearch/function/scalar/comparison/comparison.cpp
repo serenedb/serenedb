@@ -1,3 +1,4 @@
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
@@ -164,6 +165,12 @@ bool BoundComparisonExpression::IsComparison(ExpressionType type) {
 	default:
 		return false;
 	}
+}
+
+bool BoundComparisonExpression::EqualityPreservesValueRepresentation(const LogicalType &type) {
+	return !TypeVisitor::Contains(type, [](const LogicalType &child) {
+		return child.IsFloating() || child.id() == LogicalTypeId::INTERVAL || child.id() == LogicalTypeId::VARIANT;
+	});
 }
 
 bool BoundComparisonExpression::IsComparison(const Expression &expr) {

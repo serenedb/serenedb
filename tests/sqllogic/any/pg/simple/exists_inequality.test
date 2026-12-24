@@ -1,0 +1,274 @@
+# EXISTS and NOT EXISTS with an equality and one inequality. The answers do not depend on how the keys and the values
+# are typed or on how often the rows repeat, so every combination has the same expected result.
+
+control substitution on
+
+statement ok
+CREATE TABLE ei_base(k INT, v INT);
+
+
+statement ok
+INSERT INTO ei_base VALUES
+  (1, 5), (1, 5), (1, 5),
+  (2, 3), (2, 7),
+  (3, NULL), (3, NULL),
+  (4, NULL), (4, 6),
+  (5, 1), (5, 2), (5, 3), (5, 9),
+  (NULL, 5);
+
+
+statement ok
+CREATE TABLE eo_base(id INT, k INT, w INT);
+
+
+statement ok
+INSERT INTO eo_base SELECT row_number() OVER (ORDER BY k NULLS LAST, w NULLS LAST), k, w
+FROM (VALUES (1), (2), (3), (4), (5), (6), (NULL)) a(k), (VALUES (0), (3), (5), (6), (9), (10), (NULL)) b(w);
+
+
+statement ok
+CREATE TABLE eo_1 AS SELECT id, k AS k_small, k::bigint * 1000000007 AS k_wide, 'key number ' || k AS k_text,
+  w::smallint AS v_smallint, w::numeric / 7 AS v_numeric, w::double precision AS v_double,
+  'a common prefix ' || lpad(w::text, 8, '0') AS v_text, DATE '2000-01-01' + w AS v_date,
+  make_interval(days => w) AS v_interval
+FROM eo_base, generate_series(1, 1);
+
+
+statement ok
+CREATE TABLE eo_60 AS SELECT id, k AS k_small, k::bigint * 1000000007 AS k_wide, 'key number ' || k AS k_text,
+  w::smallint AS v_smallint, w::numeric / 7 AS v_numeric, w::double precision AS v_double,
+  'a common prefix ' || lpad(w::text, 8, '0') AS v_text, DATE '2000-01-01' + w AS v_date,
+  make_interval(days => w) AS v_interval
+FROM eo_base, generate_series(1, 60);
+
+
+statement ok
+CREATE TABLE ei_1 AS SELECT k AS k_small, k::bigint * 1000000007 AS k_wide, 'key number ' || k AS k_text,
+  v::smallint AS v_smallint, v::numeric / 7 AS v_numeric, v::double precision AS v_double,
+  'a common prefix ' || lpad(v::text, 8, '0') AS v_text, DATE '2000-01-01' + v AS v_date,
+  make_interval(days => v) AS v_interval
+FROM ei_base, generate_series(1, 1);
+
+
+statement ok
+CREATE TABLE ei_500 AS SELECT k AS k_small, k::bigint * 1000000007 AS k_wide, 'key number ' || k AS k_text,
+  v::smallint AS v_smallint, v::numeric / 7 AS v_numeric, v::double precision AS v_double,
+  'a common prefix ' || lpad(v::text, 8, '0') AS v_text, DATE '2000-01-01' + v AS v_date,
+  make_interval(days => v) AS v_interval
+FROM ei_base, generate_series(1, 500);
+
+
+foreach key small wide text
+
+foreach type smallint numeric double text date interval
+
+query
+SELECT * FROM (
+  SELECT 1 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 2 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 3 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 4 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 5 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 6 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 7 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 8 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 9 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})
+  UNION ALL
+  SELECT 10 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})) s ORDER BY q;
+----
+q	n	ids
+1	22	392
+2	27	833
+3	13	232
+4	36	993
+5	16	293
+6	33	932
+7	14	274
+8	35	951
+9	17	311
+10	32	914
+
+endloop
+
+endloop
+
+
+foreach key small wide text
+
+foreach type smallint numeric double text date interval
+
+query
+SELECT * FROM (
+  SELECT 1 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 2 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 3 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 4 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 5 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 6 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 7 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 8 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 9 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})
+  UNION ALL
+  SELECT 10 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_60 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_1 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})) s ORDER BY q;
+----
+q	n	ids
+1	22	392
+2	27	833
+3	13	232
+4	36	993
+5	16	293
+6	33	932
+7	14	274
+8	35	951
+9	17	311
+10	32	914
+
+endloop
+
+endloop
+
+
+foreach key small wide text
+
+foreach type smallint numeric double text date interval
+
+query
+SELECT * FROM (
+  SELECT 1 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 2 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <> ei.v_${type})
+  UNION ALL
+  SELECT 3 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 4 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} < ei.v_${type})
+  UNION ALL
+  SELECT 5 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 6 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} <= ei.v_${type})
+  UNION ALL
+  SELECT 7 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 8 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} > ei.v_${type})
+  UNION ALL
+  SELECT 9 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})
+  UNION ALL
+  SELECT 10 AS q, count(DISTINCT id) AS n, sum(DISTINCT id) AS ids FROM eo_1 eo WHERE NOT EXISTS (
+    SELECT 1 FROM ei_500 ei WHERE ei.k_${key} = eo.k_${key} AND eo.v_${type} >= ei.v_${type})) s ORDER BY q;
+----
+q	n	ids
+1	22	392
+2	27	833
+3	13	232
+4	36	993
+5	16	293
+6	33	932
+7	14	274
+8	35	951
+9	17	311
+10	32	914
+
+endloop
+
+endloop
+
+
+# Values that are equal but written differently, NaN and infinity.
+
+statement ok
+CREATE TABLE sp(k INT, d DOUBLE PRECISION, i INTERVAL, t TIMESTAMP);
+
+
+statement ok
+INSERT INTO sp VALUES
+  (1, 0.0, '1 mon', 'infinity'), (1, '-0.0', '30 days', 'infinity'),
+  (2, 'NaN', '1 day', '-infinity'), (2, 'NaN', '24 hours', '-infinity'),
+  (3, 'infinity', '1 mon', 'infinity'), (3, 'NaN', '31 days', '2000-01-01');
+
+
+query
+SELECT * FROM (
+  SELECT 1 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.d <> s.d)
+  UNION ALL
+  SELECT 2 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.d < s.d)
+  UNION ALL
+  SELECT 3 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.d >= s.d)
+  UNION ALL
+  SELECT 4 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.i <> s.i)
+  UNION ALL
+  SELECT 5 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.i > s.i)
+  UNION ALL
+  SELECT 6 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.t <> s.t)
+  UNION ALL
+  SELECT 7 AS q, count(*) AS n FROM sp o WHERE EXISTS (SELECT 1 FROM sp s WHERE s.k = o.k AND o.t < s.t)) x ORDER BY q;
+----
+q	n
+1	2
+2	1
+3	6
+4	2
+5	1
+6	2
+7	1
+
+
+# A key that is NULL on both sides matches when the query says so.
+
+query
+SELECT count(*) AS n FROM eo_base o
+WHERE EXISTS (SELECT 1 FROM ei_base i WHERE i.k IS NOT DISTINCT FROM o.k AND i.v <> o.w);
+----
+n
+27
+
+
+query
+SELECT count(*) AS n FROM eo_base o
+WHERE NOT EXISTS (SELECT 1 FROM ei_base i WHERE i.k IS NOT DISTINCT FROM o.k AND i.v < o.w);
+----
+n
+32

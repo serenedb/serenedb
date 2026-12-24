@@ -133,12 +133,14 @@
       {
         "id": 206,
         "name": "delim_flipped",
-        "type": "bool"
+        "type": "bool",
+        "status": "deleted"
       },
       {
         "id": 207,
         "name": "duplicate_eliminated_columns",
-        "type": "std::vector<std::unique_ptr<ParsedExpression>>"
+        "type": "std::vector<std::unique_ptr<ParsedExpression>>",
+        "status": "deleted"
       },
       {
         "id": 208,

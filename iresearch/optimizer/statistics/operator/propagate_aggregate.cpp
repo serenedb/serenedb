@@ -487,13 +487,18 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	node_stats = PropagateStatistics(aggr.children[0]);
 
 	// handle the groups: simply propagate statistics and assign the stats to the group binding
-	aggr.group_stats.resize(aggr.groups.size());
+	const bool annotate = mode == StatisticsPropagationMode::FULL;
+	if (annotate) {
+		aggr.group_stats.resize(aggr.groups.size());
+	}
 	for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
 		auto stats = PropagateExpression(aggr.groups[group_idx]);
 		if (stats && GroupingSetCanIntroduceNull(aggr, group_idx)) {
 			stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
 		}
-		aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
+		if (annotate) {
+			aggr.group_stats[group_idx] = stats ? stats->ToUnique() : nullptr;
+		}
 		if (!stats) {
 			continue;
 		}
@@ -540,7 +545,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 			}
 		}
 	}
-	aggr.distinct_validity = distinct_validity;
+	if (annotate) {
+		aggr.distinct_validity = distinct_validity;
+	}
 
 	const auto is_ungrouped = aggr.groups.empty();
 	const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);

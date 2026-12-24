@@ -21,7 +21,6 @@
 #include "iresearch/iceberg/planning/iceberg_planner.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/markdown/markdown_reader.hpp"
-#include "iresearch/optimizer/cte_filter_pusher.hpp"
 #include "iresearch/postgres/storage/postgres_optimizer.hpp"
 #include "iresearch/spatial/operators/spatial_operator_extension.hpp"
 #include "iresearch/spatial/operators/spatial_join_optimizer.hpp"
@@ -84,7 +83,6 @@ std::unique_ptr<TableRef> ReplaceTableRef(ClientContext &context, ReplacementSca
 
 void RunSearchConstantFolding(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
 #ifndef IRESEARCH_BENCH
-	CTEFilterPusher::ClearDependencies(*plan);
 	FoldSearchConstants(input, plan);
 #endif
 }

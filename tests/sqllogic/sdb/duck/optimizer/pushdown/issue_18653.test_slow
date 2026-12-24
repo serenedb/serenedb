@@ -16,13 +16,14 @@ create index test_table_id_idx on test_table(id);
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened's index on id answers id = 87100 inside the scan, which EXPLAIN ANALYZE shows as the scan's Index Filter (docs/analytics/performance/query-plans.md)
 query
 explain analyze
 select id, value
 from test_table
 cross join unnest(values) as values(value) where id = 87100;
 ----
-analyzed_plan	<REGEX>:(.*DELIM_JOIN.*FILTER.*)|(.*UNNEST.*FILTER.*)
+analyzed_plan	<REGEX>:.*UNNEST.*TABLE_SCAN.*Field: id\(numeric\).*Value: 87100.*
 
 query
 select id, value
@@ -41,7 +42,7 @@ from test_table t
 left join lateral unnest(t.values) as value on true
 where id = 87100;
 ----
-analyzed_plan	<REGEX>:(.*DELIM_JOIN.*FILTER.*)|(.*CTE Name:.*__duckdb_delim.*FILTER.*)
+analyzed_plan	<REGEX>:.*CTE Name:.*__correlated.*FILTER.*
 
 statement ok
 create table test_table2 as
@@ -62,7 +63,6 @@ order by all;
 87100	2
 87100	3
 
-# serened's index on id answers id = 87100 inside the scan, which EXPLAIN ANALYZE shows as the scan's Index Filter (docs/analytics/performance/query-plans.md)
 query
 explain analyze
 select t.id, key, value
@@ -70,4 +70,4 @@ from test_table2 t
 cross join json_each(t.values) as kv(key, value)
 where t.id = 87100;
 ----
-analyzed_plan	<REGEX>:.*CTE Name:.*__duckdb_delim.*TABLE_SCAN.*Field: id\(numeric\).*Value: 87100.*
+analyzed_plan	<REGEX>:.*CTE Name:.*__correlated.*TABLE_SCAN.*Field: id\(numeric\).*Value: 87100.*

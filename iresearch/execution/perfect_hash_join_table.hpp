@@ -13,6 +13,7 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include "iresearch/execution/join_chain_rule.hpp"
 #include <memory>
 
 namespace duckdb {
@@ -40,6 +41,8 @@ public:
 	virtual bool Initialize(Allocator &allocator, idx_t build_count, idx_t pointer_table_size) = 0;
 	//! Returns whether duplicate keys produced a chain.
 	virtual bool Insert(const Vector &rows, const TupleDataLayout &layout, idx_t pointer_offset, bool parallel) = 0;
+	virtual bool Insert(const Vector &rows, const TupleDataLayout &layout, idx_t pointer_offset,
+	                    const JoinChainRule &rule) = 0;
 	virtual void GetRowPointers(const Vector &keys, optional_ptr<const SelectionVector> sel, idx_t &count,
 	                            Vector &pointers, SelectionVector &matches) const = 0;
 	virtual idx_t ProbeMembership(const Vector &keys, std::unique_ptr<bool[]> &found_match) const = 0;

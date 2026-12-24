@@ -457,8 +457,8 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	default:
 		break;
 	}
-	auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR && ref.type != JoinType::INNER &&
-	                               IsDependentCondition(*ref.condition) && ref.duplicate_eliminated_columns.empty();
+	auto has_dependent_condition =
+	    ref.ref_type == JoinRefType::REGULAR && ref.type != JoinType::INNER && IsDependentCondition(*ref.condition);
 	if (has_dependent_condition) {
 		// only the conjuncts that remain at the join need dependent join planning
 		ref.condition = PushSingleSideConjuncts(ref.type, ref.ref_type, left, right, std::move(ref.condition));
@@ -507,15 +507,6 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef &ref) {
 	if (ref.type == JoinType::MARK) {
 		join->Cast<LogicalJoin>().mark_index = ref.mark_index;
 		PlanMarkJoin(*join);
-	}
-	if (!ref.duplicate_eliminated_columns.empty()) {
-		D_ASSERT(join->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
-		auto &comp_join = join->Cast<LogicalComparisonJoin>();
-		comp_join.type = LogicalOperatorType::LOGICAL_DELIM_JOIN;
-		comp_join.delim_flipped = ref.delim_flipped;
-		for (auto &col : ref.duplicate_eliminated_columns) {
-			comp_join.duplicate_eliminated_columns.emplace_back(col->Copy());
-		}
 	}
 	return result;
 }

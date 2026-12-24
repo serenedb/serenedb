@@ -1,0 +1,34 @@
+# The rows that a LIMIT chooses among ties are the ones that a correlated subquery above it is evaluated for.
+
+statement ok
+CREATE TABLE cc_big AS SELECT i AS k, i % 7 AS score FROM generate_series(0, 199999) g(i);
+
+
+statement ok
+CREATE TABLE cc_r AS SELECT i % 60 AS v FROM generate_series(0, 2999) g(i);
+
+
+query
+SELECT count(*) AS n, count(c) AS counted FROM (
+  WITH b AS MATERIALIZED (SELECT k, score FROM cc_big)
+  SELECT t.k, (SELECT count(*) FROM cc_r WHERE v < t.k % 50) AS c FROM (SELECT k FROM b ORDER BY score DESC LIMIT 100) t) q;
+----
+n	counted
+100	100
+
+
+query
+SELECT count(*) AS n, count(c) AS counted FROM (
+  WITH b AS MATERIALIZED (SELECT k, score FROM cc_big)
+  SELECT t.k, (SELECT count(*) FROM cc_r WHERE v < t.k % 50) AS c FROM (SELECT k FROM b LIMIT 100) t) q;
+----
+n	counted
+100	100
+
+
+query
+WITH b AS MATERIALIZED (SELECT k, score FROM cc_big)
+SELECT count(*) AS n FROM (SELECT k FROM b ORDER BY score DESC LIMIT 100) t WHERE EXISTS (SELECT 1 FROM cc_r WHERE v >= t.k % 50);
+----
+n
+100

@@ -8,18 +8,18 @@
 
 #pragma once
 
-#include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/common/table_index.hpp"
+#include "iresearch/planner/column_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-
-#include <absl/container/btree_map.h>
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
+class LogicalFilter;
 class LogicalOperator;
 class LogicalCTERef;
+class LogicalMaterializedCTE;
 class Optimizer;
 
 class CTEFilterPusher {
@@ -31,40 +31,23 @@ public:
 	static void ClearDependencies(LogicalOperator &op);
 
 private:
-	struct CTEReference {
-		optional_ptr<LogicalOperator> filter;
+	struct Consumer {
 		std::reference_wrapper<LogicalCTERef> ref;
-	};
-	//! CTE info needed for creating OR filters that can be pushed down
-	struct MaterializedCTEInfo {
-		explicit MaterializedCTEInfo(LogicalOperator &materialized_cte);
-		LogicalOperator &materialized_cte;
-		absl::btree_multimap<idx_t, CTEReference> references;
-		idx_t definition_begin = 0;
-		idx_t definition_end = 0;
-		bool has_filter_dependency;
-
-		std::vector<std::reference_wrapper<LogicalOperator>> Filters();
-		std::vector<std::reference_wrapper<LogicalCTERef>> References() const;
-		bool AllReferencesAreFiltered() const;
+		optional_ptr<std::unique_ptr<LogicalOperator>> filter;
+		bool can_be_skipped;
 	};
 
-private:
-	//! Find all materialized CTEs and their refs
-	void FindCandidates(LogicalOperator &op);
-	void RefreshDefinition(MaterializedCTEInfo &info, const irs::containers::NodeHashSet<TableIndex> &referenced_ctes);
-	bool CanPushFilter(MaterializedCTEInfo &info);
-	bool HasValidDependency(const MaterializedCTEInfo &info);
-	//! Creates an OR filter and pushes it into a materialized CTE
-	void PushFilterIntoCTE(MaterializedCTEInfo &info);
+	bool FindWritingDefinitions(const LogicalOperator &op);
+	void Visit(std::unique_ptr<LogicalOperator> &op, optional_ptr<std::unique_ptr<LogicalOperator>> filter);
+	void Restrict(LogicalMaterializedCTE &cte, std::vector<Consumer> &consumers);
+	static void RemoveEnforcedConjuncts(const LogicalFilter &cte_filter, const std::vector<ColumnBinding> &cte_bindings,
+	                                    std::vector<Consumer> &consumers);
 
-private:
-	//! The optimizer
 	Optimizer &optimizer;
-	std::vector<std::unique_ptr<MaterializedCTEInfo>> ctes;
-	irs::containers::FlatHashMap<TableIndex, MaterializedCTEInfo *> cte_info_map;
-	idx_t position = 0;
-	bool refreshing = false;
+	irs::containers::FlatHashSet<TableIndex> writing_ctes;
+	irs::containers::FlatHashMap<TableIndex, std::vector<Consumer>> cte_consumers;
+	bool has_cte = false;
+	idx_t recursive_steps = 0;
 };
 
 } // namespace duckdb

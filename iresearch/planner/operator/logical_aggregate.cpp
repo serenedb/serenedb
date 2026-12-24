@@ -1,7 +1,10 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 
 #include "iresearch/main/config.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -29,6 +32,23 @@ const Expression &LogicalAggregate::GetExpression(ColumnBinding binding) const {
 
 const Expression &LogicalAggregate::GetGroupExpression(ProjectionIndex group_col_idx) const {
 	return GetExpression(ColumnBinding(group_index, group_col_idx));
+}
+
+bool LogicalAggregate::IgnoresDuplicates() const {
+	return absl::c_none_of(groups, [](const std::unique_ptr<Expression> &group) { return group->IsVolatile(); }) &&
+	       absl::c_all_of(expressions, [](const std::unique_ptr<Expression> &expr) {
+		       if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE || expr->IsVolatile()) {
+			       return false;
+		       }
+		       auto &aggregate = expr->Cast<BoundAggregateExpression>();
+		       if (aggregate.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
+			       return false;
+		       }
+		       auto &function = aggregate.Function();
+		       return aggregate.IsDistinct() ||
+		              (function.GetDistinctDependent() == AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
+		               function.GetOrderDependent() == AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+	       });
 }
 
 void LogicalAggregate::ResolveTypes() {

@@ -401,6 +401,29 @@ private:
 
 } // namespace
 
+BindingReplacementGraph BindingReplacementGraph::ScopedToBoundary(const std::vector<ColumnBinding> &boundary) const {
+	BindingReplacementGraph result;
+	if (Empty()) {
+		return result;
+	}
+	column_binding_set_t boundary_bindings(boundary.begin(), boundary.end());
+	OutputBindingResolver resolver(boundary_bindings, *this);
+	for (auto &replacement : replacement_bindings) {
+		ReplacementBinding resolved(replacement.new_binding, replacement.new_binding);
+		if (!resolver.TryResolve(replacement.new_binding, resolved) ||
+		    replacement.old_binding == resolved.new_binding) {
+			continue;
+		}
+		resolved.old_binding = replacement.old_binding;
+		if (replacement.replace_type && !resolved.replace_type) {
+			resolved.replace_type = true;
+			resolved.new_type = replacement.new_type;
+		}
+		result.Add(resolved);
+	}
+	return result;
+}
+
 static std::vector<ReplacementBinding> ScopeToOutput(OutputBindingResolver &resolver,
                                                 const column_binding_set_t &new_bindings,
                                                 const BindingReplacementGraph &replacements) {

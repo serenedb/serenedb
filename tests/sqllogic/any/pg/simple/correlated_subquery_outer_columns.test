@@ -1,0 +1,57 @@
+# A subquery correlated by an equality and an inequality that also reads the outer columns in its result.
+
+statement ok
+CREATE TABLE co(a INT NOT NULL, b INT NOT NULL);
+
+
+statement ok
+INSERT INTO co VALUES (1, 10), (2, -5), (3, 20);
+
+
+statement ok
+CREATE TABLE ci(a INT NOT NULL, b INT NOT NULL, c INT NOT NULL);
+
+
+statement ok
+INSERT INTO ci VALUES (1, 99, 10), (2, 99, -5), (3, -1, 20);
+
+
+query
+SELECT a, (SELECT co.b + ci.c FROM ci WHERE ci.a = co.a AND ci.b <> co.b) AS s FROM co ORDER BY a;
+----
+a	s
+1	20
+2	-10
+3	40
+
+
+query
+SELECT a, (SELECT co.b FROM ci WHERE ci.a = co.a AND ci.b <> co.b) AS s FROM co ORDER BY a;
+----
+a	s
+1	10
+2	-5
+3	20
+
+
+query
+SELECT a FROM co
+WHERE EXISTS (SELECT 1 FROM (SELECT ci.a AS x, co.b + ci.c AS y FROM ci WHERE ci.a = co.a AND ci.b <> co.b) z
+              WHERE z.y > 5 AND z.y < 41)
+ORDER BY a;
+----
+a
+1
+3
+
+
+query
+SELECT a FROM (
+  SELECT a, EXISTS (SELECT 1 FROM (SELECT co.b + ci.c AS y FROM ci WHERE ci.a = co.a AND ci.b <> co.b) z
+                    WHERE z.y BETWEEN 5 AND 41) AS e
+  FROM co) q
+WHERE e ORDER BY a;
+----
+a
+1
+3

@@ -61,7 +61,6 @@ JoinOrderOptimizer::JoinOrderOptimizer(ClientContext &context, std::shared_ptr<C
 
 JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
 	JoinOrderOptimizer child_optimizer(context, cte_scopes);
-	child_optimizer.delim_scan_stats = delim_scan_stats;
 	return child_optimizer;
 }
 
@@ -146,17 +145,6 @@ RelationStats JoinOrderOptimizer::GetMaterializedCTEStats(TableIndex index) {
 		throw InternalException("Unable to find materialized CTE stats with index %llu", index.index);
 	}
 	return it->second;
-}
-
-void JoinOrderOptimizer::AddDelimScanStats(RelationStats &stats) {
-	delim_scan_stats = &stats;
-}
-
-RelationStats JoinOrderOptimizer::GetDelimScanStats() {
-	if (!delim_scan_stats) {
-		throw InternalException("Unable to find delim scan stats!");
-	}
-	return *delim_scan_stats;
 }
 
 } // namespace duckdb

@@ -1,0 +1,184 @@
+# DISTINCT ON keeps the first row in the order of its keys, whatever their type, and all its columns come from that row.
+
+statement ok
+CREATE TABLE dk AS SELECT id, k,
+  CASE WHEN n THEN NULL ELSE m END::INT AS i4, CASE WHEN n THEN NULL ELSE m - 50 END::BIGINT * 10000000000 AS i8, CASE WHEN n THEN NULL ELSE m END::SMALLINT AS i2,
+  CASE WHEN n THEN NULL ELSE ((m - 50) * 0.25)::NUMERIC(12, 2) END AS num, CASE WHEN n THEN NULL WHEN m = 17 THEN 'NaN' WHEN m = 30 THEN '-Infinity' ELSE (m - 50) / 7.0 END::FLOAT8 AS f8,
+  CASE WHEN n THEN NULL ELSE DATE '2024-03-01' - m END AS d, CASE WHEN n THEN NULL ELSE TIMESTAMP '2024-03-01 12:00:00' - m * INTERVAL '7 minutes' END AS ts,
+  CASE WHEN n THEN NULL ELSE 'text ' || m END AS s, CASE WHEN id % 3 = 0 THEN NULL ELSE ARRAY[id, m] END AS arr, CASE WHEN id % 4 = 1 THEN NULL ELSE id * 2 END AS twice
+FROM (SELECT i AS id, i % 8 AS k, i * 37 % 101 AS m, i % 8 = 7 OR i % 5 = 0 AS n FROM generate_series(0, 95) r(i)) q;
+
+
+query
+SELECT a.k, a.id, a.i4, z.id AS last_id, z.i4 AS last_i4 FROM (SELECT DISTINCT ON (k) k, id, i4 FROM dk WHERE k < 7 ORDER BY k, i4 NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, i4 FROM dk WHERE k < 7 ORDER BY k, i4 DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	i4	last_id	last_i4
+0	88	24	8	94
+1	41	2	49	96
+2	82	4	2	74
+3	11	3	19	97
+4	52	5	68	92
+5	93	7	13	77
+6	22	6	38	93
+
+
+query
+SELECT a.k, a.id, a.i8, z.id AS last_id, z.i8 AS last_i8 FROM (SELECT DISTINCT ON (k) k, id, i8 FROM dk WHERE k < 7 ORDER BY k, i8 NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, i8 FROM dk WHERE k < 7 ORDER BY k, i8 DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	i8	last_id	last_i8
+0	88	-260000000000	8	440000000000
+1	41	-480000000000	49	460000000000
+2	82	-460000000000	2	240000000000
+3	11	-470000000000	19	470000000000
+4	52	-450000000000	68	420000000000
+5	93	-430000000000	13	270000000000
+6	22	-440000000000	38	430000000000
+
+
+query
+SELECT a.k, a.id, a.i2, z.id AS last_id, z.i2 AS last_i2 FROM (SELECT DISTINCT ON (k) k, id, i2 FROM dk WHERE k < 7 ORDER BY k, i2 NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, i2 FROM dk WHERE k < 7 ORDER BY k, i2 DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	i2	last_id	last_i2
+0	88	24	8	94
+1	41	2	49	96
+2	82	4	2	74
+3	11	3	19	97
+4	52	5	68	92
+5	93	7	13	77
+6	22	6	38	93
+
+
+query
+SELECT a.k, a.id, a.num, z.id AS last_id, z.num AS last_num FROM (SELECT DISTINCT ON (k) k, id, num FROM dk WHERE k < 7 ORDER BY k, num NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, num FROM dk WHERE k < 7 ORDER BY k, num DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	num	last_id	last_num
+0	88	-6.50	8	11.00
+1	41	-12.00	49	11.50
+2	82	-11.50	2	6.00
+3	11	-11.75	19	11.75
+4	52	-11.25	68	10.50
+5	93	-10.75	13	6.75
+6	22	-11.00	38	10.75
+
+
+query
+SELECT a.k, a.id, a.f8, z.id AS last_id, z.f8 AS last_f8 FROM (SELECT DISTINCT ON (k) k, id, f8 FROM dk WHERE k < 7 ORDER BY k, f8 NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, f8 FROM dk WHERE k < 7 ORDER BY k, f8 DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	f8	last_id	last_f8
+0	88	-3.7142857142857144	8	6.285714285714286
+1	9	-Infinity	49	6.571428571428571
+2	82	-6.571428571428571	2	3.4285714285714284
+3	11	-6.714285714285714	19	6.714285714285714
+4	52	-6.428571428571429	68	6
+5	93	-6.142857142857143	13	3.857142857142857
+6	22	-6.285714285714286	38	6.142857142857143
+
+
+query
+SELECT a.k, a.id, a.d, z.id AS last_id, z.d AS last_d FROM (SELECT DISTINCT ON (k) k, id, d FROM dk WHERE k < 7 ORDER BY k, d NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, d FROM dk WHERE k < 7 ORDER BY k, d DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	d	last_id	last_d
+0	8	2023-11-28	88	2024-02-06
+1	49	2023-11-26	41	2024-02-28
+2	2	2023-12-18	82	2024-02-26
+3	19	2023-11-25	11	2024-02-27
+4	68	2023-11-30	52	2024-02-25
+5	13	2023-12-15	93	2024-02-23
+6	38	2023-11-29	22	2024-02-24
+
+
+query
+SELECT a.k, a.id, a.ts, z.id AS last_id, z.ts AS last_ts FROM (SELECT DISTINCT ON (k) k, id, ts FROM dk WHERE k < 7 ORDER BY k, ts NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, ts FROM dk WHERE k < 7 ORDER BY k, ts DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	ts	last_id	last_ts
+0	8	2024-03-01 01:02:00	88	2024-03-01 09:12:00
+1	49	2024-03-01 00:48:00	41	2024-03-01 11:46:00
+2	2	2024-03-01 03:22:00	82	2024-03-01 11:32:00
+3	19	2024-03-01 00:41:00	11	2024-03-01 11:39:00
+4	68	2024-03-01 01:16:00	52	2024-03-01 11:25:00
+5	13	2024-03-01 03:01:00	93	2024-03-01 11:11:00
+6	38	2024-03-01 01:09:00	22	2024-03-01 11:18:00
+
+
+query
+SELECT a.k, a.id, a.s, z.id AS last_id, z.s AS last_s FROM (SELECT DISTINCT ON (k) k, id, s FROM dk WHERE k < 7 ORDER BY k, s NULLS LAST) a JOIN (SELECT DISTINCT ON (k) k, id, s FROM dk WHERE k < 7 ORDER BY k, s DESC NULLS LAST) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	s	last_id	last_s
+0	88	text 24	8	text 94
+1	41	text 2	49	text 96
+2	74	text 11	2	text 74
+3	3	text 10	19	text 97
+4	44	text 12	68	text 92
+5	77	text 21	13	text 77
+6	14	text 13	38	text 93
+
+
+# NULL keys win with NULLS FIRST, and the next key decides between them.
+
+query
+SELECT a.k, a.id, z.id AS last_id FROM (SELECT DISTINCT ON (k) k, id FROM dk ORDER BY k, i4 NULLS FIRST, id) a JOIN (SELECT DISTINCT ON (k) k, id FROM dk ORDER BY k, i4 DESC NULLS FIRST, id DESC) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	last_id
+0	0	80
+1	25	65
+2	10	90
+3	35	75
+4	20	60
+5	5	85
+6	30	70
+7	7	95
+
+
+query
+SELECT a.k, a.id, z.id AS last_id FROM (SELECT DISTINCT ON (k) k, id FROM dk ORDER BY k, ts NULLS FIRST, id) a JOIN (SELECT DISTINCT ON (k) k, id FROM dk ORDER BY k, ts DESC NULLS FIRST, id DESC) z ON z.k = a.k ORDER BY a.k;
+----
+k	id	last_id
+0	0	80
+1	25	65
+2	10	90
+3	35	75
+4	20	60
+5	5	85
+6	30	70
+7	7	95
+
+
+# Any row of a group without a key will do, but only one.
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE CASE WHEN arr IS NULL THEN id % 3 = 0 ELSE arr[1] = id END AND CASE WHEN twice IS NULL THEN id % 4 = 1 ELSE twice = id * 2 END) AS one_row FROM (SELECT DISTINCT ON (k) k, id, arr, twice, s FROM dk ORDER BY k, i4 NULLS LAST) q;
+----
+groups	one_row
+8	8
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE CASE WHEN arr IS NULL THEN id % 3 = 0 ELSE arr[1] = id END AND CASE WHEN twice IS NULL THEN id % 4 = 1 ELSE twice = id * 2 END) AS one_row FROM (SELECT DISTINCT ON (k) k, id, arr, twice, s FROM dk ORDER BY k, ts DESC NULLS LAST) q;
+----
+groups	one_row
+8	8
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE CASE WHEN arr IS NULL THEN id % 3 = 0 ELSE arr[1] = id END AND CASE WHEN twice IS NULL THEN id % 4 = 1 ELSE twice = id * 2 END) AS one_row FROM (SELECT DISTINCT ON (k) k, id, arr, twice, s FROM dk ORDER BY k, num) q;
+----
+groups	one_row
+8	8
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE CASE WHEN arr IS NULL THEN id % 3 = 0 ELSE arr[1] = id END AND CASE WHEN twice IS NULL THEN id % 4 = 1 ELSE twice = id * 2 END) AS one_row FROM (SELECT DISTINCT ON (k) k, id, arr, twice, s FROM dk ORDER BY k, s) q;
+----
+groups	one_row
+8	8
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE CASE WHEN arr IS NULL THEN id % 3 = 0 ELSE arr[1] = id END AND CASE WHEN twice IS NULL THEN id % 4 = 1 ELSE twice = id * 2 END) AS one_row FROM (SELECT DISTINCT ON (k) k, id, arr, twice, s FROM dk ORDER BY k, i8, id) q;
+----
+groups	one_row
+8	8
+
+
+statement ok
+DROP TABLE dk;

@@ -146,7 +146,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT k FROM glo ORDER BY k LIMIT 10
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=40960) Groups: #0; Top: 10; Order By: #0 ASC
+HASH_GROUP_BY (est=25891) Groups: #0; Top: 10; Order By: #0 ASC
   IRESEARCH_SCAN (est=40960) Table: glo; Projections: k; Column Filter: optional: Dynamic Filter (k <= ?)
 
 

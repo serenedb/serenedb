@@ -46,10 +46,6 @@ const ColumnList &PostgresTableEntry::GetColumns() const {
 	return columns;
 }
 
-std::unique_ptr<BaseStatistics> PostgresTableEntry::GetStatistics(ClientContext &context, column_t column_id) {
-	return nullptr;
-}
-
 void PostgresTableEntry::BindUpdateConstraints(Binder &binder, LogicalGet &, LogicalProjection &, LogicalUpdate &,
                                                ClientContext &) {
 }

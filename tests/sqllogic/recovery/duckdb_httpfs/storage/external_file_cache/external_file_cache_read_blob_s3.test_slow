@@ -1,0 +1,49 @@
+control substitution on
+
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+COPY (SELECT i, md5(i::VARCHAR) AS text FROM range(10000) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/data.parquet';
+
+# description: Test the external file cache for read_blob HTTPFS reads
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+SET external_file_cache_remote_max_block_size=4194304;
+
+# first read_blob should do 1 GET
+statement ok
+from read_blob('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/data.parquet');
+
+statement ok
+from read_blob('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/data.parquet');
+
+statement ok
+from 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/data.parquet';
+
+query
+FROM (FROM (FROM sdb_logs_parsed('HTTP') WHERE response.status != 'ServiceUnavailable_503' AND response.status != 'TooManyRequests_429') SELECT count(*), sum(request.type == 'HEAD') head, sum(request.type == 'GET') get, sum(request.type == 'POST') post, sum(request.type == 'PUT') put GROUP BY context_id ORDER BY context_id);
+----
+count	head	get	post	put
+2	1	1	0	0
+1	1	0	0	0
+1	1	0	0	0

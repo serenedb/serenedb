@@ -462,7 +462,7 @@ void IcebergDelete::WriteEqualityDeleteFile(ClientContext &context, IcebergDelet
 	// Write the delete tuples (one per row), chunking at STANDARD_VECTOR_SIZE.
 	idx_t rows_written = 0;
 	while (rows_written < rows.size()) {
-		idx_t chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, rows.size() - rows_written);
+		idx_t chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, rows.size() - rows_written);
 		DataChunk write_chunk;
 		write_chunk.Initialize(context, types_to_write);
 		for (idx_t row_idx = 0; row_idx < chunk_count; row_idx++) {

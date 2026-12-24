@@ -113,7 +113,19 @@ def parse_args(argv):
                                  "with origin/main)")
     bench_args.add_argument("--bench-scale", action="append", default=[], metavar="SCALE|NAME=SCALE",
                             help="dataset size of every benchmark or of one (repeatable; default: each "
-                                 "benchmark's ci scale)")
+                                 "benchmark's ci scale; with --bench-published, the dataset its driver takes)")
+    bench_args.add_argument("--bench-published", action="store_true",
+                            help="run each benchmark's published driver (its repository of serenedb) on "
+                                 "--build-dir alone instead of comparing builds, and keep its result in "
+                                 "<out>/bench/<benchmark>/result.json")
+    bench_args.add_argument("--bench-entry", default="",
+                            help="with --bench-published: the entry of the driver, such as clickbench's "
+                                 "serenedb-parquet (default: its table)")
+    bench_args.add_argument("--bench-ref", default="",
+                            help="with --bench-published: the branch of the driver's repository (default: its "
+                                 "default branch)")
+    bench_args.add_argument("--bench-machine", default="",
+                            help="with --bench-published: the machine to name in the result")
     bench_args.add_argument("--bench-pairs", type=int, default=5,
                             help="rounds every case runs on each side before the changes are confirmed")
     bench_args.add_argument("--bench-max-pairs", type=int, default=30,
@@ -386,7 +398,8 @@ def main(argv):
     if args.server and "pg-regress" in suites:
         raise SystemExit("pg-regress units start a server per file: run them without --server, or "
                          "tests/pg_regress/regress.py against your server")
-    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse")):
+    if "bench" not in suites and any(getattr(args, a) for a in ("bench_baseline", "bench_profile", "bench_reuse",
+                                                                 "bench_published")):
         raise SystemExit("the --bench-* options apply to --suite bench")
     needs_build = [s for s in suites if s not in REFERENCE_SUITES and not (s == "sqllogic" and args.server)]
     if args.build_dir:

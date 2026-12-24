@@ -47,6 +47,14 @@ CREATE VIEW rcj_nested AS SELECT s.id, s.b FROM (SELECT * FROM rcj_t JOIN rcj_u 
 
 
 statement ok
+CREATE VIEW rcj_counted AS SELECT s.a, s.b FROM (SELECT *, 7 AS b FROM rcj_t) s;
+
+
+statement ok
+CREATE VIEW rcj_with AS WITH q AS (SELECT * FROM rcj_t, (SELECT 8 AS b) o) SELECT a, b FROM q;
+
+
+statement ok
 CREATE VIEW rcj_row AS SELECT (rcj_t).a AS field, (rcj_t).id AS key FROM rcj_t;
 
 
@@ -120,6 +128,22 @@ SELECT id, b FROM rcj_nested;
 ----
 id	b
 1	5
+
+
+query
+SELECT a, b FROM rcj_counted ORDER BY a;
+----
+a	b
+20	7
+30	7
+
+
+query
+SELECT a, b FROM rcj_with ORDER BY a;
+----
+a	b
+20	8
+30	8
 
 
 query

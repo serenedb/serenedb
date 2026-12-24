@@ -19,7 +19,7 @@ CREATE VIEW von_having AS SELECT x AS c, sum(b) AS total FROM von_t GROUP BY c H
 
 
 statement ok
-CREATE VIEW von_grouping AS SELECT x AS c, c + 1 AS d, GROUPING(c) AS level, count(*) AS n FROM von_t GROUP BY ROLLUP (c);
+CREATE VIEW von_grouping AS SELECT x AS c, c + 1 AS d, GROUPING(c) AS rolled, count(*) AS n FROM von_t GROUP BY ROLLUP (c);
 
 
 statement ok
@@ -43,9 +43,9 @@ SELECT viewname, definition FROM pg_views WHERE viewname LIKE 'von\_%' ORDER BY 
 ----
 viewname	definition
 von_column	SELECT b AS a, x FROM public.von_t WHERE (a > 10);
-von_correlated	SELECT x AS c FROM public.von_t WHERE EXISTS(SELECT 1 FROM (VALUES (2)) AS v(k) WHERE (k = alias.c));
+von_correlated	SELECT x AS c FROM public.von_t WHERE EXISTS(SELECT 1 FROM (SELECT * FROM (VALUES (2)) AS valueslist) AS v(k) WHERE (k = alias.c));
 von_expression	SELECT (x + 1) AS c, (alias.c * 2) AS d FROM public.von_t WHERE (alias.d > 4) ORDER BY c;
-von_grouping	SELECT x AS c, (alias.c + 1) AS d, GROUPING(alias.c) AS level, count(*) AS n FROM public.von_t GROUP BY ROLLUP(alias.c);
+von_grouping	SELECT x AS c, (alias.c + 1) AS d, GROUPING(alias.c) AS rolled, count(*) AS n FROM public.von_t GROUP BY GROUPING SETS ((),(alias.c));
 von_having	SELECT x AS c, sum(b) AS total FROM public.von_t GROUP BY alias.c HAVING ((alias.total > 7) AND (alias.c > 0));
 von_qualify	SELECT x AS c, row_number() OVER (PARTITION BY x ORDER BY b) AS place FROM public.von_t QUALIFY (alias.place = 1);
 von_relation	SELECT x AS c, alias.b FROM public.von_t AS alias WHERE (c > 1);
@@ -90,9 +90,9 @@ c	total
 
 
 query
-SELECT c, d, level, n FROM von_grouping ORDER BY level, c;
+SELECT c, d, rolled, n FROM von_grouping ORDER BY rolled, c;
 ----
-c	d	level	n
+c	d	rolled	n
 1	2	0	2
 2	3	0	1
 NULL	NULL	1	3

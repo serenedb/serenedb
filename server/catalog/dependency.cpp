@@ -909,10 +909,15 @@ class ColumnRewriter {
     std::vector<duckdb::ParsedExpression*> conditions;
     bool known = true;
     bool other_has_column = false;
+    bool other_has_new_name = false;
     bool merged = false;
     bool complete = false;
 
     size_t Showing() const { return qualifiers.size() + passing.size(); }
+
+    bool MayHaveNewName() const {
+      return other_has_new_name || (!known && !others.empty());
+    }
   };
 
   struct Cte {
@@ -966,6 +971,15 @@ class ColumnRewriter {
     const bool old_is_output = names_output(_old_column);
     const bool new_is_output = names_output(_new_column);
     const bool passes = RewriteOutputs(select.select_list);
+    uncertain =
+      uncertain ||
+      (passes && (scope.MayHaveNewName() ||
+                  absl::c_any_of(select.select_list, [&](const auto& item) {
+                    return item->GetExpressionClass() !=
+                             duckdb::ExpressionClass::STAR &&
+                           _equals(duckdb::Identifier{item->GetColumnName()},
+                                   _new_column);
+                  })));
     for (auto* expr : {&select.where_clause, &select.having, &select.qualify}) {
       if (*expr) {
         Rewrite(**expr);
@@ -1113,10 +1127,11 @@ class ColumnRewriter {
     scope.others.push_back(qualifier);
     if (!found || found->type != duckdb::CatalogType::TABLE_ENTRY) {
       scope.known = false;
-    } else if (found->Cast<duckdb::TableCatalogEntry>().ColumnExists(
-                 _old_column)) {
-      scope.other_has_column = true;
+      return;
     }
+    const auto& other = found->Cast<duckdb::TableCatalogEntry>();
+    scope.other_has_column |= other.ColumnExists(_old_column);
+    scope.other_has_new_name |= other.ColumnExists(_new_column);
   }
 
   void KeepOldName(duckdb::BaseTableRef& ref) {

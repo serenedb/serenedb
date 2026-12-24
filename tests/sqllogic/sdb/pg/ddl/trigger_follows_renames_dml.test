@@ -235,7 +235,7 @@ k	id	id
 
 statement ok
 CREATE TRIGGER tfd_sub AFTER INSERT ON tfd_oa FOR EACH ROW
-  INSERT INTO tfd_log SELECT id, (SELECT k2 FROM range(1)) FROM tfd_ob WHERE tfd_ob.id = NEW.id;
+  INSERT INTO tfd_log SELECT id, (SELECT k2 FROM generate_series(1, 1)) FROM tfd_ob WHERE tfd_ob.id = NEW.id;
 
 
 statement ok
@@ -246,7 +246,7 @@ query
 SELECT split_part(sql, ' FOR EACH ROW ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tfd_sub';
 ----
 body
-INSERT INTO public.tfd_log SELECT id, (SELECT "new".k3 AS k2 FROM range(1)) FROM public.tfd_ob WHERE (tfd_ob.id = "new".id);
+INSERT INTO public.tfd_log SELECT id, (SELECT "new".k3 AS k2 FROM generate_series(1, 1)) FROM public.tfd_ob WHERE (tfd_ob.id = "new".id);
 
 
 statement ok

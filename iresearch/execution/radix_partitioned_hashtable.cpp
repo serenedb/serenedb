@@ -318,13 +318,13 @@ public:
 
 	//! The radix HT
 	const RadixPartitionedHashTable &radix_ht;
+	//! The spill metadata of the aggregate layout, set if the states can spill
+	std::unique_ptr<AggregateStateSpillPlan> spill_plan;
 	//! Config for partitioning
 	RadixHTConfig config;
 
 	//! Uncombined partitioned data that will be put into the AggregatePartitions
 	std::unique_ptr<PartitionedTupleData> uncombined_data;
-	//! The spill metadata of the aggregate layout, set if the states can spill
-	std::unique_ptr<AggregateStateSpillPlan> spill_plan;
 	bool keep_generations;
 	//! Pin properties when scanning
 	TupleDataPinProperties scan_pin_properties;
@@ -361,11 +361,10 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
       number_of_threads(TaskScheduler::QueryThreads(context)),
       memory_limit(BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
       block_alloc_size(BufferManager::GetBufferManager(context).GetBlockAllocSize()), any_combined(false),
-      finalized(false), external(false), radix_ht(radix_ht_p), config(*this),
-      scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE), stored_allocators_size(0), finalize_done(0),
-      count_before_combining(0), max_partition_size(0) {
-	spill_plan = AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout());
-	keep_generations = !spill_plan;
+      finalized(false), external(false), radix_ht(radix_ht_p),
+      spill_plan(AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout())), config(*this),
+      keep_generations(!spill_plan), scan_pin_properties(TupleDataPinProperties::DESTROY_AFTER_DONE),
+      stored_allocators_size(0), finalize_done(0), count_before_combining(0), max_partition_size(0) {
 	spill_phase = SpillPhase::NATIVE_ALLOWED;
 	thread_data.reserve(number_of_threads);
 	stored_allocators.reserve(number_of_threads);
@@ -536,7 +535,7 @@ idx_t RadixHTConfig::InitialSinkRadixBits() const {
 	const auto bits = std::min(RadixPartitioning::RadixBitsOfPowerOfTwo(NextPowerOfTwo(sink.number_of_threads)),
 	                           MAXIMUM_INITIAL_SINK_RADIX_BITS);
 	const auto &group_limit = sink.radix_ht.op.group_limit;
-	if (!group_limit.TakesFirstGroups() || sink.radix_ht.GetLayout().HasDestructor()) {
+	if (!group_limit.TakesFirstGroups() || sink.radix_ht.GetLayout().HasDestructor() || sink.spill_plan) {
 		return bits;
 	}
 	const auto most_rows = group_limit.limit.GetIndex() * sink.number_of_threads;
@@ -1146,8 +1145,9 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 
 	const auto most_new_groups = lstate.bounded_groups ? 2 * STANDARD_VECTOR_SIZE : STANDARD_VECTOR_SIZE;
 	if (ht.Count() + most_new_groups < GroupedAggregateHashTable::ResizeThreshold(lstate.local_sink_capacity) &&
-	    !(gstate.spill_plan && StatePressureExceeded(gstate, ht))) {
-		// We can fit another chunk, and the aggregate states are not under memory pressure either.
+	    !(gstate.spill_plan && StatePressureExceeded(gstate, ht)) &&
+	    ht.GetPartitionedData().SizeInBytes() <= gstate.GetThreadLimit()) {
+		// We can fit another chunk, and the rows and the aggregate states are not under memory pressure either.
 		// The state check matters for few groups with large states: those never fill the hash
 		// table, but their arena must still be flushed and exported before it exhausts the limit.
 		return SinkResultType::NEED_MORE_INPUT;

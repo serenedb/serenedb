@@ -9,6 +9,7 @@
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -23,9 +24,18 @@ namespace duckdb {
 
 namespace {
 
-idx_t MemoryPerGroup(const idx_t row_width) {
+idx_t MemoryPerGroup(const GroupedAggregateData &data, const TupleDataLayout &layout) {
 	static constexpr idx_t ROWS_PER_GROUP = 4;
-	return ROWS_PER_GROUP * (row_width + sizeof(ht_entry_t));
+	static constexpr idx_t UNKNOWN_TEXT = 128;
+	auto bytes = ROWS_PER_GROUP * (layout.GetRowWidth() + sizeof(ht_entry_t));
+	for (idx_t i = 0; i < data.groups.size(); i++) {
+		if (data.groups[i]->GetReturnType().InternalType() != PhysicalType::VARCHAR) {
+			continue;
+		}
+		const auto stats = data.group_stats.empty() ? nullptr : data.group_stats[i].get();
+		bytes += stats && StringStats::HasMaxStringLength(*stats) ? StringStats::MaxStringLength(*stats) : UNKNOWN_TEXT;
+	}
+	return bytes;
 }
 
 struct KeptGroups {
@@ -37,6 +47,9 @@ struct KeptGroups {
 
 	const TupleDataCollection &Groups() const {
 		return *data->GetPartitions()[0];
+	}
+	bool HoldsStatesApart() const {
+		return data->GetLayout().HasDestructor() || allocator->SizeInBytes() != 0;
 	}
 	void Partition(idx_t hash_offset, idx_t radix_bits);
 	std::span<const data_ptr_t> RowsOf(idx_t part, idx_t parts) const;
@@ -183,7 +196,7 @@ public:
 	void Add(std::unique_ptr<KeptGroups> run, idx_t hash_offset);
 	void Collect(ClientContext &context, const GroupTopNTable &top_n, std::unique_ptr<KeptGroups> run);
 	void Sort(ClientContext &context, const GroupTopNTable &top_n);
-	void Split();
+	void Split(idx_t hash_offset);
 
 	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 	irs::GroupBound bound;
@@ -237,7 +250,7 @@ void GroupMerger::Merge(const TupleDataCollection &groups, std::vector<data_ptr_
 void GroupTopNGlobalSinkState::Reserve(ClientContext &context, const GroupTopNTable &top_n, const idx_t threads) {
 	if (temporary_memory_state) {
 		temporary_memory_state->SetRemainingSizeAndUpdateReservation(
-		    context, threads * bound.limit * MemoryPerGroup(top_n.GetLayout().GetRowWidth()));
+		    context, threads * bound.limit * MemoryPerGroup(top_n.op, top_n.GetLayout()));
 	}
 }
 
@@ -289,7 +302,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTa
                                        std::unique_ptr<KeptGroups> run) {
 	static constexpr idx_t LIMITS_PER_MERGE = 4;
 	static constexpr idx_t MINIMUM_ROWS = 512;
-	const auto enough = std::max(LIMITS_PER_MERGE * bound.limit, MINIMUM_ROWS);
+	const auto enough = run->HoldsStatesApart() ? 0 : std::max(LIMITS_PER_MERGE * bound.limit, MINIMUM_ROWS);
 	auto rows = std::move(run->rows);
 	const auto &groups = run->Groups();
 	{
@@ -333,14 +346,25 @@ void GroupTopNGlobalSinkState::Sort(ClientContext &context, const GroupTopNTable
 	parts.push_back({std::move(rows), true});
 }
 
-void GroupTopNGlobalSinkState::Split() {
-	static constexpr idx_t ROWS_PER_PART = 8 * STANDARD_VECTOR_SIZE;
-	std::erase_if(runs, [&](const auto &run) { return !bound.Contains(run->first_key); });
+void GroupTopNGlobalSinkState::Split(const idx_t hash_offset) {
+	std::vector<data_ptr_t> collected;
+	{
+		const absl::MutexLock guard {lock};
+		collected.swap(waiting);
+	}
+	idx_t rows_per_part = STANDARD_VECTOR_SIZE;
+	if (!collected.empty()) {
+		auto run = std::make_unique<KeptGroups>();
+		run->rows = std::move(collected);
+		Add(std::move(run), hash_offset);
+		rows_per_part = 1;
+	}
+	std::erase_if(runs, [&](const auto &run) { return !run->rows.empty() && !bound.Contains(run->first_key); });
 	for (const auto &run : runs) {
 		row_count += run->rows.size();
 		may_exceed_bound = may_exceed_bound || !run->bound.IsNewest(bound.boundary.Key());
 	}
-	parts.resize(std::clamp<idx_t>(row_count / ROWS_PER_PART, row_count == 0 ? 0 : 1,
+	parts.resize(std::clamp<idx_t>(row_count / rows_per_part, row_count == 0 ? 0 : 1,
 	                               RadixPartitioning::NumberOfPartitions(radix_bits)));
 }
 
@@ -414,11 +438,12 @@ GroupTopNTable::GroupTopNTable(GroupingSet &grouping_set_p, const GroupedAggrega
     : GroupingSetTable(grouping_set_p, op_p, group_validity_p), is_sorted(is_sorted_p), offset(offset_p) {
 }
 
-bool GroupTopNTable::Fits(ClientContext &context, const idx_t limit, const idx_t row_width) {
+bool GroupTopNTable::Fits(ClientContext &context, const GroupedAggregateData &data, const TupleDataLayout &layout) {
 	static constexpr idx_t MEMORY_DIVISOR = 4;
 	const auto thread_memory = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() /
 	                           (MEMORY_DIVISOR * TaskScheduler::QueryThreads(context));
-	return limit <= STANDARD_VECTOR_SIZE || limit <= thread_memory / MemoryPerGroup(row_width);
+	const auto limit = data.group_limit.limit.GetIndex();
+	return limit <= STANDARD_VECTOR_SIZE || limit <= thread_memory / MemoryPerGroup(data, layout);
 }
 
 bool GroupTopNTable::Sorts(ClientContext &context, const idx_t limit) {
@@ -480,7 +505,7 @@ void GroupTopNTable::Combine(ExecutionContext &context, GlobalSinkState &gstate_
 	if (!kept) {
 		return;
 	}
-	if (is_sorted) {
+	if (is_sorted || (kept->rows.size() <= STANDARD_VECTOR_SIZE && kept->HoldsStatesApart())) {
 		gstate.Collect(context.client, *this, std::move(kept));
 		return;
 	}
@@ -493,7 +518,7 @@ void GroupTopNTable::Finalize(ClientContext &context, GlobalSinkState &gstate_p)
 	if (is_sorted) {
 		gstate.Sort(context, *this);
 	} else {
-		gstate.Split();
+		gstate.Split(GetLayout().GetOffsets()[group_types.size()]);
 	}
 	if (gstate.temporary_memory_state) {
 		gstate.temporary_memory_state->SetZero();

@@ -53,3 +53,10 @@ FROM (SELECT g, count(*) AS size, list(v ORDER BY v) = list_sort(list(v)) AS is_
 ----
 groups	rows	unordered
 40003	400009	0
+
+query
+SELECT list(v ORDER BY -v) AS a, list(v ORDER BY -v) AS b, list(v ORDER BY -v DESC) AS c, list(v ORDER BY v % 2, v) AS d
+FROM numbers WHERE v < 5;
+----
+a	b	c	d
+{4,3,2,1,0}	{4,3,2,1,0}	{0,1,2,3,4}	{0,2,4,1,3}

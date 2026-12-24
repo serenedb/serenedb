@@ -1,0 +1,85 @@
+statement ok
+SET threads = 16;
+
+statement ok
+CREATE TABLE measured AS
+SELECT i % 7 AS host, i % 3000 AS client, (hash(i) % 1000)::INTEGER AS v, 'text ' || i % 50 AS s
+FROM range(600000) t(i);
+
+statement ok
+CREATE TABLE by_host AS
+SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+FROM measured
+GROUP BY host;
+
+statement ok
+CREATE TABLE by_client AS
+SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+FROM measured
+GROUP BY client;
+
+query
+SELECT count(*), count(DISTINCT host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        LIMIT 100
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	count
+7	7
+
+query
+SELECT count(*), max(host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        ORDER BY host
+        LIMIT 5
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	max
+5	4
+
+query
+SELECT count(*), count(DISTINCT client)
+FROM (
+    (
+        SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY client
+        LIMIT 2500
+    )
+    INTERSECT
+    FROM by_client
+) t;
+----
+count	count
+2500	2500
+
+query
+SELECT count(*), max(client)
+FROM (
+    (
+        SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY client
+        ORDER BY client
+        LIMIT 1500
+    )
+    INTERSECT
+    FROM by_client
+) t;
+----
+count	max
+1500	1499

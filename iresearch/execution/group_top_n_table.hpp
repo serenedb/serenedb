@@ -17,7 +17,7 @@ public:
 	GroupTopNTable(GroupingSet &grouping_set, const GroupedAggregateData &op, TupleDataValidityType group_validity,
 	               bool is_sorted, idx_t offset);
 
-	static bool Fits(ClientContext &context, idx_t limit, idx_t row_width);
+	static bool Fits(ClientContext &context, const GroupedAggregateData &data, const TupleDataLayout &layout);
 	static bool Sorts(ClientContext &context, idx_t limit);
 
 	bool IsSorted() const {

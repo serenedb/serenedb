@@ -86,6 +86,16 @@ EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
 physical_plan	<!REGEX>:.*TOP_N.*
 
 query
+EXPLAIN SELECT m, k, median(k) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15
+----
+physical_plan	<REGEX>:.*TOP_N.*Top: 15.*HASH_GROUP_BY.*Group Limit: 15.*
+
+query
+EXPLAIN SELECT m, k, median(k) AS c FROM t GROUP BY m, k ORDER BY m, k LIMIT 15
+----
+physical_plan	<!REGEX>:.*TOP_N.*
+
+query
 SELECT count(*), min(m), max(m), bool_and(c = (SELECT count(*) FROM t WHERE t.m = r.m AND t.k = r.k)) FROM (SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m LIMIT 15) r
 ----
 15	0	0	t

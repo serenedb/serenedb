@@ -1,4 +1,5 @@
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/execution/aggregate_state_spilling.hpp"
 #include "iresearch/execution/operator/order/physical_order.hpp"
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
@@ -11,6 +12,11 @@
 #include "iresearch/planner/operator/logical_top_n.hpp"
 
 namespace duckdb {
+
+static bool MayOutgrowMemory(const TupleDataLayout &layout, const idx_t limit) {
+	return layout.HasDestructor() || AggregateStateSpilling::TryCreateSpillPlan(layout) ||
+	       (limit > STANDARD_VECTOR_SIZE && !layout.AllConstant());
+}
 
 static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const LogicalTopN &op) {
 	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
@@ -43,8 +49,12 @@ static bool TryLimitGroups(ClientContext &context, PhysicalOperator &plan, const
 		group_limit.filter_column = group_limit.columns[0];
 	}
 	data.group_limit = std::move(group_limit);
-	return !data.group_limit.RanksByAggregate(data.groups.size()) && aggregate->TryFuseTopN(context, true, op.offset) &&
-	       aggregate->groupings[0].ReturnsSortedGroups();
+	const auto orders_all_groups = data.group_limit.columns.size() == data.groups.size();
+	if (data.group_limit.RanksByAggregate(data.groups.size()) ||
+	    (!orders_all_groups && MayOutgrowMemory(aggregate->groupings[0].Table().GetLayout(), limit))) {
+		return false;
+	}
+	return aggregate->TryFuseTopN(context, true, op.offset) && aggregate->groupings[0].ReturnsSortedGroups();
 }
 
 static std::vector<idx_t> RebaseColumns(const std::vector<ProjectionIndex> &columns, LogicalOperator &from,

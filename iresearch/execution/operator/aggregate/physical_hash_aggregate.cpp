@@ -336,7 +336,7 @@ bool PhysicalHashAggregate::TryFuseTopN(ClientContext &context, bool needs_order
 	D_ASSERT(limit != 0);
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
 	auto &grouping = groupings[0];
-	if (!GroupTopNTable::Fits(context, limit, grouping.Table().GetLayout().GetRowWidth())) {
+	if (!GroupTopNTable::Fits(context, data, grouping.Table().GetLayout())) {
 		return false;
 	}
 	group_limit.columns = group_limit.KeyColumns(data.groups.size());

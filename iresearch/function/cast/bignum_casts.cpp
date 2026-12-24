@@ -230,11 +230,15 @@ bool TryCastToBignum::Operation(float double_value, bignum_t &result_value, Vect
 	return DoubleToBignum(double_value, result_value, result);
 }
 
-static bool DecimalToBignum(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
+namespace {
+
+bool DecimalToBignum(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	Vector rounded(LogicalType::HUGEINT, count);
 	VectorOperations::DefaultCast(source, rounded, count);
 	return VectorCastHelpers::StringCast<hugeint_t, HugeintCastToBignum, bignum_t>(rounded, result, count, parameters);
 }
+
+} // namespace
 
 BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType &source) {
 	// now switch on the result type

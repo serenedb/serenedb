@@ -1,0 +1,125 @@
+control substitution on
+
+
+statement ok
+CREATE DATABASE ifa_${__DATABASE__};
+
+
+statement ok
+CREATE FUNCTION f(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 1000';
+
+
+statement ok
+CREATE FUNCTION ifa_${__DATABASE__}.public.f(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION ifa_${__DATABASE__}.public.only_there(x int) RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT x % 2';
+
+
+statement ok
+CREATE TABLE ifa_${__DATABASE__}.public.t (n int);
+
+
+statement ok
+INSERT INTO ifa_${__DATABASE__}.public.t VALUES (1), (2), (3);
+
+
+statement ok
+COPY (SELECT n::int AS n FROM generate_series(1, 3) g(n)) TO '${__TEST_DIR__}/ifa.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ifa_${__DATABASE__}.public.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/ifa.parquet');
+
+
+statement ok
+CREATE INDEX t_part ON ifa_${__DATABASE__}.public.t (n) WHERE ifa_${__DATABASE__}.public.f(n) > 2;
+
+
+statement ok
+CREATE UNIQUE INDEX t_key ON ifa_${__DATABASE__}.public.t (ifa_${__DATABASE__}.public.f(n));
+
+
+statement ok
+CREATE INDEX t_there ON ifa_${__DATABASE__}.public.t (ifa_${__DATABASE__}.public.only_there(n));
+
+
+statement ok
+CREATE INDEX v_part ON ifa_${__DATABASE__}.public.v USING inverted (n) WHERE ifa_${__DATABASE__}.public.f(n) > 2;
+
+
+statement ok
+CREATE INDEX v_there ON ifa_${__DATABASE__}.public.v USING inverted (n) WHERE ifa_${__DATABASE__}.public.only_there(n) = 1;
+
+
+statement error
+CREATE INDEX t_foreign ON ifa_${__DATABASE__}.public.t (f(n));
+----
+<REGEX>:.*cross-database references are not implemented: ".*\.public\.f"
+
+
+statement ok
+USE ifa_${__DATABASE__};
+
+
+query
+SELECT n FROM t_part ORDER BY n;
+----
+n
+2
+3
+
+
+query
+SELECT n FROM v_part ORDER BY n;
+----
+n
+2
+3
+
+
+query
+SELECT n FROM v_there ORDER BY n;
+----
+n
+1
+3
+
+
+statement error
+INSERT INTO t VALUES (3);
+----
+db error: ERROR: duplicate key value violates unique constraint "t_key"
+DETAIL: Key (public.f(n))=(4) already exists.
+
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 't' ORDER BY indexname;
+----
+indexname	indexdef
+t_key	CREATE UNIQUE INDEX t_key ON public.t USING inverted (public.f(n))
+t_part	CREATE INDEX t_part ON public.t USING inverted (n) WHERE (public.f(n) > 2)
+t_there	CREATE INDEX t_there ON public.t USING inverted (public.only_there(n))
+
+
+statement error
+DROP FUNCTION f;
+----
+db error: ERROR: cannot drop function f(integer) because other objects depend on it
+DETAIL: index t_key depends on function f(integer)
+index t_part depends on function f(integer)
+index v_part depends on function f(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP FUNCTION f;
+
+
+statement ok
+DROP DATABASE ifa_${__DATABASE__};

@@ -313,14 +313,6 @@ std::unique_ptr<duckdb::LogicalOperator> BindCreateIndexOnSearchTable(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("only inverted indexes are supported on a table"));
   }
-  auto& home = table.ParentSchema(context);
-  for (size_t i = 0; i < info->expressions.size(); ++i) {
-    binder.QualifyUserFunctions(home, *info->expressions[i]);
-    binder.QualifyUserFunctions(home, *info->parsed_expressions[i]);
-  }
-  if (info->where_clause) {
-    binder.QualifyUserFunctions(home, *info->where_clause);
-  }
   auto& dependencies = info->dependencies;
   auto& catalog = table.ParentCatalog();
   duckdb::catalog_entry_callback_t lookup_callback =

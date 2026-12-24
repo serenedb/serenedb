@@ -950,6 +950,8 @@ void SereneDBCatalog::BindIndexDefinition(duckdb::Binder& binder,
   if (info.where_clause) {
     binder.QualifyUserFunctions(table.ParentCatalog(), *info.where_clause);
   }
+  binder.EntryRetriever().SetTableSearchPath(
+    table.ParentSchema(binder.context));
   if (info.where_clause) {
     duckdb::IndexBinder where_binder(binder, binder.context);
     auto where_copy = info.where_clause->Copy();

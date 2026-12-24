@@ -294,9 +294,10 @@ void AppendElements(ClientContext &context, Vector &result, const Vector &child,
 		const auto copy = [&](const idx_t begin, const idx_t end) {
 			for (auto i = begin; i < end; ++i) {
 				const auto at = format.sel->get_index(order[i - first]);
-				to[i] = from[at];
 				if (can_have_null && !format.validity.RowIsValid(at)) {
 					validity.SetInvalid(i);
+				} else {
+					to[i] = from[at];
 				}
 			}
 		};

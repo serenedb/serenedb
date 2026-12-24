@@ -1,45 +1,52 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/common/exception.hpp"
-
-#include "utf8proc.hpp"
+#include "iresearch/icu/text/text_normalizer.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
 idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
 	D_ASSERT(size > 0);
-	auto bytes = utf8proc_iterate(const_uchar_ptr_cast(input), UnsafeNumericCast<utf8proc_ssize_t>(size), &codepoint);
-	if (bytes <= 0) {
+	uint32_t decoded;
+	const auto bytes = irs::utf8_utils::DecodeWellFormed(input, size, decoded);
+	if (bytes == 0) {
 		throw InternalException("Invalid UTF-8 encountered in DecodeCodepoint");
 	}
-	return UnsafeNumericCast<idx_t>(bytes);
+	codepoint = static_cast<int32_t>(decoded);
+	return bytes;
 }
 
 namespace {
 
-struct StripAccentsOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		if (Utf8Proc::IsAscii(input.GetData(), input.GetSize())) {
-			return input;
-		}
+IRS_NO_INLINE string_t StripAccents(const string_t &input, StringHeap &heap) {
+	const auto view = input.AsView();
+	if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+		return input;
+	}
+	bool unchanged = false;
+	auto stripped =
+	    WriteBoundedString(heap, view.size(), text::Normalizer::StripMarksBound(view.size()), [&](char *output) {
+		    const auto length = text::Normalizer::StripMarks(view, output);
+		    unchanged = std::string_view {output, length} == view;
+		    return unchanged ? 0 : length;
+	    });
+	return unchanged ? input : stripped;
+}
 
-		// non-ascii, perform collation
-		auto stripped = utf8proc_remove_accents((const utf8proc_uint8_t *)input.GetData(),
-		                                        UnsafeNumericCast<utf8proc_ssize_t>(input.GetSize()));
-		if (!stripped) {
-			// invalid UTF-8
+struct StripAccentsOperator {
+	template <typename INPUT_TYPE, typename RESULT_TYPE>
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		const auto &leads = text::UNSAFE_LEAD_CLASSES[text::STRIP_MODE];
+		if (input.IsInlined() && !irs::analysis::classify::HasLead(input, leads)) {
 			return input;
 		}
-		auto result_str = heap.AddString(const_char_ptr_cast(stripped));
-		free(stripped);
-		return result_str;
+		return StripAccents(input, heap);
 	}
 };
 
 void StripAccentsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() == 1);
-
 	UnaryExecutor::ExecuteString<string_t, string_t, StripAccentsOperator>(args.data[0], result);
 	StringVector::AddHeapReference(result, args.data[0]);
 }

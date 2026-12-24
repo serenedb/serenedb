@@ -54,6 +54,7 @@ Statement <-
 	ResetStatement /
 	ExportStatement /
 	ImportStatement /
+	CommentDomainStatement /
 	CommentRoutineStatement /
 	CommentStatement /
 	DeallocateStatement /
@@ -92,6 +93,7 @@ FunctionName <- Identifier
 ReservedFunctionName <- Identifier
 ReservedTypeName <- Identifier
 TableFunctionName <- Identifier
+ReservedTableFunctionName <- Identifier
 ConstraintName <- ColIdOrString
 SequenceName <- Identifier
 CollationName <- Identifier

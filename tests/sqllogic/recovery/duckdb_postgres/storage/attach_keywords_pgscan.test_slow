@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test quoting in ATTACH with keyword identifiers
@@ -26,11 +23,13 @@ INSERT INTO s."TaBlE" VALUES (42);
 query
 SELECT "TABLE" FROM s."TaBlE"
 ----
+TABLE
 42
 
 query
 SELECT "table" FROM s."TaBlE"
 ----
+TABLE
 42
 
 statement ok
@@ -42,12 +41,13 @@ INSERT INTO s."this 'name' contains ""escaped quotes""" VALUES (84);
 query
 SELECT "this 'name' contains ""escaped quotes""" FROM s."this 'name' contains ""escaped quotes"""
 ----
+this 'name' contains "escaped quotes"
 84
 
 # FIXME: ALTER TABLE
-mode skip
+
 statement ok
 ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN IF EXISTS "hello""world"
 
-statement error no other columns exist
+statement ok
 ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN "this 'name' contains ""escaped quotes"""

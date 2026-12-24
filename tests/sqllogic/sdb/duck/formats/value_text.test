@@ -34,8 +34,8 @@ SELECT dt1::VARCHAR, dt2::VARCHAR, dt3::VARCHAR, dt4::VARCHAR FROM v
 statement ok
 COPY v TO '${__TEST_DIR__}/value_text.csv' (HEADER false)
 
-# serened's CSV writes a boolean as PostgreSQL's t and a BC date with its astronomical year, where its casts print true and (BC):
-# https://github.com/serenedb/serenedb/issues/2684, https://github.com/serenedb/serenedb/issues/1571
+# serened's CSV writes a boolean as t and a BC date as 0044-03-15 BC, as PostgreSQL does, where its casts print true and (BC):
+# https://github.com/serenedb/serenedb/issues/2684
 query
 SELECT content = (SELECT string_agg(concat_ws(',', *COLUMNS(*)), chr(10) ORDER BY ti) || chr(10) FROM (SELECT coalesce(COLUMNS(*)::VARCHAR, '') FROM v)) FROM read_text('${__TEST_DIR__}/value_text.csv')
 ----
@@ -55,5 +55,5 @@ f
 query
 SELECT to_json(v)::VARCHAR FROM v ORDER BY ti
 ----
-{"d1":0.0,"d2":-0.05,"d3":12.500,"d4":-999999999999999.999,"d5":0.000000000000000001,"d6":-1,"d7":7.0,"dt1":"2020-02-29","dt2":"0044-03-15 (BC)","dt3":"12345-06-07","dt4":"infinity","ts1":"2020-01-01 00:00:00.5","ts2":"1500-01-01 00:00:00","f1":1.5,"f2":NaN,"f3":-Infinity,"f4":0.0,"f5":0.10000000149011612,"b":true,"u":18446744073709551615,"i":-9223372036854775808,"h":-170141183460469231731687303715884105728,"uu":"8f1e0c5a-1234-4cde-9abc-0123456789ab","iv":"1 year 2 days 03:04:05.5","tm":"01:02:03.25","ti":-128,"n":null}
-{"d1":0.01,"d2":-99.99,"d3":-0.001,"d4":1.000,"d5":-0.500000000000000000,"d6":0,"d7":-7.0,"dt1":"1970-01-01","dt2":"9999-12-31","dt3":"0001-01-01","dt4":"-infinity","ts1":"9999-12-31 23:59:59.999999","ts2":"2020-06-01 12:00:00.000001","f1":123456789.125,"f2":1e-7,"f3":1e21,"f4":5e-324,"f5":3.3999999521443642e38,"b":null,"u":0,"i":9223372036854775807,"h":0,"uu":null,"iv":"-3 mons","tm":"23:59:59.999999","ti":127,"n":5}
+{"d1":0.0,"d2":-0.05,"d3":12.500,"d4":-999999999999999.999,"d5":0.000000000000000001,"d6":-1,"d7":7.0,"dt1":"2020-02-29","dt2":"0044-03-15 (BC)","dt3":"12345-06-07","dt4":"infinity","ts1":"2020-01-01 00:00:00.5","ts2":"1500-01-01 00:00:00","f1":1.5,"f2":NaN,"f3":-Infinity,"f4":0.0,"f5":0.1,"b":true,"u":18446744073709551615,"i":-9223372036854775808,"h":-170141183460469231731687303715884105728,"uu":"8f1e0c5a-1234-4cde-9abc-0123456789ab","iv":"1 year 2 days 03:04:05.5","tm":"01:02:03.25","ti":-128,"n":null}
+{"d1":0.01,"d2":-99.99,"d3":-0.001,"d4":1.000,"d5":-0.500000000000000000,"d6":0,"d7":-7.0,"dt1":"1970-01-01","dt2":"9999-12-31","dt3":"0001-01-01","dt4":"-infinity","ts1":"9999-12-31 23:59:59.999999","ts2":"2020-06-01 12:00:00.000001","f1":123456789.125,"f2":1e-7,"f3":1e21,"f4":5e-324,"f5":3.4e38,"b":null,"u":0,"i":9223372036854775807,"h":0,"uu":null,"iv":"-3 mons","tm":"23:59:59.999999","ti":127,"n":5}

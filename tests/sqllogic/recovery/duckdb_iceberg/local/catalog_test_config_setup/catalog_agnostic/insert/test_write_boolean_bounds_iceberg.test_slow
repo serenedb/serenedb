@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -40,7 +35,8 @@ insert into my_datalake.default_${__DATABASE__}.bounds_boolean values
 query
 select column_name, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.bounds_boolean') order by all;
 ----
-b_all_false	f	f
-b_all_true	t	t
-b_mixed	t	f
-b_with_nulls	t	t
+column_name	upper_bound	lower_bound
+b_all_false	false	false
+b_all_true	true	true
+b_mixed	true	false
+b_with_nulls	true	true

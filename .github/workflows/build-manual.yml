@@ -46,7 +46,7 @@ on:
         required: false
         default: ''
       BUILD_CONFIG:
-        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL''s regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf; ES_REGRESS: true compares serened with Elasticsearch; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (ci or large), reported as "serenedb | benchmarks", never the merge check'
+        description: 'Internal: PR metadata (set by trigger bot); FLAKY_RUNS runs the changed tests that many times in every config; PG_REGRESS: true also runs PostgreSQL''s regression tests (tests/pg_regress), against serened in every config and against PostgreSQL in perf; ES_REGRESS: true compares serened with Elasticsearch; BENCH ("all" or benchmark names) benchmarks the build against its merge base, at BENCH_SCALE (a scale, or NAME=SCALE pairs), reported as "serenedb | benchmarks", never the merge check'
         type: string
         required: false
         default: '{}'
@@ -150,7 +150,6 @@ jobs:
       CONFIG: dev
       TEST_ARGS: ${{ needs.prepare.outputs.test_args }}
       BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE && '--biglake --suite sqllogic --suite recovery --suite stress --stress-profile biglake-reindex-smoke' || '' }}
-      COVERAGE: true
       PR_SHA: ${{ inputs.PR_SHA }}
       PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit

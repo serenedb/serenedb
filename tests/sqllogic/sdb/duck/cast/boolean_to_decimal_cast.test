@@ -1,0 +1,49 @@
+control substitution on
+
+foreach width 1 4 5 9 10 18 19 38
+
+statement error (22003)
+SELECT true::DECIMAL(${width},${width});
+
+
+query
+SELECT TRY_CAST(true AS DECIMAL(${width},${width})) IS NULL AS no_true, false::DECIMAL(${width},${width}) = 0 AS keeps_false;
+----
+no_true	keeps_false
+t	t
+
+endloop
+
+query
+SELECT true::DECIMAL(2,1) AS a, true::DECIMAL(5,4) AS b, true::DECIMAL(19,18) = 1 AS c, true::DECIMAL(38,37) = 1 AS d;
+----
+a	b	c	d
+1.0	1.0000	t	t
+
+statement ok
+CREATE TABLE bools AS SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE i % 3 = 1 END AS b FROM range(5000) t(i);
+
+query
+SELECT count(*) AS total, count(TRY_CAST(b AS DECIMAL(4,4))) AS d4, count(TRY_CAST(b AS DECIMAL(18,18))) AS d18, count(TRY_CAST(b AS DECIMAL(38,38))) AS d38 FROM bools;
+----
+total	d4	d18	d38
+5000	1666	1666	1666
+
+statement ok
+CREATE TABLE fractions (x DECIMAL(2,2));
+
+statement error
+INSERT INTO fractions SELECT b FROM bools;
+----
+db error: ERROR: Could not cast value true to DECIMAL(2,2)<slt:ignore>
+
+
+statement ok
+INSERT INTO fractions VALUES (false), (NULL);
+
+query
+SELECT x FROM fractions ORDER BY x NULLS LAST;
+----
+x
+0.00
+NULL

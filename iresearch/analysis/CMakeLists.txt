@@ -10,7 +10,7 @@ target_sources(
         classification_tokenizer.cpp
         collation_tokenizer.cpp
         delimited_tokenizer.cpp
-        fast_text_model.cpp
+        fast_text/model.cpp
         filter_tokens_tokenizer.cpp
         geo_tokenizer.cpp
         html_strip_tokenizer.cpp

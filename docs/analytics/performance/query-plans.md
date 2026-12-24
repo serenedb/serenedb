@@ -83,6 +83,8 @@ The time of each operator is its **cumulative** wall-clock time. When several th
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
+In parentheses, `ANALYZE` takes a Boolean value, `true`, `false`, `on`, `off`, `1` or `0`, and without one it is `true`: `EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
+
 For reads of several files, such as a set of Parquet files, the output includes the names of the files.
 
 Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of the query, followed by the tree of operators with their times and the rows each produced (the times change from run to run):
@@ -114,6 +116,8 @@ The `html` format:
 <SqlLogicTest id="analytics/performance/query-plans/profiling_001" />
 
 Over the PostgreSQL protocol, `EXPLAIN` returns a single column, `QUERY PLAN`, as PostgreSQL does. A `text` or `compact` plan comes back as one row per line. The other formats come back as one row per plan holding the whole document, so a client can parse a `json` plan as it arrives.
+
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query, or fails with `EXPLAIN (SQL) cannot render ...` when the plan holds something it can't write. A built-in table function keeps its schema there, as in `pg_catalog."range"(...)`, so a table macro of the same name earlier on the search path doesn't replace it.
 
 <a id="pragmas"></a>
 
@@ -189,7 +193,7 @@ In `EXPLAIN ANALYZE` and in the profiling output, a scan over an inverted index 
 
 <SqlLogicTest id="analytics/performance/query-plans/profiling_005" />
 
-`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads:
+`Index Filter Prepare` is the time the index spends getting ready for the query, summed over threads. A step that takes less than a microsecond shows `0µs`, and a step the query does not need is left out:
 
 | Line | Meaning |
 |---|---|

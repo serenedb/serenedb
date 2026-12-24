@@ -47,7 +47,7 @@ static bool IsReliableDistinctCount(DistinctCountSource source) {
 
 static void UpdateMaxDistinctCount(optional_idx &target, idx_t distinct_count) {
 	if (target.IsValid()) {
-		target = MaxValue(target.GetIndex(), distinct_count);
+		target = std::max(target.GetIndex(), distinct_count);
 		return;
 	}
 	target = distinct_count;
@@ -81,7 +81,7 @@ void DomainEstimate::Update(const DistinctCount &distinct_count) {
 	} else if (distinct_count.source == DistinctCountSource::MIN_MAX) {
 		UpdateMaxDistinctCount(min_max_distinct_count, distinct_count.distinct_count);
 	} else {
-		fallback_distinct_count = MinValue(distinct_count.distinct_count, fallback_distinct_count);
+		fallback_distinct_count = std::min(distinct_count.distinct_count, fallback_distinct_count);
 	}
 }
 
@@ -564,7 +564,7 @@ double CardinalityEstimator::GetJoinPairCap(JoinRelationSet &join_pair) {
 		if (cardinality <= 0) {
 			return 0;
 		}
-		cap = MinValue(cap, cardinality);
+		cap = std::min(cardinality, cap);
 	}
 	return cap == NumericLimits<double>::Maximum() ? 0 : cap;
 }

@@ -69,7 +69,7 @@ statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,compressed_materialization';
 
 statement ok
-SET debug_force_external=true;
+SET sdb_faults = 'force_external';
 
 foreach threads 1 4
 
@@ -215,4 +215,4 @@ EXPLAIN ANALYZE SELECT count(*), max(b.pad) FROM probe p JOIN build b ON p.ticke
 analyzed_plan	<REGEX>:.*ticket IN BF\(ticket\).*
 
 statement ok
-SET debug_force_external=false;
+SET sdb_faults = '-force_external';

@@ -23,7 +23,7 @@ on:
         required: false
         default: false
       TESTS:
-        description: "Test the build: this job runs a single shard itself, more go to test jobs"
+        description: "Test the build: test jobs run its shards, except a single one off amd64, which this job runs itself"
         type: boolean
         required: false
         default: false
@@ -37,11 +37,6 @@ on:
         type: string
         required: false
         default: ""
-      COVERAGE:
-        description: "Report the coverage of the change here when this job runs the tests itself"
-        type: boolean
-        required: false
-        default: false
       PR_SHA:
         description: "Commit SHA to check out (empty = workflow ref)"
         type: string
@@ -193,7 +188,8 @@ jobs:
             read -ra biglake_args <<< "$BIGLAKE_TEST_ARGS"
             lists+=("$(plan --check biglake -- "${biglake_args[@]}")")
           fi
-          python3 scripts/ci/ci.py runs "${lists[@]}" --tsv out/runs.tsv | tee -a "$GITHUB_OUTPUT" out/runs.env
+          python3 scripts/ci/ci.py runs "${lists[@]}" ${{ inputs.LOCATION == 'linux-amd64' && '--remote' || '' }} \
+            --tsv out/runs.tsv | tee -a "$GITHUB_OUTPUT" out/runs.env
           if grep -qx remote=true out/runs.env; then
             python3 scripts/ci/ci.py publish --config "$CONFIG" --arch "$ARCH" --digest "$DIGEST"
             python3 scripts/ci/ci.py upload out/timing.json "artifacts/timing-$CONFIG-$LOCATION/$SDB_RUN_ID/timing.json"
@@ -203,7 +199,6 @@ jobs:
         id: tests
         if: steps.plan.outputs.remote == 'false'
         env:
-          COVERAGE: ${{ inputs.COVERAGE }}
           BIGLAKE_TEST_ARGS: ${{ inputs.BIGLAKE_TEST_ARGS }}
           BIGLAKE_PROJECT: ${{ secrets.BIGLAKE_PROJECT }}
           BIGLAKE_CATALOG: ${{ secrets.BIGLAKE_CATALOG }}
@@ -225,11 +220,6 @@ jobs:
               "$spec" out/timing.json --budget 19800 --plan "$plan" "${args[@]}" || rc=1
             echo "::endgroup::"
           done < out/runs.tsv
-          if [[ "$COVERAGE" == true ]]; then
-            python3 scripts/ci/ci.py coverage-report --config "${{ inputs.CONFIG }}" \
-              --digest "${{ steps.build.outputs.digest }}" --run "$SDB_RUN_ID" --base origin/main --shards 1 || rc=1
-            cat out/coverage-*/summary.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-          fi
           cat out/test-*/summary.txt >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
           exit $rc
 
@@ -244,8 +234,6 @@ jobs:
             out/test-*/meta.json
             out/test-*/pg-regress/
             out/test-*/es-regress/
-            out/coverage-*/summary.txt
-            out/coverage-*/coverage.json
           if-no-files-found: ignore
           retention-days: 14
 

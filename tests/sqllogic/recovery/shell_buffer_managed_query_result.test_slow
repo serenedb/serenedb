@@ -1,0 +1,26 @@
+# A streaming wire query can succeed without spilling. The shell's duckbox mode keeps the
+# full result in the buffer manager, so a failed read after table creation tests the limit.
+# The original success cases both disabled insertion order. Both settings need to spill.
+
+control substitution on
+
+# description: Test that query results can be spilled
+
+system ok
+set -e
+run_query() {
+    "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail -c ".mode duckbox" -c ".maxrows 4" -c "
+        SET threads = 2;
+        SET preserve_insertion_order = $1;
+        SET memory_limit = '100MB';
+        SET temp_directory = '$2';
+        CREATE TABLE range AS FROM range_st(100_000_000);" -c ".print ready" -c "SELECT * FROM range;"
+}
+for ordered in true false; do
+    if run_query "$ordered" '' > "$__TEST_DIR__/result" 2> "$__TEST_DIR__/error"; then exit 1; fi
+    grep -Fxq ready "$__TEST_DIR__/result"
+    grep -Fq 'Out of Memory Error: ' "$__TEST_DIR__/error"
+    grep -Fq 'Unused blocks cannot be offloaded to disk.' "$__TEST_DIR__/error"
+    run_query "$ordered" "$__TEST_DIR__/spill" > "$__TEST_DIR__/result"
+    grep -Exq ' *100000000 rows *' "$__TEST_DIR__/result"
+done

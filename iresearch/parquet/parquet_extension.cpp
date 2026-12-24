@@ -17,6 +17,7 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/parquet/reader/variant_column_reader.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <numeric>
@@ -431,7 +432,7 @@ static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(ExecutionC
 // LCOV_EXCL_START
 
 static optional_idx SerializeCompressionLevel(const int64_t compression_level) {
-	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(AbsValue(compression_level))
+	return compression_level < 0 ? NumericLimits<idx_t>::Maximum() - NumericCast<idx_t>(std::abs(compression_level))
 	                             : NumericCast<idx_t>(compression_level);
 }
 

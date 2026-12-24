@@ -67,7 +67,7 @@ LogicalType GeoTypes::CreateEnumType(const std::string &name, const std::vector<
 	auto varchar_data = FlatVector::GetDataMutable<string_t>(varchar_vector);
 	for (idx_t i = 0; i < members.size(); i++) {
 		auto str = string_t(members[i]);
-		varchar_data[i] = str.IsInlined() ? str : StringVector::AddString(varchar_vector, str);
+		varchar_data[i] = str.IsInlined() ? str : StringVector::CopyString(varchar_vector, str);
 	}
 	return LogicalType::ENUM(varchar_vector, members.size()).WithAlias(name);
 }

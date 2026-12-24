@@ -17,17 +17,13 @@ CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
 
 # ============================================================================
 # Implicit role (no opclass) -- column listed in the indexed position with
-# no opclass attached. term_dict::Validate (inverted_index.cpp) accepts
-# every String-kind scalar (VARCHAR / BLOB / JSON-alias-VARCHAR / GEOMETRY)
-# and any LIST / ARRAY of supported elements, but special-cases LIST or
-# ARRAY of GEOMETRY as unsupported (line 262). Verifies each accepted
-# index with a @@ probe (or count(*) when ts_* rejects the type); rejected
-# cases use the implicit validator regex.
+# no opclass attached. It takes every string scalar (VARCHAR / BLOB / JSON /
+# GEOMETRY) and any LIST / ARRAY of supported elements, but no LIST or ARRAY
+# of GEOMETRY. Verifies each accepted index with a @@ probe (or count(*) when
+# ts_* rejects the type); rejected cases use the implicit validator regex.
 #
-# Note: under the implicit role FillEntryFromTokenizer is never invoked,
-# so HasJsonLeafFields() stays false and the sink routes JSON columns
-# through WriteScalarBatch<VARCHAR>. JSON values are indexed as raw text
-# (quotes and all), unlike the kw_dict path in m_j_prim.
+# Note: under the implicit role JSON values are indexed as raw text (quotes
+# and all), unlike the kw_dict path in m_j_prim.
 # ============================================================================
 
 statement ok

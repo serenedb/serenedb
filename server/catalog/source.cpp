@@ -54,6 +54,7 @@ namespace {
 
 constexpr size_t kMaxQueries = 1024;
 constexpr std::string_view kSecret = "secret";
+constexpr std::string_view kUri = "uri";
 constexpr std::string_view kReadOnly = "read_only";
 constexpr std::string_view kMaxStaleness = "max_staleness";
 
@@ -136,9 +137,26 @@ ObjectPtr SecretFor(RemoteCall& call, const SourceKind& kind) {
   return secret;
 }
 
+bool HasUri(const SourceKind& kind, const Options& options) {
+  return kind.dialect && options.contains(kUri);
+}
+
+Options WithUri(const SourceKind& kind, Options options) {
+  if (!HasUri(kind, options)) {
+    return options;
+  }
+  const auto uri = options.extract(options.find(kUri)).mapped().ToString();
+  for (auto& [name, value] : kind.parse(uri)) {
+    if (!options.contains(GetOption(kind, name).name)) {
+      SetSourceOption(kind, options, name, std::move(value));
+    }
+  }
+  return options;
+}
+
 Options SettingsOf(RemoteCall& call, const SourceKind& kind,
                    const Object* secret) {
-  auto settings = call.server.As<ServerDefinition>().options;
+  auto settings = WithUri(kind, call.server.As<ServerDefinition>().options);
   settings.erase(kReadOnly);
   settings.erase(kMaxStaleness);
   if (call.secrets == SecretsOf::Nobody) {
@@ -156,13 +174,15 @@ Options SettingsOf(RemoteCall& call, const SourceKind& kind,
       absl::c_any_of(kind.options, [&](const SourceOption& option) {
         return option.login && settings.contains(option.name);
       });
+    Options rest;
     for (const auto& [name, value] : values->secret_map) {
       const auto* option =
         value.IsNull() ? nullptr : FindSourceOption(kind, name);
       if (option && !(own_login && option->login)) {
-        settings.try_emplace(std::string{option->name}, value);
+        rest.try_emplace(std::string{option->name}, value);
       }
     }
+    settings.merge(WithUri(kind, std::move(rest)));
   }
   if (kind.complete) {
     kind.complete(call, values.get(), settings);
@@ -572,18 +592,20 @@ void Descriptions::Forget(const RemotePath& path) {
   const auto now = Next();
   _forgotten = now.question;
   _queries.clear();
-  absl::erase_if(_entries, [&](const EntryPtr& known) {
-    auto& entry = *known;
-    if (!IsIn(entry.name.path, path)) {
-      return false;
-    }
-    entry.answer = now;
-    if (entry.object) {
-      _numbers.erase(entry.object->number);
-      entry.object = nullptr;
-    }
-    return !entry.asking.load(std::memory_order_relaxed);
-  });
+  absl::erase_if(
+    _entries,
+    [&](const EntryPtr& known) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+      auto& entry = *known;
+      if (!IsIn(entry.name.path, path)) {
+        return false;
+      }
+      entry.answer = now;
+      if (entry.object) {
+        _numbers.erase(entry.object->number);
+        entry.object = nullptr;
+      }
+      return !entry.asking.load(std::memory_order_relaxed);
+    });
 }
 
 void Descriptions::ForgetQuery(std::string_view text) {
@@ -693,7 +715,11 @@ const SourceKind& SourceKindOf(const Object& server) {
 
 std::optional<RemotePath> DefaultNamespaceOf(const Object& server) {
   const auto& definition = server.As<ServerDefinition>();
-  return SourceKindOf(definition).default_namespace(definition.options);
+  const auto& kind = SourceKindOf(definition);
+  if (HasUri(kind, definition.options)) {
+    return kind.default_namespace(WithUri(kind, definition.options));
+  }
+  return kind.default_namespace(definition.options);
 }
 
 const SourceKind* FindSourceKind(std::string_view name) {

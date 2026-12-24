@@ -1,10 +1,8 @@
 control substitution on
 
-# Constant column DEFAULTs are rendered into the ClickHouse CREATE TABLE, so a
-# partial INSERT (omitting the column) is filled server-side with the default
-# rather than NULL. Non-constant defaults (functions such as now()) are dropped
-# rather than mistranslated -- matching the postgres connector, which only
-# forwards defaults it can render safely.
+# Column DEFAULTs are part of the ClickHouse CREATE TABLE, so a partial INSERT
+# (omitting the column) is filled server-side with the default rather than NULL.
+# A constant is sent as a value, a function such as now() as it is written.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chdef (TYPE clickhouse);
@@ -30,8 +28,7 @@ id	status	qty	ratio
 1	active	7	1.5
 2	retired	99	3.25
 
-# A non-constant default (now()) is dropped: CREATE TABLE still succeeds and the
-# column carries no server-side default, so a partial INSERT leaves it NULL.
+# ClickHouse evaluates now() for each row that leaves the column out.
 statement ok
 DROP TABLE IF EXISTS chdef.default.dd_fn;
 
@@ -45,7 +42,7 @@ query
 SELECT id, (created IS NULL)::INTEGER AS created_is_null FROM chdef.default.dd_fn;
 ----
 id	created_is_null
-1	1
+1	0
 
 statement ok
 DROP TABLE chdef.default.dd_ved;

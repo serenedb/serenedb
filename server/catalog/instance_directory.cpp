@@ -143,8 +143,14 @@ InstanceDirectory::InstanceDirectory(duckdb::ClientContext& context,
     }
   });
   const auto number = [&](Oid oid) {
-    const auto it = numbers.find(oid);
-    return it == numbers.end() ? oid : it->second;
+    if (IsBuiltin(oid)) {
+      return oid;
+    }
+    const auto [it, outside] = numbers.try_emplace(oid);
+    if (outside) {
+      it->second = _oids.Next();
+    }
+    return it->second;
   };
   Operations objects;
   theirs->ForEach([&](const ObjectPtr& object) {

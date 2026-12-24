@@ -106,7 +106,7 @@ def reject(key, method, path, query, ranged, body):
         "POST": method == "POST" and "uploads" in query,
         "LIST": method == "GET" and "list-type" in query,
         "DELETE": method == "POST" and "delete" in query,
-        "DIRECT_DELETE": method == "DELETE",
+        "DIRECT_DELETE": method == "POST" and "delete" in query,
         "SAME_BAD": True,
         "RANGE_FAIL": method == "GET" and ranged,
     }.get(name):

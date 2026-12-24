@@ -92,18 +92,24 @@ CALL enable_logging('HTTP', storage='memory');
 statement ok
 CALL truncate_sdb_logs();
 
-# the tables are listed, but with no columns resolved they only carry the placeholder
-# information_schema.columns is local. sdb_columns() includes attached Iceberg columns.
+# the tables are listed, but their columns aren't resolved for a listing
 # Match the fixture's private schema in both the listing and the logged URLs.
 query
-SELECT table_name, column_name FROM sdb_columns()
+SELECT table_name FROM sdb_tables()
 WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'
 ORDER BY table_name;
 ----
-table_name	column_name
-tr_alpha	__
-tr_beta	__
-tr_gamma	__
+table_name
+tr_alpha
+tr_beta
+tr_gamma
+
+query
+SELECT count(*) FROM sdb_columns()
+WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}';
+----
+count
+0
 
 # the namespaces were listed, but no table metadata was requested at all
 query
@@ -141,7 +147,7 @@ ATTACH '' AS my_datalake (
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
-# the real columns are reported, not the '__' placeholder
+# the real columns are reported
 query
 SELECT table_name, column_name, data_type FROM sdb_columns()
 WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'

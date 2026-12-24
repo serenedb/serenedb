@@ -506,7 +506,7 @@ relations
 0
 
 
-statement error (relation "acs_missing" does not exist|Table with name acs_missing does not exist)
+statement error relation "acs_missing" does not exist
 ALTER TABLE acs_missing ADD COLUMN id serial
 
 

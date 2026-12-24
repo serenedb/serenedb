@@ -1,9 +1,5 @@
-# Regression: CREATE OR REPLACE VIEW/FUNCTION used to allocate a fresh ObjectId
-# and leave the previous object (plus its reverse dependency edges) orphaned in
-# the catalog snapshot. A later DROP ... CASCADE then walked the stale edges and
-# tried to drop the same name twice, tripping SDB_ASSERT in RemoveFromResolution
-# (server/catalog/local_catalog.cpp). Fixed by reusing the existing id and
-# swapping the body in place (CreateView/CreateFunction -> ReplaceObject).
+# Regression: CREATE OR REPLACE VIEW/FUNCTION left the replaced object and its
+# dependencies behind, so a later DROP ... CASCADE dropped the same name twice.
 #
 # SDB-specific function syntax (CREATE FUNCTION name(args) AS expr), so sdb/.
 
@@ -160,8 +156,8 @@ DROP TABLE vedernikoff_nums;
 
 
 # --- 4. CREATE OR REPLACE that REMOVES a dependency edge --------------------
-# ReplaceObject diffs old vs new refs: edges only in the old definition must be
-# torn down. Cover type refs and function refs separately.
+# Edges only in the old definition must be torn down. Cover type refs and
+# function refs separately.
 
 statement ok
 CREATE TYPE iceberg AS ENUM ('a', 'b');
@@ -303,9 +299,8 @@ CREATE INDEX clickclack_or_idx ON clickclack_or USING inverted(id, (babsky_or(n)
 statement error
 CREATE OR REPLACE FUNCTION babsky_or(x INT) AS x * 3;
 ----
-db error: ERROR: Cannot alter entry "babsky_or" because there are entries that depend on it.
-index "clickclack_or_idx" depends on macro function "babsky_or".
-Drop the dependent entries first and recreate them after the change.
+db error: ERROR: cannot replace function babsky_or(integer) because other objects depend on it
+DETAIL: index clickclack_or_idx depends on function babsky_or(integer)
 
 
 # After dropping the index, replace works.

@@ -37,10 +37,6 @@ statement ok
 CREATE VIEW "viewdef odd" (x) AS SELECT id FROM public.viewdef_t WHERE name = 'a';
 
 
-statement ok
-DROP SECRET viewdef_ic_${__DATABASE__};
-
-
 connection other user=postgres
 query
 SELECT table_name, view_definition
@@ -71,6 +67,9 @@ viewdef_t	NULL	NULL
 
 statement ok
 DETACH DATABASE viewdef_ic_${__DATABASE__};
+
+statement ok
+DROP SECRET viewdef_ic_${__DATABASE__};
 
 statement ok
 DROP VIEW "viewdef odd";

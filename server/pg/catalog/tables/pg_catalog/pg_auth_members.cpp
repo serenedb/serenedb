@@ -28,11 +28,6 @@ namespace {
 
 constexpr catalog::Kind kMemberships[] = {catalog::Kind::Membership};
 
-constexpr SystemIndex kMemberIndexes[] = {
-  {kPgAuthMembersSql["oid"], SystemLookup::Object},
-  {kPgAuthMembersSql["member"], SystemLookup::Dependents},
-};
-
 template<auto Field>
 constexpr auto kField = [](const Object& membership) {
   return membership.As<MembershipDefinition>().*Field;

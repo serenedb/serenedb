@@ -1,5 +1,8 @@
 control substitution on
 
+# An attachment may have the name of a server. It hides the server in its own
+# session only, the grants on the server stay with the server.
+
 statement ok
 DROP SERVER IF EXISTS asl_s;
 
@@ -21,12 +24,30 @@ statement ok
 GRANT USAGE ON FOREIGN SERVER asl_s TO asl_alice;
 
 
-statement ok
+statement error
 DETACH asl_s;
+----
+db error: ERROR: "asl_s" is not attached to this session
+HINT: It is a server of the instance, use DROP SERVER.
 
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS asl_s (TYPE postgres);
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres application_name=asl_mine' AS asl_s (TYPE postgres);
+
+
+query
+SELECT temporary FROM sdb_databases() WHERE database_name = 'asl_s' ORDER BY temporary;
+----
+temporary
+f
+t
+
+
+query
+SELECT app FROM postgres_query('asl_s', 'SELECT current_setting(''application_name'') AS app');
+----
+app
+asl_mine
 
 
 statement ok
@@ -42,14 +63,36 @@ CREATE TABLE asl_s.asl_link_${__DATABASE__}.secret AS SELECT 42 AS x;
 
 
 connection c_alice user=asl_alice password=asl_pw
-statement error Table with name "asl_s\.asl_link_\w+\.secret" does not exist because schema "asl_s\.asl_link_\w+" does not exist\.
+query
 SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
+----
+x
+42
+
+
+connection default
+statement ok
+DETACH asl_s;
 
 
 statement ok
 DROP SERVER asl_s;
 
 
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS asl_s (TYPE postgres);
+
+
+connection c_alice user=asl_alice password=asl_pw
+statement error
+SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
+----
+db error: ERROR: relation "asl_s.asl_link_<slt:ignore>.secret" does not exist
+DETAIL: There is no database or server "asl_s" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection default
 query
 SELECT x FROM asl_s.asl_link_${__DATABASE__}.secret;
 ----

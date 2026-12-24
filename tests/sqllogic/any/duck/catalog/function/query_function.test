@@ -220,25 +220,25 @@ statement error Set operations can only apply to expressions with the same numbe
 FROM query_table(['tbl_int', 'tbl2']);
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error Table with name not_defined_tbl does not exist!
+statement error (Table with name not_defined_tbl does not exist!|relation "not_defined_tbl" does not exist)
 FROM query_table('not_defined_tbl');
 
 statement error
 FROM query_table('FROM query(''select 1 + 2;'')');
 ----
-<slt:ignore>Table with name FROM query('select 1 + 2;') does not exist!<slt:ignore>
+<REGEX>:.*(Table with name FROM query\('select 1 \+ 2;'\) does not exist!|relation "FROM query\('select 1 \+ 2;'\)" does not exist).*
 
 
 statement error
 FROM query_table('FROM query("select 1 + 2;")');
 ----
-<slt:ignore>Unexpected quote in the middle of a qualified name component! (input: FROM query("select 1 + 2;"))<slt:ignore>
+<REGEX>:.*(Unexpected quote in the middle of a qualified name component!|invalid name syntax).*
 
 
 statement error
 FROM query_table('(SELECT 17 + 25)');
 ----
-<slt:ignore>Table with name (SELECT 17 + 25) does not exist!<slt:ignore>
+<REGEX>:.*(Table with name \(SELECT 17 \+ 25\) does not exist!|relation "\(SELECT 17 \+ 25\)" does not exist).*
 
 
 # tables with special table names
@@ -275,13 +275,13 @@ FROM query_table(SELECT 17 + 25);
 statement error
 FROM query_table('"SELECT 4 + 2"');
 ----
-<slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
+<REGEX>:.*(Table with name SELECT 4 \+ 2 does not exist!|relation "SELECT 4 \+ 2" does not exist).*
 
 
 statement error
 FROM query_table('SELECT 4 + 2');
 ----
-<slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
+<REGEX>:.*(Table with name SELECT 4 \+ 2 does not exist!|relation "SELECT 4 \+ 2" does not exist).*
 
 
 query
@@ -331,4 +331,4 @@ FROM query_table('tbl2', true);
 statement error
 FROM query_table(['tbl_int', 'tbl_varchar', 'tbl_empty', '(select ''I am a subquery'')'], false);
 ----
-<slt:ignore>Table with name (select 'I am a subquery') does not exist!<slt:ignore>
+<REGEX>:.*(Table with name \(select 'I am a subquery'\) does not exist!|relation "\(select 'I am a subquery'\)" does not exist).*

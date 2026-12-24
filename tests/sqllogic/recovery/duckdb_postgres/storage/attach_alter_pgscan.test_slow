@@ -85,9 +85,24 @@ ALTER TABLE s1.public.test2 DROP COLUMN IF EXISTS z
 statement error already exists
 ALTER TABLE s1.public.test2 ADD COLUMN i INTEGER
 
-# unsupported alter table type
-statement error Unsupported ALTER TABLE type
+# not null
+statement ok
+ALTER TABLE s1.public.test2 ALTER COLUMN i SET NOT NULL
+
+statement error null value in column "i" of relation "test2" violates not-null constraint
+INSERT INTO s1.public.test2 VALUES (NULL)
+
+statement ok
 ALTER TABLE s1.public.test2 ALTER COLUMN i DROP NOT NULL
+
+# unsupported alter table type
+statement error
+ALTER TABLE s1.public.test2 ALTER COLUMN i SET COMPRESSION DEFAULT
+----
+db error: ERROR: cannot change this of a table on server "s1"
+DETAIL: Foreign-data wrapper postgres_fdw does not support this.
+
+
 
 # rename column does not exist
 statement error does not exist

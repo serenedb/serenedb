@@ -2,10 +2,7 @@ control substitution on
 
 
 # DROP TYPE CASCADE edges (view body CAST, function param, function body CAST)
-# must survive a restart. AddDependencies during load re-walks ExtractRefs on
-# each object and rebuilds PgSqlTypeDependency edges; ModifyDependency now
-# tolerates not-yet-loaded targets during _in_load so cross-tree edges resolve
-# cleanly via the post-load FinalizeLoad sweep.
+# must survive a restart.
 
 statement ok
 CREATE TYPE iceberg AS ENUM ('a', 'b');

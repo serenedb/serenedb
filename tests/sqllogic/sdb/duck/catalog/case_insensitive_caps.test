@@ -11,7 +11,7 @@ CREATE TABLE mytable(mycolumn INTEGER, myothercolumn INTEGER);
 statement error
 SELECT "MYCOLUMN" FROM "MYTABLE";
 ----
-db error: ERROR: Table with name MYTABLE does not exist!
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
 
 
 # we can also alter in this manner
@@ -19,25 +19,25 @@ db error: ERROR: Table with name MYTABLE does not exist!
 statement error
 ALTER TABLE "MYTABLE" DROP COLUMN "MYCOLUMN";
 ----
-db error: ERROR: Table with name MYTABLE does not exist!
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
 
 
 # as above
 statement error
 ALTER TABLE "MYTABLE" ADD COLUMN mycolumn INTEGER;
 ----
-db error: ERROR: Table with name MYTABLE does not exist!
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
 
 
 # as above
 statement error
 ALTER TABLE "MYTABLE" ALTER COLUMN "MYCOLUMN" SET DEFAULT 3
 ----
-db error: ERROR: Table with name MYTABLE does not exist!
+db error: ERROR: relation "MYTABLE" does not exist<slt:ignore>
 
 
 # as above
 statement error
 DROP TABLE "MYTABLE"
 ----
-db error: ERROR: Table with name MYTABLE does not exist!
+db error: ERROR: table "MYTABLE" does not exist

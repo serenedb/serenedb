@@ -443,8 +443,7 @@ DROP TYPE shred_view_kind CASCADE;
 statement error
 SELECT * FROM shred_view_v;
 ----
-db error: ERROR: Table with name shred_view_v does not exist!
-<slt:ignore>
+db error: ERROR: relation "shred_view_v" does not exist<slt:ignore>
 
 
 statement ok
@@ -474,5 +473,4 @@ DROP TYPE shred_fn_kind CASCADE;
 statement error
 SELECT shred_fn_use('m');
 ----
-db error: ERROR: Scalar Function with name shred_fn_use does not exist!
-<slt:ignore>
+db error: ERROR: function "shred_fn_use" does not exist<slt:ignore>

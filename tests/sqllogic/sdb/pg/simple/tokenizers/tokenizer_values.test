@@ -372,7 +372,7 @@ DROP TEXT SEARCH DICTIONARY tv_prepared;
 statement error
 EXECUTE tv_dictionary_plan;
 ----
-db error: ERROR: text search dictionary "tv_prepared" does not exist
+db error: ERROR: text search dictionary "tv_prepared" does not exist<slt:ignore>
 
 
 statement ok
@@ -467,7 +467,7 @@ db error: ERROR: No function matches the given name and argument types 'ts_lexiz
 statement error
 SELECT (lambda x: x) | 'x';
 ----
-db error: ERROR: text search dictionary "x" does not exist
+db error: ERROR: text search dictionary "x" does not exist<slt:ignore>
 
 
 query
@@ -527,7 +527,7 @@ tokens
 statement error
 CREATE TEXT SEARCH DICTIONARY tv_missing AS tv_nope | keyword();
 ----
-db error: ERROR: text search dictionary "tv_nope" does not exist
+db error: ERROR: text search dictionary "tv_nope" does not exist<slt:ignore>
 
 
 statement error

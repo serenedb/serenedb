@@ -149,10 +149,32 @@ id	n
 6	6
 
 
-statement error
+statement ok
+BEGIN;
+
+
+statement ok
 ALTER TABLE sac DROP COLUMN id;
+
+
+query
+SELECT count(*) AS keys FROM pg_constraint
+WHERE conrelid = 'sac'::regclass AND contype = 'p';
 ----
-db error: ERROR: Cannot drop column id because there is a PRIMARY KEY constraint that depends on it
+keys
+0
+
+
+query
+SELECT n FROM sac WHERE b @@ 'foxtrot' OR b @@ 'alpha' ORDER BY n;
+----
+n
+1
+6
+
+
+statement ok
+ROLLBACK;
 
 
 statement ok
@@ -210,20 +232,30 @@ ALTER TABLE sac ALTER COLUMN n TYPE INT USING CASE WHEN n = 3 THEN NULL ELSE n E
 db error: ERROR: column "n" of relation "sac" contains null values
 
 
-statement error
+statement ok
 ALTER TABLE sac ALTER COLUMN id TYPE BIGINT;
+
+
+statement error
+INSERT INTO sac (id, n) VALUES (6, 6);
 ----
-db error: ERROR: Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified
+db error: ERROR: duplicate key value violates unique constraint "sac_pkey"
+DETAIL: Key (id)=(6) already exists.
 
 
 statement ok
 CREATE INDEX sac_c ON sac USING inverted (c);
 
 
-statement error
+statement ok
 ALTER TABLE sac ALTER COLUMN c TYPE BIGINT;
+
+
+query
+SELECT id, pg_typeof(c) AS t FROM sac_c WHERE c = 600;
 ----
-db error: ERROR: Cannot change the type of column "c": index "sac_c" depends on it
+id	t
+6	bigint
 
 
 statement ok

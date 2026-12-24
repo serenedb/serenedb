@@ -688,8 +688,7 @@ statement error Referenced table "neg_using" not found!
 DELETE FROM neg_del USING neg_using WHERE neg_del.id = neg_using.x RETURNING neg_using.x;
 
 # ─── Case-variant real column named RowID ────────────────────────────────────
-# A real column whose name only differs from rowid by case must shadow the virtual
-# rowid (ReferencedVirtualColumns matches names case-insensitively).
+# A real column whose name only differs from rowid by case is a column of its own.
 
 statement ok
 CREATE TABLE cv ("RowID" INTEGER, v INTEGER);
@@ -704,7 +703,7 @@ statement ok
 CREATE TRIGGER cv_trg AFTER DELETE ON cv FOR EACH STATEMENT
     INSERT INTO cv_log VALUES ('d');
 
-# RETURNING * yields only the two real columns — the virtual rowid is shadowed.
+# RETURNING * yields only the two real columns.
 query
 DELETE FROM cv RETURNING *;
 ----

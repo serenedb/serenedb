@@ -13,18 +13,17 @@ SELECT sum(1);
 statement ok
 SELECT sum(1) WHERE 42=0
 
-# the name sum also finds pg_catalog's aggregates, so serened, as PostgreSQL, needs an argument list
+# the name sum finds pg_catalog's aggregate first, so serened needs the schema of the macro
 statement error
 DROP MACRO sum
 ----
-db error: ERROR: function name "sum" is not unique
-HINT: Specify the argument list to select the function unambiguously.
+db error: ERROR: cannot drop function sum<slt:ignore> because it is required by the database system
 
 
 # recursive macro with explicit qualification
 # the macro sum is still there: DROP MACRO failed above
 statement error
-CREATE MACRO "sum"(x) AS (CASE WHEN system.main.sum(x) IS NULL THEN 0 ELSE system.main.sum(x) END);
+CREATE MACRO "sum"(x) AS (CASE WHEN pg_catalog.sum(x) IS NULL THEN 0 ELSE pg_catalog.sum(x) END);
 ----
 db error: ERROR: function "sum" already exists with same argument types
 

@@ -98,18 +98,18 @@ uint64_t PostgresTransaction::Change(duckdb::ClientContext& context,
   return Use(context, nullptr).Run(sql).AffectedRows();
 }
 
-bool PostgresTransaction::Shares(const catalog::RemoteObject& object) const {
-  if (_changes_anything || !_source.SharesSnapshots()) {
-    return false;
+bool PostgresTransaction::Changed(const catalog::RemoteObject& object) const {
+  if (_changes_anything) {
+    return true;
   }
   return static_cast<const PostgresOwn&>(*object.own).plain_table
-           ? absl::c_none_of(_changed,
-                             [&](const catalog::RemotePath& path) {
-                               return path.size() <= object.path.size() &&
-                                      std::equal(path.begin(), path.end(),
-                                                 object.path.begin());
-                             })
-           : _changed.empty();
+           ? absl::c_any_of(_changed,
+                            [&](const catalog::RemotePath& path) {
+                              return path.size() <= object.path.size() &&
+                                     std::equal(path.begin(), path.end(),
+                                                object.path.begin());
+                            })
+           : !_changed.empty();
 }
 
 std::string PostgresTransaction::Snapshot(duckdb::ClientContext& context) {

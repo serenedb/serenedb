@@ -28,7 +28,7 @@ COPY (
 
 query
 SELECT count(*) FROM sdb_logs
-WHERE log_level = 'WARNING' AND message LIKE 'Iceberg COPY cleanup, failed to delete %.parquet: IO Error: intentional debug error';
+WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete one or more of % file(s): %intentional debug error%';
 ----
 count
 1

@@ -39,8 +39,7 @@ SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random'
 ----
 f	v
 
-# serened keeps a macro's body in prosrc and leaves prosqlbody NULL: https://github.com/serenedb/serenedb/issues/2916
 query
 SELECT length(prosqlbody) > 0 FROM pg_proc WHERE proname = 'add_default1'
 ----
-NULL
+t

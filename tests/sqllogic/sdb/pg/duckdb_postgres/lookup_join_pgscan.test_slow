@@ -127,6 +127,9 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
+DROP VIEW ljpg_keyed_v, ljpg_unkeyed_v;
+
+statement ok
 DROP SCHEMA ljpg_${__DATABASE__}.ljpg CASCADE;
 
 statement ok

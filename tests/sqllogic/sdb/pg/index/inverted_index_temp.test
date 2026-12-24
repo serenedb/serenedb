@@ -169,8 +169,7 @@ connection other
 statement error
 SELECT count(*) FROM temp_idx;
 ----
-db error: ERROR: Table with name temp_idx does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "temp_idx" does not exist<slt:ignore>
 
 
 statement ok
@@ -246,8 +245,8 @@ statement ok
 DROP INDEX temp_tag_idx;
 
 
-# The dictionary of a temporary table's index is looked up in the session's
-# database, so the index does not find it from another database.
+# A temporary table's index holds what it needs of its dictionary, so it works
+# from another database too.
 
 statement ok
 CREATE DATABASE temp_elsewhere_${__DATABASE__};
@@ -257,10 +256,15 @@ statement ok
 USE temp_elsewhere_${__DATABASE__};
 
 
-statement error
+query
 SELECT id FROM temp_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
 ----
-db error: ERROR: text search dictionary with OID <slt:ignore> does not exist
+id
+1
+2
+3
+6
+8
 
 
 statement ok
@@ -278,14 +282,12 @@ found
 t
 
 
-statement ok
-DROP TEXT SEARCH DICTIONARY temp_en;
-
-
 statement error
-SELECT id FROM temp_idx WHERE body @@ ts_phrase('pudge') ORDER BY id;
+DROP TEXT SEARCH DICTIONARY temp_en;
 ----
-db error: ERROR: text search dictionary with OID <slt:ignore> does not exist
+db error: ERROR: cannot drop text search dictionary temp_en because other objects depend on it
+DETAIL: index pg_temp.temp_idx depends on text search dictionary temp_en
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -295,8 +297,11 @@ DISCARD TEMP;
 statement error
 SELECT count(*) FROM temp_idx;
 ----
-db error: ERROR: Table with name temp_idx does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "temp_idx" does not exist<slt:ignore>
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY temp_en;
 
 
 statement ok

@@ -36,7 +36,7 @@ DROP TABLE simple.public.test
 statement error
 SELECT * FROM simple.public.test;
 
-statement error Table with name testx does not exist
+statement error relation "simple\.public\.testx" does not exist
 DROP TABLE simple.public.testx
 
 statement ok

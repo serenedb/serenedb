@@ -18,8 +18,19 @@ SELECT * EXCLUDE (j, k) REPLACE (i+100 AS i), * EXCLUDE (j) REPLACE (i+100 AS i)
 ----
 101	101	3	102
 
+onlyif duckdb
 query
 SELECT * REPLACE (i+100 AS i, j+200 AS "J") FROM integers
+----
+101	202	3
+
+# SereneDB matches a quoted name exactly, as PostgreSQL does
+skipif duckdb
+statement error Column "J" in REPLACE list not found in FROM clause
+SELECT * REPLACE (i+100 AS i, j+200 AS "J") FROM integers
+
+query
+SELECT * REPLACE (i+100 AS i, j+200 AS J) FROM integers
 ----
 101	202	3
 

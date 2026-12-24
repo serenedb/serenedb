@@ -4510,11 +4510,8 @@ def test_dml_then_ddl_one_implicit_block(conn):
 
 
 def test_dml_then_ddl_one_implicit_block_inverted_index(conn):
-    # The same shape on a table carrying an inverted index, which is what
-    # actually reached the abort: the commit-time index flush
-    # (LocalStorage::Flush -> AppendToIndexes ->
-    # InvertedStoreIndex::EnsureInvertedFeedSession) reads the catalog snapshot
-    # the trailing DDL had already replaced.
+    # The same shape on a table carrying an inverted index: the commit writes the
+    # rows into the index after the trailing DDL has changed the catalog.
     #
     # sdb/pg/index/inverted_index_dml_then_ddl.test asserts this too, but its
     # multi-statement blocks only run over the simple protocol -- the extended

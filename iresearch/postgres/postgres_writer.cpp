@@ -551,6 +551,35 @@ std::string TemporaryTable(std::string_view name, std::string_view row_ids,
     " FROM ", own.from, " WITH NO DATA");
 }
 
+std::string LastOfEachKey(std::string_view rows,
+                          const catalog::RemoteObject& object,
+                          std::span<const uint32_t> given,
+                          const duckdb::OnConflictInfo& conflict) {
+  if (conflict.action_type != duckdb::OnConflictAction::UPDATE) {
+    return std::string{rows};
+  }
+  std::string key;
+  std::string nulls;
+  for (const auto& name : conflict.indexed_columns) {
+    const auto it = absl::c_find_if(given, [&](uint32_t column) {
+      return name == object.columns[column].name;
+    });
+    if (it == given.end()) {
+      return std::string{rows};
+    }
+    const auto column = absl::StrCat("c", it - given.begin());
+    absl::StrAppend(&key, key.empty() ? "" : ", ", column);
+    if (!object.columns[*it].not_null) {
+      absl::StrAppend(&nulls, nulls.empty() ? "" : " OR ", column, " IS NULL");
+    }
+  }
+  if (!nulls.empty()) {
+    absl::StrAppend(&key, ", CASE WHEN ", nulls, " THEN ctid END");
+  }
+  return absl::StrCat("(SELECT DISTINCT ON (", key, ") * FROM ", rows,
+                      " ORDER BY ", key, ", ctid DESC) AS u");
+}
+
 void AddColumns(const catalog::RemoteObject& object,
                 std::span<const uint32_t> given, SentColumns& columns) {
   for (const auto column : given) {
@@ -590,12 +619,14 @@ std::unique_ptr<catalog::RemoteSink> Insert(
       .path = object.path,
       .before = TemporaryTable(rows, {}, OwnOf(object), given),
       .target = rows,
-      .after = absl::StrCat("INSERT INTO ", target, " SELECT ",
-                            Joined(given,
-                                   [](std::string& out, size_t i) {
-                                     absl::StrAppend(&out, "c", i);
-                                   }),
-                            " FROM ", rows, on_conflict),
+      .after = absl::StrCat(
+        "INSERT INTO ", target, " SELECT ",
+        Joined(given,
+               [](std::string& out, size_t i) {
+                 absl::StrAppend(&out, "c", i);
+               }),
+        " FROM ", LastOfEachKey(rows, object, given, *request.on_conflict),
+        on_conflict),
       .columns = std::move(columns),
     });
 }

@@ -52,7 +52,7 @@ id	body
 statement error
 VACUUM (COMPACT_TABLE) vsn_s.nope;
 ----
-db error: ERROR: relation "vsn_s.nope" does not exist
+db error: ERROR: relation "vsn_s.nope" does not exist<slt:ignore>
 
 
 statement error
@@ -66,7 +66,7 @@ HINT: Did you mean "vsn_s.t"?
 statement error
 VACUUM (COMPACT_TABLE) ${__DATABASE__}.vsn_s.nope;
 ----
-db error: ERROR: relation "<slt:ignore>.vsn_s.nope" does not exist
+db error: ERROR: relation "<slt:ignore>.vsn_s.nope" does not exist<slt:ignore>
 
 
 statement ok
@@ -100,7 +100,7 @@ VACUUM (COMPACT_TABLE) vsn_both_${__DATABASE__}.t;
 statement error
 VACUUM (COMPACT_TABLE) vsn_both_${__DATABASE__}.public.t;
 ----
-db error: ERROR: relation "vsn_both_<slt:ignore>.public.t" does not exist
+db error: ERROR: relation "vsn_both_<slt:ignore>.public.t" does not exist<slt:ignore>
 
 
 statement ok

@@ -119,10 +119,8 @@ ALTER TABLE sc_alter ALTER COLUMN a DROP DEFAULT;
 statement ok
 ALTER TABLE sc_alter ALTER COLUMN c TYPE BIGINT;
 
-statement error
+statement ok
 ALTER TABLE sc_alter ALTER COLUMN a TYPE BIGINT;
-----
-db error: ERROR: Cannot change the type of a column that has a CHECK constraint specified
 
 
 # --- Index access methods and expressions ---

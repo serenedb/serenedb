@@ -157,14 +157,6 @@ CREATE OR REPLACE VIEW corpg_v AS SELECT a::BIGINT AS a, b, c, a + c AS s, 'k' A
 db error: ERROR: cannot change data type of view column "a" from integer to bigint
 
 
-skipif postgres
-statement error
-CREATE OR REPLACE VIEW corpg_v (a, b, c, s, k, extra) AS SELECT a, b, c, a + c, 'k' FROM corpg_t;
-----
-db error: ERROR: More VIEW aliases than columns in query result
-
-
-skipif serenedb
 statement error
 CREATE OR REPLACE VIEW corpg_v (a, b, c, s, k, extra) AS SELECT a, b, c, a + c, 'k' FROM corpg_t;
 ----
@@ -210,14 +202,6 @@ a	b	c	s	k
 
 # ── OR REPLACE VIEW over a relation that is not a view ──
 
-skipif postgres
-statement error
-CREATE OR REPLACE VIEW corpg_t AS SELECT 1 AS a;
-----
-db error: ERROR: Existing object "corpg_t" is of type Table, trying to replace with type View
-
-
-skipif serenedb
 statement error
 CREATE OR REPLACE VIEW corpg_t AS SELECT 1 AS a;
 ----
@@ -235,14 +219,6 @@ statement ok
 CREATE SEQUENCE corpg_seq;
 
 
-skipif postgres
-statement error
-CREATE OR REPLACE VIEW corpg_seq AS SELECT 1 AS one;
-----
-db error: ERROR: Existing object "corpg_seq" is of type Sequence, trying to replace with type View
-
-
-skipif serenedb
 statement error
 CREATE OR REPLACE VIEW corpg_seq AS SELECT 1 AS one;
 ----
@@ -264,14 +240,6 @@ statement ok
 CREATE INDEX corpg_t_a_idx ON corpg_t (a);
 
 
-skipif postgres
-statement error
-CREATE OR REPLACE VIEW corpg_t_a_idx AS SELECT 1 AS one;
-----
-db error: ERROR: Existing object "corpg_t_a_idx" is of type Index, trying to replace with type View
-
-
-skipif serenedb
 statement error
 CREATE OR REPLACE VIEW corpg_t_a_idx AS SELECT 1 AS one;
 ----
@@ -600,17 +568,29 @@ n	s
 # ── A replace that reads the view itself ──
 
 # The name in the new body binds to the existing view, so the stored
-# definition refers to itself and reading it fails.
+# definition would refer to itself. PostgreSQL takes it and reading it fails;
+# serenedb refuses it with the error of the read.
 statement ok
 CREATE VIEW corpg_self AS SELECT 1 AS n;
 
 
+skipif serenedb
 statement ok
 CREATE OR REPLACE VIEW corpg_self AS SELECT n + 1 AS n FROM corpg_self;
 
 
-statement error infinite recursion detected
+skipif serenedb
+statement error
 SELECT * FROM corpg_self;
+----
+db error: ERROR: infinite recursion detected in rules for relation "corpg_self"
+
+
+skipif postgres
+statement error
+CREATE OR REPLACE VIEW corpg_self AS SELECT n + 1 AS n FROM corpg_self;
+----
+db error: ERROR: infinite recursion detected in rules for relation "corpg_self"
 
 
 statement ok
@@ -1313,7 +1293,7 @@ connection reader user=corpg_reader password=corpg_reader_pw
 statement error
 SELECT corpg_acl();
 ----
-db error: ERROR: Scalar Function with name corpg_acl does not exist!<slt:ignore>
+db error: ERROR: function "corpg_acl" does not exist<slt:ignore>
 
 
 statement ok

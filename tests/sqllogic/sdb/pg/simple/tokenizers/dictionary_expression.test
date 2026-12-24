@@ -770,7 +770,7 @@ CREATE TEXT SEARCH DICTIONARY bad_dict AS nosuchdict | stem_words('en_US.UTF-8')
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_reference AS a.b.c;
 ----
-db error: ERROR: invalid text search dictionary reference "a.b.c"
+db error: ERROR: text search dictionary "a.b.c" does not exist<slt:ignore>
 
 
 statement error option "template" is set by the expression
@@ -832,7 +832,7 @@ tokens
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_nested_pipeline AS split_text(case := lower(pipeline()));
 ----
-db error: ERROR: Scalar Function with name pipeline does not exist!<slt:ignore>
+db error: ERROR: function "pipeline" does not exist<slt:ignore>
 
 
 statement ok

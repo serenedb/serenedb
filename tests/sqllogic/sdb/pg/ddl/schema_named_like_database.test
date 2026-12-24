@@ -1,5 +1,7 @@
 control substitution on
 
+# In a name of two parts the first one is always a schema of the current
+# database, in a name of three parts it is a database.
 
 statement ok
 CREATE DATABASE snd_${__DATABASE__};
@@ -13,11 +15,11 @@ statement ok
 INSERT INTO snd_${__DATABASE__}.public.t VALUES (1), (2);
 
 
-query
+statement error
 SELECT count(*) AS database_rows FROM snd_${__DATABASE__}.t;
 ----
-database_rows
-2
+db error: ERROR: relation "snd_${__DATABASE__}.t" does not exist
+HINT: "snd_${__DATABASE__}" is a database. Write the schema too: snd_${__DATABASE__}.public.t.
 
 
 statement ok
@@ -51,7 +53,7 @@ DROP SCHEMA snd_${__DATABASE__} CASCADE;
 
 
 query
-SELECT count(*) AS database_rows FROM snd_${__DATABASE__}.t;
+SELECT count(*) AS database_rows FROM snd_${__DATABASE__}.public.t;
 ----
 database_rows
 2
@@ -62,7 +64,7 @@ USE snd_${__DATABASE__};
 
 
 statement ok
-CREATE VIEW public.before_schema AS SELECT snd_${__DATABASE__}.t.a FROM snd_${__DATABASE__}.t;
+CREATE VIEW public.before_schema AS SELECT snd_${__DATABASE__}.public.t.a FROM snd_${__DATABASE__}.public.t;
 
 
 statement ok

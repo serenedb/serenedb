@@ -77,8 +77,7 @@ statement error
 SELECT count(*)
 FROM orders;
 ----
-db error: ERROR: Table with name orders does not exist!
-Did you mean "Orders"?
+db error: ERROR: relation "orders" does not exist<slt:ignore>
 
 
 # DOCS_TEST: unquoted_case
@@ -92,8 +91,7 @@ statement error
 SELECT count(*)
 FROM "Customers";
 ----
-db error: ERROR: Table with name Customers does not exist!
-Did you mean "customers"?
+db error: ERROR: relation "Customers" does not exist<slt:ignore>
 
 
 # DOCS_TEST: ascii_folding

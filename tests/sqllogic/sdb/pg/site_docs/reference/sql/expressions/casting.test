@@ -946,7 +946,7 @@ orders	bigint
 statement error
 SELECT 'no_such_table'::REGCLASS;
 ----
-db error: ERROR: relation "no_such_table" does not exist
+db error: ERROR: relation "no_such_table" does not exist<slt:ignore>
 
 
 # DOCS_TEST: literals

@@ -89,7 +89,7 @@ SELECT json_serialize_plan('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');
 # Example with binding error
 # The binding error message "did you mean table xyz" is not deterministic, so use a LIKE here.
 query
-SELECT json_serialize_plan('SELECT * FROM nonexistent_table') LIKE '%Table with name nonexistent_table does not exist%';
+SELECT json_serialize_plan('SELECT * FROM nonexistent_table') LIKE '%relation %nonexistent_table% does not exist%';
 ----
 t
 

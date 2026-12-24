@@ -28,7 +28,7 @@ count
 statement error
 FORCE CHECKPOINT fcf_missing;
 ----
-db error: ERROR: database "fcf_missing" does not exist
+db error: ERROR: database "fcf_missing" does not exist<slt:ignore>
 
 
 statement ok

@@ -130,7 +130,7 @@ c1	comment on aliased column
 c2	second aliased column comment
 
 # error on non-existent column with aliases
-statement error View "aliased_view" does not have a column with name "nonexistent"
+statement error column "nonexistent" of relation "aliased_view" does not exist
 COMMENT ON COLUMN aliased_view.nonexistent IS 'bad'
 
 # aliases that swap the query column names

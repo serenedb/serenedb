@@ -38,8 +38,7 @@ SELECT * FROM test_table;
 statement error
 SELECT * FROM main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -68,8 +67,7 @@ INSERT INTO test.test_table (i) VALUES (2), (3);
 statement error
 INSERT INTO main_table (j) VALUES (4);
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
@@ -106,8 +104,7 @@ DELETE FROM public.main_table WHERE j=4;
 statement error
 DELETE FROM main_table WHERE j=5;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -144,8 +141,7 @@ UPDATE test.test_table SET i=300 WHERE i=30;
 statement error
 UPDATE main_table SET j=60 WHERE j=6;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
@@ -161,8 +157,7 @@ SELECT i FROM test_table;
 statement error
 SELECT j FROM main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 # Testing temp table.
@@ -224,8 +219,7 @@ SELECT * FROM public.main_view;
 statement error
 SELECT * FROM main_view;
 ----
-db error: ERROR: Table with name main_view does not exist!
-Did you mean "public.main_view"?
+db error: ERROR: relation "main_view" does not exist<slt:ignore>
 
 
 statement error
@@ -239,7 +233,7 @@ statement ok
 SET SESSION schema = 'public';
 
 # Test view's schema being bound on definition.
-statement error Table with name test_table does not exist!
+statement error relation "test_table" does not exist
 CREATE VIEW bad_test_view AS SELECT * FROM test_table;
 
 statement ok
@@ -259,8 +253,7 @@ DROP VIEW test_view
 statement error
 DROP VIEW main_view
 ----
-db error: ERROR: View with name main_view does not exist!
-Did you mean "public.main_view"?
+db error: ERROR: view "main_view" does not exist
 
 
 statement error
@@ -295,8 +288,7 @@ SELECT oop_macro(1, 2);
 statement error
 SELECT main_macro(1, 2);
 ----
-db error: ERROR: Scalar Function with name main_macro does not exist!
-Did you mean "public.main_macro"?
+db error: ERROR: function "main_macro" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
@@ -326,7 +318,7 @@ DROP MACRO test.test_macro2;
 statement error
 DROP MACRO main_macro;
 ----
-db error: ERROR: could not find a function named "main_macro"
+db error: ERROR: could not find a macro named "main_macro"
 
 
 statement error
@@ -370,8 +362,7 @@ SELECT pg_catalog.nextval('public.main_sequence');
 statement error
 SELECT pg_catalog.nextval('main_sequence');
 ----
-db error: ERROR: Sequence with name main_sequence does not exist!
-Did you mean "public.main_sequence"?
+db error: ERROR: relation "main_sequence" does not exist<slt:ignore>
 
 
 # serened's built-in functions are in pg_catalog, as PostgreSQL's are
@@ -396,8 +387,7 @@ DROP SEQUENCE test.test_sequence2;
 statement error
 DROP SEQUENCE main_sequence;
 ----
-db error: ERROR: Sequence with name main_sequence does not exist!
-Did you mean "public.main_sequence"?
+db error: ERROR: sequence "main_sequence" does not exist
 
 
 statement error
@@ -420,8 +410,7 @@ ALTER TABLE public.main_table ADD COLUMN k INTEGER;
 statement error
 ALTER TABLE main_table ADD COLUMN l INTEGER;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: relation "main_table" does not exist<slt:ignore>
 
 
 statement ok
@@ -452,8 +441,7 @@ DROP TABLE test_table;
 statement error
 DROP TABLE main_table;
 ----
-db error: ERROR: Table with name main_table does not exist!
-Did you mean "public.main_table"?
+db error: ERROR: table "main_table" does not exist
 
 
 statement error

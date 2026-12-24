@@ -25,7 +25,7 @@ VACUUM pudge_analyze;
 statement error
 ANALYZE pudge_analyze (nope);
 ----
-db error: ERROR: Column with name "nope" does not exist
+db error: ERROR: column "nope" of relation "pudge_analyze" does not exist
 
 
 query

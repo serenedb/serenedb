@@ -62,5 +62,4 @@ use main;
 statement error
 select cast (null as u2 []);
 ----
-<slt:ignore>Type with name u2 does not exist!
-Did you mean "schema2.u2"?<slt:ignore>
+<REGEX>:.*(Type with name u2 does not exist!|type "u2" does not exist).*

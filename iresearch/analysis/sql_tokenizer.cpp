@@ -35,6 +35,7 @@
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parsed_expression_iterator.hpp>
 #include <iresearch/parser/parser.hpp>
@@ -55,6 +56,7 @@
 #include "iresearch/utils/pg/error_mapping.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
+#include "pg/connection_context.h"
 
 namespace irs::analysis {
 namespace {
@@ -420,12 +422,12 @@ const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   if (!_expr) {
     duckdb::MemoryStream stream{
       reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
-    const auto session =
-      std::make_shared<duckdb::ClientContext>(catalog::Login{});
+    const auto session = sdb::MakeConnection({});
+    auto& context = *session->context;
     duckdb::BinaryDeserializer deserializer{stream};
-    deserializer.Set<duckdb::ClientContext&>(*session);
+    deserializer.Set<duckdb::ClientContext&>(context);
     std::unique_ptr<duckdb::Expression> expression;
-    session->RunFunctionInTransaction([&] {
+    context.RunFunctionInTransaction([&] {
       try {
         expression = deserializer.Deserialize<duckdb::Expression>();
       } catch (const std::exception& e) {

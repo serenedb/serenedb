@@ -2,11 +2,8 @@ control substitution on
 
 
 # Mutual / cyclic dependency: view body references function, function body
-# references view. The cycle is the primary motivation for FinalizeLoad's
-# second pass -- AddDependencies during load processes objects in some order
-# and one of the two edges hits a not-yet-loaded target. ModifyDependency
-# tolerates the missing target under _in_load, and FinalizeLoad fills the
-# edge in after every object has registered its dependency record.
+# references view. Whichever of the two the start reads first names an object
+# that it hasn't read yet, and both edges have to be there afterwards.
 
 statement ok
 CREATE TABLE kostya_t (n INT);

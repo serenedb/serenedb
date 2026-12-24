@@ -1,5 +1,8 @@
 control substitution on
 
+# The first of the two parts of a schema's name is a database or a server, also
+# where a schema of the current database has the same name.
+
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS nsnd_pg_${__DATABASE__} (TYPE postgres);
 
@@ -17,7 +20,14 @@ CREATE SCHEMA IF NOT EXISTS nsnd_crm_${__DATABASE__}.sales;
 
 
 query
-SELECT nspname FROM pg_namespace WHERE nspname = 'sales';
+SELECT count(*) AS n FROM pg_namespace WHERE nspname = 'sales';
+----
+n
+0
+
+
+query
+SELECT nspname FROM nsnd_crm_${__DATABASE__}.pg_catalog.pg_namespace WHERE nspname = 'sales';
 ----
 nspname
 sales

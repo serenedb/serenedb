@@ -173,7 +173,7 @@ SELECT * FROM (SELECT * FROM ru.parent) AS star_v(x, y);	SELECT * FROM (SELECT *
 query error
 SELECT pg_get_viewdef('ru.no_such_view');
 ----
-db error: ERROR: relation "ru.no_such_view" does not exist
+db error: ERROR: relation "ru.no_such_view" does not exist<slt:ignore>
 
 
 query

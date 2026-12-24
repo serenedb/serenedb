@@ -15,7 +15,7 @@ id	name
 statement error
 SELECT * FROM missing_items
 ----
-<REGEX>:.*Table with name missing_items does not exist.*
+<REGEX>:.*(Table with name missing_items does not exist|relation "missing_items" does not exist).*
 
 
 query error

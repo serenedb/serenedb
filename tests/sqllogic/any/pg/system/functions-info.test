@@ -311,13 +311,13 @@ t
 statement error
 SELECT has_sequence_privilege('seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error
 SELECT has_sequence_privilege(current_user, 'seq_name', 'USAGE');
 ----
-db error: ERROR: relation "seq_name" does not exist
+db error: ERROR: relation "seq_name" does not exist<slt:ignore>
 
 
 statement error

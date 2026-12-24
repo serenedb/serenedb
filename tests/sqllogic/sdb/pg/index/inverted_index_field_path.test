@@ -10,7 +10,8 @@ CREATE INDEX fp_drop_idx ON fp_drop USING inverted (id, ((meta.x)::VARCHAR))
 statement error
 ALTER TABLE fp_drop ALTER COLUMN meta TYPE VARCHAR
 ----
-db error: ERROR: Cannot change the type of column "meta": index "fp_drop_idx" depends on it
+db error: ERROR: cannot alter type of column "meta" because index fp_drop_idx does not fit it any more
+DETAIL: <slt:ignore>
 
 
 statement ok

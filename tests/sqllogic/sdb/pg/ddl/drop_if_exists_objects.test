@@ -233,7 +233,7 @@ n
 statement error
 DROP MATERIALIZED VIEW IF EXISTS die_mv;
 ----
-db error: ERROR: Cannot drop MATERIALIZED VIEW yet
+db error: ERROR: syntax error at or near "MATERIALIZED"
 
 
 statement error

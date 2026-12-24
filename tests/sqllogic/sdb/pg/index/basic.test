@@ -55,7 +55,7 @@ db error: ERROR: relation "wrong_t_name" does not exist<slt:ignore>
 statement error
 VACUUM (COMPACT_TABLE) index_t;
 ----
-db error: ERROR: relation "index_t" does not exist<slt:ignore>
+db error: ERROR: "index_t" is not a table
 
 
 query
@@ -111,15 +111,13 @@ DROP TEXT SEARCH DICTIONARY test_english;
 statement error
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
-db error: ERROR: Table with name invalid does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "invalid" does not exist<slt:ignore>
 
 
 statement error
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
-db error: ERROR: Table with name invalid does not exist!
-Did you mean "pg_index"?
+db error: ERROR: relation "invalid" does not exist<slt:ignore>
 
 
 statement ok
@@ -174,7 +172,7 @@ indexrelid	indrelid
 statement error
 DROP INDEX test_index;
 ----
-db error: ERROR: Index with name test_index does not exist!<slt:ignore>
+db error: ERROR: index "test_index" does not exist
 
 
 statement ok
@@ -253,7 +251,7 @@ db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included
 statement error
 CREATE INDEX index_ts on tstest USING inverted(ts_lexize('test_english', c));
 ----
-db error: ERROR: text search dictionary "test_english" does not exist
+db error: ERROR: text search dictionary "test_english" does not exist<slt:ignore>
 
 
 statement ok
@@ -390,8 +388,7 @@ CREATE INDEX idx_dml_idx ON idx_dml_test USING inverted(b);
 statement error
 INSERT INTO idx_dml_idx VALUES (1, 'hello');
 ----
-db error: ERROR: Table with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: relation "idx_dml_idx" does not exist<slt:ignore>
 
 
 statement error
@@ -411,15 +408,13 @@ DETAIL: This operation is not supported for indexes.
 statement error
 COPY idx_dml_idx FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
-db error: ERROR: Table with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: relation "idx_dml_idx" does not exist<slt:ignore>
 
 
 statement error
 CREATE INDEX idx_dml_idx2 ON idx_dml_idx USING inverted(b);
 ----
-db error: ERROR: View with name idx_dml_idx does not exist!
-Did you mean "idx_dml_test"?
+db error: ERROR: relation "idx_dml_idx" does not exist<slt:ignore>
 
 
 statement ok

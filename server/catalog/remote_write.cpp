@@ -197,7 +197,7 @@ class PassToRemote final : public duckdb::PhysicalOperator {
     return duckdb::OperatorFinalizeResultType::FINISHED;
   }
 
-  RemoteSink& Sink() const { return *op_state->Cast<PassedState>().sink; }
+  RemoteSink& SharedSink() const { return *op_state->Cast<PassedState>().sink; }
 
  private:
   const WriteTarget& _target;
@@ -239,7 +239,7 @@ class WriteToRemote final : public WriteSink {
   RemoteSink& Open(duckdb::ClientContext& context,
                    std::unique_ptr<RemoteSink>& own) const final {
     if (passed) {
-      return passed->Sink();
+      return passed->SharedSink();
     }
     if (target.creation && !takes_files) {
       target.Create(context);

@@ -32,56 +32,60 @@ connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM eifn_${__DATABASE__}.${__DATABASE__}.eifn_t;
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist
+DETAIL: There is no database or server "eifn_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_snapshots('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_metadata('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_column_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_partition_stats('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_scan_plan('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: permission denied to access "eifn_<slt:ignore>.<slt:ignore>.eifn_<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT count(*) FROM iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist
+DETAIL: There is no database or server "eifn_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
@@ -95,28 +99,28 @@ connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM set_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', {'eifn.owner': 'vedernikoff'});
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM remove_iceberg_table_properties('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', ['eifn.owner']);
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM iceberg_rollback_to_snapshot('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t', 1);
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM iceberg_rewrite_data_files('eifn_${__DATABASE__}.${__DATABASE__}.eifn_t');
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 statement ok
@@ -131,21 +135,21 @@ connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM eifn_rewrite;
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: relation "eifn_<slt:ignore>.eifn_t" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM set_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', {'eifn.owner': 'vedernikoff'});
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist<slt:ignore>
 
 
 connection c_ved user=eifn_vedernikoff password=eifn_pw
 statement error
 SELECT * FROM remove_iceberg_schema_properties('eifn_${__DATABASE__}.${__DATABASE__}', ['eifn.owner']);
 ----
-db error: ERROR: permission denied for foreign server eifn_<slt:ignore>
+db error: ERROR: schema "eifn_<slt:ignore>" does not exist<slt:ignore>
 
 
 statement ok

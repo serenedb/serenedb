@@ -78,18 +78,18 @@ copy (select map {range : 10 - range} as i from range(10)) to '${__TEST_DIR__}/m
 statement ok
 copy (select map {'my_key' : [{j : 42}]} as i) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'auto')
 
-# we should be case insensitive here (it's just DuckDB col names / struct col names)
-statement ok
+# the names are matched exactly, as everywhere
+statement error Column name "I" specified in FIELD_IDS not found
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
 
-statement ok
+statement error Column name "i" specified in FIELD_IDS not found
 copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : 42})
 
-statement ok
-copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : {__duckdb_field_id: 42, "F": 43}})
+statement error Column name "F" specified in FIELD_IDS not found
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : {__duckdb_field_id: 42, "F": 43}})
 
 statement ok
-copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : {__duckdb_field_id: 42, f: 43}})
+copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : {__duckdb_field_id: 42, "F": 43}})
 
 # unnamed structs use the TUPLE type and generated element names
 statement ok

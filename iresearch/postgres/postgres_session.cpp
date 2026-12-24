@@ -603,7 +603,8 @@ class PostgresSession final : public SqlSession {
 
   catalog::FetchCost Fetches(RemoteCall&, const RemoteObject& object) final {
     if (!OwnOf(object).plain_table || _source.UsesText() ||
-        _source.Settings().isolation == PostgresIsolation::ReadCommitted) {
+        _source.Settings().isolation == PostgresIsolation::ReadCommitted ||
+        _transaction.HasChanged(object)) {
       return catalog::FetchCost::None;
     }
     return _source.IsNear() ? catalog::FetchCost::Near

@@ -5,10 +5,10 @@ show-column-names false
 statement ok
 create table mytbl(i bigint);
 
-statement error Table "mytbl" does not have a column with name "result"
+statement error (Table "mytbl" does not have a column with name "result"|column "result" of relation "mytbl" does not exist)
 ALTER TABLE mytbl ADD IF NOT EXISTS result . v bigint;
 
-statement error Table "mytbl" does not have a column with name "result"
+statement error (Table "mytbl" does not have a column with name "result"|column "result" of relation "mytbl" does not exist)
 ALTER TABLE mytbl ADD result . v bigint;
 
 statement error Column definition requires a type or generated expression
@@ -17,5 +17,5 @@ ALTER TABLE mytbl ADD result . v;
 statement error Column definition requires a type or generated expression
 ALTER TABLE mytbl ADD IF NOT EXISTS result . v;
 
-statement error Table "mytbl" does not have a column with name "result"
+statement error (Table "mytbl" does not have a column with name "result"|column "result" of relation "mytbl" does not exist)
 ALTER TABLE mytbl ADD IF NOT EXISTS result . v bigint;

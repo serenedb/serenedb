@@ -2,8 +2,8 @@ statement ok
 CREATE TABlE t1 (foo INT)
 
 # option names are case-insensitive, duplicates are rejected
-# serened reports the repeated option before the unknown one, in DuckDB's words: https://github.com/serenedb/serenedb/issues/2874
+# serened reports the repeated option before the unknown one
 statement error
 CREATE INDEX i10 ON t1(foo) WITH (default = 5, DEFAULT = 6);
 ----
-<REGEX>:.*(unrecognized parameter "default"|Duplicate option "default" in WITH clause).*
+<REGEX>:.*(unrecognized parameter "default"|"default" specified more than once).*

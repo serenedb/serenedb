@@ -218,20 +218,9 @@ CREATE TABLE t_rn (v d_rn_tab);
 statement count 1
 INSERT INTO t_rn VALUES (1);
 
-onlyif serenedb
-statement error
-ALTER DOMAIN d_rn_tab RENAME TO d_rn_tab2;
-----
-db error: ERROR: Cannot alter entry "d_rn_tab" because there are entries that depend on it.
-table "t_rn" depends on type "d_rn_tab".
-Drop the dependent entries first and recreate them after the change.
-
-
-skipif serenedb
 statement ok
 ALTER DOMAIN d_rn_tab RENAME TO d_rn_tab2;
 
-skipif serenedb
 query
 SELECT pg_typeof(v) FROM t_rn;
 ----

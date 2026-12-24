@@ -869,8 +869,8 @@ statement error
 SELECT *
 FROM item;
 ----
-db error: ERROR: Table with name item does not exist!
-Did you mean "items"?
+db error: ERROR: relation "item" does not exist
+HINT: Did you mean "items"?
 
 
 # DOCS_TEST: catalog_error_max_schemas

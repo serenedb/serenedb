@@ -46,7 +46,6 @@ namespace {
 constexpr int kCopyFromQuery = 9;
 constexpr int kExportedSnapshots = 10;
 
-constexpr std::string_view kUri = "uri";
 constexpr std::string_view kToken = "oauth_token";
 constexpr std::string_view kSchema = "schema";
 constexpr std::string_view kIsolation = "isolation_level";
@@ -110,8 +109,8 @@ std::vector<catalog::SourceOption> MakeOptions() {
   for (const auto name : {std::string_view{"sslpassword"},
                           std::string_view{"scram_client_key"},
                           std::string_view{"scram_server_key"},
-                          std::string_view{"oauth_client_secret"}, kToken,
-                          kUri}) {
+                          std::string_view{"oauth_client_secret"},
+                          std::string_view{"uri"}, kToken}) {
     hidden(name, false);
   }
   own(kSchema, duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
@@ -192,10 +191,6 @@ std::shared_ptr<catalog::Source> MakeSource(const catalog::Options& options,
 PostgresSettings::PostgresSettings(const catalog::Options& options,
                                    bool restricted) {
   std::vector<irs::pg::ConnInfoValue> connection;
-  if (const auto uri = options.find(kUri); uri != options.end()) {
-    connection =
-      irs::pg::ConnInfoValues(duckdb::StringValue::Get(uri->second));
-  }
   for (const auto& option : PostgresOptions()) {
     const auto it = options.find(option.name);
     if (it == options.end()) {
@@ -223,7 +218,7 @@ PostgresSettings::PostgresSettings(const catalog::Options& options,
       limits.idle_timeout = DurationOf(value);
     } else if (option.name == kMaxLifetime) {
       limits.max_lifetime = DurationOf(value);
-    } else if (option.name != kUri) {
+    } else {
       connection.emplace_back(option.name, duckdb::StringValue::Get(value));
     }
   }

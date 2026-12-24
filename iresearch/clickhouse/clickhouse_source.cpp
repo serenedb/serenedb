@@ -191,23 +191,6 @@ catalog::Options ParseAttached(std::string_view text) {
   return options;
 }
 
-catalog::Options WithUri(const catalog::Options& options) {
-  const auto uri = options.find("uri");
-  if (uri == options.end()) {
-    return options;
-  }
-  const auto& kind = *catalog::FindSourceKind("clickhouse");
-  catalog::Options settings;
-  for (auto& [name, value] :
-       ParseAttached(duckdb::StringValue::Get(uri->second))) {
-    catalog::SetSourceOption(kind, settings, name, std::move(value));
-  }
-  for (const auto& [name, value] : options) {
-    settings.insert_or_assign(name, value);
-  }
-  return settings;
-}
-
 std::optional<catalog::RemotePath> DefaultDatabase(
   const catalog::Options& options) {
   const auto it = options.find("database");
@@ -217,7 +200,7 @@ std::optional<catalog::RemotePath> DefaultDatabase(
 
 std::shared_ptr<catalog::Source> MakeSource(const catalog::Options& options,
                                             bool) {
-  return std::make_shared<ClickHouseSource>(WithUri(options));
+  return std::make_shared<ClickHouseSource>(options);
 }
 
 }  // namespace

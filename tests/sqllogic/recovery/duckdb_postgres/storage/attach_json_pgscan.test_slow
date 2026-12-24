@@ -15,7 +15,7 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS postgres_db (TYPE POSTGRES, READ_WRITE)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS postgres_db (TYPE POSTGRES, READ_ONLY false)
 
 statement ok
 CREATE OR REPLACE TABLE postgres_db.public.json_tbl AS SELECT '{"a": 42}'::JSON AS json_col

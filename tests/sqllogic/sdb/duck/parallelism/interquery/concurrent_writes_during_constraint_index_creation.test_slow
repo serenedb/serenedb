@@ -2,17 +2,10 @@ control substitution on
 
 # description: Test concurrent writes during unique and primary key index creation
 
-mode skip https://github.com/serenedb/serenedb/issues/2208
-
 statement ok
 CREATE TABLE unique_keys AS SELECT range AS i FROM range (1_000_000)
 
 concurrentloop threadid 0 11
-
-# a build on a fixed snapshot can fail on the extended protocol: https://github.com/serenedb/serenedb/issues/3124
-onlyif threadid=0
-statement ok
-SET default_transaction_isolation = 'read committed';
 
 onlyif threadid=0
 statement ok
@@ -60,8 +53,6 @@ INSERT INTO unique_keys VALUES (1_020_001)
 db error: ERROR: duplicate key value violates unique constraint "unique_index"
 DETAIL: Key (i)=(1020001) already exists.
 
-
-mode unskip
 
 statement ok
 CREATE TABLE primary_keys AS SELECT range AS i FROM range (1_000_000)

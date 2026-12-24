@@ -409,10 +409,12 @@ class StatementWriter final {
     switch (info.kind) {
       case Kind::Schema: {
         const auto& schema = info.Cast<duckdb::CreateSchemaInfo>();
-        Require(info.on_conflict !=
-                    duckdb::OnCreateConflict::REPLACE_ON_CONFLICT &&
-                  schema.owner.empty() && schema.options.empty(),
+        Require(schema.owner.empty() && schema.options.empty(),
                 "create a schema with options");
+        Require(info.on_conflict !=
+                    duckdb::OnCreateConflict::REPLACE_ON_CONFLICT ||
+                  _syntax.cascades,
+                "replace a schema");
         Head(info, ObjectType::Schema, {});
         return;
       }

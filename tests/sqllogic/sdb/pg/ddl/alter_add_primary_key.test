@@ -203,7 +203,7 @@ db error: ERROR: column "i" of relation "pk_nulls" contains null values
 statement error
 ALTER TABLE pk1 ADD PRIMARY KEY (j);
 ----
-db error: ERROR: table "pk1" can have only one primary key: PRIMARY KEY(i)
+db error: ERROR: multiple primary keys for table "pk1" are not allowed
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +217,7 @@ CREATE TABLE pk_badcol (i INTEGER);
 statement error
 ALTER TABLE pk_badcol ADD PRIMARY KEY (nope);
 ----
-db error: ERROR: table "pk_badcol" does not have a column named "nope"
+db error: ERROR: column "nope" named in key does not exist
 
 
 # ---------------------------------------------------------------------------
@@ -242,7 +242,7 @@ DROP INDEX pk_idx_b;
 statement error
 ALTER TABLE pk_idx ADD PRIMARY KEY (a);
 ----
-db error: ERROR: table "pk_idx" can have only one primary key: PRIMARY KEY(a)
+db error: ERROR: multiple primary keys for table "pk_idx" are not allowed
 
 
 

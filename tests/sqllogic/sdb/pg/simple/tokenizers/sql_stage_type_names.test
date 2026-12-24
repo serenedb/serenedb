@@ -389,7 +389,7 @@ id
 statement error
 CREATE TEXT SEARCH DICTIONARY tn_other_${__DATABASE__}.public.tn_other_wrap2 AS split_text() | tn_other_dict
 ----
-db error: ERROR: text search dictionary "tn_other_dict" does not exist
+db error: ERROR: text search dictionary "tn_other_dict" does not exist<slt:ignore>
 
 
 statement ok

@@ -409,8 +409,7 @@ has_grant
 t
 
 
-# The entry came back owning its contents: a schema rebuilt without the
-# CatalogSets underneath it would leave the table unreachable.
+# The schema came back with its contents.
 connection after_schema_window
 query
 SELECT count(*) FROM ckp_schema_window.t;

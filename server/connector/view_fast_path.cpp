@@ -199,8 +199,12 @@ std::optional<ViewBody> GetViewBody(const catalog::ViewDefinition& view) {
       !IsWholeRow(*select_node.select_list[0])) {
     for (const auto& item : select_node.select_list) {
       const duckdb::ParsedExpression* cur = item.get();
-      while (cur->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-        cur = &cur->Cast<duckdb::CastExpression>().Child();
+      if (cur->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
+        const auto& cast = cur->Cast<duckdb::CastExpression>();
+        if (cast.IsTryCast()) {
+          return std::nullopt;
+        }
+        cur = &cast.Child();
       }
       if (cur->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
         return std::nullopt;

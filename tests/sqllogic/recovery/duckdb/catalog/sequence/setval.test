@@ -71,7 +71,7 @@ CREATE SEQUENCE myseq;
 statement error
 SELECT currval('myseq');
 ----
-<REGEX>:.*sequence is not yet defined in this session.*
+<REGEX>:.*sequence "myseq" is not yet defined in this session.*
 
 
 # setval(..., true) sets currval as if nextval had been called
@@ -100,7 +100,7 @@ SELECT setval('myseq', 42, false);
 statement error
 SELECT currval('myseq');
 ----
-<REGEX>:.*sequence is not yet defined in this session.*
+<REGEX>:.*sequence "myseq" is not yet defined in this session.*
 
 
 # once currval is established, setval(..., false) does not change it

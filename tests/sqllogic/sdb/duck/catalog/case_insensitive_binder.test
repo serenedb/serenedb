@@ -9,16 +9,14 @@ CREATE TABLE "MyTable"(i integer);
 statement error
 SELECT * FROM mytable;
 ----
-db error: ERROR: Table with name mytable does not exist!
-Did you mean "MyTable"?
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
 
 
 # as above
 statement error
 SELECT * FROM MyTable;
 ----
-db error: ERROR: Table with name mytable does not exist!
-Did you mean "MyTable"?
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
 
 
 statement ok
@@ -28,24 +26,21 @@ SELECT * FROM "MyTable";
 statement error
 ALTER TABLE MyTable ADD COLUMN j INTEGER;
 ----
-db error: ERROR: Table with name mytable does not exist!
-Did you mean "MyTable"?
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
 
 
 # as above
 statement error
 ALTER TABLE MyTable RENAME TO "MyOtherTable"
 ----
-db error: ERROR: Table with name mytable does not exist!
-Did you mean "MyTable"?
+db error: ERROR: relation "mytable" does not exist<slt:ignore>
 
 
 # the rename above failed, and serened folds the unquoted name to lowercase
 statement error
 DROP TABLE MyOtherTable;
 ----
-db error: ERROR: Table with name myothertable does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: table "myothertable" does not exist
 
 
 statement ok
@@ -62,16 +57,14 @@ SELECT * FROM "ABC";
 statement error
 SELECT * FROM abc; -- error: which table did I mean?
 ----
-db error: ERROR: Table with name abc does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: relation "abc" does not exist<slt:ignore>
 
 
 # as above
 statement error
 ALTER TABLE abc ADD COLUMN j INTEGER;
 ----
-db error: ERROR: Table with name abc does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: relation "abc" does not exist<slt:ignore>
 
 
 # a quoted name matches only its own case in serened, so "ABC" has no column "J" yet
@@ -82,5 +75,4 @@ ALTER TABLE "ABC" ADD COLUMN "J" INTEGER;
 statement error
 DROP TABLE abc
 ----
-db error: ERROR: Table with name abc does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: table "abc" does not exist

@@ -65,7 +65,7 @@ skipif postgres
 statement error
 GRANT USAGE ON SCHEMA gqt_nosuch.public TO gqt_r;
 ----
-db error: ERROR: Schema with name gqt_nosuch does not exist!
+db error: ERROR: schema "public" does not exist
 
 
 statement ok

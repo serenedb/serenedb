@@ -149,11 +149,26 @@ CREATE VIEW ck_tv AS SELECT id FROM ck_t;
 
 
 statement error
-CREATE OR REPLACE TABLE ck_t (id INT);
+CREATE OR REPLACE TABLE ck_t (body TEXT);
 ----
-db error: ERROR: cannot drop table ck_t because other objects depend on it
-DETAIL: view ck_tv depends on table ck_t
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table ck_t because other objects depend on it
+DETAIL: view ck_tv depends on column id of table ck_t
+
+
+# The view follows the table to its new definition.
+statement ok
+CREATE OR REPLACE TABLE ck_t (id INT);
+
+
+statement ok
+INSERT INTO ck_t VALUES (7);
+
+
+query
+SELECT id FROM ck_tv;
+----
+id
+7
 
 
 statement ok
@@ -189,9 +204,8 @@ CREATE TABLE ck_dq (id INT DEFAULT nextval('ck_q'));
 statement error
 CREATE OR REPLACE SEQUENCE ck_q START 1;
 ----
-db error: ERROR: cannot drop sequence ck_q because other objects depend on it
+db error: ERROR: cannot replace sequence ck_q because other objects depend on it
 DETAIL: default value for column id of table ck_dq depends on sequence ck_q
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok

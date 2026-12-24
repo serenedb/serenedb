@@ -172,18 +172,6 @@ statement ok
 CREATE TYPE rfd_struct AS STRUCT(e rfd_enum);
 
 
-statement error
-ALTER TYPE rfd_enum SET SCHEMA rfd_s;
-----
-db error: ERROR: Cannot alter entry "rfd_enum" because there are entries that depend on it.
-type "rfd_struct" depends on type "rfd_enum".
-Drop the dependent entries first and recreate them after the change.
-
-
-statement ok
-DROP TYPE rfd_struct;
-
-
 statement ok
 ALTER TYPE rfd_enum SET SCHEMA rfd_s;
 
@@ -193,6 +181,25 @@ SELECT 'y'::rfd_s.rfd_enum AS e;
 ----
 e
 y
+
+
+query
+SELECT row('y')::rfd_struct AS s;
+----
+s
+(y)
+
+
+statement error
+DROP TYPE rfd_s.rfd_enum;
+----
+db error: ERROR: cannot drop type rfd_s.rfd_enum because other objects depend on it
+DETAIL: type rfd_struct depends on type rfd_s.rfd_enum
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TYPE rfd_struct;
 
 
 statement ok

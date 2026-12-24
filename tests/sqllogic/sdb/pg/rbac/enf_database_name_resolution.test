@@ -223,7 +223,7 @@ sales
 statement error
 INSERT INTO ednr_crm.sales.orders VALUES (1);
 ----
-db error: ERROR: relation "ednr_crm.sales.orders" does not exist
+db error: ERROR: relation "ednr_crm.sales.orders" does not exist<slt:ignore>
 
 
 statement ok

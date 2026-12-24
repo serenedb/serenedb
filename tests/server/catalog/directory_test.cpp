@@ -62,7 +62,7 @@ bool Eventually(const auto& done) {
 
 void Drain() { irs::AsyncRuntime::Get().Background().Drain(); }
 
-class DirectoryTest : public ::testing::Test {
+class CatalogDirectoryTest : public ::testing::Test {
  protected:
   void SetUp() final {
     backup::PositionSource::Instance().Adopt({}, UniqueId::New(),
@@ -106,11 +106,11 @@ class DirectoryTest : public ::testing::Test {
   std::filesystem::path _root;
 };
 
-TEST_F(DirectoryTest, StoresSitInTheStoreDirectoryOfATablespace) {
+TEST_F(CatalogDirectoryTest, StoresSitInTheStoreDirectoryOfATablespace) {
   EXPECT_EQ(StoreDirOf(Path("ts")), Path("ts/segments"));
 }
 
-TEST_F(DirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
+TEST_F(CatalogDirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
   const auto store = _root / kStoreDir;
   std::filesystem::create_directory(store);
   WriteFile(store / "0000000000000007.col", "rows");
@@ -123,7 +123,7 @@ TEST_F(DirectoryTest, ARemovedStorageLeavesTheFilesOfOthers) {
   EXPECT_TRUE(std::filesystem::exists(store / "0000000000000008.col"));
 }
 
-TEST_F(DirectoryTest, AStoreDirectoryOnAnObjectStore) {
+TEST_F(CatalogDirectoryTest, AStoreDirectoryOnAnObjectStore) {
   auto& objects = ObjectStore();
   auto& fs = StorageFileSystem();
   const auto store = StoreDirOf(absl::StrCat(irs::SimulatedObjectStore::kPrefix,
@@ -142,7 +142,7 @@ TEST_F(DirectoryTest, AStoreDirectoryOnAnObjectStore) {
   EXPECT_FALSE(fs.DirectoryExists(store));
 }
 
-TEST_F(DirectoryTest, RemoveTreeSaysWhetherTheTreeIsGone) {
+TEST_F(CatalogDirectoryTest, RemoveTreeSaysWhetherTheTreeIsGone) {
   EXPECT_TRUE(RemoveTree(Path("missing")));
   std::filesystem::create_directories(_root / "tree" / "sub");
   WriteFile(_root / "tree" / "sub" / "file", "data");
@@ -150,7 +150,7 @@ TEST_F(DirectoryTest, RemoveTreeSaysWhetherTheTreeIsGone) {
   EXPECT_FALSE(std::filesystem::exists(_root / "tree"));
 }
 
-TEST_F(DirectoryTest, ATreeThatCannotBeRemovedStays) {
+TEST_F(CatalogDirectoryTest, ATreeThatCannotBeRemovedStays) {
   if (::geteuid() == 0) {
     GTEST_SKIP() << "root removes a file whatever the mode of its directory";
   }
@@ -166,7 +166,7 @@ TEST_F(DirectoryTest, ATreeThatCannotBeRemovedStays) {
   EXPECT_TRUE(std::filesystem::exists(sub / "file"));
 }
 
-TEST_F(DirectoryTest, CountsTheBytesOfAStoreDirectory) {
+TEST_F(CatalogDirectoryTest, CountsTheBytesOfAStoreDirectory) {
   const auto store = _root / kStoreDir;
   std::filesystem::create_directory(store);
   WriteFile(store / "0000000000000007.col", "rows");
@@ -174,7 +174,7 @@ TEST_F(DirectoryTest, CountsTheBytesOfAStoreDirectory) {
   EXPECT_EQ(8, StorageBytes(store.string()));
 }
 
-TEST_F(DirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
+TEST_F(CatalogDirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   const auto path = Path("owned");
   const auto tablespace = NextTablespace();
   const auto location = Claimed(tablespace, path);
@@ -190,14 +190,14 @@ TEST_F(DirectoryTest, ALocationBelongsToTheServerThatClaimedIt) {
   EXPECT_THROW(other.Claim(), irs::SqlException);
 }
 
-TEST_F(DirectoryTest, ALocationHasOneTablespace) {
+TEST_F(CatalogDirectoryTest, ALocationHasOneTablespace) {
   const auto path = Path("shared");
   const auto location = Claimed(NextTablespace(), path);
   Location second{NextTablespace(), path};
   EXPECT_THROW(second.Claim(), irs::SqlException);
 }
 
-TEST_F(DirectoryTest, ADroppedLocationIsReleasedWithItsLastUse) {
+TEST_F(CatalogDirectoryTest, ADroppedLocationIsReleasedWithItsLastUse) {
   auto location = Claimed(NextTablespace(), Path("released"));
   const auto owner = _root / "released" / kOwnerFile;
   auto use = location->Use();
@@ -211,14 +211,14 @@ TEST_F(DirectoryTest, ADroppedLocationIsReleasedWithItsLastUse) {
   EXPECT_TRUE(std::filesystem::is_directory(StoreDirOf(Path("released"))));
 }
 
-TEST_F(DirectoryTest, AStoppedServerKeepsItsLocations) {
+TEST_F(CatalogDirectoryTest, AStoppedServerKeepsItsLocations) {
   auto location = Claimed(NextTablespace(), Path("kept"));
   location.reset();
   Drain();
   EXPECT_TRUE(std::filesystem::exists(_root / "kept" / kOwnerFile));
 }
 
-TEST_F(DirectoryTest, ALocationWithFilesIsReleasedOnceTheyAreGone) {
+TEST_F(CatalogDirectoryTest, ALocationWithFilesIsReleasedOnceTheyAreGone) {
   const auto path = Path("held");
   const auto tablespace = NextTablespace();
   const auto owner = _root / "held" / kOwnerFile;
@@ -246,7 +246,7 @@ TEST_F(DirectoryTest, ALocationWithFilesIsReleasedOnceTheyAreGone) {
   }));
 }
 
-TEST_F(DirectoryTest, ALocationIsTakenAgainAfterADrop) {
+TEST_F(CatalogDirectoryTest, ALocationIsTakenAgainAfterADrop) {
   const auto path = Path("again");
   auto first = Claimed(NextTablespace(), path);
   const auto use = first->Use();
@@ -258,20 +258,20 @@ TEST_F(DirectoryTest, ALocationIsTakenAgainAfterADrop) {
   second->Claim();
 }
 
-TEST_F(DirectoryTest, ATablespaceNeedsAServerWithADirectory) {
+TEST_F(CatalogDirectoryTest, ATablespaceNeedsAServerWithADirectory) {
   const Location location{NextTablespace(), Path("memory")};
   EXPECT_THROW(location.Create(), irs::SqlException);
   EXPECT_FALSE(std::filesystem::exists(_root / "memory"));
 }
 
-TEST_F(DirectoryTest, ALocationIsAnAbsolutePathOfItsOwn) {
+TEST_F(CatalogDirectoryTest, ALocationIsAnAbsolutePathOfItsOwn) {
   EXPECT_EQ(NormalizeLocation("/data/ts/"), "/data/ts");
   EXPECT_THROW(NormalizeLocation("data/ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("memory://ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("/data/segments/ts"), irs::SqlException);
 }
 
-TEST_F(DirectoryTest, SegmentIdsAreOneCounterForTheServer) {
+TEST_F(CatalogDirectoryTest, SegmentIdsAreOneCounterForTheServer) {
   EXPECT_EQ(SegmentIds().get(), SegmentIds().get());
 }
 

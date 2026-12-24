@@ -65,7 +65,7 @@ statement count 0
 DELETE FROM s1.public.test
 
 # RETURNING statement
-statement error not yet supported
+statement error cannot use RETURNING on server "s1"
 DELETE FROM s1.public.test RETURNING *;
 
 statement ok

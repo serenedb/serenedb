@@ -64,10 +64,10 @@ DROP TABLE v1
 statement ok
 DROP VIEW v1
 
-statement error Table with name v1 does not exist
+statement error relation "v1" does not exist
 SELECT * FROM v1
 
-statement error View with name v1 does not exist
+statement error view "v1" does not exist
 DROP VIEW v1
 
 statement ok

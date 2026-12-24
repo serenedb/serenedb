@@ -131,7 +131,7 @@ statement ok
 DROP INDEX ljd_idx;
 
 statement ok
-DROP VIEW ljd_v;
+DROP VIEW ljd_v, ljch_v;
 
 statement ok
 DETACH ljch_${__DATABASE__};

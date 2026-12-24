@@ -64,7 +64,9 @@ connection c_ved user=efbi_vedernikoff password=efbi_pw
 statement error
 SELECT id, body FROM efbi_${__DATABASE__}.${__DATABASE__}.efbi_t ORDER BY id;
 ----
-db error: ERROR: permission denied for foreign server efbi_<slt:ignore>
+db error: ERROR: relation "efbi_<slt:ignore>.efbi_t" does not exist
+DETAIL: There is no database or server "efbi_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 statement ok

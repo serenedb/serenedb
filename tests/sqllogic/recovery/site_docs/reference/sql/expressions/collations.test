@@ -176,8 +176,7 @@ t	t	t
 statement error
 SELECT 'a' COLLATE nocse = 'A';
 ----
-db error: ERROR: Collation with name nocse does not exist!
-Did you mean "nocase"?
+db error: ERROR: collation "nocse" for encoding "UTF8" does not exist
 
 
 # DOCS_TEST: combine

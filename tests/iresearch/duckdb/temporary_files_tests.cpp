@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/config.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -26,7 +27,6 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -37,12 +37,11 @@
 #include <iresearch/common/types/row/tuple_data_collection.hpp>
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_profiler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/temporary_file_information.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/standard_buffer_manager.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <memory>
 #include <span>
@@ -61,12 +60,6 @@ namespace {
 
 class TemporaryFilesTest : public TestBase {};
 
-std::shared_ptr<duckdb::DuckDB> OpenDatabase(const std::filesystem::path& dir) {
-  duckdb::RuntimeConfig config;
-  config.options.temporary_directory = (dir / "temp").string();
-  return duckdb::DuckDB::CreateEmpty(&config);
-}
-
 uint8_t PatternByte(uint64_t round, duckdb::idx_t offset) {
   return static_cast<uint8_t>(round + offset / 4096);
 }
@@ -82,9 +75,8 @@ uint8_t NoiseByte(duckdb::idx_t offset) {
 }  // namespace
 
 TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
+  auto& fs = irs::Runtime::Get().Files();
   const auto uncompressed_file =
     absl::StrCat("storage_", DEFAULT_BLOCK_ALLOC_SIZE, "-");
 
@@ -124,9 +116,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
 }
 
 TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  duckdb::MemoryFileSystem memory_files{*db->instance};
+  duckdb::MemoryFileSystem memory_files{duckdb::MemoryFileBacking::BLOCKS};
   const std::string path = "memory://compacted";
   std::vector<uint8_t> data(40000);
   for (size_t i = 0; i < data.size(); ++i) {
@@ -143,16 +133,14 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
   memory_files.Compact({path});
   tests::EvictEverything();
 
-  std::vector<duckdb::TemporaryFileInformation> block_files;
-  for (auto& file : buffer_manager.GetTemporaryFiles()) {
-    if (absl::EndsWith(file.path, ".block")) {
-      block_files.push_back(std::move(file));
-    }
-  }
-  ASSERT_EQ(block_files.size(), 1U);
-  EXPECT_EQ(block_files[0].size, 3 * sizeof(duckdb::idx_t) +
-                                   duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE +
-                                   data.size());
+  const auto size = 3 * sizeof(duckdb::idx_t) +
+                    duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE + data.size();
+  EXPECT_EQ(absl::c_count_if(
+              irs::Runtime::Get().Buffers().GetTemporaryFiles(),
+              [&](const duckdb::TemporaryFileInformation& file) {
+                return absl::EndsWith(file.path, ".block") && file.size == size;
+              }),
+            1);
 
   auto handle = memory_files.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   std::vector<uint8_t> read(data.size());
@@ -163,9 +151,8 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
 TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
   constexpr duckdb::idx_t kSize = 40000;
   constexpr duckdb::idx_t kUsed = 33000;
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  duckdb::Connection connection{*db};
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
+  duckdb::Connection connection;
   tests::EvictEverything();
   auto pinned =
     buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
@@ -193,8 +180,7 @@ TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
 }
 
 TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
   auto pinned =
     buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
   auto& buffer = pinned.GetFileBuffer();
@@ -209,7 +195,7 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   const auto files = buffer_manager.GetTemporaryFiles();
   ASSERT_EQ(files.size(), 1U);
   ASSERT_TRUE(absl::EndsWith(files[0].path, ".block"));
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  auto& fs = irs::Runtime::Get().Files();
   const auto reject = [&](std::array<duckdb::idx_t, 3> sizes) {
     auto file = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_WRITE);
     file->Write(duckdb::QueryContext{}, sizes.data(), sizeof(sizes), 0);
@@ -224,9 +210,8 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
 }
 
 TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
+  auto& fs = irs::Runtime::Get().Files();
   auto layout = std::make_shared<duckdb::TupleDataLayout>();
   layout->Initialize({duckdb::LogicalType::BIGINT},
                      duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
@@ -273,8 +258,7 @@ TEST_F(TemporaryFilesTest, FailedBlockFileWriteReleasesItsSpace) {
     GTEST_SKIP() << "this build has no fault injection";
   }
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  duckdb::StandardBufferManager buffer_manager{(test_dir() / "temp").string()};
   auto pinned =
     buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, 40000, false);
   const auto header = pinned.GetFileBuffer().GetHeaderSize();

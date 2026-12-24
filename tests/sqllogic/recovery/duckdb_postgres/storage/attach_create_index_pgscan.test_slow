@@ -40,7 +40,7 @@ DROP INDEX i_index;
 statement ok
 DROP INDEX s.public.i_index;
 
-statement error Index with name i_index does not exist
+statement error relation "s\.public\.i_index" does not exist
 DROP INDEX s.public.i_index;
 
 statement ok

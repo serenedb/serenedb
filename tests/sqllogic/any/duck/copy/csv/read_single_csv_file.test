@@ -158,12 +158,22 @@ SELECT * FROM read_csv('${__TEST_DIR__}/fnn_*.csv', union_by_name=true, force_no
 
 
 # the columns are matched the way column names are matched elsewhere - case-insensitively
+onlyif duckdb
 query
 SELECT a, b IS NULL, c IS NULL FROM read_csv('${__TEST_DIR__}/fnn_*.csv', union_by_name=true, force_not_null=['C'])
 ORDER BY a
 ----
 1	t	t
 2	t	f
+
+# SereneDB matches column names exactly
+skipif duckdb
+statement error
+SELECT a, b IS NULL, c IS NULL FROM read_csv('${__TEST_DIR__}/fnn_*.csv', union_by_name=true, force_not_null=['C'])
+ORDER BY a
+----
+<REGEX>:.*force_not_null.*expected to find C.*
+
 
 # rows that cannot be read are stored in the rejects table rather than failing the scan
 query

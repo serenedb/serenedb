@@ -96,7 +96,7 @@ statement error multiple assignments to same column "j"
 UPDATE s1.public.test SET j=k, j=i
 
 # RETURNING statement
-statement error not yet supported
+statement error cannot use RETURNING on server "s1"
 UPDATE s1.public.test SET i=42 RETURNING *;
 
 # UPDATE with join on another table

@@ -152,4 +152,4 @@ connection docs database=postgres
 statement error
 DROP FUNCTION sdb_md_to_ansi(TEXT, INTEGER, BOOLEAN, TEXT);
 ----
-db error: ERROR: Cannot drop internal catalog entry "sdb_md_to_ansi"!
+db error: ERROR: cannot drop function sdb_md_to_ansi<slt:ignore> because it is required by the database system

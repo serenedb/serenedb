@@ -8,13 +8,13 @@ CREATE TABLE test (i INTEGER, j INTEGER)
 statement error
 ALTER TABLE test ADD PRIMARY KEY (i_do_not_exist)
 ----
-<REGEX>:.*table "test" does not have a column named "i_do_not_exist".*
+<REGEX>:.*(table "test" does not have a column named "i_do_not_exist"|column "i_do_not_exist" named in key does not exist).*
 
 
 statement error
 ALTER TABLE i_do_not_exist ADD PRIMARY KEY (i, j)
 ----
-<REGEX>:.*Table with name i_do_not_exist does not exist!.*
+<REGEX>:.*(Table with name i_do_not_exist does not exist!|relation "i_do_not_exist" does not exist).*
 
 
 # Try to add it to a column that already has a UNIQUE index.

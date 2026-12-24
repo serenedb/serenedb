@@ -66,6 +66,12 @@ class PostgresTransaction final {
                   const catalog::RemotePath& path, std::string_view sql)
     ABSL_LOCKS_EXCLUDED(_mutex);
 
+  bool HasChanged(const catalog::RemoteObject& object)
+    ABSL_LOCKS_EXCLUDED(_mutex) {
+    absl::MutexLock lock{&_mutex};
+    return Changed(object);
+  }
+
   std::string Share(duckdb::ClientContext& context,
                     const catalog::RemoteObject& object)
     ABSL_LOCKS_EXCLUDED(_mutex);
@@ -82,8 +88,12 @@ class PostgresTransaction final {
   void Rollback() noexcept ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
-  bool Shares(const catalog::RemoteObject& object) const
+  bool Changed(const catalog::RemoteObject& object) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  bool Shares(const catalog::RemoteObject& object) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
+    return _source.SharesSnapshots() && !Changed(object);
+  }
   std::string Snapshot(duckdb::ClientContext& context)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   PostgresPool::Lease Fetcher(duckdb::ClientContext& context,

@@ -122,6 +122,9 @@ class WeightedPair {
   WeightedPair(const WeightedCosts& costs,
                duckdb::ClientContext* context) noexcept
     : _costs{costs},
+      _narrow_units{static_cast<size_t>(
+        std::numeric_limits<int32_t>::max() /
+        std::max({costs.gap, costs.substitution, int64_t{1}}))},
       _budget{context},
       _units{context, _inline},
       _cells{context, {}} {}
@@ -151,11 +154,9 @@ class WeightedPair {
   template<typename Unit>
   int64_t RunUnits(std::span<const Unit> shorter, std::span<const Unit> longer,
                    std::span<uint64_t> spare) {
-    const auto units = static_cast<int64_t>(shorter.size() + longer.size());
-    return units * std::max(_costs.gap, _costs.substitution) <=
-               std::numeric_limits<int32_t>::max()
+    return shorter.size() + longer.size() <= _narrow_units
              ? RunDiagonals<int32_t>(shorter, longer, spare)
-             : RunDiagonals<int64_t>(shorter, longer, spare);
+             : RunDiagonals<uint64_t>(shorter, longer, spare);
   }
 
   template<typename Value, typename Unit>
@@ -194,7 +195,7 @@ class WeightedPair {
            std::min(to, diagonal - 1), gap, substitution);
       _budget.Spend((to - from) / kWordChunks + 1);
     }
-    return current[rows];
+    return static_cast<int64_t>(current[rows]);
   }
 
   template<typename Value, typename Unit>
@@ -213,6 +214,7 @@ class WeightedPair {
   }
 
   WeightedCosts _costs;
+  size_t _narrow_units;
   InterruptBudget _budget;
   std::array<uint64_t, kInlineWords> _inline;
   Scratch _units;

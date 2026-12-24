@@ -1422,7 +1422,7 @@ class PairRun {
     }
   }
 
-  template<typename Unit>
+  template<bool kDense, typename Unit>
   void RunColumns(MatchRows<Unit>& rows, std::span<const Unit> text,
                   size_t first, size_t last) {
     const size_t words = last - first + 1;
@@ -1432,7 +1432,7 @@ class PairRun {
         Resolve<Columns>(std::min(words, text.size()), [&]<size_t kCount> {
           std::array<const uint64_t*, kCount> matches;
           for (size_t i = 0; i < kCount; ++i) {
-            matches[i] = rows.Load(text[i], i);
+            matches[i] = rows.template Load<kDense>(text[i], i, first, last);
           }
           Compiled<kIsa, StepColumns<Core, kCount>>::Run(
             _states, matches.data(), first, last);
@@ -1442,7 +1442,8 @@ class PairRun {
       }
     });
     for (const Unit unit : text) {
-      StepColumn<Core>(_states, rows.Load(unit, 0), first, last);
+      StepColumn<Core>(
+        _states, rows.template Load<kDense>(unit, 0, first, last), first, last);
       _budget.Spend(words);
     }
   }
@@ -1483,6 +1484,7 @@ class PairRun {
                                  return ColumnsAxis<kIsa>::Of(words);
                                }));
     ResetStates(MatchRows<Unit>::Stride(rows.Size()));
+    rows.Rewind();
     size_t first = 0;
     uint64_t above = 0;
     int64_t probe = whole ? columns + 1 : kProbeColumns;
@@ -1495,10 +1497,12 @@ class PairRun {
       for (; first < top; ++first) {
         above += CountBlock(first, kWordBits);
       }
-      RunColumns(rows,
-                 text.subspan(static_cast<size_t>(column),
-                              static_cast<size_t>(to - column)),
-                 first, bottom);
+      Resolve(rows.IsDense(), [&]<bool kDense> IRS_FORCE_INLINE {
+        RunColumns<kDense>(rows,
+                           text.subspan(static_cast<size_t>(column),
+                                        static_cast<size_t>(to - column)),
+                           first, bottom);
+      });
       column = to;
       if (column < probe) {
         continue;

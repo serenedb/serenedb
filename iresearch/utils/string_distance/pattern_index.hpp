@@ -21,11 +21,12 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <span>
 
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string_distance/scratch.hpp"
 #include "iresearch/utils/string_distance/unit_table.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
@@ -49,7 +50,8 @@ class MatchRows {
 
   static constexpr size_t MostIndexWords(size_t units) noexcept {
     return IndexWords(units,
-                      std::min(units / LeastDense(units), MostDistinct(units)));
+                      std::min(units / LeastDense(units), MostDistinct(units)),
+                      MostDistinct(units));
   }
 
   MatchRows(std::span<const Unit> text, uint64_t* table) noexcept
@@ -67,19 +69,19 @@ class MatchRows {
     const size_t distinct =
       Number(text, [&](size_t id, size_t last) IRS_FORCE_INLINE {
         entries[last + 1] = {};
-        ++entries[id].last;
+        ++entries[id].at;
       });
-    _entries = entries;
-    for (size_t id = 1; id <= distinct; ++id) {
-      const bool dense = _entries[id].last >= least_dense;
-      _dense += dense;
-      _entries[id] = {.row = dense ? static_cast<uint32_t>(_dense) : 0,
-                      .last = 0};
+    _entries = {entries, distinct + 1};
+    for (Entry& entry : _entries.subspan(1)) {
+      if (entry.at >= least_dense) {
+        entry = {.row = static_cast<uint32_t>(++_dense), .at = 0};
+      }
     }
   }
 
   size_t IndexWords() const noexcept {
-    return IndexWords(_text.size(), _dense);
+    const size_t distinct = _entries.empty() ? 0 : _entries.size() - 1;
+    return IndexWords(_text.size(), _dense, distinct);
   }
 
   void Fill(uint64_t* memory) noexcept {
@@ -87,45 +89,64 @@ class MatchRows {
     std::fill_n(memory, words, 0);
     _scratch = memory + kPadWords;
     _rows = _scratch + kScratchRows * _stride;
-    _next = reinterpret_cast<uint32_t*>(memory + words);
-    _loaded.fill(0);
     const auto text = _text;
     const size_t stride = _stride;
     uint64_t* const rows = _rows;
-    for (size_t i = 0; i < text.size(); ++i) {
-      size_t row = _ids.Find(text[i]);
-      if (_entries) {
-        Entry& entry = _entries[row];
-        if (entry.row == 0) {
-          _next[i + 1] = entry.last;
-          entry.last = static_cast<uint32_t>(i + 1);
-          continue;
-        }
-        row = entry.row;
-      }
+    const auto add = [&](size_t row, size_t i) IRS_FORCE_INLINE {
       rows[row * stride + i / kWordBits] |= uint64_t{1} << (i % kWordBits);
+    };
+    if (IsDense()) {
+      for (size_t i = 0; i < text.size(); ++i) {
+        add(_ids.Find(text[i]), i);
+      }
+      return;
+    }
+    auto* const positions = reinterpret_cast<uint32_t*>(memory + words);
+    _positions = positions;
+    size_t begin = 0;
+    for (Entry& entry : _entries.subspan(1)) {
+      if (entry.row == 0) {
+        const size_t count = entry.at;
+        entry = {
+          .row = static_cast<uint32_t>(_dense + 1 + begin / kGroupStep),
+          .at = 0,
+        };
+        positions[begin + count] = kNoPosition;
+        begin += (count / kGroupStep + 1) * kGroupStep;
+      }
+    }
+    for (size_t i = 0; i < text.size(); ++i) {
+      Entry& entry = _entries[_ids.Find(text[i])];
+      if (entry.row <= _dense) {
+        add(entry.row, i);
+      } else {
+        positions[GroupOf(entry) + entry.at++] = static_cast<uint32_t>(i);
+      }
     }
   }
 
-  IRS_FORCE_INLINE const uint64_t* Load(Unit unit, size_t scratch) noexcept {
-    const size_t id = _ids.Find(unit);
-    if (!_entries) {
-      return _rows + id * _stride;
+  void Rewind() noexcept {
+    for (Entry& entry : _entries) {
+      entry.at = 0;
     }
-    const Entry& found = _entries[id];
-    if (found.row != 0) {
-      return _rows + found.row * _stride;
-    }
-    uint64_t* row = _scratch + scratch * _stride;
-    for (uint32_t at = _loaded[scratch]; at != 0; at = _next[at]) {
-      row[(at - 1) / kWordBits] = 0;
-    }
-    _loaded[scratch] = found.last;
-    for (uint32_t at = found.last; at != 0; at = _next[at]) {
-      row[(at - 1) / kWordBits] |= uint64_t{1} << ((at - 1) % kWordBits);
-    }
-    return row;
   }
+
+  template<bool kDense>
+  IRS_FORCE_INLINE const uint64_t* Load(Unit unit, size_t scratch, size_t first,
+                                        size_t last) noexcept {
+    const size_t id = _ids.Find(unit);
+    if constexpr (kDense) {
+      return _rows + id * _stride;
+    } else {
+      Entry& entry = _entries[id];
+      return entry.row <= _dense
+               ? _rows + size_t{entry.row} * _stride
+               : LoadRare(entry, unit, _scratch + scratch * _stride, first,
+                          last + 1);
+    }
+  }
+
+  bool IsDense() const noexcept { return _entries.empty(); }
 
   size_t Size() const noexcept { return _text.size(); }
 
@@ -134,14 +155,60 @@ class MatchRows {
  private:
   static constexpr size_t kLeastDenseRows = 256;
   static constexpr size_t kDenseWords = size_t{1} << 17;
+  static constexpr size_t kMostPerWord = 4;
+  static constexpr size_t kGroupStep = 2;
+  static constexpr auto kNoPosition = std::numeric_limits<uint32_t>::max();
 
   using Id = WordOf<std::max(sizeof(Unit), sizeof(uint16_t))>;
   using Ids = UnitTable<Unit, Id>;
 
   struct Entry {
     uint32_t row;
-    uint32_t last;
+    uint32_t at;
   };
+
+  size_t GroupOf(const Entry& entry) const noexcept {
+    return (entry.row - _dense - 1) * kGroupStep;
+  }
+
+  IRS_NO_INLINE const uint64_t* LoadRare(Entry& entry, Unit unit, uint64_t* row,
+                                         size_t first, size_t last) noexcept {
+    const size_t words = last - first + 1;
+    std::fill_n(row + first, words, 0);
+    const uint32_t* const group = _positions + GroupOf(entry);
+    const uint32_t* position = group + entry.at;
+    while (*position < first * kWordBits) {
+      ++position;
+    }
+    entry.at = static_cast<uint32_t>(position - group);
+    const size_t end = std::min<size_t>((last + 1) * kWordBits, kNoPosition);
+    for (size_t left = kMostPerWord * words; *position < end;
+         ++position, --left) {
+      size_t word = *position / kWordBits;
+      if (left == 0) {
+        for (; word <= last; ++word) {
+          row[word] = Equal(word, unit);
+        }
+        break;
+      }
+      row[word] |= uint64_t{1} << (*position % kWordBits);
+    }
+    return row;
+  }
+
+  uint64_t Equal(size_t word, Unit unit) const noexcept {
+    using Lane = WordOf<sizeof(Unit)>;
+    const size_t begin = word * kWordBits;
+    if (begin + kWordBits <= _text.size()) {
+      return simd::MoveMask(simd::Load<simd::Vec<Lane, kWordBits>>(
+                              _text.data() + begin) == static_cast<Lane>(unit));
+    }
+    uint64_t equal = 0;
+    for (size_t i = begin; i < _text.size(); ++i) {
+      equal |= uint64_t{_text[i] == unit} << (i - begin);
+    }
+    return equal;
+  }
 
   template<typename F>
   IRS_FORCE_INLINE size_t Number(std::span<const Unit> text, F&& f) noexcept {
@@ -171,20 +238,22 @@ class MatchRows {
     return WordsFor<Id>(Ids::Values(units));
   }
 
-  static constexpr size_t IndexWords(size_t units, size_t dense) noexcept {
+  static constexpr size_t IndexWords(size_t units, size_t dense,
+                                     size_t distinct) noexcept {
     return (kScratchRows + 1 + dense) * Stride(units) + kPadWords +
-           (LeastDense(units) == 1 ? 0 : WordsFor<uint32_t>(units + 1));
+           (LeastDense(units) == 1
+              ? 0
+              : WordsFor<uint32_t>(units + kGroupStep * distinct));
   }
 
   std::span<const Unit> _text;
   size_t _stride;
   size_t _dense = 0;
   Ids _ids;
-  Entry* _entries = nullptr;
+  std::span<Entry> _entries;
   uint64_t* _scratch = nullptr;
   uint64_t* _rows = nullptr;
-  uint32_t* _next = nullptr;
-  std::array<uint32_t, kScratchRows> _loaded;
+  const uint32_t* _positions = nullptr;
 };
 
 }  // namespace irs::string_distance

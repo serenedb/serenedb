@@ -821,6 +821,88 @@ TEST_P(StringDistanceTest, very_long_edit_distances_match_a_reference) {
   }
 }
 
+TEST_P(StringDistanceTest, rare_characters_of_long_strings_are_found) {
+  constexpr size_t kSize = 40'000;
+  Draws draws{.rng = std::mt19937_64{kSize}};
+  for (const size_t distinct : {300, 3'000}) {
+    for (const size_t edits : {200, 5'000}) {
+      std::string a;
+      std::string b;
+      int64_t inserted = 0;
+      int64_t replaced = 0;
+      for (size_t i = 0; i < kSize; ++i) {
+        const size_t c = 0x4E00 + draws.Below(distinct);
+        const char character[] = {static_cast<char>(0xE0 | c >> 12),
+                                  static_cast<char>(0x80 | (c >> 6 & 0x3F)),
+                                  static_cast<char>(0x80 | (c & 0x3F))};
+        const std::string_view added{character, sizeof(character)};
+        absl::StrAppend(&a, added);
+        if (draws.Below(kSize) >= edits) {
+          absl::StrAppend(&b, added);
+        } else if (draws.Below(2) == 0) {
+          absl::StrAppend(&b, "#");
+          ++replaced;
+        } else {
+          absl::StrAppend(&b, "#", added);
+          ++inserted;
+        }
+      }
+      for (const auto& measure : kMeasures) {
+        SCOPED_TRACE(absl::StrCat(distinct, " characters, ", inserted,
+                                  " inserted, ", replaced, " replaced"));
+        const int64_t exact =
+          inserted + (measure.costs.substitution == 1 ? 1 : 2) * replaced;
+        EXPECT_EQ(exact, measure.Distance(TextUnit::Character, a, b));
+        EXPECT_EQ(exact, measure.Distance(TextUnit::Character, b, a));
+        for (const int64_t limit : {exact / 3, exact - 1, exact, 2 * exact}) {
+          ExpectLimited(measure, a, b, exact, static_cast<uint64_t>(limit));
+        }
+      }
+    }
+  }
+}
+
+TEST_P(StringDistanceTest, distances_up_to_the_largest_integer_are_exact) {
+  constexpr int64_t kLarge = int64_t{1} << 40;
+  constexpr size_t kSize = (size_t{1} << 22) + 1;
+  constexpr int64_t kLargest = std::numeric_limits<int64_t>::max();
+  const std::string a(kSize, 'a');
+  const std::string b(kSize, 'b');
+  const auto expect = [](const irs::EditCosts& costs, const std::string& from,
+                         const std::string& to, int64_t distance) {
+    const Text x{from};
+    const Text y{to};
+    int64_t out = -2;
+    irs::EditDistances(
+      costs,
+      {.unit = TextUnit::Byte,
+       .a = {.data = &x.Value(), .sel = nullptr, .constant = false},
+       .b = {.data = &y.Value(), .sel = nullptr, .constant = false},
+       .rows = nullptr,
+       .count = 1,
+       .context = nullptr},
+      nullptr, &out);
+    EXPECT_EQ(distance, out);
+    EXPECT_EQ(distance, irs::EditDistance(costs, TextUnit::Byte, from, to));
+  };
+  constexpr int64_t kTotal = static_cast<int64_t>(kSize) * kLarge;
+  expect({.insertion = kLarge, .deletion = kLarge, .substitution = kLarge}, a,
+         "", kTotal);
+  expect({.insertion = kLarge, .deletion = kLarge, .substitution = 1}, a, "",
+         kTotal);
+  expect({.insertion = 1, .deletion = 4 * kLarge, .substitution = 2}, "", a,
+         kSize);
+  expect({.insertion = kLarge}, "", a, kTotal);
+  expect({.insertion = kLarge}, a, "", irs::kImpossible);
+  expect({.insertion = kLarge}, "", "", 0);
+  expect({.substitution = kLarge}, a, b, kTotal);
+  EXPECT_EQ(kTotal,
+            irs::LargestEditDistance({.substitution = kLarge}, kSize, kSize));
+  EXPECT_EQ(kLargest,
+            irs::LargestEditDistance({.insertion = kLarge, .deletion = kLarge},
+                                     kSize, kSize));
+}
+
 TEST_P(StringDistanceTest, jaro_similarities_equal_a_reference) {
   ForEachBatch(
     250, {.most = 200},

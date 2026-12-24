@@ -67,6 +67,12 @@ class GenericPair {
 
   int64_t Run(TextUnit unit, std::string_view a, std::string_view b) {
     StripAffixes(unit, a, b);
+    if (a.empty() || b.empty()) {
+      const int64_t cost = a.empty() ? _costs.insertion : _costs.deletion;
+      const auto units =
+        static_cast<int64_t>(CountUnits(unit, a.empty() ? b : a));
+      return units != 0 && cost == kNotAllowed ? kImpossible : units * cost;
+    }
     return WithUnits(
       unit, a, b, _units, [](size_t, size_t) { return size_t{0}; },
       [&]<typename Unit>(std::span<const Unit> x, std::span<const Unit> y,
@@ -199,8 +205,11 @@ struct Plan {
   bool IsExact() const noexcept { return scale == 2 && skew == 0; }
 
   int64_t Total(int64_t distance, int64_t grown) const noexcept {
+    const uint64_t doubled_total =
+      static_cast<uint64_t>(scale) * static_cast<uint64_t>(distance) +
+      static_cast<uint64_t>(skew) * static_cast<uint64_t>(grown);
     return distance == kImpossible ? distance
-                                   : (scale * distance + skew * grown) / 2;
+                                   : static_cast<int64_t>(doubled_total / 2);
   }
 };
 
@@ -334,13 +343,17 @@ void CheckEditDistances(const EditCosts& costs, const DistanceBatch& batch,
 
 int64_t LargestEditDistance(const EditCosts& costs, size_t a,
                             size_t b) noexcept {
-  const auto shorter = static_cast<int64_t>(std::min(a, b));
-  const auto longer = static_cast<int64_t>(std::max(a, b));
+  const uint64_t shorter = std::min(a, b);
+  const uint64_t longer = std::max(a, b);
   const int64_t pair =
     std::min(costs.substitution, costs.insertion + costs.deletion);
   const int64_t rest = a > b ? costs.deletion : costs.insertion;
-  return (pair >= kNotAllowed ? 0 : shorter * pair) +
-         (rest >= kNotAllowed ? 0 : (longer - shorter) * rest);
+  const uint64_t largest =
+    (pair >= kNotAllowed ? 0 : shorter * static_cast<uint64_t>(pair)) +
+    (rest >= kNotAllowed ? 0
+                         : (longer - shorter) * static_cast<uint64_t>(rest));
+  return static_cast<int64_t>(
+    std::min<uint64_t>(largest, std::numeric_limits<int64_t>::max()));
 }
 
 int64_t AlignmentDistance(TextUnit unit, std::string_view a, std::string_view b,

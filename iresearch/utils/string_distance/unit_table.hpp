@@ -34,11 +34,11 @@ class UnitTable {
  public:
   static constexpr size_t Values(size_t units) noexcept {
     return kPages == 0 ? kPageUnits
-                       : (std::min(units, kPages) + 2) * kPageUnits;
+                       : (std::min(units, kPages) + 1) * kPageUnits;
   }
 
   explicit UnitTable(Value* values) noexcept : _values{values} {
-    std::fill_n(_values, (kPages == 0 ? 1 : 2) * kPageUnits, Value{});
+    std::fill_n(_values, kPageUnits, Value{});
   }
 
   IRS_FORCE_INLINE Value& operator[](Unit unit) noexcept {
@@ -46,9 +46,10 @@ class UnitTable {
       return _values[unit];
     } else {
       uint16_t& page = _pages[unit / kPageUnits];
-      _used += page == 0;
-      page = page == 0 ? static_cast<uint16_t>(_used) : page;
-      std::fill_n(_values + (_used + 1) * kPageUnits, kPageUnits, Value{});
+      if (page == 0) {
+        page = ++_used;
+        std::fill_n(_values + size_t{page} * kPageUnits, kPageUnits, Value{});
+      }
       return _values[size_t{page} * kPageUnits + unit % kPageUnits];
     }
   }
@@ -71,7 +72,7 @@ class UnitTable {
       : (sizeof(Unit) == sizeof(char16_t) ? 0x10000 : 0x110000) / kPageUnits;
 
   Value* _values;
-  size_t _used = 0;
+  uint16_t _used = 0;
   std::array<uint16_t, kPages> _pages{};
 };
 

@@ -22,30 +22,38 @@
 
 namespace duckdb {
 
-IRS_NO_INLINE static uint32_t GlobMultiByteCharacter(const char *data, idx_t size, idx_t &pos) {
-	return irs::utf8_utils::DecodeReplacing(reinterpret_cast<const irs::byte_type *>(data), size, pos);
+namespace {
+
+IRS_NO_INLINE bool GlobMultiByteCharacter(const char *data, idx_t size, idx_t &pos, uint32_t &character) {
+	const auto *bytes = reinterpret_cast<const irs::byte_type *>(data);
+	auto end = pos;
+	while (end > 0 && pos - end < 3 && irs::utf8_utils::IsContinuation(data[end])) {
+		end--;
+	}
+	if (end < pos) {
+		irs::utf8_utils::DecodeReplacing(bytes, size, end);
+		if (end > pos) {
+			return false;
+		}
+	}
+	character = irs::utf8_utils::DecodeReplacing(bytes, size, pos);
+	return true;
 }
 
-IRS_FORCE_INLINE static inline uint32_t GlobCharacter(const char *data, idx_t size, idx_t &pos) {
+IRS_FORCE_INLINE bool GlobCharacter(const char *data, idx_t size, idx_t &pos, uint32_t &character) {
 	if (absl::ascii_isascii(static_cast<uint8_t>(data[pos]))) {
-		return static_cast<uint8_t>(data[pos++]);
+		character = static_cast<uint8_t>(data[pos++]);
+		return true;
 	}
-	return GlobMultiByteCharacter(data, size, pos);
+	auto end = pos;
+	const bool starts_here = GlobMultiByteCharacter(data, size, end, character);
+	pos = end;
+	return starts_here;
 }
 
-static bool GlobInsideCharacter(const char *data, idx_t size, idx_t pos) {
-	auto start = pos;
-	while (start > 0 && pos - start < 3 && irs::utf8_utils::IsContinuation(data[start])) {
-		start--;
-	}
-	auto end = start;
-	return start < pos && (GlobCharacter(data, size, end), end > pos);
-}
+} // namespace
 
-static bool GlobMatchesBracket(const char *string, idx_t slen, idx_t &sidx, const char *pattern, idx_t plen, idx_t &pidx,
-                               bool &valid_pattern) {
-	const bool inside_character = GlobInsideCharacter(string, slen, sidx);
-	const auto s = GlobCharacter(string, slen, sidx);
+static bool GlobMatchesBracket(uint32_t s, const char *pattern, idx_t plen, idx_t &pidx, bool &valid_pattern) {
 	if (pidx == plen) {
 		valid_pattern = false;
 		return false;
@@ -70,7 +78,8 @@ static bool GlobMatchesBracket(const char *string, idx_t slen, idx_t &sidx, cons
 			pidx++;
 			break;
 		}
-		const auto p = GlobCharacter(pattern, plen, pidx);
+		uint32_t p;
+		GlobCharacter(pattern, plen, pidx, p);
 		if (pidx == plen) {
 			// no next character!
 			break;
@@ -81,7 +90,8 @@ static bool GlobMatchesBracket(const char *string, idx_t slen, idx_t &sidx, cons
 			if (++pidx == plen) {
 				break;
 			}
-			const auto next_char = GlobCharacter(pattern, plen, pidx);
+			uint32_t next_char;
+			GlobCharacter(pattern, plen, pidx, next_char);
 			// check if the current character is within the range
 			matches = s >= p && s <= next_char;
 		} else {
@@ -101,7 +111,7 @@ static bool GlobMatchesBracket(const char *string, idx_t slen, idx_t &sidx, cons
 		return false;
 	}
 	valid_pattern = true;
-	return found_match && !inside_character;
+	return found_match;
 }
 
 bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool allow_question_mark) {
@@ -136,22 +146,26 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			}
 			case '?':
 				// when enabled: matches anything but null
-				if (!allow_question_mark) {
-					matched = string[sidx] == p;
-				} else if (absl::ascii_isascii(static_cast<uint8_t>(string[sidx]))) {
-					matched = true;
-				} else if (!GlobInsideCharacter(string, slen, sidx)) {
-					GlobMultiByteCharacter(string, slen, sidx);
+				if (allow_question_mark) {
+					uint32_t s;
+					if (!GlobCharacter(string, slen, sidx, s)) {
+						break;
+					}
 					pidx++;
 					continue;
 				}
+				matched = string[sidx] == p;
 				next_pidx = pidx + 1;
 				break;
 			case '[': {
 				next_pidx = pidx + 1;
-				bool valid_pattern;
 				idx_t next_sidx = sidx;
-				matched = GlobMatchesBracket(string, slen, next_sidx, pattern, plen, next_pidx, valid_pattern);
+				uint32_t s;
+				if (!GlobCharacter(string, slen, next_sidx, s)) {
+					break;
+				}
+				bool valid_pattern;
+				matched = GlobMatchesBracket(s, pattern, plen, next_pidx, valid_pattern);
 				if (!valid_pattern) {
 					return false;
 				}

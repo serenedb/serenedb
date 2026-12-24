@@ -16,10 +16,10 @@ t	f	t	f
 query
 SELECT 'é' GLOB '[é]' AS listed, 'é' GLOB '[!a]' AS not_listed, 'é' GLOB '[!é]' AS excluded, 'è' GLOB '[é]' AS other,
        'д' GLOB '[а-я]' AS in_range, 'z' GLOB '[а-я]' AS below_range, '🦆' GLOB '[а-я]' AS above_range,
-       'é' GLOB '[xé-ü]' AS mixed;
+       'é' GLOB '[xé-ü]' AS mixed, '-' GLOB '[a-я-z]' AS mark_after_range;
 ----
-listed	not_listed	excluded	other	in_range	below_range	above_range	mixed
-t	t	f	f	t	f	f	t
+listed	not_listed	excluded	other	in_range	below_range	above_range	mixed	mark_after_range
+t	t	f	f	t	f	f	t	t
 
 query
 SELECT 'aéb' GLOB 'a?b' AS middle, 'xééy' GLOB '*?y' AS after_star, 'éb' GLOB '*[!é]b' AS star_excluded,

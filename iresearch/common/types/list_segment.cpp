@@ -18,7 +18,7 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 template <class T>
 static idx_t GetAllocationSize(uint16_t capacity) {
-	return AlignValue(sizeof(ListSegment) + capacity * (sizeof(bool) + sizeof(T)));
+	return AlignValue(GetValuesOffset<T>(capacity) + capacity * sizeof(T));
 }
 
 template <class T>
@@ -28,7 +28,7 @@ static data_ptr_t AllocatePrimitiveData(ArenaAllocator &allocator, uint16_t capa
 
 template <class T>
 static T *GetPrimitiveData(ListSegment *segment) {
-	return reinterpret_cast<T *>(data_ptr_cast(segment) + sizeof(ListSegment) + segment->capacity * sizeof(bool));
+	return reinterpret_cast<T *>(data_ptr_cast(segment) + GetValuesOffset<T>(segment->capacity));
 }
 
 //===--------------------------------------------------------------------===//
@@ -54,7 +54,7 @@ static const char *GetStringData(const ListSegment *segment) {
 // Lists
 //===--------------------------------------------------------------------===//
 static idx_t GetAllocationSizeList(uint16_t capacity) {
-	return AlignValue(sizeof(ListSegment) + capacity * (sizeof(bool) + sizeof(uint64_t)) + sizeof(LinkedList));
+	return AlignValue(GetValuesOffset<uint64_t>(capacity) + capacity * sizeof(uint64_t) + sizeof(LinkedList));
 }
 
 static data_ptr_t AllocateListData(ArenaAllocator &allocator, uint16_t capacity) {
@@ -62,23 +62,19 @@ static data_ptr_t AllocateListData(ArenaAllocator &allocator, uint16_t capacity)
 }
 
 static uint64_t *GetListLengthData(ListSegment *segment) {
-	return reinterpret_cast<uint64_t *>(data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                    segment->capacity * sizeof(bool));
+	return GetPrimitiveData<uint64_t>(segment);
 }
 
 static const uint64_t *GetListLengthData(const ListSegment *segment) {
-	return reinterpret_cast<const uint64_t *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                          segment->capacity * sizeof(bool));
+	return GetPrimitiveData<uint64_t>(segment);
 }
 
 static const LinkedList *GetListChildData(const ListSegment *segment) {
-	return reinterpret_cast<const LinkedList *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                            segment->capacity * (sizeof(bool) + sizeof(uint64_t)));
+	return reinterpret_cast<const LinkedList *>(GetListLengthData(segment) + segment->capacity);
 }
 
 static LinkedList *GetListChildData(ListSegment *segment) {
-	return reinterpret_cast<LinkedList *>(data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                      segment->capacity * (sizeof(bool) + sizeof(uint64_t)));
+	return reinterpret_cast<LinkedList *>(GetListLengthData(segment) + segment->capacity);
 }
 
 //===--------------------------------------------------------------------===//
@@ -86,7 +82,7 @@ static LinkedList *GetListChildData(ListSegment *segment) {
 //===--------------------------------------------------------------------===//
 static idx_t GetAllocationSizeArray(uint16_t capacity) {
 	// Only store the null mask for the array segment, length is fixed so we don't need to store it
-	return AlignValue(sizeof(ListSegment) + capacity * (sizeof(bool)) + sizeof(LinkedList));
+	return AlignValue(GetValuesOffset<LinkedList>(capacity) + sizeof(LinkedList));
 }
 
 static data_ptr_t AllocateArrayData(ArenaAllocator &allocator, uint16_t capacity) {
@@ -94,20 +90,18 @@ static data_ptr_t AllocateArrayData(ArenaAllocator &allocator, uint16_t capacity
 }
 
 static const LinkedList *GetArrayChildData(const ListSegment *segment) {
-	return reinterpret_cast<const LinkedList *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                            segment->capacity * sizeof(bool));
+	return GetPrimitiveData<LinkedList>(segment);
 }
 
 static LinkedList *GetArrayChildData(ListSegment *segment) {
-	return reinterpret_cast<LinkedList *>(data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                      segment->capacity * sizeof(bool));
+	return GetPrimitiveData<LinkedList>(segment);
 }
 
 //===--------------------------------------------------------------------===//
 // Structs
 //===--------------------------------------------------------------------===//
 static idx_t GetAllocationSizeStruct(uint16_t capacity, idx_t child_count) {
-	return AlignValue(sizeof(ListSegment) + capacity * sizeof(bool) + child_count * sizeof(ListSegment *));
+	return AlignValue(GetValuesOffset<ListSegment *>(capacity) + child_count * sizeof(ListSegment *));
 }
 
 static data_ptr_t AllocateStructData(ArenaAllocator &allocator, uint16_t capacity, idx_t child_count) {
@@ -115,13 +109,11 @@ static data_ptr_t AllocateStructData(ArenaAllocator &allocator, uint16_t capacit
 }
 
 static ListSegment **GetStructData(ListSegment *segment) {
-	return reinterpret_cast<ListSegment **>(data_ptr_cast(segment) + +sizeof(ListSegment) +
-	                                        segment->capacity * sizeof(bool));
+	return GetPrimitiveData<ListSegment *>(segment);
 }
 
 static const ListSegment *const *GetStructData(const ListSegment *segment) {
-	return reinterpret_cast<const ListSegment *const *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                                    segment->capacity * sizeof(bool));
+	return GetPrimitiveData<const ListSegment *>(segment);
 }
 
 static bool *GetNullMask(ListSegment *segment) {

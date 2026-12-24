@@ -8,6 +8,7 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/constants.hpp"
+#include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/vector.hpp"
 
 #pragma once
@@ -23,9 +24,15 @@ struct ListSegment {
 };
 
 template <class T>
+idx_t GetValuesOffset(uint16_t capacity) {
+	return sizeof(ListSegment) + AlignValue<idx_t, alignof(T)>(capacity * sizeof(bool));
+}
+
+template <class T>
 const T *GetPrimitiveData(const ListSegment *segment) {
-	return reinterpret_cast<const T *>(const_data_ptr_cast(segment) + sizeof(ListSegment) +
-	                                   segment->capacity * sizeof(bool));
+	const auto values = const_data_ptr_cast(segment) + GetValuesOffset<T>(segment->capacity);
+	D_ASSERT(cast_pointer_to_uint64(values) % alignof(T) == 0);
+	return reinterpret_cast<const T *>(values);
 }
 
 struct LinkedList {

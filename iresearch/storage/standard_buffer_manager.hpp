@@ -102,6 +102,7 @@ public:
 	//! Returns a list of all temporary files
 	std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
 	std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) final;
+	bool MakeRoomOnDisk(idx_t bytes) final;
 
 	std::string GetTemporaryDirectory() const final {
 		const absl::ReaderMutexLock guard(temporary_directory.lock);

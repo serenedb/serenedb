@@ -850,6 +850,14 @@ std::unique_ptr<TemporaryRunFile> StandardBufferManager::CreateTemporaryRunFile(
 	return temporary_directory.handle->GetTempFile().CreateRunFile(buffer_pool.evicted_data_per_tag[uint8_t(tag)]);
 }
 
+bool StandardBufferManager::MakeRoomOnDisk(const idx_t bytes) {
+	if (!HasTemporaryDirectory()) {
+		return false;
+	}
+	RequireTemporaryDirectory();
+	return temporary_directory.handle->GetTempFile().MakeRoom(bytes);
+}
+
 bool StandardBufferManager::HasTemporaryDirectory() const {
 	absl::MutexLock guard(temporary_directory.lock);
 	return !temporary_directory.path.empty();

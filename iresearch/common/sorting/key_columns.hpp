@@ -188,6 +188,7 @@ class KeyColumns {
   void Expect(size_t column, const KeyRange& range);
 
   void Reserve(size_t rows);
+  void MakeRoom(size_t rows);
   void Append(const duckdb::DataChunk& keys);
   void DropRows();
   void Clear();

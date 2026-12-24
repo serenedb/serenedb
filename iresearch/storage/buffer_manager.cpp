@@ -58,10 +58,6 @@ void BufferManager::SetSwapLimit(optional_idx limit) {
 	throw NotImplementedException("This type of BufferManager can not set a swap limit");
 }
 
-std::unique_ptr<TemporaryRunFile> BufferManager::CreateTemporaryRunFile(MemoryTag) {
-	throw NotImplementedException("This type of BufferManager can not create temporary files");
-}
-
 std::vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
 	throw InternalException("This type of BufferManager does not allow temporary files");
 }

@@ -232,6 +232,25 @@ TEST(KeyColumnsTest, NullsOfDifferentChunksAreEqual) {
   ExpectOrdered(order, rows, shape);
 }
 
+TEST(KeyColumnsTest, RoomForKeysGrowsRarely) {
+  constexpr size_t kChunks = 100;
+  constexpr size_t kMostPlaces = 16;
+  const Shape shape{"bigint", {duckdb::LogicalType::BIGINT}, {kAscNullsLast}};
+  std::vector<Row> rows;
+  for (int64_t i = 0; i != 64; ++i) {
+    rows.push_back({duckdb::Value::BIGINT(i)});
+  }
+  irs::KeyColumns keys{shape.types, shape.modifiers, 0, kOwnsText};
+  absl::flat_hash_set<const uint64_t*> places;
+  for (size_t i = 0; i != kChunks; ++i) {
+    keys.MakeRoom(keys.Rows() + rows.size());
+    places.insert(keys.KeyParts()[0].source.words);
+    AppendRows(keys, shape, rows);
+    EXPECT_TRUE(places.contains(keys.KeyParts()[0].source.words));
+  }
+  EXPECT_GE(kMostPlaces, places.size());
+}
+
 TEST(KeyColumnsTest, KeysOfOnlyNullsHaveNoNullPart) {
   const Shape shape{
     "bigint_bigint",

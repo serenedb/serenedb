@@ -216,26 +216,18 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
     if (!key.is_text_word) {
       continue;
     }
-    duckdb::UnifiedVectorFormat column;
-    rows.data[key.column].ToUnifiedFormat(column);
-    const auto* const words =
-      duckdb::UnifiedVectorFormat::GetData<uint64_t>(column);
+    const duckdb::Vector& column = rows.data[key.column];
+    const auto* const words = FlatVector::GetData<uint64_t>(column) + begin;
     const size_t offset = Layout().GetOffsets()[key.column];
-    const auto store = [&](auto row_at) {
-      for (size_t i = 0; i < count; ++i) {
-        absl::big_endian::Store64(to[i] + offset, words[row_at(begin + i)]);
-      }
-    };
-    if (column.sel->IsSet()) {
-      store([&](size_t row) { return column.sel->get_index_unsafe(row); });
-    } else {
-      store([](size_t row) { return row; });
+    for (size_t i = 0; i < count; ++i) {
+      absl::big_endian::Store64(to[i] + offset, words[i]);
     }
-    if (column.validity.CannotHaveNull()) {
+    const auto& validity = FlatVector::Validity(column);
+    if (validity.CannotHaveNull()) {
       continue;
     }
     for (size_t i = 0; i < count; ++i) {
-      if (!column.validity.RowIsValid(column.sel->get_index(begin + i))) {
+      if (!validity.RowIsValid(begin + i)) {
         RowValues::SetInvalid(to[i], key.column);
       }
     }

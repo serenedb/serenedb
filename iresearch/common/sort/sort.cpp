@@ -56,13 +56,15 @@ public:
 	irs::RowSorter sorter;
 };
 
-class SortLocalSinkState : public LocalSinkState {
-public:
-	SortLocalSinkState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &order_expressions,
-	                   const irs::KeyedRows &columns)
-	    : executor(context, order_expressions) {
+struct SortAppender {
+	SortAppender(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &order_expressions,
+	             const irs::KeyedRows &columns, SortGlobalSinkState &gstate)
+	    : executor(context, order_expressions), sorted(gstate.sorter) {
 		order_values.Initialize(context, columns.OrderTypes());
 		columns.Initialize(BufferAllocator::Get(context), rows);
+		if (gstate.bound) {
+			bounded.emplace(context, columns);
+		}
 	}
 
 	struct Bounded {
@@ -78,7 +80,12 @@ public:
 	DataChunk order_values;
 	DataChunk rows;
 	std::optional<Bounded> bounded;
-	std::optional<irs::RowSorter::Local> sorted;
+	irs::RowSorter::Local sorted;
+};
+
+class SortLocalSinkState : public LocalSinkState {
+public:
+	std::optional<SortAppender> appender;
 };
 
 std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context, const idx_t expected_rows) const {
@@ -92,8 +99,8 @@ std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context
 	return std::make_unique<SortGlobalSinkState>(context, format, std::move(bound), expected_rows);
 }
 
-std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context) const {
-	return std::make_unique<SortLocalSinkState>(context.client, order_expressions, rows);
+std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &) const {
+	return std::make_unique<SortLocalSinkState>();
 }
 
 SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
@@ -102,27 +109,25 @@ SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorS
 	if (chunk.size() == 0) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
-	if (!lstate.sorted) {
-		lstate.sorted.emplace(gstate.sorter);
-		if (gstate.bound) {
-			lstate.bounded.emplace(context.client, rows);
-		}
+	if (!lstate.appender) {
+		lstate.appender.emplace(context.client, order_expressions, rows, gstate);
 	}
-	lstate.order_values.Reset();
-	lstate.executor.Execute(chunk, lstate.order_values);
-	if (auto &bounded = lstate.bounded;
-	    bounded && !bounded->filter.Slice(gstate.bound->boundary, lstate.order_values, chunk, bounded->sel)) {
+	auto &appender = *lstate.appender;
+	appender.order_values.Reset();
+	appender.executor.Execute(chunk, appender.order_values);
+	if (auto &bounded = appender.bounded;
+	    bounded && !bounded->filter.Slice(gstate.bound->boundary, appender.order_values, chunk, bounded->sel)) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
-	rows.Fill(chunk, lstate.order_values, lstate.rows);
-	gstate.sorter.Append(*lstate.sorted, lstate.rows);
+	rows.Fill(chunk, appender.order_values, appender.rows);
+	gstate.sorter.Append(appender.sorted, appender.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
 SinkCombineResultType Sort::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
 	auto &lstate = input.local_state.Cast<SortLocalSinkState>();
-	if (lstate.sorted) {
-		input.global_state.Cast<SortGlobalSinkState>().sorter.Finish(*lstate.sorted);
+	if (lstate.appender) {
+		input.global_state.Cast<SortGlobalSinkState>().sorter.Finish(lstate.appender->sorted);
 	}
 	return SinkCombineResultType::FINISHED;
 }

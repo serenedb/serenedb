@@ -123,7 +123,9 @@ class SortedRows::Writer final : public PageWriter {
 
   void Store(RowPage page, std::span<duckdb::data_t> bytes) final {
     const size_t used = Block::BytesFor(page.rows, bytes.size());
-    if (const size_t size = BlockBytes(used); _sorted.TakeRoom(size)) {
+    if (const size_t size = BlockBytes(used);
+        _sorted.TakeRoom(size) ||
+        !_sorted._buffers.MakeRoomOnDisk(bytes.size())) {
       auto held =
         _sorted._buffers.Allocate(_sorted._context, kTag, size, false);
       const Block block{_sorted, page.rows, held.GetDataMutable()};

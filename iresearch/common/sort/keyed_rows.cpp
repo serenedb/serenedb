@@ -111,18 +111,6 @@ void PackTexts(const duckdb::Vector& texts, size_t count, size_t words,
   }
 }
 
-constexpr size_t kMostPacked = TextWordsAxis::kKeys.back() * sizeof(uint64_t);
-
-duckdb::string_t UnpackText(const duckdb::Vector* columns, size_t words,
-                            size_t row, std::array<char, kMostPacked>& text) {
-  uint64_t word = 0;
-  for (size_t i = 0; i < words; ++i) {
-    word = FlatVector::GetData<uint64_t>(columns[i])[row];
-    absl::big_endian::Store64(text.data() + i * sizeof(word), word);
-  }
-  return {text.data(), static_cast<uint32_t>(word & 0xFF)};
-}
-
 }  // namespace
 
 KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
@@ -255,19 +243,15 @@ void KeyedRows::Fill(const duckdb::DataChunk& input,
 
 std::string KeyedRows::SortKeyOf(const duckdb::DataChunk& rows,
                                  size_t row) const {
-  std::array<char, kMostPacked> unpacked;
   duckdb::UnifiedVectorFormat format;
-  return SortKey([&](size_t column, size_t words,
-                     duckdb::string_t& text) -> duckdb::const_data_ptr_t {
+  return SortKey([&](size_t column, [[maybe_unused]] size_t words,
+                     duckdb::string_t&) -> duckdb::const_data_ptr_t {
+    SDB_ASSERT(words == 0);
     const auto& values = rows.data[column];
     values.ToUnifiedFormat(format);
     const auto at = format.sel->get_index(row);
     if (!format.validity.RowIsValid(at)) {
       return nullptr;
-    }
-    if (words != 0) {
-      text = UnpackText(&values, words, row, unpacked);
-      return duckdb::const_data_ptr_cast(&text);
     }
     return format.data +
            at * duckdb::GetTypeIdSize(values.GetType().InternalType());

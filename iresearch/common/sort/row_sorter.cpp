@@ -216,9 +216,7 @@ size_t RowSorter::RowsInside(const std::optional<std::string>& bound,
 }
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
-  if (rows.size() == 0) {
-    return;
-  }
+  SDB_ASSERT(rows.size() != 0);
   if (local.unit->Size() == 0) {
     local.unit_size = NextUnit();
   }
@@ -358,8 +356,10 @@ void RowSorter::AddPieces(Local& local) {
       small = TakeSmallPieces();
     }
   }
-  if (!small.empty()) {
+  while (!small.empty()) {
     JoinPieces(local, std::move(small));
+    const absl::MutexLock lock{&_mutex};
+    small = TakeSmallPieces();
   }
   Help(local);
   const absl::MutexLock lock{&_mutex};
@@ -414,6 +414,22 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
   std::swap(_pieces[_joined++], _pieces.back());
 }
 
+bool RowSorter::MakeRoomOnDisk(size_t bytes) {
+  return duckdb::BufferManager::GetBufferManager(_context).MakeRoomOnDisk(
+    _spilling + bytes);
+}
+
+bool RowSorter::HasMemoryForUnit() const {
+  try {
+    _allocator.Allocate(
+      std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE) *
+      HeldRowBytes());
+    return true;
+  } catch (const duckdb::OutOfMemoryException&) {
+    return false;
+  }
+}
+
 void RowSorter::StartSpill(size_t wanted) {
   size_t bytes = 0;
   size_t count = 0;
@@ -422,6 +438,15 @@ void RowSorter::StartSpill(size_t wanted) {
   }
   if (bytes < wanted) {
     return;
+  }
+  while (count != 0 && !MakeRoomOnDisk(bytes)) {
+    bytes -= _pieces[--count].Bytes();
+  }
+  if (count == 0) {
+    if (HasMemoryForUnit()) {
+      return;
+    }
+    bytes = _pieces[count++].Bytes();
   }
   const auto end = _pieces.begin() + static_cast<ptrdiff_t>(count);
   SortedPieces pieces{std::make_move_iterator(_pieces.begin()),
@@ -437,6 +462,13 @@ void RowSorter::JoinRuns() {
     return lhs.bytes < rhs.bytes;
   });
   const size_t count = std::min(RunsPerThread(), _runs.size() / 2);
+  size_t bytes = 0;
+  for (const SpilledRun& run : std::span{_runs}.first(count)) {
+    bytes += run.bytes;
+  }
+  if (!MakeRoomOnDisk(bytes)) {
+    return;
+  }
   const auto end = _runs.begin() + static_cast<ptrdiff_t>(count);
   SpilledRuns runs{std::make_move_iterator(_runs.begin()),
                    std::make_move_iterator(end)};
@@ -492,11 +524,12 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
 
 std::shared_ptr<RunFiles> RowSorter::FilesFor(size_t bytes) {
   constexpr size_t kLeast = 16;
-  constexpr size_t kLeastBytes = size_t{1} << 22;
-  constexpr size_t kShareOfSpilled = 16;
+  constexpr size_t kLeastBytes = size_t{1} << 20;
+  constexpr size_t kShareOfSorted = 16;
   const size_t count = std::max(kLeast, _threads);
-  if (!_files || _known ||
-      _in_files >= std::max(count * kLeastBytes, _spilled / kShareOfSpilled)) {
+  const size_t sorted = _sorted_bytes.load(std::memory_order_relaxed);
+  if (!_files ||
+      _in_files >= std::max(count * kLeastBytes, sorted / kShareOfSorted)) {
     _files = std::make_shared<RunFiles>(_context, count);
     _in_files = 0;
   }

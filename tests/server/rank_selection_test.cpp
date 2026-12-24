@@ -131,6 +131,19 @@ TEST_F(RankSelectionTest, Texts) {
     [&] { return duckdb::string_t{texts[_rng() % texts.size()]}; });
 }
 
+TEST_F(RankSelectionTest, ASampleThatMisleads) {
+  constexpr size_t kSamples = size_t{1} << 12;
+  std::vector<int64_t> values(300'000);
+  absl::c_iota(values, 1);
+  absl::c_shuffle(values, _rng);
+  const size_t step = values.size() / kSamples;
+  std::minstd_rand random;
+  for (size_t i = 0; i != kSamples; ++i) {
+    values[i * step + random() % step] = 0;
+  }
+  Check(values);
+}
+
 TEST_F(RankSelectionTest, ValuesComputedFromTheListed) {
   std::vector<int32_t> values(300'000);
   absl::c_generate(values, [&] { return static_cast<int32_t>(_rng()); });

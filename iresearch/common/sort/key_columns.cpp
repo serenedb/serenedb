@@ -221,13 +221,16 @@ void KeyColumns::Reserve(size_t rows) {
   }
 }
 
+void KeyColumns::MakeRoom(size_t rows) {
+  if (rows > _capacity) {
+    Reserve(std::max(rows, _capacity + _capacity / 2));
+  }
+}
+
 void KeyColumns::Append(const duckdb::DataChunk& keys) {
   const size_t count = keys.size();
   SDB_ASSERT(keys.ColumnCount() == _columns.size());
   SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
-  if (count == 0) {
-    return;
-  }
   if (_rows + count > _capacity) {
     Reserve(std::max(_rows + count, 4 * _capacity));
   }

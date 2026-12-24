@@ -111,7 +111,7 @@ data_ptr_t RowUnit::MakeRoom(size_t count, size_t expected_rows) {
   const size_t wanted =
     _size == 0 ? count : std::max(_size + count, expected_rows);
   if (!_format.KeysInRows()) {
-    _keys.Reserve(wanted);
+    _keys.MakeRoom(wanted);
   }
   if (_format.RowsStay()) {
     const data_ptr_t rows =

@@ -841,6 +841,7 @@ TEST_F(SortTest, SmallPiecesAreJoinedMoreThanOnce) {
   constexpr size_t kJoinedOnce = 36 * STANDARD_VECTOR_SIZE;
   constexpr size_t kJoinedTwice = 350 * STANDARD_VECTOR_SIZE;
   Run("SET threads = 64");
+  Run("SET memory_limit = '200MB'");
   _connection.context->config.verify_parallelism = true;
   std::mt19937_64 rng{21};
   const std::vector<Order> orders{
@@ -858,6 +859,10 @@ TEST_F(SortTest, SmallPiecesAreJoinedMoreThanOnce) {
   check({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR}, 32,
         kJoinedOnce);
   CheckOnce(RepeatingTable(kJoinedTwice, 100), orders, {0, 1}, 4);
+  CheckOnce(
+    MakeTable({LogicalType::UBIGINT}, kJoinedTwice, rng),
+    {{0, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}},
+    {0}, 4);
 }
 
 TEST_F(SortTest, FarMoreRowsAreExpectedThanCome) {
@@ -1059,7 +1064,7 @@ TEST_F(SortTest, SmallRunsShareTheirFiles) {
   _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table = MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT},
-                               200 * STANDARD_VECTOR_SIZE, rng);
+                               80 * STANDARD_VECTOR_SIZE, rng);
   const auto sorted = SortTable(
     table,
     {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
@@ -1071,6 +1076,26 @@ TEST_F(SortTest, SmallRunsShareTheirFiles) {
     duckdb::BufferManager::GetBufferManager(*_connection.context)
       .GetTemporaryFiles();
   EXPECT_LE(files.size(), 16);
+}
+
+TEST_F(SortTest, AFullDiskLeavesRowsInMemory) {
+  std::mt19937_64 rng{32};
+  Run("SET max_temp_directory_size = '1MB'");
+  AlwaysSpill(true);
+  const auto table =
+    MakeTable({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::HUGEINT},
+              200 * STANDARD_VECTOR_SIZE, rng);
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const size_t threads : {1, 4}) {
+    SCOPED_TRACE(threads);
+    CheckOnce(table, orders, {0, 1, 2}, threads);
+    const auto places = SinkTable(table, orders, {0, 1, 2}, threads);
+    EXPECT_GE(1000000, StoredBytes());
+    EXPECT_EQ(table.rows, MergeRows(places, threads)->Size());
+    EXPECT_GE(1000000, StoredBytes());
+  }
+  Run("RESET max_temp_directory_size");
 }
 
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {

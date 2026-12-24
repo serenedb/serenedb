@@ -22,7 +22,6 @@
 
 #pragma once
 
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_id.hpp"
 
 namespace irs {
@@ -31,12 +30,15 @@ namespace irs {
 struct Attribute {};
 
 // Base class for all objects with externally visible attributes
-struct AttributeProvider : memory::Managed {
+struct AttributeProvider {
   // Return pointer to attribute of a specified type.
   // External users should prefer using const version.
   // External users should avoid modifying attributes treat that as UB.
   virtual Attribute* absl_nullable GetMutable(TypeInfo::type_id
                                               absl_nonnull type) noexcept = 0;
+
+ protected:
+  virtual ~AttributeProvider() = default;
 };
 
 // Convenient helper for getting mutable attribute of a specific type.

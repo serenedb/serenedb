@@ -1,0 +1,12 @@
+# suffixes of 2^31 bytes or more used to overflow the comparison index
+query
+SELECT suffix(repeat('a', 2147483648), repeat('b', 2147483648)) AS suffix
+----
+suffix
+f
+
+query
+SELECT suffix(repeat('a', 2147483648), repeat('a', 2147483648)) AS suffix
+----
+suffix
+t

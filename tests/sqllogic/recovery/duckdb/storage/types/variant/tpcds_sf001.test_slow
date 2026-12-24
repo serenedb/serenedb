@@ -1,11 +1,22 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
+# DuckDB's test opens the database tpcds_sf001_variant, by whose name the views below read its tables
+statement ok
+CREATE DATABASE tpcds_sf001_variant;
+
+# as above
+statement ok
+USE tpcds_sf001_variant;
+
 statement ok
 call dsdgen(sf=0.01, suffix='_normal')
+
+# the tables smaller than the default threshold shred their VARIANT columns only with this setting
+statement ok
+SET variant_minimum_shredding_size = 0;
 
 # --- Create tables stored as VARIANT ---
 
@@ -13,6 +24,11 @@ foreach tbl web_site web_sales web_returns web_page warehouse time_dim store_sal
 
 statement ok
 create TABLE ${tbl}_variant as select ${tbl}_normal::VARIANT ${tbl} from ${tbl}_normal;
+
+# serened shreds a VARIANT only once it writes the rows out, a few seconds after the last write
+# (https://github.com/serenedb/serenedb/issues/3745), so the file writes each table out before it reads it
+statement ok
+VACUUM (FLUSH_TABLE) ${tbl}_variant;
 
 endloop
 

@@ -105,3 +105,24 @@ DROP TABLE chwr.default.wr_pudge;
 
 statement ok
 DETACH chwr;
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default compression=zstd' AS chwr_zstd (TYPE clickhouse);
+
+statement ok
+CREATE TABLE chwr_zstd.default.wr_bulk (id BIGINT PRIMARY KEY, payload VARCHAR NOT NULL);
+
+statement ok
+INSERT INTO chwr_zstd.default.wr_bulk SELECT range, repeat('x', 1000) || range FROM range(70000);
+
+query
+SELECT count(*) AS n, sum(id) AS s, sum(length(payload)) AS l, max(payload[1001:]) AS m FROM chwr_zstd.default.wr_bulk;
+----
+n	s	l	m
+70000	2449965000	70338890	9999
+
+statement ok
+DROP TABLE chwr_zstd.default.wr_bulk;
+
+statement ok
+DETACH chwr_zstd;

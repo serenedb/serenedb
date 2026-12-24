@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/catalog/rest/api/iceberg_manifest_merge.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/string_util.hpp"
 #include <map>
@@ -134,6 +135,7 @@ std::vector<std::vector<idx_t>> IcebergManifestMerge::BinPackManifests(const std
 			}
 		}
 	}
+	irs::containers::ReserveMore(packed, open_bins.size());
 	for (auto &b : open_bins) {
 		packed.push_back(std::move(b.items));
 	}
@@ -182,7 +184,6 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	manifest_files[0].manifest_entries.reset();
 
 	IcebergOptions options;
-	auto &fs = FileSystem::GetFileSystem(commit_state.context);
 	auto &table_metadata = commit_state.table_info.table_metadata;
 
 	IcebergSnapshotScanInfo snapshot_info;
@@ -190,7 +191,7 @@ IcebergManifestListEntry IcebergManifestMerge::ScanManifestEntries(const Iceberg
 	snapshot_info.schema_id = schema_id;
 
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, fs, "", table_metadata, commit_state.context);
+	    AvroScan::ScanManifest(snapshot_info, manifest_files, options, "", table_metadata, commit_state.context);
 	auto reader = std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
 	while (!reader->Finished()) {
 		reader->Read();
@@ -278,6 +279,7 @@ std::optional<IcebergManifestListEntry> MergeBin(const std::vector<IcebergManife
 				}
 			}
 		}
+		irs::containers::ReserveMore(merged_entries, loaded_entries.size());
 		for (auto &entry : loaded_entries) {
 			//! The merged manifest is added by this snapshot, so entries must keep their snapshot id
 			entry.SetSnapshotId(entry.GetSnapshotId(member.file));
@@ -330,6 +332,7 @@ std::vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(std::
                                                                       int32_t current_schema_id) {
 	std::vector<IcebergManifestListEntry> result;
 	if (!config.enabled || input.size() <= 1) {
+		result.reserve(input.size());
 		for (auto &member : input) {
 			result.push_back(std::move(member));
 		}
@@ -379,6 +382,7 @@ std::vector<IcebergManifestListEntry> IcebergManifestMerge::MergeManifests(std::
 			}
 
 			if (!IcebergManifestMerge::ShouldMergeBin(bin, config.min_count_to_merge)) {
+				irs::containers::ReserveMore(result, bin.size());
 				for (auto idx : bin) {
 					result.push_back(std::move(input[idx]));
 				}
@@ -424,9 +428,11 @@ void IcebergManifestMerge::MergeManifestList(std::vector<IcebergManifestListEntr
 	                                         avro_copy, db, commit_state, current_schema_id);
 
 	manifests.clear();
+	irs::containers::ReserveMore(manifests, merged_data.size());
 	for (auto &entry : merged_data) {
 		manifests.push_back(std::move(entry));
 	}
+	irs::containers::ReserveMore(manifests, merged_delete.size());
 	for (auto &entry : merged_delete) {
 		manifests.push_back(std::move(entry));
 	}

@@ -21,6 +21,7 @@
 #include "network/pg/oauth.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/no_destructor.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
@@ -31,6 +32,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 #include <ada.h>
+#include <fast_float/fast_float.h>
 #include <openssl/core_names.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
@@ -39,24 +41,31 @@
 #include <openssl/rsa.h>
 #include <simdjson.h>
 
+#include <algorithm>
 #include <chrono>
+#include <functional>
+#include <iresearch/http/client.hpp>
+#include <iresearch/http/settings.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/main/http/http_util.hpp>
+#include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
 #include "catalog/transaction.h"
 #include "network/credentials.h"
 #include "network/pg/auth_file.h"
-#include "server/utils/asio_ns.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
@@ -65,7 +74,8 @@ namespace {
 
 constexpr char kKvSep = '\x01';
 constexpr std::string_view kBearerScheme = "Bearer ";
-constexpr auto kKeyRefreshInterval = std::chrono::minutes{1};
+constexpr std::chrono::seconds kKeyRefreshInterval = std::chrono::minutes{1};
+constexpr std::chrono::seconds kKeySetLifetime = std::chrono::minutes{10};
 
 std::string Shown(std::string_view rest) {
   const char c = rest.empty() ? '\0' : rest.front();
@@ -105,6 +115,45 @@ std::string_view BearerToken(std::string_view header) {
   return token;
 }
 
+std::chrono::seconds KeySetLifetime(
+  std::optional<std::string_view> cache_control) {
+  constexpr std::string_view kMaxAge = "max-age=";
+  constexpr uint64_t kLongestDelta = uint64_t{1} << 31;
+  if (!cache_control) {
+    return kKeySetLifetime;
+  }
+  std::optional<uint64_t> max_age;
+  for (const std::string_view part : absl::StrSplit(*cache_control, ',')) {
+    auto directive = absl::StripAsciiWhitespace(part);
+    if (absl::EqualsIgnoreCase(directive, "no-cache") ||
+        absl::EqualsIgnoreCase(directive, "no-store")) {
+      return kKeyRefreshInterval;
+    }
+    if (max_age || !absl::StartsWithIgnoreCase(directive, kMaxAge)) {
+      continue;
+    }
+    directive.remove_prefix(kMaxAge.size());
+    if (directive.size() > 1 && directive.front() == '"' &&
+        directive.back() == '"') {
+      directive = directive.substr(1, directive.size() - 2);
+    }
+    uint64_t seconds = 0;
+    const auto* end = directive.data() + directive.size();
+    const auto parsed = fast_float::from_chars(directive.data(), end, seconds);
+    if (parsed.ptr != end || (parsed.ec != std::errc{} &&
+                              parsed.ec != std::errc::result_out_of_range)) {
+      return kKeyRefreshInterval;
+    }
+    max_age = parsed.ec == std::errc{} ? std::min(seconds, kLongestDelta)
+                                       : kLongestDelta;
+  }
+  if (!max_age) {
+    return kKeySetLifetime;
+  }
+  return std::max(kKeyRefreshInterval,
+                  std::chrono::seconds{static_cast<int64_t>(*max_age)});
+}
+
 namespace {
 
 struct KeyFree {
@@ -115,6 +164,7 @@ using Key = std::unique_ptr<EVP_PKEY, KeyFree>;
 
 struct Jwk {
   std::string kid;
+  std::string alg;
   Key key;
   std::string secret;
 };
@@ -122,6 +172,13 @@ struct Jwk {
 struct Provider {
   std::string issuer;
   std::vector<Jwk> keys;
+  std::chrono::steady_clock::time_point expires =
+    std::chrono::steady_clock::time_point::max();
+};
+
+struct Document {
+  std::string body;
+  std::chrono::seconds lifetime = kKeySetLifetime;
 };
 
 bool SecureUrl(std::string_view url) {
@@ -142,30 +199,29 @@ bool SecureUrl(std::string_view url) {
          (host == "localhost" || (!ec && address.is_loopback()));
 }
 
-std::string Fetch(const std::string& url) {
+Document Fetch(const std::string& url) {
   if (!SecureUrl(url)) {
     SDB_INFO(GENERAL, "could not fetch \"", url,
              "\": OAuth documents are fetched only over https");
     return {};
   }
-  auto& db = irs::DuckDBEngine::Instance().instance();
-  auto& http = duckdb::HTTPUtil::Get(db);
-  auto params = http.InitializeParameters(db, url);
-  duckdb::HTTPHeaders headers;
-  duckdb::GetRequestInfo request{url, headers, *params, nullptr, nullptr};
-  request.try_request = true;
-  auto response = http.Request(request);
-  if (!response || response->HasRequestError()) {
-    SDB_INFO(GENERAL, "could not fetch \"", url,
-             "\": ", response ? response->GetRequestError() : "no response");
+  duckdb::DatabaseFileOpener opener{irs::Runtime::Get().Db()};
+  auto options = irs::http::ReadOptions(&opener);
+  options.retry_throttled = false;
+  auto response = irs::http::Fetch({.url = url}, options);
+  if (response.status == 0) {
+    SDB_INFO(GENERAL, "could not fetch \"", url, "\": ", response.error);
     return {};
   }
-  if (response->status != duckdb::HTTPStatusCode::OK_200) {
+  if (response.status != 200) {
     SDB_INFO(GENERAL, "could not fetch \"", url, "\": HTTP status ",
-             static_cast<int>(response->status));
+             response.status);
     return {};
   }
-  return std::move(response->body);
+  return {
+    .body = std::move(response.body),
+    .lifetime = KeySetLifetime(response.Find("Cache-Control")),
+  };
 }
 
 Key FromParams(const char* type, OSSL_PARAM* params) {
@@ -299,6 +355,8 @@ struct DiscoveryDocument {
 struct WebKey {
   Text kty;
   Text kid;
+  Text use;
+  Text alg;
   Text n;
   Text e;
   Text crv;
@@ -406,6 +464,31 @@ std::vector<std::string> Identities(simdjson::ondemand::document& doc,
   return identities;
 }
 
+const EVP_MD* ShaDigest(std::string_view bits) {
+  return bits == "256"   ? EVP_sha256()
+         : bits == "384" ? EVP_sha384()
+         : bits == "512" ? EVP_sha512()
+                         : nullptr;
+}
+
+bool SignsWith(std::string_view type, std::string_view curve,
+               std::string_view algorithm) {
+  const auto family = algorithm.substr(0, 2);
+  const bool digest = algorithm.size() == 5 && ShaDigest(algorithm.substr(2));
+  if (type == "RSA") {
+    return digest && (family == "RS" || family == "PS");
+  }
+  if (type == "EC") {
+    return (algorithm == "ES256" && curve == "P-256") ||
+           (algorithm == "ES384" && curve == "P-384") ||
+           (algorithm == "ES512" && curve == "P-521");
+  }
+  if (type == "OKP") {
+    return algorithm == "EdDSA";
+  }
+  return type == "oct" && digest && family == "HS";
+}
+
 bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   utils::JsonParser json;
   WebKeySet set;
@@ -415,6 +498,12 @@ bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
   for (const auto& [entry] : *set.keys) {
     const auto& type = entry.kty.value;
     const auto& curve = entry.crv.value;
+    const auto& use = entry.use.value;
+    const auto& algorithm = entry.alg.value;
+    if ((!use.empty() && use != "sig") ||
+        (!algorithm.empty() && !SignsWith(type, curve, algorithm))) {
+      continue;
+    }
     Key key;
     std::string secret;
     if (type == "RSA") {
@@ -433,7 +522,8 @@ bool ParseKeys(std::string_view jwks, bool secrets, std::vector<Jwk>& keys) {
       std::ignore = absl::WebSafeBase64Unescape(entry.k.value, &secret);
     }
     if (key || !secret.empty()) {
-      keys.emplace_back(entry.kid.value, std::move(key), std::move(secret));
+      keys.emplace_back(entry.kid.value, algorithm, std::move(key),
+                        std::move(secret));
     }
   }
   return true;
@@ -450,7 +540,7 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   DiscoveryDocument document;
   auto& issuer = document.issuer.value;
   const auto& jwks_uri = document.jwks_uri.value;
-  if (discovery.empty() || !ReadJson(json, discovery, document) ||
+  if (discovery.body.empty() || !ReadJson(json, discovery.body, document) ||
       issuer.empty() || jwks_uri.empty()) {
     SDB_INFO(GENERAL, "OAuth discovery document \"", discovery_url,
              "\" does not name an issuer and a jwks_uri");
@@ -463,32 +553,39 @@ std::shared_ptr<const Provider> LoadProvider(const hba::OauthOptions& options) {
   }
   auto provider = std::make_shared<Provider>();
   provider->issuer = std::move(issuer);
-  if (!ParseKeys(Fetch(jwks_uri), false, provider->keys)) {
+  const auto jwks = Fetch(jwks_uri);
+  if (!ParseKeys(jwks.body, false, provider->keys)) {
     SDB_INFO(GENERAL, "OAuth key set \"", jwks_uri, "\" has no keys");
     return nullptr;
   }
+  provider->expires = std::chrono::steady_clock::now() + jwks.lifetime;
   return provider;
 }
 
 std::shared_ptr<const Provider> LoadJwtKeys(const hba::JwtOptions& options) {
   const bool file = options.jwks_url.empty();
-  std::string jwks;
+  Document jwks;
   if (!file) {
     jwks = Fetch(options.jwks_url);
   } else if (const auto error =
-               ReadAuthConfig("JWT key set", options.jwks_path, jwks);
+               ReadAuthConfig("JWT key set", options.jwks_path, jwks.body);
              !error.empty()) {
     SDB_INFO(GENERAL, error);
     return nullptr;
   }
   auto provider = std::make_shared<Provider>();
-  if (!ParseKeys(jwks, file, provider->keys)) {
+  if (!ParseKeys(jwks.body, file, provider->keys)) {
     SDB_INFO(GENERAL, "JWT key set \"",
              file ? options.jwks_path : options.jwks_url, "\" has no keys");
     return nullptr;
   }
+  if (!file) {
+    provider->expires = std::chrono::steady_clock::now() + jwks.lifetime;
+  }
   return provider;
 }
+
+using Loader = std::function<std::shared_ptr<const Provider>()>;
 
 struct ProviderEntry {
   std::shared_ptr<const Provider> provider;
@@ -501,52 +598,118 @@ struct Providers {
   absl::Mutex mutex;
   irs::containers::NodeHashMap<std::string, ProviderEntry> by_source
     ABSL_GUARDED_BY(mutex);
+  size_t refreshes ABSL_GUARDED_BY(mutex) = 0;
+  bool stopping ABSL_GUARDED_BY(mutex) = false;
+  std::shared_ptr<duckdb::SchedulerAccount> account ABSL_GUARDED_BY(mutex);
 };
+
+Providers& GetProviders() {
+  static absl::NoDestructor<Providers> providers;
+  return *providers;
+}
+
+void Store(ProviderEntry& entry, uint64_t version,
+           std::shared_ptr<const Provider> loaded) {
+  entry.idle = true;
+  if (loaded) {
+    entry.provider = std::move(loaded);
+    entry.version = version;
+  }
+}
+
+bool Lasts(const Provider& provider,
+           std::chrono::steady_clock::time_point now) {
+  SDB_IF_FAILURE("key_set_lifetime_ends") { return false; }
+  return now < provider.expires;
+}
+
+bool FetchedLately(const ProviderEntry& entry,
+                   std::chrono::steady_clock::time_point now) {
+  SDB_IF_FAILURE("key_set_lifetime_ends") { return false; }
+  return entry.loaded && now - *entry.loaded < kKeyRefreshInterval;
+}
+
+void RefreshInBackground(ProviderEntry& entry, uint64_t version, Loader load,
+                         std::shared_ptr<duckdb::SchedulerAccount> account) {
+  irs::Runtime::Get()
+    .Run(
+      [&entry, version, load = std::move(load), account = std::move(account)] {
+        std::shared_ptr<const Provider> loaded;
+        {
+          duckdb::TaskScheduler::InterruptScope scope{account};
+          try {
+            loaded = load();
+          } catch (const std::exception& ex) {
+            SDB_INFO(GENERAL, "could not fetch a key set again: ", ex.what());
+          }
+        }
+        auto& providers = GetProviders();
+        absl::MutexLock lock{&providers.mutex};
+        Store(entry, version, std::move(loaded));
+        --providers.refreshes;
+      })
+    .Detach();
+}
 
 std::shared_ptr<const Provider> GetProvider(
   std::string_view source, uint64_t version, bool refresh,
-  absl::FunctionRef<std::shared_ptr<const Provider>()> load) {
-  static Providers gProviders;
+  absl::FunctionRef<Loader()> loader) {
+  auto& providers = GetProviders();
   ProviderEntry* entry = nullptr;
   std::shared_ptr<const Provider> cached;
+  std::shared_ptr<duckdb::SchedulerAccount> account;
   {
-    absl::MutexLock lock{&gProviders.mutex};
-    entry = &gProviders.by_source[source];
+    absl::MutexLock lock{&providers.mutex};
+    entry = &providers.by_source[source];
     const auto current = [&] {
       return entry->version == version ? entry->provider : nullptr;
     };
     cached = current();
-    if (cached && (!refresh || !entry->idle)) {
-      return cached;
-    }
-    gProviders.mutex.Await(absl::Condition(&entry->idle));
-    cached = current();
-    const auto now = std::chrono::steady_clock::now();
-    if ((cached && !refresh) || (entry->version == version && entry->loaded &&
-                                 now - *entry->loaded < kKeyRefreshInterval)) {
-      return cached;
+    auto now = std::chrono::steady_clock::now();
+    if (cached && !refresh) {
+      if (Lasts(*cached, now) || !entry->idle || FetchedLately(*entry, now) ||
+          providers.stopping) {
+        return cached;
+      }
+      if (!providers.account) {
+        providers.account =
+          duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db())
+            .CreateAccount(duckdb::SchedulerClass::BACKGROUND);
+      }
+      account = providers.account;
+      ++providers.refreshes;
+    } else {
+      if (cached && !entry->idle) {
+        return cached;
+      }
+      if (!entry->idle) {
+        duckdb::TaskScheduler::BlockingScope blocking;
+        providers.mutex.Await(absl::Condition(&entry->idle));
+      }
+      cached = current();
+      now = std::chrono::steady_clock::now();
+      if ((cached && !refresh && Lasts(*cached, now)) ||
+          (entry->version == version && FetchedLately(*entry, now))) {
+        return cached;
+      }
     }
     entry->idle = false;
     entry->loaded = now;
   }
+  if (account) {
+    RefreshInBackground(*entry, version, loader(), std::move(account));
+    return cached;
+  }
   std::shared_ptr<const Provider> loaded;
   absl::Cleanup finish = [&] {
-    absl::MutexLock lock{&gProviders.mutex};
-    entry->idle = true;
-    if (loaded) {
-      entry->provider = loaded;
-      entry->version = version;
-    }
+    absl::MutexLock lock{&providers.mutex};
+    Store(*entry, version, loaded);
   };
-  loaded = load();
+  {
+    duckdb::TaskScheduler::InterruptScope held;
+    loaded = loader()();
+  }
   return loaded ? loaded : cached;
-}
-
-const EVP_MD* ShaDigest(std::string_view bits) {
-  return bits == "256"   ? EVP_sha256()
-         : bits == "384" ? EVP_sha384()
-         : bits == "512" ? EVP_sha512()
-                         : nullptr;
 }
 
 bool VerifyHmac(const Jwk& jwk, std::string_view algorithm,
@@ -558,9 +721,9 @@ bool VerifyHmac(const Jwk& jwk, std::string_view algorithm,
          HMAC(digest, jwk.secret.data(), static_cast<int>(jwk.secret.size()),
               reinterpret_cast<const uint8_t*>(input.data()), input.size(), mac,
               &size) &&
-         ConstantTimeEqual({mac, size},
-                           {reinterpret_cast<const uint8_t*>(signature.data()),
-                            signature.size()});
+         irs::pg::ConstantTimeEqual(
+           {mac, size}, {reinterpret_cast<const uint8_t*>(signature.data()),
+                         signature.size()});
 }
 
 bool VerifySignature(const Jwk& jwk, std::string_view algorithm,
@@ -844,6 +1007,7 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
   utils::JsonParser json;
   std::string algorithm;
   std::string key_id;
+  bool critical = false;
   if (json.Parse(header) != simdjson::SUCCESS ||
       !ForEachField(
         json.Document(),
@@ -852,13 +1016,19 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
             ReadText(value, algorithm);
           } else if (key == "kid") {
             ReadText(value, key_id);
+          } else if (key == "crit") {
+            critical = true;
           }
         }) ||
       algorithm.empty()) {
     return reject("the token header names no algorithm");
   }
+  if (critical) {
+    return reject("the token header names critical extensions");
+  }
   const auto candidate = [&](const Jwk& jwk) {
-    return key_id.empty() || jwk.kid == key_id;
+    return (key_id.empty() || jwk.kid == key_id) &&
+           (jwk.alg.empty() || jwk.alg == algorithm);
   };
   auto provider = rules.keys(false);
   if (!provider || !absl::c_any_of(provider->keys, candidate)) {
@@ -916,26 +1086,28 @@ VerifiedToken Verify(const TokenRules& rules, std::string_view token) {
 
 VerifiedToken ValidateBearer(const hba::OauthOptions& options,
                              std::string_view token) {
-  return Verify({
-                  .what = "OAuth bearer token",
-                  .keys =
-                    [&](bool refresh) {
-                      return GetProvider(options.issuer, 0, refresh,
-                                         [&] { return LoadProvider(options); });
-                    },
-                  .issuer =
-                    [](std::string_view issuer, const Provider& provider) {
-                      return issuer == provider.issuer;
-                    },
-                  .audience =
-                    [&](const TokenClaims& claims) {
-                      return options.audience.empty() ||
-                             HasAudience(claims, options.audience);
-                    },
-                  .scope = options.scope,
-                  .identity = "sub",
-                },
-                token);
+  return Verify(
+    {
+      .what = "OAuth bearer token",
+      .keys =
+        [&](bool refresh) {
+          return GetProvider(options.issuer, 0, refresh, [&] {
+            return Loader{[options] { return LoadProvider(options); }};
+          });
+        },
+      .issuer =
+        [](std::string_view issuer, const Provider& provider) {
+          return issuer == provider.issuer;
+        },
+      .audience =
+        [&](const TokenClaims& claims) {
+          return options.audience.empty() ||
+                 HasAudience(claims, options.audience);
+        },
+      .scope = options.scope,
+      .identity = "sub",
+    },
+    token);
 }
 
 VerifiedToken ValidateJwt(const hba::JwtOptions& options,
@@ -944,27 +1116,29 @@ VerifiedToken ValidateJwt(const hba::JwtOptions& options,
   const auto source =
     absl::StrCat("jwks ", file ? options.jwks_path : options.jwks_url);
   const uint64_t version = file ? catalog::Transactions::Get().AuthEpoch() : 0;
-  return Verify({
-                  .what = "JWT",
-                  .keys =
-                    [&](bool refresh) {
-                      return GetProvider(source, version, refresh,
-                                         [&] { return LoadJwtKeys(options); });
-                    },
-                  .issuer =
-                    [&](std::string_view issuer, const Provider&) {
-                      return absl::c_linear_search(options.issuers, issuer);
-                    },
-                  .audience =
-                    [&](const TokenClaims& claims) {
-                      return absl::c_any_of(
-                        options.audiences, [&](const std::string& audience) {
-                          return HasAudience(claims, audience);
-                        });
-                    },
-                  .identity = options.matching_claim_key,
-                },
-                token);
+  return Verify(
+    {
+      .what = "JWT",
+      .keys =
+        [&](bool refresh) {
+          return GetProvider(source, version, refresh, [&] {
+            return Loader{[options] { return LoadJwtKeys(options); }};
+          });
+        },
+      .issuer =
+        [&](std::string_view issuer, const Provider&) {
+          return absl::c_linear_search(options.issuers, issuer);
+        },
+      .audience =
+        [&](const TokenClaims& claims) {
+          return absl::c_any_of(options.audiences,
+                                [&](const std::string& audience) {
+                                  return HasAudience(claims, audience);
+                                });
+        },
+      .identity = options.matching_claim_key,
+    },
+    token);
 }
 
 std::vector<std::string> UnverifiedIdentities(std::string_view token,
@@ -979,6 +1153,24 @@ std::vector<std::string> UnverifiedIdentities(std::string_view token,
     return {};
   }
   return Identities(json.Document(), claim);
+}
+
+void StopKeySetRefreshes() {
+  auto& providers = GetProviders();
+  std::shared_ptr<duckdb::SchedulerAccount> account;
+  {
+    absl::MutexLock lock{&providers.mutex};
+    providers.stopping = true;
+    account = providers.account;
+  }
+  if (account) {
+    account->interrupts.Interrupt();
+  }
+  duckdb::TaskScheduler::BlockingScope blocking;
+  absl::MutexLock lock{&providers.mutex};
+  providers.mutex.Await(absl::Condition(
+    +[](size_t* refreshes) { return *refreshes == 0; }, &providers.refreshes));
+  providers.account.reset();
 }
 
 }  // namespace sdb::network::pg

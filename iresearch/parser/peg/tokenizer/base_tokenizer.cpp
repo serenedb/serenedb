@@ -7,10 +7,14 @@
 #include "iresearch/parser/peg/special_string_utils.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 
 namespace duckdb {
 
 uint8_t MatcherToken::ComputeClasses() const {
+	if (text.empty()) {
+		return 0;
+	}
 	uint8_t result = 0;
 	bool operator_text = true;
 	for (auto c : text) {
@@ -22,22 +26,19 @@ uint8_t MatcherToken::ComputeClasses() const {
 	if (operator_text) {
 		result |= MatcherTokenClass::OPERATOR;
 	}
-	if (text.empty()) {
-		return result;
-	}
 	auto initial_number = Tokenizer::CharacterIsInitialNumber(text.front());
 	if (initial_number && text != ".") {
 		result |= MatcherTokenClass::NUMBER;
-	}
-	if ((text.front() == '"' && text.back() == '"') ||
-	    (!initial_number && Tokenizer::CharacterIsKeyword(text.front()))) {
-		result |= MatcherTokenClass::WORD;
 	}
 	if (text.front() == '\'' && text.back() == '\'') {
 		result |= MatcherTokenClass::SINGLE_QUOTED;
 	}
 	if (StringLiteralMatcher::IsStringLiteral(*this, GetSpecialStringInfo(text))) {
-		result |= MatcherTokenClass::STRING;
+		return result | MatcherTokenClass::STRING;
+	}
+	if ((text.front() == '"' && text.back() == '"') ||
+	    (!initial_number && Tokenizer::CharacterIsKeyword(text.front()))) {
+		result |= MatcherTokenClass::WORD;
 	}
 	return result;
 }
@@ -58,11 +59,20 @@ bool Tokenizer::IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &tok
 	if (pos + 1 >= sql.size() || sql[pos] != ':') {
 		return false;
 	}
-	if (sql[pos + 1] != ':' && sql[pos + 1] != '=') {
+	const bool before_operator = pos + 2 < sql.size() && CharacterIsOperator(sql[pos + 2]);
+	if (sql[pos + 1] != '=' && (sql[pos + 1] != ':' || before_operator)) {
 		return false;
 	}
 	token_length = 2;
 	return true;
+}
+
+bool Tokenizer::IsExponent(std::string_view sql, idx_t pos) {
+	auto digit = pos + 1;
+	if (digit < sql.size() && (sql[digit] == '+' || sql[digit] == '-')) {
+		digit++;
+	}
+	return digit < sql.size() && absl::ascii_isdigit(sql[digit]);
 }
 
 bool Tokenizer::IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length) {
@@ -184,7 +194,8 @@ idx_t Tokenizer::PrefixedIntegerLength(std::string_view text) {
 		if (text[digit] == '_') {
 			digit++;
 		}
-		if (digit == text.size() || static_cast<uint32_t>(Blob::HexValue(text[digit])) >= base) {
+		if (digit == text.size() || !absl::IsHexDigit(text[digit]) ||
+		    static_cast<uint32_t>(absl::HexDigitValue(text[digit])) >= base) {
 			break;
 		}
 		length = digit + 1;
@@ -335,11 +346,6 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			}
 			idx_t token_length;
 			if (IsCompoundColonToken(sql, i, token_length)) {
-				if (i + token_length < sql.size() && CharacterIsOperator(sql[i + token_length])) {
-					state = TokenizeState::OPERATOR;
-					last_pos = i;
-					break;
-				}
 				// Push the compound colon token
 				tokens.emplace_back(sql.substr(i, token_length), last_pos, TokenType::OPERATOR);
 				i += token_length - 1;
@@ -358,10 +364,15 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				last_pos = i + 1;
 				break;
 			}
-			if (CharacterIsInitialNumber(c)) {
+			if (CharacterIsInitialNumber(c) && (c != '.' || (i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])))) {
 				// parse a numeric literal
 				state = TokenizeState::NUMERIC;
 				last_pos = i;
+				break;
+			}
+			if (c == '.') {
+				tokens.emplace_back(sql.substr(i, 1), last_pos, TokenType::OPERATOR);
+				last_pos = i + 1;
 				break;
 			}
 			if (CharacterIsSpecialStringCharacter(c)) {
@@ -387,7 +398,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 		case TokenizeState::NUMERIC:
 			if (i == last_pos + 1 && sql[last_pos] == '0' && CharacterIsIntegerPrefix(c)) {
 				const auto length = PrefixedIntegerLength(sql.substr(last_pos));
-				i = last_pos + MaxValue<idx_t>(length, 2);
+				i = last_pos + std::max<idx_t>(length, 2);
 				if (length == 0 || (i < sql.size() && CharacterIsIdentifierPart(sql[i]))) {
 					while (i < sql.size() && CharacterIsIdentifierPart(sql[i])) {
 						i++;
@@ -430,11 +441,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				} else if (CharacterIsScientific(sql[i + 1])) {
 					// Only when a real exponent follows, so `1.e5` is a number while
 					// `1.exp` stays a field access.
-					idx_t j = i + 2;
-					if (j < sql.size() && (sql[j] == '+' || sql[j] == '-')) {
-						j++;
-					}
-					dot_is_part_of_number = j < sql.size() && absl::ascii_isdigit(sql[j]);
+					dot_is_part_of_number = IsExponent(sql, i + 1);
 				} else {
 					dot_is_part_of_number = !absl::ascii_isalpha(sql[i + 1]) && sql[i + 1] != '_';
 				}
@@ -452,38 +459,17 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				break; // Continue tokenizing
 			}
 			// Allow underscore only when immediately followed by a digit (no consecutive underscores)
-			if (c == '_' && i + 1 < sql.size() && CharacterIsInitialNumber(sql[i + 1])) {
+			if (c == '_' && i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])) {
 				break;
 			}
 
-			// Check for scientific notation marker
-			if (CharacterIsScientific(c)) {
-				// (e.g., "1ee5" is invalid)
-				if (!CharacterIsScientific(sql[i - 1])) {
-					// Require at least one digit before 'e'/'E' (e.g., ".e100" is not a number)
-					if (absl::ascii_isdigit(sql[last_pos])) {
-						break; // Number starts with a digit (e.g., "1e5", "1.e5")
-					}
-					if (absl::ascii_isdigit(sql[i - 1])) {
-						break; // Digit immediately before 'e' (e.g., ".1e5")
-					}
-				}
-			}
-
-			// Check for '+' or '-'
-			if (c == '+' || c == '-') {
-				if (CharacterIsScientific(sql[i - 1])) {
-					break; // Valid, e.g., "1e-5". Continue.
-				}
-				// Invalid, e.g., "1+5" or "1e5+5". Fall through to stop.
+			if (CharacterIsScientific(c) && IsExponent(sql, i)) {
+				i++;
+				break;
 			}
 
 			// --- End of number ---
 			// The character 'c' is not a valid part of the number.
-			// Stop tokenizing and backtrack as per your original logic.
-			while (!CharacterIsInitialNumber(sql[i - 1])) {
-				i--;
-			}
 			behavior.PushToken(last_pos, i, TokenType::NUMBER_LITERAL);
 			state = TokenizeState::STANDARD;
 			last_pos = i;

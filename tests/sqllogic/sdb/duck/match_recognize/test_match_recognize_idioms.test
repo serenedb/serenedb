@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -122,6 +121,7 @@ SELECT s FROM tiers MATCH_RECOGNIZE(
 
 # the classifier of each row collected alongside a column of that row, which is what reports the
 # shape a match actually took under ONE ROW PER MATCH
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT s FROM tiers MATCH_RECOGNIZE(
     ORDER BY i MEASURES list({'sym': CLASSIFIER(), 'tier': tier}) AS s ONE ROW PER MATCH
@@ -129,8 +129,8 @@ SELECT s FROM tiers MATCH_RECOGNIZE(
     PATTERN (A+ B+ C+) DEFINE A AS tier = 'lo', B AS tier = 'mid', C AS tier = 'hi'
 ) ORDER BY len(s)
 ----
-{"(A,lo)","(A,lo)","(B,mid)","(C,hi)"}
-{"(A,lo)","(B,mid)","(B,mid)","(C,hi)","(C,hi)"}
+{"(a,lo)","(a,lo)","(b,mid)","(c,hi)"}
+{"(a,lo)","(b,mid)","(b,mid)","(c,hi)","(c,hi)"}
 
 # A step may read a row of a variable other than the one being defined: here the second row matches
 # only when the row after the first one is in the middle tier (ISO/IEC 19075-5 5.6.2).

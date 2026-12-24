@@ -28,7 +28,7 @@ namespace duckdb {
 
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, const std::optional<bool> &or_replace,
-                                                const std::optional<SecretPersistType> &temporary,
+                                                const std::optional<SecretPersistType> &create_persistence,
                                                 std::unique_ptr<CreateStatement> create_statement_variation) {
 	auto result = std::move(create_statement_variation);
 	auto &conflict_policy = result->info->on_conflict;
@@ -38,11 +38,14 @@ PEGTransformerFactory::TransformCreateStatement(PEGTransformer &transformer, con
 		}
 		conflict_policy = OnCreateConflict::REPLACE_ON_CONFLICT;
 	}
+	if (create_persistence == SecretPersistType::PERSISTENT && result->info->type != CatalogType::SECRET_ENTRY) {
+		throw ParserException("PERSISTENT is only supported for CREATE SECRET");
+	}
 	if (result->info->type == CatalogType::SECRET_ENTRY) {
 		auto &secret_info = result->info->Cast<CreateSecretInfo>();
-		secret_info.persist_type = temporary ? *temporary : SecretPersistType::DEFAULT;
+		secret_info.persist_type = create_persistence.value_or(SecretPersistType::DEFAULT);
 	}
-	result->info->temporary = temporary && *temporary == SecretPersistType::TEMPORARY;
+	result->info->temporary = create_persistence == SecretPersistType::TEMPORARY;
 	if (result->info->temporary) {
 		// the grammar allows TEMPORARY in front of every create variation - reject it where the entry does not
 		// carry a user-supplied flag, but derives one from the table it belongs to
@@ -331,7 +334,7 @@ ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(
 				compression_level = cc_entry.compression_level;
 				if (compression_type == CompressionType::COMPRESSION_AUTO) {
 					throw ParserException("Unrecognized option for column compression, expected none, uncompressed, "
-					                      "rle, dictionary, pfor, bitpacking, fsst, chimp, patas, zstd, alp, alprd or "
+					                      "rle, dictionary, pfor, bitpacking, fsst, zstd, alp, alprd or "
 					                      "roaring");
 				}
 			} else if (cc_entry.constraint_name == "ForeignKeyConstraint") {
@@ -687,7 +690,9 @@ ColumnConstraintEntry PEGTransformerFactory::TransformNotNullConstraint(PEGTrans
 
 ColumnConstraintEntry PEGTransformerFactory::TransformColumnCollation(PEGTransformer &transformer,
                                                                       const std::vector<std::string> &dotted_identifier) {
-	auto expr = ConstantExpression::String(absl::StrJoin(dotted_identifier, "."));
+	const bool in_pg_catalog = dotted_identifier.size() == 2 && dotted_identifier[0] == "pg_catalog";
+	auto expr = ConstantExpression::String(in_pg_catalog ? dotted_identifier[1]
+	                                                     : absl::StrJoin(dotted_identifier, "."));
 	expr->SetAlias("collation");
 	ColumnConstraintEntry entry;
 	entry.constraint_name = "ColumnCollation";
@@ -746,15 +751,15 @@ PEGTransformerFactory::TransformPartitionOptions(PEGTransformer &transformer,
 	return expression;
 }
 
-std::vector<std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
-                                              std::vector<std::unique_ptr<ParsedExpression>> expression) {
-	return expression;
+std::vector<OrderByNode> PEGTransformerFactory::TransformSortedOptions(PEGTransformer &transformer,
+                                                                  std::vector<OrderByNode> order_by_expression) {
+	return order_by_expression;
 }
 
-PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> partition_options,
-    std::optional<std::vector<std::unique_ptr<ParsedExpression>>> sorted_options) {
+PartitionSortedOptions
+PEGTransformerFactory::TransformPartitionOptSortedOptions(PEGTransformer &transformer,
+                                                          std::vector<std::unique_ptr<ParsedExpression>> partition_options,
+                                                          std::optional<std::vector<OrderByNode>> sorted_options) {
 	PartitionSortedOptions result;
 	result.partition_keys = std::move(partition_options);
 	if (sorted_options) {
@@ -764,7 +769,7 @@ PartitionSortedOptions PEGTransformerFactory::TransformPartitionOptSortedOptions
 }
 
 PartitionSortedOptions PEGTransformerFactory::TransformSortedOptPartitionOptions(
-    PEGTransformer &transformer, std::vector<std::unique_ptr<ParsedExpression>> sorted_options,
+    PEGTransformer &transformer, std::vector<OrderByNode> sorted_options,
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> partition_options) {
 	PartitionSortedOptions result;
 	result.sort_keys = std::move(sorted_options);

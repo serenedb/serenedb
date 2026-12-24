@@ -8,6 +8,7 @@
 #include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/scalar_macro_catalog_entry.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
+#include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/function/scalar_macro_function.hpp"
 #include "iresearch/function/table_macro_function.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -375,7 +376,7 @@ LogicalType MacroFunction::ResultType() const {
 }
 
 LogicalType MacroFunction::WithoutTypmod(const LogicalType &type, optional_ptr<ClientContext> context) {
-	if (type.HasAlias()) {
+	if (type.HasAlias() || ExtensionTypeInfo::GetCatalogOid(type).IsValid()) {
 		return type;
 	}
 	if (type.id() == LogicalTypeId::DECIMAL) {

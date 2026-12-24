@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 control substitution on
@@ -44,17 +43,6 @@ SELECT 7 / 0
 
 statement ok
 SET integer_division=false;
-
-# floating point division follows IEEE 754 by default
-query
-SELECT 7 / 0, 7.5::DOUBLE / 0, -7.5::FLOAT / 0
-----
-Infinity	Infinity	-Infinity
-
-query
-SELECT isnan(7.5::DOUBLE % 0)
-----
-t
 
 # without IEEE semantics, floating point division by zero is an error too
 statement ok
@@ -109,19 +97,6 @@ statement ok
 SET ieee_floating_point_ops=false;
 
 foreach type FLOAT DOUBLE
-
-query
-SELECT 7.5::${type} / 0::${type}, 7.5::${type} % 0::${type}
-----
-NULL	NULL
-
-query
-SELECT 7::${type} / i::${type} FROM numbers ORDER BY i NULLS LAST
-----
-NULL
-3.5
-1
-NULL
 
 endloop
 

@@ -499,8 +499,6 @@ struct DatePart {
 			D_ASSERT(input.ColumnCount() == 1);
 
 			UnaryExecutor::Execute<int64_t, timestamp_t>(input.data[0], result, [&](int64_t input) {
-				// millisecond amounts provided to epoch_ms should never be considered infinite
-				// instead such values will just throw when converted to microseconds
 				return Timestamp::FromEpochMsPossiblyInfinite(input);
 			});
 		}
@@ -1242,7 +1240,7 @@ int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_ns_t input) {
 
 template <>
 int64_t DatePart::EpochNanosecondsOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochNanosecondsOperator::Operation<dtime_t, int64_t>(input.time());
+	return DatePart::EpochNanosecondsOperator::Operation<dtime_t, int64_t>(dtime_t(input.utc_micros()));
 }
 
 template <>
@@ -1283,7 +1281,7 @@ int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_ns_t input) {
 
 template <>
 int64_t DatePart::EpochMicrosecondsOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochMicrosecondsOperator::Operation<dtime_t, int64_t>(input.time());
+	return input.utc_micros();
 }
 
 template <>
@@ -1303,7 +1301,7 @@ int64_t DatePart::EpochMillisOperator::Operation(dtime_t input) {
 
 template <>
 int64_t DatePart::EpochMillisOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochMillisOperator::Operation<dtime_t, int64_t>(input.time());
+	return DatePart::EpochMillisOperator::Operation<dtime_t, int64_t>(dtime_t(input.utc_micros()));
 }
 
 template <>
@@ -1549,7 +1547,7 @@ double DatePart::EpochOperator::Operation(dtime_ns_t input) {
 
 template <>
 double DatePart::EpochOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochOperator::Operation<dtime_t, double>(input.time());
+	return double(input.utc_micros()) / double(Interval::MICROS_PER_SEC);
 }
 
 template <>
@@ -1559,6 +1557,16 @@ std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dti
 	result.CopyValidity(input.child_stats[0]);
 	NumericStats::SetMin(result, Value::DOUBLE(0));
 	NumericStats::SetMax(result, Value::DOUBLE(Interval::SECS_PER_DAY));
+	return result.ToUnique();
+}
+
+template <>
+std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
+                                                                                    FunctionStatisticsInput &input) {
+	auto result = NumericStats::CreateEmpty(LogicalType::DOUBLE);
+	result.CopyValidity(input.child_stats[0]);
+	NumericStats::SetMin(result, Value::DOUBLE(-dtime_tz_t::MAX_OFFSET));
+	NumericStats::SetMax(result, Value::DOUBLE(Interval::SECS_PER_DAY - dtime_tz_t::MIN_OFFSET));
 	return result.ToUnique();
 }
 
@@ -2636,11 +2644,6 @@ ScalarFunctionSet EpochMsFun::GetFunctions() {
 	ScalarFunction tstz_fun({}, LogicalType::BIGINT, tstz_func, nullptr, tstz_stats);
 	tstz_fun.GetSignature().AddParameter("temporal", LogicalType::TIMESTAMP_TZ);
 	operator_set.AddFunction(tstz_fun);
-
-	//	Deprecated inverse BIGINT => TIMESTAMP
-	ScalarFunction inverse_fun({}, LogicalType::TIMESTAMP, DatePart::EpochMillisOperator::Inverse);
-	inverse_fun.GetSignature().AddParameter("temporal", LogicalType::BIGINT);
-	operator_set.AddFunction(inverse_fun);
 
 	SetNonDecreasingExceptInterval(operator_set);
 	// these overflow at the representable extremes, so the failure must be reportable

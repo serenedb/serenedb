@@ -16,7 +16,6 @@
 #include <absl/container/btree_map.h>
 
 namespace duckdb {
-struct BindInfo;
 class MultiFileList;
 
 enum class MultiFileColumnMappingMode : uint8_t { BY_NAME, BY_FIELD_ID };
@@ -53,7 +52,6 @@ struct MultiFileOptions {
 
 	DUCKDB_API void Serialize(Serializer &serializer) const;
 	DUCKDB_API static MultiFileOptions Deserialize(Deserializer &source);
-	DUCKDB_API void AddBatchInfo(BindInfo &bind_info) const;
 	DUCKDB_API void AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context);
 	DUCKDB_API static bool AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context);
 	DUCKDB_API void AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context);

@@ -1,8 +1,9 @@
 #pragma once
 
+#include "iresearch/planner/operator/logical_extension_operator.hpp"
+
 namespace duckdb {
 
-class DatabaseInstance;
-void RegisterSpatialOperatorExtension(DatabaseInstance &db);
+std::unique_ptr<LogicalExtensionOperator> DeserializeSpatialOperator(Deserializer &reader);
 
 } // namespace duckdb

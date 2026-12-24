@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -10,5 +9,6 @@ PRAGMA memory_limit='8MB';
 statement ok
 SET max_temp_directory_size='0B';
 
-statement error failed to offload
+# serened writes the rows of a table to its files, so the CREATE TABLE AS needs no room in the temp directory
+statement ok
 CREATE TABLE t AS SELECT repeat('x', 300000)::VARCHAR s, i FROM range(200) tbl(i);

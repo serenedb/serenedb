@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3014
 show-column-names false
 control comparemode duckdb
 
@@ -54,9 +53,10 @@ SELECT position::INTEGER + 1,
        END
 FROM asql_cyk_config, range(token_count) positions(position);
 
+# serened's format takes PostgreSQL's %s placeholders, so the query's {} placeholders become %s
 statement ok
 SET VARIABLE asql_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk.sql')
+	SELECT replace(content, '{}', '%s') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk.sql')
 );
 
 query
@@ -64,9 +64,10 @@ SELECT * FROM query(getvariable('asql_sql'));
 ----
 212	11	1	c3bfde6e8a8587e43d92d2363461eede
 
+# as above
 statement ok
 SET VARIABLE asql_keyed_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk_using_key.sql')
+	SELECT replace(content, '{}', '%s') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk_using_key.sql')
 );
 
 query
@@ -234,9 +235,10 @@ CALL enable_logging('PhysicalOperator', storage='memory');
 statement ok
 CALL truncate_sdb_logs();
 
+# as above
 statement ok
 SET VARIABLE asql_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_marching_squares.sql')
+	SELECT replace(content, '{}', '%s') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_marching_squares.sql')
 );
 
 query

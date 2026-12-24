@@ -25,6 +25,7 @@ public:
 	//! Read exactly nr_bytes from the specified location in the file. Fails if nr_bytes could not be read. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Read().
 	void Read(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override;
+	bool TryReadWithoutWaiting(FileHandle &handle, void *buffer, idx_t nr_bytes, idx_t location) override;
 	void ReadScattered(FileHandle &handle, std::span<const FileReadTarget> targets, idx_t location) override;
 	//! Write exactly nr_bytes to the specified location in the file. Fails if nr_bytes could not be written. This is
 	//! equivalent to calling SetFilePointer(location) followed by calling Write().
@@ -125,6 +126,7 @@ public:
 	static bool IsPrivateFile(const std::string &path_p, FileOpener *opener);
 
 	std::vector<OpenFileInfo> FetchFileWithoutGlob(const std::string &path, optional_ptr<FileOpener> opener, bool absolute_path);
+	std::optional<FileType> DescribeFile(OpenFileInfo &file, optional_ptr<FileOpener> opener);
 
 	std::string CanonicalizePath(const std::string &path_p, optional_ptr<FileOpener> opener) override;
 
@@ -145,7 +147,7 @@ protected:
 	bool TryCanonicalizeExistingPath(std::string &path_p);
 
 	std::string VersionTagFromMetadata(const FileMetadata &file_metadata);
-	void FillFileOptions(const FileMetadata &file_metadata, irs::containers::NodeHashMap<std::string, Value> &options);
+	void FillFileOptions(const FileMetadata &file_metadata, ExtendedOpenFileInfo &info);
 
 private:
 	//! Set the file pointer of a file handle to a specified location. Reads and writes will happen from this location

@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
+#include "iresearch/parallel/pipeline.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -85,6 +86,7 @@ OperatorResultType PhysicalStreamingLimit::Execute(ExecutionContext &context, Da
 		chunk.Reference(input);
 	}
 	if (current_offset >= limit.GetIndex() + offset.GetIndex()) {
+		context.pipeline->StopClaiming();
 		return chunk.size() == 0 ? OperatorResultType::FINISHED : OperatorResultType::HAVE_MORE_OUTPUT;
 	}
 	return OperatorResultType::NEED_MORE_INPUT;

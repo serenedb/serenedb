@@ -7,8 +7,9 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/positional_reference_expression.hpp"
+#include "iresearch/main/builtins.hpp"
 #include "iresearch/planner/expression_binder/having_binder.hpp"
-#include "iresearch/planner/planner_extension.hpp"
+#include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
 #include <absl/algorithm/container.h>
@@ -42,15 +43,11 @@ static std::string_view GetSQLValueFunctionName(const Identifier &column_name) {
 }
 
 std::unique_ptr<ParsedExpression> Binder::GetSQLValueFunction(const Identifier &column_name) {
-	for (auto &ext : PlannerExtension::Iterate(context)) {
-		if (ext.get_sql_value_function) {
-			PlannerExtensionInput input {context, *this, ext.planner_info.get()};
-			std::unique_ptr<ParsedExpression> result;
-			auto result_type = ext.get_sql_value_function(input, column_name.GetIdentifierName(), result);
-			if (result_type == GetSQLValueFunctionReturnType::FINISH_BINDING || result) {
-				return result;
-			}
-		}
+	PlannerPassInput input {context, *this};
+	std::unique_ptr<ParsedExpression> result;
+	auto result_type = BindBuiltinSQLValue(input, column_name.GetIdentifierName(), result);
+	if (result_type == GetSQLValueFunctionReturnType::FINISH_BINDING || result) {
+		return result;
 	}
 
 	auto value_function = GetSQLValueFunctionName(column_name);
@@ -308,24 +305,8 @@ void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
 		// special-handling for LHS lambda parameters
 		// we do not qualify them, and we add them to the lambda_params vector
 		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
 
-		if (!error_message.empty()) {
-			// possibly a JSON function, qualify both LHS and RHS
-			QualifyColumnNames(lambda_expr.LeftMutable(), lambda_params, true);
-			QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-			continue;
-		}
-
-		// push this level
-		lambda_params.emplace_back();
-
-		// push the lambda parameter names
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
+		lambda_params.push_back(lambda_expr.ParameterNames());
 
 		// only qualify in RHS
 		QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);

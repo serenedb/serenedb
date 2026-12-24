@@ -30,8 +30,10 @@
 #include <iresearch/catalog/schema_info.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "catalog/cluster.h"
 #include "connector/column_id.h"
@@ -40,7 +42,6 @@
 #include "pg/catalog/engine/scan_function.h"
 #include "pg/catalog/utils/acl.h"
 #include "pg/connection_context.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 namespace {
@@ -148,6 +149,7 @@ std::strong_ordering operator<=>(const SystemConcatText& text,
 
 duckdb::LogicalType SystemRowType(const SystemSql& sql) {
   duckdb::child_list_t<duckdb::LogicalType> children;
+  children.reserve(sql.columns.size());
   for (const auto& column : sql.columns) {
     children.emplace_back(duckdb::Identifier{column.name},
                           SystemColumnType(column.type));
@@ -188,7 +190,8 @@ SystemScan::SystemScan(duckdb::ClientContext& context,
       }
       _slots[column] = place;
       _needed |= uint64_t{1} << column;
-      if (!_roles && _table.Sql().columns[column].type == kAclitemArray) {
+      if (!_roles &&
+          _table.Sql().columns[column].type == irs::pg::kAclitemArray) {
         _roles = catalog::RolesOf(&context);
       }
     }
@@ -228,6 +231,7 @@ void SystemScan::Begin(duckdb::DataChunk& output) {
   _full = false;
   _vectors.clear();
   output.SetChildCardinality(STANDARD_VECTOR_SIZE);
+  irs::containers::ReserveMore(_vectors, output.data.size());
   for (auto& vector : output.data) {
     _vectors.emplace_back(&vector, duckdb::FlatVector::GetDataMutable(vector),
                           &duckdb::FlatVector::ValidityMutable(vector));

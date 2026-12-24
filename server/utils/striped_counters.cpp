@@ -22,13 +22,12 @@
 
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
-
-#include "server/utils/number_of_cores.h"
+#include <iresearch/utils/number_of_cores.hpp>
 
 namespace sdb {
 
 StripedCounters::StripedCounters()
-  : _lines(static_cast<size_t>(CountLogicalCores())) {}
+  : _lines(static_cast<size_t>(irs::CountLogicalCores())) {}
 
 void StripedCounters::Add(std::span<const int64_t> deltas) noexcept {
   SDB_ASSERT(deltas.size() <= kCounters);

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -423,8 +422,9 @@ SELECT "match_recognize"(x) OVER () FROM range(3) t(x)
 statement error
 SELECT main."match_recognize"(x) OVER (ORDER BY x) FROM range(3) t(x)
 
+# serened's sdb_functions() lists the functions of every database of the server: read this database's
 query
-SELECT parameters FROM sdb_functions() WHERE function_name = 'match_recognize'
+SELECT parameters FROM sdb_functions() WHERE function_name = 'match_recognize' AND database_name = current_database()
 ----
 {columns}
 

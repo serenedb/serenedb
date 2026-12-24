@@ -78,6 +78,8 @@ Some log types like `HTTP` will have an associated message schema. To make Seren
 
 <SqlLogicTest id="operate/logging/example_007" />
 
+In `sdb_logs_parsed('HTTP')`, `request.headers['User-Agent']` shows the user agent sent with each request, including an override set with `extra_http_headers`.
+
 To view the schema of each structure log type simply run:
 
 <SqlLogicTest id="operate/logging/example_008" />
@@ -89,10 +91,13 @@ This is a (non-exhaustive) list of the available log types in SereneDB.
 | Log Type     | Description                                              | Structured |
 |--------------|----------------------------------------------------------|------------|
 | `QueryLog`   | Logs which queries are executed in SereneDB              | No         |
-| `FileSystem` | Logs all FileSystem interaction with SereneDB's Filesystem | Yes        |
+| `FileSystem` | Logs file operations. Every `OPEN` is followed by one `CLOSE`, also when an upload fails. For remote files, `CLOSE` marks the end of access to the file, even when the HTTP connection stays open for reuse. | Yes        |
 | `HTTP`       | Logs all HTTP traffic from SereneDB's internal HTTP client | Yes        |
+| `AdaptiveFilter` | Shows the order in which a scan applies its filters | Yes |
 | `PostgresQueryLog` | Logs every query sent to a PostgreSQL server, with `query` and `duration_ms` | Yes |
 | `ClickHouseQueryLog` | Logs every query sent to a ClickHouse server, with `query` and `duration_ms`; a failed query is logged too | Yes |
+
+For a scan across files, `AdaptiveFilter` records the order a file starts with in `INIT` and the outcome of each timing trial in `REORDER`. In an `INIT` event, `info['source']` is `SEEDED` when the file starts with the order learned from an earlier one, and `INITIAL` otherwise. Compare the orders of two files by `info['columns']`, which numbers the filtered columns by their position among the columns the scan reads: the numbers in `permutation` count only the filters of that file, so they shift when a file lacks a filtered column.
 
 ### SereneDB Server Log Types
 
@@ -134,6 +139,8 @@ A call to `enable_logging` that fails, for example on an option its storage does
 or using the equivalent shorthand:
 
 <SqlLogicTest id="operate/logging/example_011" />
+
+Log files must be on a local disk: a path in S3, Azure or another remote store is refused.
 
 ## Advanced Usage
 

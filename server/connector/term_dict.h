@@ -25,13 +25,13 @@
 #include <iresearch/common/types/datetime.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/index/field_meta.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <type_traits>
 #include <utility>
 
 #include "connector/column_id.h"
-#include "pg/types/logical.h"
 
 namespace sdb::connector::term_dict {
 
@@ -108,7 +108,7 @@ constexpr bool IsIndexable(duckdb::LogicalTypeId id) noexcept {
 }
 
 inline bool IsIndexable(const duckdb::LogicalType& type) {
-  return pg::IsInetOrCidr(type) || IsIndexable(type.id());
+  return irs::pg::IsInetOrCidr(type) || IsIndexable(type.id());
 }
 
 // The layout a value of `type` is written with: `json_leaves` when a JSON

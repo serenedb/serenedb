@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -17,16 +16,15 @@ statement ok
 insert into db.tbl values ('x');
 
 # in a DuckDB file an index over the column blocks renaming it, as in DuckDB
-statement error
+# serened's database renames a column an index uses, as PostgreSQL does, and the index follows the column
+statement ok
 alter table db.tbl rename a to b;
-----
-<slt:ignore>Cannot alter entry "tbl" because there are entries that depend on it.<slt:ignore>
 
-
+# serened prints the index with its schema and its method
 query
 select sql from sdb_indexes() where index_name='idx';
 ----
-CREATE INDEX idx ON tbl(a);
+CREATE INDEX idx ON public.tbl USING inverted (b);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -40,8 +38,9 @@ SELECT 1;
 statement ok
 insert into db.tbl values ('y');
 
+# the column is b since the rename above
 query
-select a from db.tbl where a = 'x';
+select b from db.tbl where b = 'x';
 ----
 x
 
@@ -58,10 +57,11 @@ insert into tbl values ('x');
 statement ok
 alter table tbl rename a to b;
 
+# DuckDB's memory catalog is the test's database, and serened prints the index with its schema and its method
 query
-select sql from sdb_indexes() where index_name='idx' and database_name='memory';
+select sql from sdb_indexes() where index_name='idx' and database_name='${__DATABASE__}';
 ----
-CREATE INDEX idx ON tbl(b);
+CREATE INDEX idx ON public.tbl USING inverted (b);
 
 query
 select b from tbl where b = 'x';

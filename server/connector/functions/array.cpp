@@ -36,11 +36,12 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/formats/text_rows.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -58,13 +59,15 @@
 namespace sdb::connector {
 namespace {
 
-// Count nesting depth of LIST types at bind time.
 int32_t CountListDepth(const duckdb::LogicalType& type) {
   int32_t depth = 0;
   auto* t = &type;
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
+    if (t->HasAlias()) {
+      break;
+    }
   }
   return depth;
 }
@@ -269,6 +272,7 @@ void ReadDimensions(const IntegerList& list, duckdb::idx_t row,
   const auto index = list.lists.sel->get_index(row);
   const auto entry = list.lists.GetData<duckdb::list_entry_t>()[index];
   out.clear();
+  out.reserve(entry.length);
   for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
     const auto value = list.values.sel->get_index(i);
     if (!list.values.validity.RowIsValid(value)) {
@@ -463,6 +467,7 @@ void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     }
     const auto first = indexes.size();
     const auto begin = entry.offset - base;
+    irs::containers::ReserveMore(indexes, entry.length);
     for (auto i = begin; i < begin + entry.length; ++i) {
       indexes.push_back(static_cast<duckdb::sel_t>(i));
     }
@@ -746,7 +751,7 @@ template<typename T, typename Writer, bool Nullable>
 IRS_FORCE_INLINE void JoinIntegers(const ArrayToStringInput& input,
                                    const Run& run, duckdb::Vector& result) {
   static_assert(duckdb::NumberText::SLACK <= duckdb::STRING_COPY_SLACK);
-  constexpr size_t kMaxSize =
+  constexpr uint64_t kMaxSize =
     std::numeric_limits<T>::digits10 + 1 + !Writer::NON_NEGATIVE;
   auto* texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(result);
   auto& validity = duckdb::FlatVector::ValidityMutable(result);
@@ -897,7 +902,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
 }  // namespace
 
 void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
 
   auto list_any = duckdb::LogicalType::LIST(duckdb::LogicalType::ANY);
 
@@ -910,7 +915,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
     ArrayNdimsFunction,
     ArrayDepthBind,
   };
-  loader.RegisterFunction(array_ndims);
+  loader.AddFunction(array_ndims);
 
   duckdb::ScalarFunction array_dims{
     "array_dims",
@@ -921,7 +926,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
     ArrayDimsFunction,
     ArrayDepthBind,
   };
-  loader.RegisterFunction(array_dims);
+  loader.AddFunction(array_dims);
 
   {
     const auto int_list =
@@ -937,7 +942,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     set.SetFallible();
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 
   {
@@ -953,7 +958,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
       set.AddFunction(std::move(function));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 
   for (auto function : {
@@ -974,7 +979,7 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
        }) {
     function.SetVolatile();
     function.SetFallible();
-    loader.RegisterFunction(std::move(function));
+    loader.AddFunction(std::move(function));
   }
 }
 

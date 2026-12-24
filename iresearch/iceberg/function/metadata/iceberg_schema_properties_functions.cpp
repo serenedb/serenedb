@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/iceberg/catalog/rest/catalog_entry/schema/iceberg_schema_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
@@ -47,16 +48,15 @@ public:
 	bool properties_removed = false;
 };
 
-static bool CheckEntryIsIcebergSchema(optional_ptr<SchemaCatalogEntry> entry) {
-	auto &catalog_entry = entry->Cast<InCatalogEntry>();
-	auto &catalog = catalog_entry.catalog;
-	if (catalog.GetCatalogType() != "iceberg") {
-		return false;
+namespace {
+
+IcebergSchemaEntry& RequireIcebergSchema(SchemaCatalogEntry& entry, const TableFunctionBindInput& input) {
+	if (entry.catalog.GetCatalogType() != "iceberg") {
+		throw InvalidInputException("Cannot call %s on non-iceberg schema", input.table_function.GetName().GetIdentifierName());
 	}
-	if (entry->type != CatalogType::SCHEMA_ENTRY) {
-		return false;
-	}
-	return true;
+	return entry.Cast<IcebergSchemaEntry>();
+}
+
 }
 
 static std::unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContext &context, TableFunctionBindInput &input,
@@ -68,10 +68,7 @@ static std::unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContex
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string, AclMode::Own);
-	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call set_iceberg_schema_properties on non-iceberg schema");
-	}
-	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
+	ret->iceberg_schema = RequireIcebergSchema(*iceberg_schema, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -102,10 +99,7 @@ static std::unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientCon
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string, AclMode::Own);
-	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call remove_iceberg_schema_properties on non-iceberg schema");
-	}
-	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
+	ret->iceberg_schema = RequireIcebergSchema(*iceberg_schema, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -114,11 +108,8 @@ static std::unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientCon
 		input.binder->GetStatementProperties().RegisterDBModify(iceberg_schema->ParentCatalog(), context, modification);
 	}
 
-	auto &remove_values = input.inputs[1];
-	auto &list_children = ListValue::GetChildren(remove_values);
-	for (idx_t col_idx = 0; col_idx < list_children.size(); col_idx++) {
-		auto &remove_property = StringValue::Get(list_children[0]);
-		ret->remove_properties.insert(remove_property);
+	for (const auto& property : ListValue::GetChildren(input.inputs[1])) {
+		ret->remove_properties.insert(StringValue::Get(property));
 	}
 
 	return_types.insert(return_types.end(), LogicalType::BIGINT);
@@ -134,10 +125,7 @@ static std::unique_ptr<FunctionData> GetIcebergSchemaPropertiesBind(ClientContex
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string);
-	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call get_iceberg_schema_properties on non-iceberg schema");
-	}
-	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
+	ret->iceberg_schema = RequireIcebergSchema(*iceberg_schema, input);
 
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
@@ -147,7 +135,7 @@ static std::unique_ptr<FunctionData> GetIcebergSchemaPropertiesBind(ClientContex
 }
 
 static void AddString(Vector &vec, idx_t index, string_t &&str) {
-	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::AddString(vec, std::move(str));
+	FlatVector::GetDataMutable<string_t>(vec)[index] = StringVector::CopyString(vec, str);
 }
 
 static void SetIcebergSchemaPropertiesFunction(ClientContext &context, TableFunctionInput &data, DataChunk &output) {
@@ -265,6 +253,7 @@ static void GetIcebergSchemaPropertiesFunction(ClientContext &context, TableFunc
 		return;
 	}
 	if (!global_state.all_properties_initialized) {
+		irs::containers::ReserveMore(global_state.all_properties, schema_properties.size());
 		for (auto &property : schema_properties) {
 			global_state.all_properties.push_back(std::make_pair(property.first, property.second));
 		}

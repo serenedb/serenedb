@@ -8,6 +8,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropStatement(PEGT
                                                                        std::unique_ptr<DropStatement> drop_entries,
                                                                        const std::optional<bool> &drop_behavior) {
 	if (drop_behavior) {
+		if (drop_entries->info->type == CatalogType::SECRET_ENTRY) {
+			throw ParserException("CASCADE and RESTRICT are not supported for DROP SECRET");
+		}
 		drop_entries->info->cascade = *drop_behavior;
 	}
 	return std::move(drop_entries);
@@ -174,6 +177,14 @@ std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropType(PEGTrans
 	return MakeDropStatement(std::move(info), qualified_type_name);
 }
 
+std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropDomain(PEGTransformer &transformer,
+                                                                     const std::optional<bool> &if_exists,
+                                                                     const std::vector<QualifiedName> &qualified_type_name) {
+	auto result = TransformDropType(transformer, if_exists, qualified_type_name);
+	result->info->is_domain = true;
+	return result;
+}
+
 bool PEGTransformerFactory::TransformCascadeDropBehavior(PEGTransformer &transformer) {
 	return true;
 }
@@ -202,6 +213,9 @@ std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropSecret(PEGTra
 	info->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
 	info->objects.push_back(ObjectReference {QualifiedName(secret_name)});
 	if (drop_secret_storage) {
+		if (extra_drop_info->persist_mode == SecretPersistType::TEMPORARY) {
+			throw ParserException("Can not combine TEMPORARY with specifying a storage for drop secret");
+		}
 		extra_drop_info->secret_storage = drop_secret_storage->GetIdentifierName();
 	}
 	info->extra_drop_info = std::move(extra_drop_info);

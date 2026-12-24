@@ -57,6 +57,7 @@ j	VARCHAR	YES	UNI	NULL	NULL
 
 # equivalent to DESCRIBE t2
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query rowsort
 PRAGMA "SHOW"('t2')
 ----
@@ -107,8 +108,16 @@ i	INTEGER	YES	NULL	NULL	NULL
 
 # equivalent to PRAGMA SHOW('integers')
 # column_name | column_type | null | key | default | extra
+onlyif duckdb
 query rowsort
 PRAGMA "SHOW"('integers')
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+skipif duckdb
+query rowsort
+DESCRIBE integers
 ----
 i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL

@@ -81,15 +81,6 @@ std::unique_ptr<FunctionExpression> FunctionExpression::Builtin(const Identifier
 	return result;
 }
 
-static std::string &BuiltinPrefix() {
-	static std::string prefix = "\"system\".main.";
-	return prefix;
-}
-
-void FunctionExpression::SetBuiltinPrefix(std::string prefix) {
-	BuiltinPrefix() = std::move(prefix);
-}
-
 std::string FunctionExpression::ToString() const {
 	if (is_operator) {
 		// built-in operator
@@ -109,7 +100,7 @@ std::string FunctionExpression::ToString() const {
 	}
 	// standard function call - render the full qualification, the schema path can be nested (e.g. s1.s2.s3.my_macro)
 	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(builtin ? BuiltinPrefix() : qualified_name.QualificationToString(),
+	return absl::StrCat(builtin ? std::string() : qualified_name.QualificationToString(),
 	                    SQLIdentifier::ToString(qualified_name.Name()), "(", distinct ? "DISTINCT " : "",
 	                    absl::StrJoin(arguments, ", ", ToStringFormatter()),
 	                    ordered && arguments.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
@@ -123,10 +114,6 @@ void FunctionExpression::Verify() const {
 }
 
 optional_ptr<ParsedExpression> FunctionExpression::IsLambdaFunction() {
-	// Ignore the ->> operator (JSON extension).
-	if (qualified_name.Name() == "->>") {
-		return nullptr;
-	}
 	// Check the children for lambda expressions.
 	for (auto &child : arguments) {
 		if (child.GetExpression().GetExpressionClass() == ExpressionClass::LAMBDA) {

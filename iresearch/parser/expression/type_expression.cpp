@@ -278,6 +278,7 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(const LogicalTyp
 	if (type.HasExtensionInfo() && type.GetExtensionInfo()->properties.count(ExtensionTypeInfo::CATALOG_OID_PROPERTY)) {
 		auto extension_info = std::make_unique<ExtensionTypeInfo>(*type.GetExtensionInfo());
 		extension_info->properties.erase(ExtensionTypeInfo::CATALOG_OID_PROPERTY);
+		extension_info->properties.erase(ExtensionTypeInfo::BASE_OID_PROPERTY);
 		auto result = FromLogicalType(type.WithExtensionInfo(std::move(extension_info)));
 		result->bound_type = type;
 		return result;

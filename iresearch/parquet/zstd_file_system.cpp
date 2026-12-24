@@ -53,7 +53,7 @@ public:
 	}
 	void Continue(data_ptr_t out, idx_t count) override {
 		while (count > 0) {
-			const auto step = out ? count : MinValue<idx_t>(count, ZstdStreamOutSize());
+			const auto step = out ? count : std::min<idx_t>(count, ZstdStreamOutSize());
 			data_ptr_t target = out ? out : scratch.get();
 			idx_t room = step;
 			while (room > 0) {
@@ -137,8 +137,8 @@ bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size, std::vector<P
 	while (offset < size) {
 		const auto remaining = size - offset;
 		if (remaining >= ZSTD_SKIPPABLE_HEADER &&
-		    (Load<uint32_t>(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
-			const auto skipped = ZSTD_SKIPPABLE_HEADER + Load<uint32_t>(data + offset + 4);
+		    (LoadLE<uint32_t>(data + offset) & ZSTD_SKIPPABLE_MASK) == ZSTD_SKIPPABLE_MAGIC) {
+			const auto skipped = ZSTD_SKIPPABLE_HEADER + LoadLE<uint32_t>(data + offset + 4);
 			if (skipped > remaining) {
 				return false;
 			}

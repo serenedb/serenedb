@@ -1,0 +1,29 @@
+control comparemode duckdb
+
+control substitution on
+
+# description: Bit-packed runs that end before the values they declare are refused (file from DuckDB's test/parquet/corrupt/rle_truncated_literal_run.test)
+
+statement count 1
+COPY (SELECT decode('504152311500151815182c1580801115061506150600000800000080800100808010011500154815482c158080111506150615060000180000000e01f21f000e01f21f000e01f21f000e01f21f008080100104000000898002551502193c4806736368656d611504001500250018016100150025021801620016808011191c192c26081c150019150619180161150016808011163e163e2608000026461c150019150619180162150016808011166e166e2646000016ac011680801100006400000050415231', 'hex'))
+TO '${__TEST_DIR__}/rle_truncated_literal_run.parquet' (FORMAT BLOB, COMPRESSION 'none');
+
+# b is RLE encoded with one bit-packed run that covers every value but holds a single data byte; the first vectors of b have seven valid values each, so each read continues mid-byte
+statement error
+SELECT sum(b::INT) FROM read_parquet('${__TEST_DIR__}/rle_truncated_literal_run.parquet');
+----
+db error: ERROR: Out of buffer
+
+
+# a is false in those vectors, so filtering on it skips them in b instead
+statement error
+SELECT sum(b::INT) FROM read_parquet('${__TEST_DIR__}/rle_truncated_literal_run.parquet') WHERE a;
+----
+db error: ERROR: Out of buffer
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE a) FROM read_parquet('${__TEST_DIR__}/rle_truncated_literal_run.parquet');
+----
+count	count
+139264	131072

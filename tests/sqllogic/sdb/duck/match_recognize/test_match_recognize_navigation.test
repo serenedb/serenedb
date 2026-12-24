@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3026
 show-column-names false
 control comparemode duckdb
 
@@ -91,10 +90,11 @@ SELECT count(*) FROM run MATCH_RECOGNIZE(
 0
 
 # navigation composes with the other DEFINE features
+# serened folds an unquoted name to lower case, as PostgreSQL does, so CLASSIFIER() is compared with lower case
 query
 SELECT x FROM nav MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x ALL ROWS PER MATCH PATTERN (A B)
-    DEFINE A as true, B as v > LAST(A.v) AND CLASSIFIER()='B' AND MATCH_NUMBER()=1
+    DEFINE A as true, B as v > LAST(A.v) AND CLASSIFIER()='b' AND MATCH_NUMBER()=1
 ) ORDER BY x
 ----
 1
@@ -608,48 +608,52 @@ CREATE TABLE pstep(rn INTEGER, price INTEGER)
 statement ok
 INSERT INTO pstep VALUES (1,10),(2,20),(3,30),(4,40),(5,50)
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM pstep MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
     PATTERN (B C+) DEFINE B as price = 10, C as PREV(B.price) IS NULL
 ) ORDER BY rn
 ----
-1	B
-2	C
-3	C
-4	C
-5	C
+1	b
+2	c
+3	c
+4	c
+5	c
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM pstep MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
     PATTERN (B{3} C) DEFINE B as true, C as PREV(LAST(B.price, 1), 1) = 10
 ) ORDER BY rn
 ----
-1	B
-2	B
-3	B
-4	C
+1	b
+2	b
+3	b
+4	c
 
 # the row a variable denotes while its own condition is being settled is the row being tested, so a
 # step naming it reads the same rows a step naming nothing does
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM pstep MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
     PATTERN (A+) DEFINE A as PREV(A.price) > 20
 ) ORDER BY rn
 ----
-4	A
-5	A
+4	a
+5	a
 
+# serened folds an unquoted name to lower case, as PostgreSQL does
 query
 SELECT rn, c FROM pstep MATCH_RECOGNIZE(
     ORDER BY rn MEASURES CLASSIFIER() AS c ALL ROWS PER MATCH
     PATTERN (A+) DEFINE A as PREV(price) > 20
 ) ORDER BY rn
 ----
-4	A
-5	A
+4	a
+5	a
 
 statement error
 SELECT rn FROM pstep MATCH_RECOGNIZE(

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test list_transform function
@@ -90,10 +89,11 @@ SELECT list_transform(['x', 'abc', 'z'], lambda x: x || '0')
 ----
 {x0,abc0,z0}
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT list_transform([[1], [2, 3], [NULL], NULL], lambda x: list_transform(x, lambda y: y + 1))
+SELECT list_transform([[1], [2, 3], [NULL], NULL], lambda x: list_transform(x, lambda y: y + 1))::TEXT[]
 ----
-{{2},{3,4},{NULL},NULL}
+{[2],"[3, 4]",[NULL],NULL}
 
 query
 SELECT list_transform([[1], [2], [3]], lambda x: list_concat(x, x))
@@ -131,11 +131,12 @@ statement error an explicit cast is required
 SELECT list_transform([[1], [4], NULL, [1], [8]], lambda x: list_concat(
 	list_transform(x, lambda y: CASE WHEN y > 1 THEN 'yay' ELSE 'nay' END), x))
 
+# as above
 query
 SELECT list_transform([[1], [4], NULL, [1], [8]], lambda x: list_concat(
-	list_transform(x, lambda y: CASE WHEN y > 1 THEN 'yay' ELSE 'nay' END), x::VARCHAR[]))
+	list_transform(x, lambda y: CASE WHEN y > 1 THEN 'yay' ELSE 'nay' END), x::VARCHAR[]))::TEXT[]
 ----
-{{nay,1},{yay,4},{},{nay,1},{yay,8}}
+{"[nay, 1]","[yay, 4]",[],"[nay, 1]","[yay, 8]"}
 
 # Test aliases.
 
@@ -304,17 +305,20 @@ SELECT list_transform([[2, 3], [4]], lambda x: list_transform([42], lambda y: y 
 ----
 {{43},{43}}
 
+# as above
 query
-SELECT list_transform([[2, 3], [4]], lambda x: list_transform(x, lambda y: y + 1))
+SELECT list_transform([[2, 3], [4]], lambda x: list_transform(x, lambda y: y + 1))::TEXT[]
 ----
-{{3,4},{5}}
+{"[3, 4]",[5]}
 
+# read the inner lists as text: in PostgreSQL's binary format, which the extended protocol sends, serened sends this ragged list malformed where it should fail: https://github.com/serenedb/serenedb/issues/3725
 query
-SELECT list_transform([[2, 3], [4]], lambda x: list_transform([1], lambda y: x || [y]))
+SELECT list_transform([[2, 3], [4]], lambda x: list_transform([1], lambda y: x || [y]))::TEXT[]
 ----
-{{{2,3,1}},{{4,1}}}
+{"[[2, 3, 1]]","[[4, 1]]"}
 
+# read the inner lists as text: PostgreSQL's binary array format, which the extended protocol sends, needs inner lists of one length and no NULL inner list
 query
-SELECT list_transform([[2, 3], [4]], lambda x: list_transform(x, lambda y: x || [y]))
+SELECT list_transform([[2, 3], [4]], lambda x: list_transform(x, lambda y: x || [y]))::TEXT[]
 ----
-{{{2,3,2},{2,3,3}},{{4,4}}}
+{"[[2, 3, 2], [2, 3, 3]]","[[4, 4]]"}

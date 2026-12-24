@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Test time bucket functionality
@@ -1142,10 +1141,11 @@ select time_bucket('3 months'::interval, '2019-05-05 00:00:00+00'::timestamptz, 
 statement error
 select time_bucket('1 microseconds'::interval, '290279-12-24 (BC) 19:59:05.224191+00'::timestamptz);
 
+# read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
 query
-select time_bucket('1 microseconds'::interval, '290279-12-24 (BC) 19:59:05.224192+00'::timestamptz);
+select strftime(time_bucket('1 microseconds'::interval, '290279-12-24 (BC) 19:59:05.224192+00'::timestamptz), '%Y-%m-%d %H:%M:%S.%f%z');
 ----
-290279-12-24 (BC) 12:06:07.224192-07:52:58
+-290278-12-24 12:06:07.224192-07:52:58
 
 # bucketing the last representable instant by a microsecond leaves it where it is
 query

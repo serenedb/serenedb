@@ -44,9 +44,9 @@ SystemRows<InitPrivilege> LoadInitPrivileges(SystemScan&) {
       irs::StaticStrings::kPgCatalogSchema, [&](const StaticView& view) {
         privileges.emplace_back(view.oid, kPgClassTable, view.permissions);
       });
-    privileges.emplace_back(kPgCatalogSchema, kPgNamespaceTable,
+    privileges.emplace_back(irs::pg::kPgCatalogSchema, kPgNamespaceTable,
                             SchemaPermissions());
-    privileges.emplace_back(kPgPublicSchema, kPgNamespaceTable,
+    privileges.emplace_back(irs::pg::kPgPublicSchema, kPgNamespaceTable,
                             PublicSchemaPermissions());
     return privileges;
   }();

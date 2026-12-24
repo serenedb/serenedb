@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/call
-title: CALL
+title: "CALL: run a table function or procedure"
+sidebar_label: CALL
 description: "Use CALL to run a table function such as sdb_functions() and return its rows, or to run a procedure created with CREATE PROCEDURE."
 split: headings
 sidebar_position: 6
@@ -24,7 +25,7 @@ Invoke the 'sdb_functions' table function:
 <SqlLogicTest id="reference/sql/statements/call/example_001" />
 
 
-Invoke the 'pragma_table_info' table function:
+Invoke the 'range' table function:
 
 <SqlLogicTest id="reference/sql/statements/call/example_002" />
 

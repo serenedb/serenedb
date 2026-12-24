@@ -5,7 +5,7 @@ control substitution on
 # survive intact rather than violating the VARCHAR UTF-8 contract. Covered on
 # BOTH paths: the ad-hoc clickhouse_query path (re-describes per query) and the
 # attached-catalog path (LoadTableEntry honors the setting; changing it clears
-# the catalogs' cached column types, the pg_array_as_varchar pattern).
+# the catalogs' cached column types).
 # SET SESSION keeps it isolated to this connection.
 
 # Default: String -> VARCHAR.

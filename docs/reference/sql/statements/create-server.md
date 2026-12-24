@@ -34,7 +34,7 @@ Create a server over ClickHouse:
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 ```
 
 …and over PostgreSQL:
@@ -50,7 +50,7 @@ The wrapper name selects the connector. Four are implemented:
 
 | `FOREIGN DATA WRAPPER` | Connects to |
 |---|---|
-| `clickhouse_fdw` | [ClickHouse](../../../integrations/databases/clickhouse.md), over its native protocol |
+| `clickhouse_fdw` | [ClickHouse](../../../integrations/databases/clickhouse.md), over its HTTP interface |
 | `iceberg_fdw` | An Iceberg REST catalog; its options and authentication are on [Iceberg Catalog Authentication](../../../data/formats/iceberg.md) |
 | `postgres_fdw` | [PostgreSQL](../../../integrations/databases/postgresql.md), over the wire protocol |
 | `serenedb_fdw` | A database in the server directory of another SereneDB server, read-only; see [Read-only SereneDB databases](#read-only-serenedb-databases) |
@@ -65,7 +65,7 @@ The name is also the **attach alias**, and that alias is instance-wide: it share
 
 ### `OPTIONS`
 
-`OPTIONS` is a list of `key 'value'` pairs. Keys are identifiers — unquoted or quoted, and normalized to lower case, so `"PASSWORD"` and `password` are the same key. Values are always **single-quoted strings**, including numeric ones like `port '9000'`.
+`OPTIONS` is a list of `key 'value'` pairs. Keys are identifiers — unquoted or quoted, and normalized to lower case, so `"PASSWORD"` and `password` are the same key. Values are always **single-quoted strings**, including numeric ones like `port '8123'`.
 
 Common keys of ClickHouse and PostgreSQL servers:
 
@@ -78,7 +78,7 @@ Common keys of ClickHouse and PostgreSQL servers:
 | `database` | `dbname`, `db` (ClickHouse) | Remote database |
 | `secure` (ClickHouse) | `ssl` (ClickHouse) | Use TLS; PostgreSQL has `sslmode` for it |
 
-A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. A `postgres_fdw` server owned by a superuser takes its connection options from a persistent [`postgres` secret](../../../data/object-storage/credentials.md#postgres-secrets) that its option `secret` names. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server also takes `compression` (`none`, `zstd` or `lz4`), and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../data/object-storage/credentials.md#clickhouse-secrets), when there is one.
+A `postgres_fdw` server passes keys beyond this list on to its PostgreSQL connection, so a connection parameter such as `sslpassword` or `connect_timeout` can be set the same way. A `postgres_fdw` server owned by a superuser takes its connection options from a persistent [`postgres` secret](../../../data/object-storage/credentials.md#postgres-secrets) that its option `secret` names. An option the connector does not recognize fails `CREATE SERVER`, such as `Unrecognized ClickHouse connection option "sslpassword"` from `clickhouse_fdw`. A `clickhouse_fdw` server connects to the HTTP port of ClickHouse, `8123` by default and `8443` with `secure`, where the server certificate is checked as `enable_curl_server_cert_verification` and `ca_cert_file` say. It also takes `compression` (`lz4`, the default, `zstd` or `none`), which compresses the rows sent in both directions, and takes every option it leaves out from the unnamed `clickhouse` [secret](../../../data/object-storage/credentials.md#clickhouse-secrets), when there is one.
 
 Values are stored verbatim and are not parsed further, so a value containing spaces (`password 'pass word'`) round-trips intact.
 
@@ -181,7 +181,7 @@ A foreign server is stored in the catalog, so it survives a restart — includin
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw
-  OPTIONS (host 'clickhouse.internal', port '9000', database 'events');
+  OPTIONS (host 'clickhouse.internal', port '8123', database 'events');
 -- restart serened, then:
 SELECT count(*) FROM analytics.events.pageviews;   -- still works
 ```
@@ -260,6 +260,8 @@ A foreign server is owned by the role that created it and carries a single privi
 | `set_iceberg_table_properties`, `remove_iceberg_table_properties`, `iceberg_rollback_to_snapshot`, `iceberg_rewrite_data_files`, `set_iceberg_schema_properties` and `remove_iceberg_schema_properties` | Superuser: they change the table or schema as `ALTER` does, which needs its owner, and the server's tables and schemas have none |
 | `iceberg_load_table_response` | Superuser: it returns the storage credentials the catalog hands out |
 | `GRANT` / `REVOKE USAGE` | Ownership, `WITH GRANT OPTION`, or superuser |
+
+The Iceberg property functions work only on tables and schemas in an Iceberg catalog. `remove_iceberg_table_properties` and `remove_iceberg_schema_properties` take a list of keys, remove all of them and ignore keys that are absent.
 
 `USAGE` is checked at query time, so granting and revoking it takes effect on the next statement:
 

@@ -29,12 +29,12 @@ void SelectivityOptionalFilterState::SelectivityStats::Update(idx_t accepted, id
 
 	static constexpr idx_t VECTOR_PAUSE = 10;
 	D_ASSERT(n_vectors_to_check < VECTOR_PAUSE);
-	if (vectors_processed == MaxValue<idx_t>(pause_multiplier, 1) * VECTOR_PAUSE) {
+	if (vectors_processed == std::max<idx_t>(pause_multiplier, 1) * VECTOR_PAUSE) {
 		vectors_processed = 0;
 		tuples_accepted = 0;
 		tuples_processed = 0;
 		status = FilterStatus::ACTIVE;
-	} else if (vectors_processed >= n_vectors_to_check) {
+	} else if (status == FilterStatus::ACTIVE && vectors_processed >= n_vectors_to_check) {
 		// pause the filter if we processed enough vectors and the selectivity is too high
 		if (GetSelectivity() >= selectivity_threshold) {
 			status = FilterStatus::PAUSED_DUE_TO_HIGH_SELECTIVITY;
@@ -95,6 +95,7 @@ static void SelectivityOptionalFilterSerialize(Serializer &serializer, const opt
 static std::unique_ptr<FunctionData> SelectivityOptionalFilterDeserialize(Deserializer &deserializer,
                                                                      BoundScalarFunction &function) {
 	auto child_filter_expr = deserializer.ReadPropertyWithDefault<std::unique_ptr<Expression>>(200, "child_filter_expr");
+	SetPropertiesOfFilter(function, child_filter_expr);
 	auto selectivity_threshold =
 	    deserializer.ReadPropertyWithExplicitDefault<float>(201, "selectivity_threshold", 0.5f);
 	auto n_vectors_to_check = deserializer.ReadPropertyWithExplicitDefault<idx_t>(202, "n_vectors_to_check", idx_t(6));
@@ -117,6 +118,7 @@ struct SelectivityOptionalFilterLocalState : public FunctionLocalState {
 
 	SelectivityOptionalFilterState::SelectivityStats stats;
 	ExpressionExecutor executor;
+	SelectionVector result_sel;
 };
 
 static std::unique_ptr<FunctionLocalState> SelectivityOptionalFilterInitLocalState(ExpressionState &state,
@@ -145,16 +147,17 @@ static idx_t SelectivityOptionalFilterSelect(DataChunk &args, ExpressionState &s
 		return SetAllTrueSelection(count, sel, true_sel, false_sel);
 	}
 
-	SelectionVector temp_true(count);
-	auto result_true_sel = (!true_sel || (sel && true_sel.get() == sel.get())) ? &temp_true : true_sel.get();
-	auto approved_count = local_state.executor.SelectExpression(args, *result_true_sel);
-	approved_count = TranslateSelection(count, sel, *result_true_sel, approved_count, true_sel, false_sel);
+	auto &result_true_sel = GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
+	auto approved_count = local_state.executor.SelectExpression(args, result_true_sel);
+	approved_count = TranslateSelection(count, sel, result_true_sel, approved_count, true_sel, false_sel);
 	local_state.Update(approved_count, count);
 	return approved_count;
 }
 
 ScalarFunction SelectivityOptionalFilterScalarFun::GetFunction(const LogicalType &input_type) {
 	ScalarFunction func(NAME, {input_type}, LogicalType::BOOLEAN, nullptr, TableFilterFunctions::Bind);
+	// Construction and deserialization refine this from the private row predicate.
+	func.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
 	func.GetSignature().GetParameter(0).SetName("col");
 	func.SetInitStateCallback(SelectivityOptionalFilterInitLocalState);
 	func.SetSelectCallback(SelectivityOptionalFilterSelect);

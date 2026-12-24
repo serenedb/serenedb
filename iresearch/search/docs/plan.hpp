@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -37,7 +38,7 @@ namespace irs::docs {
 template<template<typename...> typename Shape, typename... Parts,
          typename... Args>
 Root::ptr MakeShape(const Context&, Args&&... args) {
-  return memory::make_managed<Shape<Parts...>>(std::forward<Args>(args)...);
+  return std::make_unique<Shape<Parts...>>(std::forward<Args>(args)...);
 }
 
 }  // namespace irs::docs

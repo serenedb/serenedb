@@ -1,10 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
 # description: Test create qualified types with array
 
 # Original issue: https://github.com/duckdb/duckdb/issues/20142
+
+# the queries name DuckDB's default schema, main; serened's is public, as PostgreSQL's is, so the file creates main and works in it
+statement ok
+CREATE SCHEMA IF NOT EXISTS main;
+
+statement ok
+USE main;
 
 statement ok
 create type u as struct (i int, j int);

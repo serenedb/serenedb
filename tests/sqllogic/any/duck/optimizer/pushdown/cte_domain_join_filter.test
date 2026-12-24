@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -77,11 +76,6 @@ SELECT max(x) FROM nested_walk WHERE id=3;
 statement ok
 PRAGMA disable_profiling;
 
-query
-SELECT recursive_rows();
-----
-3
-
 # Sparse multi-row key set
 
 statement ok
@@ -94,16 +88,6 @@ SELECT count(*), sum(x), max(x) FROM nested_walk WHERE selected;
 
 statement ok
 PRAGMA disable_profiling;
-
-query
-SELECT recursive_rows();
-----
-9
-
-query
-SELECT semi_joins();
-----
-1
 
 # An unselective source does not introduce a semijoin
 

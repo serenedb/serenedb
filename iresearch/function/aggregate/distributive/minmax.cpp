@@ -73,6 +73,8 @@ static AggregateFunction GetUnaryAggregate(const LogicalType &type) {
 }
 
 struct MinMaxBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE, class OP>
 	static void ConstantOperation(STATE &state, const INPUT_TYPE &input, AggregateUnaryInput &unary_input,
 	                              idx_t count) {
@@ -165,7 +167,7 @@ struct BaseMinMaxStringState {
 	idx_t alloc_size;
 
 	void Assign(string_t input, AggregateInputData &input_data) {
-		if (input.IsInlined()) {
+		if (input.IsInlined() || input_data.borrow_strings) {
 			value = input;
 			alloc_size = 0;
 		} else {
@@ -199,7 +201,7 @@ struct StringMinMaxBase : public MinMaxBase {
 		if (!state.is_set) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 

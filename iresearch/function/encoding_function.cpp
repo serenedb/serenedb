@@ -6,6 +6,8 @@
 
 #include "simdutf.h"
 
+#include <absl/strings/match.h>
+
 namespace duckdb {
 
 namespace {
@@ -107,9 +109,9 @@ Utf8DecodeResult DecodeUnits(const char *input, idx_t size, char *output, idx_t 
 	idx_t read = 0;
 	idx_t written = 0;
 	while (true) {
-		auto count = MinValue<idx_t>(units - read, (capacity - written) / DECODER::UTF8_PER_UNIT);
+		auto count = std::min<idx_t>(units - read, (capacity - written) / DECODER::UTF8_PER_UNIT);
 		if (!direct) {
-			count = MinValue<idx_t>(count, BLOCK_BYTES / sizeof(UNIT));
+			count = std::min<idx_t>(count, BLOCK_BYTES / sizeof(UNIT));
 		}
 		if (count != 0 && DECODER::StartsPair(input + (read + count - 1) * sizeof(UNIT))) {
 			count--;
@@ -179,7 +181,7 @@ void DecodeEncodedBuffer(CSVEncoderBuffer &encoded_buffer, char *target_buffer, 
 		}
 		char utf8[4];
 		const auto rest = DecodeToUtf8(ENCODING, input + result.read, size - result.read, utf8,
-		                               MinValue<idx_t>(sizeof(utf8), fit + encoding_function->GetBytesPerIteration()));
+		                               std::min<idx_t>(sizeof(utf8), fit + encoding_function->GetBytesPerIteration()));
 		D_ASSERT(rest.written > fit);
 		memcpy(target_buffer + target_buffer_current_position, utf8, fit);
 		memcpy(remaining_bytes_buffer, utf8 + fit, rest.written - fit);
@@ -219,48 +221,33 @@ void DecodeUTF8(CSVEncoderBuffer &encoded_buffer, char *target_buffer, idx_t &ta
 	throw InternalException("Decode UTF8 is not a valid function, and should be verified one level up.");
 }
 
-void EncodingFunctionSet::Initialize(DBConfig &config) {
+std::span<EncodingFunction> EncodingFunctions() {
 	constexpr auto NATIVE_UTF16 =
 	    std::endian::native == std::endian::big ? TextEncoding::UTF16_BE : TextEncoding::UTF16_LE;
 	constexpr auto NATIVE_UTF32 =
 	    std::endian::native == std::endian::big ? TextEncoding::UTF32_BE : TextEncoding::UTF32_LE;
-	config.RegisterEncodeFunction({"utf-8", DecodeUTF8, 1, 1});
-	config.RegisterEncodeFunction({"latin-1", DecodeEncodedBuffer<TextEncoding::LATIN1>, 2, 1});
-	// bytes_per_iteration = 3: an astral char is 4 UTF-8 bytes, so up to 3 can straddle the target buffer.
-	// lookup_bytes = 4 for both: the longest indivisible input sequence (a utf-16 surrogate pair / one
-	// utf-32 unit), so CSVEncoder::Encode carries a split one into the next buffer instead of erroring.
-	config.RegisterEncodeFunction({"utf-16", DecodeEncodedBuffer<NATIVE_UTF16>, 3, 4});
-	config.RegisterEncodeFunction({"utf-16le", DecodeEncodedBuffer<TextEncoding::UTF16_LE>, 3, 4});
-	config.RegisterEncodeFunction({"utf-16be", DecodeEncodedBuffer<TextEncoding::UTF16_BE>, 3, 4});
-	config.RegisterEncodeFunction({"utf-32", DecodeEncodedBuffer<NATIVE_UTF32>, 3, 4});
-	config.RegisterEncodeFunction({"utf-32le", DecodeEncodedBuffer<TextEncoding::UTF32_LE>, 3, 4});
-	config.RegisterEncodeFunction({"utf-32be", DecodeEncodedBuffer<TextEncoding::UTF32_BE>, 3, 4});
+	static EncodingFunction functions[] = {
+	    {"utf-8", DecodeUTF8, 1, 1},
+	    {"latin-1", DecodeEncodedBuffer<TextEncoding::LATIN1>, 2, 1},
+	    // bytes_per_iteration = 3: an astral char is 4 UTF-8 bytes, so up to 3 can straddle the target buffer.
+	    // lookup_bytes = 4 for both: the longest indivisible input sequence (a utf-16 surrogate pair / one
+	    // utf-32 unit), so CSVEncoder::Encode carries a split one into the next buffer instead of erroring.
+	    {"utf-16", DecodeEncodedBuffer<NATIVE_UTF16>, 3, 4},
+	    {"utf-16le", DecodeEncodedBuffer<TextEncoding::UTF16_LE>, 3, 4},
+	    {"utf-16be", DecodeEncodedBuffer<TextEncoding::UTF16_BE>, 3, 4},
+	    {"utf-32", DecodeEncodedBuffer<NATIVE_UTF32>, 3, 4},
+	    {"utf-32le", DecodeEncodedBuffer<TextEncoding::UTF32_LE>, 3, 4},
+	    {"utf-32be", DecodeEncodedBuffer<TextEncoding::UTF32_BE>, 3, 4},
+	};
+	return functions;
 }
 
-void DBConfig::RegisterEncodeFunction(const EncodingFunction &function) const {
-	absl::MutexLock l(encoding_functions->lock);
-	const auto name = function.GetName();
-	if (encoding_functions->functions.find(name) != encoding_functions->functions.end()) {
-		throw InvalidInputException("Decoding function with name %s already registered", name);
-	}
-	encoding_functions->functions[name] = function;
-}
-
-optional_ptr<EncodingFunction> DBConfig::GetEncodeFunction(const std::string &name) const {
-	absl::MutexLock l(encoding_functions->lock);
-	// Check if the function is already loaded into the global compression functions.
-	if (encoding_functions->functions.find(name) != encoding_functions->functions.end()) {
-		return &encoding_functions->functions[name];
+optional_ptr<EncodingFunction> FindEncodingFunction(std::string_view name) {
+	for (auto &function : EncodingFunctions()) {
+		if (absl::EqualsIgnoreCase(function.GetName(), name)) {
+			return &function;
+		}
 	}
 	return nullptr;
-}
-
-std::vector<std::reference_wrapper<EncodingFunction>> DBConfig::GetLoadedEncodedFunctions() const {
-	absl::MutexLock l(encoding_functions->lock);
-	std::vector<std::reference_wrapper<EncodingFunction>> result;
-	for (auto &function : encoding_functions->functions) {
-		result.push_back(function.second);
-	}
-	return result;
 }
 } // namespace duckdb

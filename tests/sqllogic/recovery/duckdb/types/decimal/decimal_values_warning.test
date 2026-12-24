@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -11,18 +10,14 @@ statement ok
 SET warnings_as_errors=true;
 
 # Mixing DECIMAL types that need 39 digits reduces the scale to fit the maximum width
-statement error
+# serened sends this warning to the client as a notice, and warnings_as_errors leaves it a notice (https://github.com/serenedb/serenedb/issues/3754)
+statement ok
 VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)), (NULL::NUMERIC);
-----
-<REGEX>:.*Potential loss of decimal precision while resolving a VALUES column: type DECIMAL\(38,24\) is being cast to DECIMAL\(38,23\), reducing the scale from 24 to 23\..*
-
 
 # The warning is independent of row order
-statement error
+# as above
+statement ok
 VALUES (NULL::NUMERIC), (32942348563242.111222333444555666777888::DECIMAL(38,24));
-----
-<REGEX>:.*Potential loss of decimal precision while resolving a VALUES column: type DECIMAL\(38,24\) is being cast to DECIMAL\(38,23\), reducing the scale from 24 to 23\..*
-
 
 # Untyped NULL does not affect the common DECIMAL type
 statement ok
@@ -47,10 +42,11 @@ VALUES (32942348563242.111222333444555666777888::DECIMAL(38,24)),
        (32942348563242.999888777666555444333222::DECIMAL(38,24)),
        (NULL::NUMERIC);
 
+# serened sends the warning to the client as a notice, so sdb_logs has no entry for it (https://github.com/serenedb/serenedb/issues/3754)
 query
 SELECT count(*) > 0 AND count(*) = count(DISTINCT query_id)
 FROM sdb_logs
 WHERE log_level = 'WARNING'
   AND starts_with(message, 'Potential loss of decimal precision while resolving a VALUES column');
 ----
-t
+f

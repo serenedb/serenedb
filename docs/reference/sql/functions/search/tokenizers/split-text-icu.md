@@ -1,7 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_text_icu
-title: "split_text_icu"
+    - /docs/sql/statements/create_text_search_dictionary/icu_text
+title: "split_text_icu: CJK and Thai word splitting"
+sidebar_label: split_text_icu
 description: "Split text into words or sentences with ICU locale rules. Handles Chinese, Japanese and Thai, which do not put spaces between words."
 split: headings
 sidebar_position: 22
@@ -9,7 +11,7 @@ sidebar_position: 22
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_text_icu
+# split_text_icu: CJK and Thai word splitting
 
 The `split_text_icu` template segments text with the word or sentence break rules of a locale and emits the surviving segments verbatim. The rules and the segmentation dictionaries are those of ICU 78.3, built into SereneDB. It is the locale-aware counterpart of [`split_text`](./split-text.md): where that template runs one language-agnostic UAX#29 algorithm, `split_text_icu` takes the rules of `LOCALE` and the dictionaries for the languages that do not separate words with spaces — Chinese, Japanese, Thai, Lao, Khmer and Burmese. This, not `split_text`, is the template that splits `中文测试` into `中文` and `测试`.
 

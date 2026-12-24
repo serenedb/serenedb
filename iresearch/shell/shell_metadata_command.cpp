@@ -12,8 +12,8 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
-#include "iresearch/shell/linenoise/shortcuts.hpp"
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
 #endif
 
 namespace duckdb_shell {
@@ -150,18 +150,18 @@ MetadataResult DumpTable(ShellState &state, const std::vector<std::string> &args
 	auto zSql = absl::StrCat("SELECT DISTINCT table_schema FROM information_schema.tables "
 	                         "WHERE table_schema != 'main' AND table_schema NOT LIKE 'pg_%' "
 	                         "AND table_schema != 'information_schema' "
-	                         "AND table_name IN (SELECT name FROM sqlite_schema WHERE (",
-	                         zLike, ") AND type=='table') ORDER BY table_schema");
+	                         "AND table_name IN (SELECT name FROM ",
+	                         state.SchemaObjectsSQL(), " WHERE (", zLike, ") AND type=='table') ORDER BY table_schema");
 	auto result = state.conn->Query(zSql);
 	for (auto &row : *result) {
 		auto schema = row.GetValue<std::string>(0);
 		state.PrintSQL(absl::StrCat("CREATE SCHEMA IF NOT EXISTS ", SQLIdentifier::ToString(schema), ";;\n"));
 	}
 
-	zSql = absl::StrCat("SELECT name, type, sql FROM sqlite_schema WHERE (", zLike,
-	                    ") AND type=='table'  AND sql NOT NULL ORDER BY tbl_name='sqlite_sequence'");
+	zSql = absl::StrCat("SELECT name, type, sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
+	                    ") AND type=='table'  AND sql NOT NULL");
 	state.RunSchemaDumpQuery(zSql);
-	zSql = absl::StrCat("SELECT sql FROM sqlite_schema WHERE (", zLike,
+	zSql = absl::StrCat("SELECT sql FROM ", state.SchemaObjectsSQL(), " WHERE (", zLike,
 	                    ") AND sql NOT NULL  AND type IN ('index','trigger','view')");
 	state.RunTableDumpQuery(zSql);
 	state.PrintSQL(state.nErr ? "ROLLBACK; -- due to errors\n" : "COMMIT;\n");
@@ -190,7 +190,6 @@ MetadataResult ExitProcess(ShellState &state, const std::vector<std::string> &ar
 	}
 	int rc = 0;
 	if (args.size() > 1 && (rc = (int)ShellState::StringToInt(args[1])) != 0) {
-		// exit immediately if a custom error code is provided
 		ShellState::Exit(rc);
 	}
 	return MetadataResult::EXIT;
@@ -377,10 +376,11 @@ MetadataResult SetMaxRows(ShellState &state, const std::vector<std::string> &arg
 		state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
 		return MetadataResult::SUCCESS;
 	}
-	state.max_rows = (size_t)ShellState::StringToInt(args[1]);
+	const auto max_rows = static_cast<size_t>(ShellState::StringToInt(args[1]));
 	if (args.size() > 2) {
 		state.max_analyze_rows = (size_t)ShellState::StringToInt(args[2]);
 	}
+	state.max_rows = max_rows;
 	return MetadataResult::SUCCESS;
 }
 
@@ -517,27 +517,20 @@ MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> 
 	return MetadataResult::SUCCESS;
 }
 
-MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
+MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
-		state.Print(PrintOutput::STDERR, ".sh/.system cannot be used in -safe mode\n");
+		state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
 		return MetadataResult::FAIL;
 	}
-	int x;
+	state.Print(PrintOutput::STDERR, "Command \"edit\" is unsupported in the current version of the CLI\n");
+	return MetadataResult::FAIL;
+}
+
+MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (args.size() < 2) {
 		return MetadataResult::PRINT_USAGE;
 	}
-	const auto zCmd = absl::StrJoin(args.begin() + 1, args.end(), " ", [](std::string *out, const std::string &arg) {
-		if (absl::StrContains(arg, ' ')) {
-			absl::StrAppend(out, arg);
-		} else {
-			absl::StrAppend(out, "\"", arg, "\"");
-		}
-	});
-	x = system(zCmd.c_str());
-	if (x) {
-		state.Print(PrintOutput::STDERR, absl::StrCat("System command returns ", x, "\n"));
-	}
-	return MetadataResult::SUCCESS;
+	return state.RunSystemCommand(args[1]) ? MetadataResult::FAIL : MetadataResult::SUCCESS;
 }
 
 MetadataResult ShowConfiguration(ShellState &state, const std::vector<std::string> &args) {
@@ -583,10 +576,12 @@ MetadataResult ShowVersion(ShellState &state, const std::vector<std::string> &ar
 }
 
 MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args) {
-	state.colWidth.clear();
+	std::vector<int> widths;
+	widths.reserve(args.size() - 1);
 	for (idx_t j = 1; j < args.size(); j++) {
-		state.colWidth.push_back((int)ShellState::StringToInt(args[j]));
+		widths.push_back((int)ShellState::StringToInt(args[j]));
 	}
+	state.colWidth = std::move(widths);
 	return MetadataResult::SUCCESS;
 }
 
@@ -652,63 +647,6 @@ MetadataResult ToggleSingleLine(ShellState &state, const std::vector<std::string
 	}
 	linenoiseSetMultiLine(false);
 	return MetadataResult::SUCCESS;
-}
-
-MetadataResult TrySetHighlightColor(ShellState &state, const std::string &component, const std::string &code) {
-	std::vector<std::string> args;
-	args.push_back("highlight_colors");
-	args.push_back(component);
-	args.push_back(code);
-	return SetHighlightColors(state, args);
-}
-
-enum class DeprecatedHighlightColors {
-	COMMENT,
-	CONSTANT,
-	KEYWORD,
-	ERROR,
-	CONT,
-	CONT_SEL,
-};
-
-template <DeprecatedHighlightColors T>
-MetadataResult SetHighlightingColor(ShellState &state, const std::vector<std::string> &args) {
-	std::string literal;
-	std::string hint;
-	switch (T) {
-	case DeprecatedHighlightColors::COMMENT:
-		literal = "comment";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONSTANT:
-		state.Print(PrintOutput::STDERR,
-		            absl::StrCat(".constant has been split into numeric_constant and string_constant, use "
-		                         ".highlight_colors numeric_constant ",
-		                         args[1], " and .highlight_colors string_constant ", args[1], " instead\n"));
-		return MetadataResult::FAIL;
-	case DeprecatedHighlightColors::KEYWORD:
-		literal = "keyword";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::ERROR:
-		literal = "error";
-		hint = literal;
-		break;
-	case DeprecatedHighlightColors::CONT:
-		literal = "cont";
-		hint = "continuation";
-		break;
-	case DeprecatedHighlightColors::CONT_SEL:
-		literal = "cont_sel";
-		hint = "continuation_selected";
-		break;
-	default:
-		throw std::runtime_error("eek");
-	}
-	state.Print(PrintOutput::STDERR,
-	            absl::StrCat("WARNING: .", literal, " [COLOR] will be removed in a future release, use .highlight_colors ",
-	                         hint, " ", args[1], " instead\n"));
-	return TrySetHighlightColor(state, hint, args[1]);
 }
 
 #endif
@@ -782,6 +720,7 @@ MetadataResult DisplayColors(ShellState &state, const std::vector<std::string> &
 	}
 	ShellHighlight highlighter(state);
 	std::vector<std::reference_wrapper<const HighlightColorInfo>> color_list;
+	color_list.reserve(static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT));
 	for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT); i++) {
 		auto color = static_cast<PrintColor>(i);
 		color_list.push_back(*ShellHighlight::GetColorInfo(color));
@@ -894,6 +833,10 @@ MetadataResult SetPager(ShellState &state, const std::vector<std::string> &args)
 	} else if (args[1] == "automatic") {
 		state.pager_mode = PagerMode::PAGER_AUTOMATIC;
 	} else {
+		if (state.safe_mode) {
+			state.Print(PrintOutput::STDERR, ".pager cannot be used in -safe mode\n");
+			return MetadataResult::FAIL;
+		}
 		state.pager_command = args[1];
 	}
 	return MetadataResult::SUCCESS;
@@ -911,16 +854,6 @@ static const MetadataCommand metadata_commands[] = {
     {"columns", 1, SetColumnRendering, "", "Column-wise rendering of query results", 0, ""},
     {"connect_command", 0, SetConnectCommand, "COMMAND", "Set the command executed by -connect", 0,
      "Placeholders of the form {parameter|default} are replaced by the -host/-port/-token arguments"},
-#ifdef HAVE_LINENOISE
-    {"comment", 2, SetHighlightingColor<DeprecatedHighlightColors::COMMENT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for comment values", 0, nullptr},
-    {"constant", 2, SetHighlightingColor<DeprecatedHighlightColors::CONSTANT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for constant values", 0, nullptr},
-    {"cont", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-    {"cont_sel", 2, SetHighlightingColor<DeprecatedHighlightColors::CONT_SEL>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for continuation markers", 0, nullptr},
-#endif
     {"decimal_sep", 0, SetDecimalSep, "SEP",
      "Sets the decimal separator used when rendering numbers. Only for duckbox mode.", 3, ""},
     {"databases", 1, ShowDatabases, "", "List names and files of attached databases", 2, ""},
@@ -943,14 +876,10 @@ static const MetadataCommand metadata_commands[] = {
     },
     {"display_colors", 0, DisplayColors, "[bold|underline]", "Display all terminal colors and their names", 0, ""},
     {"echo", 2, ToggleEcho, "on|off", "Turn command echo on or off", 3, ""},
-    {"edit", 0, nullptr, "", "Opens an external text editor to edit a query.", 0,
+    {"edit", 0, EditQuery, "", "Opens an external text editor to edit a query.", 0,
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},
-#ifdef HAVE_LINENOISE
-    {"error", 2, SetHighlightingColor<DeprecatedHighlightColors::ERROR>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for errors", 0, nullptr},
-#endif
     {"excel", 0, SetOutputExcel, "", "Display the output of next command in spreadsheet", 0,
      "--bom\tPut a UTF8 byte-order mark on intermediate file"},
     {"exit", 0, ExitProcess, "?CODE?", "Exit this program with return-code CODE", 0, ""},
@@ -972,10 +901,6 @@ static const MetadataCommand metadata_commands[] = {
     {"indexes", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0,
      "Notes:\n\t* If TABLE is specified, only show indexes for\n\t  tables matching TABLE using the LIKE operator."},
     {"indices", 0, ShowIndexes, "?TABLE?", "Show names of indexes", 0},
-#ifdef HAVE_LINENOISE
-    {"keyword", 2, SetHighlightingColor<DeprecatedHighlightColors::KEYWORD>, "?COLOR?",
-     "DEPRECATED: Sets the syntax highlighting color used for keywords", 0, nullptr},
-#endif
     {"last", 1, RenderLastResult, "",
      "Render the last result in full (after EXPLAIN ANALYZE: the full, expanded query tree)", 0, ""},
     {"large_number_rendering", 2, SetLargeNumberRendering, "MODE",
@@ -1042,14 +967,16 @@ static const MetadataCommand metadata_commands[] = {
      "By default the schema is pretty-printed using the SQL formatter.\nOptions:\n\t--no-indent\tPrint the schema as "
      "it is stored, without formatting\n\t--no-format\tAlias for --no-indent\n\t--indent\tForce pretty-printing (the "
      "default)\n\t--format\tAlias for --indent"},
-    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"shell", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"show", 1, ShowConfiguration, "", "Show the current values for various settings", 0, ""},
 #ifdef HAVE_LINENOISE
     {"singleline", 1, ToggleSingleLine, "", "Sets the render mode to single-line", 0, ""},
 #endif
     {"startup_text", 2, SetStartupText, "none|version|all",
      "Start-up text to display. Set this as the first line in {RC}", 0, ""},
-    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell", 0, ""},
+    {"system", 0, RunShellCommand, "CMD ARGS...", "Run CMD ARGS... in a system shell (shorthand: !CMD ARGS...)", 0, "",
+     true},
     {"tables", 0, ShowTables, "?TABLE?", "List names of tables matching LIKE pattern TABLE", 2, ""},
     {"thousand_sep", 0, SetThousandSep, "SEP",
      "Sets the thousand separator used when rendering numbers. Only for duckbox mode.", 4, ""},
@@ -1059,10 +986,6 @@ static const MetadataCommand metadata_commands[] = {
     {"web", 1, OpenProfileWeb, "", "Open the last query profile (EXPLAIN ANALYZE) in a web browser", 0, ""},
     {"width", 0, SetWidths, "NUM1 NUM2 ...", "Set minimum column widths for columnar output", 0,
      "Negative values right-justify"},
-#if defined(_WIN32) || defined(WIN32)
-    {"utf8", 1, [](ShellState &, const std::vector<std::string> &) -> MetadataResult { return MetadataResult::SUCCESS; }, "",
-     "Deprecated. This option is accepted for compatibility but has no effect.", 0, ""},
-#endif
     {nullptr, 0, nullptr, 0, nullptr}};
 
 bool ShouldPrintCommand(const MetadataCommand &command, const std::string &glob_pattern) {

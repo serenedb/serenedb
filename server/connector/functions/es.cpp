@@ -44,8 +44,8 @@
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/operator_expression.hpp>
@@ -60,6 +60,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -339,6 +340,12 @@ void CreateTextIndex(duckdb::ClientContext& context,
   info.table = table.name;
   info.index_type = catalog::kInvertedIndexTypeName;
   std::vector<std::unique_ptr<duckdb::Expression>> bound_expressions;
+  bound_expressions.reserve(text_columns.size());
+  irs::containers::ReserveMore(info.column_ids, text_columns.size());
+  irs::containers::ReserveMore(info.column_opclass_options,
+                               text_columns.size());
+  irs::containers::ReserveMore(info.column_opclasses, text_columns.size());
+  irs::containers::ReserveMore(info.parsed_expressions, text_columns.size());
   for (const auto name : text_columns) {
     const duckdb::Identifier column{name};
     SDB_ASSERT(table.GetColumns().ColumnExists(column));
@@ -598,6 +605,7 @@ void EsCatIndicesExecute(duckdb::ClientContext& context,
           }
         });
     }
+    irs::containers::ReserveMore(state.rows, tables.size());
     for (auto table : tables) {
       uint64_t docs_count = 0;
       bool first = true;
@@ -674,6 +682,9 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("no such index [", data->index, "]"));
   }
+  irs::containers::ReserveMore(return_types,
+                               table->GetColumns().LogicalColumnCount());
+  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
   size_t i = 0;
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
@@ -1489,50 +1500,50 @@ bool EsBulkIsParallel(size_t body_size) noexcept {
 }
 
 void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   const auto kVarchar = duckdb::LogicalType::VARCHAR;
 
-  loader.RegisterFunction(duckdb::TableFunction{"es_create_index",
-                                                {kVarchar, kVarchar},
-                                                EsCreateIndexExecute,
-                                                EsAcknowledgedBind,
-                                                EsOnceState::Init});
-  loader.RegisterFunction(duckdb::TableFunction{"es_drop_index",
-                                                {kVarchar},
-                                                EsDropIndexExecute,
-                                                EsAcknowledgedBind,
-                                                EsOnceState::Init});
-  loader.RegisterFunction(duckdb::TableFunction{"es_mapping",
-                                                {kVarchar},
-                                                EsMappingExecute,
-                                                EsMappingBind,
-                                                EsOnceState::Init});
-  loader.RegisterFunction(duckdb::TableFunction{"es_cat_indices",
-                                                {},
-                                                EsCatIndicesExecute,
-                                                EsCatIndicesBind,
-                                                EsCatIndicesState::Init});
-  loader.RegisterFunction(duckdb::TableFunction{"es_doc",
-                                                {kVarchar, kVarchar, kVarchar},
-                                                EsDocExecute,
-                                                EsDocBind,
-                                                EsOnceState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_create_index",
+                                           {kVarchar, kVarchar},
+                                           EsCreateIndexExecute,
+                                           EsAcknowledgedBind,
+                                           EsOnceState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_drop_index",
+                                           {kVarchar},
+                                           EsDropIndexExecute,
+                                           EsAcknowledgedBind,
+                                           EsOnceState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_mapping",
+                                           {kVarchar},
+                                           EsMappingExecute,
+                                           EsMappingBind,
+                                           EsOnceState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_cat_indices",
+                                           {},
+                                           EsCatIndicesExecute,
+                                           EsCatIndicesBind,
+                                           EsCatIndicesState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_doc",
+                                           {kVarchar, kVarchar, kVarchar},
+                                           EsDocExecute,
+                                           EsDocBind,
+                                           EsOnceState::Init});
   duckdb::TableFunction bulk{"es_bulk",         {kVarchar, kVarchar},
                              EsBulkExecute,     EsBulkBind,
                              EsBulkState::Init, EsBulkLocalState::Init};
-  loader.RegisterFunction(std::move(bulk));
+  loader.AddFunction(std::move(bulk));
   for (auto arguments : {std::vector<duckdb::LogicalType>{kVarchar},
                          std::vector<duckdb::LogicalType>{
                            kVarchar, duckdb::LogicalType::BOOLEAN}}) {
-    loader.RegisterFunction(duckdb::TableFunction{
+    loader.AddFunction(duckdb::TableFunction{
       "es_bulk_source", std::move(arguments), EsBulkExecute, EsBulkSourceBind,
       EsBulkState::Init, EsBulkLocalState::Init});
   }
-  loader.RegisterFunction(duckdb::TableFunction{"es_refresh",
-                                                {kVarchar},
-                                                EsRefreshExecute,
-                                                EsRefreshBind,
-                                                EsOnceState::Init});
+  loader.AddFunction(duckdb::TableFunction{"es_refresh",
+                                           {kVarchar},
+                                           EsRefreshExecute,
+                                           EsRefreshBind,
+                                           EsOnceState::Init});
 }
 
 }  // namespace sdb::connector

@@ -27,6 +27,7 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/formats/value_text.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <optional>
 #include <type_traits>
 
@@ -115,9 +116,11 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
     case duckdb::LogicalTypeId::BOOLEAN:
     case duckdb::LogicalTypeId::INTEGER:
     case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
       AppendValueTexts<duckdb::TextForm::Json>(vector, count);
+      return;
+    case duckdb::LogicalTypeId::FLOAT:
+      AppendCast(vector, count, duckdb::LogicalType::DOUBLE);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
       AppendEpochMillis(vector, count);
@@ -178,6 +181,8 @@ void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
     column.write(column, 0, count, _cursors.data());
     return out;
   });
+  irs::containers::ReserveMore(_nulls, count);
+  irs::containers::ReserveMore(_offsets, count);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     at += _sizes[row];
     _offsets.push_back(at);

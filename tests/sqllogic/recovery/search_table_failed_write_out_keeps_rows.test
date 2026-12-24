@@ -1,0 +1,48 @@
+# A write-out whose merge fails keeps the rows in memory and reports the error.
+# A failed merge used to look like a merge of deleted rows only, so the
+# write-out committed the in-memory rows away with nothing in their place.
+#
+# Failure points are process-global, so this lives in the recovery tree, where
+# each test has a server of its own.
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+CREATE TABLE failed_write_out (id BIGINT, v TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(1, 2000) g(i);
+
+statement ok
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(2001, 4000) g(i);
+
+statement ok
+INSERT INTO failed_write_out SELECT i, 'v' || i FROM generate_series(4001, 5000) g(i);
+
+statement ok
+SET sdb_faults = 'irs::ExecuteMerge';
+
+statement error
+VACUUM (FLUSH_TABLE) failed_write_out;
+----
+db error: ERROR: intentional debug error
+
+
+statement ok
+SET sdb_faults = '-irs::ExecuteMerge';
+
+query
+SELECT count(*) AS n, sum(id) AS s FROM failed_write_out;
+----
+n	s
+5000	12502500
+
+statement ok
+VACUUM (FLUSH_TABLE) failed_write_out;
+
+query
+SELECT count(*) AS n, sum(id) AS s FROM failed_write_out;
+----
+n	s
+5000	12502500

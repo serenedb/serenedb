@@ -261,3 +261,34 @@ SELECT k, string_agg(s, ',' ORDER BY v DESC) FROM ob GROUP BY k ORDER BY k LIMIT
 ----
 0	v2,v0
 1	v3,v1
+
+# an exported state buffers its ORDER BY keys in their declared types, so they stay uncompressed
+statement ok
+CREATE TABLE es AS SELECT * FROM (VALUES (1, 'a', 1), (2, 'c', 1)) t(i, s, g)
+
+# serened keeps the ORDER BY keys uncompressed and returns 2, as DuckDB's own test expects; DuckDB 2.0.1 returns 1
+query
+SELECT g, finalize(first(i ORDER BY s DESC) EXPORT_STATE) FROM es GROUP BY g
+----
+1	2
+
+# as above
+query
+SELECT g, finalize(first(i ORDER BY s DESC) EXPORT_STATE) FROM (SELECT i, s, g FROM es) GROUP BY g
+----
+1	2
+
+statement ok
+CREATE TABLE eo AS SELECT * FROM (VALUES (1, 1000::BIGINT, 1), (2, 1002::BIGINT, 1)) t(i, o, g)
+
+# serened keeps the ORDER BY keys uncompressed, as DuckDB's own test expects; DuckDB 2.0.1 keeps the compressed keys 0 and 2
+query
+SELECT g, first(i ORDER BY o) EXPORT_STATE FROM eo GROUP BY g
+----
+1	{"(1,1000)","(2,1002)"}
+
+# serened keeps the ORDER BY key uncompressed, as DuckDB's own test expects; DuckDB 2.0.1 keeps the compressed key 0
+query
+SELECT go, first(i ORDER BY go) EXPORT_STATE FROM (SELECT g + 1000 AS go, i FROM eo) GROUP BY go
+----
+1001	{"(1,1001)","(2,1001)"}

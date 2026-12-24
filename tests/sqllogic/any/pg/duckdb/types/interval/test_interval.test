@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 # description: Test basic interval usage
 
 # 2 years
@@ -8,10 +7,11 @@ SELECT INTERVAL '2 years'
 interval
 2 years
 
+# cast to TEXT: serened's VARCHAR is text, so a cast to VARCHAR names its column text, where PostgreSQL names it varchar
 query
-SELECT INTERVAL '2 years'::VARCHAR
+SELECT INTERVAL '2 years'::TEXT
 ----
-varchar
+text
 2 years
 
 # 2 years one minute
@@ -34,10 +34,11 @@ SELECT INTERVAL '2Y 1 month 02:01:03.020016';
 interval
 2 years 1 mon 02:01:03.020016
 
+# as above
 query
-SELECT INTERVAL '2Y 1 month 1M 3S 20mS 16uS'::VARCHAR;
+SELECT INTERVAL '2Y 1 month 1M 3S 20mS 16uS'::TEXT;
 ----
-varchar
+text
 2 years 1 mon 00:01:03.020016
 
 query
@@ -59,10 +60,11 @@ SELECT INTERVAL '-2Y 4 days 5 Hours 1 MinUteS 3S 20mS 16uS';
 interval
 -2 years +4 days 05:01:03.020016
 
+# as above
 query
-SELECT INTERVAL '-2Y 4 days 5 Hours 1 MinUteS 3S 20mS 16uS'::VARCHAR;
+SELECT INTERVAL '-2Y 4 days 5 Hours 1 MinUteS 3S 20mS 16uS'::TEXT;
 ----
-varchar
+text
 -2 years +4 days 05:01:03.020016
 
 query
@@ -71,23 +73,26 @@ SELECT INTERVAL '-2yr 4 d 5 hr 1 min 3 second 20 msecond 16 usecond';
 interval
 -2 years +4 days 05:01:03.020016
 
+# as above
 query
-SELECT INTERVAL '-2yrs 4 d 5 hrs 1 mins 3 seconds 20 mseconds 16 useconds'::VARCHAR;
+SELECT INTERVAL '-2yrs 4 d 5 hrs 1 mins 3 seconds 20 mseconds 16 useconds'::TEXT;
 ----
-varchar
+text
 -2 years +4 days 05:01:03.020016
 
 # test ago usage
+# as above
 query
-SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago'::VARCHAR;
+SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago'::TEXT;
 ----
-varchar
+text
 -2 years -4 days -00:01:03.020016
 
+# as above
 query
-SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago  '::VARCHAR;
+SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago  '::TEXT;
 ----
-varchar
+text
 -2 years -4 days -00:01:03.020016
 
 statement error
@@ -99,10 +104,11 @@ SELECT interval '-2147483648 months' AS without_ago,
 
 
 # Issue #25072: negating INT64_MIN with ago is out of range
+# serened reports the value out of range, where PostgreSQL reports invalid input syntax
 statement error
 SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
 ----
-db error: ERROR: invalid input syntax for type interval: "-9223372036854775800 microseconds -8 microseconds ago"
+<REGEX>:.*(invalid input syntax for type interval|interval field value out of range): "-9223372036854775800 microseconds -8 microseconds ago".*
 
 
 query
@@ -155,16 +161,18 @@ interval	interval
 999999999:54:32.101234	-999999999:54:32.101234
 
 # Ten digits (hour is signed 32 bits internally)
+# serened words this error as DuckDB does
 statement error
 select '9999999999:54:32.101234'::INTERVAL;
 ----
-db error: ERROR: interval field value out of range: "9999999999:54:32.101234"
+<REGEX>:.*(interval field value out of range: "9999999999:54:32.101234"|Could not convert string '9999999999:54:32.101234' to INTERVAL).*
 
 
+# as above
 statement error
 select '-9999999999:54:32.101234'::INTERVAL;
 ----
-db error: ERROR: invalid input syntax for type interval: "-9999999999:54:32.101234"
+<REGEX>:.*(invalid input syntax for type interval: "-9999999999:54:32.101234"|Could not convert string '-9999999999:54:32.101234' to INTERVAL).*
 
 
 # the ISO 8601 interval format is accepted, as in PostgreSQL
@@ -210,36 +218,41 @@ SELECT INTERVAL '1 year 2 days 2 seconds' / 2;
 
 # invalid intervals
 # empty interval
+# serened words this error as DuckDB does
 statement error
 SELECT INTERVAL '';
 ----
-db error: ERROR: invalid input syntax for type interval: ""
+<REGEX>:.*(invalid input syntax for type interval: ""|Could not convert string '' to INTERVAL).*
 
 
+# as above
 statement error
 SELECT INTERVAL '   	';
 ----
-db error: ERROR: invalid input syntax for type interval: "   	"
+<REGEX>:.*(invalid input syntax for type interval: "   \t"|Could not convert string '   \t' to INTERVAL).*
 
 
 # no number
+# as above
 statement error
 SELECT INTERVAL 'years';
 ----
-db error: ERROR: invalid input syntax for type interval: "years"
+<REGEX>:.*(invalid input syntax for type interval: "years"|Could not convert string 'years' to INTERVAL).*
 
 
+# as above
 statement error
 SELECT INTERVAL '-years';
 ----
-db error: ERROR: invalid input syntax for type interval: "-years"
+<REGEX>:.*(invalid input syntax for type interval: "-years"|Could not convert string '-years' to INTERVAL).*
 
 
 # gibberish
+# as above
 statement error
 SELECT INTERVAL 'aergjaerghiuaehrgiuhaerg';
 ----
-db error: ERROR: invalid input syntax for type interval: "aergjaerghiuaehrgiuhaerg"
+<REGEX>:.*(invalid input syntax for type interval: "aergjaerghiuaehrgiuhaerg"|Could not convert string 'aergjaerghiuaehrgiuhaerg' to INTERVAL).*
 
 
 # overflow in year

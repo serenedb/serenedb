@@ -36,7 +36,7 @@ public:
 	DUCKDB_API FileWriteWindow Window() override;
 	DUCKDB_API void Commit(idx_t nr_bytes, uint32_t crc32c) override;
 	DUCKDB_API bool Append(const_data_ptr_t data, idx_t nr_bytes) override;
-	DUCKDB_API void Close() override;
+	DUCKDB_API std::string Close() override;
 	DUCKDB_API void Abort() noexcept override;
 
 private:

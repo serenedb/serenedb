@@ -30,10 +30,11 @@
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_set.hpp>
 #include <iresearch/function/scalar_function.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -357,6 +358,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
     case TextKind::Classify:
     case TextKind::ClassifyLabels: {
       const auto criteria = ParseLabels(*second, spec, false);
+      irs::containers::ReserveMore(bind->labels, criteria.size());
       for (const auto& criterion : criteria) {
         bind->labels.push_back(criterion.label);
       }
@@ -385,8 +387,10 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
                                 option ? absl::StrCat(" ", *option) : "");
       break;
     case TextKind::Redact: {
+      const auto criteria = ParseLabels(*second, spec, true);
       std::vector<std::string> categories;
-      for (const auto& criterion : ParseLabels(*second, spec, true)) {
+      categories.reserve(criteria.size());
+      for (const auto& criterion : criteria) {
         categories.push_back(criterion.label);
       }
       if (categories.empty()) {
@@ -722,14 +726,14 @@ duckdb::ScalarFunction MakeTextFunction(const TextSpec& spec,
 
 }  // namespace
 
-void RegisterTextFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterTextFunctions(duckdb::BuiltinFunctions& loader) {
   for (const auto& spec : kSpecs) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{spec.name}};
     set.AddFunction(MakeTextFunction(spec, SecondType(spec.second_type)));
     if (spec.second_type == Second::Categories) {
       set.AddFunction(MakeTextFunction(spec, DescribedCategories()));
     }
-    loader.RegisterFunction(set);
+    loader.AddFunction(set);
   }
 }
 

@@ -1,4 +1,6 @@
 ---
+redirect_from:
+    - /docs/what-makes-serenedb-different
 title: What is SereneDB
 description: "Learn what SereneDB is for, what it guarantees and where its limits are."
 sidebar_position: 1
@@ -21,6 +23,8 @@ It is for applications that search the same data they analyze, such as product c
 - **HTTP APIs:** besides the PostgreSQL protocol, the server can answer a part of the [Elasticsearch REST API](../integrations/elasticsearch-api.md), an [MCP endpoint](../reference/http-apis/mcp.md) for AI agents and [OpenTelemetry](../observability/opentelemetry.md) exports.
 
 The server is one program, `serened`, with no other service to run beside it.
+
+[Benchmarks](../resources/benchmarks.md) compares its search speed with Lucene and Tantivy, and measures search and analytics queries over up to a billion log rows.
 
 ## Guarantees
 

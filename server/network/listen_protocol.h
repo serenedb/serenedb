@@ -23,6 +23,8 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
+#include <iresearch/network/io_thread_pool.hpp>
 #include <iresearch/utils/registry.hpp>
 #include <memory>
 #include <span>
@@ -32,15 +34,13 @@
 #include "network/acceptor.h"
 #include "network/cancel_registry.h"
 #include "network/credentials.h"
-#include "network/io_context.h"
 #include "network/listen_spec.h"
 #include "network/tls_context.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network {
 
 struct ListenContext {
-  IoThreadPool& pool;
+  irs::network::IoThreadPool& pool;
   CancelRegistry& cancel;
   std::atomic<uint32_t>& active;
   yaclib::WaitGroup<>& sessions;
@@ -59,15 +59,15 @@ struct ListenProtocol {
 };
 
 struct ListenTls {
+  AlpnProtocol alpn = AlpnProtocol::Http;
   bool required = false;
   bool client_cert = false;
 };
 
 AcceptorOptions MakeAcceptorOptions(const ListenSpec& spec);
 
-std::unique_ptr<asio_ns::ssl::context> MakeTls(const ListenContext& context,
-                                               const ListenSpec& spec,
-                                               ListenTls tls);
+std::unique_ptr<ListenerTls> MakeTls(const ListenContext& context,
+                                     const ListenSpec& spec, ListenTls tls);
 
 void LogListening(const ListenSpec& spec, bool tls);
 

@@ -1,8 +1,8 @@
 #include "iresearch/main/config.hpp"
+#include "iresearch/main/builtins.hpp"
 
 #include "iresearch/common/cgroups.hpp"
 #include "iresearch/common/file_system.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -13,14 +13,13 @@
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/path.hpp"
 
-#ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
-#endif
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
+#include <sys/resource.h>
 #include <cinttypes>
 #include <cstdio>
 
@@ -42,6 +41,18 @@ DebugVerificationMode DBConfigOptions::global_verification_mode = DebugVerificat
 		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
 		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
 		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access                                   \
+	}
+#define DUCKDB_SETTING_DEFAULT(_PARAM)                                                                                 \
+	{                                                                                                                  \
+		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
+		    _PARAM::Scope, _PARAM::DefaultValue, nullptr, _PARAM::SettingIndex, _PARAM::IsDebug, _PARAM::IsDeprecated, \
+		    _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault                                     \
+	}
+#define DUCKDB_SETTING_CALLBACK_DEFAULT(_PARAM)                                                                        \
+	{                                                                                                                  \
+		_PARAM::Name, _PARAM::Description, _PARAM::InputType, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,    \
+		    _PARAM::Scope, _PARAM::DefaultValue, _PARAM::OnSet, _PARAM::SettingIndex, _PARAM::IsDebug,                 \
+		    _PARAM::IsDeprecated, _PARAM::NoResetAll, _PARAM::Rebind, _PARAM::Access, _PARAM::GetDefault               \
 	}
 #define DUCKDB_GLOBAL(_PARAM)                                                                                          \
 	{                                                                                                                  \
@@ -81,12 +92,21 @@ static const ConfigurationAlias setting_aliases[] = {
 #include "iresearch/main/config_aliases.gen.inc"
     FINAL_ALIAS};
 
-std::vector<ConfigurationOption> DBConfig::GetOptions() {
-	std::vector<ConfigurationOption> options;
-	for (idx_t index = 0; internal_options[index].name; index++) {
-		options.push_back(internal_options[index]);
-	}
+static const std::vector<ConfigurationOption> &AllOptions() {
+	static const auto options = [] {
+		std::vector<ConfigurationOption> result(std::begin(internal_options), std::end(internal_options) - 1);
+		auto setting_idx = GeneratedSettingInfo::MaxSettingIndex;
+		for (auto option : HostSettings()) {
+			option.setting_idx = setting_idx++;
+			result.push_back(option);
+		}
+		return result;
+	}();
 	return options;
+}
+
+std::vector<ConfigurationOption> DBConfig::GetOptions() {
+	return AllOptions();
 }
 
 std::vector<ConfigurationAlias> DBConfig::GetAliases() {
@@ -106,7 +126,7 @@ SettingCallbackInfo::SettingCallbackInfo(DBConfig &config, optional_ptr<Database
 }
 
 idx_t DBConfig::GetOptionCount() {
-	return sizeof(internal_options) / sizeof(ConfigurationOption) - 1;
+	return AllOptions().size();
 }
 
 idx_t DBConfig::GetAliasCount() {
@@ -115,8 +135,8 @@ idx_t DBConfig::GetAliasCount() {
 
 std::vector<Identifier> DBConfig::GetOptionNames() {
 	std::vector<Identifier> names;
-	for (idx_t index = 0; internal_options[index].name; index++) {
-		names.emplace_back(internal_options[index].name);
+	for (auto &option : AllOptions()) {
+		names.emplace_back(option.name);
 	}
 	for (idx_t index = 0; setting_aliases[index].alias; index++) {
 		names.emplace_back(setting_aliases[index].alias);
@@ -128,7 +148,7 @@ optional_ptr<const ConfigurationOption> DBConfig::GetOptionByIndex(idx_t target_
 	if (target_index >= GetOptionCount()) {
 		return nullptr;
 	}
-	return internal_options + target_index;
+	return &AllOptions()[target_index];
 }
 
 optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_index) {
@@ -139,13 +159,10 @@ optional_ptr<const ConfigurationAlias> DBConfig::GetAliasByIndex(idx_t target_in
 }
 
 static optional_ptr<const ConfigurationOption> FindOptionByName(const Identifier &name) {
-	// option name -> option, built once. Names must be lowercase (asserted at build);
-	// the lookup lowercases the input first. The array stays for index iteration.
-	static const absl::flat_hash_map<std::string_view, const ConfigurationOption *> option_index = [] {
-		absl::flat_hash_map<std::string_view, const ConfigurationOption *> m;
-		for (idx_t index = 0; internal_options[index].name; index++) {
-			D_ASSERT(absl::AsciiStrToLower(internal_options[index].name) == internal_options[index].name);
-			m.emplace(internal_options[index].name, &internal_options[index]);
+	static const absl::flat_hash_map<std::string, const ConfigurationOption *> option_index = [] {
+		absl::flat_hash_map<std::string, const ConfigurationOption *> m;
+		for (auto &option : AllOptions()) {
+			m.emplace(absl::AsciiStrToLower(option.name), &option);
 		}
 		return m;
 	}();
@@ -175,27 +192,19 @@ void DBConfig::SetOption(const ConfigurationOption &option, const Value &value) 
 
 void DBConfig::SetOptionByName(const Identifier &name, const Value &value) {
 	auto option = DBConfig::GetOptionByName(name);
+	if (!option) {
+		throw InvalidInputException("The following options were not recognized: %s", name.GetIdentifierName());
+	}
 	if (is_user_config) {
 		// for user config we just set the option in the `user_options`
-		options.user_options[option ? Identifier(option->name) : name] = value;
+		options.user_options[Identifier(option->name)] = value;
 	}
-	if (option) {
-		SetOption(*option, value);
-		return;
-	}
-
-	ExtensionOption extension_option;
-	if (TryGetExtensionOption(name, extension_option)) {
-		Value target_value = value.DefaultCastAs(extension_option.type);
-		SetOption(extension_option.setting_index.GetIndex(), std::move(target_value));
-	} else {
-		options.unrecognized_options[name] = value;
-	}
+	SetOption(*option, value);
 }
 
 void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option, const Value &value) {
 	Value input = value.DefaultCastAs(ParseLogicalType(option.parameter_type));
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// generic option
 		if (option.set_callback) {
 			SettingCallbackInfo info(*this, db);
@@ -213,7 +222,7 @@ void DBConfig::SetOption(optional_ptr<DatabaseInstance> db, const ConfigurationO
 }
 
 void DBConfig::ResetOption(optional_ptr<DatabaseInstance> db, const ConfigurationOption &option) {
-	if (option.default_value) {
+	if (option.IsGeneric()) {
 		// generic option
 		user_settings.ClearSetting(option.setting_idx.GetIndex());
 		return;
@@ -237,18 +246,6 @@ void DBConfig::SetOption(const Identifier &name, Value value) {
 		throw InternalException("Unrecognized option %s in DBConfig::SetOption", name);
 	}
 	SetOption(setting_index.GetIndex(), std::move(value));
-}
-
-void DBConfig::ResetOption(const ExtensionOption &extension_option) {
-	auto &default_value = extension_option.default_value;
-	auto setting_index = extension_option.setting_index.GetIndex();
-	if (!default_value.IsNull()) {
-		// Default is not NULL, override the setting
-		user_settings.SetUserSetting(setting_index, default_value);
-	} else {
-		// Otherwise just remove it from the 'set_variables' map
-		user_settings.ClearSetting(setting_index);
-	}
 }
 
 void DBConfig::ResetGenericOption(idx_t setting_index) {
@@ -351,56 +348,6 @@ LogicalType DBConfig::ParseLogicalType(std::string_view type) {
 	return type_id;
 }
 
-bool DBConfig::TryGetExtensionOption(const Identifier &name, ExtensionOption &result) const {
-	return user_settings.TryGetExtensionOption(name, result);
-}
-
-void DBConfig::AddExtensionOption(const Identifier &name, std::string description, LogicalType parameter,
-                                  const Value &default_value, set_option_callback_t function,
-                                  reset_option_callback_t reset_function, SetScope default_scope, bool no_reset_all,
-                                  bool rebind, bool refuses_null, SettingAccess access) {
-	ExtensionOption extension_option(std::move(description), std::move(parameter), function, default_value,
-	                                 default_scope, false, false);
-	extension_option.reset_function = reset_function;
-	extension_option.no_reset_all = no_reset_all;
-	extension_option.rebind = rebind;
-	extension_option.refuses_null = refuses_null;
-	extension_option.access = access;
-	auto setting_index = user_settings.AddExtensionOption(name, std::move(extension_option));
-	// copy over unrecognized options, if they match the new extension option
-	auto iter = options.unrecognized_options.find(name);
-	if (iter != options.unrecognized_options.end()) {
-		user_settings.SetUserSetting(setting_index, iter->second);
-		options.unrecognized_options.erase(iter);
-	}
-	if (!default_value.IsNull() && !user_settings.IsSet(setting_index)) {
-		// Default value is set, insert it into the 'set_variables' list
-		user_settings.SetUserSetting(setting_index, default_value);
-	}
-}
-
-void DBConfig::AddExtensionOption(const Identifier &name, std::string description, LogicalType parameter,
-                                  const Value &default_value, set_option_callback_t function, SetScope default_scope,
-                                  bool is_debug, bool is_deprecated) {
-	ExtensionOption extension_option(std::move(description), std::move(parameter), function, default_value,
-	                                 default_scope, is_debug, is_deprecated);
-	auto setting_index = user_settings.AddExtensionOption(name, std::move(extension_option));
-	// copy over unrecognized options, if they match the new extension option
-	auto iter = options.unrecognized_options.find(name);
-	if (iter != options.unrecognized_options.end()) {
-		user_settings.SetUserSetting(setting_index, iter->second);
-		options.unrecognized_options.erase(iter);
-	}
-	if (!default_value.IsNull() && !user_settings.IsSet(setting_index)) {
-		// Default value is set, insert it into the 'set_variables' list
-		user_settings.SetUserSetting(setting_index, default_value);
-	}
-}
-
-identifier_map_t<ExtensionOption> DBConfig::GetExtensionSettings() const {
-	return user_settings.GetExtensionSettings();
-}
-
 bool DBConfig::IsInMemoryDatabase(const char *database_path) {
 	if (!database_path) {
 		// Entirely empty
@@ -416,10 +363,6 @@ bool DBConfig::IsInMemoryDatabase(const char *database_path) {
 	return false;
 }
 
-std::string DBConfig::SystemObjectName(std::string_view name) const {
-	return absl::StrCat(options.system_object_prefix, name);
-}
-
 CastFunctionSet &DBConfig::GetCastFunctions() {
 	return type_manager->GetCastFunctions();
 }
@@ -433,23 +376,14 @@ TypeManager &DBConfig::GetTypeManager() {
 	return *type_manager;
 }
 
-CollationBinding &DBConfig::GetCollationBinding() {
-	return *collation_bindings;
-}
-
-IndexTypeSet &DBConfig::GetIndexTypes() {
-	return *index_types;
-}
-
-void DBConfig::SetDefaultMaxMemory() {
-	auto memory = GetSystemAvailableMemory(*file_system);
+idx_t DBConfig::DefaultMaxMemory(FileSystem &fs) {
+	const auto memory = GetSystemAvailableMemory(fs);
 	if (memory == DBConfigOptions().maximum_memory) {
 		// If GetSystemAvailableMemory returned the default, use it as is
-		options.maximum_memory = memory;
-	} else {
-		// Otherwise, use 80% of the available memory
-		options.maximum_memory = memory * 8 / 10;
+		return memory;
 	}
+	// Otherwise, use 80% of the available memory
+	return memory * 8 / 10;
 }
 
 void DBConfig::SetDefaultTempDirectory() {
@@ -485,30 +419,37 @@ void DBConfig::CheckLock(const Identifier &name) {
 }
 
 idx_t DBConfig::GetSystemMaxThreads(FileSystem &fs) {
-#ifdef DUCKDB_NO_THREADS
-	return 1;
-#else
 	idx_t physical_cores = std::thread::hardware_concurrency();
 #ifdef __linux__
 	if (const char *slurm_cpus = getenv("SLURM_CPUS_ON_NODE")) {
 		idx_t slurm_threads;
 		if (TryCast::Operation<string_t, idx_t>(string_t(slurm_cpus), slurm_threads)) {
-			return MaxValue<idx_t>(slurm_threads, 1);
+			return std::max<idx_t>(slurm_threads, 1);
 		}
 	}
-	return MaxValue<idx_t>(CGroups::GetCPULimit(fs, physical_cores), 1);
+	return std::max<idx_t>(CGroups::GetCPULimit(fs, physical_cores), 1);
 #else
-	return MaxValue<idx_t>(physical_cores, 1);
-#endif
+	return std::max<idx_t>(physical_cores, 1);
 #endif
 }
 
 idx_t DBConfig::GetSystemMaxAsyncThreads(FileSystem &fs) {
-#ifdef DUCKDB_NO_THREADS
-	return 0;
-#else
-	return MinValue<idx_t>(4 * GetSystemMaxThreads(fs), 256);
-#endif
+	return std::min<idx_t>(4 * GetSystemMaxThreads(fs), 256);
+}
+
+idx_t DBConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
+	if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
+		return options.http_client_pool_capacity;
+	}
+	auto &fs = *file_system;
+	auto capacity = std::min<idx_t>(std::max<idx_t>(2 * GetSystemMaxThreads(fs), 16), 256);
+	capacity = std::max<idx_t>(capacity, async_threads < 0 ? GetSystemMaxAsyncThreads(fs)
+	                                                       : NumericCast<idx_t>(async_threads));
+	struct rlimit limit;
+	if (getrlimit(RLIMIT_NOFILE, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
+		capacity = std::min<idx_t>(capacity, std::max<idx_t>(limit.rlim_cur / 8, 1));
+	}
+	return capacity;
 }
 
 idx_t DBConfig::GetSystemAvailableMemory(FileSystem &fs) {
@@ -635,6 +576,14 @@ SettingLookupResult DBConfig::TryGetCurrentUserSetting(idx_t setting_index, Valu
 }
 
 SettingLookupResult DBConfig::TryGetDefaultValue(optional_ptr<const ConfigurationOption> option, Value &result) {
+	if (option && option->get_default) {
+		auto value = option->get_default();
+		if (value.IsNull()) {
+			return SettingLookupResult();
+		}
+		result = std::move(value);
+		return SettingLookupResult(SettingScope::GLOBAL);
+	}
 	if (!option || !option->default_value) {
 		return SettingLookupResult();
 	}
@@ -657,10 +606,6 @@ SettingLookupResult DBConfig::TryGetCurrentSetting(const Identifier &key, Value 
 
 optional_idx DBConfig::TryGetSettingIndex(const Identifier &name,
                                           optional_ptr<const ConfigurationOption> &option) const {
-	auto extension_index = user_settings.TryGetExtensionSettingIndex(name);
-	if (extension_index.IsValid()) {
-		return extension_index;
-	}
 	option = GetOptionByName(name);
 	if (option) {
 		// built-in setting
@@ -691,20 +636,9 @@ OrderByNullType DBConfig::ResolveNullOrder(ClientContext &context, OrderType ord
 }
 
 std::string DBConfig::UserAgent() const {
-	const std::string_view version =
-	    options.product_version.empty() ? std::string_view(DuckDB::LibraryVersion()) : options.product_version;
-	const auto duckdb_api = Settings::Get<DuckDBAPISetting>(*this);
-	return absl::StrCat(absl::AsciiStrToLower(options.product_name), "/", version, "(", DuckDB::Platform(), ")",
-	                    duckdb_api.empty() ? "" : " ", duckdb_api, options.custom_user_agent.empty() ? "" : " ",
-	                    options.custom_user_agent);
-}
-
-ExtensionCallbackManager &DBConfig::GetCallbackManager() {
-	return *callback_manager;
-}
-
-const ExtensionCallbackManager &DBConfig::GetCallbackManager() const {
-	return *callback_manager;
+	return absl::StrCat("serenedb/", DuckDB::LibraryVersion(), "(", DuckDB::Platform(), ")",
+	                    options.client_name.empty() ? "" : " ", options.client_name,
+	                    options.custom_user_agent.empty() ? "" : " ", options.custom_user_agent);
 }
 
 std::string DBConfig::SanitizeAllowedPath(const std::string &path_p) const {
@@ -725,17 +659,10 @@ void DBConfig::AddAllowedConfig(const Identifier &config_name) {
 	if (always_disallowed_config.contains(config_name.GetIdentifierName())) {
 		throw InvalidInputException("Cannot include %s in allowed_configs", config_name);
 	}
-	// Validate that the config name refers to a known setting (built-in or extension)
-	// and resolve aliases to canonical names
 	auto option = GetOptionByName(config_name);
 	if (option) {
 		// Store the canonical name so alias lookups work in CheckLock
 		options.allowed_configs.insert(option->name);
-		return;
-	}
-	ExtensionOption extension_option;
-	if (TryGetExtensionOption(config_name, extension_option)) {
-		options.allowed_configs.insert(config_name);
 		return;
 	}
 	throw InvalidInputException("Unknown configuration option %s in allowed_configs", config_name);
@@ -815,22 +742,6 @@ bool DBConfig::CanAccessFile(const std::string &input_path, FileType type) {
 	}
 	D_ASSERT(absl::EndsWith(prefix, "/"));
 	return true;
-}
-
-void DBConfig::SetHTTPUtil(const std::shared_ptr<HTTPUtil> &new_http_util) {
-	http_transport_manager->SetHTTPUtil(new_http_util);
-}
-
-HTTPUtil &DBConfig::GetHTTPUtil() const {
-	return http_transport_manager->GetHTTPUtil();
-}
-
-HTTPTransportManager &DBConfig::GetHTTPTransportManager() {
-	return *http_transport_manager;
-}
-
-const HTTPTransportManager &DBConfig::GetHTTPTransportManager() const {
-	return *http_transport_manager;
 }
 
 } // namespace duckdb

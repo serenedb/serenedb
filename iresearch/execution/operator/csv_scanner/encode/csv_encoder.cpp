@@ -43,21 +43,19 @@ void CSVEncoderBuffer::Reset() {
 
 CSVEncoder::CSVEncoder(ClientContext &context_p, const std::string &encoding_name_to_find, idx_t buffer_size)
     : context(context_p) {
-	auto &config = DBConfig::GetConfig(context_p);
 	encoding_name = encoding_name_to_find;
-	auto function = config.GetEncodeFunction(encoding_name);
+	auto function = FindEncodingFunction(encoding_name);
 	if (!function) {
 		throw InvalidInputException(absl::StrCat(
 		    "The CSV Reader does not support the encoding: \"", encoding_name_to_find,
 		    "\"\nThe currently supported encodings are: \n",
-		    absl::StrJoin(config.GetLoadedEncodedFunctions(), "",
-		                  [](std::string *out, const std::reference_wrapper<EncodingFunction> &encoding_function) {
-			                  absl::StrAppend(out, "*  ", encoding_function.get().GetName(), "\n");
-		                  })));
+		    absl::StrJoin(EncodingFunctions(), "", [](std::string *out, const EncodingFunction &encoding_function) {
+			    absl::StrAppend(out, "*  ", encoding_function.GetName(), "\n");
+		    })));
 	}
 
 	const idx_t lookup_bytes = function->GetLookupBytes();
-	encoded_buffer.Initialize(MaxValue<idx_t>(buffer_size - buffer_size % 2, lookup_bytes + lookup_bytes % 2));
+	encoded_buffer.Initialize(std::max<idx_t>(buffer_size - buffer_size % 2, lookup_bytes + lookup_bytes % 2));
 	remaining_bytes_buffer.Initialize(function->GetBytesPerIteration());
 	encoding_function = function;
 }

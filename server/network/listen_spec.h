@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/network/asio_ns.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -29,7 +30,6 @@
 
 #include "network/pg/hba.h"
 #include "network/proxy_protocol.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::network {
 

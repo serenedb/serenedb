@@ -69,8 +69,12 @@ SELECT count(*) FROM reice_idx WHERE body @@ ts_phrase('pudge');
 count
 1
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reice_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -87,8 +91,12 @@ SELECT count(*) FROM reice_idx WHERE body @@ ts_phrase('pudge');
 count
 1
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action, files_changed, files_removed FROM sdb_reindex('reice_idx');
+SELECT action, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed	files_removed
 delta	0	0
@@ -111,8 +119,12 @@ count
 statement ok
 DELETE FROM reice_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action, files_added, files_removed FROM sdb_reindex('reice_idx');
+SELECT action, files_added, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_removed
 delta	0	0
@@ -129,8 +141,12 @@ SELECT count(*) FROM reice_idx WHERE body @@ ts_phrase('pudge');
 count
 2
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action FROM sdb_reindex('reice_idx');
+SELECT action FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action
 up_to_date
@@ -140,8 +156,12 @@ up_to_date
 statement count 1
 INSERT INTO reice_t VALUES (6, 'vedernikoff appends after deletes');
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action, files_changed, files_removed FROM sdb_reindex('reice_idx');
+SELECT action, files_changed, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed	files_removed
 delta	0	0
@@ -159,8 +179,12 @@ count
 statement ok
 DELETE FROM reice_t WHERE id = 1;
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action, files_added, files_removed FROM sdb_reindex('reice_idx');
+SELECT action, files_added, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_removed
 delta	0	0
@@ -176,8 +200,12 @@ count
 statement ok
 DELETE FROM reice_t WHERE id IN (3, 4);
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT action, files_changed FROM sdb_reindex('reice_idx');
+SELECT action, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed
 delta	2
@@ -199,8 +227,12 @@ count
 statement ok
 UPDATE reice_t SET body = 'pudge returns mid' WHERE id = 6;
 
+statement ok
+REINDEX INDEX reice_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reice_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	1	0	0
@@ -239,8 +271,12 @@ CREATE INDEX reice1_idx ON reice1_v USING inverted(id, body reice_en);
 statement ok
 DELETE FROM reice1_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX reice1_idx;
+
+
 query
-SELECT * FROM sdb_reindex('reice1_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice1_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -285,8 +321,12 @@ count
 statement ok
 DELETE FROM reice3_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX reice3_idx;
+
+
 query
-SELECT action, files_added, files_removed FROM sdb_reindex('reice3_idx');
+SELECT action, files_added, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_removed
 delta	0	0
@@ -309,8 +349,12 @@ id
 statement ok
 DELETE FROM reice3_t WHERE id = 1;
 
+statement ok
+REINDEX INDEX reice3_idx;
+
+
 query
-SELECT action, files_added, files_removed FROM sdb_reindex('reice3_idx');
+SELECT action, files_added, files_removed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'reice3_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_removed
 delta	0	0

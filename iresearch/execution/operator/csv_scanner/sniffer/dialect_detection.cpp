@@ -28,7 +28,7 @@ std::vector<ErrorData> ForEachCandidate(ClientContext &context, idx_t count, con
 			}
 		}
 	};
-	const idx_t tasks = MinValue<idx_t>(count, TaskScheduler::QueryThreads(context));
+	const idx_t tasks = std::min<idx_t>(count, TaskScheduler::QueryThreads(context));
 	if (tasks <= 1) {
 		run();
 		return errors;
@@ -303,8 +303,9 @@ void CSVSniffer::AnalyzeDialectCandidate(std::unique_ptr<CsvColumnCounter> scann
 	if (sniffed_column_counts.result_position > stats.rows_read) {
 		stats.rows_read = sniffed_column_counts.result_position;
 	}
-	if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding, ignore_errors,
-	                                        sniffed_column_counts[0].last_value_always_empty)) {
+	const bool first_last_value_empty =
+	    sniffed_column_counts.result_position == 0 || sniffed_column_counts[0].last_value_always_empty;
+	if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding, ignore_errors, first_last_value_empty)) {
 		max_columns_found_error = num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
 		// Not acceptable
 		return;
@@ -415,10 +416,9 @@ void CSVSniffer::AnalyzeDialectCandidate(std::unique_ptr<CsvColumnCounter> scann
 	                        consistent_rows == stats.best_consistent_rows && num_cols == max_columns_found;
 
 	// For our columns to match, we either don't have them manually set, or they match in value with the sniffed value
-	const bool columns_match_set =
-	    num_cols == set_columns.Size() ||
-	    (num_cols == set_columns.Size() + 1 && sniffed_column_counts[0].last_value_always_empty) ||
-	    !set_columns.IsSet();
+	const bool columns_match_set = num_cols == set_columns.Size() ||
+	                               (num_cols == set_columns.Size() + 1 && first_last_value_empty) ||
+	                               !set_columns.IsSet();
 
 	max_columns_found_error = num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
 
@@ -663,8 +663,8 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(CSVBufferManager &buffer_ma
 	buffer_manager.sniffing = sniffing;
 	const char *data = buffer->Ptr();
 	const idx_t size = buffer->actual_size;
-	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = MinValue(piece * 2, NEW_LINE_PIECE)) {
-		end = MinValue<idx_t>(size, end + piece);
+	for (idx_t end = 0, piece = NEW_LINE_FIRST_PIECE; end < size; piece = std::min(piece * 2, NEW_LINE_PIECE)) {
+		end = std::min<idx_t>(size, end + piece);
 		if (search.Feed(data, end, end == size)) {
 			break;
 		}

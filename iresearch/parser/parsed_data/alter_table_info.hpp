@@ -56,10 +56,11 @@ public:
 // Set Comment
 //===--------------------------------------------------------------------===//
 struct SetCommentInfo : public AlterInfo, public RoutineReference {
-	SetCommentInfo(CatalogType entry_catalog_type, Identifier entry_catalog, Identifier entry_schema,
-	               Identifier entry_name, Value new_comment_value_p, OnEntryNotFound if_not_found);
+	SetCommentInfo(CatalogType entry_catalog_type, QualifiedName qualified_name, Value new_comment_value_p,
+	               OnEntryNotFound if_not_found);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Value comment_value;
 
 public:
@@ -80,6 +81,7 @@ struct SetSchemaInfo : public AlterInfo, public RoutineReference {
 	SetSchemaInfo(CatalogType entry_catalog_type, const AlterEntryData &data, Identifier new_schema);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Identifier new_schema;
 
 public:
@@ -107,6 +109,7 @@ struct AlterPermissionsInfo : public AlterInfo, public RoutineReference {
 	bool cascade = false;
 	CatalogType default_objtype = CatalogType::INVALID;
 	bool all_in_schema = false;
+	bool is_domain = false;
 	RoleSpec new_owner;
 	idx_t new_owner_id = 0;
 	AclMode privileges = AclMode::NoRights;

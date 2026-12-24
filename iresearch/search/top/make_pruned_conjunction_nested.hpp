@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -227,6 +228,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
     irs::detail::FieldOf(clauses.front().terms.front(), nullptr));
   const bool posting_lead = clauses.front().terms.size() == 1;
   const auto size = clauses.size();
+  const auto walks = constants ? Walks::Never : Walks::Learned;
   return Resolve<P>(doc, [&]<typename Input> -> Root::ptr {
     using Leaf = PostingPrunedClause<Input>;
     using Group = probe::OrLeaves<Leaf, 0, true>;
@@ -251,7 +253,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
         return std::move(phrase_clauses[i]);
       }
       if (clause.constant != nullptr) {
-        return memory::make_managed<PrunedClauseImpl<Window>>(
+        return std::make_unique<PrunedClauseImpl<Window>>(
           std::piecewise_construct,
           std::forward_as_tuple(size_t{1},
                                 [&](fill::Erased& leaf, size_t) {
@@ -262,18 +264,18 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
       if (clause.terms.size() == 1) {
         const auto& posting = clause.terms.front();
         const auto& own = *posting.state.reader;
-        return memory::make_managed<PrunedClauseImpl<Leaf>>(
+        return std::make_unique<PrunedClauseImpl<Leaf>>(
           posting.state.cookie, doc, irs::detail::LayoutOf(own), segment, own,
           posting.Args(&ctx.fetcher));
       }
-      return memory::make_managed<PrunedClauseImpl<Group>>(clause.terms.size(),
-                                                           each(clause));
+      return std::make_unique<PrunedClauseImpl<Group>>(clause.terms.size(),
+                                                       each(clause));
     };
     const auto build = [&]<typename Lead, typename Others>(
                          auto&& lead, auto&& others_args) -> Root::ptr {
       if (excludes.empty() && exclude_filters.empty()) {
         return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
-                         utils::Empty>(ctx, ctx.fetcher, size,
+                         utils::Empty>(ctx, walks, ctx.fetcher, size,
                                        std::piecewise_construct,
                                        std::forward<decltype(lead)>(lead),
                                        others_args, std::forward_as_tuple());
@@ -284,22 +286,16 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
         [&]<typename Exclude>(auto&& negated) -> Root::ptr {
           return MakeShape<PrunedConjunction, Lead, Others, utils::Empty,
                            Exclude>(
-            ctx, ctx.fetcher, size, std::piecewise_construct,
+            ctx, walks, ctx.fetcher, size, std::piecewise_construct,
             std::forward<decltype(lead)>(lead), others_args,
             std::forward<decltype(negated)>(negated));
         });
     };
     const auto make = [&]<typename Lead>(auto&& lead) -> Root::ptr {
-      const auto erasing = [&]<typename Clause> {
-        return build.template operator()<Lead, PrunedLeaves<Clause>>(
+      if (constants || phrases) {
+        return build.template operator()<Lead, PrunedLeaves<ErasedClause>>(
           std::forward<decltype(lead)>(lead),
           [&](size_t i) { return std::make_tuple(erased(i + 1)); });
-      };
-      if (constants) {
-        return erasing.template operator()<ErasedClause>();
-      }
-      if (phrases) {
-        return erasing.template operator()<ErasedProbeClause>();
       }
       using Others = PrunedLeaves<Group>;
       return build.template operator()<Lead, Others>(

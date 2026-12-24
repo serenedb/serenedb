@@ -55,10 +55,14 @@ id	price
 5	99.95
 
 
-# NOTE: `WHERE note IS NULL` over a Nullable(String) column is intentionally not
-# asserted -- the vendored clickhouse-cpp (v2.6.2) mis-deserializes the null
-# bitmap for Nullable(String) against ClickHouse 24.8 (Nullable numeric types
-# decode correctly). Tracked as a known connector limitation to fix in the lib.
+query
+SELECT id FROM clickhouse_scan('host=${CHHOST} port=${CHPORT} user=default', 'chtest', 'widgets')
+WHERE note IS NULL
+ORDER BY id;
+----
+id
+2
+4
 
 
 # AND combination (WHERE name = 'gadget' AND price > 10).

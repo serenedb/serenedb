@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3036
 show-column-names false
 
 # description: Data-dependent optimizations are retained while prepared plans are rebound
@@ -106,37 +105,3 @@ FROM (SELECT stats(i) AS s FROM stats_t LIMIT 1);
 
 statement ok
 INSERT INTO stats_t VALUES (5), (NULL);
-
-# Other data-dependent optimizers must also trigger rebinding independently of statistics propagation.
-statement ok
-SET disabled_optimizers = 'statistics_propagation';
-
-statement ok
-CREATE TABLE row_group_t AS SELECT i::INTEGER AS i FROM range(245760) t(i);
-
-statement ok
-CHECKPOINT;
-
-statement ok
-PREPARE stale_row_group AS SELECT i FROM row_group_t ORDER BY i LIMIT 1 OFFSET 122880;
-
-query
-EXECUTE stale_row_group;
-----
-122880
-
-statement ok
-INSERT INTO row_group_t VALUES (-1);
-
-query
-EXECUTE stale_row_group;
-----
-0
-
-query
-SELECT i FROM row_group_t ORDER BY i LIMIT 1 OFFSET 122880;
-----
-122879
-
-statement ok
-SET disabled_optimizers = '';

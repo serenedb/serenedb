@@ -14,10 +14,6 @@
 
 namespace duckdb {
 
-static std::string IdentifierPathToSQL(const std::vector<Identifier> &path) {
-	return absl::StrJoin(path, ".", SQLIdentifierFormatter());
-}
-
 static std::string DottedNameToSQL(std::string_view name) {
 	if (name.empty()) {
 		return {};
@@ -25,9 +21,13 @@ static std::string DottedNameToSQL(std::string_view name) {
 	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
 }
 
-static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures) {
+static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures,
+                                           bool is_domain) {
 	if (type == CatalogType::MACRO_ENTRY) {
 		return ParseInfo::RoutineKeyword(include_functions, include_procedures);
+	}
+	if (is_domain) {
+		return "DOMAIN";
 	}
 	return ParseInfo::TypeToString(type);
 }
@@ -108,11 +108,9 @@ std::string ChangeOwnershipInfo::ToString() const {
 //===--------------------------------------------------------------------===//
 // SetCommentInfo
 //===--------------------------------------------------------------------===//
-SetCommentInfo::SetCommentInfo(CatalogType entry_catalog_type, Identifier entry_catalog_p, Identifier entry_schema_p,
-                               Identifier entry_name_p, Value new_comment_value_p, OnEntryNotFound if_not_found)
-    : AlterInfo(AlterType::SET_COMMENT,
-                QualifiedName(std::move(entry_catalog_p), std::move(entry_schema_p), std::move(entry_name_p)),
-                if_not_found),
+SetCommentInfo::SetCommentInfo(CatalogType entry_catalog_type, QualifiedName qualified_name, Value new_comment_value_p,
+                               OnEntryNotFound if_not_found)
+    : AlterInfo(AlterType::SET_COMMENT, std::move(qualified_name), if_not_found),
       entry_catalog_type(entry_catalog_type), comment_value(std::move(new_comment_value_p)) {
 }
 
@@ -122,16 +120,17 @@ CatalogType SetCommentInfo::GetCatalogType() const {
 
 std::unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 	auto result =
-	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName().Catalog(), GetQualifiedName().Schema(),
-	                              GetQualifiedName().Name(), comment_value, if_not_found);
+	    std::make_unique<SetCommentInfo>(entry_catalog_type, GetQualifiedName(), comment_value, if_not_found);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetCommentInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("COMMENT ON ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
-	                    " ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	return absl::StrCat("COMMENT ON ",
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
 	                    ";");
 }
@@ -154,12 +153,14 @@ CatalogType SetSchemaInfo::GetCatalogType() const {
 std::unique_ptr<AlterInfo> SetSchemaInfo::Copy() const {
 	auto result = std::make_unique<SetSchemaInfo>(entry_catalog_type, GetAlterEntryData(), new_schema);
 	static_cast<RoutineReference &>(*result) = *this;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
 std::string SetSchemaInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
-	return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures), " ",
+	return absl::StrCat("ALTER ",
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
@@ -213,6 +214,7 @@ std::unique_ptr<AlterInfo> AlterPermissionsInfo::Copy() const {
 	result->target_roles = target_roles;
 	result->default_schemas = default_schemas;
 	result->default_scopes = default_scopes;
+	result->is_domain = is_domain;
 	return std::move(result);
 }
 
@@ -223,7 +225,8 @@ static std::string_view GrantTargetToSQL(const AlterPermissionsInfo &info) {
 	case CatalogType::FOREIGN_SERVER_ENTRY:
 		return "FOREIGN SERVER";
 	default:
-		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures);
+		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures,
+		                          info.is_domain);
 	}
 }
 
@@ -247,7 +250,8 @@ std::string AlterPermissionsInfo::ToString() const {
 		                                                                  object.has_func_args));
 	                      });
 	if (!new_owner.empty()) {
-		return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+		return absl::StrCat("ALTER ",
+		                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain),
 		                    if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ", targets, " OWNER TO ",
 		                    new_owner.ToString(), ";");
 	}
@@ -266,11 +270,11 @@ std::string AlterPermissionsInfo::ToString() const {
 	std::string_view object_suffix;
 	std::string_view object_targets;
 	if (default_privileges) {
-		object_keyword = TargetKeywordToSQL(default_objtype, true, false);
+		object_keyword = TargetKeywordToSQL(default_objtype, true, false, false);
 		object_suffix = "S";
 	} else if (all_in_schema) {
 		all = "ALL ";
-		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures);
+		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain);
 		object_suffix = "S IN SCHEMA ";
 		object_targets = targets;
 	} else {
@@ -733,7 +737,8 @@ std::string ChangeColumnTypeInfo::ToString() const {
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA), " ALTER COLUMN ",
 	                    IdentifierPathToSQL(column_path), " TYPE ",
 	                    target_type.IsValid() ? target_type.ToString() : std::string(), collation.empty() ? "" : " COLLATE ",
-	                    collation, expression ? " USING " : "", expression ? expression->ToString() : std::string(), ";");
+	                    collation.empty() ? std::string() : SQLIdentifier::ToString(collation),
+	                    expression ? " USING " : "", expression ? expression->ToString() : std::string(), ";");
 }
 
 //===--------------------------------------------------------------------===//

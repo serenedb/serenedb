@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test batch-indexed direct CTE input for Parquet writes
@@ -14,7 +10,7 @@ statement ok
 PRAGMA threads=4;
 
 statement ok
-CREATE TABLE cte_parquet_source AS SELECT i FROM range(1000000) t(i);
+CREATE VIEW cte_parquet_source AS SELECT i FROM range(1000000) t(i);
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -26,12 +22,14 @@ COPY (
 	SELECT i FROM c
 ) TO '${__TEST_DIR__}/cte_batch_exchange.parquet' (FORMAT parquet);
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: DIRECT.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
 
 query
 SELECT count(*), min(i), max(i)
 FROM read_parquet('${__TEST_DIR__}/cte_batch_exchange.parquet');
 ----
+count	min	max
 1000000	0	999999
 
 query
@@ -39,6 +37,7 @@ SELECT row_group_num_rows
 FROM parquet_metadata('${__TEST_DIR__}/cte_batch_exchange.parquet')
 ORDER BY row_group_id;
 ----
+row_group_num_rows
 122880
 122880
 122880
@@ -63,12 +62,14 @@ COPY (
 	SELECT i FROM second
 ) TO '${__TEST_DIR__}/cte_nested_batch_exchange.parquet' (FORMAT parquet);
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Fanout Mode: DIRECT.*Scan Mode: BATCH.*
 
 query
 SELECT count(*), min(i), max(i)
 FROM read_parquet('${__TEST_DIR__}/cte_nested_batch_exchange.parquet');
 ----
+count	min	max
 1000000	0	999999
 
 query
@@ -79,4 +80,5 @@ FROM (
 )
 WHERE i != expected;
 ----
+count
 0

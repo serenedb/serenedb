@@ -1,11 +1,13 @@
 #include "iresearch/main/appender.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/database.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -35,9 +37,9 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	}
 	// length-prefix the scan name so that different name pairs can't produce the same key
 	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
-	auto key = absl::StrCat("CSV_REJECTS_TABLE_CACHE_ENTRY_", upper_scan.size(), "_", upper_scan, "_",
-	                        absl::AsciiStrToUpper(rejects_error));
-	auto &cache = ObjectCache::GetObjectCache(context);
+	const auto key = absl::StrCat(upper_scan.size(), "_", upper_scan, "_", absl::AsciiStrToUpper(rejects_error));
+	auto &cache = GlobalObjectCache::Get();
+	const GlobalObjectCache::Handle instance {*context.db};
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 	auto rejects_scan_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_scan),
@@ -45,7 +47,10 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	auto rejects_error_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
-	if ((rejects_scan_exist || rejects_error_exist) && !cache.Get<CSVRejectsTable>(key)) {
+	if (rejects_scan_exist || rejects_error_exist) {
+		if (auto existing = cache.Get<CSVRejectsTable>(instance, key)) {
+			return existing;
+		}
 		throw BinderException(absl::StrCat(
 		    rejects_scan_exist ? "Reject Scan Table name \"" : "",
 		    rejects_scan_exist ? rejects_scan : std::string_view {},
@@ -56,7 +61,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
-	return cache.GetOrCreate<CSVRejectsTable>(key, rejects_scan, rejects_error);
+	return cache.GetOrCreate<CSVRejectsTable>(instance, key, rejects_scan, rejects_error);
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {
@@ -76,7 +81,7 @@ idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, id
 		return entry->second;
 	}
 	const idx_t base = next_file_index;
-	next_file_index += MaxValue<idx_t>(file_count, 1);
+	next_file_index += std::max<idx_t>(file_count, 1);
 	scan_file_index_base.emplace(scan_key, base);
 	return base;
 }
@@ -99,7 +104,7 @@ void CSVRejectsTable::InitializeTable(ClientContext &context, const ReadCSVData 
 	order_errors.SetValue(5, "INVALID ENCODING");
 	order_errors.SetValue(6, "INVALID STATE");
 
-	LogicalType enum_type = LogicalType::ENUM(enum_name, order_errors, number_of_accepted_errors);
+	LogicalType enum_type = LogicalType::ENUM(order_errors, number_of_accepted_errors);
 	auto type_info = std::make_unique<CreateTypeInfo>(enum_name, enum_type);
 	type_info->SetQualifiedName(
 	    QualifiedName(Identifier::TempCatalog(), *catalog.GetDefaultSchema(), Identifier(enum_name)));

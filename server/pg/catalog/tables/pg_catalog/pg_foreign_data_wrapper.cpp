@@ -23,6 +23,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 
+using irs::pg::SystemObject;
+
 namespace sdb::pg {
 namespace {
 

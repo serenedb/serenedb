@@ -386,6 +386,17 @@ optional_ptr<CatalogEntry> Catalog::CreateSubscription(CatalogTransaction transa
 	throw NotImplementedException("CREATE SUBSCRIPTION is not supported by a %s catalog", GetCatalogType());
 }
 
+void Catalog::Vacuum(ClientContext &context, const VacuumOptions &options, optional_ptr<CatalogEntry> target) {
+}
+
+void Catalog::Reindex(ClientContext &context, const QualifiedName &index) {
+	throw NotImplementedException("REINDEX is not supported by a %s catalog", GetCatalogType());
+}
+
+void Catalog::ExecuteJob(ClientContext &context, CatalogEntry &job) {
+	throw NotImplementedException("EXECUTE JOB is not supported by a %s catalog", GetCatalogType());
+}
+
 void Catalog::DropRole(CatalogTransaction transaction, const DropInfo &info) {
 	throw NotImplementedException("DROP ROLE is not supported by a %s catalog", GetCatalogType());
 }
@@ -523,11 +534,6 @@ optional_ptr<SchemaCatalogEntry> Catalog::GetSchema(NoCheckTag, ClientContext &c
 	EntryLookupInfo schema_lookup(CatalogType::SCHEMA_ENTRY, QualifiedName(catalog_name, Identifier(), schema));
 	return FindSchema(retriever, schema_lookup, if_not_found).schema;
 }
-
-struct SchemaPathCandidateList {
-	std::vector<std::vector<Identifier>> candidates;
-	std::string parse_error;
-};
 
 optional_ptr<SchemaCatalogEntry>
 Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,
@@ -789,11 +795,6 @@ CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context,
 	for (auto &option : DBConfig::GetOptionNames()) {
 		if (visible(option)) {
 			potential_names.push_back(option);
-		}
-	}
-	for (auto &entry : DBConfig::GetConfig(context).GetExtensionSettings()) {
-		if (visible(entry.first)) {
-			potential_names.push_back(entry.first);
 		}
 	}
 	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
@@ -1502,9 +1503,16 @@ std::vector<std::reference_wrapper<SchemaCatalogEntry>> Catalog::GetSchemas(Clie
 	return GetSchemas(retriever, catalog_name);
 }
 
+static bool HoldsAny(Catalog &catalog, std::initializer_list<CatalogType> types) {
+	return types.size() == 0 || absl::c_any_of(types, [&](CatalogType type) {
+		       return catalog.CatalogTypeLookupRule(type) != CatalogLookupBehavior::NEVER_LOOKUP;
+	       });
+}
+
 std::vector<std::reference_wrapper<SchemaCatalogEntry>>
 Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidden,
-                       const std::function<bool(AttachedDatabase &)> &needs_database) {
+                       const std::function<bool(AttachedDatabase &)> &needs_database,
+                       std::initializer_list<CatalogType> listed) {
 	auto &context = retriever.GetContext();
 	std::vector<std::reference_wrapper<SchemaCatalogEntry>> result;
 
@@ -1526,6 +1534,9 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 		std::vector<std::reference_wrapper<SchemaCatalogEntry>> new_schemas;
 		try {
 			auto &db = meta_transaction.UseDatabase(database);
+			if (!HoldsAny(db.GetCatalog(), listed)) {
+				continue;
+			}
 			new_schemas = db.GetCatalog().GetSchemas(context);
 		} catch (const InterruptException &) {
 			throw;
@@ -1598,7 +1609,7 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 std::vector<std::reference_wrapper<CatalogEntry>> Catalog::GetAllEntries(const CatalogEntryRetriever &retriever,
                                                        CatalogType catalog_type) {
 	std::vector<std::reference_wrapper<CatalogEntry>> result;
-	auto schemas = GetAllSchemas(retriever);
+	auto schemas = GetAllSchemas(retriever, false, nullptr, {catalog_type});
 	for (const auto &schema_ref : schemas) {
 		ScanListedEntries(retriever, schema_ref.get(), catalog_type,
 		                  [&](CatalogEntry &entry) { result.push_back(entry); });
@@ -1829,11 +1840,9 @@ void Catalog::OnDetach(ClientContext &context) {
 }
 
 bool Catalog::HasConflictingAttachOptions(const std::string &path, const AttachOptions &options) {
-	auto const db_type = options.db_type.empty() ? "duckdb" : options.db_type;
-	// Normalize through the extension alias table so that equivalent forms
-	auto canonical_actual = StorageExtension::ApplyAlias(GetCatalogType());
-	auto canonical_requested = StorageExtension::ApplyAlias(db_type);
-	return GetDBPath() != path || !absl::EqualsIgnoreCase(canonical_actual, canonical_requested);
+	const auto catalog_type = GetCatalogType();
+	return GetDBPath() != path || !absl::EqualsIgnoreCase(StorageExtension::ApplyAlias(catalog_type),
+	                                                      StorageExtension::ApplyAlias(options.db_type));
 }
 
 } // namespace duckdb

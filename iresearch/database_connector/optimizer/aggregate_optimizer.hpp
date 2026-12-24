@@ -3,7 +3,7 @@
 #include <string>
 
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/optimizer/optimizer_extension.hpp"
+#include "iresearch/optimizer/optimizer_pass.hpp"
 
 #include "iresearch/database_connector/query/query_writer.hpp"
 

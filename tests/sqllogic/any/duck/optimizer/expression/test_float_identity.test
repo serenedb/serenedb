@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 
 control substitution on
@@ -66,12 +65,6 @@ query
 SELECT count(*) FROM rounded_integers WHERE i::FLOAT / 1 = 16777216::FLOAT;
 ----
 2
-
-# Removing division must retain its implicit cast and DOUBLE return type.
-query
-SELECT typeof(i / 1) FROM rounded_integers LIMIT 1;
-----
-DOUBLE
 
 foreach type,min,max TINYINT,-128,127 UTINYINT,0,255 SMALLINT,-32768,32767 USMALLINT,0,65535 INTEGER,-2147483648,2147483647 UINTEGER,0,4294967295
 

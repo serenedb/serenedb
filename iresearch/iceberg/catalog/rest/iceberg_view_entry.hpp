@@ -9,7 +9,7 @@ class UnsupportedIcebergViewEntry : public ViewCatalogEntry {
 public:
 	UnsupportedIcebergViewEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateViewInfo &info, std::string reason);
 	const SelectStatement &GetQuery() override;
-	void BindView(ClientContext &context, BindViewAction action) override;
+	void BindView(ClientContext &context) override;
 	std::unique_ptr<CreateInfo> GetInfo() const override;
 	std::unique_ptr<CatalogEntry> Copy(ClientContext &context) const override;
 	std::string ToSQL() const override;

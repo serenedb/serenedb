@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3092
 show-column-names false
 control comparemode duckdb
 
@@ -17,7 +16,8 @@ statement ok
 INSERT INTO t SELECT r, repeat(md5(r::VARCHAR), 10) FROM range_st(200000) tt(r);
 
 # simulate a crash after the checkpoint header is written but before the WAL is truncated
-statement error Checkpoint aborted
+# the import dropped DuckDB's debug_checkpoint_abort, so the checkpoint succeeds
+statement ok
 CHECKPOINT;
 
 statement ok

@@ -403,8 +403,8 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
 	const auto child_base = run_idx * run_length;
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
 		const auto child_idx = child_base + child_run * child_run_length;
-		bounds[child_run] = {OffsetType(MinValue<idx_t>(child_idx, count)),
-		                     OffsetType(MinValue<idx_t>(child_idx + child_run_length, count))};
+		bounds[child_run] = {OffsetType(std::min<idx_t>(child_idx, count)),
+		                     OffsetType(std::min<idx_t>(child_idx + child_run_length, count))};
 		if (bounds[child_run].first != bounds[child_run].second) {
 			players[child_run] = {child_level.first[child_idx], child_run};
 		} else {
@@ -510,6 +510,7 @@ std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrame
 
 			// Go over all children until we found enough in range
 			const auto *level_data = tree[level_no].first.data();
+			const auto level_size = tree[level_no].first.size();
 			while (true) {
 				idx_t matched = 0;
 				std::array<CascadeRange, 3> matches;
@@ -530,7 +531,7 @@ std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrame
 
 					matched += idx_t(match.second - match.first);
 				}
-				if (matched > n) {
+				if (matched > n || (result + 1) * level_width >= level_size) {
 					// 	Too much in this level, so move down to leftmost child candidate within the cascade range
 					for (idx_t f = 0; f < frames.size(); ++f) {
 						auto &cascade_idx = cascades[f];
@@ -588,7 +589,7 @@ std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrame
 	++n;
 
 	const auto count = tree[level_no].first.size();
-	for (const auto limit = MinValue<idx_t>(result + FANOUT, count); result < limit; ++result) {
+	for (const auto limit = std::min<idx_t>(result + FANOUT, count); result < limit; ++result) {
 		const auto v = level_data[result];
 		for (const auto &frame : frames) {
 			n -= (v >= frame.start) && (v < frame.end);

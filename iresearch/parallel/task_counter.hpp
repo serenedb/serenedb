@@ -18,12 +18,12 @@ public:
 	    : scheduler(scheduler_p), token(scheduler_p.CreateProducer()), task_count(0), tasks_completed(0) {
 	}
 
-	virtual void AddTask(std::shared_ptr<Task> task) {
+	void AddTask(std::shared_ptr<Task> task) {
 		++task_count;
 		scheduler.ScheduleTask(*token, std::move(task));
 	}
 
-	virtual void FinishTask() const {
+	void FinishTask() const {
 		++tasks_completed;
 	}
 

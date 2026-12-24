@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3010
 show-column-names false
 control comparemode duckdb
 
@@ -12,18 +11,29 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE all_types AS FROM test_all_types();
 
-query rowsort all_types_first
+# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
+statement error
 SELECT * FROM all_types LIMIT 1
 ----
+db error: ERROR: Type 'BIGNUM' is not supported
 
-query rowsort all_types_first
+
+# as above
+statement error
 SELECT FIRST(COLUMNS(*)) FROM all_types
 ----
+db error: ERROR: Type 'BIGNUM' is not supported
 
-query rowsort all_types_last
+
+# as above
+statement error
 SELECT * FROM all_types LIMIT 1 OFFSET 2
 ----
+db error: ERROR: Type 'BIGNUM' is not supported
 
-query rowsort all_types_last
+
+# as above
+statement error
 SELECT LAST(COLUMNS(*)) FROM all_types
 ----
+db error: ERROR: Type 'BIGNUM' is not supported

@@ -106,6 +106,17 @@ idx_t TupleDataAllocator::HeapBlockCount() const {
 	return heap_blocks.size();
 }
 
+idx_t TupleDataAllocator::GetBlockAllocationSize() const {
+	idx_t result = 0;
+	for (const auto &block : row_blocks) {
+		result += block.capacity;
+	}
+	for (const auto &block : heap_blocks) {
+		result += block.capacity;
+	}
+	return result;
+}
+
 void TupleDataAllocator::SetPartitionIndex(const idx_t index) {
 	D_ASSERT(!partition_index.IsValid());
 	D_ASSERT(row_blocks.empty() && heap_blocks.empty());
@@ -124,7 +135,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 	D_ASSERT(count != 0);
 	auto &chunks = segment.chunks;
 	if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
-		chunks.push_back(stl_allocator->MakeUnsafePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
+		chunks.push_back(stl_allocator->MakePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
 	}
 	auto &chunk = *chunks.back();
 	D_ASSERT(chunk.count + count <= STANDARD_VECTOR_SIZE);
@@ -150,7 +161,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 				chunks.pop_back();
 			}
 		};
-		auto part_ptr = stl_allocator->MakeUnsafePtr<TupleDataChunkPart>(chunk.lock.get());
+		auto part_ptr = stl_allocator->MakePtr<TupleDataChunkPart>(chunk.lock.get());
 		part_ptr->row_block_index = row_block_index;
 		part_ptr->row_block_offset = NumericCast<uint32_t>(row_block.size);
 		part_ptr->count = 0;
@@ -168,10 +179,12 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 		}
 		part->total_heap_size += heap_size;
 		heap_block.size += heap_size;
+		heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
 	}
 	part->count += NumericCast<uint32_t>(count);
 	chunk.count += count;
 	row_block.size += count * row_width;
+	row_block.handle->GetMemory().SetUsedSize(row_block.size);
 	segment.count += count;
 	segment.data_size += count * row_width + heap_size;
 	cursor.rows.committed_end = cursor.rows.next;
@@ -195,11 +208,11 @@ void TupleDataAllocator::AdvanceCursor(TupleDataSegment &segment, TupleDataPinSt
 		    STANDARD_VECTOR_SIZE - (chunks.empty() ? 0 : chunks.back()->count % STANDARD_VECTOR_SIZE);
 		const auto block = PinRowBlock(pin_state, NumericCast<uint32_t>(row_blocks.size() - 1)).GetDataMutable();
 		cursor.rows.Assign(block + row_block.size,
-		                   MinValue(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
+		                   std::min(row_block.RemainingCapacity(row_width), chunk_rows) * row_width);
 	}
 	if (heap_size > cursor.heap.Free()) {
 		if (heap_blocks.empty() || heap_blocks.back().RemainingCapacity() < heap_size) {
-			CreateHeapBlock(segment, pin_state, MaxValue(buffer_manager.GetBlockSize(), heap_size));
+			CreateHeapBlock(segment, pin_state, std::max(buffer_manager.GetBlockSize(), heap_size));
 		}
 		const auto &heap_block = heap_blocks.back();
 		const auto block = PinHeapBlock(pin_state, NumericCast<uint32_t>(heap_blocks.size() - 1)).GetDataMutable();
@@ -571,24 +584,18 @@ void TupleDataAllocator::FindHeapPointers(TupleDataChunkState &chunk_state, Sele
 				const auto &row_location = row_locations[idx] + base_col_offset;
 				D_ASSERT(FlatVector::GetData<idx_t>(chunk_state.heap_sizes)[idx] != 0);
 
-				// We always serialize a NullValue<string_t>, which isn't inlined if this build flag is enabled
-				// So we need to grab the pointer from here even if the string is NULL
-#ifndef DUCKDB_DEBUG_NO_INLINE
 				const auto valid =
 				    all_valid ||
 				    ValidityBytes::RowIsValid(
 				        ValidityBytes(row_location, column_count).GetValidityEntryUnsafe(entry_idx), idx_in_entry);
 				if (valid) {
-#endif
 					const auto string_location = row_location + col_offset;
 					if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH) {
 						const auto string_ptr_location = string_location + string_t::HEADER_SIZE;
 						heap_locations[idx] = Load<data_ptr_t>(string_ptr_location);
 						continue;
 					}
-#ifndef DUCKDB_DEBUG_NO_INLINE
 				}
-#endif
 				not_found.set_index(next_not_found_count++, idx);
 			}
 			not_found_count = next_not_found_count;

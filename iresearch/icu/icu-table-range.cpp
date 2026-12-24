@@ -3,7 +3,7 @@
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
@@ -117,6 +117,7 @@ struct ICUTableRange {
 	template <bool GENERATE_SERIES>
 	static void GenerateRangeDateTimeParameters(DataChunk &input, idx_t row_id, ICURangeLocalState &result) {
 		input.Flatten();
+		result.empty_range = false;
 		for (idx_t c = 0; c < input.ColumnCount(); c++) {
 			if (FlatVector::IsNull(input.data[c], row_id)) {
 				result.start = timestamp_tz_t::epoch();
@@ -137,14 +138,11 @@ struct ICUTableRange {
 			throw BinderException("RANGE with infinite bounds is not supported");
 		}
 
-		if (result.increment.months == 0 && result.increment.days == 0 && result.increment.micros == 0) {
+		constexpr interval_t ZERO {0, 0, 0};
+		if (result.increment == ZERO) {
 			throw BinderException("interval cannot be 0!");
 		}
-		// all elements should point in the same direction
-		if (result.increment.months > 0 || result.increment.days > 0 || result.increment.micros > 0) {
-			if (result.increment.months < 0 || result.increment.days < 0 || result.increment.micros < 0) {
-				throw BinderException("RANGE with composite interval that has mixed signs is not supported");
-			}
+		if (result.increment > ZERO) {
 			result.greater_than_check = true;
 			if (result.start > result.end) {
 				result.empty_range = true;
@@ -192,7 +190,7 @@ struct ICUTableRange {
 			return 0;
 		}
 		auto fraction = (static_cast<double>(state.current.load(std::memory_order_relaxed)) - start) / range;
-		return 100.0 * MaxValue<double>(MinValue<double>(fraction, 1.0), 0.0);
+		return 100.0 * std::max<double>(0.0, std::min<double>(1.0, fraction));
 	}
 
 	static std::unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {
@@ -258,7 +256,7 @@ struct ICUTableRange {
 		}
 	}
 
-	static void AddICUTableRangeFunction(ExtensionLoader &loader) {
+	static void AddICUTableRangeFunction(BuiltinFunctions &loader) {
 		const auto timestamps = FunctionSignature()
 		                            .AddPositionalOnly("start", LogicalType::TIMESTAMP_TZ)
 		                            .AddPositionalOnly("stop", LogicalType::TIMESTAMP_TZ)
@@ -271,7 +269,7 @@ struct ICUTableRange {
 		range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 		range.AddFunction(range_function);
 
-		loader.RegisterFunction(range);
+		loader.AddFunction(range);
 
 		// generate_series: similar to range, but inclusive instead of exclusive bounds on the RHS
 		TableFunctionSet generate_series("generate_series");
@@ -283,11 +281,11 @@ struct ICUTableRange {
 		generate_series_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 		generate_series.AddFunction(generate_series_function);
 
-		loader.RegisterFunction(generate_series);
+		loader.AddFunction(generate_series);
 	}
 };
 
-void RegisterICUTableRangeFunctions(ExtensionLoader &loader) {
+void RegisterICUTableRangeFunctions(BuiltinFunctions &loader) {
 	ICUTableRange::AddICUTableRangeFunction(loader);
 }
 

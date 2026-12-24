@@ -1,12 +1,11 @@
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
 #include "iresearch/main/appender.hpp"
-#include "iresearch/common/multi_file/multi_file_function.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 
 #include <absl/algorithm/container.h>
@@ -357,7 +356,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, LinesPerBou
 
 CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t column_idx_p, std::string csv_row_p,
                    LinesPerBoundary error_info_p, idx_t row_byte_position, optional_idx byte_position_p,
-                   const CSVReaderOptions &reader_options, const std::string &fixes, const String &current_path)
+                   const CSVReaderOptions &reader_options, const std::string &fixes, std::string_view current_path)
     : error_message(std::move(error_message_p)), type(type_p), column_idx(column_idx_p), csv_row(std::move(csv_row_p)),
       error_info(error_info_p), row_byte_position(row_byte_position), byte_position(byte_position_p) {
 	// What were the options
@@ -368,7 +367,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t colum
 	if (reader_options.rejects_line_size_limit > 0 && csv_row.size() > reader_options.rejects_line_size_limit) {
 		csv_row.erase(csv_row.begin() + NumericCast<int64_t>(reader_options.rejects_line_size_limit), csv_row.end());
 		// truncating might add invalid UTF8 at the tail end - make it valid again
-		csv_row.resize(Utf8Proc::MakeValid(csv_row.data(), csv_row.size(), '.'));
+		csv_row.resize(irs::utf8_utils::MakeValid(csv_row.data(), csv_row.size(), '.'));
 	}
 	full_error_message = absl::StrCat(error_message, "\n", fixes, "\n", reader_options.ToString(current_path), "\n");
 }
@@ -400,7 +399,7 @@ void CSVError::RemoveNewLine(std::string &error) {
 
 CSVError CSVError::CastError(const CSVReaderOptions &options, const std::string &column_name, std::string &cast_error,
                              idx_t column_idx, std::string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,
-                             optional_idx byte_position, LogicalTypeId type, const String &current_path) {
+                             optional_idx byte_position, LogicalTypeId type, std::string_view current_path) {
 	auto error = absl::StrCat("Error when converting column \"", column_name, "\". ", cast_error, "\n");
 	const auto type_name = magic_enum::enum_name(type);
 	const auto how_to_fix_it =
@@ -424,7 +423,7 @@ CSVError CSVError::CastError(const CSVReaderOptions &options, const std::string 
 }
 
 CSVError CSVError::LineSizeError(const CSVReaderOptions &options, LinesPerBoundary error_info, std::string &csv_row,
-                                 idx_t byte_position, const String &current_path) {
+                                 idx_t byte_position, std::string_view current_path) {
 	auto error = absl::StrCat("Maximum line size of ", options.maximum_line_size.GetValue(),
 	                          " bytes exceeded. Actual Size:", csv_row.size(), " bytes.\n");
 	const auto how_to_fix_it = absl::StrCat(
@@ -436,7 +435,7 @@ CSVError CSVError::LineSizeError(const CSVReaderOptions &options, LinesPerBounda
 
 CSVError CSVError::InvalidState(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
                                 std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-                                const String &current_path) {
+                                std::string_view current_path) {
 	std::string how_to_fix_it;
 	if (options.dialect_options.state_machine_options.strict_mode.GetValue()) {
 		how_to_fix_it = absl::StrCat("Possible fixes:\n", kDisableStrictModeFix);
@@ -523,7 +522,7 @@ CSVError CSVError::SniffingError(const CSVReaderOptions &options, const std::str
 
 CSVError CSVError::UnterminatedQuotesError(const CSVReaderOptions &options, idx_t current_column,
                                            LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-                                           optional_idx byte_position, const String &current_path) {
+                                           optional_idx byte_position, std::string_view current_path) {
 	const auto how_to_fix_it =
 	    absl::StrCat("Possible fixes:\n",
 	                 options.dialect_options.state_machine_options.strict_mode.GetValue() ? kDisableStrictModeFix : "",
@@ -535,7 +534,7 @@ CSVError CSVError::UnterminatedQuotesError(const CSVReaderOptions &options, idx_
 
 CSVError CSVError::IncorrectColumnAmountError(const CSVReaderOptions &options, idx_t actual_columns,
                                               LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-                                              optional_idx byte_position, const String &current_path) {
+                                              optional_idx byte_position, std::string_view current_path) {
 	// We don't have a fix for this
 	const auto how_to_fix_it = absl::StrCat(
 	    "Possible fixes:\n",
@@ -557,7 +556,7 @@ CSVError CSVError::IncorrectColumnAmountError(const CSVReaderOptions &options, i
 
 CSVError CSVError::InvalidUTF8(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
                                std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-                               const String &current_path) {
+                               std::string_view current_path) {
 	return CSVError(
 	    absl::StrCat("Invalid unicode (byte sequence mismatch) detected. This file is not ", options.encoding,
 	                 " encoded.\n"),

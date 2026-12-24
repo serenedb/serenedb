@@ -42,8 +42,12 @@ COPY (SELECT 5 AS id, 'pudge buys blink' AS body
       UNION ALL SELECT 6, 'vedernikoff ships csv delta')
 TO '${__TEST_DIR__}/refmt_c.csv' (FORMAT CSV, HEADER);
 
+statement ok
+REINDEX INDEX refmt_csv_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_csv_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_csv_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -61,8 +65,12 @@ COPY (SELECT 3 AS id, 'pudge plays support' AS body
       UNION ALL SELECT 7, 'vedernikoff rewrites csv')
 TO '${__TEST_DIR__}/refmt_b.csv' (FORMAT CSV, HEADER);
 
+statement ok
+REINDEX INDEX refmt_csv_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_csv_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_csv_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	1
@@ -73,8 +81,12 @@ SELECT count(*) FROM refmt_csv_idx WHERE body @@ ts_phrase('vedernikoff');
 count
 3
 
+statement ok
+REINDEX INDEX refmt_csv_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_csv_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_csv_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -109,8 +121,12 @@ COPY (SELECT 5 AS id, 'pudge buys blink' AS body
       UNION ALL SELECT 6, 'vedernikoff ships json delta')
 TO '${__TEST_DIR__}/refmt_j3.json' (FORMAT JSON);
 
+statement ok
+REINDEX INDEX refmt_json_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_json_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_json_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -144,8 +160,12 @@ CREATE VIEW refmt_single_v AS SELECT * FROM read_csv('${__TEST_DIR__}/refmt_sing
 statement ok
 CREATE INDEX refmt_single_idx ON refmt_single_v USING inverted(id, body refmt_en);
 
+statement ok
+REINDEX INDEX refmt_single_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_single_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_single_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -156,8 +176,12 @@ COPY (SELECT 1 AS id, 'pudge goes mid' AS body
       UNION ALL SELECT 3, 'vedernikoff rewrote the single')
 TO '${__TEST_DIR__}/refmt_single.csv' (FORMAT CSV, HEADER);
 
+statement ok
+REINDEX INDEX refmt_single_idx;
+
+
 query
-SELECT * FROM sdb_reindex('refmt_single_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'refmt_single_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 rebuild	0	1	0	1

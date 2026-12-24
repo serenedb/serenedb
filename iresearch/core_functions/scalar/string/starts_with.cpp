@@ -31,7 +31,7 @@ static bool StartsWith(const string_t &haystack_s, const string_t &needle_s) {
 
 struct StartsWithOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA left, TB right) {
+	static inline TR Operation(const TA &left, const TB &right) {
 		return StartsWith(left, right);
 	}
 };

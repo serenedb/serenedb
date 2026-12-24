@@ -19,21 +19,24 @@ target_link_libraries(
         snappy
 )
 
-target_include_directories(sereneserver PUBLIC ${CMAKE_SOURCE_DIR}/server)
+target_include_directories(
+    sereneserver
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}/server
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake/server
+)
 
 add_subdirectory(app)
 add_subdirectory(backup)
 add_subdirectory(catalog)
 add_subdirectory(connector)
 add_subdirectory(docs)
-add_subdirectory(formats)
 add_subdirectory(jobs)
 add_subdirectory(network)
 add_subdirectory(otel)
 add_subdirectory(pg)
 add_subdirectory(query)
 add_subdirectory(replication)
-add_subdirectory(runtime)
 add_subdirectory(storage)
 add_subdirectory(search)
 

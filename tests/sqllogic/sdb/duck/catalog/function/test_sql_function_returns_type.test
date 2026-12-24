@@ -94,8 +94,20 @@ SELECT * FROM pair_of(3);
 statement ok
 CREATE FUNCTION wide_numeric() RETURNS DECIMAL(4,2) LANGUAGE sql AS 'SELECT 12345';
 
+# a bare numeric is DECIMAL(38,10) in serened, so the result prints ten decimals: https://github.com/serenedb/serenedb/issues/3297
+query
+SELECT wide_numeric();
+----
+12345.0000000000
+
 statement ok
 CREATE FUNCTION wide_numerics() RETURNS SETOF DECIMAL(3,1) LANGUAGE sql AS 'SELECT 12345';
+
+# a bare numeric is DECIMAL(38,10) in serened, so the result prints ten decimals: https://github.com/serenedb/serenedb/issues/3297
+query
+SELECT * FROM wide_numerics();
+----
+12345.0000000000
 
 statement ok
 CREATE FUNCTION wide_numeric_list() RETURNS DECIMAL(4,2)[] LANGUAGE sql AS 'SELECT [123.456]';
@@ -112,3 +124,12 @@ query
 SELECT scaled_list();
 ----
 {1.23456}
+
+statement ok
+CREATE FUNCTION wide_out(OUT a DECIMAL(4,2), OUT b INTEGER) LANGUAGE sql AS 'SELECT 123.456, 1';
+
+# a bare numeric is DECIMAL(38,10) in serened, so the result prints ten decimals: https://github.com/serenedb/serenedb/issues/3297
+query
+SELECT wide_out();
+----
+(123.4560000000,1)

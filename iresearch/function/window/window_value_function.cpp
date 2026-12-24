@@ -12,6 +12,8 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/main/settings.hpp"
 
+#include <array>
+
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
@@ -73,6 +75,7 @@ public:
 
 	//! The state used for reading the collection
 	std::unique_ptr<WindowCursor> cursor;
+	std::array<idx_t, STANDARD_VECTOR_SIZE> rows;
 
 	// IGNORE NULLS
 	ValidityMask all_valid;
@@ -421,7 +424,7 @@ public:
 	             Vector &result) {
 		if (!curr_chunk.ColumnCount()) {
 			curr_chunk.Initialize(context.client, {result.GetType()},
-			                      MaxValue<idx_t>(STANDARD_VECTOR_SIZE, delayed_capacity));
+			                      std::max<idx_t>(STANDARD_VECTOR_SIZE, delayed_capacity));
 		}
 
 		if (offset >= 0) {
@@ -438,7 +441,7 @@ public:
 		executor.Execute(input, curr_chunk);
 		const idx_t count = input.size();
 		//	Copy prev[0, buffered] => result[0, buffered]
-		idx_t source_count = MinValue<idx_t>(buffered, count);
+		idx_t source_count = std::min<idx_t>(buffered, count);
 		VectorOperations::Copy(prev, result, source_count, 0, 0);
 		// Special case when we have buffered enough values for the output
 		if (count < buffered) {
@@ -487,7 +490,7 @@ public:
 			executor.Execute(delayed, curr_chunk);
 			idx_t delayed_offset = unified_offset - count;
 			// Only copy as many values as we need
-			idx_t delayed_count = MinValue<idx_t>(delayed.size(), delayed_offset + (count - pos));
+			idx_t delayed_count = std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
 			VectorOperations::Copy(curr, result, delayed_count, delayed_offset, pos);
 			pos += delayed_count - delayed_offset;
 		}
@@ -637,6 +640,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 	auto &llstate = sink.local_state.Cast<WindowLeadLagLocalState>();
 	const auto count = bounds.size();
 	auto &cursor = *llstate.cursor;
+	auto &rows = llstate.rows;
 
 	auto &wexpr = glstate.executor.wexpr;
 	auto &child_idx = glstate.executor.child_idx;
@@ -658,6 +662,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 		frames.resize(1);
 		auto &frame = frames[0];
 		for (idx_t i = 0; i < count; ++i, ++row_idx) {
+			rows[i] = DConstants::INVALID_INDEX;
 			int64_t offset = 1;
 			if (has_offset) {
 				if (leadlag_offset.CellIsNull(i)) {
@@ -668,7 +673,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 			}
 
 			// (1) compute the ROW_NUMBER of the own row
-			frame = FrameBounds(frame_begin[i], MaxValue(frame_end[i], frame_begin[i]));
+			frame = FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
 			const auto own_row = glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
 			// (2) adjust the row number by adding or subtracting an offset
 			auto val_idx = NumericCast<int64_t>(own_row);
@@ -687,7 +692,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 					//	Overflow
 					FlatVector::SetNull(result, i, true);
 				} else {
-					cursor.CopyCell(0, nth_index.first, result, i);
+					rows[i] = nth_index.first;
 				}
 			} else if (has_default) {
 				leadlag_default.CopyCell(result, i);
@@ -695,6 +700,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 				FlatVector::SetNull(result, i, true);
 			}
 		}
+		cursor.CopyRows(0, rows.data(), count, result);
 		return;
 	}
 
@@ -720,6 +726,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 
 	const auto row_end = row_idx + count;
 	for (idx_t i = 0; i < count;) {
+		rows[i] = DConstants::INVALID_INDEX;
 		int64_t offset = 1;
 		if (offset_idx != DConstants::INVALID_INDEX) {
 			if (leadlag_offset.CellIsNull(i)) {
@@ -750,18 +757,18 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 		// else offset is zero, so don't move.
 
 		if (can_shift) {
-			const auto target_limit = MinValue(partition_end[i], row_end) - row_idx;
+			const auto target_limit = std::min(partition_end[i], row_end) - row_idx;
 			if (!delta) {
 				//	Copy source[index:index+width] => result[i:]
 				auto index = NumericCast<idx_t>(val_idx);
 				const auto source_limit = partition_end[i] - index;
-				auto width = MinValue(source_limit, target_limit);
+				auto width = std::min(source_limit, target_limit);
 				// We may have to scan multiple blocks here, so loop until we have copied everything
 				const idx_t col_idx = 0;
 				while (width) {
 					const auto source_offset = cursor.Seek(index);
 					const auto &source = cursor.chunk.data[col_idx];
-					const auto copied = MinValue<idx_t>(cursor.chunk.size() - source_offset, width);
+					const auto copied = std::min<idx_t>(cursor.chunk.size() - source_offset, width);
 					VectorOperations::Copy(source, result, source_offset + copied, source_offset, i);
 					i += copied;
 					row_idx += copied;
@@ -769,18 +776,18 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 					width -= copied;
 				}
 			} else if (has_default) {
-				const auto width = MinValue(delta, target_limit);
+				const auto width = std::min(delta, target_limit);
 				leadlag_default.CopyCell(result, i, width);
 				i += width;
 				row_idx += width;
 			} else {
-				for (idx_t nulls = MinValue(delta, target_limit); nulls--; ++i, ++row_idx) {
+				for (idx_t nulls = std::min(delta, target_limit); nulls--; ++i, ++row_idx) {
 					FlatVector::SetNull(result, i, true);
 				}
 			}
 		} else {
 			if (!delta) {
-				cursor.CopyCell(0, NumericCast<idx_t>(val_idx), result, i);
+				rows[i] = NumericCast<idx_t>(val_idx);
 			} else if (has_default) {
 				leadlag_default.CopyCell(result, i);
 			} else {
@@ -789,6 +796,9 @@ void WindowLeadLagExecutor::GetData(ExecutionContext &context, DataChunk &eval_c
 			++i;
 			++row_idx;
 		}
+	}
+	if (!can_shift) {
+		cursor.CopyRows(0, rows.data(), count, result);
 	}
 }
 
@@ -883,8 +893,10 @@ void WindowFirstValueExecutor::GetData(ExecutionContext &context, DataChunk &eva
 	const auto count = bounds.size();
 	auto &frames = lvstate.frames;
 	auto &ignore_nulls = *lvstate.ignore_nulls;
+	auto &rows = lvstate.rows;
 	auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
 	WindowAggregator::EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
+		rows[i] = DConstants::INVALID_INDEX;
 		if (gvstate.value_tree) {
 			idx_t frame_width = 0;
 			for (const auto &frame : frames) {
@@ -893,15 +905,12 @@ void WindowFirstValueExecutor::GetData(ExecutionContext &context, DataChunk &eva
 
 			if (frame_width) {
 				const auto first_idx = gvstate.value_tree->SelectNth(frames, 0);
-				if (first_idx.second || first_idx.first >= cursor.Count()) {
-					//	No first value - give up.
-					FlatVector::SetNull(result, i, true);
-				} else {
-					cursor.CopyCell(0, first_idx.first, result, i);
+				if (!first_idx.second && first_idx.first < cursor.Count()) {
+					rows[i] = first_idx.first;
+					return;
 				}
-			} else {
-				FlatVector::SetNull(result, i, true);
 			}
+			FlatVector::SetNull(result, i, true);
 			return;
 		}
 
@@ -914,7 +923,7 @@ void WindowFirstValueExecutor::GetData(ExecutionContext &context, DataChunk &eva
 			idx_t n = 1;
 			const auto first_idx = WindowBoundariesState::FindNextStart(ignore_nulls, frame.start, frame.end, n);
 			if (!n) {
-				cursor.CopyCell(0, first_idx, result, i);
+				rows[i] = first_idx;
 				return;
 			}
 		}
@@ -922,6 +931,7 @@ void WindowFirstValueExecutor::GetData(ExecutionContext &context, DataChunk &eva
 		// Didn't find one
 		FlatVector::SetNull(result, i, true);
 	});
+	cursor.CopyRows(0, rows.data(), count, result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1008,8 +1018,10 @@ void WindowLastValueExecutor::GetData(ExecutionContext &context, DataChunk &eval
 	const auto count = bounds.size();
 	auto &frames = lvstate.frames;
 	auto &ignore_nulls = *lvstate.ignore_nulls;
+	auto &rows = lvstate.rows;
 	auto exclude_mode = gvstate.executor.wexpr.WindowExclude();
 	WindowAggregator::EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
+		rows[i] = DConstants::INVALID_INDEX;
 		if (gvstate.value_tree) {
 			idx_t frame_width = 0;
 			for (const auto &frame : frames) {
@@ -1024,15 +1036,12 @@ void WindowLastValueExecutor::GetData(ExecutionContext &context, DataChunk &eval
 					n -= last_idx.second;
 					last_idx = gvstate.value_tree->SelectNth(frames, n);
 				}
-				if (last_idx.second || last_idx.first >= cursor.Count()) {
-					//	No last value - give up.
-					FlatVector::SetNull(result, i, true);
-				} else {
-					cursor.CopyCell(0, last_idx.first, result, i);
+				if (!last_idx.second && last_idx.first < cursor.Count()) {
+					rows[i] = last_idx.first;
+					return;
 				}
-			} else {
-				FlatVector::SetNull(result, i, true);
 			}
+			FlatVector::SetNull(result, i, true);
 			return;
 		}
 
@@ -1045,7 +1054,7 @@ void WindowLastValueExecutor::GetData(ExecutionContext &context, DataChunk &eval
 			idx_t n = 1;
 			const auto last_idx = WindowBoundariesState::FindPrevStart(ignore_nulls, frame.start, frame.end, n);
 			if (!n) {
-				cursor.CopyCell(0, last_idx, result, i);
+				rows[i] = last_idx;
 				return;
 			}
 		}
@@ -1053,6 +1062,7 @@ void WindowLastValueExecutor::GetData(ExecutionContext &context, DataChunk &eval
 		// Didn't find one
 		FlatVector::SetNull(result, i, true);
 	});
+	cursor.CopyRows(0, rows.data(), count, result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1193,7 +1203,9 @@ void WindowNthValueExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 	const auto &child_idx = gvstate.executor.child_idx;
 	const auto nth_idx = child_idx[1];
 	WindowInputExpression nth_col(eval_chunk, nth_idx);
+	auto &rows = lvstate.rows;
 	WindowAggregator::EvaluateSubFrames(bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
+		rows[i] = DConstants::INVALID_INDEX;
 		// Returns value evaluated at the row that is the n'th row of the window frame (counting from 1);
 		// returns NULL if there is no such row.
 		if (nth_col.CellIsNull(i)) {
@@ -1217,15 +1229,13 @@ void WindowNthValueExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 
 			if (--n < frame_width) {
 				const auto nth_index = gvstate.value_tree->SelectNth(frames, n);
-				if (nth_index.second || nth_index.first >= cursor.Count()) {
-					// Past end of frame
-					FlatVector::SetNull(result, i, true);
-				} else {
-					cursor.CopyCell(0, nth_index.first, result, i);
+				if (!nth_index.second && nth_index.first < cursor.Count()) {
+					rows[i] = nth_index.first;
+					return;
 				}
-			} else {
-				FlatVector::SetNull(result, i, true);
 			}
+			// Past end of frame
+			FlatVector::SetNull(result, i, true);
 			return;
 		}
 
@@ -1236,12 +1246,13 @@ void WindowNthValueExecutor::GetData(ExecutionContext &context, DataChunk &eval_
 
 			const auto nth_index = WindowBoundariesState::FindNextStart(ignore_nulls, frame.start, frame.end, n);
 			if (!n) {
-				cursor.CopyCell(0, nth_index, result, i);
+				rows[i] = nth_index;
 				return;
 			}
 		}
 		FlatVector::SetNull(result, i, true);
 	});
+	cursor.CopyRows(0, rows.data(), count, result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -1293,7 +1304,7 @@ static double FillSlopeFunc(WindowCursor &cursor, idx_t row_idx, idx_t prev_vali
 	}
 	auto num = x - x0;
 	if (!std::isfinite(den)) {
-		const auto scale = MaxValue(std::abs(x0), std::abs(x1));
+		const auto scale = std::max(std::abs(x1), std::abs(x0));
 		num = x / scale - x0 / scale;
 		den = x1 / scale - x0 / scale;
 	}
@@ -1565,7 +1576,7 @@ static void WindowFillCopy(WindowCursor &cursor, Vector &result, idx_t count, id
 	for (idx_t target_offset = 0; target_offset < count;) {
 		const auto source_offset = cursor.Seek(row_idx);
 		const auto &source = cursor.chunk.data[col_idx];
-		const auto copied = MinValue<idx_t>(cursor.chunk.size() - source_offset, count - target_offset);
+		const auto copied = std::min<idx_t>(cursor.chunk.size() - source_offset, count - target_offset);
 		VectorOperations::Copy(source, result, source_offset + copied, source_offset, target_offset);
 		target_offset += copied;
 		row_idx += copied;

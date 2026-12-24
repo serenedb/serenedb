@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
@@ -154,6 +155,7 @@ public:
 	}
 
 	virtual void Reset(ClientContext &context) {
+		enough_rows = false;
 		absl::MutexLock guard(lock);
 		ResetBlocking();
 	}
@@ -168,6 +170,8 @@ public:
 		DynamicCastCheck<TARGET>(this);
 		return reinterpret_cast<const TARGET &>(*this);
 	}
+
+	std::atomic<bool> enough_rows {false};
 };
 
 class LocalSourceState {

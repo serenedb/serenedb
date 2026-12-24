@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3064
 show-column-names false
 control comparemode duckdb
 
@@ -56,8 +55,12 @@ statement ok
 SELECT * FROM  gm('^m');
 
 # create a scalar macro with same name as table macro
-statement ok
+# serened, as PostgreSQL, keeps one set of signatures for scalar and table macros: xt(a, _name) is a table macro
+statement error
 CREATE MACRO xt(a,b) as a+b;
+----
+db error: ERROR: function xt(UNKNOWN, UNKNOWN) already exists in schema "public"
+
 
 # drop table macro
 statement ok
@@ -73,9 +76,10 @@ CREATE  MACRO range(a,b) as TABLE select a,b from test_tbl;
 
 # check that table macros are present in  duckdb_functions() -
 # nb they have the function_type 'table_macro'
+# serened's default schema is public, as in PostgreSQL
 query
 SELECT schema_name, function_name, function_type, description, return_type, parameters, parameter_types, varargs, macro_definition FROM sdb_functions() WHERE function_type = 'table_macro' AND
  ( function_name = 'sgreek' or  function_name = 'xt') order by function_name;
 ----
-main	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
-main	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)
+public	sgreek	table_macro	NULL	NULL	{a,b,c}	{NULL,NULL,NULL}	NULL	SELECT a, b FROM greek_tbl WHERE (id >= c)
+public	xt	table_macro	NULL	NULL	{id,imax}	{NULL,NULL}	NULL	SELECT id, "name" FROM test_tbl WHERE (id <= imax)

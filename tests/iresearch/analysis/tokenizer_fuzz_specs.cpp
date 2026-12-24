@@ -24,7 +24,7 @@
 #include <fstream>
 #include <iresearch/analysis/geo_tokenizer.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
@@ -77,11 +77,6 @@ std::vector<Ptr> ChainModel(Cfg cfg) {
 
 std::string ModelLocation() {
   return TestEnv::resource("model_cooking.bin").string();
-}
-
-bool HasModel() {
-  std::error_code ec;
-  return std::filesystem::exists(ModelLocation(), ec);
 }
 
 const std::filesystem::path& FixtureDir() {
@@ -1010,9 +1005,6 @@ void AddSynonyms(std::vector<Spec>& out) {
 }
 
 void AddModels(std::vector<Spec>& out) {
-  if (!HasModel()) {
-    return;
-  }
   Add(out, {.name = "classification[top1]",
             .config =
               [] {
@@ -1447,10 +1439,8 @@ void AddSql(std::vector<Spec>& out) {
 
 }  // namespace
 
-bool ModelsAvailable() { return HasModel(); }
-
 duckdb::Connection Connect() {
-  return duckdb::Connection{irs::DuckDBEngine::Instance().instance()};
+  return duckdb::Connection{irs::Runtime::Get().Db()};
 }
 
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,

@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3025
-show-column-names false
-
 control substitution on
 
 # description: Test parallel limit execution with strings
@@ -20,36 +17,45 @@ foreach table_type TABLE VIEW
 statement ok
 CREATE ${table_type} integers AS SELECT i, CONCAT('quackquack', i) AS k FROM range(10000000) tbl(i);
 
+# SereneDB's tables don't keep the insertion order yet (https://github.com/serenedb/serenedb/issues/2105)
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers LIMIT 5
 ----
+k
 quackquack0
 quackquack1
 quackquack2
 quackquack3
 quackquack4
 
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers WHERE i>1978321 OR i=334 LIMIT 5
 ----
+k
 quackquack1978322
 quackquack1978323
 quackquack1978324
 quackquack1978325
 quackquack334
 
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers WHERE i>1978321 LIMIT 5
 ----
+k
 quackquack1978322
 quackquack1978323
 quackquack1978324
 quackquack1978325
 quackquack1978326
 
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers WHERE i>4978321 LIMIT 5
 ----
+k
 quackquack4978322
 quackquack4978323
 quackquack4978324
@@ -57,18 +63,22 @@ quackquack4978325
 quackquack4978326
 
 # large offset
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers WHERE i>4978321 LIMIT 5 OFFSET 100000;
 ----
+k
 quackquack5078322
 quackquack5078323
 quackquack5078324
 quackquack5078325
 quackquack5078326
 
+skipif table_type=TABLE
 query rowsort
 SELECT k FROM integers WHERE i>4978321 LIMIT 5 OFFSET 1000000;
 ----
+k
 quackquack5978322
 quackquack5978323
 quackquack5978324
@@ -79,14 +89,17 @@ quackquack5978326
 query rowsort
 SELECT k FROM integers WHERE i IN (SELECT * FROM other_table)
 ----
+k
 quackquack1779793
 quackquack337
 quackquack4779793
 quackquack948247
 
+skipif table_type=TABLE
 query rowsort
 (SELECT k FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT k FROM integers WHERE i>4978321 LIMIT 5)
 ----
+k
 quackquack1978322
 quackquack1978323
 quackquack1978324

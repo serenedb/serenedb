@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3061
 show-column-names false
 control comparemode duckdb
 
@@ -10,15 +9,17 @@ onlyif duckdb
 statement ok
 LOAD arrow
 
+# the nanosecond timestamps are read as text: over the extended protocol the runner reads them in microseconds
 query
-SELECT * FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') ORDER BY id
+SELECT * REPLACE (ts_ns::TEXT AS ts_ns, tstz_ns::TEXT AS tstz_ns) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') ORDER BY id
 ----
 0	00:00:00	00:00:00	00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01 00:00:00+00	1970-01-01 00:00:00+00	00:00:00	00:00:00	00:00:00	00:00:00	00:00:00	run	1970-01-01 00:00:00+00	00:00:00
 1	01:01:01	01:01:01.001	01:01:01.000001	2023-11-14 22:13:20	2023-11-14 22:13:20.123	2023-11-14 22:13:20.123456789	2023-11-14 22:13:20+00	2023-11-14 22:13:20.123+00	2023-11-14 22:13:20.123456789+00	25:01:01	25:01:01.001	25:01:01.001002	25:01:01.001002	1 year 2 mons 2 days 00:00:00.000003	run	2023-11-14 22:13:20+00	01:01:01.000001
 2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	end	1970-01-01 00:00:01+00	NULL
 
+# the nanosecond timestamps are read as text: over the extended protocol the runner reads them in microseconds
 query
-SELECT * EXCLUDE (id) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') WHERE id = 1
+SELECT * EXCLUDE (id) REPLACE (ts_ns::TEXT AS ts_ns, tstz_ns::TEXT AS tstz_ns) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow') WHERE id = 1
 ----
 01:01:01	01:01:01.001	01:01:01.000001	2023-11-14 22:13:20	2023-11-14 22:13:20.123	2023-11-14 22:13:20.123456789	2023-11-14 22:13:20+00	2023-11-14 22:13:20.123+00	2023-11-14 22:13:20.123456789+00	25:01:01	25:01:01.001	25:01:01.001002	25:01:01.001002	1 year 2 mons 2 days 00:00:00.000003	run	2023-11-14 22:13:20+00	01:01:01.000001
 
@@ -61,12 +62,13 @@ SELECT t64us FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow
 statement error Could not convert Interval to Microsecond
 SELECT dur_s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
+# the nanosecond timestamp is read as text: over the extended protocol the runner reads it in microseconds
 query
-SELECT tstz_s, tstz_ms, tstz_ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/limits.arrow') ORDER BY id
+SELECT tstz_s, tstz_ms, tstz_ns::TEXT FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/limits.arrow') ORDER BY id
 ----
-Infinity	Infinity	Infinity
--Infinity	-Infinity	-Infinity
--Infinity	-Infinity	1677-09-21 00:12:43.145224192+00
+infinity	infinity	infinity
+-infinity	-infinity	-infinity
+-infinity	-infinity	1677-09-21 00:12:43.145224192+00
 
 statement ok
 CREATE TABLE limits (id INTEGER, tstz_s TIMESTAMPTZ, tstz_ms TIMESTAMPTZ, tstz_ns TIMESTAMPTZ);
@@ -77,6 +79,6 @@ COPY limits FROM '${TEST_RESOURCES}/duckdb/data/arrow/units/limits.arrow' (FORMA
 query
 SELECT tstz_s, tstz_ms, tstz_ns FROM limits ORDER BY id
 ----
-Infinity	Infinity	Infinity
--Infinity	-Infinity	-Infinity
--Infinity	-Infinity	1677-09-21 00:12:43.145224+00
+infinity	infinity	infinity
+-infinity	-infinity	-infinity
+-infinity	-infinity	1677-09-21 00:12:43.145224+00

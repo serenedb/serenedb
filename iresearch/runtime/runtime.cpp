@@ -25,9 +25,7 @@
 #include <absl/strings/ascii.h>
 
 #include <exception>
-#include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/error_data.hpp>
-#include <iresearch/common/types/value.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/main/settings.hpp>
 #include <memory>
@@ -79,13 +77,12 @@ void OpenLog(duckdb::LogManager& logs) {
   config.enabled = true;
   config.storage = absl::AsciiStrToLower(absl::GetFlag(FLAGS_log_storage));
   config.level = ParseLogLevel(absl::GetFlag(FLAGS_log_level));
+  duckdb::LogStorageOptions options;
+  if (config.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
+    options.path = absl::GetFlag(FLAGS_log_path);
+  }
   try {
-    logs.SetConfig(config);
-    if (config.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
-      duckdb::case_insensitive_map_t<duckdb::Value> storage;
-      storage["path"] = duckdb::Value{absl::GetFlag(FLAGS_log_path)};
-      logs.UpdateLogStorageConfig(storage);
-    }
+    logs.SetConfig(std::move(config), options);
   } catch (const std::exception& ex) {
     SDB_FATAL(STARTUP,
               "cannot set up the log: ", duckdb::ErrorData{ex}.RawMessage());

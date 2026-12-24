@@ -1172,5 +1172,5 @@ query
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/regions');
 ----
-id	sales%2Fregion
+id	sales/region
 1	north

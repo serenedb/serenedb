@@ -130,11 +130,12 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | `boolean` | `boolean` | |
 | `date` | `timestamp without time zone` | stored in UTC |
 
-- Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
-- A field name cannot start with `_` or contain `.`.
+- Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
+- An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
+- A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
-- `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior. 
+- `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index`, are accepted and ignored, and so are the other `settings`.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
@@ -153,7 +154,7 @@ An index does not have to be declared. The first write creates a missing index, 
 | any other string | `text` with a `keyword` subfield whose `ignore_above` is 256 |
 
 - `null`, `[]` and arrays of `null` add nothing.
-- A new field whose first value is an object or an array of values fails with `400 document_parsing_exception`. To store such documents, set `dynamic` to `false`: the fields are kept in `_source` alone.
+- An object or an array of values is kept in `_source` alone, see [Objects and arrays](#objects-and-arrays).
 - The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts both the ISO and the slash form, whatever its `format`.
 - A document that fails adds no fields.
 - `index` and `create` create a missing index, and so does an update, with or without an upsert. A `delete` does not.
@@ -168,6 +169,19 @@ An index does not have to be declared. The first write creates a missing index, 
 | `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
 
 A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
+
+### Objects and arrays
+
+Objects and arrays cannot be searched yet. A document that has one in a new field is stored completely, the document's other new fields are mapped, and the field appears in the mapping as an object that is not enabled:
+
+```json
+{"properties":{"address":{"type":"object","enabled":false}}}
+```
+
+- A field name with a dot, such as `address.city`, is treated the same way: it makes `address` an object.
+- From then on the field accepts any value, and it is returned with the document. A query, a sort or an aggregation that names it, or a field inside it, fails with `400 illegal_argument_exception`.
+- The field cannot be mapped to another type later, because the documents that are already stored would be missing from its results.
+- A field that is already mapped to another type accepts no object and no array: the document fails with `400 document_parsing_exception`.
 
 ### Subfields
 
@@ -638,7 +652,7 @@ None of them reflects the real state of the server.
 
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Changing the type of a field.
-- `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
+- Searching in objects and arrays, `nested` fields, other field types, analyzers and subfields other than `keyword`.
 - Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter, and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.

@@ -222,7 +222,7 @@ def test_invalid_mapping_field(conn):
         conn,
         "PUT",
         "/drv_es_badfield",
-        {"mappings": {"properties": {"_meta": {"type": "long"}}}},
+        {"mappings": {"properties": {"_id": {"type": "long"}}}},
     )
     assert status == 400
     assert body["error"]["type"] == "mapper_parsing_exception"
@@ -962,6 +962,7 @@ def test_dynamic_mapping_restart(tmp_path, kill):
             es.index(index="articles", id="3", document={"title": long})
             es.indices.create(index="locked", mappings={"dynamic": "strict"})
             es.indices.create(index="subfields", mappings={"properties": SUBFIELDS})
+            es.index(index="objects", document={"o": {"p": 1}, "q.r": 1})
             es.indices.create(index="loose", mappings={"dynamic": False})
             es.indices.put_mapping(index="loose", properties={"n": {"type": "long"}})
             before = es.indices.get_mapping(index="articles").body
@@ -976,6 +977,9 @@ def test_dynamic_mapping_restart(tmp_path, kill):
 
             assert es.indices.get_mapping(index="articles").body == before
             assert es.indices.get_mapping(index="subfields")["subfields"]["mappings"]["properties"] == SUBFIELDS
+            assert es.indices.get_mapping(index="objects")["objects"]["mappings"]["properties"] == {
+                "o": DISABLED, "q": DISABLED}
+            es.index(index="objects", document={"o": 5, "q": [1]})
             assert count({"match": {"title": "cloudy"}}) == 1
             assert count({"match": {"body": "rain"}}) == 1
             assert count({"term": {"title.keyword": "Cloudy"}}) == 1
@@ -1192,8 +1196,8 @@ def test_es9_inferred_mapping(client, fresh_indices, value, mapping):
 
 
 @pytest.mark.parametrize("document", [
-    '{"v":9223372036854775808}', '{"v":1e400}', '{"v":1e39}', '{"ok":1,"v":{"a":1}}',
-    '{"ok":1,"v":[1,2]}', '{"ok":1,"a.b":1}', '{"ok":1,"":1}', '{"ok":1,"_id":1}', '{"ok":1', '[1]'])
+    '{"v":9223372036854775808}', '{"v":1e400}', '{"v":1e39}', '{"ok":1,"a..b":1}',
+    '{"ok":1,".a":1}', '{"ok":1,"ok.b":1}', '{"ok":1,"":1}', '{"ok":1,"_id":1}', '{"ok":1', '[1]'])
 def test_dynamic_mapping_refuses(conn, client, fresh_indices, document):
     name = fresh_indices("refused")
     conn.request("PUT", f"/{name}/_doc/1", body=document, headers={"Content-Type": "application/json"})
@@ -1202,6 +1206,67 @@ def test_dynamic_mapping_refuses(conn, client, fresh_indices, document):
     assert (response.status, body["error"]["type"]) == (400, "document_parsing_exception"), body
     assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
     assert client.index(index=name, id="1", document={"v": "text"})["result"] == "created"
+
+
+DISABLED = {"type": "object", "enabled": False}
+
+
+@pytest.mark.parametrize("field, value", [
+    ("o", {"a": 1, "b": [{"c": None}]}), ("o", {}), ("o", [1, 2]), ("o", ["x"]), ("o", [{"a": 1}]), ("o.p", 1),
+    ("o.p.q", {"r": 1})])
+def test_objects_are_stored(conn, client, fresh_indices, field, value):
+    name = fresh_indices("objects")
+    docs = {"1": {"n": 1, field: value, "t": "blue sky"}, "2": {"n": 2, "late": "word"},
+            "3": {field: value, "o.z": 5}, "4": {"o": "scalar"}, "5": {"o": None}}
+    reply = client.bulk(index=name, refresh=True, operations=[
+        line for key, doc in docs.items() for line in ({"index": {"_id": key}}, doc)])
+    assert not reply["errors"], reply
+    assert client.index(index=name, id="6", document=docs["1"], refresh=True)["result"] == "created"
+    for key, doc in docs.items():
+        assert client.get(index=name, id=key)["_source"] == doc
+    fields = _fields(client, name)
+    assert {key: mapping["type"] for key, mapping in fields.items()} == {
+        "o": "object", "n": "long", "t": "text", "late": "text"}
+    assert fields["o"] == DISABLED
+    assert client.count(index=name, query={"match": {"t": "sky"}})["count"] == 2
+    for path in ("o", "o.p", "o.keyword"):
+        for body in ({"query": {"term": {path: 1}}}, {"query": {"match": {path: "x"}}},
+                     {"query": {"bool": {"must_not": [{"range": {path: {"gt": 1}}}]}}}, {"sort": [path]},
+                     {"aggs": {"a": {"terms": {"field": path}}}}):
+            _refused(_request(conn, "POST", f"/{name}/_search", body), f"field [{path}] cannot be searched")
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"o": {"type": "long"}}}), "non object mapping [o]")
+    copy = fresh_indices("objects_copy")
+    client.indices.create(index=copy, mappings={"properties": fields})
+    assert _fields(client, copy) == fields
+
+
+def test_es9_disabled_object(conn, client, fresh_indices):
+    name = fresh_indices("disabled")
+    client.indices.create(index=name, mappings={"dynamic": "strict", "properties": {
+        "n": {"type": "long"}, "a": {"enabled": False}, "A": {"type": "object", "enabled": "false"}}})
+    client.indices.put_mapping(index=name, properties={"b": DISABLED, "a": DISABLED})
+    assert _fields(client, name) == {"n": {"type": "long"}, "a": DISABLED, "A": DISABLED, "b": DISABLED}
+    for document in ({"a": 5}, {"a": [1, {"b": 2}]}, {"A": {"b": 1}}, {"b.c": 1}, {"a": None}):
+        client.index(index=name, id="1", document=document)
+        assert client.get(index=name, id="1")["_source"] == document
+    for document in ({"c.d": 1}, {"c": {"d": 1}}, {"c": [1]}):
+        with pytest.raises(BadRequestError) as refused:
+            client.index(index=name, document=document)
+        assert refused.value.body["error"]["type"] == "strict_dynamic_mapping_exception"
+        assert "dynamic introduction of [c] within [_doc]" in refused.value.body["error"]["reason"]
+    for path, properties in ((f"/{name}/_mapping", {"n": DISABLED}), (f"/{name}/_mapping", {"a": {"type": "long"}})):
+        _refused(_request(conn, "PUT", path, {"properties": properties}), "with an object mapping")
+    for mapping in ({"type": "object"}, {"properties": {"x": {"type": "long"}}}, {"enabled": True},
+                    {"enabled": False, "properties": {"x": {"type": "long"}}}):
+        _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"z": mapping}}),
+                 "the object [z] is not supported yet", kind="mapper_parsing_exception")
+
+
+def test_es9_underscore_names(client, fresh_indices):
+    name = fresh_indices("underscore")
+    client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)
+    assert _types(client, name) == {"_x": "long", "_type": "text"}
+    assert client.count(index=name, query={"term": {"_x": 1}})["count"] == 1
 
 
 @pytest.mark.parametrize("value", [None, [], [None], [[]], [None, [None]]])

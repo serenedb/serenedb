@@ -26,6 +26,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_split.h>
 #include <absl/synchronization/mutex.h>
 #include <simdutf.h>
 
@@ -42,6 +43,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -156,6 +158,8 @@ EsFieldMapping ParseField(std::string_view name,
                                  "] is not supported yet"));
   };
   EsFieldMapping field;
+  bool object = false;
+  bool disabled = false;
   for (auto param : value.get_object()) {
     const std::string_view key = param.unescaped_key();
     if (key == "type") {
@@ -183,6 +187,14 @@ EsFieldMapping ParseField(std::string_view name,
                                        "] which is a multi field of [", name,
                                        "] cannot contain '.'"));
         }
+        if (absl::c_any_of(field.fields, [&](const auto& other) {
+              return other.first != sub_name &&
+                     absl::EqualsIgnoreCase(other.first, sub_name);
+            })) {
+          RefuseEsMapping(absl::StrCat("field [", path,
+                                       "] is not supported yet: another "
+                                       "subfield differs only in case"));
+        }
         field.fields.insert_or_assign(
           sub_name, ParseKeyword(path, sub.value().get_object()));
       }
@@ -191,9 +203,26 @@ EsFieldMapping ParseField(std::string_view name,
                  key == "search_quote_analyzer") &&
                 !IsStandardAnalyzer(param.value()))) {
       refuse(key);
-    } else if (key == "properties" && field.type.empty()) {
-      field.type = "object";
+    } else if (key == "enabled") {
+      simdjson::ondemand::value enabled = param.value();
+      disabled = std::string_view{absl::StripAsciiWhitespace(
+                   enabled.raw_json_token())} == "false" ||
+                 (enabled.type() == JsonType::string &&
+                  std::string_view{enabled.get_string()} == "false");
+      object = true;
+    } else if (key == "properties") {
+      object = true;
+      disabled = false;
+      break;
     }
+  }
+  if (object && field.type.empty()) {
+    field.type = kEsDisabledType;
+  }
+  if (field.type == kEsDisabledType && !disabled) {
+    RefuseEsMapping(absl::StrCat("the object [", name,
+                                 "] is not supported yet: an object can only "
+                                 "have [enabled] set to false"));
   }
   if (field.type.empty()) {
     RefuseEsMapping(absl::StrCat("No type specified for field [", name, "]"));
@@ -213,8 +242,7 @@ bool IsJsonFloat(std::string_view token) {
   return token.find_first_of(".eE") != std::string_view::npos;
 }
 
-EsFieldMapping InferField(std::string_view index, std::string_view name,
-                          simdjson::ondemand::value value,
+EsFieldMapping InferField(simdjson::ondemand::value value,
                           const EsFieldValue& read) {
   switch (read.type) {
     case JsonType::boolean:
@@ -230,15 +258,9 @@ EsFieldMapping InferField(std::string_view index, std::string_view name,
         case EsDateForm::None:
           return {.type = "text", .fields = {{"keyword", "256"}}};
       }
-      [[fallthrough]];
+      SDB_UNREACHABLE();
     default:
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-        ERR_MSG("failed to parse field [", name, "] for index [", index,
-                "]: dynamic mapping of objects and arrays is not supported "
-                "yet"),
-        ERR_HINT("Set [dynamic] to false to keep unmapped fields in _source "
-                 "only."));
+      return {.type = std::string{kEsDisabledType}};
   }
 }
 
@@ -259,6 +281,8 @@ class FieldDiscovery {
                   });
       }
     }
+    _disabled = EsDisabledFields(*table);
+    _count += _disabled.size();
   }
 
   void Read(std::string_view source, const char* limit) {
@@ -271,6 +295,7 @@ class FieldDiscovery {
     absl::Cleanup forget = [&] {
       for (const auto& [name, field] : added) {
         _known.erase(name);
+        _disabled.erase(name);
       }
     };
     for (auto member : object) {
@@ -283,6 +308,10 @@ class FieldDiscovery {
       if (IsJsonNull(value)) {
         continue;
       }
+      const auto top = EsTopName(name);
+      if (_disabled.contains(top)) {
+        continue;
+      }
       auto known = _known.find(name);
       const bool unmapped = known == _known.end();
       if (unmapped && !HasEsValue(value)) {
@@ -290,8 +319,23 @@ class FieldDiscovery {
       }
       const auto read = ReadEsField(value, _index, name);
       if (unmapped) {
-        ValidateEsFieldName(_index, name);
-        auto field = InferField(_index, name, value, read);
+        for (const std::string_view part : absl::StrSplit(name, '.')) {
+          ValidateEsFieldName(_index, part);
+        }
+        if (top.size() != name.size() && _known.contains(top)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_MSG("failed to parse field [", top, "] for index [", _index,
+                    "]: [", name, "] makes it an object"));
+        }
+        auto field = top.size() == name.size()
+                       ? InferField(value, read)
+                       : EsFieldMapping{.type = std::string{kEsDisabledType}};
+        if (field.type == kEsDisabledType) {
+          _disabled.emplace(top);
+          added.try_emplace(std::string{top}, std::move(field));
+          continue;
+        }
         known =
           _known.try_emplace(name, EsTypeToLogical(_index, name, field.type), 1)
             .first;
@@ -331,6 +375,7 @@ class FieldDiscovery {
   std::string_view _index;
   utils::JsonParser _json;
   irs::containers::NodeHashMap<std::string, duckdb::Vector> _known;
+  irs::containers::FlatHashSet<std::string> _disabled;
   EsTypeMapping _mapping;
   size_t _count = 0;
 };
@@ -375,6 +420,17 @@ void RefuseEsMapping(std::string_view reason) {
                   ERR_MSG("Failed to parse mapping: ", reason));
 }
 
+irs::containers::FlatHashSet<std::string> EsDisabledFields(
+  const duckdb::TableCatalogEntry& table) {
+  irs::containers::FlatHashSet<std::string> fields;
+  for (const auto& [tag, name] : table.tags) {
+    if (absl::StartsWith(tag, kEsDisabledTag)) {
+      fields.emplace(name);
+    }
+  }
+  return fields;
+}
+
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table) {
   const auto tag = table.tags.find(kEsDynamicTag);
   if (tag == table.tags.end() || tag->second == "false") {
@@ -390,10 +446,29 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
 }
 
 void ValidateEsFieldName(std::string_view index, std::string_view name) {
-  // Leading '_' collides with ES metadata fields (_id, _source); '.' means an
-  // object field path, which the flat column model doesn't support yet.
-  if (absl::StripAsciiWhitespace(name).empty() || name.front() == '_' ||
-      name.find('.') != std::string_view::npos) {
+  // Elasticsearch's metadata fields, and the names its sort gives a meaning.
+  static constexpr std::array<std::string_view, 18> kReserved{
+    "_data_stream_timestamp",
+    "_doc",
+    "_doc_count",
+    "_feature",
+    "_field_names",
+    "_id",
+    "_ignored",
+    "_ignored_source",
+    "_index",
+    "_inference_fields",
+    "_nested_path",
+    "_primary_term",
+    "_routing",
+    "_score",
+    "_seq_no",
+    "_source",
+    "_tier",
+    "_version",
+  };
+  if (absl::StripAsciiWhitespace(name).empty() ||
+      absl::StrContains(name, '.') || absl::c_binary_search(kReserved, name)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse mapping: invalid field name [",
                             name, "] for index [", index, "]"));

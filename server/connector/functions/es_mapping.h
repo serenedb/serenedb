@@ -27,6 +27,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/column_definition.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <map>
 #include <optional>
 #include <span>
@@ -58,12 +59,17 @@ struct EsTypeMapping {
 };
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
+// Numbered, with the name as the value: tag names ignore case.
+inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
+inline constexpr std::string_view kEsDisabledType = "object";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsFormatTag = "es.format";
 inline constexpr std::string_view kEsSlashDateFormat =
   "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
 
+irs::containers::FlatHashSet<std::string> EsDisabledFields(
+  const duckdb::TableCatalogEntry& table);
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);
@@ -73,6 +79,11 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
 
 bool HasEsValue(simdjson::ondemand::value value);
+
+// The first name of a dotted path.
+inline std::string_view EsTopName(std::string_view path) {
+  return path.substr(0, path.find('.'));
+}
 
 void ValidateEsFieldName(std::string_view index, std::string_view name);
 

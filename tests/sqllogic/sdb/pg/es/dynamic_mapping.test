@@ -32,7 +32,7 @@ FROM sdb_es_apply_bulk('slt_dyn', '{"index":{"_id":"a"}}
 {"title":"Blue sky"}
 {"delete":{"_index":"slt_dyn_none","_id":"a"}}
 {"index":{"_id":"c"}}
-{"o":{"p":1}}
+{"o":{"p":1},"p":2,"q.r":3}
 ')
 ORDER BY ordinal;
 ----
@@ -43,13 +43,14 @@ ordinal	_index	_id	result	error
 4	slt_dyn_new	a	created	NULL
 5	slt_dyn_strict	a	NULL	mapping set to strict, dynamic introduction of [title] within [_doc] is not allowed
 6	slt_dyn_none	a	NULL	no such index [slt_dyn_none]
-7	slt_dyn	c	NULL	failed to parse field [o] for index [slt_dyn]: dynamic mapping of objects and arrays is not supported yet
+7	slt_dyn	c	created	NULL
 
-query
+query rowsort
 SELECT _id, k, n, day, _source FROM es.slt_dyn;
 ----
 _id	k	n	day	_source
 a	x	1	2026-03-26 00:00:00	{"k":"x","n":1,"t":"one two","day":"2026-03-26"}
+c	NULL	NULL	NULL	{"o":{"p":1},"p":2,"q.r":3}
 
 query
 CALL es_mapping('slt_dyn_new');

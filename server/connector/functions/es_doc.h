@@ -26,6 +26,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -52,6 +53,7 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
+  irs::containers::FlatHashSet<std::string> disabled_fields;
   size_t id_column = 0;
   size_t source_column = 0;
 

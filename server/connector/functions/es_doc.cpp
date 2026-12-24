@@ -421,7 +421,7 @@ IRS_NO_INLINE void MeetUnmappedField(const EsWriteBindData& bind,
                                      std::string_view field,
                                      simdjson::ondemand::value value) {
   if (bind.dynamic == EsDynamic::Strict) {
-    RefuseStrict(field);
+    RefuseStrict(EsTopName(field));
   }
   if (HasEsValue(value)) {
     THROW_SQL_ERROR(
@@ -489,6 +489,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
                             kEsIdColumn, "] and [", kEsSourceColumn, "]"));
   }
   data->dynamic = EsDynamicOf(*table);
+  data->disabled_fields = EsDisabledFields(*table);
   data->id_column = *id;
   data->source_column = *source;
   return data;
@@ -573,7 +574,8 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
-        if (bind.dynamic != EsDynamic::False) {
+        if (bind.dynamic != EsDynamic::False &&
+            !bind.disabled_fields.contains(EsTopName(key))) {
           simdjson::ondemand::value unmapped;
           if (field.value().get(unmapped) != simdjson::SUCCESS) {
             ThrowMalformedDocument(bind.index);

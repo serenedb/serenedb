@@ -31,6 +31,7 @@
 
 #include <string_view>
 
+#include "connector/functions/es_mapping.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
 #include "server/utils/simdjson_sink.h"
@@ -148,12 +149,24 @@ struct Clause {
   bool uses_match = false;
 };
 
+void RefuseDisabled(const FieldTypes& fields, std::string_view name) {
+  if (const auto it = fields.find(connector::EsTopName(name));
+      it != fields.end() && it->second.type == connector::kEsDisabledType) {
+    Fail(absl::StrCat("field [", name,
+                      "] cannot be searched, sorted or aggregated: [",
+                      it->first,
+                      "] holds objects, arrays or dotted names, which are "
+                      "stored in _source only yet"));
+  }
+}
+
 std::string_view TypeOf(const FieldTypes& fields, std::string_view name) {
   if (name == "_id") {
     return "keyword";
   }
   const auto it = fields.find(name);
-  if (it == fields.end()) {
+  if (it == fields.end() || it->second.type == connector::kEsDisabledType) {
+    RefuseDisabled(fields, name);
     return {};
   }
   return it->second.type;
@@ -469,6 +482,7 @@ Clause TranslateQuery(JsonValue value, const FieldTypes& fields) {
 }
 
 std::string SortableSql(const FieldTypes& fields, std::string_view name) {
+  RefuseDisabled(fields, name);
   if (const auto it = fields.find(name);
       it != fields.end() && it->second.type == "text") {
     Fail(absl::StrCat("Fielddata is disabled on [", name,

@@ -437,6 +437,21 @@ void EsMappingExecute(duckdb::ClientContext& context,
     sb.AppendQuoted(tag == table->tags.end() ? "false" : tag->second);
   }
   bool first = true;
+  const auto start_field = [&](std::string_view name) {
+    if (!first || sb.View().size() > 1) {
+      sb.Comma();
+    }
+    if (std::exchange(first, false)) {
+      sb.AppendRaw(R"("properties":{)");
+    }
+    sb.AppendQuoted(name);
+  };
+  for (const auto& [tag, name] : table->tags) {
+    if (absl::StartsWith(tag, kEsDisabledTag)) {
+      start_field(name);
+      sb.AppendRaw(R"(:{"type":"object","enabled":false})");
+    }
+  }
   for (const auto& column : table->GetColumns().Logical()) {
     const auto name = column.Name().GetIdentifierName();
     if (name == kEsIdColumn || name == kEsSourceColumn) {
@@ -447,13 +462,7 @@ void EsMappingExecute(duckdb::ClientContext& context,
     if (es_type.empty()) {
       continue;
     }
-    if (!first || sb.View().size() > 1) {
-      sb.Comma();
-    }
-    if (std::exchange(first, false)) {
-      sb.AppendRaw(R"("properties":{)");
-    }
-    sb.AppendQuoted(name);
+    start_field(name);
     sb.AppendRaw(R"(:{"type":")");
     sb.AppendRaw(es_type);
     sb.AppendRaw('"');
@@ -645,6 +654,10 @@ void CreateEsIndex(duckdb::ClientContext& context,
     /*is_primary_key=*/true));
   for (const auto& [name, field] : mapping.properties) {
     ValidateEsFieldName(index, name);
+    if (field.type == kEsDisabledType) {
+      options->tags[absl::StrCat(kEsDisabledTag, options->tags.size())] = name;
+      continue;
+    }
     options->columns.AddColumn(FieldColumn(index, name, field));
     if (field.type == "text") {
       text_columns.push_back(name);
@@ -679,6 +692,7 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   duckdb::Check<duckdb::AclMode::Own>(context, role, *table).Require();
 
   const auto inverted = InvertedColumns(context, *table);
+  const auto disabled = EsDisabledFields(*table);
   std::unique_ptr<duckdb::CreateInfo> changed;
   const auto definition = [&]() -> duckdb::CreateTableInfo& {
     if (!changed) {
@@ -691,7 +705,22 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   for (const auto& [name, field] : mapping.properties) {
     ValidateEsFieldName(index, name);
     const duckdb::Identifier column_name{name};
-    if (!table->ColumnExists(column_name)) {
+    const bool mapped = table->ColumnExists(column_name);
+    const bool was_disabled = disabled.contains(name);
+    const bool disable = field.type == kEsDisabledType;
+    if (disable ? mapped : was_disabled) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("can't merge a non object mapping [", name,
+                              "] with an object mapping"));
+    }
+    if (disable) {
+      if (!was_disabled) {
+        auto& tags = definition().tags;
+        tags[absl::StrCat(kEsDisabledTag, tags.size())] = name;
+      }
+      continue;
+    }
+    if (!mapped) {
       added.push_back(FieldColumn(index, name, field));
       if (field.type == "text") {
         text_columns.push_back(name);
@@ -716,8 +745,13 @@ void AddEsFields(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     }
     const auto set = [&](std::string tag, const std::string& value) {
       const auto& tags = column.Tags();
-      if (const auto it = tags.find(tag);
-          it == tags.end() || it->second != value) {
+      const auto it = tags.find(tag);
+      if (it != tags.end() && it->first != tag) {
+        RefuseEsMapping(absl::StrCat("field [", name,
+                                     "] already has a subfield that differs "
+                                     "only in case from a new one"));
+      }
+      if (it == tags.end() || it->second != value) {
         definition()
           .columns.GetColumnMutable(column_name)
           .TagsMutable()[std::move(tag)] = value;

@@ -347,6 +347,7 @@ public:
 	TaskProgress task_progress;
 
 	std::unique_ptr<TemporaryMemoryState> memory;
+	bool columns_fit_in_memory = false;
 	//! L1
 	std::unique_ptr<SortedTable> l1;
 	//! L2
@@ -406,13 +407,17 @@ IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, Clien
 void IEJoinGlobalSourceState::ReserveMemory(ClientContext &client) {
 	const auto count = l1->Count();
 	const auto bits = GetStageCount(IEJoinSourceStage::INNER) * irs::math::DivCeil64(count, 8);
-	const auto size = 2 * IEJoinColumn::BytesFor(count, count) + bits;
-	if (size == 0) {
+	const auto columns = 2 * IEJoinColumn::BytesFor(count, count);
+	if (columns == 0) {
 		return;
 	}
 	memory = TemporaryMemoryManager::Get(client).Register(client);
-	memory->SetMinimumReservation(size);
-	memory->SetRemainingSizeAndUpdateReservation(client, size);
+	memory->SetMinimumReservation(bits);
+	memory->SetRemainingSizeAndUpdateReservation(client, columns + bits);
+	columns_fit_in_memory = memory->GetReservation() >= columns + bits;
+	if (!columns_fit_in_memory) {
+		memory->SetRemainingSizeAndUpdateReservation(client, bits);
+	}
 }
 
 class IEJoinLocalSourceState : public LocalSourceState {
@@ -737,7 +742,7 @@ void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext &context, In
 	const auto count = gsource.l1->Count();
 	gsource.ReserveMemory(context.client);
 	gsource.l1->Finalize(context.client);
-	gsource.li.Initialize(BufferAllocator::Get(context.client), count, count);
+	gsource.li.Initialize(context.client, count, count, gsource.columns_fit_in_memory);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL1Task(ExecutionContext &context, InterruptState &interrupt) {
@@ -755,12 +760,13 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, Interr
 	ExpressionExecutor executor(context.client);
 	executor.AddExpression(*ref);
 	// 6. compute the permutation array P of L2 w.r.t. L1
+	IEJoinColumn::Cursor li(gsource.li);
 	IEJoinUnion::AppendKey(context, interrupt, l1, executor, l2, task->range,
 	                       [&](const idx_t first, const DataChunk &rows, Vector &ids) {
 		                       auto *const positions = FlatVector::GetDataMutable<int64_t>(ids);
 		                       for (idx_t i = 0; i < rows.size(); ++i) {
 			                       const auto position = UnsafeNumericCast<int64_t>(first + i);
-			                       positions[i] = gsource.li[first + i] < 0 ? ~position : position;
+			                       positions[i] = li[first + i] < 0 ? ~position : position;
 		                       }
 		                       FlatVector::SetSize(ids, count_t(rows.size()));
 	                       });
@@ -770,7 +776,7 @@ void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext &context, In
 	gsource.l1.reset();
 	const auto count = gsource.l2->Count();
 	gsource.l2->Finalize(context.client);
-	gsource.p.Initialize(BufferAllocator::Get(context.client), count, count);
+	gsource.p.Initialize(context.client, count, count, gsource.columns_fit_in_memory);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL2Task(ExecutionContext &context, InterruptState &interrupt) {

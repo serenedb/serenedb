@@ -131,9 +131,8 @@ class TopN {
       rows.InitializeEmpty(kTypes);
       rows.Reference(*table.chunks[i]);
       auto keys = OrdersOf(rows);
-      const size_t offered = rows.size();
       if (filter.Slice(_boundary, *keys, rows, sel)) {
-        top->Add(rows, *keys, offered);
+        top->Add(rows, *keys);
       }
     }
     _merge.Add(std::move(top));

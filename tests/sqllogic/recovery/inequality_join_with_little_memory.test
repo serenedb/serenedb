@@ -1,0 +1,59 @@
+control substitution on
+
+# description: Joins on two inequalities when the places of the sorted rows don't fit in the memory of the query
+
+statement ok
+CREATE TABLE points AS SELECT i, 2 * i AS a FROM range(300000) t(i) ORDER BY hash(i);
+
+statement ok
+CREATE TABLE spans AS SELECT i, 2 * i AS b FROM range(300000) t(i) ORDER BY hash(i + 1);
+
+statement ok
+SET merge_join_threshold = 0;
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM points JOIN spans ON a >= b AND a < b + 3;
+----
+
+statement ok
+SET memory_limit = '60MB';
+
+statement ok
+SET sdb_faults = 'force_external';
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS pairs, sum(points.i - spans.i) AS distance, max(points.i) AS last FROM points JOIN spans ON a >= b AND a < b + 3;
+----
+pairs	distance	last
+599999	299999	299999
+
+query
+SELECT count(*) AS with_earlier, min(i) AS first FROM points SEMI JOIN spans ON a > b AND a < b + 3;
+----
+with_earlier	first
+299999	1
+
+query
+SELECT i AS without_earlier FROM points ANTI JOIN spans ON a > b AND a < b + 3;
+----
+without_earlier
+0
+
+query
+SELECT count(*) AS rows, count(spans.i) AS pairs, sum(points.i) FILTER (WHERE spans.i IS NULL) AS without_pair FROM points LEFT JOIN spans ON a > b AND a < b + 3;
+----
+rows	pairs	without_pair
+300000	299999	0
+
+endloop

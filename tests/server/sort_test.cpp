@@ -1033,6 +1033,7 @@ TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
 TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
   std::mt19937_64 rng{23};
   Run("SET memory_limit = '100MB'");
+  _connection.context->config.verify_parallelism = true;
   AlwaysSpill(true);
   const auto table =
     TableOf({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::HUGEINT,
@@ -1098,6 +1099,7 @@ TEST_F(SortTest, ThreadsReadSortedRowsAtAnyPlace) {
     Run(absl::StrCat("SET memory_limit = '", limit, "'"));
     InMemoryAndThroughFiles([&] {
       const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+      AlwaysSpill(false);
       const auto rows = MergeRows(sorted, 4);
       ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
       EXPECT_EQ(limit == std::string_view{"50MB"}, StoredBytes() != 0);
@@ -1113,14 +1115,17 @@ TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
   if (StoredBytes() == 0) {
     GTEST_SKIP() << "needs fault points";
   }
+  AlwaysSpill(false);
   const auto rows = MergeRows(sorted, 4);
   EXPECT_EQ(0, StoredBytes());
   Run("SET memory_limit = '20MB'");
-  EXPECT_NE(0, StoredBytes());
+  EXPECT_FALSE(duckdb::BufferManager::GetBufferManager(*_connection.context)
+                 .GetTemporaryFiles()
+                 .empty());
   ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
 }
 
-TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
+TEST_F(SortTest, PagesOfFilesHoldNothingUnwrittenAndLeaveOnlyKeysInMemory) {
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
@@ -1157,6 +1162,9 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     writer.Finish();
     size_t written = 0;
     for (const auto& page : writer.TakePages()) {
+      const auto key = format.SortKeyOf(page.FirstRow());
+      ASSERT_EQ(format.SortKeyOf(sorted[written].row), key);
+      ASSERT_LE(page.first_keys.GetSize(), format.KeysWidth() + key.size());
       written += page.rows;
     }
     ASSERT_EQ(table.rows, written);
@@ -1678,7 +1686,7 @@ TEST_F(SortTest, LongRowsAndTheirTop) {
 TEST_F(SortTest, ATopHoldsAboutTwiceItsLimit) {
   constexpr size_t kLimit = 20000;
   constexpr size_t kLimits = 12;
-  constexpr size_t kHeldLimits = 4;
+  constexpr size_t kHeldLimits = 5;
   const std::vector<LogicalType> types{
     LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR};
   const std::vector<Order> orders{

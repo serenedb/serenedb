@@ -40,7 +40,7 @@ namespace {
 
 constexpr size_t kPagesPerThread = 256;
 constexpr size_t kPagesPerRun = 3;
-constexpr size_t kMostRuns = kPagesPerThread / kPagesPerRun;
+constexpr size_t kLeastRuns = kPagesPerThread / kPagesPerRun;
 
 void AskFor(duckdb::ClientContext& context,
             duckdb::TemporaryMemoryState& memory, size_t bytes) {
@@ -129,8 +129,9 @@ size_t RowSorter::MergingBytes(size_t runs) const {
 }
 
 size_t RowSorter::RowBytes() const {
-  return _sorted_bytes.load(std::memory_order_relaxed) /
-         std::max<size_t>(SortedRows(), 1);
+  return std::max<size_t>(_sorted_bytes.load(std::memory_order_relaxed) /
+                            std::max<size_t>(SortedRows(), 1),
+                          1);
 }
 
 size_t RowSorter::PartRows(size_t pieces, size_t runs) const {
@@ -152,6 +153,18 @@ size_t RowSorter::CountParts(size_t rows, size_t part_rows) const {
   constexpr size_t kMostPerThread = 8;
   const size_t most = _threads == 1 ? 1 : kMostPerThread * _threads;
   return std::clamp<size_t>(rows / part_rows, 1, most);
+}
+
+size_t RowSorter::RunsPerThread() const {
+  return std::max(ThreadShare() / (kPagesPerRun * PageBytes()), kLeastRuns);
+}
+
+size_t RowSorter::MostRuns() const {
+  constexpr size_t kFewerThreads = 4;
+  const bool has_helpers =
+    2 * _collecting.load(std::memory_order_relaxed) >= _threads;
+  return RunsPerThread() *
+         (has_helpers ? std::min(_threads, kFewerThreads) : _threads);
 }
 
 size_t RowSorter::RoomForPieces() const {
@@ -196,11 +209,6 @@ size_t RowSorter::RowsInside(const std::string* bound, size_t rows,
            ? PartitionIndex(
                0, rows, [&](size_t at) { return IsInside(row_of(at), *bound); })
            : rows;
-}
-
-void RowSorter::ForgetRows(size_t count) {
-  _sorted_bytes.fetch_sub(count * RowBytes(), std::memory_order_relaxed);
-  _sorted_rows.fetch_sub(count, std::memory_order_relaxed);
 }
 
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
@@ -301,19 +309,25 @@ void RowSorter::Finish(Local& local) {
   if (!local.pieces.empty()) {
     AddPieces(local);
   }
-  {
-    const absl::MutexLock lock{&_mutex};
-    if (const size_t runs = _runs.size() + _jobs.size();
-        runs != 0 && !_pieces.empty()) {
-      const size_t memory = _memory->GetReservation();
-      const size_t wanted = std::min(_threads * MergingBytes(runs), memory / 2);
-      const size_t free = memory - std::min(memory, _used);
-      if (wanted > free) {
-        StartSpill(std::max(wanted - free, SpillStep()));
-      }
-    }
-  }
+  MakeRoomToMerge();
   Help(local);
+}
+
+void RowSorter::MakeRoomToMerge() {
+  constexpr size_t kLeastShare = 8;
+  const absl::MutexLock lock{&_mutex};
+  const size_t runs = _runs.size() + _jobs.size();
+  if (runs == 0 || _pieces.empty()) {
+    return;
+  }
+  const size_t merging = MergingBytes(runs);
+  const size_t memory = _memory->GetReservation();
+  const size_t needed = _used + CollectingBytes() + _threads * merging;
+  const size_t missing =
+    std::min(needed - std::min(needed, memory), BytesOf(_pieces));
+  if (missing > (_threads - 1) * merging / kLeastShare) {
+    StartSpill(missing);
+  }
 }
 
 void RowSorter::AddPieces(Local& local) {
@@ -386,6 +400,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
       }
     }
   }
+  _sorted_bytes.fetch_add(joined.Bytes() - bytes, std::memory_order_relaxed);
   const absl::MutexLock lock{&_mutex};
   _used += joined.Bytes();
   _used -= 2 * bytes;
@@ -415,7 +430,7 @@ void RowSorter::JoinRuns() {
   absl::c_sort(_runs, [](const auto& lhs, const auto& rhs) {
     return lhs.bytes < rhs.bytes;
   });
-  const size_t count = std::min(_runs.size() - kMostRuns + 1, kMostRuns);
+  const size_t count = std::min(RunsPerThread(), _runs.size() / 2);
   const auto end = _runs.begin() + static_cast<ptrdiff_t>(count);
   SpilledRuns runs{std::make_move_iterator(_runs.begin()),
                    std::make_move_iterator(end)};
@@ -425,22 +440,26 @@ void RowSorter::JoinRuns() {
 
 void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
   const std::string* const bound = Bound();
-  size_t held = 0;
+  size_t held_rows = 0;
+  size_t held_bytes = 0;
   size_t rows = 0;
   for (const SortedPiece& piece : pieces) {
-    held += piece.size;
+    held_rows += piece.size;
+    held_bytes += piece.Bytes();
     rows +=
       RowsInside(bound, piece.size, [&](size_t at) { return piece.Row(at); });
   }
   for (const SpilledRun& run : runs) {
-    held += run.size;
+    held_rows += run.size;
+    held_bytes += run.bytes;
     rows += run.size;
   }
   if (_known) {
     rows = std::min(rows, _known->Limit());
   }
-  ForgetRows(held - rows);
+  _sorted_rows.fetch_sub(held_rows - rows, std::memory_order_relaxed);
   if (rows == 0) {
+    _sorted_bytes.fetch_sub(held_bytes, std::memory_order_relaxed);
     return;
   }
   const size_t part_rows = PartRows(pieces.size(), runs.size() + 1);
@@ -452,6 +471,7 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
     .merge = std::move(merge),
     .page_bytes = PageBytes(),
     .bytes = bytes,
+    .held_bytes = held_bytes,
     .pages = std::vector<std::vector<SpilledPage>>(left),
     .next = 0,
     .left = left,
@@ -522,6 +542,8 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
     run.Add(std::move(pages));
   }
   job->merge.reset();
+  _sorted_bytes.fetch_add(run.bytes - job->held_bytes,
+                          std::memory_order_relaxed);
   std::vector<SpilledPage> unneeded;
   {
     const absl::MutexLock lock{&_mutex};
@@ -529,7 +551,7 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
     _jobs.remove(job);
     _runs.push_back(std::move(run));
     CutRuns(unneeded);
-    if (_runs.size() > kMostRuns) {
+    if (_runs.size() > MostRuns()) {
       JoinRuns();
     }
   }
@@ -542,8 +564,10 @@ void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
     return;
   }
   size_t rows = 0;
+  size_t bytes = 0;
   for (SpilledRun& run : _runs) {
     rows += run.size;
+    bytes += run.bytes;
     run.CutPages(PartitionIndex(0, run.pages.size(),
                                 [&](size_t page) {
                                   return IsInside(run.pages[page].FirstRow(),
@@ -551,8 +575,10 @@ void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
                                 }),
                  cut);
     rows -= run.size;
+    bytes -= run.bytes;
   }
-  ForgetRows(rows);
+  _sorted_rows.fetch_sub(rows, std::memory_order_relaxed);
+  _sorted_bytes.fetch_sub(bytes, std::memory_order_relaxed);
   std::erase_if(_runs, [](const SpilledRun& run) { return run.pages.empty(); });
 }
 

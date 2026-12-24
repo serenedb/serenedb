@@ -24,10 +24,10 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/row_format.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
@@ -37,10 +37,10 @@ namespace irs {
 struct RowPage {
   size_t rows = 0;
   size_t first = 0;
-  std::unique_ptr<duckdb::data_t[]> first_row;
+  duckdb::AllocatedData first_keys;
 
   uint64_t FirstRow() const {
-    return reinterpret_cast<uintptr_t>(first_row.get());
+    return reinterpret_cast<uintptr_t>(first_keys.get());
   }
 };
 
@@ -71,7 +71,6 @@ class PageWriter {
 
  private:
   void Flush();
-  std::unique_ptr<duckdb::data_t[]> KeepFirstRow() const;
 
   const size_t _row_bytes;
   const size_t _page_bytes;

@@ -381,6 +381,36 @@ std::vector<std::vector<Row>> RandomInputs(const std::vector<Key>& keys,
   return out;
 }
 
+TEST_F(PresortedMergeTest, RowsOfAnInputWithEqualLongKeysStayInOrder) {
+  constexpr size_t kInputs = 12;
+  constexpr size_t kLongest = 300;
+  std::mt19937_64 rng{51};
+  const std::vector<Key> keys{{duckdb::LogicalType::VARCHAR}};
+  std::vector<std::vector<Row>> inputs(kInputs);
+  for (auto& rows : inputs) {
+    for (size_t length = 1; length != kLongest; ++length) {
+      rows.resize(rows.size() + 2 + rng() % 6,
+                  {duckdb::Value{std::string(length, 'a')}});
+    }
+  }
+  for (const idx_t partitions : {1, 4}) {
+    const auto merge = MakeMerge(keys, inputs);
+    Partition(*merge, kInputs, partitions);
+    std::vector<idx_t> next(kInputs);
+    size_t longest = 0;
+    for (const auto& [input, row] : Expand(MergeAll(*merge))) {
+      ASSERT_EQ(next[input]++, row) << input;
+      const auto length =
+        duckdb::StringValue::Get(inputs[input][row][0]).size();
+      ASSERT_LE(longest, length);
+      longest = length;
+    }
+    for (size_t input = 0; input != kInputs; ++input) {
+      EXPECT_EQ(inputs[input].size(), next[input]);
+    }
+  }
+}
+
 TEST_F(PresortedMergeTest, EveryKeyTypeAndModifierMatchesOrderBy) {
   const duckdb::LogicalType types[] = {
     duckdb::LogicalType::BIGINT, duckdb::LogicalType::TIMESTAMP,

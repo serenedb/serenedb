@@ -1,0 +1,21 @@
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET memory_limit = '100MB';
+
+statement ok
+CREATE TABLE ties AS SELECT i % 4 AS a, i AS b FROM range(1000000) t(i);
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT a, b, count(*) FROM ties GROUP BY a, b ORDER BY a LIMIT 150000;
+----
+
+query
+SELECT count(*) AS groups, min(a) AS least, max(a) AS greatest, sum(c) AS rows FROM (SELECT a, b, count(*) AS c FROM ties GROUP BY a, b ORDER BY a LIMIT 150000) q;
+----
+groups	least	greatest	rows
+150000	0	0	150000

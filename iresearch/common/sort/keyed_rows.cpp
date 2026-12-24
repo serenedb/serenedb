@@ -256,18 +256,21 @@ void KeyedRows::Fill(const duckdb::DataChunk& input,
 std::string KeyedRows::SortKeyOf(const duckdb::DataChunk& rows,
                                  size_t row) const {
   std::array<char, kMostPacked> unpacked;
+  duckdb::UnifiedVectorFormat format;
   return SortKey([&](size_t column, size_t words,
                      duckdb::string_t& text) -> duckdb::const_data_ptr_t {
     const auto& values = rows.data[column];
-    if (!FlatVector::Validity(values).RowIsValid(row)) {
+    values.ToUnifiedFormat(format);
+    const auto at = format.sel->get_index(row);
+    if (!format.validity.RowIsValid(at)) {
       return nullptr;
     }
     if (words != 0) {
       text = UnpackText(&values, words, row, unpacked);
       return duckdb::const_data_ptr_cast(&text);
     }
-    return FlatVector::GetData(values) +
-           row * duckdb::GetTypeIdSize(values.GetType().InternalType());
+    return format.data +
+           at * duckdb::GetTypeIdSize(values.GetType().InternalType());
   });
 }
 

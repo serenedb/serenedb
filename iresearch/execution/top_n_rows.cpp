@@ -55,16 +55,6 @@ void TopNRows::SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const {
   }
 }
 
-size_t TopNRows::RowsPerCut(size_t kept, size_t offered) const {
-  constexpr size_t kCutsPerLimit = 8;
-  constexpr size_t kLeastWithoutDrops = STANDARD_VECTOR_SIZE / 2;
-  if (!_is_cut) {
-    return 0;
-  }
-  const size_t rows = _limit / kCutsPerLimit + 1;
-  return 4 * kept <= 3 * offered ? rows : std::max(rows, kLeastWithoutDrops);
-}
-
 void TopNRows::Expect(size_t rows) {
   containers::ReserveMore(_best, rows);
   if (_rows.ColumnCount() == 0) {
@@ -75,7 +65,8 @@ void TopNRows::Expect(size_t rows) {
 }
 
 void TopNRows::Add(const duckdb::DataChunk& input,
-                   const duckdb::DataChunk& orders, size_t offered) {
+                   const duckdb::DataChunk& orders) {
+  constexpr size_t kCutsPerLimit = 8;
   _columns.Fill(input, orders, _input);
   SetKeys(_input_keys, _input);
   std::span added{RoomFor(_added, input.size()), input.size()};
@@ -91,7 +82,7 @@ void TopNRows::Add(const duckdb::DataChunk& input,
   Append(_input, added);
   _uncut += input.size();
   const bool is_full =
-    _best.size() >= _limit && _uncut >= RowsPerCut(input.size(), offered);
+    _best.size() >= _limit && (!_is_cut || _uncut > _limit / kCutsPerLimit);
   if (_shares && (is_full || _rows.size() - _shared >= _batch_rows)) {
     Share();
   }

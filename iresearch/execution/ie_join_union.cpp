@@ -2,8 +2,55 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 namespace duckdb {
+
+void IEJoinColumn::Initialize(ClientContext &client, const idx_t count_p, const idx_t largest,
+                              const bool fits_in_memory) {
+	context = client;
+	count = count_p;
+	is_wide = IsWide(largest);
+	if (count == 0) {
+		return;
+	}
+	if (fits_in_memory) {
+		data = BufferAllocator::Get(client).Allocate(BytesFor(count, largest));
+		return;
+	}
+	rows_per_block = BufferManager::GetBufferManager(client).GetBlockSize() / BytesFor(1, largest);
+	blocks.resize(irs::math::DivCeil64(count, rows_per_block));
+}
+
+BufferHandle IEJoinColumn::Pin(const idx_t row) {
+	return BufferManager::GetBufferManager(*context).Pin(*context, blocks[row / rows_per_block]);
+}
+
+BufferHandle IEJoinColumn::PinToFill(const idx_t row) {
+	auto &buffers = BufferManager::GetBufferManager(*context);
+	auto &block = blocks[row / rows_per_block];
+	const auto is_allocated = [&] {
+		const absl::MutexLock guard(lock);
+		return block != nullptr;
+	};
+	if (!is_allocated()) {
+		auto held = buffers.Allocate(*context, MemoryTag::ORDER_BY, buffers.GetBlockSize(), false);
+		const absl::MutexLock guard(lock);
+		if (!block) {
+			block = held.GetBlockHandle();
+			return held;
+		}
+	}
+	return buffers.Pin(*context, block);
+}
+
+void IEJoinColumn::Cursor::Hold(const idx_t row, BufferHandle block) {
+	held = std::move(block);
+	data = held.GetDataMutable();
+	first = row - row % column.rows_per_block;
+	rows = column.rows_per_block;
+}
 
 void IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrupt, SortedTable &table,
                             ExpressionExecutor &executor, SortedTable &marked, const ChunkRange &range,
@@ -65,11 +112,12 @@ void IEJoinUnion::ExtractColumn(const SortedTable &table, const idx_t col_idx, c
 	const auto offset = table.sorted->Format().Layout().GetOffsets()[table.sort->OutputColumns()[col_idx]];
 	irs::SortedRows::Reader rows(*table.sorted);
 	const auto end = table.BlockStart(range.second);
+	IEJoinColumn::Cursor values(column);
 	for (auto row = table.BlockStart(range.first); row < end; ++row) {
 		if (row % STANDARD_VECTOR_SIZE == 0) {
 			rows.Forget();
 		}
-		column.Set(row, Load<int64_t>(rows.Row(row) + offset));
+		values.Set(row, Load<int64_t>(rows.Row(row) + offset));
 	}
 }
 
@@ -85,23 +133,24 @@ idx_t IEJoinUnion::FirstUnmatched(const SortedTable &l2, const std::vector<JoinC
 	return rows.RowsBefore(0, row, [&](const irs::ordering::WordRow &other) { return less(other, last); });
 }
 
-irs::DynamicBitset IEJoinUnion::MarkRange(const SortedTable &l2, const IEJoinColumn &p,
+irs::DynamicBitset IEJoinUnion::MarkRange(const SortedTable &l2, IEJoinColumn &p,
                                           const std::vector<JoinCondition> &conditions, const ChunkRange &range) {
 	irs::DynamicBitset marked {l2.Count()};
+	IEJoinColumn::Cursor positions(p);
 	const auto end = FirstUnmatched(l2, conditions, l2.BlockStart(range.second));
 	for (auto row = FirstUnmatched(l2, conditions, l2.BlockStart(range.first)); row < end; ++row) {
-		if (const auto position = p[row]; position < 0) {
+		if (const auto position = positions[row]; position < 0) {
 			marked.set(UnsafeNumericCast<idx_t>(~position));
 		}
 	}
 	return marked;
 }
 
-IEJoinUnion::IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p, irs::DynamicBitset marked,
+IEJoinUnion::IEJoinUnion(SortedTable &l2, IEJoinColumn &li, IEJoinColumn &p, irs::DynamicBitset marked,
                          const std::vector<JoinCondition> &conditions, const ChunkRange &chunks)
     : b(std::move(marked)), n(l2.BlockStart(chunks.second)), i(l2.BlockStart(chunks.first)), n_j(l2.Count()), j(i),
       keys(l2.sorted->KeyRows()), strict(IsStrictComparison(conditions[1].GetComparisonType())), op2(l2), off2(l2),
-      anti_i(i), li(li), p(p) {
+      anti_i(i), li(li), p(p), off2_p(p) {
 	off2.index = FirstUnmatched(l2, conditions, i);
 
 	// 11. for(i←1 to n) do
@@ -127,9 +176,9 @@ bool IEJoinUnion::NextRow() {
 			if (strict ? !less(*off2, op2_row) : less(op2_row, *off2)) {
 				break;
 			}
-			if (const auto p2 = p[off2.index]; p2 < 0) {
+			if (const auto position = off2_p[off2.index]; position < 0) {
 				// Only mark rhs matches.
-				b.Set(UnsafeNumericCast<idx_t>(~p2));
+				b.Set(UnsafeNumericCast<idx_t>(~position));
 			}
 		}
 
@@ -172,32 +221,22 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 	rsel.resize(STANDARD_VECTOR_SIZE);
 
 	// 11. for(i←1 to n) do
-	while (i < n) {
+	for (auto has_row = i < n; has_row; has_row = FinishRow()) {
 		// 13. for (j ← pos+eqOff to n) do
-		for (;;) {
-			// 14. if B[j] = 1 then
-			j = b.Next(j);
-			if (j >= n_j) {
-				break;
-			}
-
-			// Filter out tuples with the same sign (they come from the same table)
-			const auto rrid = li[j];
-			++j;
-
-			D_ASSERT(li[pos] > 0 && rrid < 0);
+		// 14. if B[j] = 1 then
+		j = b.Next(j);
+		if (j >= n_j) {
+			continue;
+		}
+		for (const auto left = LeftRow(); j < n_j; j = b.Next(j)) {
 			// 15. add tuples w.r.t. (L1[j], L1[i]) to join result
-			lsel[result_count] = LeftRow();
-			rsel[result_count] = static_cast<idx_t>(-rrid - 1);
-			++result_count;
-			if (result_count == STANDARD_VECTOR_SIZE) {
+			lsel[result_count] = left;
+			rsel[result_count] = RightRow();
+			++j;
+			if (++result_count == STANDARD_VECTOR_SIZE) {
 				// out of space!
 				return result_count;
 			}
-		}
-
-		if (!FinishRow()) {
-			break;
 		}
 	}
 

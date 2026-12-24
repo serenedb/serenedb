@@ -271,12 +271,12 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 
 query
-SELECT date_trunc('hour', ts) AS hour, date_trunc('month', ts) AS month, day, count(*) FROM many_groups GROUP BY ALL LIMIT 3;
+SELECT * FROM (SELECT date_trunc('hour', ts) AS hour, date_trunc('month', ts) AS month, day, count(*) FROM many_groups GROUP BY ALL LIMIT 3) ORDER BY hour;
 ----
 hour	month	day	count
-2000-01-01 02:00:00	2000-01-01 00:00:00	2000-01-01	3600
 2000-01-01 00:00:00	2000-01-01 00:00:00	2000-01-01	3600
 2000-01-01 01:00:00	2000-01-01 00:00:00	2000-01-01	3600
+2000-01-01 02:00:00	2000-01-01 00:00:00	2000-01-01	3600
 
 
 statement ok

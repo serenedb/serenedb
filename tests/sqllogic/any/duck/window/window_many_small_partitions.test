@@ -35,18 +35,17 @@ FROM (SELECT place, row_number() OVER (PARTITION BY place // ${rows} ORDER BY pl
 1000000	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE previous >= i), count(*) - count(previous) = 1000000 // ${rows}
+SELECT count(*), count(*) FILTER (WHERE previous >= i), (count(*) - count(previous) = 1000000 // ${rows})::INT
 FROM (SELECT i, lag(i) OVER (PARTITION BY place // ${rows} ORDER BY i) AS previous FROM t);
 ----
-1000000	0	true
+1000000	0	1
 
 query
-SELECT count(*), min(rows), max(rows), min(last), max(last)
-FROM (SELECT part, count(*) AS rows, max(n) AS last
-	FROM (SELECT place // ${rows} AS part, row_number() OVER (PARTITION BY place // ${rows}) AS n FROM t) GROUP BY part)
-WHERE rows = ${rows} AND last = ${rows}
-HAVING count(*) <> 1000000 // ${rows};
+SELECT (count(*) = 1000000 // ${rows})::INT, count(*) FILTER (WHERE rows <> ${rows} OR numbers <> ${rows} OR last <> ${rows})
+FROM (SELECT part, count(*) AS rows, count(DISTINCT n) AS numbers, max(n) AS last
+	FROM (SELECT place // ${rows} AS part, row_number() OVER (PARTITION BY place // ${rows}) AS n FROM t) GROUP BY part);
 ----
+1	0
 
 endloop
 

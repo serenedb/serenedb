@@ -94,6 +94,7 @@ class LoserScoreCollector {
                       std::span<ScoreDoc> hits)
     : _score_threshold{&score_threshold}, _hits{hits.data()}, _k{hits.size()} {
     SDB_ASSERT(!hits.empty());
+    _tree.Reserve(_k);
   }
 
   IRS_FORCE_INLINE size_t AcceptedCount() const noexcept { return _size; }

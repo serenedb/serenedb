@@ -82,7 +82,10 @@ void PageWriter::Finish() {
 void PageWriter::Flush() {
   const size_t row_bytes = _rows * _format.Width();
   const size_t bytes = row_bytes + _heap_bytes;
-  RowPage page{.rows = _rows, .first_row = KeepFirstRow()};
+  RowPage page{
+    .rows = _rows,
+    .first_keys = _format.CopyKeys(_page.data(), _heap.data()),
+  };
   _page.resize(std::max(bytes, _page.size()));
   if (_heap_bytes != 0) {
     std::memcpy(_page.data() + row_bytes, _heap.data(), _heap_bytes);
@@ -90,19 +93,6 @@ void PageWriter::Flush() {
   Store(std::move(page), std::span{_page}.first(bytes));
   _rows = 0;
   _heap_bytes = 0;
-}
-
-std::unique_ptr<duckdb::data_t[]> PageWriter::KeepFirstRow() const {
-  const size_t width = _format.Width();
-  const size_t heap = _format.HeapBytes(
-    1, [&](size_t) { return reinterpret_cast<uintptr_t>(_page.data()); });
-  auto kept = std::make_unique_for_overwrite<duckdb::data_t[]>(width + heap);
-  std::memcpy(kept.get(), _page.data(), width);
-  if (heap != 0) {
-    std::memcpy(kept.get() + width, _heap.data(), heap);
-    PointHeaps(_format, kept.get(), 1, nullptr, kept.get() + width);
-  }
-  return kept;
 }
 
 }  // namespace irs

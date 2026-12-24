@@ -121,6 +121,27 @@ TEST(KnownGroupsTest, CountsEachGroupOnceInOneSetAndInMany) {
   }
 }
 
+TEST(CountedGroupsTest,
+     AGroupRefusedWhileAnotherThreadAddsIsKnownToThatThread) {
+  using Answer = irs::LimitedGroups::Answer;
+  irs::CountedGroups groups{duckdb::Allocator::DefaultAllocator(), 1};
+  ASSERT_TRUE(groups.StartAdding());
+  ASSERT_TRUE(groups.StartAdding());
+  EXPECT_EQ(Answer::Added, groups.Add(1, true));
+  groups.StopAdding(1);
+  EXPECT_FALSE(groups.StartAdding());
+  EXPECT_EQ(Answer::Known, groups.Add(1, false));
+  EXPECT_FALSE(groups.IsFinal());
+  EXPECT_EQ(Answer::Refused, groups.Add(2, false));
+  EXPECT_EQ(Answer::Known, groups.Add(2, true));
+  groups.StopAdding(0);
+  EXPECT_TRUE(groups.IsFinal());
+  EXPECT_EQ(1, groups.Size());
+  for (int thread = 0; thread != 2; ++thread) {
+    EXPECT_EQ(Answer::Refused, groups.Add(3, false));
+  }
+}
+
 TEST(KnownRangesTest, OnlyRangesWithoutCommonKeysAreTaken) {
   irs::KnownRanges ranges;
   EXPECT_TRUE(ranges.Take("d", "g", nullptr));
@@ -178,7 +199,7 @@ TEST(GroupSampleTest, TellsWhenThreadsHaveSeenEnoughGroups) {
   }
 }
 
-TEST(FirstGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
+TEST(SharedGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
   constexpr size_t kThreads = 6;
   Rng rng{10};
   for (const size_t distinct : {3, 700, 20000}) {
@@ -194,15 +215,13 @@ TEST(FirstGroupsTest, SelectsEveryRowOfAtLeastAsManyGroupsAsTheLimit) {
       std::vector<irs::containers::FlatHashMap<duckdb::hash_t, size_t>> found(
         kThreads);
       OnThreads(kThreads, [&](size_t worker) {
-        irs::FirstGroups first{shared};
         duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
         VisitChunks(rows, worker, kThreads, [&](auto chunk) {
-          const size_t taken = first.Select(chunk, sel);
+          const size_t taken = shared.Select(chunk, sel);
           for (size_t i = 0; i != taken; ++i) {
             ++found[worker][chunk[sel.get_index(i)]];
           }
         });
-        first.StopAdding();
       });
       auto& all = found[0];
       for (size_t worker = 1; worker != kThreads; ++worker) {
@@ -360,6 +379,80 @@ Kept KeptGroups(const std::vector<int64_t>& keys, size_t limit, size_t threads,
   }
   const auto last = bound.boundary.Key().Newest();
   return {.groups = Joined(kept), .bound = last ? *last : std::string{}};
+}
+
+class BoundedTable {
+ public:
+  BoundedTable(irs::GroupBound& bound, size_t threads)
+    : _groups{duckdb::BufferAllocator::Get(_context), bound, threads} {}
+
+  void Add(std::span<const int64_t> keys) {
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::BufferAllocator::Get(_context), kTypes);
+    duckdb::DataChunk payload;
+    SetKeys(chunk, keys);
+    if (const size_t count = _groups.Select(chunk)) {
+      _groups.AddTo(_table, chunk, payload, {}, count);
+    }
+  }
+  std::string Finish() { return _groups.Finish(_table); }
+  std::vector<int64_t> Groups() {
+    return Distinct(ValuesOf(*_table.GetPartitionedData().GetPartitions()[0],
+                             _groups.RowsOf(_table), 0));
+  }
+
+  static duckdb::GroupLimit FirstKeys(size_t limit) {
+    duckdb::GroupLimit group_limit;
+    group_limit.limit = limit;
+    group_limit.AddColumn(0, duckdb::OrderType::ASCENDING,
+                          duckdb::OrderByNullType::NULLS_LAST);
+    return group_limit;
+  }
+
+  inline static const std::vector<LogicalType> kTypes{LogicalType::BIGINT};
+
+ private:
+  duckdb::ClientContext& _context = sdb::test::EngineContext();
+  duckdb::GroupedAggregateHashTable _table{
+    _context, duckdb::BufferAllocator::Get(_context), kTypes};
+  irs::BoundedGroups _groups;
+};
+
+TEST(BoundedGroupsTest, GroupsWhoseRowsWereLeftOutAreBeyondTheBound) {
+  using Keys = std::vector<int64_t>;
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  for (const size_t threads : {1, 4}) {
+    SCOPED_TRACE(threads);
+    irs::GroupBound bound{
+      allocator, BoundedTable::kTypes, {}, BoundedTable::FirstKeys(3)};
+    BoundedTable table{bound, threads};
+    table.Add(Keys{2, 50, 90});
+    Keys many(100);
+    absl::c_iota(many, int64_t{0});
+    table.Add(many);
+    table.Finish();
+    EXPECT_EQ((Keys{0, 1, 2}), table.Groups());
+  }
+}
+
+TEST(BoundedGroupsTest, ABoundThatComesWhileATableFinishesCutsItsGroups) {
+  using Keys = std::vector<int64_t>;
+  irs::GroupBound bound{duckdb::Allocator::DefaultAllocator(),
+                        BoundedTable::kTypes,
+                        {},
+                        BoundedTable::FirstKeys(20)};
+  BoundedTable late{bound, 4};
+  for (const auto& keys :
+       {Keys{0, 100}, Keys{50, 60}, Keys{70, 80}, Keys{200}}) {
+    late.Add(keys);
+  }
+  EXPECT_EQ("", late.Finish());
+  BoundedTable other{bound, 4};
+  Keys enough(20);
+  absl::c_iota(enough, int64_t{131});
+  other.Add(enough);
+  ASSERT_TRUE(bound.boundary.Key().Newest());
+  EXPECT_EQ((Keys{0, 50, 60, 70, 80, 100}), late.Groups());
 }
 
 TEST(BoundedGroupsTest, ThreadsKeepTheFirstGroupsAndFewMore) {

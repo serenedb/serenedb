@@ -137,10 +137,14 @@ class PresortedMergeState {
     duckdb::DataChunk _rows;
   };
 
+  bool Append(std::vector<PresortedRun>& runs, uint64_t max_runs,
+              uint64_t input, uint64_t count);
+
   Source _source;
   ordering::SortedMerge<Source>::Buffers _buffers;
   std::optional<ordering::SortedMerge<Source>> _merge;
   ordering::MergedRows<ordering::WordRow> _next;
+  std::vector<uint64_t> _next_rows;
   bool _done;
 };
 

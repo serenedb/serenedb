@@ -162,6 +162,7 @@ class RowFormat {
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
   size_t Width() const { return _width; }
+  size_t KeysWidth() const { return _keys_width; }
   size_t KeyArrayBytes() const { return _key_array_bytes; }
   bool RowsStay() const {
     constexpr size_t kMostCopied = 512;
@@ -173,6 +174,8 @@ class RowFormat {
   }
 
   std::string SortKeyOf(uint64_t row) const;
+  duckdb::AllocatedData CopyKeys(duckdb::data_ptr_t row,
+                                 duckdb::data_ptr_t heap) const;
   Parts PartsFor(std::span<const KeyRange> ranges) const;
   Plan PlanFor(std::span<const KeyRange> ranges) const {
     return Plan{RowValues{}, PartsFor(ranges)};
@@ -204,9 +207,11 @@ class RowFormat {
                       const duckdb::data_ptr_t* to) const;
 
  private:
+  duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
   duckdb::TupleDataCollection _rows;
   size_t _width;
+  size_t _keys_width;
   size_t _key_array_bytes;
 };
 

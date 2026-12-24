@@ -100,6 +100,7 @@ class RowSorter {
     std::unique_ptr<RowMerge> merge;
     size_t page_bytes;
     size_t bytes;
+    size_t held_bytes;
     std::vector<std::vector<SpilledPage>> pages;
     size_t next;
     size_t left;
@@ -135,6 +136,8 @@ class RowSorter {
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t RunsPerThread() const;
+  size_t MostRuns() const;
   size_t RowBytes() const;
   size_t PartRows(size_t pieces, size_t runs) const;
   size_t CountParts(size_t rows, size_t part_rows) const;
@@ -144,6 +147,7 @@ class RowSorter {
   size_t CountUnit(Local& local) const;
   void CutPieces(Local& local);
   void AddPieces(Local& local);
+  void MakeRoomToMerge();
 
   const std::string* Bound() const;
   const std::string* BoundToCut() const;
@@ -151,7 +155,6 @@ class RowSorter {
   template<typename RowOf>
   size_t RowsInside(const std::string* bound, size_t rows,
                     const RowOf& row_of) const;
-  void ForgetRows(size_t count);
 
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

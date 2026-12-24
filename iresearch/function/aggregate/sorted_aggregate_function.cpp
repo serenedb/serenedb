@@ -478,6 +478,7 @@ struct SortedAggregateFunction {
 		}
 		const auto most = std::min(order_bind.threshold, SortedAggregateFinalizeState::ROWS_AT_ONCE);
 		for (idx_t begin = 0; begin < count;) {
+			order_bind.context.InterruptCheck();
 			if (callbacks.HasStateCombineCallback() &&
 			    groups[begin]->total_capacity >= SortedAggregateFinalizeState::ROWS_IN_PARTS) {
 				UpdateInParts(finalize_state, inner_input, *groups[begin], pointers[begin]);

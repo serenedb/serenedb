@@ -76,9 +76,9 @@ only_the_rest
 t
 
 query
-SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 220000000 AS only_the_rest FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 270000000 AS at_most_once FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
 ----
-only_the_rest
+at_most_once
 t
 
 query

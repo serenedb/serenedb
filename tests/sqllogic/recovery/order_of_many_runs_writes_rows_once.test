@@ -1,0 +1,43 @@
+control substitution on
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/order_of_many_runs';
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE numbers AS SELECT hash(i)::UBIGINT AS k, hash(i + 1)::UBIGINT AS v FROM range(500000) t(i);
+
+statement ok
+SET disabled_optimizers = 'row_group_pruner';
+
+statement ok
+SET memory_limit = '50MB';
+
+statement ok
+SET sdb_faults = 'force_external';
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET tracked_metrics = ['system.total_bytes_spilled'];
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/order_of_many_runs.json';
+
+query
+SELECT v IS NOT NULL AS found FROM numbers ORDER BY k OFFSET 499999;
+----
+found
+t
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT prof.system.total_bytes_spilled BETWEEN 8000000 AND 10000000 AS once FROM read_json('${__TEST_DIR__}/order_of_many_runs.json') prof;
+----
+once
+t

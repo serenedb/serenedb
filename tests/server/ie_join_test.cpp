@@ -20,28 +20,48 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
-#include <iresearch/common/allocator.hpp>
 #include <iresearch/execution/ie_join_union.hpp>
 #include <limits>
+#include <random>
 #include <vector>
+
+#include "engine_context.h"
 
 namespace {
 
-TEST(IEJoinColumnTest, HoldsTheLargestIdsOfBothSides) {
+TEST(IEJoinColumnTest, HoldsTheLargestIdsOfBothSidesInMemoryAndInBlocks) {
+  constexpr size_t kRows = 200000;
+  auto& context = sdb::test::EngineContext();
+  std::mt19937_64 rng{61};
   for (const int64_t largest :
        {int64_t{std::numeric_limits<int32_t>::max()},
         int64_t{std::numeric_limits<int32_t>::max()} + 1}) {
-    SCOPED_TRACE(largest);
-    const std::vector<int64_t> values{0, 1, -1, 2048, -2048, largest, -largest};
-    duckdb::IEJoinColumn column;
-    column.Initialize(duckdb::Allocator::DefaultAllocator(), values.size(),
-                      static_cast<duckdb::idx_t>(largest));
-    for (size_t i = 0; i != values.size(); ++i) {
-      column.Set(i, values[i]);
+    std::vector<int64_t> values{0, 1, -1, 2048, -2048, largest, -largest};
+    while (values.size() != kRows) {
+      values.push_back(static_cast<int64_t>(rng() % (2 * largest + 1)) -
+                       largest);
     }
-    for (size_t i = 0; i != values.size(); ++i) {
-      EXPECT_EQ(values[i], column[i]);
+    for (const bool fits_in_memory : {true, false}) {
+      SCOPED_TRACE(testing::Message() << largest << ' ' << fits_in_memory);
+      duckdb::IEJoinColumn column;
+      column.Initialize(context, kRows, static_cast<duckdb::idx_t>(largest),
+                        fits_in_memory);
+      duckdb::IEJoinColumn::Cursor low{column};
+      duckdb::IEJoinColumn::Cursor high{column};
+      for (size_t i = 0; i != kRows / 2; ++i) {
+        low.Set(i, values[i]);
+        high.Set(kRows / 2 + i, values[kRows / 2 + i]);
+      }
+      duckdb::IEJoinColumn::Cursor all{column};
+      for (size_t i = 0; i != kRows; ++i) {
+        ASSERT_EQ(values[i], all[i]) << i;
+      }
+      for (size_t i = 0; i != 1000; ++i) {
+        const size_t row = rng() % kRows;
+        ASSERT_EQ(values[row], all[row]) << row;
+      }
     }
   }
 }

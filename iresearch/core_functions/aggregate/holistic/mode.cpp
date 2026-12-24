@@ -391,7 +391,7 @@ struct BaseModeFunction {
 		for (auto &val : *source.frequency_map) {
 			auto &i = (*target.frequency_map)[val.first];
 			i.count += val.second.count;
-			i.first_row = std::min(i.first_row, val.second.first_row);
+			i.first_row = std::min(i.first_row, target.count + val.second.first_row);
 		}
 		target.count += source.count;
 	}

@@ -94,21 +94,19 @@ IRS_FORCE_INLINE bool Precedes(const Node& lhs, const Node& rhs,
   return before(lhs, rhs);
 }
 
-template<typename Node, typename Before>
-void BuildLosers(Node* nodes, size_t leaves, Node* winners,
+template<typename Node, typename NodeOf, typename Before>
+void BuildLosers(Node* nodes, size_t leaves, NodeOf&& node_of,
                  const Before& before) {
-  const auto child = [&](size_t at) -> const Node& {
-    return at < leaves ? winners[at] : nodes[at - leaves];
-  };
-  for (size_t at = leaves; at-- > 1;) {
-    Node winner = child(2 * at);
-    Node loser = child(2 * at + 1);
-    SwapNodes(winner, loser, Precedes(loser, winner, before));
-    winners[at] = winner;
-    nodes[at] = loser;
-  }
-  if (leaves > 1) {
-    nodes[0] = winners[1];
+  const size_t deepest = std::bit_floor(2 * leaves - 1);
+  for (size_t i = 0; i < leaves; ++i) {
+    size_t at = deepest + i;
+    at -= at < 2 * leaves ? 0 : leaves;
+    Node winner = node_of(at - leaves);
+    for (; at % 2 != 0 && at != 1; at >>= 1) {
+      Node& left = nodes[at >> 1];
+      SwapNodes(winner, left, !Precedes(winner, left, before));
+    }
+    nodes[at >> 1] = winner;
   }
 }
 
@@ -161,15 +159,13 @@ class LoserTree {
     Build(leaves, node_of);
   }
 
+  void Reserve(size_t leaves) { _nodes.reserve(leaves); }
+
   template<typename NodeOf>
   void Build(size_t leaves, NodeOf&& node_of) {
     _leaves = std::max<size_t>(leaves, 1);
-    _nodes.resize(2 * _leaves);
-    Node* const nodes = _nodes.data();
-    for (size_t leaf = 0; leaf < _leaves; ++leaf) {
-      nodes[leaf] = node_of(leaf);
-    }
-    BuildLosers(nodes, _leaves, nodes + _leaves, _before);
+    _nodes.resize(_leaves);
+    BuildLosers(_nodes.data(), _leaves, node_of, _before);
   }
 
   const Node& Winner() const { return _nodes[0]; }

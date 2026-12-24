@@ -59,8 +59,11 @@ std::vector<duckdb::BoundOrderByNode> OrdersByColumn(
   return orders;
 }
 
-std::vector<duckdb::column_t> LeadingGroups(const duckdb::GroupLimit& limit,
-                                            size_t group_count) {
+std::vector<duckdb::column_t> BoundColumns(const duckdb::GroupLimit& limit,
+                                           size_t group_count) {
+  if (!limit.RanksByAggregate(group_count)) {
+    return limit.KeyColumns(group_count);
+  }
   const auto end = absl::c_find_if(
     limit.columns, [&](duckdb::idx_t column) { return column >= group_count; });
   return {limit.columns.begin(), end};
@@ -107,14 +110,16 @@ void AddAll(auto& groups, size_t count, const auto& hash_of, const auto& use) {
   for (size_t begin = 0; begin < count; begin += kSharedStep) {
     expect(begin + kSharedStep);
     const size_t end = std::min(begin + kSharedStep, count);
-    const bool is_open = groups.IsOpen();
+    const bool is_open = groups.StartAdding();
     size_t added = 0;
     for (size_t i = begin; i < end; ++i) {
       const auto answer = groups.Add(hash_of(i), is_open);
       added += answer == LimitedGroups::Answer::Added;
       use(i, answer);
     }
-    groups.Count(added);
+    if (is_open) {
+      groups.StopAdding(added);
+    }
   }
 }
 
@@ -170,15 +175,17 @@ void CountedGroups::Expect(duckdb::hash_t hash) const {
 CountedGroups::Answer CountedGroups::Add(duckdb::hash_t hash, bool is_open) {
   auto& word = _words[(hash >> 6) & _mask];
   const uint64_t bit = uint64_t{1} << (hash & 63);
+  const bool is_final = !is_open && IsFinal();
   if ((word.load(std::memory_order_relaxed) & bit) != 0) {
     return Answer::Known;
   }
-  if (!is_open) {
+  if (is_final) {
     return Answer::Refused;
   }
-  return (word.fetch_or(bit, std::memory_order_relaxed) & bit) != 0
-           ? Answer::Known
-           : Answer::Added;
+  if ((word.fetch_or(bit, std::memory_order_relaxed) & bit) != 0) {
+    return Answer::Known;
+  }
+  return is_open ? Answer::Added : Answer::Refused;
 }
 
 SharedGroups::SharedGroups(duckdb::Allocator& allocator, size_t most,
@@ -214,6 +221,11 @@ SharedGroups::Answer SharedGroups::Add(duckdb::hash_t hash, bool is_open) {
       return Answer::Refused;
     }
   }
+}
+
+size_t SharedGroups::Select(std::span<const duckdb::hash_t> hashes,
+                            duckdb::SelectionVector& sel) {
+  return IsFinal() ? SelectKnown(hashes, sel) : AddAndSelect(hashes, sel);
 }
 
 size_t SharedGroups::AddAndSelect(std::span<const duckdb::hash_t> hashes,
@@ -350,9 +362,10 @@ GroupBound::GroupBound(duckdb::Allocator& allocator,
                        std::span<const duckdb::LogicalType> group_types,
                        GroupStatistics group_stats,
                        const duckdb::GroupLimit& group_limit)
-  : columns{LeadingGroups(group_limit, group_types.size())},
+  : columns{BoundColumns(group_limit, group_types.size())},
     limit{group_limit.limit.GetIndex()},
-    keys{KeysOf(group_types, group_stats, columns, group_limit.order)},
+    keys{KeysOf(group_types, group_stats, columns,
+                group_limit.KeyOrder(columns.size()))},
     boundary{keys.OrderTypes()[0], keys.OrderModifiers()[0],
              group_limit.filter},
     rows_in_ranges{limit, boundary},
@@ -556,7 +569,7 @@ void BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
     return;
   }
   _narrows |= created > 2 * _bound.limit;
-  _offered += created * groups.size() / count;
+  _offered += created * STANDARD_VECTOR_SIZE / count;
   Sample(table, created);
   const size_t held = table.Count();
   const bool reaches_limit = held >= _bound.limit &&
@@ -582,6 +595,8 @@ size_t BoundedGroups::Narrow(const duckdb::DataChunk& groups, size_t count) {
   if (first.size() == count) {
     return count;
   }
+  _bound.boundary.Update(
+    duckdb::string_t{_bound.keys.SortKeyOf(_keyed, first.back().row)});
   std::array<uint64_t, STANDARD_VECTOR_SIZE / kBits> is_first{};
   for (const auto& item : first) {
     is_first[item.row / kBits] |= uint64_t{1} << (item.row % kBits);
@@ -622,8 +637,7 @@ void BoundedGroups::ReadNewGroups(duckdb::GroupedAggregateHashTable& table) {
   const auto counting = _counting;
   if (_own) {
     _own->Expect(table.NewRows().size());
-    VisitKeys(table,
-              [&](size_t count) { _own->Add(_gathered, _gathered, count); });
+    VisitKeys(table, [&](size_t) { _own->Add(_gathered, _gathered); });
     _own->Cut();
   } else {
     Count(SortNewGroups(table, BatchSorter::kQuantiles));
@@ -774,34 +788,16 @@ std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
   }
   if (!table.NewRows().empty()) {
     SortNewGroups(table, 1);
+    table.ForgetNewRows();
   }
   return std::move(_first_key);
 }
 
 std::vector<duckdb::data_ptr_t> BoundedGroups::RowsOf(
   duckdb::GroupedAggregateHashTable& table) {
-  return !_own && _bound.Contains(_last_key) ? table.AllRows()
-                                             : _filter.RowsOf(table);
-}
-
-FirstGroups::FirstGroups(SharedGroups& first) : _first{first} {
-  _first._threads_adding.fetch_add(1);
-}
-
-size_t FirstGroups::Select(std::span<const duckdb::hash_t> hashes,
-                           duckdb::SelectionVector& sel) {
-  if (_first.IsOpen()) {
-    return _first.AddAndSelect(hashes, sel);
-  }
-  StopAdding();
-  return _first._threads_adding.load() == 0 ? _first.SelectKnown(hashes, sel)
-                                            : _first.AddAndSelect(hashes, sel);
-}
-
-void FirstGroups::StopAdding() {
-  if (std::exchange(_is_adding, false)) {
-    _first._threads_adding.fetch_sub(1);
-  }
+  const bool knows_last_key = !_own && table.NewRows().empty();
+  return knows_last_key && _bound.Contains(_last_key) ? table.AllRows()
+                                                      : _filter.RowsOf(table);
 }
 
 bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
@@ -811,7 +807,7 @@ bool FirstGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
   _hashes.Flatten();
   const std::span hashes{FlatVector::GetDataMutable<duckdb::hash_t>(_hashes),
                          groups.size()};
-  const size_t count = Select(hashes, _sel);
+  const size_t count = _first.Select(hashes, _sel);
   if (count == 0) {
     return false;
   }

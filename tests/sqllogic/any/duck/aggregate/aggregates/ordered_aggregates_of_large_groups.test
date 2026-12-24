@@ -17,6 +17,12 @@ first	last	none	sum
 0	399999	NULL	80003400036
 
 query
+SELECT DISTINCT mode(x ORDER BY y) OVER () AS first, mode(x ORDER BY y DESC) OVER () AS last FROM (SELECT i % 200003 AS x, i AS y FROM range(400006) t(i)) q;
+----
+first	last
+0	200002
+
+query
 SELECT list_transform(list(i ORDER BY v), lambda i: (i * 7919) % 400009) = range(400009) AS other_column, list(CASE WHEN v % 3 <> 0 THEN v END ORDER BY v)[1:7] AS with_nulls FROM numbers;
 ----
 other_column	with_nulls

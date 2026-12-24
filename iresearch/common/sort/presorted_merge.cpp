@@ -61,20 +61,6 @@ std::vector<KeyRange> RangesOf(
   return ranges;
 }
 
-bool Append(std::vector<PresortedRun>& runs, uint64_t max_runs, uint64_t input,
-            uint64_t begin, uint64_t count) {
-  if (!runs.empty() && runs.back().input == input) {
-    SDB_ASSERT(runs.back().begin + runs.back().count == begin);
-    runs.back().count += count;
-    return true;
-  }
-  if (runs.size() >= max_runs) {
-    return false;
-  }
-  runs.push_back({input, begin, count});
-  return true;
-}
-
 }  // namespace
 
 PresortedMergeState::Source::Source(
@@ -166,7 +152,9 @@ PresortedMergeState::PresortedMergeState(
   const KeyLayout& layout,
   std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
   std::span<const uint64_t> begins, std::span<const uint64_t> ends)
-  : _source{layout, inputs, begins, ends}, _done{_source.Inputs() == 0} {}
+  : _source{layout, inputs, begins, ends},
+    _next_rows{begins.begin(), begins.end()},
+    _done{_source.Inputs() == 0} {}
 
 void PresortedMergeState::Merge(std::vector<PresortedRun>& runs,
                                 uint64_t max_runs) {
@@ -180,16 +168,14 @@ void PresortedMergeState::Merge(std::vector<PresortedRun>& runs,
   while (!_next.Empty()) {
     if (_next.count != 0) {
       const auto& cursor = _source.CursorOf(_next.input);
-      if (!Append(runs, max_runs, cursor.input, cursor.begin + _next.begin,
-                  _next.count)) {
+      SDB_ASSERT(cursor.begin + _next.begin == _next_rows[cursor.input]);
+      if (!Append(runs, max_runs, cursor.input, _next.count)) {
         return;
       }
     } else {
       size_t taken = 0;
       for (const auto& item : _next.items) {
-        const KeyChunk& chunk = KeyChunk::Of(item.row);
-        if (!Append(runs, max_runs, chunk.Input(),
-                    chunk.First() + KeyChunk::At(item.row), 1)) {
+        if (!Append(runs, max_runs, KeyChunk::Of(item.row).Input(), 1)) {
           _next.items = _next.items.subspan(taken);
           return;
         }
@@ -199,6 +185,22 @@ void PresortedMergeState::Merge(std::vector<PresortedRun>& runs,
     _next = _merge->Next();
   }
   _done = true;
+}
+
+bool PresortedMergeState::Append(std::vector<PresortedRun>& runs,
+                                 uint64_t max_runs, uint64_t input,
+                                 uint64_t count) {
+  uint64_t& row = _next_rows[input];
+  if (!runs.empty() && runs.back().input == input) {
+    SDB_ASSERT(runs.back().begin + runs.back().count == row);
+    runs.back().count += count;
+  } else if (runs.size() < max_runs) {
+    runs.push_back({input, row, count});
+  } else {
+    return false;
+  }
+  row += count;
+  return true;
 }
 
 PresortedMerge::PresortedMerge(

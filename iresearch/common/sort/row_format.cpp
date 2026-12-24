@@ -52,6 +52,16 @@ std::shared_ptr<duckdb::TupleDataLayout> LayoutOf(const KeyedRows& rows) {
   return layout;
 }
 
+size_t KeysWidthOf(const KeyedRows& rows,
+                   const duckdb::TupleDataLayout& layout) {
+  size_t columns = 0;
+  for (const KeyedRows::Key& key : rows.Keys()) {
+    columns = std::max(columns, key.column + 1);
+  }
+  return columns == rows.Types().size() ? layout.GetRowWidth()
+                                        : layout.GetOffsets()[columns];
+}
+
 struct OverlapAxis : Axis<0u, 1u, 2u, 4u, 8u, 16u, 32u, 64u> {
   static constexpr uint32_t Of(size_t width) noexcept {
     return width > 2 * kKeys.back()
@@ -88,9 +98,11 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 }  // namespace
 
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
-  : _columns{rows},
+  : _allocator{duckdb::BufferAllocator::Get(context)},
+    _columns{rows},
     _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
     _width{_rows.GetLayout().GetRowWidth()},
+    _keys_width{KeysWidthOf(rows, _rows.GetLayout())},
     _key_array_bytes{
       absl::c_accumulate(rows.KeyTypes(), size_t{0},
                          [](size_t bytes, const duckdb::LogicalType& type) {
@@ -112,6 +124,40 @@ std::string RowFormat::SortKeyOf(uint64_t row) const {
               value[words * sizeof(uint64_t) - 1]};
       return duckdb::const_data_ptr_cast(&text);
     });
+}
+
+duckdb::AllocatedData RowFormat::CopyKeys(data_ptr_t row,
+                                          data_ptr_t heap) const {
+  const auto visit_texts = [&](const auto& visit) {
+    for (size_t i = 0; i < _columns.Keys().size(); ++i) {
+      const size_t column = _columns.Keys()[i].column;
+      if (_columns.KeyTypes()[i].InternalType() !=
+            duckdb::PhysicalType::VARCHAR ||
+          (_columns.CanHaveNull() &&
+           !RowValues::IsValid(reinterpret_cast<uintptr_t>(row), column))) {
+        continue;
+      }
+      const size_t offset = Layout().GetOffsets()[column];
+      const auto text = duckdb::Load<duckdb::string_t>(row + offset);
+      if (!text.IsInlined()) {
+        visit(offset, text);
+      }
+    }
+  };
+  size_t bytes = _keys_width;
+  visit_texts([&](size_t, const auto& text) { bytes += text.GetSize(); });
+  auto copy = _allocator.Allocate(bytes);
+  std::memcpy(copy.get(), row, _keys_width);
+  data_ptr_t to = copy.get() + _keys_width;
+  visit_texts([&](size_t offset, const auto& text) {
+    const auto size = static_cast<uint32_t>(text.GetSize());
+    std::memcpy(to, heap + reinterpret_cast<uintptr_t>(text.GetPointer()),
+                size);
+    duckdb::Store(duckdb::string_t{duckdb::const_char_ptr_cast(to), size},
+                  copy.get() + offset);
+    to += size;
+  });
+  return copy;
 }
 
 RowFormat::Parts RowFormat::PartsFor(std::span<const KeyRange> ranges) const {

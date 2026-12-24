@@ -6,9 +6,11 @@
 //===----------------------------------------------------------------------===//
 #pragma once
 #include <absl/functional/function_ref.h>
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/execution/operator/join/physical_range_join.hpp"
+#include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 
@@ -23,28 +25,56 @@ public:
 		return count * (IsWide(largest) ? sizeof(int64_t) : sizeof(int32_t));
 	}
 
-	void Initialize(Allocator &allocator, const idx_t count, const idx_t largest) {
-		is_wide = IsWide(largest);
-		if (count != 0) {
-			data = allocator.Allocate(BytesFor(count, largest));
-		}
-	}
+	void Initialize(ClientContext &client, idx_t count, idx_t largest, bool fits_in_memory);
 
-	int64_t operator[](const idx_t row) const {
-		return is_wide ? Load<int64_t>(data.get() + row * sizeof(int64_t))
-		               : Load<int32_t>(data.get() + row * sizeof(int32_t));
-	}
-	void Set(const idx_t row, const int64_t value) {
-		if (is_wide) {
-			Store<int64_t>(value, data.get() + row * sizeof(int64_t));
-		} else {
-			Store<int32_t>(UnsafeNumericCast<int32_t>(value), data.get() + row * sizeof(int32_t));
+	class Cursor {
+	public:
+		explicit Cursor(IEJoinColumn &column)
+		    : column(column), is_wide(column.is_wide), data(column.data.get()), rows(data ? column.count : 0) {
 		}
-	}
+
+		int64_t operator[](const idx_t row) {
+			if (row - first >= rows) {
+				Hold(row, column.Pin(row));
+			}
+			const auto at = row - first;
+			return is_wide ? Load<int64_t>(data + at * sizeof(int64_t)) : Load<int32_t>(data + at * sizeof(int32_t));
+		}
+		void Set(const idx_t row, const int64_t value) {
+			if (row - first >= rows) {
+				Hold(row, column.PinToFill(row));
+			}
+			const auto at = row - first;
+			if (is_wide) {
+				Store<int64_t>(value, data + at * sizeof(int64_t));
+			} else {
+				Store<int32_t>(UnsafeNumericCast<int32_t>(value), data + at * sizeof(int32_t));
+			}
+		}
+
+	private:
+		void Hold(idx_t row, BufferHandle block);
+
+		IEJoinColumn &column;
+		const bool is_wide;
+		data_ptr_t data;
+		idx_t first = 0;
+		idx_t rows;
+		BufferHandle held;
+	};
 
 private:
-	AllocatedData data;
+	BufferHandle Pin(idx_t row);
+	BufferHandle PinToFill(idx_t row);
+
+	optional_ptr<ClientContext> context;
+	idx_t count = 0;
 	bool is_wide = false;
+	AllocatedData data;
+
+	idx_t rows_per_block = 0;
+	absl::Mutex lock;
+	std::vector<std::shared_ptr<BlockHandle>> blocks;
 };
 
 struct IEJoinUnion {
@@ -73,7 +103,7 @@ struct IEJoinUnion {
 	static void ExtractColumn(const SortedTable &table, idx_t col_idx, const ChunkRange &range, IEJoinColumn &column);
 
 	static idx_t FirstUnmatched(const SortedTable &l2, const std::vector<JoinCondition> &conditions, idx_t row);
-	static irs::DynamicBitset MarkRange(const SortedTable &l2, const IEJoinColumn &p,
+	static irs::DynamicBitset MarkRange(const SortedTable &l2, IEJoinColumn &p,
 	                                    const std::vector<JoinCondition> &conditions, const ChunkRange &range);
 
 	class UnionIterator {
@@ -89,7 +119,7 @@ struct IEJoinUnion {
 		idx_t index = 0;
 	};
 
-	IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p, irs::DynamicBitset marked,
+	IEJoinUnion(SortedTable &l2, IEJoinColumn &li, IEJoinColumn &p, irs::DynamicBitset marked,
 	            const std::vector<JoinCondition> &conditions, const ChunkRange &chunks);
 
 	static void InitializeTables(ClientContext &client, const PhysicalComparisonJoin &op,
@@ -107,8 +137,13 @@ struct IEJoinUnion {
 		return NextRow();
 	}
 
-	idx_t LeftRow() const {
+	idx_t LeftRow() {
+		D_ASSERT(li[pos] > 0);
 		return UnsafeNumericCast<idx_t>(li[pos] - 1);
+	}
+	idx_t RightRow() {
+		D_ASSERT(li[j] < 0);
+		return UnsafeNumericCast<idx_t>(-li[j] - 1);
 	}
 
 	//! Inverted loop
@@ -133,9 +168,10 @@ struct IEJoinUnion {
 	idx_t anti_i;
 
 	//! Li
-	const IEJoinColumn &li;
+	IEJoinColumn::Cursor li;
 	//! P
-	const IEJoinColumn &p;
+	IEJoinColumn::Cursor p;
+	IEJoinColumn::Cursor off2_p;
 };
 
 } // namespace duckdb

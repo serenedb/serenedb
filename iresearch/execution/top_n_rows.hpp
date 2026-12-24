@@ -49,8 +49,7 @@ class TopNRows {
   TopNRows& operator=(const TopNRows&) = delete;
 
   void Expect(size_t rows);
-  void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,
-           size_t offered);
+  void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);
   void Cut();
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
@@ -62,7 +61,6 @@ class TopNRows {
  private:
   using WordRow = ordering::WordRow;
 
-  size_t RowsPerCut(size_t kept, size_t offered) const;
   void SetKeys(KeyVectors& keys, const duckdb::DataChunk& rows) const;
   void Append(const duckdb::DataChunk& source, std::span<const WordRow> added);
   void Share();

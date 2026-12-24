@@ -17,8 +17,6 @@
 
 #include "iresearch/function/scalar/generic_functions.hpp"
 
-#include <absl/algorithm/container.h>
-
 namespace duckdb {
 
 CTEInlining::CTEInlining(Optimizer &optimizer_p) : optimizer(optimizer_p) {

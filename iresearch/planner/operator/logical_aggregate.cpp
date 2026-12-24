@@ -2,7 +2,6 @@
 
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>

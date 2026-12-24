@@ -160,20 +160,15 @@ static BoundColumnRefExpression GroupReference(const LogicalAggregate &aggregate
 	                                ColumnBinding(aggregate.group_index, ProjectionIndex(group)));
 }
 
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalOperator &op, ColumnBinding binding,
-                                                     const LogicalType &type, ExpressionType comparison_type,
-                                                     bool nulls_first) {
+static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggregate, idx_t group,
+                                                          ExpressionType comparison_type, bool nulls_first) {
+	const auto &type = aggregate.groups[group]->GetReturnType();
 	if (!TypeIsNumeric(type.InternalType()) && type.id() != LogicalTypeId::VARCHAR) {
 		return nullptr;
 	}
-	return TopN::PushDynamicFilterIntoScans(JoinFilterPushdownOptimizer::GetBoundFilterTargets(op, binding), type,
-	                                        nulls_first, comparison_type);
-}
-
-static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggregate, idx_t group,
-                                                     ExpressionType comparison_type, bool nulls_first) {
-	return PushGroupFilter(aggregate, ColumnBinding(aggregate.group_index, ProjectionIndex(group)),
-	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
+	const ColumnBinding binding(aggregate.group_index, ProjectionIndex(group));
+	return TopN::PushDynamicFilterIntoScans(JoinFilterPushdownOptimizer::GetBoundFilterTargets(aggregate, binding),
+	                                        type, nulls_first, comparison_type);
 }
 
 static bool FiltersMostGroups(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {

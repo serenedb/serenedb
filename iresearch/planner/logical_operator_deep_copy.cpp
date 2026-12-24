@@ -109,6 +109,8 @@ RowsOfCopy ClassifyCopy(LogicalOperator &op) {
 	}
 	case LogicalOperatorType::LOGICAL_WINDOW:
 		return no_input ? RowsOfCopy::None : RowsOfCopy::MayDiffer;
+	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+		return op.Cast<LogicalRecursiveCTE>().key_targets.empty() ? RowsOfCopy::Same : RowsOfCopy::MayDiffer;
 	case LogicalOperatorType::LOGICAL_GET: {
 		auto &get = op.Cast<LogicalGet>();
 		if (!get.function.HasSerializationCallbacks() && !get.extra_info.file_filters.empty()) {

@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE prices AS SELECT * FROM (VALUES (1, 10), (2, 8), (3, 9), (4, 12)) t(day, price);
 
 statement ok
-SET SESSION debug_verify_statement = 'prepared_statement';
+SET sdb_faults = 'verify_statement_prepared';
 
 # the offset of a navigation function
 query
@@ -41,4 +41,4 @@ db error: ERROR: Catalog type does not support time travel
 
 
 statement ok
-RESET debug_verify_statement;
+RESET sdb_faults;

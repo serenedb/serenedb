@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE stock(id INTEGER PRIMARY KEY, "in stock" INTEGER);
 
 statement ok
-SET SESSION debug_verify_statement = 'reparse_statement';
+SET sdb_faults = 'verify_statement_reparse';
 
 query
 INSERT INTO stock VALUES (1, 5) ON CONFLICT DO NOTHING RETURNING *;
@@ -34,7 +34,7 @@ The WHERE clause after the conflict columns is used for partial indexes which ar
 
 
 statement ok
-RESET debug_verify_statement;
+SET sdb_faults = '-verify_statement_reparse';
 
 query
 SELECT * FROM stock;

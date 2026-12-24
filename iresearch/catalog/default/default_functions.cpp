@@ -19,7 +19,7 @@ namespace duckdb {
 static const DefaultMacro internal_macros[] = {
     {DEFAULT_SCHEMA, "current_catalog", "() AS main.current_database()"},
     {DEFAULT_SCHEMA, "user", "() AS current_user"},
-    {"pg_catalog", "pg_sleep", "(seconds DOUBLE) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
+    {"pg_catalog", "pg_sleep", "(seconds) AS sleep_ms(CAST(CAST(seconds AS DOUBLE) * 1000 AS BIGINT))"},
     {DEFAULT_SCHEMA, "if", "(a, b, c) AS CASE WHEN a THEN b ELSE c END"},
     {DEFAULT_SCHEMA, "assert_true",
      "(condition) AS CASE WHEN condition THEN NULL ELSE error('Assertion failed') END, "

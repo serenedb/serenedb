@@ -1,9 +1,11 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -35,8 +37,11 @@ bool TypeExpression::CanRepresent(const LogicalType &type) {
 }
 
 std::string TypeExpression::ToSQL(const LogicalType &type) {
-	const bool has_names = TypeVisitor::Contains(type, [](const LogicalType &part) { return part.HasAlias(); });
-	return has_names && CanRepresent(type) ? FromLogicalType(type)->ToString() : type.ToString();
+	const bool quotes_names = TypeVisitor::Contains(type, [](const LogicalType &part) {
+		const auto name = absl::AsciiStrToLower(part.GetAlias());
+		return part.HasAlias() && SQLIdentifier::ToString(name) != name;
+	});
+	return quotes_names && CanRepresent(type) ? FromLogicalType(type)->ToString() : type.ToString();
 }
 
 TypeExpression::TypeExpression(QualifiedName qualified_name_p, std::vector<std::unique_ptr<ParsedExpression>> children_p)

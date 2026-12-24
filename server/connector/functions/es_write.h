@@ -129,6 +129,8 @@ class EsWriter {
       _insert_first{own_transactions} {}
   virtual ~EsWriter() = default;
 
+  void ReturnSources(EsUpdatedSources& sources) { _sources = &sources; }
+
   // The items name the index an alias stands for afterwards; the writer owns
   // that name.
   yaclib::Task<> ApplyBulk(std::string_view index, bool require_alias,
@@ -162,6 +164,7 @@ class EsWriter {
   irs::containers::NodeHashMap<std::string, std::string> _targets;
   std::span<const EsWriteItem> _items;
   EsUnmapped _unmapped;
+  EsUpdatedSources* _sources = nullptr;
   const bool _own_transactions;
   bool _insert_first;
 };

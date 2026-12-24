@@ -75,8 +75,8 @@ CALL es_create_index('SLT_ES_BAD', '');
 statement error (?i)no handler for type \[geo_shape\]
 CALL es_create_index('slt_es_badtype', '{"mappings":{"properties":{"f":{"type":"geo_shape"}}}}');
 
-statement error (?i)invalid field name \[_meta\]
-CALL es_create_index('slt_es_badfield', '{"mappings":{"properties":{"_meta":{"type":"long"}}}}');
+statement error (?i)invalid field name \[_id\]
+CALL es_create_index('slt_es_badfield', '{"mappings":{"properties":{"_id":{"type":"long"}}}}');
 
 statement error (?i)failed to parse mapping for index \[slt_es_badjson\]
 CALL es_create_index('slt_es_badjson', 'not json');

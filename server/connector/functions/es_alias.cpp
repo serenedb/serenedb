@@ -340,10 +340,11 @@ class AliasChanges {
     for (const auto& index : action.indices) {
       auto& table = RequireEsTable(_retriever, index);
       RequireOwned(table);
-      const auto wrong = action.filter.empty()
-                           ? std::string{}
-                           : network::http::es::QueryError(
-                               action.filter, EsMappings(_context, table));
+      const auto wrong =
+        action.filter.empty()
+          ? std::string{}
+          : network::http::es::QueryError(action.filter,
+                                          EsMappings(_context, table, true));
       for (const auto& name : action.aliases) {
         ValidateAliasName(name);
         if (!wrong.empty()) {
@@ -674,6 +675,7 @@ struct EsIndicesBindData final : duckdb::TableFunctionData {
   std::string expression;
   std::optional<std::string> aliases;
   EsIndicesOptions options;
+  bool internal = false;
 };
 
 std::unique_ptr<EsIndicesBindData> BindIndices(
@@ -719,6 +721,15 @@ std::unique_ptr<duckdb::FunctionData> EsIndicesBind(
   return BindIndices(input);
 }
 
+std::unique_ptr<duckdb::FunctionData> EsSearchedBind(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto data = EsIndicesBind(context, input, return_types, names);
+  data->Cast<EsIndicesBindData>().internal = true;
+  return data;
+}
+
 // Empty text is NULL.
 void SetText(duckdb::Vector& column, size_t row, std::string_view text) {
   if (text.empty()) {
@@ -732,8 +743,8 @@ void EsIndicesExecute(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
                       duckdb::DataChunk& output) {
   auto& state = input.global_state->Cast<EsIndicesState>();
+  const auto& data = input.bind_data->Cast<EsIndicesBindData>();
   if (!std::exchange(state.loaded, true)) {
-    const auto& data = input.bind_data->Cast<EsIndicesBindData>();
     duckdb::CatalogEntryRetriever retriever{context, state.role};
     state.indices = ResolveEsIndices(retriever, data.expression, data.options);
   }
@@ -742,7 +753,7 @@ void EsIndicesExecute(duckdb::ClientContext& context,
   for (size_t row = 0; row < count; ++row, ++state.offset) {
     const auto& [table, filters] = state.indices[state.offset];
     SetString(output.data[0], row, table.name.GetIdentifierName());
-    SetString(output.data[1], row, EsMappings(context, table));
+    SetString(output.data[1], row, EsMappings(context, table, data.internal));
     SetText(output.data[2], row, filters);
   }
   output.SetChildCardinality(count);
@@ -1216,6 +1227,10 @@ void RegisterEsAliases(duckdb::BuiltinFunctions& loader) {
     loader.AddFunction(duckdb::TableFunction{"sdb_es_indices", arguments,
                                              EsIndicesExecute, EsIndicesBind,
                                              EsIndicesState::Init});
+    // With sdb_es_field_types() as the mappings.
+    loader.AddFunction(duckdb::TableFunction{
+      "sdb_es_searched_indices", arguments, EsIndicesExecute, EsSearchedBind,
+      EsIndicesState::Init});
     arguments.insert(arguments.begin() + 1, kVarchar);
     loader.AddFunction(duckdb::TableFunction{
       "sdb_es_aliases", std::move(arguments), EsAliasesExecute, EsAliasesBind,

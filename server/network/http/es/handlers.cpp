@@ -242,8 +242,51 @@ EsError DescribeWriteError(const EsWriteItem& item) {
   return error;
 }
 
+struct UpdatedSources {
+  connector::EsUpdatedSources& kept;
+  SourceFilter url;
+
+  UpdatedSources(connector::EsUpdatedSources& sources,
+                 const HttpRequest& request, bool bulk)
+    : kept{sources} {
+    kept.all = absl::c_any_of(request.query, [](const HttpParam& param) {
+      return param.name == "_source" || param.name == "_source_includes" ||
+             param.name == "_source_excludes";
+    });
+    kept.body_wins = !bulk;
+    ReadSourceFilter(request.query, url);
+  }
+
+  void Append(const EsWriteItem& item, sdb::utils::JsonBuilder& sb) const {
+    const auto it = kept.items.find(&item);
+    if (it == kept.items.end()) {
+      return;
+    }
+    const auto& [own, source] = it->second;
+    SourceFilter filter;
+    if (!own.empty()) {
+      sdb::utils::JsonParser json;
+      simdjson::ondemand::value value;
+      if (json.Parse(absl::StrCat(R"({"_source":)", own, "}")) ==
+            simdjson::SUCCESS &&
+          json.Document()["_source"].get(value) == simdjson::SUCCESS) {
+        ReadSourceFilter(value, filter);
+      }
+    } else {
+      filter = url;
+    }
+    if (filter.fetch) {
+      sb.AppendRaw(
+        R"(,"get":{"_seq_no":0,"_primary_term":1,"found":true,"_source":)");
+      SourceWriter{filter}.Append(source, sb);
+      sb.EndObject();
+    }
+  }
+};
+
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
-                             const EsWriteItem& item, bool bulk,
+                             const EsWriteItem& item,
+                             const UpdatedSources& sources, bool bulk,
                              bool lists_pipelines) {
   sb.AppendRaw(R"({"_index":)");
   sb.AppendQuoted(item.index);
@@ -278,6 +321,9 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
     if (lists_pipelines &&
         (item.action == EsAction::Index || item.action == EsAction::Create)) {
       sb.AppendRaw(R"(,"executed_pipelines":[])");
+    }
+    if (item.action == EsAction::Update) {
+      sources.Append(item, sb);
     }
   }
   if (bulk) {
@@ -322,6 +368,7 @@ void AppendBulkItem(std::string& out, const connector::EsBulkItem& item,
 
 yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
                                 const connector::EsBatch& batch,
+                                const UpdatedSources& sources,
                                 bool lists_pipelines,
                                 std::chrono::steady_clock::time_point start) {
   const bool errors = absl::c_any_of(
@@ -340,7 +387,7 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
     sb.AppendRaw(R"({")");
     sb.AppendRaw(irs::SnakeCaseName(item.action));
     sb.AppendRaw(R"(":)");
-    AppendWriteResult(sb, item, true, lists_pipelines);
+    AppendWriteResult(sb, item, sources, true, lists_pipelines);
     sb.EndObject();
     if (sb.Size() >= kBulkResponseFlushBytes) {
       writer.Write(sb.View());
@@ -382,8 +429,10 @@ class BulkHandler final : public HttpHandler {
     const bool lists_pipelines =
       QueryFlag(request, "list_executed_pipelines", false);
     connector::EsBulkResult output;
+    const UpdatedSources sources{output.batch.sources, request, true};
     try {
       HttpWriter writes{ctx};
+      writes.ReturnSources(output.batch.sources);
       co_await writes.ApplyBulk(request.Param("index"), require_alias, padded,
                                 output);
     } catch (const irs::SqlException& ex) {
@@ -399,7 +448,8 @@ class BulkHandler final : public HttpHandler {
       co_return {};
     }
     if (!output.batch.items.empty()) {
-      co_await WriteGroupedBulk(writer, output.batch, lists_pipelines, start);
+      co_await WriteGroupedBulk(writer, output.batch, sources, lists_pipelines,
+                                start);
       co_return {};
     }
     const auto& index = output.index;
@@ -500,8 +550,11 @@ class DocHandler final : public HttpHandler {
                                                              : _action,
       .require_alias = QueryFlag(request, "require_alias", false)};
     std::optional<HttpWriter> writes;
+    connector::EsUpdatedSources kept;
+    const UpdatedSources sources{kept, request, false};
     try {
       writes.emplace(ctx);
+      writes->ReturnSources(kept);
       co_await writes->ApplyDocument(item, padded.data() + padded.size());
     } catch (const std::exception& ex) {
       item.error = std::make_shared<duckdb::ErrorData>(ex);
@@ -512,7 +565,7 @@ class DocHandler final : public HttpHandler {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;
-    const auto status = AppendWriteResult(sb, item, false, false);
+    const auto status = AppendWriteResult(sb, item, sources, false, false);
     WriteJson(writer, status, sb.View());
     co_return {};
   }
@@ -828,25 +881,11 @@ std::string ScrollPageSql(const SearchTarget& target,
   return sql;
 }
 
-void AppendDate(sdb::utils::JsonBuilder& sb, int64_t ms) {
-  duckdb::date_t date;
-  duckdb::dtime_t time;
-  duckdb::Timestamp::Convert(duckdb::Timestamp::FromEpochMs(ms), date, time);
-  int32_t year = 0;
-  int32_t month = 0;
-  int32_t day = 0;
-  duckdb::Date::Convert(date, year, month, day);
-  int32_t hour = 0;
-  int32_t minute = 0;
-  int32_t second = 0;
-  int32_t micros = 0;
-  duckdb::Time::Convert(time, hour, minute, second, micros);
-  sb.AppendRaw(absl::StrFormat("\"%s%04d-%02d-%02dT%02d:%02d:%02d.%03dZ\"",
-                               year > 9999 ? "+"
-                               : year < 0  ? "-"
-                                           : "",
-                               std::abs(year), month, day, hour, minute, second,
-                               micros / 1000));
+void AppendDate(sdb::utils::JsonBuilder& sb,
+                const connector::EsDateFormat& format, int64_t ms) {
+  const auto date = connector::EsDateFromEpochMs(ms);
+  sb.AppendQuoted(std::string_view{
+    format.Write(date ? date->first : duckdb::timestamp_t{0})});
 }
 
 // The field as the number Elasticsearch computes with.
@@ -951,13 +990,14 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
     case Aggregation::Kind::kDateHistogram: {
       const auto keys = ColumnValues<int64_t>(*result, 0);
       const auto counts = ColumnValues<int64_t>(*result, 1);
+      const connector::EsDateFormat format{agg.format};
       sb.AppendRaw(R"({"buckets":[)");
       for (size_t row = 0; row < keys.size(); ++row) {
         if (row > 0) {
           sb.AppendRaw(",");
         }
         sb.AppendRaw(R"({"key_as_string":)");
-        AppendDate(sb, keys[row]);
+        AppendDate(sb, format, keys[row]);
         sb.AppendRaw(R"(,"key":)");
         sb.Append(keys[row]);
         sb.AppendRaw(R"(,"doc_count":)");
@@ -978,7 +1018,8 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
         const auto number = ColumnValues<double>(*result, 0).front();
         sb.AppendRaw(R"(,"value_as_string":)");
         if (type == "date") {
-          AppendDate(sb, static_cast<int64_t>(number));
+          AppendDate(sb, connector::EsDateFormat{agg.format},
+                     static_cast<int64_t>(number));
         } else {
           sb.AppendRaw(number == 0 ? R"("false")" : R"("true")");
         }
@@ -1000,14 +1041,14 @@ bool ReadFieldTypes(std::string_view mappings, FieldTypes& fields,
 }
 
 // Type-aware query translation needs the index's field types; one catalog
-// read per request (es_mapping doubles as the existence check -> 404).
+// read per request (it doubles as the existence check -> 404).
 // false = the error response is already written.
 yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, SearchTarget& target,
                                    http::HttpResponseWriter& writer) {
   auto result = co_await RunOnIndex(
     ctx, target.index, writer,
     [](std::string_view name) {
-      return absl::StrCat("CALL es_mapping(", SqlLiteral(name), ")");
+      return absl::StrCat("CALL sdb_es_field_types(", SqlLiteral(name), ")");
     },
     &target.filters);
   if (!result) {
@@ -1099,7 +1140,8 @@ yaclib::Task<bool> FetchTargets(RequestContext& ctx, const IndicesRead& read,
                                 std::vector<SearchTarget>& targets,
                                 http::HttpResponseWriter& writer, Parse parse) {
   std::vector<FoundIndex> indices;
-  if (!co_await FetchIndices(ctx, read.index, read.options, indices, writer)) {
+  if (!co_await FetchIndices(ctx, read.index, read.options,
+                             /*searches=*/true, indices, writer)) {
     co_return false;
   }
   targets.reserve(indices.size());
@@ -1349,7 +1391,12 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
           sb.AppendRaw(",");
         }
         if (sorts[i].IsNull(row)) {
-          sb.AppendRaw(spec.sort_fields[i].missing);
+          sb.AppendRaw(spec.sort_fields[i].format
+                         ? std::string_view{"null"}
+                         : spec.sort_fields[i].missing);
+        } else if (int64_t ms = 0; spec.sort_fields[i].format &&
+                                   absl::SimpleAtoi(sorts[i][row], &ms)) {
+          AppendDate(sb, *spec.sort_fields[i].format, ms);
         } else if (const auto value = sorts[i][row];
                    value.ends_with("Infinity")) {
           sb.AppendQuoted(value);
@@ -1844,7 +1891,9 @@ class CreateIndexHandler final : public HttpHandler {
     }
     const auto sql = absl::StrCat("CALL es_create_index(", SqlLiteral(index),
                                   ", ", SqlLiteral(*body), ")");
-    if (co_await RunSql(ctx, sql, writer)) {
+    // Indices created at once can need the same new dictionary.
+    IndexReader reader{ctx, index, writer};
+    if (co_await reader.Run(sql, index)) {
       WriteJson(
         writer, HttpStatus::Ok,
         absl::StrCat(R"({"acknowledged":true,"shards_acknowledged":true,)"

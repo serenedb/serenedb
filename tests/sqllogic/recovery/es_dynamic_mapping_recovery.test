@@ -58,7 +58,7 @@ mappings
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS sky FROM es."esrec$text" WHERE title @@ 'sky';
+SELECT string_agg(_id, ',' ORDER BY _id) AS sky FROM es."esrec\$text" WHERE title @@ 'sky';
 ----
 sky
 a,b,c
@@ -66,7 +66,7 @@ a,b,c
 
 connection after_crash
 query
-SELECT _id FROM es."esrec$text" WHERE body @@ 'rain';
+SELECT _id FROM es."esrec\$text" WHERE body @@ 'rain';
 ----
 _id
 b
@@ -74,7 +74,7 @@ b
 
 connection after_crash
 query
-SELECT _id FROM es."esrec$text" WHERE footer @@ 'snow';
+SELECT _id FROM es."esrec\$text" WHERE footer @@ 'snow';
 ----
 _id
 c
@@ -94,7 +94,7 @@ VACUUM (FLUSH_TABLE) es.esrec;
 
 connection after_crash
 query rowsort
-SELECT _id FROM es."esrec$text" WHERE body @@ 'rain';
+SELECT _id FROM es."esrec\$text" WHERE body @@ 'rain';
 ----
 _id
 b
@@ -103,7 +103,7 @@ d
 
 connection after_crash
 query
-SELECT _id FROM es."esrec$text" WHERE more @@ 'new';
+SELECT _id FROM es."esrec\$text" WHERE more @@ 'new';
 ----
 _id
 d

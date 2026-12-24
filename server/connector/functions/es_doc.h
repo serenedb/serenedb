@@ -23,12 +23,13 @@
 #include <simdjson.h>
 
 #include <array>
-#include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/shared.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -36,6 +37,7 @@
 #include <vector>
 
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_date.h"
 #include "connector/functions/es_mapping.h"
 #include "server/utils/simdjson_sink.h"
 
@@ -53,6 +55,9 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
+  // By column, for the dates that aren't read with the default format.
+  irs::containers::FlatHashMap<size_t, EsDateFormat> date_formats;
+  irs::containers::FlatHashSet<std::string> disabled_fields;
   size_t id_column = 0;
   size_t source_column = 0;
 
@@ -83,14 +88,7 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
   return value.is_null().get(null) == simdjson::SUCCESS && null;
 }
 
-enum class EsDateForm : uint8_t {
-  None,
-  Year,
-  Iso,
-  Slash,
-};
-
-EsDateForm DetectEsDate(std::string_view text);
+[[noreturn]] IRS_NO_INLINE void ThrowDuplicateField(std::string_view field);
 
 // A document field, read exactly once. An ondemand value cannot be re-read:
 // every get_string() unescapes into the parser's string buffer again, so
@@ -105,21 +103,14 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
                          std::string_view index, std::string_view field);
 
 // false = the value reduces to NULL (ES treats an empty string as null for
-// numbers and dates).
+// numbers).
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
-                  std::string_view index, std::string_view field);
+                  std::string_view index, std::string_view field,
+                  const EsDateFormat* format);
 
 std::string_view EsUpsertSource(std::string_view index, std::string_view source,
                                 const char* limit);
-
-struct EsDate {
-  duckdb::timestamp_t first;
-  duckdb::timestamp_t last;
-};
-
-std::optional<EsDate> EsDateFromEpochMs(int64_t ms);
-std::optional<EsDate> EsDateFromText(std::string_view text);
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
   duckdb::ClientContext& context, duckdb::optional_ptr<duckdb::Binder> binder,

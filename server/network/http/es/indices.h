@@ -53,11 +53,12 @@ struct FoundIndex {
   std::string filters;  // as in connector::EsIndex
 };
 
-// The indices an expression names. False = the error is written.
+// The indices an expression names; searches = with the mappings that
+// ParseFieldTypes() reads. False = the error is written.
 yaclib::Task<bool> FetchIndices(RequestContext& ctx,
                                 std::string_view expression,
                                 const connector::EsIndicesOptions& options,
-                                std::vector<FoundIndex>& out,
+                                bool searches, std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer);
 
 // The same for the request's path and options.

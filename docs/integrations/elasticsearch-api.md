@@ -122,7 +122,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 
 | Mapping type | SQL column type | Notes |
 |---|---|---|
-| `text` | `text` | analyzed for full-text search |
+| `text` | `text` | analyzed for full-text search, see [Text analysis](#text-analysis) |
 | `keyword` | `text` | matched as an exact value |
 | `long` | `bigint` | |
 | `integer` | `integer` | |
@@ -131,12 +131,16 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 | `boolean` | `boolean` | |
 | `date` | `timestamp without time zone` | stored in UTC |
 
-- Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `object` and `nested`: fields are flat, and a field with `properties` of its own is rejected too.
-- A field name cannot start with `_` or contain `.`.
+- Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
+- An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
+- A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
-- `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior. 
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, a date `format` with `epoch_second`, and a `default` analyzer in the `settings`. All others, such as `index`, are accepted and ignored, and so are the other `settings`.
+- `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, and an analyzer that is not [supported](#text-analysis). The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
+- `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write`, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
+- A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
 - A `PUT` without a body creates an index with no fields.
 - An index name uses lowercase letters, digits, `-`, `_`, `+` and `.`, is at most 255 characters long and cannot start with `-`, `_` or `+`.
 
@@ -154,8 +158,8 @@ An index does not have to be declared. The first write creates a missing index, 
 | any other string | `text` with a `keyword` subfield whose `ignore_above` is 256 |
 
 - `null`, `[]` and arrays of `null` add nothing.
-- A new field whose first value is an object or an array of values fails with `400 document_parsing_exception`. To store such documents, set `dynamic` to `false`: the fields are kept in `_source` alone.
-- The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts both the ISO and the slash form, whatever its `format`.
+- An object or an array of values is kept in `_source` alone, see [Objects and arrays](#objects-and-arrays).
+- The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts only values in its [`format`](#date-formats).
 - A document that fails adds no fields.
 - `index` and `create` create a missing index, and so does an update, with or without an upsert. A `delete` does not.
 - An index has at most 1000 fields. A `keyword` subfield counts as one.
@@ -169,6 +173,54 @@ An index does not have to be declared. The first write creates a missing index, 
 | `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
 
 A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
+
+`"date_detection": false` in `mappings` maps every new string as text. `dynamic_templates` picks the mapping of new fields by their name and value. The first template that matches wins:
+
+```json
+{
+  "date_detection": false,
+  "dynamic_templates": [
+    {"message": {"match": "message", "mapping": {"type": "text"}}},
+    {"strings": {"match_mapping_type": "string", "mapping": {"type": "keyword", "ignore_above": 1024}}}
+  ]
+}
+```
+
+- The conditions are `match`, `unmatch`, `path_match`, `path_unmatch`, `match_mapping_type` and `unmatch_mapping_type`, with one value or a list. `*` in a name stands for any characters.
+- `{name}` and `{dynamic_type}` in the `mapping` stand for the name of the field and the type it would get.
+- A template cannot map objects, arrays and the fields in them.
+- `"match_pattern": "regex"`, `runtime`, and a `mapping` that no value could use fail with `400 mapper_parsing_exception`.
+- `PUT /<index>/_mapping` with `dynamic_templates` replaces all templates. Fields that exist keep their mapping.
+
+### Date formats
+
+`format` on a `date` field says what its values look like. Separate several formats with `||`; they are tried in order. The default is `strict_date_optional_time||epoch_millis`. A value in another format fails the document.
+
+- `strict_date_optional_time` and `iso8601` are ISO 8601 with at least a year: `2026`, `2026-09-01`, `2026-09-01T10:00:00.123+02:00`. The date and the time are separated by a `T`.
+- `epoch_millis` and `epoch_second` are numbers, as JSON numbers or as strings.
+- These names work with and without `strict_` in front: `date`, `date_hour`, `date_hour_minute`, `date_hour_minute_second`, `date_hour_minute_second_fraction`, `date_hour_minute_second_millis`, `date_time`, `date_time_no_millis`, `hour`, `hour_minute`, `hour_minute_second`, `hour_minute_second_millis`, `year`, `year_month`, `year_month_day`. So do `date_optional_time`, `strict_date_optional_time_nanos`, `basic_date`, `basic_date_time` and `basic_date_time_no_millis`.
+- A pattern such as `dd/MMM/yyyy:HH:mm:ss Z` can use `yyyy`, `yy`, `y`, `uuuu`, `MMM` for English month names, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `m`, `ss`, `s`, `S` to `SSSSSSSSS`, `X` to `XXX`, `x` to `xxx`, `Z`, text in single quotes and optional parts in `[` and `]`.
+- Any other format, such as `week_date`, fails with `400 mapper_parsing_exception`. So does the field type `date_nanos`, because a date is stored with microseconds.
+
+`format` in a `range` query applies to its bounds, and in a `sort` to the `sort` values of the hits.
+
+An index created by a version without these formats, or as a table with SQL, keeps reading dates the way it did, also in fields added later:
+
+- A field with the default format, or with the format of slash dates, also takes `2026-09-01 10:00:00`, takes both the ISO and the slash form, stores an empty string as NULL and reads every JSON number as epoch milliseconds.
+- A string in a query without `format` is compared as an instant: `"2026-09-01"` means midnight, not the whole day.
+
+### Objects and arrays
+
+Objects and arrays cannot be searched yet. A document that has one in a new field is stored completely, the document's other new fields are mapped, and the field appears in the mapping as an object that is not enabled:
+
+```json
+{"properties":{"address":{"type":"object","enabled":false}}}
+```
+
+- A field name with a dot, such as `address.city`, is treated the same way: it makes `address` an object.
+- From then on the field accepts any value, and it is returned with the document. A query, a sort or an aggregation that names it, or a field inside it, fails with `400 illegal_argument_exception`.
+- The field cannot be mapped to another type later, because the documents that are already stored would be missing from its results.
+- A field that is already mapped to another type accepts no object and no array: the document fails with `400 document_parsing_exception`.
 
 ### Subfields
 
@@ -203,12 +255,36 @@ A field that exists keeps its type: another one fails with `400 illegal_argument
 
 ### Text analysis
 
-Every `text` field is analyzed the same way: split into words, lowercased and folded to unaccented letters, with no stemming and no stop words. So `cafe` finds `Café`, while `run` does not find `running`. The analyzer is the text search dictionary `es.standard`, which you can try from SQL:
+A `text` field is split into words and lowercased, with no stemming and no stop words, as by Elasticsearch's `standard` analyzer. So `café` finds `Café`, while `cafe` does not, and `run` does not find `running`.
 
-```sql
-SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
--- {the,cafe,running,runs}
+`analyzer` in the mapping of a field picks another analyzer:
+
+| Analyzer | Terms of `Wi-Fi, L'Été` |
+|---|---|
+| `standard` | `wi`, `fi`, `l'été` |
+| `simple` | `wi`, `fi`, `l`, `été` |
+| `whitespace` | `Wi-Fi,`, `L'Été` |
+| `keyword` | `Wi-Fi, L'Été` |
+
+Your own analyzer combines a tokenizer (`standard`, `letter`, `lowercase`, `whitespace` or `keyword`) with the filters `lowercase` and `asciifolding`. This one ignores accents, so `cafe` finds `Café`:
+
+```bash
+curl -s -u postgres: -X PUT http://127.0.0.1:9200/places \
+  -H 'Content-Type: application/json' -d '{
+  "settings": {"analysis": {"analyzer": {
+    "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}
+  }}},
+  "mappings": {"properties": {"name": {"type": "text", "analyzer": "folding"}}}
+}'
 ```
+
+- An analyzer named `default` in the settings applies to every `text` field of the index that doesn't name one, including fields added later.
+- Analyzers are defined when the index is created. The analyzer of a field cannot change.
+- `search_analyzer` and `search_quote_analyzer` have to do the same as the `analyzer` of the field.
+- Other analyzers, tokenizers, filters and options, such as `english` or `stop`, are not supported. An index can define them, but a field that uses one fails with `400 mapper_parsing_exception`.
+- Emoji and scripts written without spaces, such as Thai, are split differently than in Elasticsearch, and a word longer than 255 characters stays in one piece.
+
+An index created by a version that ignored accents in every `text` field keeps doing so, also in fields added later and in fields with the `standard` analyzer. So does a table you create with SQL in the `es` schema. Create a new index and write the documents again to search with accents.
 
 ### Index endpoints
 
@@ -301,9 +377,9 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
-| `date` | ISO 8601 strings (an offset is converted to UTC), `2026/09/01 10:00:00` and epoch milliseconds, as a number or a string; what a string such as `"2026"`, `"2026-09"` or `"2026-09-02T10"` leaves out is the start of that year, month or hour, and a number of four digits is a year |
+| `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |
 
-`null` leaves the column NULL, and so does an empty string for a numeric or `date` field.
+`null` leaves the column NULL, and so does an empty string for a number.
 
 ### Partial updates
 
@@ -320,6 +396,7 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_update/1 \
 - A missing ID returns `404 document_missing_exception`. Add `"doc_as_upsert":true` to insert `doc`, or supply a separate `upsert` object to insert instead. Both return `201 created`. An existing document always takes its changes from `doc`.
 - Changes that several requests make to the same document at the same time all apply. An update that keeps losing to other writers fails with `429 es_rejected_execution_exception`. `retry_on_conflict` is accepted and has no effect.
 - Fields the request leaves out keep their exact text in `_source`, including the digits of large numbers.
+- `"_source": true`, a field name, a list of names or an object with `includes` and `excludes` returns the document after the update under `get`. In the URL, `_source`, `_source_includes` and `_source_excludes` do the same. The request body wins over the URL.
 
 ### Deleting by query
 
@@ -356,7 +433,7 @@ EOF
 - Follow `index` or `create` with a document line. Follow `update` with the same request body as a [partial update](#partial-updates). A `delete` takes just one line. End the last line with a newline.
 - Each action can set `_index`. The index in the URL supplies the default. One request can write to several indices, and operations on the same ID in an index run in order.
 - A number or boolean in `_id` becomes its text representation. A missing or null `_id` on `index` or `create` generates a 20-character URL-safe ID. Generated IDs can share a prefix. Use the full ID for lookups and deletes.
-- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. A parameter set to `null` counts as missing.
+- An empty ID string fails that item. Unsupported action parameters, such as `pipeline` and `version`, and missing `_id` values on `delete` or `update` fail the request before any write. `routing`, `_type` and `retry_on_conflict` are accepted and have no effect. `_source` on an `update` line returns the updated document, and wins over the URL, which wins over the request body. A parameter set to `null` counts as missing.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts. If an ID in the request exists already and the role lacks `SELECT` on `_id`, every document for that index fails with `status: 403`.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
 
@@ -580,13 +657,14 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
-- A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
+- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
-- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop`, `rewrite` and `format`.
+- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - `prefix`, `wildcard` and `regexp` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
-- Accents are folded in every clause on a `text` field, as in the index, also where the text is not analyzed: `{"term": {"title": "café"}}` finds `Café`, and so does `cafe`.
+- Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
+- A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
 
 ### Fuzziness
@@ -644,7 +722,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Words without a field search `default_field` or `fields`, one of which can be given. `fields` takes names with `*` and a weight, such as `["title^2", "tag*"]`, and a document scores as its best field does, or as their sum with `"type": "most_fields"`. Other types fail with `400`.
 - Without either, they search every field of the mapping.
 - A value that a field can't hold, such as `views:many`, fails with `400`. With `"lenient": true`, which is the default when every field is searched, it matches nothing.
-- Words are analyzed. In a range, `wildcard`, `prefix` or fuzzy term on a `text` field, only capital letters and accents are normalized. `"analyze_wildcard": true` analyzes a `prefix`.
+- Words are analyzed. In a range, `wildcard`, `prefix` or fuzzy term on a `text` field, only what the [analyzer](#text-analysis) of the field does to letters is applied, such as lowercasing. `"analyze_wildcard": true` analyzes a `prefix`.
 - `fuzziness`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` apply to the terms with `~`, `minimum_should_match` to the clauses outside of parentheses. `"allow_leading_wildcard": false` refuses `*ck`.
 - A text that breaks the syntax, such as `fox AND`, fails with `400 query_shard_exception`.
 - Phrases with a distance, such as `"quick fox"~2`, date math and parameters not named here fail with `400`.
@@ -872,7 +950,7 @@ None of them reflects the real state of the server.
 
 - Scripted updates, `_update_by_query` and conditional writes.
 - Changing the type of a field.
-- `object` and `nested` fields, arrays, other field types, analyzers and subfields other than `keyword`.
+- Searching in objects and arrays, `nested` fields, other field types, language analyzers and subfields other than `keyword`.
 - Aliases with routing, scrolls over several indices, index templates and `_analyze`.
 - Query clauses or parameters beyond the ones listed above.
 - `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.

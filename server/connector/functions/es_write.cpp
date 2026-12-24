@@ -761,6 +761,7 @@ yaclib::Task<> EsWriter::ApplyParts(std::span<EsWriteGroup::Part> parts,
                       .group = part.items,
                       .ids = &ids,
                       .unmapped = &_unmapped,
+                      .sources = _sources,
                       .bytes = part.bytes});
     }
   }
@@ -804,6 +805,7 @@ yaclib::Task<> EsWriter::ApplyDocument(EsWriteItem& item, const char* limit) {
                   .group = {&ptr, 1},
                   .ids = &ids,
                   .unmapped = &_unmapped,
+                  .sources = _sources,
                   .bytes = item.source.size()});
   if (EsUnmapped::Has(item)) [[unlikely]] {
     co_await MapAndRetry({&item}, ids, limit);

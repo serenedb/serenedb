@@ -439,7 +439,7 @@ std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
 
 std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
                              utils::JsonParser& json, std::string_view before,
-                             bool mutations) {
+                             bool mutations, std::string_view* filter) {
   std::string_view id_token;
   simdjson::ondemand::object object;
   if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
@@ -511,6 +511,16 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
                  (name == "if_seq_no" || name == "if_primary_term")) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("conditional writes are not supported"));
+      } else if (mutations && name == "_source") {
+        const auto given = ReadEsSourceFilter(value);
+        if (given.starts_with('[')) {
+          ThrowMalformedAction(before,
+                               "expected a simple value for field [_source] "
+                               "but found [START_ARRAY]");
+        }
+        if (filter && item.action == EsAction::Update) {
+          *filter = given;
+        }
       } else if (mutations && name != "routing" && name != "_type" &&
                  name != "retry_on_conflict") {
         ThrowMalformedAction(before,
@@ -592,8 +602,9 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       EsWriteItem item{.index = state.require_index
                                   ? std::string_view{}
                                   : std::string_view{data.index}};
-      id_token = ParseAction(nullptr, item, local.action_json,
-                             body.substr(0, action_pos), !!state.items);
+      id_token =
+        ParseAction(nullptr, item, local.action_json,
+                    body.substr(0, action_pos), !!state.items, nullptr);
       if (state.items &&
           (item.error || item.action == EsAction::Delete ||
            item.action == EsAction::Update || item.require_alias ||
@@ -758,6 +769,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
     bool require_alias;
   };
   std::array<Entry, magic_enum::enum_count<EsAction>()> cached;
+  std::vector<std::pair<size_t, std::string>> filters;
   BulkIds generated;
   size_t line = 0;
   size_t pos = 0;
@@ -783,15 +795,20 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
       }
       item.index = index;
       item.require_alias = require_alias;
+      std::string_view filter;
       const auto token =
-        ParseAction(&arena, item, json, body.substr(0, start), true);
+        ParseAction(&arena, item, json, body.substr(0, start), true, &filter);
       item.require_alias &= item.action != EsAction::Delete;
       needs_resolving |=
         item.require_alias || item.index != items.front().index;
-      auto& entry = cached[std::to_underlying(item.action)];
-      entry.action.Remember(action, item, token, body.data() + capacity);
-      entry.index = item.index;
-      entry.require_alias = item.require_alias;
+      if (filter.empty()) {
+        auto& entry = cached[std::to_underlying(item.action)];
+        entry.action.Remember(action, item, token, body.data() + capacity);
+        entry.index = item.index;
+        entry.require_alias = item.require_alias;
+      } else {
+        filters.emplace_back(items.size() - 1, filter);
+      }
     }
     if (item.id.empty() && !item.error) {
       if (item.action == EsAction::Delete || item.action == EsAction::Update) {
@@ -816,6 +833,78 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
   if (items.empty()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                     ERR_MSG("no requests added"));
+  }
+  for (auto& [position, filter] : filters) {
+    sources.items[&items[position]].filter = std::move(filter);
+  }
+}
+
+std::string_view ReadEsSourceFilter(simdjson::ondemand::value value) {
+  using JsonType = simdjson::ondemand::json_type;
+  const auto refuse = [](std::string_view what) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("[_source] ", what));
+  };
+  const auto are_strings = [](simdjson::ondemand::array array) {
+    for (auto element : array) {
+      if (element.get_string().error() != simdjson::SUCCESS) {
+        return false;
+      }
+    }
+    return true;
+  };
+  try {
+    switch (value.type()) {
+      case JsonType::boolean:
+      case JsonType::string:
+        return absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+      case JsonType::array: {
+        simdjson::ondemand::array array = value.get_array();
+        if (!are_strings(array)) {
+          refuse("must name fields");
+        }
+        array.reset();
+        return array.raw_json();
+      }
+      case JsonType::object: {
+        simdjson::ondemand::object object = value.get_object();
+        for (auto entry : object) {
+          const std::string_view key = entry.unescaped_key();
+          simdjson::ondemand::value paths = entry.value();
+          if (key != "includes" && key != "include" && key != "excludes" &&
+              key != "exclude") {
+            refuse(absl::StrCat("parameter [", key, "] is not supported yet"));
+          }
+          if (paths.type() == JsonType::array
+                ? !are_strings(paths.get_array())
+                : paths.get_string().error() != simdjson::SUCCESS) {
+            refuse("must name fields");
+          }
+        }
+        object.reset();
+        return object.raw_json();
+      }
+      default:
+        refuse("must be a boolean, a string, an array or an object");
+    }
+  } catch (const simdjson::simdjson_error&) {
+    refuse("is malformed");
+  }
+  return {};
+}
+
+void EsUpdatedSources::Keep(const EsWriteItem& item, std::string_view body,
+                            std::string_view source) {
+  auto it = items.find(&item);
+  const bool own = it != items.end() && !it->second.filter.empty();
+  if (!body.empty() && (body_wins || (!all && !own))) {
+    it = items.try_emplace(&item).first;
+    it->second.filter = body;
+  } else if (all) {
+    it = items.try_emplace(&item).first;
+  }
+  if (it != items.end()) {
+    it->second.source = source;
   }
 }
 

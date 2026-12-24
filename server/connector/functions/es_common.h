@@ -38,6 +38,7 @@ inline constexpr std::string_view kEsSourceColumn = "_source";
 struct EsIndexBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string body;
+  bool internal = false;
 };
 
 struct EsOnceState final : duckdb::GlobalTableFunctionState {
@@ -56,13 +57,15 @@ duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
   duckdb::AclMode use, duckdb::CatalogEntryRetriever& retriever,
   std::string_view index);
 
+// internal = with what only a search needs to know.
 std::string EsMappings(duckdb::ClientContext& context,
-                       duckdb::TableCatalogEntry& table);
+                       duckdb::TableCatalogEntry& table, bool internal);
 
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   duckdb::TableFunctionBindInput& input);
 
 void RegisterEsKeyword(duckdb::BuiltinFunctions& loader);
+void RegisterEsAsciiFold(duckdb::BuiltinFunctions& loader);
 void RegisterEsIndexFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterEsAliases(duckdb::BuiltinFunctions& loader);
 void RegisterEsDoc(duckdb::BuiltinFunctions& loader);

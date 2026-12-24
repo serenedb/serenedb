@@ -64,6 +64,7 @@ void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
   RegisterEsIndexFunctions(loader);
   RegisterEsAliases(loader);
   RegisterEsKeyword(loader);
+  RegisterEsAsciiFold(loader);
   RegisterEsDoc(loader);
   RegisterEsBulk(loader);
   RegisterEsActions(loader);

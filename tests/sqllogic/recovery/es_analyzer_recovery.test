@@ -1,0 +1,114 @@
+control substitution on
+
+statement ok
+SELECT * FROM es_create_index('esan_new', '{"settings":{"analysis":{"analyzer":{"folding":{"tokenizer":"standard","filter":["lowercase","asciifolding"]}}}},"mappings":{"properties":{"f":{"type":"text","analyzer":"folding"}}}}');
+
+
+statement ok
+SELECT * FROM sdb_es_apply_bulk('esan_new', '{"index":{"_id":"1"}}
+{"t":"Café","f":"Café"}
+');
+
+
+statement ok
+CREATE TABLE es.esan_old (_id VARCHAR PRIMARY KEY, d TIMESTAMP, _source VARCHAR);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM sdb_es_apply_bulk('esan_new', '{"index":{"_id":"2"}}
+{"t":"Café","f":"Café","later":"Café"}
+');
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) es.esan_new;
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE t @@ 'cafe';
+----
+ids
+NULL
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE t @@ 'café';
+----
+ids
+1,2
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE later @@ 'cafe';
+----
+ids
+NULL
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE later @@ 'café';
+----
+ids
+2
+
+
+connection after_crash
+query
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esan_new\$text" WHERE f @@ 'cafe';
+----
+ids
+1,2
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esan_new');
+
+
+connection after_crash
+statement ok
+SELECT * FROM es_create_index('esan_dates', '{"mappings":{"properties":{"d":{"type":"date"}}}}');
+
+
+connection after_crash
+query
+SELECT error IS NULL AS stored FROM sdb_es_apply_bulk('esan_old', '{"index":{"_id":"1"}}
+{"d":"2026-03-26 10:11:12"}
+');
+----
+stored
+t
+
+
+connection after_crash
+query
+SELECT error IS NULL AS stored FROM sdb_es_apply_bulk('esan_dates', '{"index":{"_id":"1"}}
+{"d":"2026-03-26 10:11:12"}
+');
+----
+stored
+f
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esan_old');
+
+
+connection after_crash
+statement ok
+CALL es_drop_index('esan_dates');

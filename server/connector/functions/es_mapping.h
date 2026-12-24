@@ -27,6 +27,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/column_definition.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <map>
 #include <optional>
 #include <span>
@@ -50,21 +51,38 @@ struct EsFieldMapping {
   std::map<std::string, std::string, std::less<>> fields;
   std::string ignore_above;
   std::string format;
+  std::string meta;
+  std::string analyzer;
+  // By parameter: search_analyzer and search_quote_analyzer.
+  std::map<std::string, std::string> search_analyzers;
 };
 
 struct EsTypeMapping {
   std::map<std::string, EsFieldMapping, std::less<>> properties;
   std::optional<std::string> dynamic;
-  std::string unsupported;
+  // From the settings of a new index, by name.
+  std::map<std::string, std::string> analyzers;
+  // The other parameters, by the tag that keeps them, as JSON.
+  std::map<std::string_view, std::string> tags;
 };
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
+// Numbered, with the name as the value: tag names ignore case.
+inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
+inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
+inline constexpr std::string_view kEsTemplatesTag = "es.dynamic_templates";
+inline constexpr std::string_view kEsDisabledType = "object";
 inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
+inline constexpr std::string_view kEsMetaTag = "es.meta";
+inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
 inline constexpr std::string_view kEsFormatTag = "es.format";
-inline constexpr std::string_view kEsSlashDateFormat =
-  "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
 
+irs::containers::FlatHashSet<std::string> EsDisabledFields(
+  const duckdb::TableCatalogEntry& table);
+// Made by a version without analyzers, or with SQL. Such an index keeps folding
+// accents and reading dates leniently.
+bool IsOldEsIndex(const duckdb::TableCatalogEntry& table);
 EsDynamic EsDynamicOf(const duckdb::TableCatalogEntry& table);
 std::string_view EsTag(const duckdb::ColumnDefinition& column,
                        std::string_view name);
@@ -73,12 +91,23 @@ std::string_view EsTag(const duckdb::ColumnDefinition& column,
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping);
 
+class EsAnalyzers;
+
+// Refuses `dynamic_templates` that can't map any value in an index with the
+// analyzers.
+void CheckEsTemplates(const EsTypeMapping& mapping,
+                      const EsAnalyzers& analyzers);
+
 bool HasEsValue(simdjson::ondemand::value value);
+
+// The first name of a dotted path.
+inline std::string_view EsTopName(std::string_view path) {
+  return path.substr(0, path.find('.'));
+}
 
 void ValidateEsFieldName(std::string_view index, std::string_view name);
 
-duckdb::LogicalType EsTypeToLogical(std::string_view index,
-                                    std::string_view field,
+duckdb::LogicalType EsTypeToLogical(std::string_view field,
                                     std::string_view es_type);
 
 void CreateEsIndex(duckdb::ClientContext& context,

@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "connector/functions/es_alias.h"
+#include "connector/functions/es_date.h"
 #include "network/http/es/common.h"
 #include "network/http/es/source_filter.h"
 #include "network/http/request.h"
@@ -52,11 +53,16 @@ struct FieldType {
   // whose column is the parent's, or a field with an ignore_above.
   std::string column;
   std::string ignore_above;
+  std::string format;
+  // A date of an old index, which also reads what such indices accept.
+  bool old_date = false;
+  std::string dictionary;  // of a text field
 };
 
 using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
 
-// Parses es_mapping() output ({"properties":{"f":{"type":"text"},...}}).
+// Parses sdb_es_field_types() output
+// ({"old":true,"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 
 // One aggregation request; sub-aggregations are not supported.
@@ -78,6 +84,7 @@ struct Aggregation {
   std::string column;  // the field as SQL
   // date_histogram: the date_trunc unit resolved from calendar_interval.
   std::string interval;
+  std::string format;  // of a date
   // terms only.
   int64_t size = 10;
 };
@@ -95,6 +102,8 @@ struct SortField {
   bool is_score = false;
   bool descending = false;
   bool by_millisecond = false;
+  // For a date whose sort has a `format`.
+  std::optional<connector::EsDateFormat> format = {};
 };
 
 using LookupRows = std::vector<std::vector<std::string>>;

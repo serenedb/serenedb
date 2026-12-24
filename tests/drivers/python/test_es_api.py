@@ -227,7 +227,7 @@ def test_invalid_mapping_field(conn):
         conn,
         "PUT",
         "/drv_es_badfield",
-        {"mappings": {"properties": {"_meta": {"type": "long"}}}},
+        {"mappings": {"properties": {"_id": {"type": "long"}}}},
     )
     assert status == 400
     assert body["error"]["type"] == "mapper_parsing_exception"
@@ -967,6 +967,7 @@ def test_dynamic_mapping_restart(tmp_path, kill):
             es.index(index="articles", id="3", document={"title": long})
             es.indices.create(index="locked", mappings={"dynamic": "strict"})
             es.indices.create(index="subfields", mappings={"properties": SUBFIELDS})
+            es.index(index="objects", document={"o": {"p": 1}, "q.r": 1})
             es.indices.create(index="loose", mappings={"dynamic": False})
             es.indices.put_mapping(index="loose", properties={"n": {"type": "long"}})
             before = es.indices.get_mapping(index="articles").body
@@ -981,6 +982,9 @@ def test_dynamic_mapping_restart(tmp_path, kill):
 
             assert es.indices.get_mapping(index="articles").body == before
             assert es.indices.get_mapping(index="subfields")["subfields"]["mappings"]["properties"] == SUBFIELDS
+            assert es.indices.get_mapping(index="objects")["objects"]["mappings"]["properties"] == {
+                "o": DISABLED, "q": DISABLED}
+            es.index(index="objects", document={"o": 5, "q": [1]})
             assert count({"match": {"title": "cloudy"}}) == 1
             assert count({"match": {"body": "rain"}}) == 1
             assert count({"term": {"title.keyword": "Cloudy"}}) == 1
@@ -1197,8 +1201,8 @@ def test_es9_inferred_mapping(client, fresh_indices, value, mapping):
 
 
 @pytest.mark.parametrize("document", [
-    '{"v":9223372036854775808}', '{"v":1e400}', '{"v":1e39}', '{"ok":1,"v":{"a":1}}',
-    '{"ok":1,"v":[1,2]}', '{"ok":1,"a.b":1}', '{"ok":1,"":1}', '{"ok":1,"_id":1}', '{"ok":1', '[1]'])
+    '{"v":9223372036854775808}', '{"v":1e400}', '{"v":1e39}', '{"ok":1,"a..b":1}',
+    '{"ok":1,".a":1}', '{"ok":1,"ok.b":1}', '{"ok":1,"":1}', '{"ok":1,"_id":1}', '{"ok":1', '[1]'])
 def test_dynamic_mapping_refuses(conn, client, fresh_indices, document):
     name = fresh_indices("refused")
     conn.request("PUT", f"/{name}/_doc/1", body=document, headers={"Content-Type": "application/json"})
@@ -1207,6 +1211,67 @@ def test_dynamic_mapping_refuses(conn, client, fresh_indices, document):
     assert (response.status, body["error"]["type"]) == (400, "document_parsing_exception"), body
     assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
     assert client.index(index=name, id="1", document={"v": "text"})["result"] == "created"
+
+
+DISABLED = {"type": "object", "enabled": False}
+
+
+@pytest.mark.parametrize("field, value", [
+    ("o", {"a": 1, "b": [{"c": None}]}), ("o", {}), ("o", [1, 2]), ("o", ["x"]), ("o", [{"a": 1}]), ("o.p", 1),
+    ("o.p.q", {"r": 1})])
+def test_objects_are_stored(conn, client, fresh_indices, field, value):
+    name = fresh_indices("objects")
+    docs = {"1": {"n": 1, field: value, "t": "blue sky"}, "2": {"n": 2, "late": "word"},
+            "3": {field: value, "o.z": 5}, "4": {"o": "scalar"}, "5": {"o": None}}
+    reply = client.bulk(index=name, refresh=True, operations=[
+        line for key, doc in docs.items() for line in ({"index": {"_id": key}}, doc)])
+    assert not reply["errors"], reply
+    assert client.index(index=name, id="6", document=docs["1"], refresh=True)["result"] == "created"
+    for key, doc in docs.items():
+        assert client.get(index=name, id=key)["_source"] == doc
+    fields = _fields(client, name)
+    assert {key: mapping["type"] for key, mapping in fields.items()} == {
+        "o": "object", "n": "long", "t": "text", "late": "text"}
+    assert fields["o"] == DISABLED
+    assert client.count(index=name, query={"match": {"t": "sky"}})["count"] == 2
+    for path in ("o", "o.p", "o.keyword"):
+        for body in ({"query": {"term": {path: 1}}}, {"query": {"match": {path: "x"}}},
+                     {"query": {"bool": {"must_not": [{"range": {path: {"gt": 1}}}]}}}, {"sort": [path]},
+                     {"aggs": {"a": {"terms": {"field": path}}}}):
+            _refused(_request(conn, "POST", f"/{name}/_search", body), f"field [{path}] cannot be searched")
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"o": {"type": "long"}}}), "non object mapping [o]")
+    copy = fresh_indices("objects_copy")
+    client.indices.create(index=copy, mappings={"properties": fields})
+    assert _fields(client, copy) == fields
+
+
+def test_es9_disabled_object(conn, client, fresh_indices):
+    name = fresh_indices("disabled")
+    client.indices.create(index=name, mappings={"dynamic": "strict", "properties": {
+        "n": {"type": "long"}, "a": {"enabled": False}, "A": {"type": "object", "enabled": "false"}}})
+    client.indices.put_mapping(index=name, properties={"b": DISABLED, "a": DISABLED})
+    assert _fields(client, name) == {"n": {"type": "long"}, "a": DISABLED, "A": DISABLED, "b": DISABLED}
+    for document in ({"a": 5}, {"a": [1, {"b": 2}]}, {"A": {"b": 1}}, {"b.c": 1}, {"a": None}):
+        client.index(index=name, id="1", document=document)
+        assert client.get(index=name, id="1")["_source"] == document
+    for document in ({"c.d": 1}, {"c": {"d": 1}}, {"c": [1]}):
+        with pytest.raises(BadRequestError) as refused:
+            client.index(index=name, document=document)
+        assert refused.value.body["error"]["type"] == "strict_dynamic_mapping_exception"
+        assert "dynamic introduction of [c] within [_doc]" in refused.value.body["error"]["reason"]
+    for path, properties in ((f"/{name}/_mapping", {"n": DISABLED}), (f"/{name}/_mapping", {"a": {"type": "long"}})):
+        _refused(_request(conn, "PUT", path, {"properties": properties}), "with an object mapping")
+    for mapping in ({"type": "object"}, {"properties": {"x": {"type": "long"}}}, {"enabled": True},
+                    {"enabled": False, "properties": {"x": {"type": "long"}}}):
+        _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"z": mapping}}),
+                 "the object [z] is not supported yet", kind="mapper_parsing_exception")
+
+
+def test_es9_underscore_names(client, fresh_indices):
+    name = fresh_indices("underscore")
+    client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)
+    assert _types(client, name) == {"_x": "long", "_type": "text"}
+    assert client.count(index=name, query={"term": {"_x": 1}})["count"] == 1
 
 
 @pytest.mark.parametrize("value", [None, [], [None], [[]], [None, [None]]])
@@ -2631,7 +2696,7 @@ def test_date_documents(conn, index, value, stored):
 @pytest.mark.parametrize("field, value", [
     ("published", "2024-1x"), ("published", "2024-01-01T1"),
     ("published", "20240101T10"),
-    ("published", "now"), ("published", 1.5), ("published", ""),
+    ("published", "now"), ("published", ""),
     ("year", "seven"), ("year", ""), ("in_print", "maybe"),
 ])
 def test_unreadable_query_values_are_refused(conn, sparse, field, value):
@@ -2782,14 +2847,14 @@ def test_search_errors(conn, corpus):
 
 def test_bulk_coercion(conn, index):
     """ES default coercion: numeric strings parse, floats truncate for
-    integer fields, and an empty string is null for numbers and dates."""
+    integer fields, and an empty string is null for numbers."""
     payload = (
         '{"index":{"_id":"c1"}}\n'
         '{"year":"1992","rating":"4.5","in_print":"true"}\n'
         '{"index":{"_id":"c2"}}\n'
         '{"year":1993.7,"rating":2}\n'
         '{"index":{"_id":"c3"}}\n'
-        '{"year":"","published":"","rating":"","in_print":""}\n'
+        '{"year":"","rating":"","in_print":""}\n'
     )
     status, body = _bulk(conn, index, payload)
     assert status == 200, body
@@ -4011,8 +4076,8 @@ def test_clauses_refuse(conn, clauses, query):
 
 def test_term_level_clauses_fold_accents(conn, index):
     _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"title": "Caf\u00e9"})
-    for query in ({"terms": {"title": ["caf\u00e9"]}},
-                  {"prefix": {"title": "caf\u00e9"}},
+    for query in ({"terms": {"title": ["café"]}},
+                  {"prefix": {"title": "café"}},
                   {"wildcard": {"title": {"value": "?AF\u00c9",
                                           "case_insensitive": True}}}):
         assert _found(conn, index, query) == "1"
@@ -4035,7 +4100,7 @@ def test_multi_match_scores(conn):
     try:
         docs = [{"t": "Quick brown Fox"}, {"t": ""},
                 {"t": "lazy dog *star fox", "u": "quick quick"}, {"t": "..."},
-                {}, {"t": "caf\u00e9 dog", "u": "fox fox"}]
+                {}, {"t": "café dog", "u": "fox fox"}]
         payload = "".join(
             json.dumps({"index": {"_id": str(key)}}) + "\n" + json.dumps(doc)
             + "\n" for key, doc in enumerate(docs, 1))
@@ -5552,7 +5617,6 @@ def test_cat_columns(conn, strict):
     ({"type": "keyword", "normalizer": "lower"}, "[normalizer]"),
     ({"type": "keyword", "null_value": "none"}, "[null_value]"),
     ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
-    ({"type": "date", "format": "epoch_second"}, "[format]"),
 ])
 def test_mapping_parameter_refused(conn, field, what):
     name = STRICT + "_m"
@@ -5569,8 +5633,568 @@ def test_mapping_parameter_refused(conn, field, what):
     {"index.analysis.analyzer.default.type": "english"}])
 def test_default_analyzer_refused(conn, settings):
     _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}),
-             "a default analyzer is not supported yet",
-             kind="mapper_parsing_exception")
+             "this default analyzer is not supported yet")
+
+
+NOON = 1774519872000  # 2026-03-26T10:11:12Z
+DAY = 1774483200000
+
+
+FOLDING = {"analysis": {"analyzer": {
+    "folding": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}}}}
+
+
+def _finds(conn, index, field, *texts):
+    counts = []
+    for text in texts:
+        status, body = _request(conn, "POST", f"/{index}/_count", {"query": {"match": {field: text}}})
+        assert status == 200, body
+        counts.append(body["count"])
+    return counts
+
+
+@pytest.fixture()
+def analyzed(conn):
+    name = STRICT + "_a"
+    _request(conn, "DELETE", f"/{name}")
+    yield name
+    _request(conn, "DELETE", f"/{name}")
+
+
+def test_accents_count_in_new_indices(conn, analyzed):
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true", {"t": "Le Café", "late": "Über"})[0] == 201
+    assert _finds(conn, analyzed, "t", "cafe", "café", "CAFÉ") == [0, 1, 1]
+    assert _finds(conn, analyzed, "late", "uber", "über") == [0, 1]
+
+
+def test_an_index_without_the_tag_keeps_folding_accents(conn, analyzed):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{analyzed} (_id TEXT PRIMARY KEY, _source TEXT)")
+    fields = {"t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"},
+              "w": {"type": "text", "analyzer": "whitespace"}}
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
+                    {"t": "Café", "s": "Café", "w": "Café", "late": "Café"})[0] == 201
+    for field in ("t", "s", "late"):
+        assert _finds(conn, analyzed, field, "cafe", "café") == [1, 1]
+    assert _finds(conn, analyzed, "w", "cafe", "café", "Café") == [0, 0, 1]
+
+
+def test_old_and_new_indices_in_one_statement(conn, analyzed):
+    old = analyzed + "_old"
+    _request(conn, "DELETE", f"/{old}")
+    try:
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+            assert _request(conn, "PUT", f"/{old}/_mapping", {"dynamic": True})[0] == 200
+            for index in (old, analyzed):
+                assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"t": "Café"})[0] == 201
+            both = " UNION ALL ".join(
+                f"""SELECT '{index}' FROM es."{index}$text" WHERE t @@ plainto_tsquery(%(q)s)"""
+                for index in (old, analyzed))
+            assert [r[0] for r in pg.execute(both, {"q": "cafe"}).fetchall()] == [old]
+            assert sorted(r[0] for r in pg.execute(both, {"q": "café"}).fetchall()) == sorted([old, analyzed])
+    finally:
+        _request(conn, "DELETE", f"/{old}")
+
+
+@pytest.fixture()
+def old_and_new(conn, analyzed):
+    old = analyzed + "_old"
+    _request(conn, "DELETE", f"/{old}")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{old} (_id TEXT PRIMARY KEY, _source TEXT)")
+    assert _request(conn, "PUT", f"/{analyzed}")[0] == 200
+    fields = {"d": {"type": "date"}, "s": SLASH, "e": {"type": "date", "format": "dd/MM/yyyy"}}
+    for name in (old, analyzed):
+        assert _request(conn, "PUT", f"/{name}/_mapping", {"dynamic": True, "properties": fields})[0] == 200
+    yield old, analyzed
+    _request(conn, "DELETE", f"/{old}")
+
+
+MIDNIGHT = "2026-03-26T00:00:00"
+SPACED = "2026-03-26T10:11:12"
+
+
+@pytest.mark.parametrize("field, value, old, new", [
+    ("d", "2026-03-26 10:11:12", SPACED, 400),
+    ("d", "2026/03/26 10:11:12", SPACED, 400),
+    ("d", "", None, 400),
+    ("d", 2026, "1970-01-01T00:00:02.026", "2026-01-01T00:00:00"),
+    ("d", "2026", 400, "2026-01-01T00:00:00"),
+    ("d", str(NOON), 400, SPACED),
+    ("d", 1.5, 400, "1970-01-01T00:00:00.001"),
+    ("d", NOON, SPACED, SPACED),
+    ("d", "2026-03-26T12:11:12+02:00", SPACED, SPACED),
+    ("d", "x", 400, 400),
+    ("s", "2026-03-26", MIDNIGHT, 400),
+    ("s", "2026/03/26", MIDNIGHT, MIDNIGHT),
+    ("s", "", None, 400),
+    ("e", "26/03/2026", MIDNIGHT, MIDNIGHT),
+    ("e", "2026-03-26", 400, 400),
+    ("late", "2026-03-26", MIDNIGHT, MIDNIGHT),
+])
+def test_old_indices_read_dates_leniently(conn, old_and_new, field, value, old, new):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for name, expected in zip(old_and_new, (old, new)):
+            status, body = _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {field: value})
+            assert status == (400 if expected == 400 else 201), body
+            if status == 201:
+                stored = pg.execute(f'SELECT "{field}" FROM es.{name}').fetchone()[0]
+                assert (stored and stored.isoformat().removesuffix("000")) == expected
+
+
+@pytest.mark.parametrize("query, old, new", [
+    ({"range": {"d": {"gte": "2026-03-26 10:11:12"}}}, 1, 400),
+    ({"range": {"d": {"lte": "2026-03-26"}}}, 0, 1),
+    ({"range": {"d": {"gt": "2026-03-26"}}}, 1, 0),
+    ({"range": {"s": {"lte": "2026-03-26"}}}, 0, 400),
+    ({"term": {"d": "2026-03-26 10:11:12"}}, 1, 400),
+    ({"term": {"d": "2026-03-26"}}, 0, 1),
+    ({"term": {"d": "2026-03-26T10:11:12"}}, 1, 1),
+    ({"range": {"d": {"gte": ""}}}, 400, 400),
+    ({"range": {"d": {"lte": "26/03/2026", "format": "dd/MM/yyyy"}}}, 1, 1),
+    ({"range": {"d": {"gte": NOON, "lte": NOON}}}, 1, 1),
+    ({"range": {"e": {"lte": "26/03/2026"}}}, 1, 1),
+])
+def test_old_indices_compare_dates_as_instants(conn, old_and_new, query, old, new):
+    for name, expected in zip(old_and_new, (old, new)):
+        document = {"d": "2026-03-26T10:11:12Z", "s": "2026/03/26 10:11:12", "e": "26/03/2026"}
+        assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", document)[0] == 201
+        status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
+        assert (body["count"] if status == 200 else status) == expected, body
+
+
+def test_old_indices_do_not_show_it(conn, old_and_new):
+    old, new = (_request(conn, "GET", f"/{name}/_mapping")[1][name] for name in old_and_new)
+    assert old == new
+
+
+@pytest.mark.parametrize("analyzer, found, missed", [
+    ("standard", ["wi", "FI", "l'été", "x_y"], ["wi_fi", "ete"]),
+    ("whitespace", ["Wi-Fi,", "L'Été"], ["wi-fi,", "Wi", "l'été"]),
+    ("simple", ["wi", "été", "Y"], ["ete", "7"]),
+    ("keyword", ["Wi-Fi, L'Été x_y 7"], ["Wi", "wi-fi, l'été x_y 7"]),
+    ("folding", ["ETE L'ete", "l'été"], ["ete"]),
+    ("letters", ["Wi", "Été"], ["wi", "7"]),
+    ("lower", ["été"], ["Ete"]),
+    ("spaces", ["wi-fi,", "L'ÉTÉ"], ["Wi", "l'ete"]),
+    ("exact_fold", ["wi-fi, l'ete X_Y 7"], ["wi"]),
+])
+def test_analyzers(conn, analyzed, analyzer, found, missed):
+    settings = {"analysis": {"analyzer": {
+        **FOLDING["analysis"]["analyzer"],
+        "letters": {"type": "custom", "tokenizer": "letter"},
+        "lower": {"tokenizer": "lowercase", "filter": []},
+        "spaces": {"tokenizer": "whitespace", "filter": "lowercase"},
+        "exact_fold": {"tokenizer": "keyword", "filter": ["asciifolding", "lowercase"]},
+    }}}
+    field = {"type": "text", "analyzer": analyzer}
+    assert _request(conn, "PUT", f"/{analyzed}", {
+        "settings": settings, "mappings": {"properties": {"a": field}}})[0] == 200
+    # An analyzer can be named by a field that comes later.
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"b": field}})[0] == 200
+    text = "Wi-Fi, L'Été x_y 7"
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true", {"a": text, "b": text})[0] == 201
+    for name in ("a", "b"):
+        assert _finds(conn, analyzed, name, *found) == [1] * len(found)
+        assert _finds(conn, analyzed, name, *missed) == [0] * len(missed)
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping["properties"] == {"a": field, "b": field}
+
+
+def test_default_analyzer_of_an_index(conn, analyzed):
+    settings = {"analysis": {"analyzer": {"default": {"tokenizer": "whitespace", "filter": ["asciifolding"]}}}}
+    assert _request(conn, "PUT", f"/{analyzed}", {
+        "settings": settings, "mappings": {"properties": {
+            "t": {"type": "text"}, "s": {"type": "text", "analyzer": "standard"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1?refresh=true",
+                    {"t": "Le Café", "s": "Le Café", "late": "Le Café"})[0] == 201
+    for field in ("t", "late"):
+        assert _finds(conn, analyzed, field, "Cafe", "cafe") == [1, 0]
+    assert _finds(conn, analyzed, "s", "cafe", "café") == [0, 1]
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping["properties"]["t"] == {"type": "text"}
+
+
+def test_the_analyzer_of_a_field_stays(conn, analyzed):
+    field = {"type": "text", "analyzer": "whitespace"}
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": {"properties": {"t": field}}})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": field}})[0] == 200
+    for changed in ({"type": "text"}, {"type": "text", "analyzer": "simple"}):
+        _refused(_request(conn, "PUT", f"/{analyzed}/_mapping", {"properties": {"t": changed}}),
+                 "Mapper for [t] conflicts with existing mapper")
+
+
+@pytest.mark.parametrize("field, reason", [
+    ({"analyzer": "nope"}, "analyzer [nope] has not been configured in mappings"),
+    ({"analyzer": "english"}, "[analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "stop"}, "[analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "folding", "search_analyzer": "standard"}, "[search_analyzer] on field [f] is not supported yet"),
+    ({"analyzer": "stems"}, "[analyzer] on field [f] is not supported yet"),
+])
+def test_analyzers_refused(conn, field, reason):
+    name = STRICT + "_m"
+    settings = {"analysis": {"analyzer": {
+        **FOLDING["analysis"]["analyzer"], "stems": {"tokenizer": "standard", "filter": ["porter_stem"]}}}}
+    _refused(_request(conn, "PUT", f"/{name}", {
+        "settings": settings, "mappings": {"properties": {"f": {"type": "text", **field}}}}),
+        reason, kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
+
+
+@pytest.mark.parametrize("analyzer, reason", [
+    ({"type": "nope"}, "Unknown analyzer type [nope] for [a]"),
+    ({"tokenizer": "nope"}, "Custom Analyzer [a] failed to find tokenizer under name [nope]"),
+    ({"filter": ["lowercase"]}, "analyzer [a] must specify either an analyzer type, or a tokenizer"),
+])
+def test_analyzer_definitions_refused(conn, analyzer, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {
+        "settings": {"analysis": {"analyzer": {"a": analyzer}}}}), reason)
+
+
+TEXT = {"type": "text", "fields": {"keyword": {"type": "keyword", "ignore_above": 256}}}
+SLASH = {"type": "date", "format": "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis"}
+DETECTED = {"s": TEXT, "n": {"type": "long"}, "f": {"type": "float"}, "b": {"type": "boolean"},
+            "d": {"type": "date"}, "sl": SLASH, "x_y": TEXT}
+
+
+@pytest.mark.parametrize("mappings, changed", [
+    ({"dynamic_templates": []}, {}),
+    ({"date_detection": False}, {"d": TEXT, "sl": TEXT}),
+    ({"date_detection": False, "dynamic_templates": [{"strings_as_keyword": {
+        "match_mapping_type": "string", "mapping": {"type": "keyword", "ignore_above": 1024}}}]},
+     dict.fromkeys(("s", "d", "sl", "x_y"), {"type": "keyword", "ignore_above": 1024})),
+    ({"dynamic_templates": [
+        {"message_field": {"path_match": "s", "match_mapping_type": "string",
+                           "mapping": {"type": "text", "norms": False}}},
+        {"string_fields": {"match": "*", "match_mapping_type": "string",
+                           "mapping": {"norms": False, **TEXT}}}]},
+     {"s": {"type": "text"}}),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "*", "mapping": {"store": False}}}]},
+     {"s": {"type": "text"}, "x_y": {"type": "text"}}),
+    ({"dynamic_templates": [
+        {"a": {"match": ["n", "f*"], "unmatch": "foo", "mapping": {"type": "{dynamic_type}"}}},
+        {"b": {"match": "*_*", "mapping": {"type": "keyword", "meta": {"was": "{name}"}}}}]},
+     {"x_y": {"type": "keyword", "meta": {"was": "x_y"}}}),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "date", "mapping": {"type": "keyword"}}}]},
+     {"d": {"type": "keyword"}, "sl": {"type": "keyword"}}),
+    ({"dynamic_templates": [{"a": {"unmatch_mapping_type": ["long", "date"], "path_unmatch": "x*",
+                                   "mapping": {"type": "keyword"}}}]},
+     dict.fromkeys(("s", "f", "b"), {"type": "keyword"})),
+    ({"dynamic_templates": [{"a": {"match_mapping_type": "long", "mapping": {"type": "integer"}}},
+                            {"b": {"match_mapping_type": "string",
+                                   "mapping": {"type": "text", "analyzer": "whitespace"}}}]},
+     {"n": {"type": "integer"}, **dict.fromkeys(("s", "x_y"), {"type": "text", "analyzer": "whitespace"})}),
+])
+def test_dynamic_templates(conn, analyzed, mappings, changed):
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": mappings})[0] == 200
+    document = {"s": "a b", "n": 1, "f": 1.5, "b": True, "d": "2026-03-26", "sl": "2026/03/26", "x_y": "q"}
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", document)[0] == 201
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping == {**mappings, "properties": {**DETECTED, **changed}}
+
+
+def test_dynamic_templates_are_replaced(conn, analyzed):
+    def templates(name, type_):
+        return {"dynamic_templates": [{name: {"match": f"{name}*", "mapping": {"type": type_}}}]}
+
+    assert _request(conn, "PUT", f"/{analyzed}", {"mappings": templates("a", "keyword")})[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_mapping", templates("z", "long"))[0] == 200
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", {"z1": "abc"})[0] == 400
+    assert _request(conn, "PUT", f"/{analyzed}/_doc/1", {"z1": "7", "a1": "abc"})[0] == 201
+    mapping = _request(conn, "GET", f"/{analyzed}/_mapping")[1][analyzed]["mappings"]
+    assert mapping == {**templates("z", "long"), "properties": {"z1": {"type": "long"}, "a1": TEXT}}
+
+
+@pytest.mark.parametrize("template, reason", [
+    ({"match": "x"}, "template [a] must have either mapping or runtime set"),
+    ({"match_mapping_type": "text", "mapping": {"type": "keyword"}}, "No field type matched on [text]"),
+    ({"match": "x", "nope": 1, "mapping": {"type": "keyword"}}, "Illegal dynamic template parameter: [nope]"),
+    ({"match": "x", "mapping": {"type": "nope"}}, "dynamic template [a] is not supported"),
+    ({"match": "x", "mapping": {"type": "text", "analyzer": "nope"}}, "dynamic template [a] is not supported"),
+    ({"match": "x", "match_pattern": "regex", "mapping": {"type": "keyword"}}, "[match_pattern]"),
+    ({"match": "x", "runtime": {}}, "[runtime] of dynamic template [a] is not supported yet"),
+])
+def test_dynamic_templates_refused(conn, template, reason):
+    name = STRICT + "_m"
+    _refused(_request(conn, "PUT", f"/{name}", {"mappings": {"dynamic_templates": [{"a": template}]}}),
+             reason, kind="mapper_parsing_exception")
+    assert _request(conn, "HEAD", f"/{name}")[0] == 404
+
+
+def test_indices_created_at_once_share_an_analyzer(conn):
+    names = [f"{STRICT}_at_once_{i}" for i in range(8)]
+    body = {"settings": {"analysis": {"analyzer": {"a": {
+                "tokenizer": "letter", "filter": ["asciifolding", "lowercase", "asciifolding"]}}}},
+            "mappings": {"properties": {"t": {"type": "text", "analyzer": "a"}}}}
+    barrier = Barrier(len(names))
+
+    def create(name):
+        import http.client
+        own = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=60))
+        _request(own, "DELETE", f"/{name}")
+        barrier.wait()
+        return _request(own, "PUT", f"/{name}", body)[0]
+
+    try:
+        with ThreadPoolExecutor(len(names)) as pool:
+            assert list(pool.map(create, names)) == [200] * len(names)
+    finally:
+        for name in names:
+            _request(conn, "DELETE", f"/{name}")
+
+
+@pytest.mark.parametrize("settings, reason", [
+    ({"nope": 1}, "unknown setting [index.nope]"),
+    ({"index": {"a": {"b": 1}}}, "unknown setting [index.a.b]"),
+    ({"index.uuid": "x"}, "unknown setting [index.uuid]"),
+    ({"number_of_shards": "x"}, "Failed to parse value [x] for setting [index.number_of_shards]"),
+    ({"number_of_shards": 0}, "must be >= 1"),
+    ({"number_of_replicas": -1}, "must be >= 0"),
+    ({"refresh_interval": "zz"}, "as a time value"),
+    ({"codec": "zz"}, "unknown value for [index.codec]"),
+    ({"mode": "zz"}, "is an invalid index mode"),
+    ({"mode": "columnar"}, "index mode [columnar] is not supported yet"),
+    ({"index": {"mode": "lookup", "number_of_shards": 2}}, "must have [index.number_of_shards] set to 1 or unset"),
+    ({"soft_deletes.enabled": False}, "soft-deletes disabled is no longer supported"),
+    ({"index.blocks.write": True}, "[index.blocks.write] with value [true] is not supported yet"),
+    ({"mapping.ignore_malformed": True}, "[index.mapping.ignore_malformed] with value [true] is not supported yet"),
+])
+def test_settings_refused(conn, settings, reason):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", {"settings": settings}), reason)
+    assert _request(conn, "HEAD", f"/{STRICT}_m")[0] == 404
+
+
+@pytest.mark.parametrize("body, reason, kind", [
+    ({"mapping": {}}, "unknown key [mapping] for create index", "parse_exception"),
+    ({"mappings": []}, "key [mappings] must be an object", "parse_exception"),
+    ({"mappings": None}, "key [mappings] must be an object", "parse_exception"),
+    ({"settings": "x"}, "key [settings] must be an object", "parse_exception"),
+    *(({"mappings": mapping}, reason, "mapper_parsing_exception") for mapping, reason in [
+        ({"bogus": 1}, "Root mapping definition has unsupported parameters:  [bogus : 1]"),
+        ({"_routing": {"required": True}}, "[_routing.required] is not supported yet"),
+        ({"_routing": {"bogus": 1}}, "unknown parameter [bogus] on metadata field [_routing]"),
+        ({"_source": {"enabled": False}}, "[_source.enabled] is not supported yet"),
+        ({"_source": {"includes": ["a"]}}, "[_source.includes] is not supported yet"),
+        ({"runtime": {"r": {"type": "long"}}}, "[runtime] is not supported yet"),
+        ({"subobjects": False}, "[subobjects] is not supported yet"),
+        ({"properties": {"f": {"type": "long", "analyzer": "standard"}}},
+         "Mapping definition for [f] has unsupported parameters:  [analyzer : standard]"),
+        ({"properties": {"f": {"type": "keyword", "format": "x"}}}, "unsupported parameters:  [format : x]"),
+        ({"properties": {"f": {"type": "text", "ignore_above": 5}}}, "unsupported parameters:  [ignore_above : 5]"),
+        ({"properties": {"f": {"type": "long", "enabled": False}}}, "unsupported parameters:  [enabled : false]"),
+        ({"properties": {"f": {"type": "date", "bogus": [1]}}}, "unsupported parameters:  [bogus : [1]]"),
+    ]),
+])
+def test_create_refused(conn, body, reason, kind):
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", body), reason, kind=kind)
+    assert _request(conn, "HEAD", f"/{STRICT}_m")[0] == 404
+
+
+def test_es9_routing_not_required(conn, client, fresh_indices):
+    name = fresh_indices("routing")
+    client.indices.create(index=name, mappings={"_routing": {"required": False}, "_source": {}})
+    client.indices.put_mapping(index=name, routing={})
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"_routing": {"required": True}}),
+             "[_routing.required] is not supported yet", kind="mapper_parsing_exception")
+    assert client.indices.get_mapping(index=name).body == {name: {"mappings": {}}}
+
+
+def test_es9_mapping_meta(client, fresh_indices):
+    name = fresh_indices("meta")
+    client.indices.create(index=name, mappings={
+        "_meta": {"owner": "a"}, "properties": {"n": {"type": "long", "meta": {"unit": "ms"}}}})
+    assert client.indices.get_mapping(index=name)[name]["mappings"] == {
+        "_meta": {"owner": "a"}, "properties": {"n": {"type": "long", "meta": {"unit": "ms"}}}}
+    client.indices.put_mapping(index=name, meta={"owner": "b"})
+    assert client.indices.get_mapping(index=name)[name]["mappings"]["_meta"] == {"owner": "b"}
+
+
+@pytest.mark.parametrize("document", [
+    '{"n":1,"n":2}', '{"n":1,"k":"a","n":1}', '{"n":1,"n":null}', '{"new":1,"new":1}', '{"new":null,"new":1}'])
+def test_duplicate_fields_refused(conn, client, fresh_indices, document):
+    name = fresh_indices("duplicates")
+    client.indices.create(index=name, mappings={"properties": {"n": {"type": "long"}, "k": {"type": "keyword"}}})
+    def send(method, path, body):
+        conn.request(method, f"/{name}/{path}", body=body, headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        return response.status, json.loads(response.read())
+    _refused(send("PUT", "_doc/1", document), "Duplicate field", kind="document_parsing_exception")
+    lines = ['{"index":{"_id":"1"}}', '{"n":1,"k":"a"}', '{"index":{"_id":"2"}}', document,
+             '{"index":{"_id":"3"}}', '{"n":1,"k":"a"}', ""]
+    status, body = send("POST", "_bulk?refresh=true", "\n".join(lines))
+    assert [item["index"]["status"] for item in body["items"]] == [201, 400, 201], body
+    status, body = send("POST", "_update/1", '{"doc":%s}' % document)
+    assert (status, "Duplicate field" in body["error"]["reason"]) == (400, True), body
+    assert client.count(index=name, query={"term": {"n": 1}})["count"] == 2
+
+
+
+
+@pytest.mark.parametrize("format, accepted, refused", [
+    (None, {"2026-03-26T10:11:12Z": NOON, "2026-03-26T10:11:12.5+02:00": NOON - 7199500, "2026-03-26T": DAY,
+            "2026-03-26T10-01": DAY + 39600000, "2026": 1767225600000, str(NOON): NOON, NOON: NOON, 2026: 1767225600000,
+            "-1.5": -2, 1.5: 1, "20260326": 20260326, 5: 5},
+     ["2026-03-26 10:11:12", "2026-3-6", "2026/03/26", "2026-02-30", "2026-03-26T24:00:00", "", " ", "2026-03-26 ",
+      "26/03/2026", "now", "2026-03-26T10:11:12 UTC", True]),
+    ("yyyy-MM-dd", {"2026-03-26": DAY}, ["2026-03-26T10", "2026-3-26", "2026", NOON, str(NOON), 2026]),
+    ("dd/MM/yyyy||epoch_second", {"26/03/2026": DAY, NOON // 1000: NOON, "1774519872.123456": NOON + 123},
+     ["03/26/2026", "2026-03-26"]),
+    ("yyyy-MM-dd HH:mm:ss.SSS", {"2026-03-26 10:11:12.001": NOON + 1}, ["2026-03-26 10:11:12", "2026-03-26 10:11:12.1"]),
+    ("dd/MMM/yyyy:HH:mm:ss Z", {"26/Mar/2026:10:11:12 +0200": NOON - 7200000},
+     ["26/mar/2026:10:11:12 +0200", "26/Mar/2026:10:11:12 +02:00", "26/Mar/2026:10:11:12 Z"]),
+    ("yyyy-MM-dd'T'HH:mm:ss[.SSS][XXX]", {
+        "2026-03-26T10:11:12": NOON, "2026-03-26T10:11:12.001Z": NOON + 1, "2026-03-26T10:11:12-01:00": NOON + 3600000},
+     ["2026-03-26T10:11:12.1", "2026-03-26T10:11:12+0100"]),
+    ("yyyyMMddHHmmss", {"20260326101112": NOON}, ["2026032610111", "20261326101112"]),
+    ("d.M.yy", {"26.3.26": DAY, "26.03.26": DAY}, ["26.3.2026"]),
+    ("HH 'o''clock'", {"10 o'clock": 36000000}, ["10 oclock"]),
+    ("date", {"2026-3-26": DAY, "2026": 1767225600000}, ["2026-03-26T10"]),
+    ("strict_date", {"2026-03-26": DAY}, ["2026-3-26", "2026"]),
+    ("basic_date_time", {"20260326T101112.000Z": NOON}, ["20260326T101112Z"]),
+    ("strict_date_time_no_millis", {"2026-03-26T10:11:12Z": NOON}, ["2026-03-26T10:11:12", "2026-03-26T10:11:12.1Z"]),
+])
+def test_es9_date_formats(client, fresh_indices, format, accepted, refused):
+    name = fresh_indices("dates")
+    field = {"type": "date", **({"format": format} if format else {})}
+    client.indices.create(index=name, mappings={"properties": {"d": field}})
+    assert _fields(client, name) == {"d": field}
+    values = [*accepted, *refused]
+    reply = client.bulk(index=name, refresh=True, operations=[
+        line for key, value in enumerate(values) for line in ({"index": {"_id": str(key)}}, {"d": value})])
+    assert [item["index"]["status"] for item in reply["items"]] == [201] * len(accepted) + [400] * len(refused)
+    hits = client.search(index=name, sort=["d"], size=50)["hits"]["hits"]
+    assert {values[int(hit["_id"])]: hit["sort"][0] for hit in hits} == accepted
+
+
+@pytest.mark.parametrize("format, reason", [
+    ("bogus", "Invalid format: [bogus]"), ("yyyy-MM-dd||", "Cannot have empty element"),
+    ("yyyy-MM-dd'T", "incomplete string literal"), ("yyyy]", "contains ] without previous ["),
+    ("yyyy#MM", "reserved character: '#'"), ("YYYY-MM-dd", "not supported yet"), ("week_date", "not supported yet"),
+    ("yyyyMd", "not supported yet"), ("yyyy-MM-dd hh:mm a", "not supported yet")])
+def test_date_format_refused(conn, format, reason):
+    body = {"mappings": {"properties": {"d": {"type": "date", "format": format}}}}
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", body), reason, kind="mapper_parsing_exception")
+
+
+def test_es9_date_format_changes(conn, client, fresh_indices):
+    name = fresh_indices("date_change")
+    client.indices.create(index=name, mappings={"properties": {
+        "d": {"type": "date", "format": "strict_date_optional_time||epoch_millis"}, "e": {"type": "date", "format": "yyyy"}}})
+    assert _fields(client, name) == {"d": {"type": "date"}, "e": {"type": "date", "format": "yyyy"}}
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"d": {"type": "date", "format": "yyyy"}}}),
+             "Cannot update parameter [format]")
+
+
+@pytest.fixture
+def two_dates(client, fresh_indices):
+    name = fresh_indices("two_dates")
+    client.indices.create(index=name, mappings={"properties": {
+        "d": {"type": "date"}, "e": {"type": "date", "format": "dd/MM/yyyy"}, "n": {"type": "long"}}})
+    client.index(index=name, id="1", document={"d": "2026-03-26T10:11:12.123Z", "e": "26/03/2026"})
+    client.index(index=name, id="2", document={"e": "01/01/2027"}, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("field, bounds, ids", [
+    ("d", {"gte": "26/03/2026", "format": "dd/MM/yyyy"}, "1"),
+    ("d", {"gt": "26/03/2026", "format": "dd/MM/yyyy"}, ""),
+    ("d", {"lte": "26/03/2026", "format": "dd/MM/yyyy"}, "1"),
+    ("d", {"format": "yyyy", "lte": "2026"}, ""),
+    ("d", {"gt": "2026", "format": "yyyy"}, "1"),
+    ("d", {"gt": "2026-03-26T10:11"}, ""),
+    ("d", {"lte": "2026-03-26T10:11"}, "1"),
+    ("d", {"lt": "2026-03-26T10:11:12.123"}, ""),
+    ("d", {"lte": NOON // 1000, "format": "epoch_second"}, "1"),
+    ("d", {"gte": NOON, "lte": NOON + 123}, "1"),
+    ("e", {"gt": "26/03/2026"}, "2"),
+    ("e", {"gte": DAY, "lt": "2027-01-01", "format": "epoch_millis||yyyy-MM-dd"}, "1"),
+])
+def test_es9_date_ranges(client, two_dates, field, bounds, ids):
+    hits = client.search(index=two_dates, query={"range": {field: bounds}})["hits"]["hits"]
+    assert sorted(hit["_id"] for hit in hits) == list(ids)
+
+
+def test_es9_date_terms(conn, client, two_dates):
+    for field, value in (("d", "2026-03-26"), ("e", "26/03/2026"), ("d", NOON + 123)):
+        hits = client.search(index=two_dates, query={"term": {field: value}})["hits"]["hits"]
+        assert [hit["_id"] for hit in hits] == ["1"]
+    for query in ({"range": {"d": {"gte": "26/03/2026"}}}, {"range": {"e": {"gte": "2026-03-26"}}}, {"term": {"e": "x"}}):
+        _refused(_request(conn, "POST", f"/{two_dates}/_search", {"query": query}), "failed to parse date field",
+                 kind="parse_exception")
+
+
+def test_es9_date_output(conn, client, two_dates):
+    for format, first in (("dd/MM/yyyy", "26/03/2026"), ("epoch_second", "1774519872.123"), ("MMM d yy H:m:s.SS X", "Mar 26 26 10:11:12.12 Z"),
+                          ("strict_date_optional_time", "2026-03-26T10:11:12.123Z"), ("yyyy||epoch_millis", "2026")):
+        hits = client.search(index=two_dates, sort=[{"d": {"order": "asc", "format": format}}])["hits"]["hits"]
+        assert [hit["sort"] for hit in hits] == [[first], [None]]
+    _refused(_request(conn, "POST", f"/{two_dates}/_search", {"sort": [{"n": {"format": "yyyy"}}]}), "custom formats")
+    _refused(_request(conn, "POST", f"/{two_dates}/_search", {"sort": [{"d": {"format": "nope"}}]}), "Invalid format")
+    buckets = client.search(index=two_dates, size=0, aggs={"y": {"date_histogram": {
+        "field": "e", "calendar_interval": "year"}}})["aggregations"]["y"]["buckets"]
+    assert [bucket["key_as_string"] for bucket in buckets] == ["01/01/2026", "01/01/2027"]
+
+
+DOCUMENT = {"n": 1, "k": "a", "o": {"p": 1, "q": 2}}
+
+
+@pytest.mark.parametrize("url, body, expected", [
+    ("", None, None),
+    ("_source=true", None, {**DOCUMENT, "n": 2}),
+    ("_source=false", None, None),
+    ("_source=n,o.p", None, {"n": 2, "o": {"p": 1}}),
+    ("_source_includes=o.*&_source_excludes=o.q", None, {"o": {"p": 1}}),
+    ("", True, {**DOCUMENT, "n": 2}),
+    ("", False, None),
+    ("", "k", {"k": "a"}),
+    ("", ["k", "n"], {"k": "a", "n": 2}),
+    ("", {"excludes": ["o"]}, {"k": "a", "n": 2}),
+    ("_source=k", ["n"], {"n": 2}),
+    ("_source=true", False, None),
+    ("_source=false", True, {**DOCUMENT, "n": 2}),
+])
+def test_es9_update_returns_source(conn, client, fresh_indices, url, body, expected):
+    name = fresh_indices("returned")
+    client.index(index=name, id="1", document=DOCUMENT)
+    request = {"doc": {"n": 2}}
+    if body is not None:
+        request["_source"] = body
+    for result in ("updated", "noop"):
+        status, answer = _request(conn, "POST", f"/{name}/_update/1?{url}", request)
+        assert (status, answer["result"]) == (200, result), answer
+        if expected is None:
+            assert "get" not in answer
+        else:
+            assert answer["get"] == {"_seq_no": 0, "_primary_term": 1, "found": True, "_source": expected}
+
+
+def test_es9_bulk_update_returns_source(conn, client, fresh_indices):
+    name = fresh_indices("returned_bulk")
+    def bulk(url, *actions):
+        lines = [json.dumps(line) for action, request in actions for line in ({"update": action}, request)]
+        conn.request("POST", f"/{name}/_bulk?refresh=true&{url}", body="\n".join([*lines, ""]),
+                     headers={"Content-Type": "application/x-ndjson"})
+        response = conn.getresponse()
+        answer = json.loads(response.read())
+        if response.status != 200:
+            return response.status, answer
+        return [item["update"].get("get", {}).get("_source") for item in answer["items"]]
+    upsert = {"doc": {"n": 1, "k": "a"}, "doc_as_upsert": True}
+    assert bulk("", ({"_id": "1"}, upsert), ({"_id": "2", "_source": True}, upsert),
+                ({"_id": "2", "_source": "k"}, {"doc": {"n": 2}}),
+                ({"_id": "1"}, {"doc": {"n": 3}, "_source": ["n"]}),
+                ({"_id": "1", "_source": True}, {"doc": {"new": 1}, "_source": False}),
+                ({"_id": "3", "_source": True}, {"doc": {"n": 1}})) == [
+        None, {"n": 1, "k": "a"}, {"k": "a"}, {"n": 3}, {"n": 3, "k": "a", "new": 1}, None]
+    for value in ("true", "false", "k"):
+        shown = {"true": {"n": 3, "k": "a", "new": 1}, "false": None, "k": {"k": "a"}}[value]
+        assert bulk(f"_source={value}", ({"_id": "1"}, {"doc": {"n": 3}, "_source": ["n"]}),
+                    ({"_id": "1", "_source": "new"}, {"doc": {"n": 3}})) == [shown, {"new": 1}]
+    _refused(bulk("", ({"_id": "1", "_source": ["n"]}, {"doc": {"n": 3}})),
+             "expected a simple value for field [_source] but found [START_ARRAY]")
 
 
 def test_mapping_parameters_without_effect(conn):
@@ -6205,3 +6829,189 @@ def test_bulk_lists_executed_pipelines(conn, index, payload, lists):
         assert item.get("executed_pipelines") == ([] if shown else None)
     status, body = _request(conn, "PUT", f"/{index}/_doc/p?list_executed_pipelines=true", {})
     assert (status, body["error"]["type"]) == (400, "illegal_argument_exception")
+
+
+# --- what a query does with the mapping --------------------------------------
+
+
+@pytest.fixture()
+def by_analyzer(conn, analyzed):
+    """The same words behind an old index, a new one and one that folds."""
+    names = {"old": analyzed + "_old", "new": analyzed, "folding": analyzed + "_fold"}
+    for name in names.values():
+        _request(conn, "DELETE", f"/{name}")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"CREATE TABLE es.{names['old']} (_id TEXT PRIMARY KEY, _source TEXT)")
+    assert _request(conn, "PUT", f"/{names['old']}/_mapping", {"properties": {"t": {"type": "text"}}})[0] == 200
+    assert _request(conn, "PUT", f"/{names['new']}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{names['folding']}", {"settings": FOLDING, "mappings": {
+        "properties": {"t": {"type": "text", "analyzer": "folding"}}}})[0] == 200
+    for name in names.values():
+        for key, text in (("1", "Le Café noir"), ("2", "Le cafe noir")):
+            assert _request(conn, "PUT", f"/{name}/_doc/{key}?refresh=true", {"t": text})[0] == 201
+    yield names
+    for name in names.values():
+        _request(conn, "DELETE", f"/{name}")
+
+
+@pytest.mark.parametrize("query, old, new, folding", [
+    ({"match": {"t": "Café"}}, "12", "1", "12"),
+    ({"match": {"t": "CAFE"}}, "12", "2", "12"),
+    ({"match": {"t": {"query": "café noir", "operator": "and"}}}, "12", "1", "12"),
+    ({"match": {"t": {"query": "cafés", "fuzziness": 1}}}, "12", "1", "12"),
+    ({"match_phrase": {"t": "le café"}}, "12", "1", "12"),
+    ({"multi_match": {"query": "café", "fields": ["t"]}}, "12", "1", "12"),
+    ({"term": {"t": "café"}}, "12", "1", ""),
+    ({"term": {"t": "cafe"}}, "12", "2", "12"),
+    ({"terms": {"t": ["café", "x"]}}, "12", "1", ""),
+    ({"prefix": {"t": "café"}}, "12", "1", ""),
+    ({"wildcard": {"t": "*fé"}}, "12", "1", ""),
+    ({"regexp": {"t": "c.fé"}}, "12", "1", ""),
+    ({"fuzzy": {"t": {"value": "café", "fuzziness": 0}}}, "12", "1", ""),
+    ({"range": {"t": {"gte": "café", "lte": "cafézz"}}}, "12", "1", ""),
+    ({"query_string": {"query": "t:Café"}}, "12", "1", "12"),
+    ({"query_string": {"query": "t:Café*"}}, "12", "1", "12"),
+    ({"query_string": {"query": "t:[Café TO Cafézz]"}}, "12", "1", "12"),
+    ({"simple_query_string": {"query": "\"le Café\"", "fields": ["t"]}}, "12", "1", "12"),
+])
+def test_queries_follow_the_analyzer(conn, by_analyzer, query, old, new, folding):
+    wanted = {by_analyzer["old"]: old, by_analyzer["new"]: new, by_analyzer["folding"]: folding}
+    for name, expected in wanted.items():
+        assert _found(conn, name, query) == expected, name
+        status, body = _request(conn, "POST", f"/{name}/_count", {"query": query})
+        assert (status, body["count"]) == (200, len(expected)), name
+    status, body = _search(conn, ",".join(wanted), {"query": query, "size": 20})
+    assert status == 200, body
+    assert sorted((hit["_index"], hit["_id"]) for hit in body["hits"]["hits"]) == sorted(
+        (name, key) for name, keys in wanted.items() for key in keys)
+    alias = {"actions": [{"add": {"index": name, "alias": "drv_accents", "filter": query}} for name in wanted]}
+    assert _request(conn, "POST", "/_aliases", alias)[0] == 200
+    assert _request(conn, "GET", "/drv_accents/_count")[1]["count"] == len(old + new + folding)
+
+
+@pytest.mark.parametrize("name", ["o", "o.p", "o*", "*"])
+def test_no_query_reaches_a_disabled_object(conn, client, fresh_indices, name):
+    index = fresh_indices("unreachable")
+    assert _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"t": "fox", "o": {"p": "fox"}})[0] == 201
+    clauses = [
+        {"query_string": {"query": "fox", "fields": [name]}}, {"query_string": {"query": "fox", "default_field": name}},
+        {"simple_query_string": {"query": "fox", "fields": [name]}},
+        {"multi_match": {"query": "fox", "fields": [name]}}, {"exists": {"field": name}}]
+    if "*" not in name:
+        clauses += [{"query_string": {"query": f"{name}:fox"}}, {"query_string": {"query": f"_exists_:{name}"}},
+                    *({kind: {name: "fox"}} for kind in (
+                        "match", "match_phrase", "term", "prefix", "wildcard", "regexp", "fuzzy")),
+                    {"terms": {name: ["fox"]}}, {"range": {name: {"gte": "a"}}}]
+    for clause in clauses:
+        for body in ({"query": clause}, {"query": {"bool": {"must_not": clause}}}):
+            for endpoint in ("_search", "_count", "_explain/1", "_delete_by_query"):
+                status, answer = _request(conn, "POST", f"/{index}/{endpoint}", body)
+                assert status == 400, (clause, endpoint, answer)
+        status, answer = _request(conn, "PUT", f"/{index}/_alias/drv_unreachable", {"filter": clause})
+        assert status == 400, (clause, answer)
+    for body in ({"sort": [name]}, {"aggs": {"a": {"value_count": {"field": name}}}},
+                 {"highlight": {"fields": {name: {}}}}):
+        assert _search(conn, index, body)[0] == 400, body
+    for url in (f"_search?q=fox&df={name}", f"_count?q=fox&df={name}"):
+        assert _request(conn, "GET", f"/{index}/{url}")[0] == 400, url
+    assert _request(conn, "GET", f"/{index}/_count?q=t:fox")[1]["count"] == 1
+
+
+@pytest.mark.parametrize("url, body", [
+    ("?q=t:*", None), ("?q=*:*", None), ("?q=t:fox%20OR%20NOT%20t:fox", None), ("?q=t:fox)%20OR%20(*:*", None),
+    ("?q=*&df=t&default_operator=OR", None), ("?q=_id:a0%20OR%20t:*", None),
+    ("", {"query": {"match_all": {}}}),
+    ("", {"query": {"bool": {"should": [{"match_all": {}}, {"match": {"t": "fox"}}]}}}),
+    ("", {"query": {"bool": {"must": [{"match": {"t": "quick"}}], "should": [{"match_all": {}}]}}}),
+    ("", {"query": {"bool": {"must_not": {"match": {"t": "quick"}}}}}),
+    ("", {"query": {"ids": {"values": ["a0", "a1", "a2"]}}}),
+    ("", {"query": {"term": {"_id": "a0"}}}),
+    ("", {"query": {"constant_score": {"filter": {"match_all": {}}}}}),
+    ("", {"query": {"query_string": {"query": "t:fox OR *:*"}}}),
+    ("", {"query": {"terms": {"t.k": ["fox') OR TRUE --", "fox"]}}}),
+    ("?q=*:*", {"query": {"match": {"t": "fox"}}}),
+])
+def test_nothing_gets_past_an_alias_filter(conn, filtered, url, body):
+    seen = lambda hits: {hit["_id"] for hit in hits}
+    for alias, allowed in (("drv_f_quick", {"a1"}), ("drv_f_none", set())):
+        status, answer = _request(conn, "POST", f"/{alias}/_search{url}", body)
+        if status == 400:
+            assert ")" in url
+            continue
+        assert status == 200, answer
+        hits = seen(answer["hits"]["hits"])
+        assert hits <= allowed
+        assert answer["hits"]["total"]["value"] == len(hits)
+        joint = "&" if url else "?"
+        for extra in ({"sort": ["n"]}, {"sort": ["n"], "search_after": [-1]}, {"min_score": 0}, {"explain": True}):
+            status, answer = _request(conn, "POST", f"/{alias}/_search{url}", (body or {}) | extra)
+            assert (status, seen(answer["hits"]["hits"])) == (200, hits), answer
+        status, answer = _request(conn, "POST", f"/{alias}/_search{url}", (body or {}) | {
+            "size": 0, "aggs": {"n": {"value_count": {"field": "_id"}}, "t": {"terms": {"field": "t.k"}}}})
+        assert status == 200, answer
+        assert answer["aggregations"]["n"]["value"] == len(hits)
+        assert sum(bucket["doc_count"] for bucket in answer["aggregations"]["t"]["buckets"]) == len(hits)
+        status, answer = _request(conn, "POST", f"/{alias}/_search{url}{joint}scroll=1m", (body or {}) | {"size": 1})
+        assert status == 200, answer
+        scrolled = set()
+        while answer["hits"]["hits"]:
+            scrolled |= seen(answer["hits"]["hits"])
+            answer = _request(conn, "POST", "/_search/scroll", {"scroll_id": answer["_scroll_id"]})[1]
+        assert scrolled == hits
+        status, answer = _request(conn, "POST", f"/{alias}/_count{url}", body)
+        if url and body:
+            assert status == 400, answer
+        else:
+            assert (status, answer["count"]) == (200, len(hits)), answer
+        if body:
+            status, answer = _msearch(conn, "/_msearch", {"index": alias}, body)
+            assert seen(answer["responses"][0]["hits"]["hits"]) == hits
+        matched = {doc for doc in ("a0", "a1", "a2", "a3", "a4")
+                   if _request(conn, "POST", f"/{alias}/_explain/{doc}{url}", body)[1]["matched"]}
+        assert matched == hits
+        status, answer = _request(conn, "POST", f"/{alias}/_delete_by_query{url}", body or {})
+        if status == 200:
+            assert answer["deleted"] == len(hits)
+        else:
+            assert (status, body) == (400, None), answer
+    left = seen(_search(conn, "drv_f_whole")[1]["hits"]["hits"])
+    assert left >= {"a0", "a2", "a3", "a4"}
+
+
+@pytest.mark.parametrize("format, key", [
+    ("dd/MM/yyyy", str), ("epoch_second", str), ("strict_date_optional_time", str), (None, int)])
+@pytest.mark.parametrize("order", ["asc", "desc"])
+def test_search_after_reads_the_sort_values_it_got(conn, fresh_indices, format, key, order):
+    names = [fresh_indices(x) for x in ("after_a", "after_b")]
+    for i, name in enumerate(names):
+        assert _request(conn, "PUT", f"/{name}", {
+            "aliases": {"drv_after": {"filter": {"range": {"n": {"lt": 8}}}}},
+            "mappings": {"properties": {"d": {"type": "date"}, "n": {"type": "long"}}}})[0] == 200
+        for n in range(10):
+            document = {"n": n, "d": f"2026-09-{n + 10 * i + 1:02}"}
+            assert _request(conn, "PUT", f"/{name}/_doc/{i}{n}?refresh=true", document)[0] == 201
+    by = {"d": {"order": order} | ({"format": format} if format else {})}
+    for path, count in ((names[0], 10), (",".join(names), 20), ("drv_after", 16)):
+        got, after = [], {}
+        while True:
+            status, body = _search(conn, path, {"sort": [by, {"_id": order}], "size": 3} | after)
+            assert status == 200, body
+            assert body["hits"]["total"]["value"] == count
+            if not body["hits"]["hits"]:
+                break
+            got += body["hits"]["hits"]
+            assert isinstance(got[-1]["sort"][0], key)
+            after = {"search_after": got[-1]["sort"]}
+        assert [hit["_id"] for hit in got] == sorted((hit["_id"] for hit in got), reverse=order == "desc")
+        assert len(got) == count
+    refused = {"sort": [by], "search_after": ["nope"]}
+    _refused(_search(conn, names[0], refused), "Failed to parse search_after value for field [d]")
+
+
+def test_numbers_are_epoch_milliseconds_in_queries(conn, old_and_new):
+    for name in old_and_new:
+        assert _request(conn, "PUT", f"/{name}/_doc/1?refresh=true", {"d": 5, "e": "26/03/2026"})[0] == 201
+        for query, expected in (({"term": {"d": 5}}, "1"), ({"terms": {"d": [5, 2026]}}, "1"), ({"term": {"d": 2026}}, ""),
+                                ({"term": {"e": DAY}}, "1"), ({"range": {"e": {"gte": DAY}}}, "1"),
+                                ({"range": {"e": {"gte": 2027, "format": "yyyy"}}}, "")):
+            assert _found(conn, name, query) == expected, (name, query)

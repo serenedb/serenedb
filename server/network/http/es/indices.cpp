@@ -274,13 +274,14 @@ std::string OptionArguments(const connector::EsIndicesOptions& options) {
 yaclib::Task<bool> FetchIndices(RequestContext& ctx,
                                 std::string_view expression,
                                 const connector::EsIndicesOptions& options,
-                                std::vector<FoundIndex>& out,
+                                bool searches, std::vector<FoundIndex>& out,
                                 HttpResponseWriter& writer) {
-  const auto result =
-    co_await RunSql(ctx,
-                    absl::StrCat("CALL sdb_es_indices(", SqlLiteral(expression),
-                                 OptionArguments(options), ")"),
-                    writer);
+  const auto result = co_await RunSql(
+    ctx,
+    absl::StrCat(
+      searches ? "CALL sdb_es_searched_indices(" : "CALL sdb_es_indices(",
+      SqlLiteral(expression), OptionArguments(options), ")"),
+    writer);
   if (!result) {
     co_return false;
   }
@@ -303,8 +304,8 @@ yaclib::Task<bool> FetchIndices(RequestContext& ctx, const HttpRequest& request,
   if (!ReadIndicesOptions(request, options, writer)) {
     co_return false;
   }
-  co_return co_await FetchIndices(ctx, request.Param("index"), options, out,
-                                  writer);
+  co_return co_await FetchIndices(ctx, request.Param("index"), options,
+                                  /*searches=*/false, out, writer);
 }
 
 connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
@@ -573,8 +574,10 @@ std::string CountSql(const std::vector<SearchTarget>& targets) {
 
 AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
                                    size_t agg) {
-  const auto& [name, kind, _, field, column, interval, size] =
-    targets.front().spec.aggs[agg];
+  const auto& request = targets.front().spec.aggs[agg];
+  const auto kind = request.kind;
+  const auto& field = request.field;
+  const auto& column = request.column;
   if (targets.size() == 1) {
     return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
             targets.front().spec.where, column, TypeIn(targets.front(), field)};

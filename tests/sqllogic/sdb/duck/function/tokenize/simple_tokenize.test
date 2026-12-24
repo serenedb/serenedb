@@ -167,6 +167,15 @@ select start, token_type, word from sql_tokenize($$select r.e100$$);
 8	OPERATOR	.
 9	COLUMN_NAME	e100
 
+# Unicode spaces separate words
+query rowsort
+select start, token_type, word from sql_tokenize($$select a from　t$$);
+----
+0	KEYWORD	select
+12	KEYWORD	from
+19	TABLE_NAME	t
+8	COLUMN_NAME	a
+
 statement error
 select * from sql_tokenize(NULL);
 ----

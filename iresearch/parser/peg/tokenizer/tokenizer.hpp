@@ -31,6 +31,7 @@ enum class TokenizeState {
 
 enum class StandardByteClass : uint8_t {
 	SPACE,
+	UNICODE_SPACE,
 	STRING_QUOTE,
 	QUOTED_IDENTIFIER,
 	SEMICOLON,
@@ -70,14 +71,10 @@ public:
 	void AddWord(std::string_view text, idx_t offset);
 	void AddOperator(std::string_view text, idx_t offset);
 
-private:
-	void MarkPrecedingTrivia();
-
 public:
 	std::string_view sql;
 	std::vector<MatcherToken> &tokens;
 	optional_ptr<const GrammarLiteralTable> literals;
-	idx_t last_block_comment_position = 0;
 };
 
 class Tokenizer {
@@ -110,6 +107,7 @@ private:
 	static bool IsExponent(std::string_view sql, idx_t pos);
 
 public:
+	static idx_t SkipWhitespace(std::string_view sql, idx_t pos);
 	static bool IsSingleByteOperator(char c) {
 		switch (c) {
 		case '(':
@@ -222,7 +220,6 @@ public:
 		}
 		return false;
 	}
-	static bool IsValidDollarTagCharacter(char c);
 	static TokenType TokenizeStateToType(TokenizeState state);
 	static TokenClass GetTokenClass(TokenType type, std::string_view text);
 

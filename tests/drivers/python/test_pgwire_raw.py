@@ -5605,6 +5605,18 @@ def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn)
     assert [error.get("P") for error in errors(msgs)] == ["20"]
 
 
+def test_unicode_spaces_around_a_statement_belong_neither_to_it_nor_to_its_names(conn):
+    msgs = _simple(conn, "SELECT 1;\u00a0\u2003SELECT current_query();")
+    assert not errors(msgs), errors(msgs)
+    assert [first_field([("D", row)]) for row in rows(msgs)] == [b"1", b"SELECT current_query();"]
+    conn.parse("", "SELECT 42\u00a0")
+    conn.describe("S", "")
+    conn.sync()
+    for msgs in (conn.drain_to_ready(), _simple(conn, "SELECT 42\u00a0")):
+        assert not errors(msgs), errors(msgs)
+        assert [name for name, *_ in row_description(msgs)] == ["?column?"]
+
+
 def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):
     conn.run_ok("CREATE TEMP TABLE error_position_copy (\"\u00e9\" INT)")
     conn.send("Q", _cstr("COPY error_position_copy (\"\u00e9\") FROM STDIN; SELECT nocol"))

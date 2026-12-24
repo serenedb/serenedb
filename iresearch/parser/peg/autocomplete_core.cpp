@@ -187,8 +187,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoComplete
 	auto &compiled_grammar = provider.GetCompiledGrammar();
 	std::vector<MatcherToken> tokens;
 	std::vector<MatcherSuggestion> suggestions;
-	std::vector<char> clean_sql;
-	AutoCompleteTokenizerBehavior behavior(Parser::StripUnicodeSpaces(sql, clean_sql), tokens, suggestions);
+	AutoCompleteTokenizerBehavior behavior(sql, tokens, suggestions);
 	auto &tokenizer = compiled_grammar.GetTokenizer();
 	if (!tokenizer.TokenizeInput(behavior)) {
 		return {};

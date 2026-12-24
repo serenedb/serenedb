@@ -4,6 +4,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 #include "iresearch/parser/peg/keyword_helper.hpp"
+#include "iresearch/utils/shared.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -104,20 +105,11 @@ TokenType Tokenizer::TokenizeStateToType(TokenizeState state) {
 }
 
 void TokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool unterminated) {
-	if (type == TokenType::COMMENT) {
-		if (end >= start + 2 && sql[start] == '/' && sql[start + 1] == '*') {
-			last_block_comment_position = start;
-		}
-		return;
-	}
-	if (start >= end) {
+	if (type == TokenType::COMMENT || start >= end) {
 		return;
 	}
 	const auto text = sql.substr(start, end - start);
 	AddToken(text, start, type, unterminated ? TokenClass::UNTERMINATED : Tokenizer::GetTokenClass(type, text));
-	if (type == TokenType::STRING_LITERAL) {
-		MarkPrecedingTrivia();
-	}
 }
 
 void TokenizerBehavior::AddToken(std::string_view text, idx_t offset, TokenType type, TokenClass token_class) {
@@ -134,42 +126,37 @@ void TokenizerBehavior::AddOperator(std::string_view text, idx_t offset) {
 	AddToken(text, offset, TokenType::OPERATOR, Tokenizer::GetTokenClass(TokenType::OPERATOR, text));
 }
 
-void TokenizerBehavior::MarkPrecedingTrivia() {
-	if (tokens.size() < 2) {
-		return;
-	}
-	auto &token = tokens.back();
-	auto &previous_token = tokens[tokens.size() - 2];
-	auto previous_token_end = previous_token.offset + previous_token.text.size();
-	token.preceded_by_block_comment = last_block_comment_position >= previous_token_end;
-	for (idx_t pos = previous_token_end; pos < token.offset; pos++) {
-		if (StringUtil::CharacterIsNewline(sql[pos])) {
-			token.preceded_by_newline = true;
-			break;
-		}
-	}
+static bool MayStartUnicodeSpace(char c) {
+	return c == '\xC2' || c == '\xE2' || c == '\xE3' || c == '\xEF';
 }
 
-// Valid characters can be between A-Z, a-z, 0-9, underscore, or \200 - \377
-// Note: 0-9 are only valid after the first character. Callers are expected to validate that before calling this
-// function.
-bool Tokenizer::IsValidDollarTagCharacter(char c) {
-	if (c >= 'A' && c <= 'Z') {
-		return true;
+static idx_t UnicodeSpaceLength(std::string_view sql, idx_t pos) {
+	if (!MayStartUnicodeSpace(sql[pos])) {
+		return 0;
 	}
-	if (c >= 'a' && c <= 'z') {
-		return true;
+	const auto character = sql.substr(pos, 3);
+	if (character.starts_with("\u00A0")) {
+		return 2;
 	}
-	if (c >= '0' && c <= '9') {
-		return true;
+	const bool is_space = (character >= "\u2000" && character <= "\u200B") || character == "\u202F" ||
+	                      character == "\u205F" || character == "\u2060" || character == "\u3000" ||
+	                      character == "\uFEFF";
+	return is_space ? 3 : 0;
+}
+
+idx_t Tokenizer::SkipWhitespace(std::string_view sql, idx_t pos) {
+	while (pos < sql.size()) {
+		const auto length = absl::ascii_isspace(sql[pos]) ? 1 : UnicodeSpaceLength(sql, pos);
+		if (length == 0) {
+			break;
+		}
+		pos += length;
 	}
-	if (c == '_') {
-		return true;
-	}
-	if ((unsigned char)c >= (unsigned char)'\200') {
-		return true;
-	}
-	return false;
+	return pos;
+}
+
+static bool IsIdentifierPart(std::string_view sql, idx_t pos) {
+	return pos < sql.size() && Tokenizer::CharacterIsIdentifierPart(sql[pos]) && !UnicodeSpaceLength(sql, pos);
 }
 
 idx_t Tokenizer::PrefixedIntegerLength(std::string_view text) {
@@ -230,7 +217,8 @@ static const std::array<bool, 256> &WordCharacters() {
 		std::array<bool, 256> result {};
 		for (idx_t c = 0; c < result.size(); c++) {
 			// '$' is valid as a non-initial identifier character in PostgreSQL
-			result[c] = c == '$' || Tokenizer::CharacterIsKeyword(static_cast<char>(c));
+			result[c] = c == '$' || (Tokenizer::CharacterIsKeyword(static_cast<char>(c)) &&
+			                         !MayStartUnicodeSpace(static_cast<char>(c)));
 		}
 		return result;
 	}();
@@ -242,6 +230,9 @@ const std::array<StandardByteClass, 256> &Tokenizer::StandardByteClasses() {
 		auto classify = [](char c) {
 			if (absl::ascii_isspace(c)) {
 				return StandardByteClass::SPACE;
+			}
+			if (MayStartUnicodeSpace(c)) {
+				return StandardByteClass::UNICODE_SPACE;
 			}
 			if (c == '\'') {
 				return StandardByteClass::STRING_QUOTE;
@@ -290,6 +281,34 @@ const std::array<StandardByteClass, 256> &Tokenizer::StandardByteClasses() {
 	return table;
 }
 
+static void FinishWord(TokenizerBehavior &behavior, idx_t end, idx_t &i, idx_t &last_pos, TokenizeState &state) {
+	if (end == behavior.sql.size()) {
+		state = TokenizeState::KEYWORD;
+		last_pos = i;
+	} else {
+		behavior.AddWord(behavior.sql.substr(i, end - i), i);
+		last_pos = end;
+	}
+	i = end - 1;
+}
+
+static IRS_NO_INLINE void TokenizeUnicodeSpaceOrWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos,
+                                                     TokenizeState &state) {
+	auto &sql = behavior.sql;
+	if (const auto length = UnicodeSpaceLength(sql, i)) {
+		last_pos = i + length;
+		i = last_pos - 1;
+		return;
+	}
+	auto &word_characters = WordCharacters();
+	auto end = i + 1;
+	while (end < sql.size() && (word_characters[static_cast<uint8_t>(sql[end])] ||
+	                            (!absl::ascii_isascii(sql[end]) && !UnicodeSpaceLength(sql, end)))) {
+		end++;
+	}
+	FinishWord(behavior, end, i, last_pos, state);
+}
+
 void Tokenizer::TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const {
 	auto &sql = behavior.sql;
 	auto &word_characters = WordCharacters();
@@ -297,20 +316,32 @@ void Tokenizer::TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_
 	while (end < sql.size() && word_characters[static_cast<uint8_t>(sql[end])]) {
 		end++;
 	}
-	if (end == sql.size()) {
-		state = TokenizeState::KEYWORD;
-		last_pos = i;
-		i = end - 1;
-		return;
+	if (end < sql.size() && !absl::ascii_isascii(sql[end])) [[unlikely]] {
+		return TokenizeUnicodeSpaceOrWord(behavior, i, last_pos, state);
 	}
-	behavior.AddWord(sql.substr(i, end - i), i);
-	last_pos = end;
-	i = end - 1;
+	FinishWord(behavior, end, i, last_pos, state);
 }
 
 template <class MATCH>
 static idx_t SkipToSpecial(std::string_view sql, idx_t pos, const MATCH &match) {
 	return std::min(FindSpecial(sql, pos, match), sql.size() - 1);
+}
+
+static idx_t FindStringContinuation(std::string_view sql, idx_t pos) {
+	bool newline = false;
+	while (pos < sql.size()) {
+		if (absl::ascii_isspace(sql[pos])) {
+			newline |= StringUtil::CharacterIsNewline(sql[pos]);
+			pos++;
+		} else if (const auto length = UnicodeSpaceLength(sql, pos)) {
+			pos += length;
+		} else if (sql.substr(pos).starts_with("--")) {
+			pos = FindSpecial(sql, pos, MatchAny('\n', '\r'));
+		} else {
+			return newline && sql[pos] == '\'' ? pos : sql.size();
+		}
+	}
+	return sql.size();
 }
 
 bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
@@ -319,6 +350,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 	auto state = TokenizeState::STANDARD;
 	idx_t last_pos = 0;
 	bool escape_string = false;
+	idx_t string_continuation = sql.size();
 	char quoted_identifier_delimiter = '"';
 	std::string_view dollar_quote_marker;
 	idx_t dollar_marker_start = 0;
@@ -337,7 +369,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			case StandardByteClass::STRING_QUOTE:
 				state = TokenizeState::STRING_LITERAL;
 				last_pos = i;
-				escape_string = false;
+				escape_string &= i == string_continuation;
 				break;
 			case StandardByteClass::QUOTED_IDENTIFIER:
 				state = TokenizeState::QUOTED_IDENTIFIER;
@@ -369,7 +401,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 						next_dollar = idx;
 						break;
 					}
-					if (!IsValidDollarTagCharacter(sql[idx])) {
+					if (!IsIdentifierPart(sql, idx)) {
 						break;
 					}
 				}
@@ -457,9 +489,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				if (i + 1 < sql.size() && sql[i + 1] == '\'') {
 					state = TokenizeState::STRING_LITERAL;
 					last_pos = i;
-					if (c == 'E' || c == 'e') {
-						escape_string = true;
-					}
+					escape_string = c == 'E' || c == 'e';
 					i++;
 					break;
 				}
@@ -468,6 +498,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			case StandardByteClass::OPERATOR:
 				state = TokenizeState::OPERATOR;
 				last_pos = i;
+				break;
+			case StandardByteClass::UNICODE_SPACE:
+				TokenizeUnicodeSpaceOrWord(behavior, i, last_pos, state);
 				break;
 			case StandardByteClass::WORD:
 				TokenizeWord(behavior, i, last_pos, state);
@@ -478,8 +511,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			if (i == last_pos + 1 && sql[last_pos] == '0' && CharacterIsIntegerPrefix(c)) {
 				const auto length = PrefixedIntegerLength(sql.substr(last_pos));
 				i = last_pos + std::max<idx_t>(length, 2);
-				if (length == 0 || (i < sql.size() && CharacterIsIdentifierPart(sql[i]))) {
-					while (i < sql.size() && CharacterIsIdentifierPart(sql[i])) {
+				if (length == 0 || IsIdentifierPart(sql, i)) {
+					while (IsIdentifierPart(sql, i)) {
 						i++;
 					}
 					behavior.OnInvalidPrefixedInteger(last_pos, i);
@@ -591,8 +624,9 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 					i++;
 				} else {
 					behavior.PushToken(last_pos, i + 1, TokenType::STRING_LITERAL);
+					behavior.tokens.back().continues_string = last_pos == string_continuation;
 					last_pos = i + 1;
-					escape_string = false;
+					string_continuation = FindStringContinuation(sql, last_pos);
 					state = TokenizeState::STANDARD;
 				}
 			}

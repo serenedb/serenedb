@@ -1,7 +1,10 @@
 #include "iresearch/parser/statement/pragma_statement.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+
+#include <absl/strings/str_cat.h>
 
 namespace duckdb {
 std::unique_ptr<SQLStatement>
@@ -30,6 +33,11 @@ PEGTransformerFactory::TransformPragmaAssign(PEGTransformer &transformer, const 
 		}
 	} else {
 		info.parameters.emplace_back(std::move(expr));
+	}
+	if (transformer.options.context) {
+		const auto &name = setting_name.GetIdentifierName();
+		transformer.options.context->WarnUser(
+		    absl::StrCat("PRAGMA ", name, " = ... is deprecated, use SET ", name, " = ... instead"), "DEPRECATED_FEATURE");
 	}
 	auto set_statement = std::make_unique<SetVariableStatement>(info.name, std::move(info.parameters[0]), SetScope::AUTOMATIC);
 	return std::move(set_statement);

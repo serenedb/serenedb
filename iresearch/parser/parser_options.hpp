@@ -30,6 +30,7 @@ public:
 	IdentifierCaseMode identifier_case_mode = IdentifierCaseMode::PRESERVE_CASE;
 	bool integer_division = false;
 	optional_ptr<const CompiledGrammar> grammar;
+	optional_ptr<ClientContext> context;
 };
 
 } // namespace duckdb

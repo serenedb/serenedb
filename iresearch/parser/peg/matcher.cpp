@@ -359,14 +359,15 @@ data_ptr_t MatchProcessArena::AllocateInNewChunk(idx_t size) {
 		position = 0;
 	}
 	if (chunk_index >= chunks.size()) {
-		chunks.push_back(Allocator::DefaultAllocator().Allocate(CHUNK_SIZE));
+		chunks.push_back(results.GetAllocator().Allocate(CHUNK_SIZE));
 	}
 	auto result = chunks[chunk_index].get() + position;
 	position += size;
 	return result;
 }
 
-ParseResultAllocator::ParseResultAllocator() : arena(Allocator::DefaultAllocator(), INITIAL_ARENA_CAPACITY) {
+ParseResultAllocator::ParseResultAllocator(Allocator &allocator_p)
+    : allocator(allocator_p), arena(allocator, INITIAL_ARENA_CAPACITY) {
 }
 
 std::string_view ParseResultAllocator::Lower(std::string_view text) {

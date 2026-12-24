@@ -187,7 +187,7 @@ std::vector<AutoCompleteSuggestion> GenerateAutoCompleteSuggestions(AutoComplete
 	auto &compiled_grammar = provider.GetCompiledGrammar();
 	std::vector<MatcherToken> tokens;
 	std::vector<MatcherSuggestion> suggestions;
-	ParseResultAllocator parse_allocator;
+	ParseResultAllocator parse_allocator(Allocator::DefaultAllocator());
 	idx_t max_token_index = 0;
 	std::vector<UnicodeSpace> unicode_spaces;
 	std::vector<char> clean_sql;

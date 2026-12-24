@@ -134,6 +134,14 @@ std::vector<std::optional<std::string>> ListParameterTypes(const ListedFunction 
 	return types;
 }
 
+std::optional<std::string> ListReturnType(const ListedFunction &row) {
+	if (row.macro) {
+		const bool declared = row.macro->type != MacroType::TABLE_MACRO && !row.macro->return_types.empty();
+		return declared ? std::optional {row.macro->ResultType().ToString()} : std::nullopt;
+	}
+	return row.stability ? std::optional {row.function->GetReturnType().ToString()} : std::nullopt;
+}
+
 std::optional<std::string> ListFunctionVarargs(const ListedFunction &row) {
 	if (row.macro || row.entry.type == CatalogType::WINDOW_FUNCTION_ENTRY) {
 		return std::nullopt;
@@ -172,10 +180,7 @@ constexpr std::tuple FUNCTION_COLUMNS {
 	                                 : row.entry.comment);
          }},
     Col {"tags", listed::TAGS},
-    Col {"return_type",
-         [](auto &row) {
-	         return row.stability ? std::optional {row.function->GetReturnType().ToString()} : std::nullopt;
-         }},
+    Col {"return_type", ListReturnType},
     Col {"parameters", ListParameterNames},
     Col {"parameter_types", ListParameterTypes},
     Col {"varargs", ListFunctionVarargs},

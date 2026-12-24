@@ -887,6 +887,21 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
 }
 
+TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
+  auto db = Open("db");
+  auto& pool = BufferPool::Get();
+  const MemoryLimit limit{8 * kMiB};
+  const auto pinned =
+    Buffers(db).Allocate(MemoryTag::EXTENSION, 5 * kMiB, true);
+  const auto block = MakeBlock(db, 2 * kMiB, true);
+  EXPECT_EQ(0, pool.MissingFor(kMiB / 2));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  EXPECT_EQ(0, pool.MissingFor(2 * kMiB));
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
+  EXPECT_EQ(kMiB, pool.MissingFor(room + kMiB));
+}
+
 TEST_F(BufferPoolTest, MemoryPressureKeepsCachedObjectsInUse) {
   auto first = Open("first");
   auto second = Open("second");
@@ -1858,6 +1873,31 @@ TEST_F(ArenaAllocatorTest, ChargesOneAllocationPerChunk) {
     EXPECT_EQ(100 + 64 * kKiB, arena.SizeInBytes());
   }
   EXPECT_EQ(0, _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, ALargeAllocationGetsAChunkOfItsSize) {
+  constexpr auto kLarge =
+    duckdb::ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY + kMiB;
+  duckdb::ArenaAllocator arena{_allocator};
+  arena.Allocate(kLarge);
+  EXPECT_EQ(kLarge + sizeof(duckdb::ArenaChunk), arena.AllocationSize());
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, WithoutACapacityEveryChunkHasItsAllocationsSize) {
+  constexpr auto kHeader = sizeof(duckdb::ArenaChunk);
+  duckdb::ArenaAllocator exact{_allocator, 0};
+  exact.Allocate(5000);
+  exact.Allocate(40);
+  exact.Allocate(3 * kMiB + 8);
+  const auto size = 5000 + 40 + 3 * kMiB + 8 + 3 * kHeader;
+  EXPECT_EQ(size, exact.AllocationSize());
+  EXPECT_EQ(size, _account.Used());
+  duckdb::ArenaAllocator growing{_allocator};
+  exact.Move(growing);
+  EXPECT_EQ(size, growing.AllocationSize());
+  growing.Allocate(100);
+  EXPECT_LE(size + 4 * kMiB, growing.AllocationSize());
 }
 
 TEST_F(ArenaAllocatorTest, ResetKeepsAndCountsItsLastChunk) {

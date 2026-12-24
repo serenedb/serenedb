@@ -42,8 +42,13 @@ namespace irs {
 
 class RowSorter {
  public:
+  enum class Reader : uint8_t {
+    PassesRowsOn,
+    KeepsRows,
+  };
+
   RowSorter(duckdb::ClientContext& context, const RowFormat& format,
-            KnownRows* known, size_t expected_rows);
+            KnownRows* known, size_t expected_rows, Reader reader);
 
   RowSorter(const RowSorter&) = delete;
   RowSorter& operator=(const RowSorter&) = delete;
@@ -105,6 +110,7 @@ class RowSorter {
     size_t page_bytes;
     size_t bytes;
     size_t held_bytes;
+    size_t freed_bytes = 0;
     std::vector<std::vector<SpilledPage>> pages;
     size_t next;
     size_t left;
@@ -136,7 +142,15 @@ class RowSorter {
   }
   UnitSize NextUnit() const;
   size_t PageBytes() const;
-  size_t CollectingBytes() const;
+  size_t CollectingBytes(size_t unit_rows) const {
+    return _collecting.load(std::memory_order_relaxed) * unit_rows *
+           HeldRowBytes();
+  }
+  size_t CollectingBytes() const {
+    return CollectingBytes(
+      std::max<size_t>(NextUnit().rows, STANDARD_VECTOR_SIZE));
+  }
+  size_t KeptBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RunsPerThread() const;
   size_t MostRuns() const;
@@ -148,6 +162,7 @@ class RowSorter {
   void SortUnit(Local& local);
   size_t CountUnit(Local& local) const;
   void CutPieces(Local& local);
+  size_t MissingMemory(const Local& local) const;
   void AddPieces(Local& local);
   void MakeRoomToMerge();
 
@@ -167,8 +182,8 @@ class RowSorter {
   void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t NotFreed(size_t bytes) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomOnDisk() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool HasMemoryForUnits() const;
   std::shared_ptr<RunFiles> FilesFor(size_t bytes)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -182,6 +197,7 @@ class RowSorter {
   const RowFormat& _format;
   KnownRows* const _known;
   const size_t _expected_rows;
+  const Reader _reader;
   duckdb::Allocator& _allocator;
   const size_t _threads;
   const bool _can_spill;

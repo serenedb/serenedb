@@ -999,20 +999,23 @@ static idx_t GenerationBytes(const RadixHTLocalSinkState &lstate) {
 }
 
 static bool MustLeaveMemory(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {
-	static constexpr idx_t CHECKS_PER_DOUBLING = 4;
+	static constexpr idx_t CHECKS_PER_DOUBLING = 8;
 	const auto bytes = lstate.ht->GetPartitionedData().SizeInBytes();
 	if (bytes <= gstate.GetThreadLimit() || bytes < lstate.next_check_bytes) {
 		return false;
 	}
 	const auto step = bytes / CHECKS_PER_DOUBLING;
 	lstate.next_check_bytes = bytes + step;
-	if (!gstate.external) {
+	if (gstate.external) {
+		return true;
+	}
+	{
 		const absl::MutexLock guard {gstate.lock};
 		if (bytes > gstate.GetThreadLimit()) {
 			GrowReservation(context, gstate, lstate.ht->GetAggregateAllocator()->AllocationSize(), bytes);
 		}
 	}
-	return bytes > gstate.GetThreadLimit() && !BufferPool::Get().MakeRoom(gstate.number_of_threads * step);
+	return bytes > gstate.GetThreadLimit() && BufferPool::Get().MissingFor(gstate.number_of_threads * step) != 0;
 }
 
 static void KeepWithinLimit(ClientContext &context, RadixHTGlobalSinkState &gstate, RadixHTLocalSinkState &lstate) {

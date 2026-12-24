@@ -49,7 +49,8 @@ public:
 
 	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format, std::unique_ptr<Bound> bound_p,
 	                    const idx_t expected_rows)
-	    : bound(std::move(bound_p)), sorter(context, format, bound ? &bound->known : nullptr, expected_rows) {
+	    : bound(std::move(bound_p)), sorter(context, format, bound ? &bound->known : nullptr, expected_rows,
+	                                        irs::RowSorter::Reader::PassesRowsOn) {
 	}
 
 	const std::unique_ptr<Bound> bound;

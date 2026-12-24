@@ -75,7 +75,7 @@ public:
 	using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
 	[[nodiscard]] SharedBudget::Failure Reclaim(TryChargeFunction charge, const GlobalObjectCache::Handle &requester = {});
 	void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes, TryChargeFunction charge);
-	bool MakeRoom(idx_t bytes);
+	idx_t MissingFor(idx_t bytes);
 	void Free(SharedBudget &account, MemoryTag tag, idx_t bytes) noexcept;
 	idx_t GetTagMemory(MemoryTag tag) const noexcept;
 	Allocator &GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {

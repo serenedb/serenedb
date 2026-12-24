@@ -652,7 +652,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | Key | Accepts |
 |---|---|
 | `query` | the clauses below; without it every document matches |
-| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000 |
+| `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
 | `fields`, `docvalue_fields`, `stored_fields` | see [Values of single fields](#values-of-single-fields) |
@@ -735,7 +735,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A closer term scores higher. All terms of a word score by the rarity of the most frequent of them.
 - When two words of a `match` stand for the same term, its score can differ slightly from Elasticsearch, where it depends on the running node.
 - `fuzzy` does not analyze the text, so on a `text` field a capital letter counts as an edit.
-- `fuzziness` needs a `text` or `keyword` field with an index. On a subfield, on a field with `ignore_above` and on every other field it fails with `400`.
+- `fuzziness` needs a `text` or `keyword` field with an index. On a subfield, on a field with `ignore_above` or a `normalizer`, and on every other field it fails with `400`. So does a scored clause with `fuzziness` on a field with a `similarity`.
 
 ### Regular expressions
 
@@ -866,7 +866,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
-- `from` and `size` reach at most 10000 hits deep. Use `search_after` or a [scroll](#scroll) to read further.
+- `from` and `size` reach at most 10000 hits deep, or as deep as the `max_result_window` in the settings of the index. Use `search_after` or a [scroll](#scroll) to read further.
 - `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
 - `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.
 

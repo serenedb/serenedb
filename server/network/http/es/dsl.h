@@ -66,7 +66,10 @@ struct FieldType {
   std::string scorer;  // of its similarity, as SQL; empty = the default BM25
 };
 
-using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
+struct FieldTypes : irs::containers::NodeHashMap<std::string, FieldType> {
+  // Elasticsearch caps from + size.
+  int64_t max_result_window = 10000;
+};
 
 // Parses sdb_es_field_types() output
 // ({"properties":{"f":{"type":"text"},...}}).

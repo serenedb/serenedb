@@ -6285,6 +6285,146 @@ def test_keyword_subfields_are_indexed(conn, fresh_indices):
         assert _found(conn, name, {"term": {field: "abcd"}}) == "2", field
 
 
+OPTION_FIELDS = {
+    "t": {"type": "text"}, "bo": {"type": "text", "similarity": "boolean"},
+    **{name: {"type": "text", "similarity": name} for name in ("lm", "jm", "df", "bm")},
+    "nn": {"type": "text", "norms": False}, "fq": {"type": "text", "index_options": "freqs"},
+    "dn": {"type": "text", "index_options": "docs", "norms": False},
+    "k": {"type": "keyword", "similarity": "boolean"}, "n": {"type": "keyword", "normalizer": "lf"},
+    "s": {"type": "text", "search_analyzer": "ws"}, "q": {"type": "text", "search_quote_analyzer": "ws"},
+}
+OPTION_SETTINGS = {
+    "similarity": {"lm": {"type": "LMDirichlet", "mu": 20}, "jm": {"type": "LMJelinekMercer", "lambda": 0.4},
+                   "df": {"type": "DFI", "independence_measure": "chisquared"}, "bm": {"type": "BM25", "k1": 2, "b": 0.3}},
+    "analysis": {"normalizer": {"lf": {"type": "custom", "filter": ["lowercase", "asciifolding"]}},
+                 "analyzer": {"ws": {"type": "custom", "tokenizer": "whitespace"}}},
+}
+
+
+@pytest.fixture(scope="module")
+def option_index():
+    import http.client
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    _authorize(conn)
+    name = "drv_es_options"
+    _request(conn, "DELETE", f"/{name}")
+    status, body = _request(conn, "PUT", f"/{name}", {
+        "settings": OPTION_SETTINGS, "mappings": {"properties": OPTION_FIELDS}})
+    assert status == 200, body
+    lines = "".join(json.dumps(line) + "\n" for key, value in enumerate(
+        ("fox", "fox fox dog", "Lazy dog and a fox", "Caf\u00e9 Noir", "a dog"), 1) for line in (
+            {"index": {"_id": str(key)}}, dict.fromkeys(OPTION_FIELDS, value)))
+    assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
+    yield name
+    _request(conn, "DELETE", f"/{name}")
+
+
+# As Elasticsearch scores them.
+@pytest.mark.parametrize("query, expected", [
+    ({"match": {"lm": "fox dog"}},
+     {"1": 0.0822381, "2": 0.12860434, "3": 0.0, "5": 0.06595797}),
+    ({"match": {"jm": "fox dog"}},
+     {"1": 1.6486586, "2": 2.346602, "3": 1.3276054, "5": 1.2878543}),
+    ({"match": {"df": "fox dog"}},
+     {"1": 1.1091217, "2": 0.8857559, "3": 0.0, "5": 0.40209845}),
+    ({"match": {"bm": "fox dog"}},
+     {"1": 0.61464524, "2": 1.3131651, "3": 0.9099941, "5": 0.56507707}),
+    ({"match": {"bo": "fox dog"}},
+     {"1": 1.0, "2": 2.0, "3": 2.0, "5": 1.0}),
+    ({"match": {"nn": "fox dog"}},
+     {"1": 0.7203411, "2": 1.6165794, "3": 1.4406822, "5": 0.7203411}),
+    ({"match": {"fq": "fox dog"}},
+     {"1": 0.7203411, "2": 1.2174648, "3": 0.78250253, "5": 0.59518534}),
+    ({"match": {"dn": "fox dog"}},
+     {"1": 0.7079357, "2": 1.4158714, "3": 1.4158714, "5": 0.7079357}),
+    ({"match_phrase": {"bm": "fox dog"}},
+     {"2": 1.045814}),
+    ({"match_phrase": {"bo": {"query": "fox dog", "boost": 3}}},
+     {"2": 3.0}),
+    ({"match_phrase": {"fq": "fox"}},
+     {"1": 0.7203411, "2": 0.7103825, "3": 0.39125127}),
+    ({"term": {"k": {"value": "fox", "boost": 2.5}}},
+     {"1": 2.5}),
+    ({"bool": {"should": [{"match": {"t": "fox"}}, {"match": {"jm": "dog"}}, {"term": {"k": "a dog"}}]}},
+     {"1": 0.7203411, "2": 1.7219834, "3": 1.109091, "5": 2.2878542}),
+    ({"term": {"n": "CAFÉ noir"}},
+     {"4": 1.3862942}),
+    ({"prefix": {"n": "CAF"}},
+     {"4": 1.0}),
+    ({"range": {"n": {"gte": "FOX", "lt": "G"}}},
+     {"1": 1.0, "2": 1.0}),
+    ({"match": {"s": "Lazy dog"}},
+     {"2": 0.5070823, "3": 0.39125127, "5": 0.59518534}),
+    ({"match": {"s": "Lazy"}},
+     {}),
+    ({"match": {"s": "fox fox"}},
+     {"1": 1.4406822, "2": 1.420765, "3": 0.78250253}),
+    ({"match_phrase": {"q": "Lazy dog"}},
+     {}),
+    ({"match_phrase": {"q": "fox dog"}},
+     {"2": 1.0141646}),
+    ({"match_phrase": {"q": "lazy dog"}},
+     {"3": 1.3975463}),
+    ({"match_phrase": {"q": "dog,"}},
+     {}),
+])
+def test_queries_follow_the_options_of_a_field(conn, option_index, query, expected):
+    status, body = _search(conn, option_index, {"query": query, "explain": True})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert {h["_id"]: h["_score"] for h in hits} == pytest.approx(expected, rel=2e-5, abs=1e-6)
+    for hit in hits:
+        assert hit["_explanation"]["value"] == pytest.approx(hit["_score"])
+
+
+def test_phrases_need_positions(conn, option_index):
+    status, body = _search(conn, option_index, {"query": {"match_phrase": {"fq": "fox dog"}}})
+    assert status == 400
+    assert body["error"]["reason"] == (
+        "failed to create query: field:[fq] was indexed without position data; cannot run PhraseQuery")
+
+
+def test_normalized_values_sort_and_aggregate(conn, option_index):
+    status, body = _search(conn, option_index, {"sort": ["n"], "aggs": {"a": {"terms": {"field": "n", "size": 1}}}})
+    assert status == 200, body
+    assert [h["sort"] for h in body["hits"]["hits"]] == [
+        ["a dog"], ["cafe noir"], ["fox"], ["fox fox dog"], ["lazy dog and a fox"]]
+    assert body["aggregations"]["a"]["buckets"] == [{"key": "a dog", "doc_count": 1}]
+
+
+def test_max_result_window(conn, fresh_indices):
+    name = fresh_indices("window")
+    assert _request(conn, "PUT", f"/{name}", {"settings": {"index.max_result_window": 5}})[0] == 200
+    assert _search(conn, name, {"from": 2, "size": 3})[0] == 200
+    status, body = _search(conn, name, {"from": 3, "size": 3})
+    assert status == 400 and "less than or equal to: [5] but was [6]" in body["error"]["reason"], body
+    larger = fresh_indices("larger_window")
+    assert _request(conn, "PUT", f"/{larger}", {"settings": {"max_result_window": 20000}})[0] == 200
+    assert _search(conn, larger, {"from": 15000, "size": 5000})[0] == 200
+    status, body = _request(conn, "PUT", f"/{fresh_indices('no_window')}", {"settings": {"max_result_window": 0}})
+    assert status == 400 and "must be >= 1" in body["error"]["reason"], body
+
+
+def test_scorers_of_sql_as_similarities(conn, fresh_indices):
+    name = fresh_indices("scorers")
+    calls = {"tfidf": ({"with_norms": True}, "tfidf(true)"), "indri_dirichlet": ({"mu": 30}, "indri_dirichlet(30)"),
+             "idf": ({}, "idf()"), "raw_tf": ({}, "raw_tf()"), "raw_dl": ({}, "raw_dl()"), "raw_boost": ({}, "raw_boost()")}
+    assert _request(conn, "PUT", f"/{name}", {
+        "settings": {"similarity": {kind: {"type": kind, **given} for kind, (given, _) in calls.items()}},
+        "mappings": {"properties": {kind: {"type": "text", "similarity": kind} for kind in calls}}})[0] == 200
+    lines = "".join(json.dumps(line) + "\n" for key, value in enumerate(("fox", "fox fox dog", "a dog", "a"))
+                    for line in ({"index": {"_id": str(key)}}, dict.fromkeys(calls, value)))
+    assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for kind, (_, call) in calls.items():
+            expected = dict(pg.execute(
+                f"""SELECT _id, bm25(t.tableoid) FROM es."{name}$text" t
+                    WHERE ({kind} @@ 'fox dog')::boost(2)::score('{call}')""").fetchall())
+            body = _search(conn, name, {"query": {"match": {kind: {"query": "fox dog", "boost": 2}}}})[1]
+            assert {h["_id"]: h["_score"] for h in body["hits"]["hits"]} == pytest.approx(expected), kind
+            assert len(expected) == 3
+
+
 UNINDEXED = "Cannot search on field [{}] since it is not indexed nor has doc values."
 
 

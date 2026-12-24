@@ -372,9 +372,10 @@ void CheckValue(std::string_view name, std::string_view value) {
     Refuse(absl::StrCat("Failed to parse value [", value,
                         "] for setting [index.", name, "]", detail));
   };
-  if (name == "number_of_shards" || name == "number_of_replicas") {
-    const int64_t least = name == "number_of_shards" ? 1 : 0;
-    int64_t count = 0;
+  if (name == "number_of_shards" || name == "number_of_replicas" ||
+      name == "max_result_window") {
+    const int32_t least = name == "number_of_replicas" ? 0 : 1;
+    int32_t count = 0;
     if (!absl::SimpleAtoi(value, &count)) {
       refuse_parse("");
     }

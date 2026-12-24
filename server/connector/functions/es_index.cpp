@@ -782,6 +782,20 @@ std::string EsMappings(duckdb::ClientContext& context,
       sb.AppendRaw(tag->second);
     }
   }
+  if (const auto tag = table.tags.find(kEsSettingsTag);
+      internal && tag != table.tags.end()) {
+    sdb::utils::JsonParser settings;
+    std::string_view window;
+    if (settings.Parse(tag->second) == simdjson::SUCCESS &&
+        settings.Document()["max_result_window"].get(window) ==
+          simdjson::SUCCESS) {
+      if (sb.View().size() > 1) {
+        sb.Comma();
+      }
+      sb.AppendRaw(R"("max_result_window":)");
+      sb.AppendRaw(window);
+    }
+  }
   bool first = true;
   const auto start_field = [&](std::string_view name) {
     if (!first || sb.View().size() > 1) {

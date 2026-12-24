@@ -60,9 +60,6 @@
 namespace sdb::network::http::es {
 namespace {
 
-// ES caps from + size at index.max_result_window.
-constexpr int64_t kMaxResultWindow = 10000;
-
 using JsonValue = simdjson::ondemand::value;
 using JsonObject = simdjson::ondemand::object;
 
@@ -4101,6 +4098,9 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
       if (section.unescaped_key().get(section_key) != simdjson::SUCCESS) {
         return false;
       }
+      if (section_key == "max_result_window") {
+        out.max_result_window = section.value().get_int64();
+      }
       if (section_key != "properties") {
         continue;
       }
@@ -4213,13 +4213,15 @@ bool ParseSearchBody(std::string_view body, std::span<const HttpParam> query,
       }
       out.after = TranslateSearchAfter(values, out.sort_fields, fields);
     }
-    if (out.from + out.size > kMaxResultWindow) {
-      Fail(
-        absl::StrCat("Result window is too large, from + size must be less "
-                     "than or equal to: [",
-                     kMaxResultWindow, "] but was [", out.from + out.size,
-                     "]. See the scroll api for a more efficient way to "
-                     "request large data sets."));
+    if (out.from + out.size > fields.max_result_window) {
+      Fail(absl::StrCat(
+        "Result window is too large, from + size must be less "
+        "than or equal to: [",
+        fields.max_result_window, "] but was [", out.from + out.size,
+        "]. See the scroll api for a more efficient way to "
+        "request large data sets. This limit can be set by "
+        "changing the [index.max_result_window] index level "
+        "setting."));
     }
   });
 }

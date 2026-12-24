@@ -749,8 +749,8 @@ ORDER BY score DESC, id
 LIMIT 2;
 ----
 id	score	why
-1	0.0075	{"column":"b","expression":"boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))","inputs":{"dl":{"note":"the column records no lengths, so every row counts as 1","value":1},"freq":{"value":1},"mu":{"value":2000},"p":{"expression":"(ttf + 1) / (L + 1)","inputs":{"L":{"value":15},"ttf":{"value":0}},"value":0.0625}},"scorer":"lm_dirichlet(mu=2000)","term":"fox","value":0.0074}
-2	0.0075	{"column":"b","expression":"boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))","inputs":{"dl":{"note":"the column records no lengths, so every row counts as 1","value":1},"freq":{"value":1},"mu":{"value":2000},"p":{"expression":"(ttf + 1) / (L + 1)","inputs":{"L":{"value":15},"ttf":{"value":0}},"value":0.0625}},"scorer":"lm_dirichlet(mu=2000)","term":"fox","value":0.0074}
+1	0.0015	{"column":"b","expression":"boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))","inputs":{"dl":{"note":"the column records no lengths, so every row counts as 1","value":1},"freq":{"value":1},"mu":{"value":2000},"p":{"expression":"(ttf + 1) / (L + 1)","inputs":{"L":{"value":15},"ttf":{"value":3}},"value":0.25}},"scorer":"lm_dirichlet(mu=2000)","term":"fox","value":0.0014}
+2	0.0015	{"column":"b","expression":"boost * max(0, log(1 + freq / (mu * p)) - log(1 + dl / mu))","inputs":{"dl":{"note":"the column records no lengths, so every row counts as 1","value":1},"freq":{"value":1},"mu":{"value":2000},"p":{"expression":"(ttf + 1) / (L + 1)","inputs":{"L":{"value":15},"ttf":{"value":3}},"value":0.25}},"scorer":"lm_dirichlet(mu=2000)","term":"fox","value":0.0014}
 
 query
 SELECT id, emb <-> [1, 0.2]::FLOAT[2] AS score, ts_explain(tx_vl2.tableoid) AS why

@@ -79,7 +79,9 @@ using TermMap = irs::containers::NodeHashMap<bstring, T, TermHash, TermEq>;
 struct TermCollector {
   void Collect(const PostingMeta& meta) noexcept {
     docs_with_term += meta.docs_count;
-    total_term_freq += meta.freq;
+    // Without frequencies a term counts once per document, as in the total of
+    // the field.
+    total_term_freq += meta.freq != 0 ? meta.freq : meta.docs_count;
   }
 
   uint64_t docs_with_term = 0;

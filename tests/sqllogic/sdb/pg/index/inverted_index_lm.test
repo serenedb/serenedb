@@ -132,3 +132,43 @@ SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox')
 ----
 id
 7
+
+
+# Without frequencies a term counts once per row, in the term as in the column.
+statement ok
+CREATE TABLE tags (id INTEGER PRIMARY KEY, tag VARCHAR);
+
+
+statement ok
+CREATE INDEX tags_idx ON tags USING inverted(tag);
+
+
+statement ok
+INSERT INTO tags VALUES (0, 'a'), (1, 'a'), (2, 'b'), (3, 'c');
+
+
+query
+SELECT id, round(lm_dirichlet(tags_idx.tableoid, 100)::numeric, 6) AS score
+  FROM tags_idx WHERE tag = 'a' ORDER BY id;
+----
+id	score
+0	0.006579
+1	0.006579
+
+
+query
+SELECT id, round(lm_jm(tags_idx.tableoid, 0.1)::numeric, 6) AS score
+  FROM tags_idx WHERE tag = 'a' ORDER BY id;
+----
+id	score
+0	2.772589
+1	2.772589
+
+
+query
+SELECT id, round(dfi(tags_idx.tableoid)::numeric, 6) AS score
+  FROM tags_idx WHERE tag = 'a' ORDER BY id;
+----
+id	score
+0	0.600648
+1	0.600648

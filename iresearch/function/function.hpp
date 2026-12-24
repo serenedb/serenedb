@@ -714,6 +714,12 @@ public:
 	//! Use this when a non-constant argument should fall back to the runtime value instead of being an error.
 	DUCKDB_API std::optional<Value> TryGetConstant(idx_t arg_idx) const;
 
+#ifdef D_ASSERT_IS_ENABLED
+	bool RequiresConstant() const {
+		return requires_constant;
+	}
+#endif
+
 private:
 	std::unique_ptr<Expression> CastToParameter(idx_t arg_idx) const;
 
@@ -722,6 +728,9 @@ private:
 	const BoundSimpleFunction &function;
 	std::vector<std::unique_ptr<Expression>> &arguments;
 	optional_ptr<const std::vector<Identifier>> argument_names;
+#ifdef D_ASSERT_IS_ENABLED
+	mutable bool requires_constant = false;
+#endif
 };
 
 } // namespace duckdb

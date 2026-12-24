@@ -2395,14 +2395,6 @@ void PgWireSession::PlanPortal(Portal& portal) {
   RevalidatePlan(*portal.stmt);
   portal.plan = ResolvePlan(*portal.stmt, portal.stmt->Plan(),
                             portal.bind_info.param_values);
-  if (!portal.stmt->DescribedShapeMatches(*portal.plan)) {
-    // PG's plancache guard (fixed_result): a re-plan changed the row type
-    // away from the one the client was last told, and it has not asked
-    // again -- it would decode these rows against a descriptor that no
-    // longer holds.
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                    ERR_MSG("cached plan must not change result type"));
-  }
 }
 
 yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
@@ -2457,6 +2449,7 @@ yaclib::Task<> PgWireSession::ExecutePrepared(Portal& portal,
       co_return {};
     }
     auto wire = MakeWireContext(portal.bind_info.output_formats);
+    wire->described = portal.stmt->Described();
     if (max_rows == 0) {
       // Full drain: rows flow executor -> _send via the wire collector; the
       // portal completes within this Execute.

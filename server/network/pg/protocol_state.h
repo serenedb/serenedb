@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <cstdint>
 #include <iresearch/common/case_insensitive_map.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -59,21 +57,6 @@ class WireSinkContext;
 // the statement re-plans, and the old plan has to outlive the last execution
 // still driving it.
 using PlanPtr = std::shared_ptr<duckdb::PreparedStatement>;
-
-inline bool SameColumnType(const duckdb::LogicalType& lhs,
-                           const duckdb::LogicalType& rhs) {
-  if (lhs.id() != rhs.id()) {
-    return false;
-  }
-  if (lhs.id() == duckdb::LogicalTypeId::DECIMAL) {
-    return true;
-  }
-  if (lhs.id() == duckdb::LogicalTypeId::LIST) {
-    return SameColumnType(duckdb::ListType::GetChildType(lhs),
-                          duckdb::ListType::GetChildType(rhs));
-  }
-  return lhs == rhs;
-}
 
 // The catalog identity a bound plan stands on: a plan is revalidated when the
 // session's view has moved since it was bound (see Config::CatalogEpoch).
@@ -225,15 +208,10 @@ class Statement {
   void MarkDescribed(duckdb::StatementSignature shape) {
     _described = std::move(shape);
   }
-
-  // Would this plan's rows still fit the descriptor the client holds? PG's
-  // fixed_result check, which a protocol-level prepared statement fails with
-  // "cached plan must not change result type".
-  bool DescribedShapeMatches(duckdb::PreparedStatement& plan) const {
-    return !_described || !plan.GetStatementProperties().bound_all_parameters ||
-           (absl::c_equal(plan.GetTypes(), _described->types, SameColumnType) &&
-            plan.GetNames() == _described->names);
+  const duckdb::StatementSignature* Described() const {
+    return _described ? &*_described : nullptr;
   }
+
   // One user command the parser expanded into other statements (ALTER TABLE
   // ADD COLUMN ... DEFAULT <volatile> -> [ADD; SET DEFAULT; UPDATE]). The body
   // is kept UNPREPARED: a later sub-statement binds against the catalog an

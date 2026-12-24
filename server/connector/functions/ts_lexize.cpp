@@ -20,7 +20,6 @@
 
 #include "connector/functions/ts_lexize.h"
 
-#include <iresearch/analysis/token_type.hpp>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/permissions.hpp>
@@ -234,24 +233,21 @@ std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   if (!input.TryGetConstant(0)) {
     fn.SetFallible();
   }
-  const auto& element = irs::analysis::ElementType(fn.GetArguments()[1]);
-  fn.SetReturnType(
-    duckdb::LogicalType::LIST(element.id() == duckdb::LogicalTypeId::VARCHAR
-                                ? duckdb::LogicalType::VARCHAR
-                                : duckdb::LogicalType::BLOB));
   fn.SetStability(duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY);
   auto bind = std::make_unique<TsLexizeBindData>();
   bind->db_id = ConnectionContext::Get(context).GetDatabaseId();
   return bind;
 }
 
-duckdb::ScalarFunction MakeFn(duckdb::LogicalType value,
-                              ScalarFnPtr dynamic_fn) {
+duckdb::ScalarFunction MakeFn(std::vector<duckdb::LogicalType> args,
+                              const duckdb::LogicalType& token,
+                              ScalarFnPtr dynamic_fn,
+                              duckdb::bind_scalar_function_t bind) {
   duckdb::ScalarFunction f{
-    {duckdb::LogicalType::VARCHAR, std::move(value)},
-    duckdb::LogicalType::LIST(duckdb::LogicalType::ANY),
+    std::move(args),
+    duckdb::LogicalType::LIST(token),
     dynamic_fn,
-    TsLexizeBind,
+    bind,
   };
   f.SetDeserializeCallback(DeserializeLexize);
   f.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
@@ -263,12 +259,15 @@ duckdb::ScalarFunction MakeFn(duckdb::LogicalType value,
 void RegisterTsLexize(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunctionSet set{"ts_lexize"};
   for (auto text : {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BLOB}) {
-    set.AddFunction(MakeFn(text, TsLexizeFunctionDynamic));
+    set.AddFunction(MakeFn({duckdb::LogicalType::VARCHAR, text}, text,
+                           TsLexizeFunctionDynamic, TsLexizeBind));
     set.AddFunction(
-      MakeFn(duckdb::LogicalType::LIST(text), TsLexizeArrayFunctionDynamic));
+      MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::LIST(text)},
+             text, TsLexizeArrayFunctionDynamic, TsLexizeBind));
   }
   set.AddFunction(
-    MakeFn(duckdb::LogicalType::GEOMETRY(), TsLexizeFunctionDynamic));
+    MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY()},
+           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic, TsLexizeBind));
   set.AddFunction(MakeTokenizerLexize(TokenizerType()));
   set.AddFunction(
     MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));

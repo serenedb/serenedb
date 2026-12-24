@@ -29,6 +29,9 @@
 #include <iresearch/main/prepared_statement_data.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <vector>
 
@@ -325,6 +328,22 @@ bool PlanRunsParallel(duckdb::ClientContext& context,
   return true;
 }
 
+bool FitsDescription(const duckdb::PreparedStatementData& data,
+                     const duckdb::StatementSignature& described) {
+  if (data.types.size() != described.types.size()) {
+    return false;
+  }
+  for (size_t column = 0; column < data.types.size(); ++column) {
+    const auto& type = described.types[column];
+    if (!type.IsUnknown() &&
+        (irs::pg::Type2Oid(data.types[column]) != irs::pg::Type2Oid(type) ||
+         data.names[column] != described.names[column])) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
@@ -340,6 +359,9 @@ std::unique_ptr<duckdb::PhysicalOperator> MakeWireCollector(
   if (ctx->announce_rowdesc) {
     WriteRowDescription(*ctx->send, context, data.types, data.names,
                         ctx->formats);
+  } else if (ctx->described && !FitsDescription(data, *ctx->described)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("cached plan must not change result type"));
   }
   auto& physical_plan = *data.physical_plan;
   auto& root = physical_plan.Root();

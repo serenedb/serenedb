@@ -23,6 +23,7 @@
 #include <atomic>
 #include <iresearch/execution/physical_operator.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/parallel/interrupt.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <mutex>
@@ -88,6 +89,7 @@ class WireSinkContext {
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
   bool discard_rows = false;
+  const duckdb::StatementSignature* described = nullptr;
   // Set by the hook when it takes this context; the session gates the wire
   // drain on it (a non-QUERY_RESULT statement and discard_rows leave the
   // context unused).
@@ -131,6 +133,7 @@ class WireSinkContext {
     context.reset();
     announce_rowdesc = false;
     discard_rows = false;
+    described = nullptr;
     engaged = false;
     proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;

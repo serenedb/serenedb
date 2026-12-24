@@ -1008,6 +1008,18 @@ void ApplyDeclaredTypes(ClientContext &context, const BoundSimpleFunction &funct
 	}
 }
 
+void VerifyDeclaredResult(ClientContext &context, const BindFunctionInput &input, const SimpleFunction &function,
+                          const BoundSimpleFunction &bound_function) {
+#ifdef D_ASSERT_IS_ENABLED
+	if (!input.RequiresConstant()) {
+		return;
+	}
+	const auto declared = DeclaredType(context, function.GetReturnType());
+	D_ASSERT(declared.IsUnknown() ||
+	         irs::pg::Type2Oid(declared) == irs::pg::Type2Oid(bound_function.GetReturnType()));
+#endif
+}
+
 bool TryAssumeResultType(optional_ptr<Binder> binder) {
 	if (!binder || binder->GetBindingMode() != BindingMode::PREPARE || !binder->GetParameters()) {
 		return false;
@@ -1154,8 +1166,6 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(const ScalarFunct
 		}
 		return ResultParameter(func.name, declared_result);
 	}
-	D_ASSERT(declared_result.IsUnknown() ||
-	         irs::pg::Type2Oid(result->GetReturnType()) == irs::pg::Type2Oid(declared_result));
 	if (probe_nulls && keep_arguments) {
 		FoldConstantInputs(context, *result, false);
 	}
@@ -1743,6 +1753,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const ScalarFunction> function_p
 		BindScalarFunctionInput input(context, bound_function, arguments, argument_names, binder);
 		bind_info = bound_function.GetBindCallback()(input);
 		VerifyArgumentCount(bound_function, argument_names.size(), arguments.size());
+		VerifyDeclaredResult(context, input, function, bound_function);
 	}
 
 	// After the "bind" callback, we verify that all template types are bound to concrete types.
@@ -1835,6 +1846,7 @@ FunctionBinder::ResolveFunction(std::shared_ptr<const AggregateFunction> functio
 		// we may have lost some arguments in the bind
 		children.resize(std::min(bound_function.GetArguments().size(), children.size()));
 		VerifyArgumentCount(bound_function, argument_names.size(), children.size());
+		VerifyDeclaredResult(context, input, function, bound_function);
 	}
 
 	CheckTemplateTypesResolved(bound_function);
@@ -1892,11 +1904,8 @@ FunctionBinder::BindAggregateFunction(const AggregateFunctionCatalogEntry &func,
 
 	const auto declared_result = DeclaredType(context, bound_function->GetReturnType());
 	try {
-		auto result = BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
-		                                    std::move(filter), aggr_type);
-		D_ASSERT(declared_result.IsUnknown() ||
-		         irs::pg::Type2Oid(result->GetReturnType()) == irs::pg::Type2Oid(declared_result));
-		return result;
+		return BindAggregateFunction(bound_function, std::move(regular_args), std::move(keyword_args),
+		                             std::move(filter), aggr_type);
 	} catch (const ParameterNotResolvedException &) {
 		if (!TryAssumeResultType(binder)) {
 			throw;

@@ -472,6 +472,9 @@ std::unique_ptr<Expression> BindFunctionInput::CastToParameter(idx_t arg_idx) co
 }
 
 Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
+#ifdef D_ASSERT_IS_ENABLED
+	requires_constant = true;
+#endif
 	if (arg_idx >= arguments.size()) {
 		throw InternalException("%s: Argument index %llu is out of range", function.GetName(), arg_idx);
 	}

@@ -329,7 +329,7 @@ SELECT split_text_csv(delimiter := ',', delimiter := ';');
 ----
 db error: ERROR: No function matches the given name and argument types 'split_text_csv("delimiter" := STRING_LITERAL, "delimiter" := STRING_LITERAL)'. You might need to add explicit type casts.
 	Candidate functions:
-	split_text_csv("value" ANY, "delimiter" VARCHAR) -> VARCHAR[]
+	split_text_csv("value" ANY, "delimiter" VARCHAR) -> ANY[]
 	split_text_csv("delimiter" VARCHAR) -> tokenizer
 
 
@@ -344,7 +344,7 @@ SELECT generate_wildcard_ngrams(split_text(), [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'generate_wildcard_ngrams(tokenizer, INTEGER[])'. You might need to add explicit type casts.
 	Candidate functions:
-	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> VARCHAR[]
+	generate_wildcard_ngrams("value" ANY, ngram_size INTEGER := 3) -> ANY[]
 	generate_wildcard_ngrams(base tokenizer, *, ngram_size INTEGER := 3) -> tokenizer
 
 
@@ -473,7 +473,7 @@ db error: ERROR: No function matches the given name and argument types 'ts_lexiz
 	ts_lexize(col0 VARCHAR, col1 BLOB, /) -> BLOB[]
 	ts_lexize(col0 VARCHAR, col1 BLOB[], /) -> BLOB[]
 	ts_lexize(col0 VARCHAR, col1 GEOMETRY, /) -> BLOB[]
-	ts_lexize(col0 lambda, col1 ANY, /) -> VARCHAR[]
+	ts_lexize(col0 lambda, col1 ANY, /) -> ANY[]
 
 
 statement error

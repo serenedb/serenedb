@@ -287,7 +287,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalWindow &op) {
 			                   .Cast<PhysicalWindow>();
 			auto &wexpr = window.select_list[window.order_idx]->Cast<BoundWindowExpression>();
 			const auto batches = OperatorPartitionInfo::BatchesInAnyOrder();
-			if ((!wexpr.Partitions().empty() || !wexpr.OrderBy().empty()) && plan.get().AllSourcesSupport(batches)) {
+			if ((!wexpr.Partitions().empty() || !wexpr.OrderBy().empty()) && TaskScheduler::QueryThreads(context) > 1 &&
+			    plan.get().AllSourcesSupport(batches)) {
 				window.partition_info = batches;
 			}
 			window.children.push_back(plan);

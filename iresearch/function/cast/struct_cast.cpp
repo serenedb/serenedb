@@ -348,11 +348,12 @@ BoundCastInfo DefaultCasts::StructCastSwitch(BindCastInput &input, const Logical
 		}
 		auto varchar_type = LogicalType::STRUCT(std::move(varchar_children));
 		auto data = StructBoundCastData::BindStructToStructCast(input, source, varchar_type);
-		auto &child_texts = data->Cast<StructBoundCastData>().child_texts;
-		child_texts.reserve(struct_children.size());
+		auto &struct_data = data->Cast<StructBoundCastData>();
+		struct_data.child_texts.reserve(struct_children.size());
 		for (auto &child_entry : struct_children) {
-			child_texts.push_back(VectorCastHelpers::BindChildText(input, child_entry.second));
+			struct_data.child_texts.push_back(VectorCastHelpers::BindChildText(input, child_entry.second));
 		}
+		NestedToVarcharCast::WrapChildCasts(input, struct_children, struct_data);
 		return BoundCastInfo(StructToVarcharCast, std::move(data), StructBoundCastData::InitStructCastLocalState);
 	}
 	case LogicalTypeId::MAP: {

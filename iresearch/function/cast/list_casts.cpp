@@ -340,8 +340,10 @@ BoundCastInfo DefaultCasts::ListCastSwitch(BindCastInput &input, const LogicalTy
 		                     ListBoundCastData::InitListLocalState);
 	case LogicalTypeId::VARCHAR: {
 		auto data = ListBoundCastData::BindListToListCast(input, source, LogicalType::LIST(LogicalType::VARCHAR));
-		data->Cast<ListBoundCastData>().child_texts = {
-		    VectorCastHelpers::BindChildText(input, ListType::GetChildType(source))};
+		auto &list_data = data->Cast<ListBoundCastData>();
+		auto &child_type = ListType::GetChildType(source);
+		list_data.child_texts = {VectorCastHelpers::BindChildText(input, child_type)};
+		NestedToVarcharCast::WrapChildCast(input, child_type, list_data.child_cast_info);
 		return BoundCastInfo(ListToVarcharCast, std::move(data), ListBoundCastData::InitListLocalState);
 	}
 	case LogicalTypeId::ARRAY:

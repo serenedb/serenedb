@@ -102,11 +102,12 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput &input, const LogicalT
 		}
 		auto varchar_type = LogicalType::TUPLE(std::move(varchar_children));
 		auto data = StructBoundCastData::BindStructToStructCast(input, source, varchar_type);
-		auto &child_texts = data->Cast<StructBoundCastData>().child_texts;
-		child_texts.reserve(tuple_children.size());
+		auto &tuple_data = data->Cast<StructBoundCastData>();
+		tuple_data.child_texts.reserve(tuple_children.size());
 		for (auto &child_entry : tuple_children) {
-			child_texts.push_back(VectorCastHelpers::BindChildText(input, child_entry.second));
+			tuple_data.child_texts.push_back(VectorCastHelpers::BindChildText(input, child_entry.second));
 		}
+		NestedToVarcharCast::WrapChildCasts(input, tuple_children, tuple_data);
 		return BoundCastInfo(TupleToVarcharCast, std::move(data), StructBoundCastData::InitStructCastLocalState);
 	}
 	case LogicalTypeId::MAP:

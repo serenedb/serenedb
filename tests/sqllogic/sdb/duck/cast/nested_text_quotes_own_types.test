@@ -1,0 +1,12 @@
+query
+SELECT [int4range(1, 3)]::VARCHAR AS range, [union_value(r := int4range(1, 3))]::VARCHAR AS range_in_union, ROW(union_value(s := 'a, b'), 'c')::VARCHAR AS union_in_row, ROW('a, b'::VARIANT, 5)::VARCHAR AS variant_in_row;
+----
+range	range_in_union	union_in_row	variant_in_row
+['[1,3)']	['[1,3)']	('a, b', c)	('a, b', 5)
+
+
+query
+SELECT ['\x5c61'::BYTEA]::VARCHAR AS bytes, ['\x5c61'::BYTEA]::VARCHAR::BYTEA[] = ['\x5c61'::BYTEA] AS reads_back;
+----
+bytes	reads_back
+['\\\\x5c61']	t

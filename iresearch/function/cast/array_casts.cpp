@@ -138,8 +138,10 @@ BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput &input, const LogicalT
 	switch (target.id()) {
 	case LogicalTypeId::VARCHAR: {
 		auto data = BindArrayToListCast(input, source, LogicalType::LIST(LogicalType::VARCHAR));
-		data->Cast<ArrayBoundCastData>().child_text =
-		    VectorCastHelpers::BindChildText(input, ArrayType::GetChildType(source));
+		auto &array_data = data->Cast<ArrayBoundCastData>();
+		auto &child_type = ArrayType::GetChildType(source);
+		array_data.child_text = VectorCastHelpers::BindChildText(input, child_type);
+		NestedToVarcharCast::WrapChildCast(input, child_type, array_data.child_cast_info);
 		return BoundCastInfo(ArrayToVarcharCast, std::move(data), ArrayBoundCastData::InitArrayLocalState);
 	}
 	case LogicalTypeId::ARRAY:

@@ -50,6 +50,7 @@
 #include <string_view>
 #include <vector>
 
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 
 #ifdef ABSL_HAVE_MEMORY_SANITIZER
@@ -64,12 +65,6 @@ std::shared_ptr<duckdb::DuckDB> OpenDatabase(const std::filesystem::path& dir) {
   duckdb::DBConfig config;
   config.options.temporary_directory = (dir / "temp").string();
   return duckdb::DuckDB::CreateEmpty(&config);
-}
-
-void EvictAll(duckdb::BufferManager& buffer_manager) {
-  const auto limit = buffer_manager.GetMaxMemory();
-  buffer_manager.SetMemoryLimit(0);
-  buffer_manager.SetMemoryLimit(limit);
 }
 
 uint8_t PatternByte(uint64_t round, duckdb::idx_t offset) {
@@ -105,7 +100,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
     }
     auto block = pinned.GetBlockHandle();
     pinned.Destroy();
-    EvictAll(buffer_manager);
+    tests::EvictEverything();
 
     const auto files = buffer_manager.GetTemporaryFiles();
     ASSERT_EQ(files.size(), 1U);
@@ -146,7 +141,7 @@ TEST_F(TemporaryFilesTest, CompactedMemoryFileSpillsOnlyItsBytes) {
     writer->Close();
   }
   memory_files.Compact({path});
-  EvictAll(buffer_manager);
+  tests::EvictEverything();
 
   std::vector<duckdb::TemporaryFileInformation> block_files;
   for (auto& file : buffer_manager.GetTemporaryFiles()) {
@@ -171,6 +166,7 @@ TEST_F(TemporaryFilesTest, BlockFileCountsAsSpilledByItsQuery) {
   auto db = OpenDatabase(test_dir());
   auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
   duckdb::Connection connection{*db};
+  tests::EvictEverything();
   auto pinned =
     buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE, kSize, false);
   const auto header = pinned.GetFileBuffer().GetHeaderSize();
@@ -208,7 +204,7 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   std::memset(buffer.InternalBuffer(), 0, allocation);
   auto block = pinned.GetBlockHandle();
   pinned.Destroy();
-  EvictAll(buffer_manager);
+  tests::EvictEverything();
 
   const auto files = buffer_manager.GetTemporaryFiles();
   ASSERT_EQ(files.size(), 1U);
@@ -251,7 +247,7 @@ TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
     rows.Append(append_state, chunk);
     rows.FinishAppend(append_state);
   }
-  EvictAll(buffer_manager);
+  tests::EvictEverything();
 
   const auto files = buffer_manager.GetTemporaryFiles();
   ASSERT_EQ(files.size(), 1U);
@@ -290,12 +286,12 @@ TEST_F(TemporaryFilesTest, FailedBlockFileWriteReleasesItsSpace) {
   auto block = pinned.GetBlockHandle();
   pinned.Destroy();
 
-  EXPECT_THROW(buffer_manager.SetMemoryLimit(0), duckdb::IOException);
+  EXPECT_THROW(tests::EvictEverything(), duckdb::OutOfMemoryException);
   EXPECT_EQ(buffer_manager.GetUsedSwap(), 0U);
   EXPECT_TRUE(buffer_manager.GetTemporaryFiles().empty());
 
   duckdb::FaultPoints::Clear();
-  EvictAll(buffer_manager);
+  tests::EvictEverything();
   EXPECT_EQ(buffer_manager.GetUsedSwap(),
             3 * sizeof(duckdb::idx_t) + bytes.size());
 

@@ -1,3 +1,5 @@
+show-column-names false
+
 query
 SELECT length(arg_max(a, b, 1)[1]) FROM (VALUES
 	(repeat('a', 1500000000), 1),

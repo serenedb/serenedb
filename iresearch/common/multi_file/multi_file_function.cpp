@@ -60,6 +60,7 @@ public:
 		cardinality = MultiFileCardinality;
 		table_scan_progress = MultiFileProgress;
 		get_partition_data = MultiFileGetPartitionData;
+		stability = FunctionStability::CONSISTENT_WITHIN_QUERY;
 		projection_pushdown = true;
 		pushdown_complex_filter = MultiFileComplexFilterPushdown;
 		get_partition_info = MultiFileGetPartitionInfo;
@@ -2239,9 +2240,10 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
 	                                                 std::make_shared<SimpleMultiFileList>(std::move(expanded)));
 }
 
-static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &context, TableFunctionBindInput &input,
-                                                                std::vector<LogicalType> &return_types,
-                                                                std::vector<Identifier> &names) {
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBind(ClientContext &context,
+                                                                           TableFunctionBindInput &input,
+                                                                           std::vector<LogicalType> &return_types,
+                                                                           std::vector<Identifier> &names) {
 	if (!input.table_function.function_info) {
 		// the wrapped function is reached through the function info, which a caller binding the function itself has
 		// to pass along
@@ -2373,7 +2375,7 @@ TableFunction TableFunctionMultiFileWrapper::CreateFunction(TableFunction single
 	if (settings.reader_type.empty()) {
 		settings.reader_type = name.GetIdentifierName();
 	}
-	MultiFileFunction result(std::move(name), bind ? bind : TableFunctionMultiFileBind, settings.parameters);
+	MultiFileFunction result(std::move(name), bind ? bind : MultiFileBind, settings.parameters);
 	// forward the options and the pushdown capabilities of the wrapped function
 	auto &signature = result.GetSignature();
 	auto wrapped_options = single_file_function.GetSignature().GetTypedKwargs();

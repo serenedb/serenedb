@@ -52,6 +52,7 @@ public:
 	void SetTasks(std::vector<std::shared_ptr<Task>> tasks);
 
 	void InsertEvent(std::shared_ptr<Event> replacement_event);
+	std::shared_ptr<Event> LastInsertedEvent() const;
 
 	bool IsFinished() const {
 		return finished;

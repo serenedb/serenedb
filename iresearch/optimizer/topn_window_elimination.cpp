@@ -11,6 +11,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
@@ -89,36 +90,6 @@ std::vector<LogicalType> ExtractReturnTypes(const std::vector<std::unique_ptr<Ex
 bool BindingsReferenceRowNumber(const std::vector<ColumnBinding> &bindings, const LogicalWindow &window) {
 	for (const auto &binding : bindings) {
 		if (binding.table_index == window.window_index) {
-			return true;
-		}
-	}
-	return false;
-}
-
-void GatherLocalCTEInfo(const LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &definitions,
-                        irs::containers::NodeHashSet<TableIndex> &references) {
-	switch (op.type) {
-	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
-	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
-		definitions.insert(op.Cast<LogicalCTE>().table_index);
-		break;
-	case LogicalOperatorType::LOGICAL_CTE_REF:
-		references.insert(op.Cast<LogicalCTERef>().cte_index);
-		break;
-	default:
-		break;
-	}
-	for (const auto &child : op.children) {
-		GatherLocalCTEInfo(*child, definitions, references);
-	}
-}
-
-bool HasExternalCTEReferences(const LogicalOperator &op) {
-	irs::containers::NodeHashSet<TableIndex> definitions;
-	irs::containers::NodeHashSet<TableIndex> references;
-	GatherLocalCTEInfo(op, definitions, references);
-	for (const auto &cte_index : references) {
-		if (!definitions.count(cte_index)) {
 			return true;
 		}
 	}

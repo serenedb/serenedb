@@ -901,7 +901,8 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext &context, GlobalSinkState &
 	    GetPartitioningSpaceRequirement(context, gstate.probe_layout, ht.GetRadixBits(), gstate.num_threads);
 	const auto max_partition_ht_size =
 	    gstate.max_partition_size + gstate.hash_table->PointerTableSize(gstate.max_partition_count);
-	gstate.temporary_memory_state->SetMinimumReservation(max_partition_ht_size + gstate.probe_side_requirement +
+	const auto min_ht_size = ht.GetRadixBits() == 0 ? max_partition_ht_size / 4 : max_partition_ht_size;
+	gstate.temporary_memory_state->SetMinimumReservation(min_ht_size + gstate.probe_side_requirement +
 	                                                     ht.GetRetainedDictionarySize());
 
 	gstate.temporary_memory_state->SetMaterializationPenalty(gstate.probe_layout.GetRowWidth());
@@ -1282,17 +1283,19 @@ private:
 class HashJoinRepartitionEvent : public BasePipelineEvent {
 public:
 	HashJoinRepartitionEvent(Pipeline &pipeline_p, const PhysicalHashJoin &op_p, HashJoinGlobalSinkState &sink,
-	                         std::vector<std::reference_wrapper<JoinHashTable>> &local_hts)
-	    : BasePipelineEvent(pipeline_p), op(op_p), sink(sink), local_hts(local_hts) {
+	                         std::vector<std::reference_wrapper<JoinHashTable>> &local_hts, idx_t built_radix_bits)
+	    : BasePipelineEvent(pipeline_p), op(op_p), sink(sink), local_hts(local_hts),
+	      built_radix_bits(built_radix_bits) {
 	}
 
 	const PhysicalHashJoin &op;
 	HashJoinGlobalSinkState &sink;
 	std::vector<std::reference_wrapper<JoinHashTable>> &local_hts;
+	const idx_t built_radix_bits;
 
 public:
 	void Schedule() override {
-		D_ASSERT(sink.hash_table->GetRadixBits() > HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
+		D_ASSERT(sink.hash_table->GetRadixBits() > built_radix_bits);
 		auto block_size = sink.hash_table->buffer_manager.GetBlockSize();
 
 		idx_t total_size = 0;
@@ -1308,7 +1311,7 @@ public:
 
 		// Assume 8 blocks per partition per thread (4 input, 4 output)
 		auto partition_multiplier =
-		    RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits() - HashJoinGlobalSinkState::INITIAL_RADIX_BITS);
+		    RadixPartitioning::NumberOfPartitions(sink.hash_table->GetRadixBits() - built_radix_bits);
 		auto thread_memory = 2 * blocks_per_vector * partition_multiplier * block_size;
 		auto repartition_threads = std::max<idx_t>(sink.temporary_memory_state->GetReservation() / thread_memory, 1);
 
@@ -1407,6 +1410,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 
 		const auto max_partition_ht_size = sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
 		const auto very_very_skewed = // No point in repartitioning if it's this skewed
+		    ht.GetRadixBits() > 0 &&
 		    static_cast<double>(max_partition_ht_size) >= 0.8 * static_cast<double>(sink.total_size);
 		if (!very_very_skewed && max_partition_ht_size > sink.GetMaxExternalHTSize()) {
 			// We have to repartition
@@ -1417,7 +1421,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(Pipeline &pipeline, Event &event, Cl
 			             absl::StrCat(RadixPartitioning::NumberOfPartitions(radix_bits_before))},
 			            {"partitions_after",
 			             absl::StrCat(RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()))}});
-			auto new_event = std::make_shared<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables);
+			auto new_event = std::make_shared<HashJoinRepartitionEvent>(pipeline, *this, sink, sink.local_hash_tables,
+			                                                            radix_bits_before);
 			event.InsertEvent(std::move(new_event));
 		} else {
 			// No repartitioning!
@@ -1625,6 +1630,10 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(ExecutionContext &context, 
 
 	if (sink.external && !state.initialized) {
 		// some initialization for external hash join
+		if (state.spill_chunk.ColumnCount() == 0) {
+			state.spill_chunk.Initialize(BufferAllocator::Get(context.client), sink.probe_types,
+			                             std::vector<bool>(sink.probe_types.size(), false));
+		}
 		sink.InitializeProbeSpill();
 		state.spill_state = sink.probe_spill->RegisterThread();
 		state.initialized = true;

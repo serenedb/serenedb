@@ -291,6 +291,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> Drive(
     std::unique_ptr<duckdb::QueryResult> pending) {
+    absl::Cleanup driven = [this] { this->ClearDeadline(); };
     try {
       if (!pending->HasError()) {
         for (;;) {
@@ -305,7 +306,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
               co_await this->Yield();
             }
           } else {
-            co_await this->Park();
+            co_await this->ParkQuery(*_conn->context);
           }
         }
       }

@@ -82,9 +82,11 @@ void FilterPushdown::CheckMarkToSemi(LogicalOperator &op, irs::containers::NodeH
 	}
 }
 
-FilterPushdown::FilterPushdown(Optimizer &optimizer, bool convert_mark_joins, ProjectionMode projection_mode)
-    : optimizer(optimizer), combiner(optimizer.context), convert_mark_joins(convert_mark_joins),
-      projection_mode(projection_mode) {
+FilterPushdown::FilterPushdown(Optimizer &optimizer) : FilterPushdown(optimizer, Options()) {
+}
+
+FilterPushdown::FilterPushdown(Optimizer &optimizer, Options options)
+    : optimizer(optimizer), combiner(optimizer.context), options(options) {
 }
 
 bool FilterPushdown::BarrierCanPassThrough(LogicalOperatorType type) {
@@ -148,9 +150,11 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(std::unique_ptr<Logical
 		// we can just push directly through these operations without any rewriting
 		RewriteChild(*op, 0);
 		return op;
+	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+		return PushdownRecursiveCTE(std::move(op));
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE: {
 		// we can't push filters into the materialized CTE (LHS), but we do want to recurse into it
-		FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+		FilterPushdown pushdown(optimizer, options);
 		op->children[0] = pushdown.Rewrite(std::move(op->children[0]));
 		// we can push filters into the rest of the query plan (RHS)
 		op->children[1] = Rewrite(std::move(op->children[1]));
@@ -296,7 +300,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(std::u
 	for (idx_t i = 0; i < filters.size(); i++) {
 		auto &f = *filters[i];
 		for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
-			FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+			FilterPushdown pushdown(optimizer, options);
 
 			// check if filter bindings can be applied to the child bindings.
 			auto child_bindings = op->children[child_idx]->GetColumnBindings();
@@ -340,7 +344,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushFiltersIntoDelimJoin(std::u
 std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(std::unique_ptr<LogicalOperator> op) {
 	// unhandled type, first perform filter pushdown in its children
 	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
-		FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
+		FilterPushdown pushdown(optimizer, options);
 		pushdown.RewriteChild(*op, child_idx);
 	}
 	// now push any existing filters

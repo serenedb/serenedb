@@ -73,7 +73,7 @@ struct BignumIntermediate {
 	string_t Negate(StringHeap &heap) const;
 	void NegateInPlace();
 	//! Exports to a bignum, either arena allocated
-	bignum_t ToBignum(ArenaAllocator &allocator);
+	bignum_t ToBignum(ArenaAllocator &allocator) const;
 	//! Check if an over/underflow has occurred
 	static bool OverOrUnderflow(data_ptr_t data, idx_t size, bool is_negative);
 	bool OverOrUnderflow() const;

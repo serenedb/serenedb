@@ -479,7 +479,7 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		copy->children[0] = std::move(filter);
 
 		// Now push it down
-		FilterPushdown filter_pushdown(optimizer, false);
+		FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false});
 		copy = filter_pushdown.Rewrite(std::move(copy));
 
 		// Add cardinality estimates for these GETs

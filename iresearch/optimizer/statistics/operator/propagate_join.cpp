@@ -416,7 +416,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOper
 
 	// not allowed to let filter pushdown change mark joins to semi joins.
 	// semi joins are potentially slower AND the conversion can ruin column binding information
-	FilterPushdown filter_pushdown(optimizer, false);
+	FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false, .extend_scan_filters = false});
 	child = filter_pushdown.Rewrite(std::move(child));
 	types_resolved = false;
 	PropagateExpression(expr);

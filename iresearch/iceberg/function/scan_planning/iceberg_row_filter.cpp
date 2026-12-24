@@ -65,7 +65,9 @@ TableFilterSet IcebergRowFilter::TableFilters(ClientContext &context, const Expr
 		}
 	}
 	std::vector<FilterPushdownResult> results;
-	return combiner.GenerateTableScanFilters(columns, results);
+	TableFilterSet table_filters;
+	combiner.GenerateTableScanFilters(table_filters, columns, results);
+	return table_filters;
 }
 
 } // namespace duckdb

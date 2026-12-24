@@ -14,7 +14,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(std::uniqu
 
 	// push all current filters down the left side
 	RewriteChild(*op, 0);
-	FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+	FilterPushdown right_pushdown(optimizer, options);
 	right_pushdown.RewriteChild(*op, 1);
 
 	bool left_empty = op->children[0]->type == LogicalOperatorType::LOGICAL_EMPTY_RESULT;

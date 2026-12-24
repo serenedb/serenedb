@@ -17,7 +17,7 @@ std::string TransactionInfo::ToString() const {
 	const auto statement = [&]() -> std::string_view {
 		switch (type) {
 		case TransactionType::BEGIN_TRANSACTION:
-			return "BEGIN";
+			return start ? "START TRANSACTION" : "BEGIN";
 		case TransactionType::COMMIT:
 			return "COMMIT";
 		case TransactionType::ROLLBACK:
@@ -50,6 +50,7 @@ std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
 	result->invalidation_policy = invalidation_policy;
 	result->auto_rollback = auto_rollback;
 	result->isolation_level = isolation_level;
+	result->start = start;
 	result->chain = chain;
 	return result;
 }

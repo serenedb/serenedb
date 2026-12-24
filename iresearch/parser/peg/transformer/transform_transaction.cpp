@@ -3,14 +3,24 @@
 
 namespace duckdb {
 
+bool PEGTransformerFactory::TransformStartKeyword(PEGTransformer &transformer) {
+	return true;
+}
+
+bool PEGTransformerFactory::TransformBeginKeyword(PEGTransformer &transformer) {
+	return false;
+}
+
 std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, const bool &has_result,
+PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, const bool &start_or_begin,
+                                                 const bool &has_result,
                                                  const std::optional<TransactionIsolationLevel> &isolation_level_clause,
                                                  const std::optional<TransactionModifierType> &read_or_write,
                                                  const bool &has_result_1) {
 	// has_result_1 is the optional [NOT] DEFERRABLE clause: only meaningful in PG
 	// for SERIALIZABLE READ ONLY (rejected upfront here), so it is a parse-only no-op.
 	auto info = std::make_unique<TransactionInfo>(TransactionType::BEGIN_TRANSACTION);
+	info->start = start_or_begin;
 	if (read_or_write) {
 		info->modifier = *read_or_write;
 	}

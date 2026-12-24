@@ -4,7 +4,9 @@ BeginTransaction <- StartOrBegin Transaction? IsolationLevelClause? ReadOrWrite?
 RollbackTransaction <- AbortOrRollback Transaction? ChainClause?
 CommitTransaction <- CommitOrEnd Transaction? ChainClause?
 
-StartOrBegin <- 'START' / 'BEGIN'
+StartOrBegin <- StartKeyword / BeginKeyword
+StartKeyword <- 'START'
+BeginKeyword <- 'BEGIN'
 Transaction <- 'WORK' / 'TRANSACTION'
 ReadOrWrite <- 'READ' ReadOnlyOrReadWrite
 ReadOnlyOrReadWrite <- ReadOnly / ReadWrite

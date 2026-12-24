@@ -310,7 +310,7 @@ public:
 	//! Whether [buffer] is written to the grouped files: its size is one of their size classes
 	static bool FitsGroupedFiles(const FileBuffer &buffer);
 	//! Create/Read/Update/Delete operations for temporary buffers
-	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, optional_idx used_size);
+	idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id, FileBuffer &buffer, idx_t stored_size);
 	bool HasTemporaryBuffer(block_id_t block_id);
 	//! Reads the buffer [id], which stays in the file when [keep]
 	std::unique_ptr<FileBuffer> ReadTemporaryBuffer(QueryContext context, block_id_t id,

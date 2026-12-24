@@ -9,6 +9,7 @@
 #include "iresearch/storage/temporary_file_manager.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -229,6 +230,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 			fs.TryRemoveFile(path);
 		}
 	};
+	ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(), buffer.AllocSize());
 	try {
 		const CopyHeader header {CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
 		                         Checksum(buffer.InternalBuffer(), buffer.AllocSize())};

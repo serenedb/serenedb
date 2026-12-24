@@ -178,10 +178,12 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 		}
 		part->total_heap_size += heap_size;
 		heap_block.size += heap_size;
+		heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
 	}
 	part->count += NumericCast<uint32_t>(count);
 	chunk.count += count;
 	row_block.size += count * row_width;
+	row_block.handle->GetMemory().SetUsedSize(row_block.size);
 	segment.count += count;
 	segment.data_size += count * row_width + heap_size;
 	cursor.rows.committed_end = cursor.rows.next;

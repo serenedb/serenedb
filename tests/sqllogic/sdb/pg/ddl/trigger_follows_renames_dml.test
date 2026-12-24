@@ -119,11 +119,15 @@ CREATE TRIGGER tfd_nat AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   UPDATE tfd_log SET amount = 0 FROM tfd_na JOIN tfd_nb USING (k) WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_na RENAME COLUMN k TO k2;
+
+
+query
+SELECT split_part(sql, ' FOR EACH STATEMENT ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tfd_nat';
 ----
-db error: ERROR: cannot rename column k of table tfd_na because other objects depend on it
-DETAIL: trigger tfd_nat on table tfd_ev refers to the column where its rename cannot be followed
+body
+UPDATE public.tfd_log SET amount = 0 FROM (public.tfd_na AS tfd_na(id, k) INNER JOIN public.tfd_nb USING (k)) WHERE (tfd_na.id = tfd_log.id);
 
 
 statement ok
@@ -131,15 +135,39 @@ DROP TRIGGER tfd_nat ON tfd_ev;
 
 
 statement ok
+ALTER TABLE tfd_na RENAME COLUMN k2 TO k;
+
+
+statement ok
 CREATE TRIGGER tfd_natd AFTER INSERT ON tfd_ev FOR EACH STATEMENT
   DELETE FROM tfd_log USING tfd_na NATURAL JOIN tfd_nb WHERE tfd_na.id = tfd_log.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_nb RENAME COLUMN k TO k2;
+
+
+statement ok
+INSERT INTO tfd_na VALUES (71, 10), (72, 20);
+
+
+statement ok
+INSERT INTO tfd_nb VALUES (71, 10), (72, 30);
+
+
+statement ok
+INSERT INTO tfd_log VALUES (71, 0), (72, 0);
+
+
+statement ok
+INSERT INTO tfd_ev VALUES (71, 0);
+
+
+query
+SELECT id, split_part(sql, ' FOR EACH STATEMENT ', 2) AS body FROM tfd_log, sdb_triggers() WHERE id > 70 AND trigger_name = 'tfd_natd';
 ----
-db error: ERROR: cannot rename column k of table tfd_nb because other objects depend on it
-DETAIL: trigger tfd_natd on table tfd_ev refers to the column where its rename cannot be followed
+id	body
+72	DELETE FROM public.tfd_log USING (public.tfd_na INNER JOIN public.tfd_nb AS tfd_nb(id, k) USING (id, k)) WHERE (tfd_na.id = tfd_log.id);
 
 
 statement ok
@@ -163,11 +191,15 @@ CREATE TRIGGER tfd_own AFTER INSERT ON tfd_oa FOR EACH ROW
   DELETE FROM tfd_log USING tfd_oa JOIN tfd_ob USING (k) WHERE tfd_log.id = NEW.id;
 
 
-statement error
+statement ok
 ALTER TABLE tfd_oa RENAME COLUMN k TO k2;
+
+
+query
+SELECT split_part(sql, ' FOR EACH ROW ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tfd_own';
 ----
-db error: ERROR: cannot rename column k of table tfd_oa because other objects depend on it
-DETAIL: trigger tfd_own on table tfd_oa refers to the column where its rename cannot be followed
+body
+DELETE FROM public.tfd_log USING (public.tfd_oa AS tfd_oa(id, k) INNER JOIN public.tfd_ob USING (k)) WHERE (tfd_log.id = "new".id);
 
 
 statement ok
@@ -182,11 +214,66 @@ statement ok
 CREATE MACRO tfd_mac() AS TABLE SELECT * FROM tfd_ma JOIN tfd_mb USING (k);
 
 
-statement error
+statement ok
+INSERT INTO tfd_ma VALUES (1, 3);
+
+
+statement ok
+INSERT INTO tfd_mb VALUES (2, 3);
+
+
+statement ok
 ALTER TABLE tfd_ma RENAME COLUMN k TO k2;
+
+
+query
+SELECT * FROM tfd_mac();
 ----
-db error: ERROR: cannot rename column k of table tfd_ma because other objects depend on it
-DETAIL: function tfd_mac() refers to the column where its rename cannot be followed
+k	id	id
+3	1	2
+
+
+statement ok
+CREATE TRIGGER tfd_sub AFTER INSERT ON tfd_oa FOR EACH ROW
+  INSERT INTO tfd_log SELECT id, (SELECT k2 FROM range(1)) FROM tfd_ob WHERE tfd_ob.id = NEW.id;
+
+
+statement ok
+ALTER TABLE tfd_oa RENAME COLUMN k2 TO k3;
+
+
+query
+SELECT split_part(sql, ' FOR EACH ROW ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tfd_sub';
+----
+body
+INSERT INTO public.tfd_log SELECT id, (SELECT "new".k3 AS k2 FROM range(1)) FROM public.tfd_ob WHERE (tfd_ob.id = "new".id);
+
+
+statement ok
+CREATE TABLE tfd_mev (id INT);
+
+
+statement ok
+CREATE TRIGGER tfd_mrg AFTER INSERT ON tfd_mev FOR EACH STATEMENT
+  MERGE INTO tfd_na USING tfd_mb USING (id) WHEN MATCHED THEN UPDATE SET k2 = tfd_mb.k;
+
+
+statement ok
+ALTER TABLE tfd_mb RENAME COLUMN id TO key;
+
+
+query
+SELECT split_part(sql, ' FOR EACH STATEMENT ', 2) AS body FROM sdb_triggers() WHERE trigger_name = 'tfd_mrg';
+----
+body
+MERGE INTO public.tfd_na USING public.tfd_mb AS tfd_mb(id) USING (id) WHEN MATCHED THEN UPDATE SET k2 = tfd_mb.k;
+
+
+statement error
+ALTER TABLE tfd_na RENAME COLUMN id TO key;
+----
+db error: ERROR: cannot rename column id of table tfd_na because other objects depend on it
+DETAIL: trigger tfd_mrg on table tfd_mev refers to the column where its rename cannot be followed
 
 
 statement ok

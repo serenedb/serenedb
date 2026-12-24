@@ -1840,6 +1840,10 @@ static void EmitListStructural(cmark_node *list_node, int level, int32_t &order,
 static MarkdownTable ReadFormattedTable(cmark_node *node) {
 	JSONTreeParser parser;
 	return ReadGfmTable(node, [&](cmark_node *cell) {
+		std::string text;
+		if (SingleTextChild(cell, text, false)) {
+			return text;
+		}
 		std::vector<MarkdownBlock> inlines;
 		int32_t order = 0;
 		WalkInlines(cell, 1, order, inlines);
@@ -1975,9 +1979,11 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 			b.block_type = Vocab::TYPE_TABLE;
 			b.encoding = Vocab::ENCODING_JSON;
 			b.content = TableJson(table);
-			auto markdown = TableToMarkdown(formatted.headers, formatted.rows, formatted.alignments);
-			if (markdown != TableToMarkdown(table.headers, table.rows, {})) {
-				b.attributes[std::string(TABLE_MARKDOWN)] = std::move(markdown);
+			const bool is_aligned =
+			    absl::c_any_of(table.alignments, [](std::string_view alignment) { return alignment != "left"; });
+			if (is_aligned || formatted.headers != table.headers || formatted.rows != table.rows) {
+				b.attributes[std::string(TABLE_MARKDOWN)] =
+				    TableToMarkdown(formatted.headers, formatted.rows, formatted.alignments);
 			}
 			break;
 		}

@@ -14,7 +14,6 @@
 #include "iresearch/duckdb.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 
 namespace duckdb {
@@ -24,154 +23,42 @@ namespace duckdb {
 // Iceberg spec: bucket = (murmur3_hash(value) & 0x7FFFFFFF) % num_buckets
 //===--------------------------------------------------------------------===//
 
-static std::unique_ptr<FunctionData> IcebergBucketBind(BindScalarFunctionInput &input) {
-	auto &arguments = input.GetArguments();
-	auto &context = input.GetClientContext();
-
-	D_ASSERT(arguments.size() == 2);
-	auto &num_buckets_expr = *arguments[0];
-	Value num_buckets_val;
-	if (num_buckets_expr.IsFoldable() &&
-	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), num_buckets_expr, num_buckets_val)) {
-		if (!num_buckets_val.IsNull() && num_buckets_val.GetValue<int32_t>() <= 0) {
-			throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d",
-			                            num_buckets_val.GetValue<int32_t>());
-		}
-	}
-	return nullptr;
-}
-
-static int32_t IcebergBucketOf(int32_t n, int32_t hash) {
-	if (n <= 0) {
-		throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d", n);
-	}
-	return (hash & 0x7FFFFFFF) % n;
-}
-
-static void IcebergBucketInteger(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, int32_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, int32_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashInt32(val)); });
-}
-
-static void IcebergBucketBigInt(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, int64_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, int64_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashInt64(val)); });
-}
-
-static void IcebergBucketVarchar(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, string_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, string_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashString(val)); });
-}
-
-static void IcebergBucketBlob(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, string_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(), [](int32_t n, string_t val) -> int32_t {
-		    int32_t h = IcebergHash::Murmur3Hash32(reinterpret_cast<const uint8_t *>(val.GetData()), val.GetSize(), 0);
-		    return IcebergBucketOf(n, h);
+template <typename T, auto Hash>
+static void IcebergBucket(DataChunk &input, ExpressionState &state, Vector &result) {
+	BinaryExecutor::Execute<int32_t, T, int32_t>(
+	    input.data[0], input.data[1], result, input.size(), [](int32_t num_buckets, T value) -> int32_t {
+		    if (num_buckets <= 0) {
+			    throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d", num_buckets);
+		    }
+		    return (Hash(value) & 0x7FFFFFFF) % num_buckets;
 	    });
 }
 
-static void IcebergBucketDate(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, date_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, date_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashDate(val)); });
+static int32_t HashBlob(string_t value) {
+	return IcebergHash::Murmur3Hash32(const_data_ptr_cast(value.GetData()), value.GetSize());
 }
 
-static void IcebergBucketTimestamp(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, timestamp_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, timestamp_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashInt64(val.value)); });
-}
-
-static void IcebergBucketTimestampTz(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, timestamp_tz_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, timestamp_tz_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashInt64(val.value)); });
-}
-
-static void IcebergBucketTimestampNs(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, timestamp_ns_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, timestamp_ns_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashTimestampNs(val)); });
-}
-
-static void IcebergBucketTimestampTzNs(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, timestamp_tz_ns_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(), [](int32_t n, timestamp_tz_ns_t val) -> int32_t {
-		    return IcebergBucketOf(n, IcebergHash::HashTimestampTzNs(val));
-	    });
-}
-
-static void IcebergBucketTime(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, dtime_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, dtime_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashTime(val)); });
-}
-
-static void IcebergBucketUUID(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, hugeint_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, hugeint_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashUUID(val)); });
-}
-
-static void IcebergBucketDecimalInt16(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, int16_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(), [](int32_t n, int16_t val) -> int32_t {
-		    return IcebergBucketOf(n, IcebergHash::HashDecimalInt64(static_cast<int64_t>(val)));
-	    });
-}
-
-static void IcebergBucketDecimalInt32(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, int32_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(), [](int32_t n, int32_t val) -> int32_t {
-		    return IcebergBucketOf(n, IcebergHash::HashDecimalInt64(static_cast<int64_t>(val)));
-	    });
-}
-
-static void IcebergBucketDecimalInt64(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, int64_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, int64_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashDecimalInt64(val)); });
-}
-
-static void IcebergBucketDecimalHugeInt(DataChunk &input, ExpressionState &state, Vector &result) {
-	BinaryExecutor::Execute<int32_t, hugeint_t, int32_t>(
-	    input.data[0], input.data[1], result, input.size(),
-	    [](int32_t n, hugeint_t val) -> int32_t { return IcebergBucketOf(n, IcebergHash::HashDecimalHugeInt(val)); });
+template <typename T>
+static int32_t HashMicros(T value) {
+	return IcebergHash::HashInt64(value.value);
 }
 
 static std::unique_ptr<FunctionData> IcebergBucketDecimalBind(BindScalarFunctionInput &input) {
-	auto &arguments = input.GetArguments();
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
-
-	D_ASSERT(arguments.size() == 2);
-	auto &num_buckets_expr = *arguments[0];
-	Value num_buckets_val;
-	if (num_buckets_expr.IsFoldable() &&
-	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), num_buckets_expr, num_buckets_val)) {
-		if (!num_buckets_val.IsNull() && num_buckets_val.GetValue<int32_t>() <= 0) {
-			throw InvalidInputException("iceberg_bucket: modulo must be a positive integer, got %d",
-			                            num_buckets_val.GetValue<int32_t>());
-		}
-	}
-	auto &decimal_type = arguments[1]->GetReturnType();
+	auto &decimal_type = input.GetArguments()[1]->GetReturnType();
 	bound_function.GetArguments()[1] = decimal_type;
 	switch (decimal_type.InternalType()) {
 	case PhysicalType::INT16:
-		bound_function.SetFunctionCallback(IcebergBucketDecimalInt16);
+		bound_function.SetFunctionCallback(IcebergBucket<int16_t, IcebergHash::HashDecimalInt64>);
 		break;
 	case PhysicalType::INT32:
-		bound_function.SetFunctionCallback(IcebergBucketDecimalInt32);
+		bound_function.SetFunctionCallback(IcebergBucket<int32_t, IcebergHash::HashDecimalInt64>);
 		break;
 	case PhysicalType::INT64:
-		bound_function.SetFunctionCallback(IcebergBucketDecimalInt64);
+		bound_function.SetFunctionCallback(IcebergBucket<int64_t, IcebergHash::HashDecimalInt64>);
 		break;
 	default: // INT128
-		bound_function.SetFunctionCallback(IcebergBucketDecimalHugeInt);
+		bound_function.SetFunctionCallback(IcebergBucket<hugeint_t, IcebergHash::HashDecimalHugeInt>);
 		break;
 	}
 	return nullptr;
@@ -181,27 +68,27 @@ ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
 	ScalarFunctionSet set("iceberg_bucket");
 	// (num_buckets, value) -> INTEGER
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
-	                               IcebergBucketInteger, IcebergBucketBind));
+	                               IcebergBucket<int32_t, IcebergHash::HashInt32>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BIGINT}, LogicalType::INTEGER,
-	                               IcebergBucketBigInt, IcebergBucketBind));
+	                               IcebergBucket<int64_t, IcebergHash::HashInt64>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::VARCHAR}, LogicalType::INTEGER,
-	                               IcebergBucketVarchar, IcebergBucketBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BLOB}, LogicalType::INTEGER, IcebergBucketBlob,
-	                               IcebergBucketBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::DATE}, LogicalType::INTEGER, IcebergBucketDate,
-	                               IcebergBucketBind));
+	                               IcebergBucket<string_t, IcebergHash::HashString>));
+	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BLOB}, LogicalType::INTEGER,
+	                               IcebergBucket<string_t, HashBlob>));
+	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::DATE}, LogicalType::INTEGER,
+	                               IcebergBucket<date_t, IcebergHash::HashDate>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIMESTAMP}, LogicalType::INTEGER,
-	                               IcebergBucketTimestamp, IcebergBucketBind));
+	                               IcebergBucket<timestamp_t, HashMicros<timestamp_t>>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIMESTAMP_TZ}, LogicalType::INTEGER,
-	                               IcebergBucketTimestampTz, IcebergBucketBind));
+	                               IcebergBucket<timestamp_tz_t, HashMicros<timestamp_tz_t>>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIMESTAMP_NS}, LogicalType::INTEGER,
-	                               IcebergBucketTimestampNs, IcebergBucketBind));
+	                               IcebergBucket<timestamp_ns_t, IcebergHash::HashTimestampNs>));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIMESTAMP_TZ_NS}, LogicalType::INTEGER,
-	                               IcebergBucketTimestampTzNs, IcebergBucketBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIME}, LogicalType::INTEGER, IcebergBucketTime,
-	                               IcebergBucketBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::UUID}, LogicalType::INTEGER, IcebergBucketUUID,
-	                               IcebergBucketBind));
+	                               IcebergBucket<timestamp_tz_ns_t, IcebergHash::HashTimestampTzNs>));
+	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::TIME}, LogicalType::INTEGER,
+	                               IcebergBucket<dtime_t, IcebergHash::HashTime>));
+	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::UUID}, LogicalType::INTEGER,
+	                               IcebergBucket<hugeint_t, IcebergHash::HashUUID>));
 	{
 		scalar_function_t null_fn;
 		set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType(LogicalTypeId::DECIMAL)},
@@ -218,22 +105,6 @@ ScalarFunctionSet IcebergFunctions::GetIcebergBucketFunction() {
 //   strings:   first L code points
 //   binary:    first L bytes
 //===--------------------------------------------------------------------===//
-
-static std::unique_ptr<FunctionData> IcebergTruncateBind(BindScalarFunctionInput &input) {
-	auto &arguments = input.GetArguments();
-	auto &context = input.GetClientContext();
-
-	D_ASSERT(arguments.size() == 2);
-	auto &width_expr = *arguments[0];
-	Value width_val;
-	if (width_expr.IsFoldable() &&
-	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), width_expr, width_val)) {
-		if (!width_val.IsNull()) {
-			IcebergHash::TruncateWidth(width_val.GetValue<int32_t>());
-		}
-	}
-	return nullptr;
-}
 
 static void IcebergTruncateInteger(DataChunk &input, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<int32_t, int32_t, int32_t>(
@@ -274,20 +145,8 @@ static void IcebergTruncateDecimal(DataChunk &input, ExpressionState &state, Vec
 }
 
 static std::unique_ptr<FunctionData> IcebergTruncateDecimalBind(BindScalarFunctionInput &input) {
-	auto &arguments = input.GetArguments();
-	auto &context = input.GetClientContext();
 	auto &bound_function = input.GetBoundFunction();
-
-	D_ASSERT(arguments.size() == 2);
-	auto &width_expr = *arguments[0];
-	Value width_val;
-	if (width_expr.IsFoldable() &&
-	    ExpressionExecutor::TryEvaluateFoldable(input.GetClientContext(), width_expr, width_val)) {
-		if (!width_val.IsNull()) {
-			IcebergHash::TruncateWidth(width_val.GetValue<int32_t>());
-		}
-	}
-	auto &decimal_type = arguments[1]->GetReturnType();
+	auto &decimal_type = input.GetArguments()[1]->GetReturnType();
 	bound_function.GetArguments()[1] = decimal_type;
 	bound_function.SetReturnType(decimal_type);
 	switch (decimal_type.InternalType()) {
@@ -311,13 +170,12 @@ ScalarFunctionSet IcebergFunctions::GetIcebergTruncateFunction() {
 	ScalarFunctionSet set("iceberg_truncate");
 	// (width, value) -> same type as value
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::INTEGER}, LogicalType::INTEGER,
-	                               IcebergTruncateInteger, IcebergTruncateBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BIGINT}, LogicalType::BIGINT,
-	                               IcebergTruncateBigInt, IcebergTruncateBind));
+	                               IcebergTruncateInteger));
+	set.AddFunction(
+	    ScalarFunction({LogicalType::INTEGER, LogicalType::BIGINT}, LogicalType::BIGINT, IcebergTruncateBigInt));
 	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::VARCHAR}, LogicalType::VARCHAR,
-	                               IcebergTruncateVarchar, IcebergTruncateBind));
-	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BLOB}, LogicalType::BLOB, IcebergTruncateBlob,
-	                               IcebergTruncateBind));
+	                               IcebergTruncateVarchar));
+	set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType::BLOB}, LogicalType::BLOB, IcebergTruncateBlob));
 	{
 		scalar_function_t null_fn;
 		set.AddFunction(ScalarFunction({LogicalType::INTEGER, LogicalType(LogicalTypeId::DECIMAL)},

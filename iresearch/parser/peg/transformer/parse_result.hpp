@@ -176,7 +176,7 @@ public:
 	void EncloseChildren(std::span<std::reference_wrapper<ParseResult>> children) {
 		for (idx_t i = children.size(); i > 0; i--) {
 			auto &child = children[i - 1].get();
-			if (child.location.IsValid()) {
+			if (child.location.length) {
 				EncloseChild(child);
 				return;
 			}

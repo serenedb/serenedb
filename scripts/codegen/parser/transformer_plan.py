@@ -363,12 +363,20 @@ class SequenceRulePlan:
     direct_optional_list_args: List[DirectOptionalListArg]
     stack_children: List[StackChild]
     optional_stack_children: List[OptionalStackChild]
-    repeat_child: "RepeatStackChild | None"
+    repeat_children: List[RepeatStackChild]
     optional_list_child: "OptionalListStackChild | None"
     required_repeat_child: "RequiredRepeatStackChild | None"
     list_child: "ListStackChild | None"
     trailing_optional_stack_child: "TrailingOptionalStackChild | None"
     finalize_args: List[object]
+
+    @property
+    def has_several_repeats(self):
+        return len(self.repeat_children) > 1
+
+    @property
+    def repeat_child(self):
+        return self.repeat_children[0] if len(self.repeat_children) == 1 else None
 
 
 def _trampoline_parse_expr(child_idx, child):
@@ -479,7 +487,7 @@ def plan_trampoline_sequence_rule_with_terminals(
     direct_optional_list_args = []
     stack_children = []
     optional_stack_children = []
-    repeat_child = None
+    repeat_children = []
     optional_list_child = None
     required_repeat_child = None
     list_child = None
@@ -491,7 +499,7 @@ def plan_trampoline_sequence_rule_with_terminals(
         parse_expr, child = _trampoline_parse_expr(child_idx, child)
         has_dynamic_child = (
             list_child is not None
-            or repeat_child is not None
+            or repeat_children
             or optional_list_child is not None
             or required_repeat_child is not None
         )
@@ -639,16 +647,17 @@ def plan_trampoline_sequence_rule_with_terminals(
                     continue
                 if _is_terminal_override(repeat_node.name, matcher_overrides):
                     raise NotImplementedError("terminal override repeat is currently unsupported")
-                if repeat_child is not None:
-                    raise NotImplementedError("only one repeat child is currently supported")
-                repeat_child = RepeatStackChild(
+                if list_child is not None or optional_list_child is not None or required_repeat_child is not None:
+                    raise NotImplementedError("a repeat child after another dynamic child is currently unsupported")
+                arg = RepeatStackChild(
                     parse_expr,
                     repeat_node.name,
                     next_slot,
                     to_snake_case(repeat_node.name),
                 )
+                repeat_children.append(arg)
                 next_slot += 1
-                finalize_args.append(repeat_child)
+                finalize_args.append(arg)
                 continue
         if isinstance(child, OptionalNode) and isinstance(child.child, ListMacroNode):
             list_node = child.child.inner
@@ -679,7 +688,7 @@ def plan_trampoline_sequence_rule_with_terminals(
                     continue
                 if (
                     list_child is not None
-                    or repeat_child is not None
+                    or repeat_children
                     or optional_list_child is not None
                     or required_repeat_child is not None
                 ):
@@ -720,7 +729,7 @@ def plan_trampoline_sequence_rule_with_terminals(
                     continue
                 if (
                     list_child is not None
-                    or repeat_child is not None
+                    or repeat_children
                     or optional_list_child is not None
                     or required_repeat_child is not None
                 ):
@@ -744,7 +753,7 @@ def plan_trampoline_sequence_rule_with_terminals(
                 raise NotImplementedError("required terminal override repeat is currently unsupported")
             if (
                 list_child is not None
-                or repeat_child is not None
+                or repeat_children
                 or optional_list_child is not None
                 or required_repeat_child is not None
             ):
@@ -768,7 +777,7 @@ def plan_trampoline_sequence_rule_with_terminals(
                 continue
             if (
                 list_child is not None
-                or repeat_child is not None
+                or repeat_children
                 or optional_list_child is not None
                 or required_repeat_child is not None
             ):
@@ -797,7 +806,7 @@ def plan_trampoline_sequence_rule_with_terminals(
         direct_optional_list_args,
         stack_children,
         optional_stack_children,
-        repeat_child,
+        repeat_children,
         optional_list_child,
         required_repeat_child,
         list_child,

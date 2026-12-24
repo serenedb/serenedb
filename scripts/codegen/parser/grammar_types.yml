@@ -132,6 +132,7 @@ SQLStatement:
     - ResetStatement
     - SelectStatement
     - SetStatement
+    - VariableAssignment
     - TransactionStatement
     - BeginTransaction
     - CommitTransaction
@@ -511,7 +512,6 @@ Expression:
     - ExponentiationExpression
     - PostfixOperator
     - CollateExpression
-    - CollateExpressionTail
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
     - UnaryExpression
@@ -1413,6 +1413,8 @@ LogicalType:
   rules:
     - Type
     - SetofType
+    - FuncArgType
+    - UntypedFuncArg
 
 LogicalTypeList:
   type: "std::vector<LogicalType>"
@@ -1898,32 +1900,23 @@ overrides:
   ComparisonExpressionTail:
     type: "ComparisonExpressionTail"
     by_value: true
-  IsExpressionTail:
-    type: "IsExpressionTail"
-    by_value: true
   IsExpressionContinuation:
-    type: "std::vector<IsExpressionTail>"
+    type: "IsExpressionContinuation"
     by_value: true
-  IsTestTail:
-    type: "IsExpressionTail"
+  PredicateTails:
+    type: "PredicateTails"
     by_value: true
-  IsDistinctTail:
-    type: "IsExpressionTail"
+  OperandTails:
+    type: "OperandTails"
     by_value: true
-  IsComparisonTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsOtherOperatorTail:
-    type: "IsExpressionTail"
-    by_value: true
-  IsCastTail:
-    type: "IsExpressionTail"
+  CollateExpressionTail:
+    type: "CollateExpressionTail"
     by_value: true
   BetweenLikeOp:
     type: "BetweenInLikeOperator"
     by_value: true
   InPredicate:
-    type: "BetweenInLikeOperator"
+    type: "InPredicate"
     by_value: true
   OtherOperatorTail:
     type: "OtherOperatorTail"

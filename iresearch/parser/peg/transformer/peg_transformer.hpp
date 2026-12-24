@@ -575,6 +575,7 @@ public:
 	static std::unique_ptr<DropStatement> MakeDropStatement(std::unique_ptr<DropInfo> info, std::vector<QualifiedName> names);
 	static bool TransformFunctionArgumentTypes(PEGTransformer &transformer, OptionalParseResult &signature,
 	                                           std::vector<LogicalType> &types);
+	static ObjectReference TransformRoutineReference(PEGTransformer &transformer, ParseResult &routine);
 	static void TransformRoutineKind(ParseResult &kind, bool &include_functions, bool &include_procedures);
 	static void AddUpdateToMultiStatement(const std::unique_ptr<MultiStatement> &multi_statement, const std::string &column_name,
 	                                      const AlterEntryData &table_data,

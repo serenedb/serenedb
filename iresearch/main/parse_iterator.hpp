@@ -72,6 +72,7 @@ private:
 	std::vector<MatcherToken> tokens;
 	//! Tokenized view of `sql` and its current position. Populated once on the first Peek.
 	std::unique_ptr<TokenIterator> token_iterator;
+	idx_t next_statement_offset = 0;
 	//! Single-statement buffer holding the result of the most recent Peek. Cleared by
 	//! GetStatement.
 	std::unique_ptr<SQLStatement> current_statement;

@@ -403,14 +403,7 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 			}
 			const bool child_aggregated =
 			    aggregated || (inner_aggregated && AggregatesOnlyParameters(child, parameters, lambda_params));
-			if (child.GetExpressionClass() != ExpressionClass::LAMBDA) {
-				analyze(child, child_shareable, child_aggregated);
-				continue;
-			}
-			auto &lambda = child.Cast<LambdaExpression>();
-			lambda_params.push_back(lambda.ParameterNames());
-			analyze(*lambda.RightMutable(), child_shareable, child_aggregated);
-			lambda_params.pop_back();
+			analyze(child, child_shareable, child_aggregated);
 		}
 		if (function.Filter()) {
 			analyze(*function.FilterMutable(), false, aggregated);
@@ -420,6 +413,13 @@ void ExpressionBinder::AnalyzeMacroBody(ParsedExpression &expr, bool shareable, 
 				analyze(*order.expression, false, aggregated);
 			}
 		}
+		return;
+	}
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr.Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		analyze(*lambda.RightMutable(), shareable, aggregated);
+		lambda_params.pop_back();
 		return;
 	}
 	case ExpressionClass::SUBQUERY: {
@@ -632,29 +632,6 @@ std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(FunctionExpression
 	return result;
 }
 
-void ExpressionBinder::ReplaceMacroParametersInLambda(FunctionExpression &function,
-                                                      std::vector<identifier_set_t> &lambda_params,
-                                                      optional_ptr<MacroCall> call, bool in_query) {
-	for (auto &child : function.GetArgumentsMutable()) {
-		if (child.GetExpression().GetExpressionClass() != ExpressionClass::LAMBDA) {
-			ReplaceMacroParameters(child.GetExpressionMutable(), lambda_params, call, in_query);
-			continue;
-		}
-
-		// Special-handling for LHS lambda parameters.
-		// We do not replace them, and we add them to the lambda_params vector.
-		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-
-		// Push the lambda parameter names of this level.
-		lambda_params.push_back(lambda_expr.ParameterNames());
-
-		// Only replace in the RHS of the expression.
-		ReplaceMacroParameters(lambda_expr.RightMutable(), lambda_params, call, in_query);
-
-		lambda_params.pop_back();
-	}
-}
-
 void ExpressionBinder::UnfoldParameterDotCall(FunctionExpression &function, DummyBinding &parameters) {
 	auto &name = function.GetQualifiedName();
 	if (name.Schema().empty() || !parameters.HasMatchingBinding(name.Schema())) {
@@ -755,16 +732,17 @@ void ExpressionBinder::ReplaceMacroParameters(std::unique_ptr<ParsedExpression> 
 		}
 		return;
 	}
-	case ExpressionClass::FUNCTION: {
-		// Special-handling for lambdas, which are inside function expressions.
-		auto &function = expr->Cast<FunctionExpression>();
+	case ExpressionClass::FUNCTION:
 		if (call && in_query) {
-			UnfoldParameterDotCall(function, *macro_binding);
-		}
-		if (function.IsLambdaFunction()) {
-			return ReplaceMacroParametersInLambda(function, lambda_params, call, in_query);
+			UnfoldParameterDotCall(expr->Cast<FunctionExpression>(), *macro_binding);
 		}
 		break;
+	case ExpressionClass::LAMBDA: {
+		auto &lambda = expr->Cast<LambdaExpression>();
+		lambda_params.push_back(lambda.ParameterNames());
+		ReplaceMacroParameters(lambda.RightMutable(), lambda_params, call, in_query);
+		lambda_params.pop_back();
+		return;
 	}
 	case ExpressionClass::SUBQUERY: {
 		auto &sq = (expr->Cast<SubqueryExpression>()).Subquery();

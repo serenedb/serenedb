@@ -93,10 +93,6 @@ statement ok
 INSERT INTO ckw_docs VALUES (1, 'the quick brown fox'), (2, 'lazy dog sleeps'), (3, 'quick fox');
 
 
-statement ok
-VACUUM (REFRESH_TABLE) ckw_docs;
-
-
 query
 SELECT id FROM ckw_index WHERE has_all_tokens(body, '{quick,fox}') ORDER BY id;
 ----

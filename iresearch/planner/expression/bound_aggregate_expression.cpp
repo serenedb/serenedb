@@ -29,7 +29,7 @@ bool BoundAggregateExpression::IsNodeVolatile() const {
 std::string BoundAggregateExpression::ToString() const {
 	// ordered aggregate
 	const bool ordered = order_bys && !order_bys->orders.empty();
-	return absl::StrCat(SQLIdentifier::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
+	return absl::StrCat(SQLBuiltinFunction::ToString(function.GetName()), IsDistinct() ? "(DISTINCT " : "(",
 	                    absl::StrJoin(children, ", ", ToStringFormatter()),
 	                    ordered && children.empty() ? ") WITHIN GROUP (" : "", ordered ? " ORDER BY " : "",
 	                    ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter()) : std::string(), ")",

@@ -101,8 +101,8 @@ std::string BoundFunctionExpression::ToString() const {
 	}
 
 	// standard function call
-	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(children, ", ", ToStringFormatter()),
-	                    ")");
+	return absl::StrCat(SQLBuiltinFunction::ToString(function.GetName()), "(",
+	                    absl::StrJoin(children, ", ", ToStringFormatter()), ")");
 }
 
 bool BoundFunctionExpression::PropagatesNullValues() const {

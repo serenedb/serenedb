@@ -30,6 +30,11 @@ public:
 	static std::string ToString(const Identifier &identifier);
 };
 
+class SQLBuiltinFunction {
+public:
+	static std::string ToString(const Identifier &name);
+};
+
 class SQLString {
 public:
 	//! Emits a quoted string literal including required escapes (i.e. ident -> 'ident')

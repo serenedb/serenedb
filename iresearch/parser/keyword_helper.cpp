@@ -80,6 +80,11 @@ std::string SQLQuotedIdentifier::ToString(const Identifier &identifier) {
 	return ToString(identifier.GetIdentifierName());
 }
 
+std::string SQLBuiltinFunction::ToString(const Identifier &name) {
+	auto &text = name.GetIdentifierName();
+	return RequiresQuotesForPrinting(absl::AsciiStrToLower(text)) ? SQLQuotedIdentifier::ToString(text) : text;
+}
+
 std::string SQLString::ToString(std::string_view literal) {
 	return KeywordHelper::WriteQuotedAndEscaped(literal, '\'');
 }

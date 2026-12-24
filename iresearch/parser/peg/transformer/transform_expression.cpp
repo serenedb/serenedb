@@ -1533,9 +1533,6 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer 
 	if (const auto comparison = OperatorToExpressionType(op); comparison != ExpressionType::INVALID) {
 		return std::make_unique<ComparisonExpression>(comparison, std::move(children[0]), std::move(children[1]));
 	}
-	if (op == "->") {
-		return std::make_unique<LambdaExpression>(std::move(children[0]), std::move(children[1]));
-	}
 	if (op == "/" && transformer.options.integer_division) {
 		return TransformOperatorFunction("//", std::move(children));
 	}

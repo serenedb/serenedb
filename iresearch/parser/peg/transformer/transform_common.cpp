@@ -9,46 +9,18 @@
 
 namespace duckdb {
 
-Identifier PEGTransformerFactory::TransformAnalyzeKeyword(PEGTransformer &transformer) {
-	return Identifier("analyze");
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(PEGTransformer &transformer,
+                                                                   ParseResult &choice_result) {
+	auto statement = transformer.Transform<std::unique_ptr<SQLStatement>>(choice_result);
+	if (!transformer.named_parameter_map.empty()) {
+		statement->named_param_map = transformer.named_parameter_map;
+	}
+	statement->has_anonymous_parameters = transformer.has_anonymous_parameters;
+	return statement;
 }
 
-std::string PEGTransformerFactory::TransformIdentifierOrKeyword(PEGTransformer &transformer, ParseResult &parse_result) {
-	if (parse_result.type == ParseResultType::IDENTIFIER) {
-		return parse_result.Cast<IdentifierParseResult>().identifier.GetIdentifierName();
-	}
-	if (parse_result.type == ParseResultType::KEYWORD) {
-		return std::string(parse_result.Cast<KeywordParseResult>().keyword);
-	}
-	if (parse_result.type == ParseResultType::CHOICE) {
-		auto &choice_pr = parse_result.Cast<ChoiceParseResult>();
-		return TransformIdentifierOrKeyword(transformer, choice_pr.GetResult());
-	}
-	if (parse_result.type == ParseResultType::LIST) {
-		auto &list_pr = parse_result.Cast<ListParseResult>();
-		for (auto child : list_pr.GetChildren()) {
-			if (child.get().type == ParseResultType::LIST &&
-			    child.get().Cast<ListParseResult>().GetChildren().empty()) {
-				continue;
-			}
-			if (child.get().type == ParseResultType::CHOICE) {
-				auto &choice_result = child.get().Cast<ChoiceParseResult>().GetResult();
-				return TransformIdentifierOrKeyword(transformer, choice_result);
-			}
-			if (child.get().type == ParseResultType::LIST) {
-				return TransformIdentifierOrKeyword(transformer, child.get());
-			}
-			if (child.get().type == ParseResultType::IDENTIFIER) {
-				return child.get().Cast<IdentifierParseResult>().identifier.GetIdentifierName();
-			}
-			if (child.get().type == ParseResultType::KEYWORD) {
-				return std::string(child.get().Cast<KeywordParseResult>().keyword);
-			}
-			throw InternalException("Unexpected IdentifierOrKeyword type encountered %s.",
-			                        ParseResultToString(child.get().type));
-		}
-	}
-	throw ParserException("Unexpected ParseResult type in identifier transformation.");
+Identifier PEGTransformerFactory::TransformAnalyzeKeyword(PEGTransformer &transformer) {
+	return Identifier("analyze");
 }
 
 LogicalType PEGTransformerFactory::TransformType(PEGTransformer &transformer,
@@ -293,26 +265,24 @@ PEGTransformerFactory::TransformCharacterSimpleType(PEGTransformer &transformer,
 
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformQualifiedSimpleType(PEGTransformer &transformer,
-                                                    const QualifiedName &qualified_type_name,
+                                                    QualifiedName qualified_type_name,
                                                     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> type_modifiers) {
 	std::vector<std::unique_ptr<ParsedExpression>> modifiers;
 	if (type_modifiers) {
 		modifiers = std::move(*type_modifiers);
 	}
-	return std::make_unique<TypeExpression>(qualified_type_name, std::move(modifiers));
+	return std::make_unique<TypeExpression>(std::move(qualified_type_name), std::move(modifiers));
 }
 
 QualifiedName PEGTransformerFactory::TransformTypeNameAsQualifiedName(PEGTransformer &transformer,
-                                                                      const Identifier &type_name) {
-	QualifiedName result(type_name);
-	return result;
+                                                                      Identifier type_name) {
+	return QualifiedName(std::move(type_name));
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedTypeName(PEGTransformer &transformer,
-                                                                     const Identifier &schema_qualification,
-                                                                     const Identifier &reserved_type_name) {
-	QualifiedName result({schema_qualification}, reserved_type_name);
-	return result;
+                                                                     Identifier schema_qualification,
+                                                                     Identifier reserved_type_name) {
+	return QualifiedName(Identifier(), std::move(schema_qualification), std::move(reserved_type_name));
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaTypeName(
@@ -541,12 +511,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(
 
 LogicalType PEGTransformerFactory::TransformSetofType(PEGTransformer &transformer, const LogicalType &type) {
 	return type;
-}
-
-// StringLiteral <- '\'' [^\']* '\''
-std::string PEGTransformerFactory::TransformStringLiteral(PEGTransformer &transformer, ParseResult &parse_result) {
-	auto &string_literal_pr = parse_result.Cast<StringLiteralParseResult>();
-	return std::string(string_literal_pr.result);
 }
 
 Identifier PEGTransformerFactory::TransformConstraintName(PEGTransformer &transformer,

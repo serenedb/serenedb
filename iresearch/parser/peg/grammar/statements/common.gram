@@ -1,5 +1,3 @@
-Program <- TopLevelStatement*
-
 TopLevelStatement <- Statement? (';'+ / EndOfInput)
 
 Statement <-
@@ -115,8 +113,7 @@ CharacterType <- ('CHARACTER' 'VARYING'?) /
                  ('NCHAR' 'VARYING'?) /
                  'VARCHAR'
 
-IntervalType <- IntervalInterval / IntervalNumber
-IntervalInterval <- IntervalWithSpecifier / IntervalWithoutSpecifier
+IntervalType <- IntervalWithSpecifier / IntervalWithoutSpecifier
 IntervalWithSpecifier <- IntervalWithRangeSpecifier / IntervalWithSimpleSpecifier
 IntervalWithRangeSpecifier <- 'INTERVAL' IntervalToIntervalAsType
 IntervalWithSimpleSpecifier <- 'INTERVAL' Interval
@@ -129,7 +126,6 @@ IntervalToIntervalAsType <- (YearKeyword 'TO' MonthKeyword) /
     (HourKeyword 'TO' MinuteKeyword) /
     (HourKeyword 'TO' SecondKeyword) /
     (MinuteKeyword 'TO' SecondKeyword)
-IntervalNumber <- 'INTERVAL' Parens(NumberLiteral)
 
 YearKeyword         <- 'YEAR' / 'YEARS'
 MonthKeyword        <- 'MONTH' / 'MONTHS'

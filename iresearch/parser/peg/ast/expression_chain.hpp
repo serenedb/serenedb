@@ -26,22 +26,10 @@ struct ParsedOperator {
 	bool is_any = true;
 };
 
-struct ArrowChainLink {
-	bool is_double_arrow = false;
-	std::unique_ptr<ParsedExpression> expression;
-};
-
 struct OtherOperatorTail {
 	ParsedOperator op;
 	std::unique_ptr<ParsedExpression> expression;
 	bool is_subquery = false;
-	bool is_arrow = false;
-	std::vector<ArrowChainLink> arrow_chain;
-};
-
-struct ArrowBody {
-	std::unique_ptr<ParsedExpression> expression;
-	std::vector<ArrowChainLink> arrow_chain;
 };
 
 enum class ExpressionTailType : uint8_t { IS_TEST, DISTINCT, COMPARISON, OTHER_OPERATOR, CAST };

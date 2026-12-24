@@ -473,8 +473,7 @@ def main(argv):
         print(f"{len(units)} units, {sum(u.cost for u in units):.0f}s expected", file=sys.stderr)
         print(f"plan {plan}", file=sys.stderr)
         return 0
-    factories = {}
-    factories.update(sqllogic.fixture_factories(ctx, args))
+    factories = sqllogic.fixture_factories(ctx, args)
     factories.update(drivers.fixture_factories(ctx, args))
     factories.update(fuzz.fixture_factories(ctx, args))
     sched = Scheduler(ctx, units, factories)

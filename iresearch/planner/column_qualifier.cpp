@@ -305,24 +305,8 @@ void ColumnQualifier::QualifyColumnNamesInLambda(FunctionExpression &function,
 		// special-handling for LHS lambda parameters
 		// we do not qualify them, and we add them to the lambda_params vector
 		auto &lambda_expr = child.GetExpressionMutable()->Cast<LambdaExpression>();
-		std::string error_message;
-		auto column_ref_expressions = lambda_expr.ExtractColumnRefExpressions(error_message);
 
-		if (!error_message.empty()) {
-			// possibly a JSON function, qualify both LHS and RHS
-			QualifyColumnNames(lambda_expr.LeftMutable(), lambda_params, true);
-			QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);
-			continue;
-		}
-
-		// push this level
-		lambda_params.emplace_back();
-
-		// push the lambda parameter names
-		for (const auto &column_ref_expr : column_ref_expressions) {
-			const auto &column_ref = column_ref_expr.get().Cast<ColumnRefExpression>();
-			lambda_params.back().emplace(column_ref.GetName());
-		}
+		lambda_params.push_back(lambda_expr.ParameterNames());
 
 		// only qualify in RHS
 		QualifyColumnNames(lambda_expr.RightMutable(), lambda_params, true);

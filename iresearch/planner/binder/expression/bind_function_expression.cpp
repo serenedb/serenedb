@@ -13,6 +13,8 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
+#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/srf_utils.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -221,6 +223,23 @@ bool IsLambdaArgument(const FunctionArgument &argument) {
 	return ExpressionBinder::HoldsLambda(argument.GetExpression());
 }
 
+optional_idx ParameterIndex(const FunctionSignature &signature, const FunctionArgument &argument, idx_t position) {
+	if (argument.HasName()) {
+		return signature.GetParameterIndexByName(argument.GetName());
+	}
+	return position < signature.GetPositionalParameterCount() ? optional_idx(position) : optional_idx();
+}
+
+void RejectArrowLambdas(const FunctionExpression &function, const FunctionSignature &signature) {
+	auto &args = function.GetArguments();
+	for (idx_t i = 0; i < args.size(); i++) {
+		const auto index = ParameterIndex(signature, args[i], i);
+		if (index.IsValid() && signature.GetParameter(index.GetIndex()).GetType().id() == LogicalTypeId::LAMBDA) {
+			ExpressionBinder::RejectArrowLambda(args[i].GetExpression());
+		}
+	}
+}
+
 //! Whether the call passes a lambda, or a list literal holding one, where an overload of the function takes a lambda
 //! source, at the parameter's position or by its name, and no overload that takes a lambda there can take the call by
 //! its positions and names
@@ -247,9 +266,7 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 		}
 		for (auto &overload : func.functions.functions) {
 			auto &signature = overload->GetSignature();
-			const auto index = args[i].HasName() ? signature.GetParameterIndexByName(args[i].GetName())
-			                   : i < signature.GetPositionalParameterCount() ? optional_idx(i)
-			                                                                 : optional_idx();
+			const auto index = ParameterIndex(signature, args[i], i);
 			if (!index.IsValid()) {
 				continue;
 			}
@@ -265,15 +282,22 @@ bool TakesLambdaSource(ClientContext &context, const FunctionExpression &functio
 	return source;
 }
 
-constexpr const char *DEPRECATED_LAMBDA_ARROW =
-    "Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, "
-    "i.e., lambda x, i: x + i.";
-
 } // namespace
 
-void ExpressionBinder::VerifyLambdaSyntax(LambdaSyntaxType syntax_type) {
-	if (syntax_type == LambdaSyntaxType::SINGLE_ARROW) {
-		throw BinderException(DEPRECATED_LAMBDA_ARROW);
+void ExpressionBinder::RejectArrowLambda(const ParsedExpression &expr) {
+	if (expr.GetExpressionType() == ExpressionType::ARROW) {
+		auto &left = *expr.Cast<OperatorExpression>().GetChildren().front();
+		const bool names = left.GetExpressionClass() == ExpressionClass::FUNCTION
+		                       ? left.Cast<FunctionExpression>().FunctionName() == "row"
+		                       : left.GetExpressionClass() == ExpressionClass::COLUMN_REF;
+		if (names) {
+			auto extra_info = Exception::InitializeExtraInfo(expr);
+			extra_info["hint"] = LAMBDA_SYNTAX_HINT;
+			throw BinderException(extra_info, "\"->\" is the JSON operator, not a lambda");
+		}
+	}
+	if (expr.GetExpressionClass() != ExpressionClass::LAMBDA) {
+		ParsedExpressionIterator::EnumerateChildren(expr, RejectArrowLambda);
 	}
 }
 
@@ -295,10 +319,8 @@ bool ExpressionBinder::HoldsLambda(const ParsedExpression &expr) {
 std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<ParsedExpression> &expr, idx_t depth,
                                                           ErrorData &error) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
-		auto &lambda = expr->Cast<LambdaExpression>();
-		VerifyLambdaSyntax(lambda.GetLambdaSyntaxType());
 		return std::make_unique<BoundConstantExpression>(
-		    Value(lambda.ToString()).WithType(FunctionSignature::LambdaSourceType()));
+		    Value(expr->ToString()).WithType(FunctionSignature::LambdaSourceType()));
 	}
 	auto &list = expr->Cast<FunctionExpression>();
 	std::vector<std::unique_ptr<Expression>> elements;
@@ -313,54 +335,6 @@ std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(std::unique_ptr<P
 	FunctionBinder function_binder(binder);
 	return function_binder.BindScalarFunction(Identifier::DefaultSchema(), "list_value", std::move(elements), false,
 	                                          &binder);
-}
-
-BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, idx_t depth, CatalogEntry &func,
-                                                 const LambdaSyntaxType syntax_type) {
-	if (syntax_type == LambdaSyntaxType::LAMBDA_KEYWORD) {
-		// lambda x: x + 1 syntax.
-		return BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
-	}
-
-	auto &scalar = func.Cast<ScalarFunctionCatalogEntry>();
-	// Binding replaces the arguments with bound expressions in place, and the lambda attempt can fail after
-	// binding some of them, such as a list argument that holds a subquery: the JSON attempt binds this copy.
-	// A function without lambdas fails the attempt before binding any, so a JSON -> argument costs no copy
-	std::unique_ptr<ParsedExpression> unbound;
-	if (scalar.functions.functions.front()->GetBindLambdaCallback()) {
-		unbound = function.Copy();
-	}
-	BindResult lambda_bind_result;
-	ErrorData error;
-	try {
-		lambda_bind_result = BindLambdaFunction(function, scalar, depth);
-	} catch (const std::exception &ex) {
-		error = ErrorData(ex);
-	}
-
-	if (error.HasError()) {
-		if (error.Type() == ExceptionType::PARAMETER_NOT_RESOLVED) {
-			VerifyLambdaSyntax(syntax_type);
-		}
-		error.Throw();
-	}
-
-	if (!lambda_bind_result.HasError()) {
-		VerifyLambdaSyntax(syntax_type);
-		return lambda_bind_result;
-	}
-
-	if (unbound) {
-		// the copy's last use, so its arguments are moved
-		function.GetArgumentsMutable() = std::move(unbound->Cast<FunctionExpression>().GetArgumentsMutable());
-	}
-	auto json_bind_result = BindFunction(function, scalar, depth);
-	if (!json_bind_result.HasError()) {
-		return json_bind_result;
-	}
-
-	return BindResult(absl::StrCat("failed to bind function, either: ", lambda_bind_result.error.RawMessage(),
-	                               "\n or: ", json_bind_result.error.RawMessage()));
 }
 
 CatalogEntryLookup ExpressionBinder::BindFunction(FunctionExpression &function) {
@@ -529,16 +503,14 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 			}
 			return BindResult(std::move(result));
 		}
-		auto child = function.IsLambdaFunction();
-		if (child) {
-			auto syntax_type = child->Cast<LambdaExpression>().GetLambdaSyntaxType();
+		if (function.IsLambdaFunction()) {
 			// A lambda function consumes its argument as a LIST, so a set-returning
 			// function there has to stay scalar -- list_apply(generate_series(1, n), ...)
-			auto result = BindWithoutSetReturningExpansionImpl(
-			    *this, [&]() { return TryBindLambdaOrJson(function, depth, func, syntax_type); });
-			return result;
+			return BindWithoutSetReturningExpansionImpl(
+			    *this, [&]() { return BindLambdaFunction(function, scalar, depth); });
 		}
-		return BindFunction(function, func.get().Cast<ScalarFunctionCatalogEntry>(), depth);
+		RejectArrowLambdas(function, scalar.functions.functions.front()->GetSignature());
+		return BindFunction(function, scalar, depth);
 	}
 	case CatalogType::MACRO_ENTRY:
 		// macro function

@@ -3189,7 +3189,12 @@ def use_source(name):
 
 
 def resources_of(args, root):
-    return args.resources.resolve() if args.resources else root / RESOURCES
+    resources = args.resources.resolve() if args.resources else root / RESOURCES
+    if (resources / ".git").exists() and subprocess.run(
+            ["git", "-C", str(resources), "config", "core.sparseCheckout"], capture_output=True,
+            text=True).stdout.strip() == "true":
+        sys.exit(f"{resources} has only the directories test.py needed: run git -C {resources} sparse-checkout disable")
+    return resources
 
 
 def manifest_path(args, root):

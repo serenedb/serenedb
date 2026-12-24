@@ -49,7 +49,7 @@ if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_HOST:-}" ]] &&
 	[[ "$(curl -s -o /dev/null --max-time 3 -w '%{http_code}' "$SDB_STORE_HOST/ccache/")" != 000 ]]; then
 	storages+=("$SDB_STORE_HOST/ccache|layout=bazel")
 fi
-if [[ "$ARCH" == x86_64 && -n "${SDB_STORE_S3:-}" ]]; then
+if [[ -n "${SDB_STORE_S3:-}" ]]; then
 	port_file=$(mktemp)
 	python3 scripts/ci/ccache_s3.py --port-file "$port_file" &
 	proxy=$!

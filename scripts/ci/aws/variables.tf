@@ -68,22 +68,30 @@ variable "runner_idle_minutes" {
   default     = 3
 }
 
-variable "build_runner_labels" {
-  description = "The labels of the build jobs the AWS build VMs take when no build box took them; the A/B benchmarks, which belong on the boxes, also ask for lan."
-  type        = list(string)
-  default     = ["linux-amd64", "build"]
-}
-
-variable "build_runner_instance_types" {
-  description = "96 vCPU with 4 GiB each, since ninja compiles nproc + 2 sanitizer translation units at once; three types, since spot has one of them almost always and seldom a single one."
-  type        = list(string)
-  default     = ["m8a.24xlarge", "m7a.24xlarge", "m6a.24xlarge"]
-}
-
-variable "build_runners_maximum_count" {
-  description = "Build VMs that may run at once: two fit the spot vCPU quota beside a full test pool."
-  type        = number
-  default     = 2
+variable "build_pools" {
+  description = <<-EOT
+    The AWS build VMs of each architecture, which take the build jobs no build box took: their labels (the
+    benchmarks of the boxes also ask for lan, so they never land here), 4 GiB per vCPU, since ninja compiles nproc + 2
+    sanitizer translation units at once, three types, since spot has one of them almost always and seldom a single one,
+    and how many may run at once beside a full test pool in the spot vCPU quota.
+  EOT
+  type = map(object({
+    labels         = list(string)
+    instance_types = list(string)
+    maximum_count  = number
+  }))
+  default = {
+    x64 = {
+      labels         = ["linux-amd64", "build"]
+      instance_types = ["m8a.24xlarge", "m7a.24xlarge", "m6a.24xlarge"]
+      maximum_count  = 2
+    }
+    arm64 = {
+      labels         = ["linux-arm64", "build"]
+      instance_types = ["m8g.24xlarge", "m8g.16xlarge", "m7g.16xlarge"]
+      maximum_count  = 1
+    }
+  }
 }
 
 variable "build_runner_idle_minutes" {

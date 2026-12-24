@@ -96,18 +96,20 @@ module "runners" {
           }]
         })
       }
-      build = {
+    },
+    {
+      for arch, pool in var.build_pools : "build-${arch}" => {
         matcherConfig = {
-          labelMatchers = [var.build_runner_labels]
+          labelMatchers = [pool.labels]
           exactMatch    = true
         }
         runner_config = merge(local.runner, {
-          runner_architecture                  = "x64"
-          ami                                  = local.ami.x64
-          runner_extra_labels                  = var.build_runner_labels
+          runner_architecture                  = arch
+          ami                                  = local.ami[arch]
+          runner_extra_labels                  = pool.labels
           runner_name_prefix                   = "aws-build-"
-          instance_types                       = var.build_runner_instance_types
-          runners_maximum_count                = var.build_runners_maximum_count
+          instance_types                       = pool.instance_types
+          runners_maximum_count                = pool.maximum_count
           minimum_running_time_in_minutes      = var.build_runner_idle_minutes
           scale_down_idle_confirmation_seconds = var.build_runner_idle_minutes * 60
           delay_webhook_event                  = var.build_box_wait_seconds

@@ -71,7 +71,7 @@ static void WriteOverloadComments(std::string &out, std::string_view name, const
 		if (comment.IsNull() || absl::c_linear_search(overload->types, LogicalType::UNKNOWN)) {
 			continue;
 		}
-		absl::StrAppend(&out, "COMMENT ON ", overload->is_procedure ? "PROCEDURE " : "FUNCTION ", name, "(",
+		absl::StrAppend(&out, "COMMENT ON FUNCTION ", name, "(",
 		                absl::StrJoin(overload->types, ", ",
 		                              [](std::string *types, const LogicalType &type) {
 			                              *types += TypeExpression::ToSQL(type);

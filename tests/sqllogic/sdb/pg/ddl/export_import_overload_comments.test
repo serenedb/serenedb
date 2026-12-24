@@ -26,7 +26,7 @@ CREATE FUNCTION f(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
 
 
 statement ok
-CREATE FUNCTION f(s.mood, "char") RETURNS int LANGUAGE sql AS 'SELECT 1';
+CREATE FUNCTION f(feeling s.mood, letter "char") RETURNS int LANGUAGE sql AS 'SELECT 1';
 
 
 statement ok

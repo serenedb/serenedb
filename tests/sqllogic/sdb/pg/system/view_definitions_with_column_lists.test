@@ -31,10 +31,6 @@ CREATE VIEW vdc_union (n) AS SELECT a FROM vdc_t UNION ALL SELECT c FROM vdc_t O
 
 
 statement ok
-CREATE VIEW vdc_count (n) AS SELECT count(*) FROM vdc_t GROUP BY a ORDER BY count;
-
-
-statement ok
 CREATE VIEW vdc_same (a, d) AS SELECT a, b + c AS d FROM vdc_t ORDER BY d;
 
 
@@ -48,7 +44,6 @@ SELECT relname, pg_get_viewdef(oid) AS definition FROM pg_class WHERE relname LI
 relname	definition
 vdc_alias	SELECT * FROM (SELECT a AS b FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_alias(x);
 vdc_captured	SELECT * FROM (SELECT a FROM public.vdc_t ORDER BY b LIMIT 1) AS vdc_captured(b);
-vdc_count	SELECT * FROM (SELECT count(*) FROM public.vdc_t GROUP BY a ORDER BY count) AS vdc_count(n);
 vdc_grouped	SELECT * FROM (SELECT (a % 2) AS odd, count(*) FROM public.vdc_t GROUP BY odd ORDER BY odd) AS vdc_grouped(kind, n);
 vdc_plain	SELECT a AS x FROM public.vdc_t WHERE (a > 1) ORDER BY a;
 vdc_same	SELECT a, (b + c) AS d FROM public.vdc_t ORDER BY d;

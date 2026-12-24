@@ -280,7 +280,7 @@ std::unique_ptr<CreateInfo> TypeCatalogEntry::GetInfo(CatalogTransaction transac
 		if (const auto collation = StringType::GetCollation(user_type); collation != base_collation) {
 			info.collation = std::string(collation);
 		}
-		info.type = WithoutDomain(user_type);
+		info.type = base ? WithCatalogOid(user_type, base->oid) : WithoutDomain(user_type);
 		if (!base && info.type.id() == LogicalTypeId::VARCHAR && !info.type.HasAlias()) {
 			info.type = LogicalType::VARCHAR;
 		}

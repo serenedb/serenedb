@@ -1910,12 +1910,10 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   irs::containers::FlatHashSet<irs::field_id>& analyzed_fields,
-  duckdb::ClientContext& context) {
+  duckdb::ClientContext& context, connector::FilterScorers* scorers) {
   auto root = std::make_unique<irs::BooleanFilter>();
-  connector::FilterScorers scorers;
   if (!TryClaimIResearchConjunct(*root, conjunct, getter, expr_getter, context,
-                                 &scorers) ||
-      !scorers.empty()) {
+                                 scorers)) {
     return nullptr;
   }
   irs::Filter::ptr one = std::move(root);
@@ -1988,9 +1986,10 @@ bool TsDictFacetPushdown::WhereOk() {
           }
           need_acceptor = true;
         }
+        connector::FilterScorers scorers;
         auto one = ClaimOptimizedConjunct(expr, getter, expr_getter,
-                                          analyzed_fields, _context);
-        if (!one) {
+                                          analyzed_fields, _context, &scorers);
+        if (!one || !scorers.empty()) {
           return false;
         }
         if (need_acceptor && !IsCompilableAcceptorOn(*one, acceptor_field)) {
@@ -2205,7 +2204,7 @@ class TsDictFilterClaim {
     const connector::ExpressionGetter& e_getter) const {
     return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter),
                                   Uncapping(e_getter), _getters.analyzed_fields,
-                                  _context);
+                                  _context, nullptr);
   }
 
   void RouteConjuncts() {

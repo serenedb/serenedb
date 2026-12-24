@@ -2739,6 +2739,42 @@ SELECT ts_dict_agg(body) FROM score_vec_idx
 WHERE body @@ ts_phrase('fox')::score('raw_tf()');
 
 
+# Grouping by an indexed column still scores the rows for a condition on the score.
+query
+SELECT body, count(*) FROM score_vec_idx t
+WHERE body @@ ts_phrase('fox')::score('constant(2)') AND BM25(t.tableoid) >= 2 GROUP BY body ORDER BY body;
+----
+body	count
+lazy dog fox	1
+quick brown fox	1
+
+
+statement ok
+CREATE TABLE score_group(k VARCHAR, n INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO score_group VALUES ('a', 1), ('a', 2), ('b', 1), ('c', 3);
+
+
+statement ok
+CREATE INDEX score_group_idx ON score_group USING inverted(k, n);
+
+
+query
+SELECT k, count(*) AS c FROM score_group_idx t
+WHERE ((n = 1)::score('constant(2)') OR (k = 'a')::score('constant(1)')) AND BM25(t.tableoid) >= 2
+GROUP BY k ORDER BY k;
+----
+k	c
+a	1
+b	1
+
+
+statement ok
+DROP TABLE score_group;
+
+
 statement ok
 DROP TABLE score_vec;
 

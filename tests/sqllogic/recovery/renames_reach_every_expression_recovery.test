@@ -86,7 +86,7 @@ connection after_replay
 statement error
 INSERT INTO rrer_b.calls (a) VALUES (-1);
 ----
-<REGEX>:(?s).*violates check constraint "calls_a_check".*
+db error: ERROR: CHECK constraint failed on table "calls" with expression CHECK(rrer_b.pos(a))
 
 
 connection after_replay

@@ -160,7 +160,7 @@ public:
 
 public:
 	bool operator==(const SubDependency &other) const {
-		return other.alter == alter && other.name == name;
+		return other.alter == alter && IdentifierEquality(true)(other.name, name);
 	}
 
 public:

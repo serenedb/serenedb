@@ -177,6 +177,11 @@ std::vector<Edge> Sorted(std::vector<Edge> edges) {
   return edges;
 }
 
+bool SamePart(const Edge& lhs, const Edge& rhs) {
+  return lhs.part == rhs.part &&
+         lhs.name.GetIdentifierName() == rhs.name.GetIdentifierName();
+}
+
 std::string DescribeDependent(duckdb::ClientContext& context,
                               const Edge& edge) {
   switch (edge.part) {
@@ -253,11 +258,11 @@ std::vector<Edge> DirectDependents(duckdb::CatalogTransaction transaction,
               continue;
             }
             for (const auto& part : dependency.subdependencies) {
-              const auto kind = PartOf(part.alter);
-              if (absl::c_none_of(parts, [&](const Edge& edge) {
-                    return edge.part == kind && edge.name == part.name;
+              const Edge edge{&member, &subject, PartOf(part.alter), part.name};
+              if (absl::c_none_of(parts, [&](const Edge& known) {
+                    return SamePart(known, edge);
                   })) {
-                parts.push_back({&member, &subject, kind, part.name});
+                parts.push_back(edge);
               }
             }
           }
@@ -383,9 +388,7 @@ class Closure {
       if (edge.part != Part::Whole && edge.part != Part::Owned) {
         if (absl::c_none_of(edges, [&](const Edge& known) {
               return known.dependent->oid == edge.dependent->oid &&
-                     known.part == edge.part &&
-                     known.name.GetIdentifierName() ==
-                       edge.name.GetIdentifierName();
+                     SamePart(known, edge);
             })) {
           edges.push_back(edge);
         }

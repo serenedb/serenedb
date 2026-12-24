@@ -43,6 +43,27 @@ id	a	b
 1	9	1
 
 
+# A field of the proposed row has the type of the column in every spelling.
+statement ok
+CREATE TABLE ocw_field (k INT PRIMARY KEY, s STRUCT(f INT), a INT, b INT, c INT);
+
+
+statement ok
+INSERT INTO ocw_field VALUES (1, {'f': 1}, 0, 0, 0);
+
+
+query
+INSERT INTO ocw_field SELECT 1, {'f': 2.6}, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = excluded.s.f * 10, b = (excluded.s).f * 10, c = excluded.s['f'] * 10 WHERE excluded.s.f = (excluded.s).f RETURNING a, b, c;
+----
+a	b	c
+30	30	30
+
+
+statement ok
+DROP TABLE ocw_field;
+
+
 # Every proposed row takes one number, also the one that becomes an update, and the row that is
 # inserted has the number that was proposed.
 statement ok

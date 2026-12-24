@@ -70,6 +70,22 @@ using sdb::catalog::VisitTree;
                           name, "\" refers to"));
 }
 
+void ListColumns(MergeIntoAction& action, std::span<const Identifier> columns,
+                 std::span<const std::unique_ptr<ParsedExpression>> values) {
+  if (action.action_type == MergeActionType::MERGE_UPDATE) {
+    action.update_info = std::make_unique<UpdateSetInfo>();
+  }
+  const auto& set = action.update_info;
+  auto& names = set ? set->columns : action.insert_columns;
+  auto& expressions = set ? set->expressions : action.expressions;
+  names.assign(columns.begin(), columns.end());
+  expressions.reserve(values.size());
+  for (const auto& value : values) {
+    expressions.push_back(value->Copy());
+  }
+  action.column_order = InsertColumnOrder::INSERT_BY_POSITION;
+}
+
 template<typename Tree>
 void NumberTree(DefinitionRecorder& recorder, Tree& tree) {
   const auto expression = [&](ParsedExpression& node) {
@@ -320,6 +336,13 @@ void DefinitionRecorder::JoinColumns(uint32_t node,
 void DefinitionRecorder::InsertColumns(uint32_t node,
                                        std::vector<Identifier> columns) {
   _answers[node].insert_columns = std::move(columns);
+}
+
+void DefinitionRecorder::MergeColumns(
+  uint32_t node, std::vector<Identifier> columns,
+  std::vector<std::unique_ptr<ParsedExpression>> values) {
+  InsertColumns(node, std::move(columns));
+  Arguments(node, std::move(values));
 }
 
 void DefinitionRecorder::NameInList(uint32_t node,
@@ -680,8 +703,14 @@ void DefinitionRecorder::WriteNode(QueryNode& node) {
     }
     case QueryNodeType::MERGE_QUERY_NODE: {
       auto& merge = node.Cast<MergeQueryNode>();
+      const auto& answer = _answers[merge.target->node];
       for (auto& [_, actions] : merge.actions) {
         for (auto& action : actions) {
+          if (answer.insert_columns &&
+              action->column_order == InsertColumnOrder::INSERT_BY_NAME) {
+            ListColumns(*action, *answer.insert_columns, answer.arguments);
+            continue;
+          }
           WriteNames(merge.target->node, action->insert_columns);
           if (action->update_info) {
             WriteNames(merge.target->node, action->update_info->columns);

@@ -64,7 +64,7 @@ query
 SELECT proname, oidvectortypes(proargtypes) AS arguments, proisstrict FROM pg_proc WHERE pronamespace = 'mst'::regnamespace ORDER BY proname, arguments;
 ----
 proname	arguments	proisstrict
-mst_named	unknown, integer	t
+mst_named	unknown, unknown	t
 mst_one	unknown	t
 mst_rows	unknown	t
 mst_two	integer	t

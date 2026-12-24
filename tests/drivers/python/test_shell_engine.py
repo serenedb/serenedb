@@ -298,22 +298,26 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
-def test_the_oldest_database_takes_over_from_a_dropped_default() -> None:
-    create = "SELECT attached_db_type AS ran_in FROM create_external_resource('r@local');\n"
+def test_a_job_runs_in_the_database_it_was_created_from() -> None:
+    noted = "SELECT count(*) AS noted, max(ran_in) AS ran_in FROM second.public.notes;\n"
     rows = _rows(
+        "CREATE DATABASE first;\n"
         "CREATE DATABASE second;\n"
-        + "".join(f"CREATE DATABASE later_{i};\n" for i in range(6))
-        + "USE later_0;\n"
-        "CREATE MACRO second.public.made(p) AS TABLE SELECT MAP {'id': 'r'} AS handle;\n"
-        "CREATE MACRO second.public.ready(h) AS TABLE SELECT 'ready' AS state,"
-        " MAP {'uri': 'x', 'attached_db_type': current_database()} AS result;\n"
-        "CALL register_external_resource_type('r@local', kind := 'catalog',"
-        " create_function := 'second.public.made', status_function := 'second.public.ready');\n"
-        + create
-        + "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE postgres;\n"
-        "EXECUTE JOB second.public.drop_it;\n"
-        + create)
-    assert [row for name, row in zip(rows, rows[1:]) if name == ["ran_in"]] == [["postgres"], ["second"]]
+        "CREATE DATABASE third;\n"
+        "USE third;\n"
+        "CREATE TABLE second.public.notes (ran_in TEXT);\n"
+        "CREATE JOB second.public.note EVERY INTERVAL '1 day' SUSPENDED AS"
+        " INSERT INTO second.public.notes SELECT current_database();\n"
+        "CREATE JOB second.public.drop_it EVERY INTERVAL '1 day' SUSPENDED AS DROP DATABASE first;\n"
+        "USE second;\n"
+        "EXECUTE JOB note;\n"
+        + noted
+        + "EXECUTE JOB drop_it;\n"
+        "EXECUTE JOB note;\n"
+        + noted
+        + "SELECT count(*) AS n FROM sdb_databases() WHERE database_name IN ('first', 'second', 'third');\n")
+    assert [row for name, row in zip(rows, rows[1:]) if name == ["noted", "ran_in"]] == [["1", "third"], ["2", "third"]]
+    assert rows[-1] == ["2"]
 
 
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:

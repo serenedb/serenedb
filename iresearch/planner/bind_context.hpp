@@ -67,6 +67,7 @@ struct UsingColumnSet {
 
 struct StarItem {
   const QualifiedName& table;
+  const QualifiedName& known_as;
   const Identifier& column;
   const Binding* binding = nullptr;
   idx_t position = 0;
@@ -168,6 +169,8 @@ class BindContext {
                                                ExpressionBinder* reader);
 
  private:
+  auto Meant(const QualifiedNameView& table) const;
+
   struct RowMark {
     TableIndex table;
     Identifier alias;

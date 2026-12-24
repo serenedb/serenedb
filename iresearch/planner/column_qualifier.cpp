@@ -164,7 +164,7 @@ std::unique_ptr<ParsedExpression> RowOf(const Binding& binding) {
   const auto& keys = binding.GetColumnNames();
   if (binding.row_is_value) {
     auto value = ColumnRefExpression::Resolved(keys.front(), alias);
-    value->SetAlias(alias.name);
+    value->SetAlias(binding.KnownAs().name);
     return value;
   }
   const auto& shown = binding.GetColumnDisplayNames();
@@ -403,7 +403,8 @@ ColumnQualifier::Resolved ColumnQualifier::ResolveQualified(
     const int rank = [&] {
       int found = 0;
       for (const auto& known : scope.GetBindingsList()) {
-        if (known->GetBindingAlias().EndsWith(table)) {
+        if (known->GetBindingAlias().EndsWith(table) ||
+            known->function.EndsWith(table)) {
           return 2;
         }
         if (known->GetAlias() == table.name) {

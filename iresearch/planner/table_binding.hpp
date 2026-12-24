@@ -101,6 +101,9 @@ struct Binding {
 
   const Identifier& GetAlias() const { return alias.name; }
   const QualifiedName& GetBindingAlias() const { return alias; }
+  const QualifiedName& KnownAs() const {
+    return function.empty() ? alias : function;
+  }
   BindingType GetBindingType() const { return binding_type; }
   TableIndex GetIndex() const { return index; }
   const std::vector<LogicalType>& GetColumnTypes() const { return types; }
@@ -147,6 +150,7 @@ struct Binding {
   uint32_t from_item = 0;
   TableIndex index;
   QualifiedName alias;
+  QualifiedName function;
   std::vector<LogicalType> types;
   ColumnNames names;
   NameIndex name_index;

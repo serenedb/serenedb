@@ -425,6 +425,16 @@ i	label
 1	#1
 2	#2
 
+# DOCS_TEST: example_052
+
+# DOCS_TEST_BODY
+
+query
+SELECT numbered.label, evens.evens FROM numbered(2) JOIN evens(4) ON evens.evens = numbered.i;
+----
+label	evens
+#2	2
+
 # DOCS_TEST: example_039
 
 # DOCS_TEST_BODY

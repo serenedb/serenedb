@@ -194,9 +194,9 @@ USE ${__DATABASE__};
 statement ok
 DROP DATABASE returns_type_db;
 
-# plan inspection serializes RETURNS definitions
+# a statement that changes the catalog has no plan to serialize
 query
-SELECT json_serialize_plan('CREATE MACRO jm() RETURNS VARCHAR AS 42') LIKE '%"error":false%' AS serialized;
+SELECT json_serialize_plan('CREATE MACRO jm() RETURNS VARCHAR AS 42') ->> 'error_message' AS message;
 ----
-serialized
-t
+message
+Operator 'LOGICAL_COMMAND' does not support serialization

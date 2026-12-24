@@ -94,10 +94,10 @@ std::unique_ptr<QueryNode> OneRowOf(std::unique_ptr<QueryNode> rows) {
 }
 
 std::unique_ptr<QueryNode> WithResultNames(std::unique_ptr<QueryNode> rows,
-                                           const Object& function) {
-  const auto& name = function.header.name;
-  auto from = TableOf(std::move(rows), Identifier{name});
-  for (const auto& column : function.As<FunctionDefinition>().result) {
+                                           const FunctionDefinition& function,
+                                           const Identifier& name) {
+  auto from = TableOf(std::move(rows), name);
+  for (const auto& column : function.result) {
     from->column_name_alias.emplace_back(column.name.empty() ? name
                                                              : column.name);
   }
@@ -194,18 +194,19 @@ UnfoldedQuery Binder::UnfoldRoutine(
   }
   const auto& function = *chosen.function;
   const auto& definition = function.As<FunctionDefinition>();
+  const auto& name = call.FunctionName();
   const bool is_procedure =
     definition.type == FunctionDefinition::Type::Procedure;
   if (is_procedure && !allow_procedure_call) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG(call.FunctionName(), "() is a procedure"),
+                    ERR_MSG(name, "() is a procedure"),
                     ERR_HINT("To call a procedure, use CALL."),
                     CURSOR_POS(location));
   }
   if (!is_procedure && allow_procedure_call &&
       !sdb::catalog::IsBuiltin(function.header.oid)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG(call.FunctionName(), "() is not a procedure"),
+                    ERR_MSG(name, "() is not a procedure"),
                     ERR_HINT("To call a function, use SELECT."),
                     CURSOR_POS(location));
   }
@@ -221,7 +222,6 @@ UnfoldedQuery Binder::UnfoldRoutine(
     binder.FoldArguments(arguments);
     if (own_scope ? NeedCaller(binder, body_scope, arguments)
                   : binder.RunsOutside(arguments)) {
-      const Identifier name{function.header.name};
       const Identifier values{
         absl::StrCat(DummyBinding::VALUES_NAME,
                      global_binder_state->shared_macro_arguments++)};
@@ -275,8 +275,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
       }
       const bool is_named =
         !definition.result.empty() && !definition.result.front().name.empty();
-      value->SetAlias(is_named ? definition.result.front().name
-                               : function.header.name);
+      value->SetAlias(is_named ? definition.result.front().name : name);
     }
     node = SelectNode::Of(std::move(value), std::make_unique<EmptyTableRef>());
     if (body.from_query) {
@@ -293,7 +292,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
                       ref.in_select_list);
   }
   if (body.query && !definition.result.empty()) {
-    node = WithResultNames(std::move(node), function);
+    node = WithResultNames(std::move(node), definition, name);
   }
   return result;
 }
@@ -352,6 +351,10 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
     ref.alias.empty() ? Identifier{absl::StrCat("unnamed_query", index.index)}
                       : ref.alias,
     ref.column_name_alias, query);
+  if (ref.alias.empty()) {
+    binding.function =
+      ref.function->Cast<FunctionExpression>().FunctionName();
+  }
   binding.row_is_value =
     query.types.size() == 1 && !with_ordinality && !returns_row &&
     (ref.in_select_list ||

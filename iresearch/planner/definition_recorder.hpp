@@ -82,6 +82,8 @@ class DefinitionRecorder final {
                   const Identifier& name);
   void JoinColumns(uint32_t node, std::vector<Identifier> columns);
   void InsertColumns(uint32_t node, std::vector<Identifier> columns);
+  void MergeColumns(uint32_t node, std::vector<Identifier> columns,
+                    std::vector<std::unique_ptr<ParsedExpression>> values);
 
   uint32_t DotCall(uint32_t node);
   void Arguments(uint32_t node,

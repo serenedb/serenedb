@@ -32,13 +32,14 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 
 	const auto alias_index = item.position;
 	if (alias_index >= node.bound_column_count) {
-		result = BindInEnclosingScope(colref, depth, expr_ptr, {});
-		if (!result.HasError()) {
-			return true;
+		const BinderException undefined("Column %s referenced that exists in the SELECT clause - but this column "
+		                                "cannot be referenced before it is defined",
+		                                alias_name);
+		result = BindInEnclosingScope(colref, depth, expr_ptr, ErrorData(undefined));
+		if (result.HasError()) {
+			throw undefined;
 		}
-		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "
-		                      "cannot be referenced before it is defined",
-		                      alias_name);
+		return true;
 	}
 
 	if (depth == 0 && node.lateral_aliases_by_value && !inside_window && !inside_aggregate &&

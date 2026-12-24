@@ -77,6 +77,16 @@ bool FixesResultTypes(const PreparedStatementData& prepared,
          });
 }
 
+bool HaveSameColumns(const PreparedStatementData& before,
+                     const PreparedStatementData& after) {
+  const auto returns_rows = [](const PreparedStatementData& statement) {
+    return statement.properties.return_type ==
+           StatementReturnType::QUERY_RESULT;
+  };
+  return (!returns_rows(before) && !returns_rows(after)) ||
+         before.types == after.types;
+}
+
 BoundParameterData Evaluate(Binder& binder,
                             std::unique_ptr<ParsedExpression>& argument) {
   const bool is_literal =
@@ -265,7 +275,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     return true;
   };
   const auto changes_result = [&] {
-    return prepared->types != stored->types &&
+    return !HaveSameColumns(*stored, *prepared) &&
            FixesResultTypes(*stored, arguments);
   };
   bool is_custom = stored->RequireRebind(context, arguments);
@@ -290,7 +300,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         parameter->second->return_type == argument.wanted;
       if (is_wanted_still ||
           (stored->properties.bound_all_parameters &&
-           prepared->types != stored->types) ||
+           !HaveSameColumns(*stored, *prepared)) ||
           (!argument.has_cast && HasFailingCast(*plan))) {
         argument.error.Throw();
       }

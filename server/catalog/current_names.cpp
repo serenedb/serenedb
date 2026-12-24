@@ -180,6 +180,13 @@ const duckdb::BaseTableRef* AsTable(const duckdb::TableRef* relation) {
            : nullptr;
 }
 
+const duckdb::TableFunctionRef* AsFunction(const duckdb::TableRef* relation) {
+  return relation &&
+             relation->type == duckdb::TableReferenceType::TABLE_FUNCTION
+           ? &relation->Cast<duckdb::TableFunctionRef>()
+           : nullptr;
+}
+
 const duckdb::BaseTableRef* TargetOf(const duckdb::QueryNode& node) {
   switch (node.type) {
     using enum duckdb::QueryNodeType;
@@ -435,6 +442,7 @@ class CurrentNames final {
 
   void Write(duckdb::ParsedExpression& node);
   void Write(std::unique_ptr<duckdb::TableRef>& node);
+  void Write(duckdb::TableFunctionRef& ref) const;
   void Write(duckdb::QueryNode& node);
   void Write(duckdb::ColumnRefExpression& reference);
   void Write(duckdb::LambdaExpression& lambda);
@@ -462,6 +470,11 @@ class CurrentNames final {
     return table.reference || table.seen.columns.empty()
              ? ReferencedRelation(_view, table.reference)
              : _around;
+  }
+  bool IsRenamed(const duckdb::TableFunctionRef& ref) const {
+    const auto& call = ref.function->Cast<duckdb::FunctionExpression>();
+    return NameOf(_printer, call.reference, call.GetQualifiedName()).name !=
+           call.FunctionName();
   }
   const Item* ItemOf(const duckdb::TableRef& node) const {
     const auto it = _item_of.find(&node);
@@ -1073,6 +1086,10 @@ bool CurrentNames::Decide() {
 void CurrentNames::NameItems() {
   irs::containers::FlatHashMap<std::string_view, Oid> known;
   for (const auto& item : _items) {
+    if (const auto* called = AsFunction(item.node);
+        called && called->alias.empty() && IsRenamed(*called)) {
+      item.scope->aliases.push_back(item.known_name);
+    }
     const auto* table = AsTable(item.node);
     if (!table) {
       continue;
@@ -1080,7 +1097,8 @@ void CurrentNames::NameItems() {
     const auto* relation = item.relation;
     const std::string_view name =
       relation ? relation->header.name : table->seen.name;
-    if (!table->alias.empty() && table->alias != name) {
+    if (item.known_name != name &&
+        (!table->alias.empty() || _qualifiers.contains(item.known_name))) {
       item.scope->aliases.push_back(item.known_name);
     }
     const auto oid = relation ? relation->header.oid : Oid{0};
@@ -1640,7 +1658,28 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   return list;
 }
 
+void CurrentNames::Write(duckdb::TableFunctionRef& ref) const {
+  const auto* item = ItemOf(ref);
+  if (!item || !ref.alias.empty()) {
+    return;
+  }
+  const auto& name = item->known_name;
+  const auto& call = ref.function->Cast<duckdb::FunctionExpression>();
+  const bool is_renamed = call.FunctionName() != name;
+  const bool is_taken =
+    absl::c_any_of(item->scope->items, [&](const Item* other) {
+      return other->name == name && other->known_name != name;
+    });
+  if (is_renamed || is_taken) {
+    ref.alias = Identifier{name};
+  }
+}
+
 void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
+  if (node->type == duckdb::TableReferenceType::TABLE_FUNCTION) {
+    Write(node->Cast<duckdb::TableFunctionRef>());
+    return;
+  }
   if (node->type == duckdb::TableReferenceType::MATCH_RECOGNIZE) {
     _printer.Shorten(
       node->Cast<duckdb::MatchRecognizeRef>().config->order_by_expressions);

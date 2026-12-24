@@ -59,7 +59,7 @@ std::string DistinctName(const QualifiedName& table,
   if (table.name != other.name) {
     return SQLIdentifier::ToString(table.name);
   }
-  if (table.schema != other.schema) {
+  if (table.schema != other.schema && !table.schema.empty()) {
     return absl::StrCat(SQLIdentifier::ToString(table.schema), ".",
                         SQLIdentifier::ToString(table.name));
   }
@@ -128,7 +128,8 @@ std::vector<SpelledColumn> OtherSpellings(const StarExpression& star,
     for (const auto* item : known->second) {
       if (written.table.empty()
             ? item->is_merged
-            : !item->table.empty() && !item->table.EndsWith(written.table)) {
+            : !item->known_as.empty() &&
+                !item->known_as.EndsWith(written.table)) {
         continue;
       }
       if (item->column == written.column) {
@@ -165,7 +166,7 @@ class StarList final {
       return false;
     }
     const auto entry =
-      excluded.find(QualifiedColumnName{item.table, item.column});
+      excluded.find(QualifiedColumnName{item.known_as, item.column});
     if (entry == excluded.end()) {
       return false;
     }
@@ -185,9 +186,7 @@ class StarList final {
           return is_named;
         }
         expression = entry->second->Copy();
-        expression->SetAlias(entry->first);
-        source.name = entry->first;
-        source.key.clear();
+        expression->SetAlias(source.name);
         source.column = 0;
         source.node = 0;
       }
@@ -195,7 +194,7 @@ class StarList final {
     const auto& renamed = _star.RenameList();
     if (!renamed.empty()) {
       const auto entry =
-        renamed.find(QualifiedColumnName{item.table, item.column});
+        renamed.find(QualifiedColumnName{item.known_as, item.column});
       if (entry != renamed.end()) {
         is_named = true;
         expression->SetAlias(entry->second);
@@ -319,6 +318,16 @@ PaddedSide FindPaddedSide(LogicalOperator& op, TableIndex table) {
 
 }  // namespace
 
+auto BindContext::Meant(const QualifiedNameView& table) const {
+  const bool is_alias = absl::c_any_of(bindings_list, [&](const auto& binding) {
+    return binding->GetBindingAlias().EndsWith(table);
+  });
+  return [table, is_alias](const Binding& binding) {
+    const auto& name = is_alias ? binding.GetBindingAlias() : binding.function;
+    return name.EndsWith(table);
+  };
+}
+
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set) {
   if (!set.primary.table.empty()) {
     return ColumnRefExpression::Resolved(set.primary.name, set.primary.table);
@@ -395,11 +404,12 @@ Identifier BindContext::OtherSpelling(const SoughtColumn& sought,
   }
   optional_ptr<UsingColumnSet> set;
   bool is_ambiguous = false;
+  const auto is_meant = Meant(table);
   for (const auto& binding : bindings_list) {
-    const auto& alias = binding->GetBindingAlias();
-    if (!table.name.empty() && !alias.EndsWith(table)) {
+    if (!table.name.empty() && !is_meant(*binding)) {
       continue;
     }
+    const auto& alias = binding->GetBindingAlias();
     const auto match = binding->OtherSpelling(sought);
     if (match && !HasCapital(match.name)) {
       return Identifier{match.name};
@@ -552,7 +562,7 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
-    candidates.push_back(NameLike(table, binding->GetBindingAlias()));
+    candidates.push_back(NameLike(table, binding->KnownAs()));
   }
   const auto name = NameLike(table, table);
   return ErrorData(
@@ -565,18 +575,21 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
 
 ErrorData BindContext::NotFound(const QualifiedNameView& table,
                                 const Identifier& column) const {
-  const auto found = absl::c_find_if(bindings_list, [&](const auto& binding) {
-    return binding->GetBindingAlias().EndsWith(table);
-  });
+  const auto is_meant = Meant(table);
+  const auto found =
+    absl::c_find_if(bindings_list, [&](const auto& binding) {
+      return is_meant(*binding);
+    });
   return found == bindings_list.end() ? NotFound(table)
                                       : (*found)->ColumnNotFoundError(column);
 }
 
 void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
   std::vector<const QualifiedName*> tables;
+  const auto is_meant = Meant(table);
   for (const auto& binding : bindings_list) {
-    if (binding->GetBindingAlias().EndsWith(table)) {
-      tables.push_back(&binding->GetBindingAlias());
+    if (is_meant(*binding)) {
+      tables.push_back(&binding->KnownAs());
     }
   }
   const auto written = NameLike(table, table);
@@ -615,9 +628,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
                                               const SoughtColumn& column) {
   SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
+  const auto is_meant = Meant(table);
   for (const auto& binding : bindings_list) {
-    if (!binding->GetBindingAlias().EndsWith(table) ||
-        !binding->NameOf(column)) {
+    if (!is_meant(*binding) || !binding->NameOf(column)) {
       continue;
     }
     if (result) {
@@ -631,8 +644,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table,
 optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
   SDB_ASSERT(!table.name.empty());
   Binding* result = nullptr;
+  const auto is_meant = Meant(table);
   for (const auto& binding : bindings_list) {
-    if (!binding->GetBindingAlias().EndsWith(table)) {
+    if (!is_meant(*binding)) {
       continue;
     }
     if (result) {
@@ -672,8 +686,9 @@ NearestTable BindContext::FindNearest(const QualifiedNameView& table) {
   NearestTable nearest;
   FindInScopes([&](BindContext& scope) {
     optional_ptr<Binding> found;
+    const auto is_meant = scope.Meant(table);
     for (const auto& binding : scope.bindings_list) {
-      if (binding->GetBindingAlias().EndsWith(table)) {
+      if (is_meant(*binding)) {
         nearest = {&scope.binder, found ? nullptr : binding.get()};
         found = binding.get();
       }
@@ -847,6 +862,9 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       binder.NoteStar(table);
     }
     const auto& alias = table.GetBindingAlias();
+    const auto& known_as =
+      !table.function.empty() && Meant(table.function)(table) ? table.function
+                                                              : alias;
     const auto& names = table.GetColumnNames();
     const auto* relation =
       star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
@@ -857,6 +875,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
           !(relation && relation->columns[i].generated)) {
         items.push_back({
           .table = alias,
+          .known_as = known_as,
           .column = names[i],
           .binding = &table,
           .position = i,
@@ -876,6 +895,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     SDB_ASSERT(table);
     items.push_back({
       .table = known.table,
+      .known_as = known.table,
       .column = known.name,
       .binding = table.get(),
       .position = table->GetBindingIndex(known.name),
@@ -953,7 +973,8 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
   const QualifiedName no_table;
   for (const auto& [field, _] : StructType::GetChildTypes(type)) {
-    items.push_back({.table = no_table, .column = field});
+    items.push_back(
+      {.table = no_table, .known_as = no_table, .column = field});
   }
   auto path = binding->GetBindingAlias().Parts();
   path.push_back(std::move(column.name));

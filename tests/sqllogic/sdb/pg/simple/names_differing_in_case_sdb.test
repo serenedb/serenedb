@@ -38,6 +38,39 @@ A	a	b
 
 
 statement ok
+TRUNCATE r_csv;
+
+
+statement ok
+COPY r_csv (a, "A", b) FROM '${__TEST_DIR__}/ndc_csv' (FORMAT csv);
+
+
+query
+SELECT * FROM r_csv ORDER BY b;
+----
+A	a	b
+20	1	3
+10	2	6
+1	5	7
+
+
+query
+SELECT * FROM t MATCH_RECOGNIZE (ORDER BY b MEASURES first("A") AS first_upper, first(a) AS first_lower, last("A") AS last_upper, last(a) AS last_lower PATTERN (x+) DEFINE x AS true);
+----
+first_upper	first_lower	last_upper	last_lower
+1	20	5	1
+
+
+query
+SELECT * FROM t MATCH_RECOGNIZE (PARTITION BY "A" ORDER BY b MEASURES first(a) AS lower PATTERN (x+) DEFINE x AS true) ORDER BY lower;
+----
+A	lower
+5	1
+2	10
+1	20
+
+
+statement ok
 COPY t TO '${__TEST_DIR__}/ndc_json' (FORMAT json);
 
 

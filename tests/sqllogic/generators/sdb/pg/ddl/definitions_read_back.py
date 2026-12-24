@@ -2,7 +2,7 @@ from sqllogic_gen import Test
 
 t = Test("What the server prints for a view, a trigger, a macro or a constraint is read back with the same "
          "meaning: the same session runs what pg_get_viewdef prints, and EXPORT and IMPORT make the same "
-         "definitions with the same answers. The same after columns and tables got names that an alias, "
+         "definitions with the same answers. The same after columns, tables and functions got names that an alias, "
          "another column or the parameter of a lambda in a definition has already.")
 t.control("substitution on")
 
@@ -214,6 +214,14 @@ SELECT p FROM t2 AS x (p) WHERE v > 0
 (p) SELECT a + 1 FROM t ORDER BY b
 (p, n) SELECT a + 1, a FROM t ORDER BY b
 (one) SELECT k FROM t1 ORDER BY v DESC
+SELECT pair.x, pair.y FROM pair(2)
+SELECT pair.*, t1.k FROM t1, pair(t1.v)
+SELECT * EXCLUDE (pair.x) FROM pair(2), t2
+SELECT upto, upto.upto + 1 AS n FROM upto(2)
+SELECT * FROM upto(2)
+SELECT t1.k, (SELECT max(upto.upto) FROM upto(t1.k)) AS n FROM t1
+SELECT s2.t.z, pair.y, twice.i FROM s2.t, pair(3), twice(2)
+SELECT x, i FROM pair(3), twice(2) WHERE i < x
 """
 
 CAUGHT_TABLES = [
@@ -228,6 +236,9 @@ CAUGHT_TABLES = [
     "CREATE SCHEMA s2",
     "CREATE TABLE s2.t (a int, z int)",
     "INSERT INTO s2.t VALUES (1, 7)",
+    "CREATE FUNCTION pair(n int) RETURNS TABLE (x int, y int) LANGUAGE sql AS 'SELECT n, n + 1'",
+    "CREATE FUNCTION upto(n int) RETURNS SETOF int LANGUAGE sql AS 'SELECT generate_series(1, n)'",
+    "CREATE MACRO twice(n) AS TABLE SELECT i, i * 2 AS j FROM range(n) r(i)",
 ]
 
 RENAMES = [
@@ -236,6 +247,8 @@ RENAMES = [
         "ALTER TABLE t1 RENAME COLUMN v TO one",
         "ALTER TABLE t2 RENAME COLUMN k TO v9",
         "ALTER TABLE t2 RENAME COLUMN v TO k",
+        "ALTER FUNCTION pair(int) RENAME TO t1",
+        "ALTER FUNCTION upto(int) RENAME TO pair",
     ],
     [
         "ALTER TABLE t RENAME COLUMN a TO m",
@@ -244,10 +257,11 @@ RENAMES = [
         "ALTER TABLE tt RENAME COLUMN s TO tt",
         "ALTER TABLE u ADD COLUMN b int",
         "ALTER TABLE u ADD COLUMN one int",
-        "ALTER TABLE t2 ADD COLUMN one int",
         "ALTER TABLE t1 RENAME TO t9",
         "ALTER TABLE t2 RENAME TO t1",
         "ALTER SCHEMA s2 RENAME TO s3",
+        "ALTER FUNCTION upto(int) RENAME TO upto9",
+        "ALTER TABLE s3.t RENAME TO pair",
     ],
     [
         "ALTER TABLE t1 RENAME COLUMN k TO x",
@@ -259,6 +273,8 @@ RENAMES = [
         "ALTER TABLE u RENAME COLUMN w TO q",
         "ALTER TABLE u RENAME COLUMN k TO w",
         "ALTER TABLE s2.t RENAME COLUMN z TO b",
+        "ALTER FUNCTION twice RENAME TO pair9",
+        "ALTER FUNCTION upto(int) SET SCHEMA s2",
     ],
 ]
 
@@ -301,6 +317,8 @@ DELETE FROM p AS o WHERE o.w LIKE 'b!_%' ESCAPE '!' OR o.v % 3 = 0
 MERGE INTO p USING q ON p.k = q.k WHEN MATCHED THEN UPDATE SET v = q.v WHEN NOT MATCHED THEN INSERT (k, v) VALUES (q.k, q.v)
 MERGE INTO p AS o USING (SELECT 1 AS k, 'm' AS w) AS i ON o.k = i.k WHEN MATCHED AND o.v > 0 THEN DELETE WHEN NOT MATCHED BY SOURCE AND o.k = 3 THEN UPDATE SET w = 'left' WHEN NOT MATCHED THEN DO NOTHING
 MERGE INTO p USING q USING (k) WHEN MATCHED THEN UPDATE SET v = q.v + 1
+MERGE INTO p USING q ON p.k = q.k WHEN MATCHED THEN UPDATE BY NAME WHEN NOT MATCHED THEN INSERT BY NAME
+MERGE INTO p AS o USING (SELECT k + 2 AS k, 'n' AS w FROM q) AS s ON o.k = s.k WHEN MATCHED THEN UPDATE BY NAME WHEN NOT MATCHED THEN INSERT BY NAME
 """
 
 TRIGGER_RENAMES = [

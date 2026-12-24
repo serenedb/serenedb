@@ -1,0 +1,154 @@
+# A function in FROM without an alias is known by its own name, like a table.
+statement ok
+CREATE FUNCTION fnf_out(a INT, OUT b INT, OUT c TEXT) LANGUAGE sql AS 'SELECT a, a::text';
+
+
+statement ok
+CREATE FUNCTION fnf_table(a INT) RETURNS TABLE (x INT, y INT) LANGUAGE sql AS 'SELECT a, a + 1';
+
+
+statement ok
+CREATE FUNCTION fnf_set(a INT) RETURNS SETOF INT LANGUAGE sql AS 'SELECT generate_series(1, a)';
+
+
+query
+SELECT fnf_out.b, fnf_out.c FROM fnf_out(4);
+----
+b	c
+4	4
+
+
+query
+SELECT fnf_table.* FROM fnf_table(4);
+----
+x	y
+4	5
+
+
+query
+SELECT (fnf_table).y, row_to_json(fnf_table) AS doc FROM fnf_table(4);
+----
+y	doc
+5	{"x":4,"y":5}
+
+
+query
+SELECT fnf_set, fnf_set.fnf_set AS again FROM fnf_set(2) ORDER BY 1;
+----
+fnf_set	again
+1	1
+2	2
+
+
+query
+SELECT fnf_table.x, t.x AS other FROM fnf_table(1), fnf_table(2) AS t;
+----
+x	other
+1	2
+
+
+query
+SELECT u.y FROM fnf_table(1) JOIN fnf_table(1) u ON fnf_table.x = u.x;
+----
+y
+2
+
+
+query
+SELECT n, (SELECT fnf_table.x + n) AS total FROM (VALUES (10), (20)) v (n), fnf_table(1) ORDER BY n;
+----
+n	total
+10	11
+20	21
+
+
+query
+SELECT fnf_table.x FROM public.fnf_table(1);
+----
+x
+1
+
+
+query
+SELECT fnf_set.ordinality FROM fnf_set(2) WITH ORDINALITY ORDER BY 1;
+----
+ordinality
+1
+2
+
+
+# An alias takes the place of the name.
+statement error (missing FROM-clause entry for table "fnf_out"|Referenced table "fnf_out" not found)
+SELECT fnf_out.b FROM fnf_out(4) AS f;
+
+
+statement error (table name "fnf_table" specified more than once|Ambiguous reference to table "fnf_table")
+SELECT fnf_table.x FROM fnf_table(1), fnf_table(2);
+
+
+statement error (invalid reference to FROM-clause entry for table "fnf_table"|Referenced table "public.fnf_table" not found)
+SELECT public.fnf_table.x FROM fnf_table(1);
+
+
+# The function inside is nearer than the table outside.
+statement ok
+CREATE TABLE fnf_near (x INT);
+
+
+statement ok
+INSERT INTO fnf_near VALUES (100);
+
+
+statement ok
+CREATE FUNCTION fnf_near(a INT) RETURNS TABLE (x INT) LANGUAGE sql AS 'SELECT a';
+
+
+query
+SELECT (SELECT fnf_near.x FROM fnf_near(1)) AS inner_x, fnf_near.x AS outer_x FROM fnf_near;
+----
+inner_x	outer_x
+1	100
+
+
+# A view goes on when its functions are renamed, and keeps the names of its columns.
+statement ok
+CREATE VIEW fnf_v1 AS SELECT * FROM fnf_set(2);
+
+
+statement ok
+CREATE VIEW fnf_v2 AS SELECT fnf_set, fnf_set.fnf_set + 1 AS next FROM fnf_set(2);
+
+
+statement ok
+CREATE VIEW fnf_v3 AS SELECT fnf_table.x, (SELECT fnf_table.y) AS y FROM fnf_table(2);
+
+
+statement ok
+ALTER FUNCTION fnf_set(INT) RENAME TO fnf_set9;
+
+
+statement ok
+ALTER FUNCTION fnf_table(INT) RENAME TO fnf_table9;
+
+
+query
+SELECT * FROM fnf_v1 ORDER BY 1;
+----
+fnf_set
+1
+2
+
+
+query
+SELECT * FROM fnf_v2 ORDER BY 1;
+----
+fnf_set	next
+1	2
+2	3
+
+
+query
+SELECT * FROM fnf_v3;
+----
+x	y
+2	3

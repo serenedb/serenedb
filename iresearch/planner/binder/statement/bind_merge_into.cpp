@@ -30,8 +30,10 @@
 
 #include "connector/relation_plan.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/parsed_data/write_info.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
@@ -85,6 +87,30 @@ bool ReadsWholeSource(const MergeIntoAction& action) {
     default:
       return false;
   }
+}
+
+std::vector<std::unique_ptr<ParsedExpression>> AsWritten(
+  BindContext& names, std::span<const StarColumn> source) {
+  std::vector<std::unique_ptr<ParsedExpression>> written;
+  written.reserve(source.size());
+  for (const auto& column : source) {
+    auto& value = written.emplace_back(column.expression->Copy());
+    const bool is_column =
+      value->GetExpressionType() == ExpressionType::COLUMN_REF;
+    ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
+      *value, [&](ColumnRefExpression& reference) {
+        auto& parts = reference.ColumnNamesMutable();
+        auto name = std::move(parts.back());
+        parts.pop_back();
+        const auto table =
+          names.GetBinding(QualifiedNameView{parts}, {.name = name});
+        SDB_ASSERT(table);
+        parts = {table->KnownAs().name, std::move(name)};
+        reference.column = is_column ? column.source.column : 0;
+        reference.resolved = false;
+      });
+  }
+  return written;
 }
 
 JoinType JoinOf(bool keeps_source, bool keeps_target) {
@@ -342,6 +368,11 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
       names.push_back(std::move(column.source.name));
     }
     names = SpellLike(target.names.bound, std::move(names));
+    if (auto recorder = GetRecorder(); recorder && !inserts_checked) {
+      recorder->MergeColumns(
+        target.node, names,
+        AsWritten(source_binder->bind_context, source_columns));
+    }
     for (size_t i = 0; i < names.size(); ++i) {
       source_columns[i].source.name = std::move(names[i]);
     }

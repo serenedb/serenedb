@@ -133,6 +133,10 @@ A function can return a composite type, such as the rows of a table. Its body re
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_038" />
 
+In `FROM`, the function's name stands for its rows, as a table's name does, until an alias takes its place:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_052" />
+
 An `OUT` parameter is a column of the result and an `INOUT` parameter is both an argument and a column. A function with one output returns that type, one with several returns a record of them, and `RETURNS SETOF` with outputs returns every row. A `RETURNS` clause next to outputs must name that type: the output's type for one output, `record` for several. Called in `FROM`, a record function returns its outputs as columns:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_039" />

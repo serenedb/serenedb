@@ -1125,5 +1125,21 @@ statement error
 CREATE SEQUENCE seq_two_signs START WITH + -5;
 
 
+# A number with a fraction isn't rounded.
+statement error invalid input syntax for type bigint: "1.5"
+ALTER SEQUENCE seq_signs RESTART WITH 1.5;
+
+
+statement error invalid input syntax for type bigint: "2.5"
+CREATE SEQUENCE seq_fraction START WITH 2.5;
+
+
+query
+SELECT nextval('seq_signs') AS third;
+----
+third
+13
+
+
 statement ok
 DROP SEQUENCE seq_signs;

@@ -1,5 +1,5 @@
 # A JSON -> keeps its meaning through json_serialize_sql, and a plan that holds
-# it as a lambda, the way DuckDB writes it, is refused.
+# it as a lambda, the way DuckDB writes it, fails when it is executed.
 
 statement ok
 CREATE TABLE plan_docs (doc JSON);
@@ -38,11 +38,9 @@ t
 
 
 statement error
-SELECT json_deserialize_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","alias":"v","lhs":{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"b"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$) AS sql;
+SELECT * FROM json_execute_serialized_sql($${"error":false,"statements":[{"node":{"type":"SELECT_NODE","cte_map":{},"select_list":[{"class":"LAMBDA","type":"LAMBDA","alias":"v","lhs":{"class":"LAMBDA","type":"LAMBDA","lhs":{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":["doc"]},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"a"}},"syntax_type":"SINGLE_ARROW"},"expr":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"b"}},"syntax_type":"SINGLE_ARROW"}],"from_table":{"type":"BASE_TABLE","table_name":"plan_docs","qualified_name":{"path":["plan_docs"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}$$);
 ----
-db error: ERROR: Enum value: unrecognized value "SINGLE_ARROW" for enum "LambdaSyntaxType"
-Candidates: "LAMBDA_KEYWORD"
-
+db error: ERROR: invalid lambda expression
 
 
 statement error

@@ -15,8 +15,6 @@
 
 namespace duckdb {
 
-enum class LambdaSyntaxType : uint8_t { LAMBDA_KEYWORD = 2 };
-
 class LambdaExpression : public ParsedExpression {
 public:
 	static constexpr const ExpressionClass TYPE = ExpressionClass::LAMBDA;

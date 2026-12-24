@@ -357,12 +357,6 @@
         "type": "ParsedExpression*",
         "accessor_mut": "RightMutable()",
         "accessor": "Right()"
-      },
-      {
-        "id": 202,
-        "name": "syntax_type",
-        "type": "LambdaSyntaxType",
-        "status": "deleted"
       }
     ]
   },

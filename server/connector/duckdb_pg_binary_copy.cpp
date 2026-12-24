@@ -263,6 +263,10 @@ void RegisterPgBinaryCopyFunction(duckdb::BuiltinFunctions& loader) {
   duckdb::CopyFunction func("binary");
   func.extension = "binary";
   func.copy_to_bind = BindCopyTo;
+  func.written_type = duckdb::LostInExport<
+    duckdb::LogicalTypeId::TIMESTAMP_NS, duckdb::LogicalTypeId::TIMESTAMP_TZ_NS,
+    duckdb::LogicalTypeId::TIME_NS, duckdb::LogicalTypeId::UNION,
+    duckdb::LogicalTypeId::VARIANT>;
   func.copy_to_select = [](duckdb::CopyToSelectInput& input) {
     return CopyToSelect(input, {}, {}, duckdb::ValueRendering::POSTGRES);
   };

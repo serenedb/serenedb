@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -40,6 +41,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
@@ -71,6 +73,7 @@ struct CallArguments {
   std::vector<std::unique_ptr<Expression>> positional;
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named;
   BoundStatement input;
+  std::vector<LogicalType> input_types;
   bool in_out = false;
 };
 
@@ -87,6 +90,12 @@ enum class CallShape : uint8_t {
   InOut,
   TableParameter,
 };
+
+bool IsText(const ParsedExpression& expression) {
+  return expression.GetExpressionClass() == ExpressionClass::CONSTANT &&
+         expression.Cast<ConstantExpression>().GetLiteral().kind ==
+           LiteralKind::STRING;
+}
 
 CallShape ShapeOf(const TableFunctionSet& functions,
                   std::span<const FunctionArgument> arguments) {
@@ -136,27 +145,29 @@ Identifier FreeName(std::span<const Identifier> names,
   return name;
 }
 
-ColumnNames AliasFirstColumns(const Identifier& table, ColumnNames names,
-                              std::span<const Identifier> aliases) {
-  const auto count = absl::c_count_if(names.bound, [](const Identifier& name) {
-    return !name.StartsWith(kHiddenColumn);
-  });
-  return AliasColumnNames(
-    table, std::move(names),
-    aliases.first(std::min<size_t>(aliases.size(), count)));
+bool ReturnsValues(const BaseTableFunction& function) {
+  return function.return_type ==
+         TableFunctionReturnType::SET_RETURNING_FUNCTION;
 }
 
-Identifier NameByAlias(const BaseTableFunction& function,
+Identifier NameByAlias(const BoundTableFunction& function,
                        const TableFunctionRef& ref, ColumnNames& names) {
-  if (function.return_type != TableFunctionReturnType::SET_RETURNING_FUNCTION ||
-      ref.alias.empty() || !ref.column_name_alias.empty() ||
-      names.bound.size() != 1) {
+  if (!ReturnsValues(function) || ref.alias.empty() ||
+      !ref.column_name_alias.empty() || names.bound.size() != 1 ||
+      names.bound.front() != function.GetName()) {
     return {};
   }
   if (!names.shown.empty()) {
     names.shown.front() = ref.alias;
   }
   return std::exchange(names.bound.front(), ref.alias);
+}
+
+bool RowIsValue(const BaseTableFunction& function, const TableFunctionRef& ref,
+                const BoundStatement& rows) {
+  return rows.types.size() == 1 &&
+         ref.with_ordinality == OrdinalityType::WITHOUT_ORDINALITY &&
+         (ref.in_select_list || ReturnsValues(function));
 }
 
 }  // namespace
@@ -273,9 +284,10 @@ BoundStatement Binder::BindCall(
   BoundStatement result;
   std::vector<Identifier> own_names;
   const auto add_binding = [&](std::unique_ptr<Binding> binding,
-                               const Identifier& original) {
+                               const Identifier& original, bool is_value) {
     result.names = binding->GetColumnDisplayNames();
     binding->node = ref.node;
+    binding->row_is_value = is_value;
     auto& added = bind_context.AddBinding(std::move(binding));
     if (!original.empty()) {
       added.AddColumnAlias(original, 0);
@@ -297,11 +309,11 @@ BoundStatement Binder::BindCall(
       result.types = plan->types;
       auto names = NamesOfCall(ref, std::move(own_names), result.types, {});
       const auto original = NameByAlias(function, ref, names);
-      names = AliasFirstColumns(alias, std::move(names), aliases);
+      names = AliasColumnNames(alias, std::move(names), aliases);
       add_binding(std::make_unique<Binding>(BindingType::BASE, alias,
                                             result.types, std::move(names),
                                             index),
-                  original);
+                  original, RowIsValue(function, ref, result));
       result.plan = std::move(plan);
       return result;
     }
@@ -379,8 +391,10 @@ BoundStatement Binder::BindCall(
   auto names =
     NamesOfCall(ref, std::move(own_names), result.types, virtual_columns);
   const auto original = NameByAlias(function, ref, names);
-  names = AliasFirstColumns(alias, std::move(names), aliases);
+  names = AliasColumnNames(alias, std::move(names), aliases,
+                           with_ordinality && !ordinality_column.IsValid());
 
+  const bool is_value = RowIsValue(function, ref, result);
   const bool is_in_out = !!function.in_out_function;
   auto get = std::make_unique<LogicalGet>(
     index, std::move(function), std::move(bind_data), result.types,
@@ -403,7 +417,7 @@ BoundStatement Binder::BindCall(
                 get->GetMutableColumnIds(), std::nullopt,
                 std::vector<sdb::connector::RelationColumn>{},
                 std::move(virtual_columns), std::move(row_id_columns)),
-              original);
+              original, is_value);
   if (!with_ordinality || ordinality_column.IsValid()) {
     result.plan = std::move(get);
     return result;
@@ -445,10 +459,21 @@ CallArguments Binder::BindArguments(const Object& function,
     SelectNode input;
     input.from_table = std::make_unique<EmptyTableRef>();
     input.select_list.reserve(arguments.size());
+    absl::InlinedVector<size_t, 4> texts;
     for (auto& argument : arguments) {
-      input.select_list.push_back(std::move(argument.GetExpressionMutable()));
+      auto& expression = argument.GetExpressionMutable();
+      if (IsText(*expression)) {
+        texts.push_back(input.select_list.size());
+      }
+      input.select_list.push_back(std::move(expression));
     }
     result.input = bind_input(input);
+    result.input_types = result.input.types;
+    if (result.input_types.size() == arguments.size()) {
+      for (const auto text : texts) {
+        result.input_types[text] = LogicalTypeId::STRING_LITERAL;
+      }
+    }
     result.in_out = true;
     return result;
   }
@@ -528,7 +553,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   ErrorData error;
   const auto chosen =
     arguments.in_out
-      ? binder.BindFunction(name, functions, input.types, error)
+      ? binder.BindFunction(name, functions, arguments.input_types, error)
       : binder.BindFunction(name, functions, arguments.positional,
                             arguments.named, parameters, named_parameters,
                             error);
@@ -606,7 +631,9 @@ BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
   SubqueryRef row{std::make_unique<SelectStatement>(std::move(select)), alias};
   row.column_name_alias = ref.column_name_alias;
   row.query_location = ref.query_location;
-  return Bind(row);
+  auto result = Bind(row);
+  bind_context.GetBindingsList().back()->row_is_value = !is_record;
+  return result;
 }
 
 BoundStatement Binder::Bind(TableFunctionRef& ref) {

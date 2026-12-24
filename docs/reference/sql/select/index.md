@@ -59,6 +59,10 @@ Name the alias of a subquery in the select list to get each of its rows as one `
 
 <SqlLogicTest id="reference/sql/select/index/example_008" />
 
+The alias of a function in `FROM` that returns one value for each row, such as `json_array_elements` or `generate_series`, stands for that value:
+
+<SqlLogicTest id="reference/sql/select/index/function_alias" />
+
 ## Syntax
 
 The clauses of a `SELECT` statement are written in this order; the indented ones are needed less often:
@@ -92,7 +96,7 @@ Quote a column name with double quotes (`"`) when it holds spaces or other speci
 <SqlLogicTest id="reference/sql/select/index/select_010" />
 
 <DocCallout type="tip">
-Unquoted column names fold to lowercase, so they match in any case. See [Case sensitivity](../identifiers-and-keywords.md#rules-for-case-sensitivity) for more details.
+Unquoted column names match in any case, also the columns of a file such as `UserId`. See [Columns in queries](../identifiers-and-keywords.md#columns-in-queries) for more details.
 </DocCallout>
 
 ### Star Expressions

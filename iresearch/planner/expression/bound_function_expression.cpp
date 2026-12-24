@@ -10,10 +10,8 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
 
 namespace duckdb {
 
@@ -87,23 +85,20 @@ std::string BoundFunctionExpression::ToString() const {
 	}
 	auto &function_name = function.GetName().GetIdentifierName();
 
+	std::vector<std::string> operands;
+	operands.reserve(children.size());
+	for (auto &child : children) {
+		operands.push_back(child->ToString());
+	}
 	if (is_operator) {
-		// built-in operator
-		if (children.size() == 1) {
-			if (absl::StrContains(function_name, "__postfix")) {
-				return absl::StrCat("((", children[0]->ToString(), ")",
-				                    absl::StrReplaceAll(function_name, {{"__postfix", ""}}), ")");
-			}
-			return absl::StrCat(function_name, "(", children[0]->ToString(), ")");
+		if (operands.size() == 1) {
+			return absl::StrCat(function_name, "(", operands[0], ")");
 		}
-		if (children.size() == 2) {
-			return absl::StrCat("(", children[0]->ToString(), " ", function_name, " ", children[1]->ToString(), ")");
+		if (auto text = OperatorToString(QualifiedName {function.GetName()}, operands); !text.empty()) {
+			return text;
 		}
 	}
-
-	// standard function call
-	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(children, ", ", ToStringFormatter()),
-	                    ")");
+	return absl::StrCat(SQLIdentifier::ToString(function_name), "(", absl::StrJoin(operands, ", "), ")");
 }
 
 bool BoundFunctionExpression::PropagatesNullValues() const {

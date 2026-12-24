@@ -34,10 +34,12 @@
 #include <yaclib/algo/wait_group.hpp>
 
 #include "catalog/definition.h"
+#include "catalog/login.h"
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/transactions.h"
 #include "catalog/version.h"
+#include "network/cancel_registry.h"
 #include "utils/run_history.h"
 
 namespace sdb {
@@ -94,6 +96,7 @@ class JobState final : public catalog::Running,
   void Arm() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   duckdb::ErrorData Run(Work work, duckdb::ClientContext* caller,
                         uint64_t timer) ABSL_LOCKS_EXCLUDED(_mutex);
+  catalog::Login LoginOf(const Work& work) const;
   void RunWork(const Work& work, duckdb::ClientContext* caller)
     ABSL_LOCKS_EXCLUDED(_mutex);
 
@@ -106,18 +109,23 @@ class JobState final : public catalog::Running,
   uint64_t _timer ABSL_GUARDED_BY(_mutex) = 0;
   bool _suspended ABSL_GUARDED_BY(_mutex) = false;
   bool _ended ABSL_GUARDED_BY(_mutex) = false;
-  std::vector<duckdb::ClientContext*> _contexts ABSL_GUARDED_BY(_mutex);
+  std::vector<std::shared_ptr<network::CancelToken>> _runs
+    ABSL_GUARDED_BY(_mutex);
 };
 
 class JobScheduler final {
  public:
   static JobScheduler* Instance() noexcept { return gInstance; }
 
-  explicit JobScheduler(irs::AsyncRuntime& runtime);
+  JobScheduler(irs::AsyncRuntime& runtime, network::CancelRegistry* cancel);
   ~JobScheduler();
 
   JobScheduler(const JobScheduler&) = delete;
   JobScheduler& operator=(const JobScheduler&) = delete;
+
+  network::CancelRegistry* GetCancelRegistry() const noexcept {
+    return _cancel;
+  }
 
   void Arm(std::shared_ptr<JobState> job, uint64_t timer,
            duckdb::timestamp_t at);
@@ -132,6 +140,7 @@ class JobScheduler final {
   inline static JobScheduler* gInstance = nullptr;
 
   irs::AsyncRuntime& _runtime;
+  network::CancelRegistry* const _cancel;
   yaclib::WaitGroup<> _runs{1};
   utils::RunHistory<JobRunRecord> _history;
 };

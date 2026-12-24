@@ -74,12 +74,12 @@ class Logger final {
 
 }  // namespace duckdb
 
-#define DUCKDB_LOG_INTERNAL(SOURCE, TYPE, LEVEL, ...)       \
-  {                                                         \
-    auto& sdb_logger_ = ::duckdb::Logger::Get(SOURCE);      \
-    if (sdb_logger_.ShouldLog(TYPE, LEVEL)) [[unlikely]] {  \
-      sdb_logger_.WriteLog(TYPE, LEVEL, __VA_ARGS__);       \
-    }                                                       \
+#define DUCKDB_LOG_INTERNAL(SOURCE, TYPE, LEVEL, ...)      \
+  {                                                        \
+    auto& sdb_logger_ = ::duckdb::Logger::Get(SOURCE);     \
+    if (sdb_logger_.ShouldLog(TYPE, LEVEL)) [[unlikely]] { \
+      sdb_logger_.WriteLog(TYPE, LEVEL, __VA_ARGS__);      \
+    }                                                      \
   }
 
 #define DUCKDB_LOG_TRACE(SOURCE, ...)                         \
@@ -98,6 +98,6 @@ class Logger final {
   DUCKDB_LOG_INTERNAL(SOURCE, ::duckdb::DefaultLogType::NAME, \
                       ::duckdb::LogLevel::LOG_ERROR, __VA_ARGS__)
 
-#define DUCKDB_LOG(SOURCE, TYPE, ...)                 \
+#define DUCKDB_LOG(SOURCE, TYPE, ...)                  \
   DUCKDB_LOG_INTERNAL(SOURCE, TYPE::NAME, TYPE::LEVEL, \
                       TYPE::ConstructLogMessage(__VA_ARGS__))

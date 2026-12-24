@@ -137,6 +137,20 @@ void CheckProfilerFile(const std::string& location, std::string_view file_type,
   }
 }
 
+irs::containers::NodeHashMap<std::string, Value> RendererSettings(
+  const Value& input) {
+  irs::containers::NodeHashMap<std::string, Value> settings;
+  for (const auto& entry : MapValue::GetChildren(input)) {
+    const auto& pair = StructValue::GetChildren(entry);
+    auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));
+    if (pair[1].IsNull()) {
+      ThrowInvalid("Renderer setting \"", name, "\" must not be NULL");
+    }
+    settings.insert_or_assign(std::move(name), pair[1]);
+  }
+  return settings;
+}
+
 idx_t PositiveThreads(const Value& input) {
   const auto threads = BigIntValue::Get(input);
   if (threads < 1) {
@@ -451,17 +465,14 @@ Value EnableProfilingSetting::GetLocal(const ClientContext& context) {
            : Value{LogicalType::VARCHAR};
 }
 
-void EnableProfilingSetting::SetLocal(ClientContext& context,
-                                      const Value& input, SetScope) {
-  auto& config = context.config;
-  if (input.IsNull()) {
-    config.enable_profiler = false;
-    config.profiler_print_format = ClientConfig{}.profiler_print_format;
+void EnableProfilingSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  if (info.is_reset || input.IsNull()) {
     return;
   }
+  auto& context = *info.context;
   auto format = absl::AsciiStrToLower(StringValue::Get(input));
   QueryProfiler::Get(context).CreateProfiler(format);
-  const auto& location = config.profiler_save_location;
+  const auto& location = context.config.profiler_save_location;
   if (format != kNoProfilerOutput && !location.empty()) {
     CheckProfilerFile(
       location, FileSystem::GetFileSystem(context).ExtractExtension(location),
@@ -469,8 +480,21 @@ void EnableProfilingSetting::SetLocal(ClientContext& context,
       absl::StrCat("Set 'profiling_output' to a '", format,
                    "' file or run \"RESET profiling_output\""));
   }
-  config.enable_profiler = true;
-  config.profiler_print_format = std::move(format);
+  input = Value{std::move(format)};
+}
+
+void EnableProfilingSetting::SetLocal(ClientContext& context,
+                                      const Value& input, SetScope) {
+  auto& config = context.config;
+  config.enable_profiler = !input.IsNull();
+  if (config.enable_profiler) {
+    config.profiler_print_format = StringValue::Get(input);
+  }
+}
+
+void EnableProfilingSetting::ResetLocal(ClientContext& context, SetScope) {
+  context.config.enable_profiler = ClientConfig{}.enable_profiler;
+  context.config.profiler_print_format = ClientConfig{}.profiler_print_format;
 }
 
 Value EnableProgressBarSetting::GetLocal(const ClientContext& context) {
@@ -718,24 +742,29 @@ Value ProfilingOutputSetting::GetLocal(const ClientContext& context) {
   return Value{context.config.profiler_save_location};
 }
 
+void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  auto& context = *info.context;
+  const auto& location = StringValue::Get(input);
+  const auto& format = context.config.profiler_print_format;
+  if (info.is_reset || location.empty() || format == kNoProfilerOutput) {
+    return;
+  }
+  const auto type =
+    FileSystem::GetFileSystem(context).ExtractExtension(location);
+  if (type != "txt") {
+    try {
+      QueryProfiler::Get(context).CreateProfiler(type);
+    } catch (const std::exception&) {
+      ThrowInvalid("Invalid output file type: ", type);
+    }
+  }
+  CheckProfilerFile(location, type, format,
+                    absl::StrCat("Set \"enable_profiling = '", type, "'\""));
+}
+
 void ProfilingOutputSetting::SetLocal(ClientContext& context,
                                       const Value& input, SetScope) {
-  auto& config = context.config;
-  const auto& location = StringValue::Get(input);
-  if (!location.empty() && config.profiler_print_format != kNoProfilerOutput) {
-    const auto type =
-      FileSystem::GetFileSystem(context).ExtractExtension(location);
-    if (type != "txt") {
-      try {
-        QueryProfiler::Get(context).CreateProfiler(type);
-      } catch (const std::exception&) {
-        ThrowInvalid("Invalid output file type: ", type);
-      }
-    }
-    CheckProfilerFile(location, type, config.profiler_print_format,
-                      absl::StrCat("Set \"enable_profiling = '", type, "'\""));
-  }
-  config.profiler_save_location = location;
+  context.config.profiler_save_location = StringValue::Get(input);
 }
 
 Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
@@ -758,37 +787,41 @@ Value ProfilingRendererSettingsSetting::GetLocal(const ClientContext& context) {
                     std::move(names), std::move(values));
 }
 
-void ProfilingRendererSettingsSetting::SetLocal(ClientContext& context,
-                                                const Value& input, SetScope) {
-  irs::containers::NodeHashMap<std::string, Value> settings;
-  for (const auto& entry : MapValue::GetChildren(input)) {
-    const auto& pair = StructValue::GetChildren(entry);
-    auto name = absl::AsciiStrToLower(StringValue::Get(pair[0]));
-    if (pair[1].IsNull()) {
-      ThrowInvalid("Renderer setting \"", name, "\" must not be NULL");
-    }
-    settings.insert_or_assign(std::move(name), pair[1]);
+void ProfilingRendererSettingsSetting::OnSet(SettingCallbackInfo& info,
+                                             Value& input) {
+  if (info.is_reset) {
+    return;
   }
-  if (const auto renderer = QueryProfiler::Get(context).GetRenderer()) {
+  const auto settings = RendererSettings(input);
+  if (const auto renderer = QueryProfiler::Get(*info.context).GetRenderer()) {
     renderer->Configure(settings);
   }
-  context.config.profiling_renderer_settings = std::move(settings);
+}
+
+void ProfilingRendererSettingsSetting::SetLocal(ClientContext& context,
+                                                const Value& input, SetScope) {
+  context.config.profiling_renderer_settings = RendererSettings(input);
 }
 
 Value ProgressBarTimeSetting::GetLocal(const ClientContext& context) {
   return Value::BIGINT(context.config.wait_time);
 }
 
+void ProgressBarTimeSetting::OnSet(SettingCallbackInfo& info, Value& input) {
+  if (info.is_reset) {
+    Settings::Reset(*info.context, EnableProgressBarSetting::Name, info.scope);
+    return;
+  }
+  if (BigIntValue::Get(input) < 0) {
+    ThrowInvalid("progress_bar_time must not be negative");
+  }
+  Settings::Change(*info.context, EnableProgressBarSetting::Name, info.scope,
+                   Value::BOOLEAN(true));
+}
+
 void ProgressBarTimeSetting::SetLocal(ClientContext& context,
                                       const Value& input, SetScope) {
   context.config.wait_time = input.GetValue<int32_t>();
-  context.config.enable_progress_bar = true;
-}
-
-void ProgressBarTimeSetting::ResetLocal(ClientContext& context,
-                                        SetScope scope) {
-  context.config.wait_time = ClientConfig{}.wait_time;
-  Settings::Reset(context, EnableProgressBarSetting::Name, scope);
 }
 
 void ReadAheadDepthSetting::OnSet(SettingCallbackInfo&, Value& input) {
@@ -912,6 +945,24 @@ void TrackedMetricsSetting::SetLocal(ClientContext& context, const Value& input,
   context.config.tracked_metrics = std::move(patterns);
 }
 
+Value TransactionDeferrableSetting::GetLocal(const ClientContext& context) {
+  return Value::BOOLEAN(
+    context.Session().HasTransaction()
+      ? context.Transaction().Deferrable()
+      : Settings::Get<DefaultTransactionDeferrableSetting>(context));
+}
+
+void TransactionDeferrableSetting::SetLocal(ClientContext& context,
+                                            const Value& input, SetScope) {
+  if (context.Session().InTransactionBlock()) {
+    context.SetDeferrable(BooleanValue::Get(input));
+  }
+}
+
+void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
+  ThrowInvalid("parameter \"transaction_deferrable\" cannot be reset");
+}
+
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
   const auto level = [&] {
     if (!context.Session().HasTransaction()) {
@@ -927,18 +978,36 @@ Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
 
 void TransactionIsolationSetting::SetLocal(ClientContext& context,
                                            const Value& input, SetScope) {
-  const auto isolation = ClientContext::SupportedIsolation(
-    EnumFromString<TransactionIsolationLevel>(StringValue::Get(input)));
+  const auto level =
+    EnumFromString<TransactionIsolationLevel>(StringValue::Get(input));
   if (!context.Session().InTransactionBlock()) {
     context.WarnUser("SET TRANSACTION can only be used in transaction blocks",
-                     "NO_ACTIVE_SQL_TRANSACTION");
+                     ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
     return;
   }
-  context.SetIsolation(isolation);
+  context.SetIsolation(ClientContext::SupportedIsolation(level));
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
   ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+}
+
+Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
+  return Value::BOOLEAN(
+    context.Session().HasTransaction()
+      ? context.Transaction().ReadOnly()
+      : Settings::Get<DefaultTransactionReadOnlySetting>(context));
+}
+
+void TransactionReadOnlySetting::SetLocal(ClientContext& context,
+                                          const Value& input, SetScope) {
+  if (context.Session().InTransactionBlock()) {
+    context.SetReadOnly(BooleanValue::Get(input));
+  }
+}
+
+void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
+  ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
 }
 
 void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo&, Value& input) {

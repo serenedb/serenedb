@@ -41,6 +41,16 @@ id	body
 2	anchin
 
 
+# The columns come from a query that runs while the statement is bound. It may
+# open the files of the table too.
+connection c_ved user=efbi_vedernikoff password=efbi_pw
+query
+PIVOT efbi_${__DATABASE__}.${__DATABASE__}.efbi_t ON body USING sum(id);
+----
+anchin	pudge
+2	1
+
+
 connection c_ved user=efbi_vedernikoff password=efbi_pw
 statement ok
 CREATE TABLE efbi_${__DATABASE__}.${__DATABASE__}.efbi_elsewhere (id INTEGER);

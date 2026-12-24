@@ -99,6 +99,7 @@ static std::unique_ptr<Expression> AddContextCastToType(ClientContext &context, 
                                                    const LogicalType &target_type, bool try_cast,
                                                    optional_ptr<Binder> binder) {
 	GetCastFunctionInput get_input(context);
+	get_input.binder = binder;
 	get_input.query_location = expr->GetQueryLocation();
 	return AddCastToTypeInternal(std::move(expr), target_type, CastFunctionSet::Get(), get_input, try_cast,
 	                             CastBindSource::CONTEXT, binder);

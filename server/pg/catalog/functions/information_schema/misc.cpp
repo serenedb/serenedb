@@ -51,8 +51,8 @@ std::optional<int32_t> IndexPosition(const Session& session, uint64_t oid,
   };
   const auto& object = *index.object;
   if (index.key) {
-    return position(AttnumsOf(object.As<catalog::TableDefinition>(),
-                              index.key->columns));
+    return position(
+      AttnumsOf(object.As<catalog::TableDefinition>(), index.key->columns));
   }
   return object.header.kind == Kind::Index
            ? position(IndexAttnums(*session.context, object,
@@ -68,27 +68,26 @@ void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader) {
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int2 = duckdb::LogicalType::SMALLINT;
   const auto int4 = duckdb::LogicalType::INTEGER;
-  auto schema = loader.InSchema(
-    static_cast<catalog::Oid>(irs::pg::kPgInformationSchema));
+  auto schema =
+    loader.InSchema(static_cast<catalog::Oid>(irs::pg::kPgInformationSchema));
   RegisterScalars(
-    schema,
-    {
-      {"_pg_char_max_length", Scalar<&CharMaxLength>({oid, int4}, int4),
-       CONSISTENT},
-      {"_pg_char_octet_length", Scalar<&CharOctetLength>({oid, int4}, int4),
-       CONSISTENT},
-      {"_pg_numeric_precision", Scalar<&NumericPrecision>({oid, int4}, int4),
-       CONSISTENT},
-      {"_pg_numeric_precision_radix",
-       Scalar<&NumericPrecisionRadix>({oid, int4}, int4), CONSISTENT},
-      {"_pg_numeric_scale", Scalar<&NumericScale>({oid, int4}, int4),
-       CONSISTENT},
-      {"_pg_datetime_precision", Scalar<&DatetimePrecision>({oid, int4}, int4),
-       CONSISTENT},
-      {"_pg_interval_type", Scalar<&IntervalType>({oid, int4}, text),
-       CONSISTENT},
-      {"_pg_index_position", Scalar<&IndexPosition>({oid, int2}, int4)},
-    });
+    schema, {
+              {"_pg_char_max_length", Scalar<&CharMaxLength>({oid, int4}, int4),
+               CONSISTENT},
+              {"_pg_char_octet_length",
+               Scalar<&CharOctetLength>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_precision",
+               Scalar<&NumericPrecision>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_precision_radix",
+               Scalar<&NumericPrecisionRadix>({oid, int4}, int4), CONSISTENT},
+              {"_pg_numeric_scale", Scalar<&NumericScale>({oid, int4}, int4),
+               CONSISTENT},
+              {"_pg_datetime_precision",
+               Scalar<&DatetimePrecision>({oid, int4}, int4), CONSISTENT},
+              {"_pg_interval_type", Scalar<&IntervalType>({oid, int4}, text),
+               CONSISTENT, true},
+              {"_pg_index_position", Scalar<&IndexPosition>({oid, int2}, int4)},
+            });
 }
 
 }  // namespace sdb::pg

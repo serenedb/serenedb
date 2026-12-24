@@ -291,6 +291,7 @@ public:
 class InterruptException : public Exception {
 public:
 	static constexpr const char *INTERRUPT_MESSAGE = "Interrupted!";
+	static constexpr const char *TIMEOUT_MESSAGE = "Query exceeded maximum execution time";
 	DUCKDB_API InterruptException();
 	DUCKDB_API explicit InterruptException(const std::string &message);
 };

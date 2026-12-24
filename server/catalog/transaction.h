@@ -22,6 +22,7 @@
 
 #include <absl/base/thread_annotations.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
@@ -78,8 +79,12 @@ class Transaction final {
   void SetIsolation(Isolation isolation) noexcept { _isolation = isolation; }
   bool ReadOnly() const noexcept { return _read_only; }
   void SetReadOnly(bool on) noexcept { _read_only = on; }
+  bool Deferrable() const noexcept { return _deferrable; }
+  void SetDeferrable(bool on) noexcept { _deferrable = on; }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
+  uint64_t Statements() const noexcept { return _statements; }
+  void CountStatement() noexcept { ++_statements; }
   bool KeepsSnapshot() const noexcept {
     return _keeps_snapshot ||
            (_queried && _isolation == Isolation::RepeatableRead);
@@ -99,6 +104,9 @@ class Transaction final {
   void ClaimPlace(const Object& place);
   void ComputedFrom(const Object& object);
   void ReleaseVersions(const search::Store& store);
+  void AtEnd(absl::AnyInvocable<void(bool committed)> then) {
+    _at_end.push_back(std::move(then));
+  }
 
   void Advance(const Object& object, ProgressChange change, bool wakes = true);
   void ForgetPosition(Oid object);
@@ -198,8 +206,10 @@ class Transaction final {
   std::atomic<Tick> _snapshot;
   std::optional<Tick> _held;
   const duckdb::timestamp_tz_t _start;
+  uint64_t _statements = 0;
   Isolation _isolation;
   bool _read_only;
+  bool _deferrable = false;
   bool _queried = false;
   bool _first_query = false;
   bool _keeps_snapshot = false;
@@ -222,6 +232,7 @@ class Transaction final {
   std::vector<ObjectPtr> _made;
   std::vector<search::Store*> _claims;
   std::vector<search::Store::ReindexClaim> _reindexes;
+  std::vector<absl::AnyInvocable<void(bool)>> _at_end;
   std::vector<Advanced> _advanced;
   std::vector<Drawn> _drawn;
   std::vector<Counter*> _replacing;

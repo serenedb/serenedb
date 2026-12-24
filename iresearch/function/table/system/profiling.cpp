@@ -85,7 +85,6 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
                      DataChunk&) {
   const auto& options = data.bind_data->Cast<ProfilingOptions>();
   const auto& role = data.global_state->Cast<ProfilingState>().role;
-  context.config.enable_profiler = true;
 
   if (!options.format.IsNull() && !options.save_location.IsNull()) {
     const auto type = FileSystem::GetFileSystem(context).ExtractExtension(
@@ -105,6 +104,10 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
       Settings::Change(context, name, SetScope::SESSION, value, &role);
     }
   };
+  if (options.format.IsNull()) {
+    Settings::SetAgain(context, EnableProfilingSetting::Name,
+                       Value{context.config.profiler_print_format});
+  }
   set(EnableProfilingSetting::Name, options.format);
   set(ProfilingCoverageSetting::Name, options.coverage);
   set(ProfilingOutputSetting::Name, options.save_location);
@@ -117,7 +120,8 @@ void EnableProfiling(ClientContext& context, TableFunctionInput& data,
 }
 
 void DisableProfiling(ClientContext& context, TableFunctionInput&, DataChunk&) {
-  context.config.enable_profiler = false;
+  Settings::Change(context, EnableProfilingSetting::Name, SetScope::SESSION,
+                   Value{});
 }
 
 }  // namespace

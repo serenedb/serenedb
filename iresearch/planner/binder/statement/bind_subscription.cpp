@@ -303,10 +303,6 @@ void RequireDistinct(const std::vector<std::string>& publications) {
   }
 }
 
-void AddNotice(ClientContext& context, irs::pg::SqlErrorData notice) {
-  sdb::ConnectionContext::Get(context).AddNotice(std::move(notice));
-}
-
 PublisherResult Call(ClientContext& context, const Object& subscription,
                      absl::FunctionRef<bool(irs::pg::Connection&)> body) {
   const auto publisher =
@@ -404,13 +400,11 @@ void WarnMissing(ClientContext& context,
   }
   if (!missing.empty()) {
     const bool one = missing.size() == 1;
-    AddNotice(
-      context,
-      SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-        ERR_MSG(one ? "publication " : "publications ", Quoted(missing),
-                one ? " does not exist on the publisher"
-                    : " do not exist on the publisher")));
+    context.WarnUser(
+      absl::StrCat(one ? "publication " : "publications ", Quoted(missing),
+                   one ? " does not exist on the publisher"
+                       : " do not exist on the publisher"),
+      ERRCODE_UNDEFINED_OBJECT);
   }
 }
 
@@ -421,20 +415,17 @@ void WarnOtherOrigins(ClientContext& context, const Object& subscription,
     return;
   }
   const bool one = publications.size() == 1;
-  AddNotice(
-    context,
-    SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-      ERR_MSG("subscription \"", subscription.header.name,
-              "\" requested copy_data with origin = NONE but might copy data "
-              "that had a different origin"),
-      ERR_DETAIL("The subscription being created subscribes to ",
-                 one ? "a publication (" : "publications (",
-                 Quoted(publications),
-                 one ? ") that contains" : ") that contain",
-                 " tables that are written to by other subscriptions."),
-      ERR_HINT("Verify that initial data copied from the publisher tables did "
-               "not come from other origins.")));
+  context.AddNotice(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+    ERR_MSG("subscription \"", subscription.header.name,
+            "\" requested copy_data with origin = NONE but might copy data "
+            "that had a different origin"),
+    ERR_DETAIL("The subscription being created subscribes to ",
+               one ? "a publication (" : "publications (", Quoted(publications),
+               one ? ") that contains" : ") that contain",
+               " tables that are written to by other subscriptions."),
+    ERR_HINT("Verify that initial data copied from the publisher tables did "
+             "not come from other origins.")));
 }
 
 std::vector<PublishedTable> TablesOf(ClientContext& context,
@@ -528,10 +519,10 @@ void CreateSlot(ClientContext& context, const Object& subscription) {
                     ERR_MSG("could not create replication slot \"",
                             definition.slot, "\": ", result.error.errmsg));
   }
-  AddNotice(context,
-            SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-                           ERR_MSG("created replication slot \"",
-                                   definition.slot, "\" on publisher")));
+  context.AddNotice(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+                                   ERR_MSG("created replication slot \"",
+                                           definition.slot,
+                                           "\" on publisher")));
 }
 
 void DropSlot(ClientContext& context, const Object& subscription) {
@@ -558,9 +549,9 @@ void DropSlot(ClientContext& context, const Object& subscription) {
                     ERR_MSG("could not drop replication slot \"", slot,
                             "\" on publisher: ", result.error.errmsg));
   }
-  AddNotice(context, SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
-                                    ERR_MSG("dropped replication slot \"",
-                                            slot, "\" on publisher")));
+  context.AddNotice(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+    ERR_MSG("dropped replication slot \"", slot, "\" on publisher")));
 }
 
 void AlterSlotFailover(ClientContext& context, const Object& subscription) {
@@ -666,13 +657,12 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
             .tables = std::move(tables),
           });
   if (!created.connect) {
-    AddNotice(context,
-              SQL_ERROR_DATA(
-                ERR_CODE(ERRCODE_WARNING),
-                ERR_MSG("subscription was created, but is not connected"),
-                ERR_HINT("To initiate replication, you must manually create "
-                         "the replication slot, enable the subscription, and "
-                         "refresh the subscription.")));
+    context.AddNotice(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_WARNING),
+      ERR_MSG("subscription was created, but is not connected"),
+      ERR_HINT("To initiate replication, you must manually create the "
+               "replication slot, enable the subscription, and refresh the "
+               "subscription.")));
   } else if (created.create_slot) {
     CreateSlot(context, made);
   }

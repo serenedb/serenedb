@@ -166,7 +166,7 @@ ORDER BY a
 1	t	t
 2	t	f
 
-# SereneDB matches column names exactly
+# SereneDB matches a name with capitals exactly, as one in quotes
 skipif duckdb
 statement error
 SELECT a, b IS NULL, c IS NULL FROM read_csv('${__TEST_DIR__}/fnn_*.csv', union_by_name=true, force_not_null=['C'])

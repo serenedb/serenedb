@@ -1,0 +1,330 @@
+control substitution on
+
+statement ok
+CREATE DATABASE ndc_src_${__DATABASE__};
+
+
+statement ok
+USE ndc_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE t ("A" INT, a INT, b INT);
+
+
+statement ok
+INSERT INTO t VALUES (1, 20, 3), (2, 10, 6), (5, 1, 7);
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_csv' (FORMAT csv);
+
+
+statement ok
+CREATE TABLE r_csv ("A" INT, a INT, b INT);
+
+
+statement ok
+COPY r_csv FROM '${__TEST_DIR__}/ndc_csv' (FORMAT csv);
+
+
+query
+SELECT * FROM r_csv ORDER BY b;
+----
+A	a	b
+1	20	3
+2	10	6
+5	1	7
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_json' (FORMAT json);
+
+
+query
+SELECT replace(content, chr(10), ' ') AS content FROM read_text('${__TEST_DIR__}/ndc_json');
+----
+content
+{"A":1,"a":20,"b":3} {"A":2,"a":10,"b":6} {"A":5,"a":1,"b":7}
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE TABLE r_parquet ("A" INT, a INT, b INT);
+
+
+statement ok
+COPY r_parquet FROM '${__TEST_DIR__}/ndc_parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM r_parquet ORDER BY b;
+----
+A	a	b
+1	20	3
+2	10	6
+5	1	7
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_binary' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE r_binary ("A" INT, a INT, b INT);
+
+
+statement ok
+COPY r_binary FROM '${__TEST_DIR__}/ndc_binary' (FORMAT binary);
+
+
+query
+SELECT * FROM r_binary ORDER BY b;
+----
+A	a	b
+1	20	3
+2	10	6
+5	1	7
+
+
+statement ok
+CREATE TABLE r_where ("A" INT, a INT, b INT);
+
+
+statement ok
+COPY r_where FROM '${__TEST_DIR__}/ndc_parquet' (FORMAT parquet) WHERE a > 1;
+
+
+query
+SELECT b FROM r_where ORDER BY b;
+----
+b
+3
+6
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_quote.csv' (FORMAT csv, HEADER false, FORCE_QUOTE (a));
+
+
+query
+SELECT replace(content, chr(10), ' ') AS content FROM read_text('${__TEST_DIR__}/ndc_quote.csv');
+----
+content
+1,"20",3 2,"10",6 5,"1",7
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_order' (FORMAT csv, HEADER false, ORDER_BY (a));
+
+
+query
+SELECT replace(content, chr(10), ' ') AS content FROM read_text('${__TEST_DIR__}/ndc_order/*');
+----
+content
+5,1,7 2,10,6 1,20,3
+
+
+statement ok
+COPY t TO '${__TEST_DIR__}/ndc_part' (FORMAT csv, PARTITION_BY (a));
+
+
+query
+SELECT replace(file, '${__TEST_DIR__}/ndc_part/', '') AS file FROM glob('${__TEST_DIR__}/ndc_part/*/*.csv') ORDER BY 1;
+----
+file
+a=1/data_0.csv
+a=10/data_0.csv
+a=20/data_0.csv
+
+
+statement ok
+CREATE TABLE lg (x INT, y INT);
+
+
+statement ok
+CREATE TRIGGER tr AFTER INSERT ON t FOR EACH ROW INSERT INTO lg VALUES (NEW."A", NEW.a);
+
+
+statement ok
+INSERT INTO t VALUES (3, 4, 9);
+
+
+query
+SELECT * FROM lg;
+----
+x	y
+3	4
+
+
+statement ok
+DROP TRIGGER tr ON t;
+
+
+statement ok
+CREATE TABLE lo (w TEXT);
+
+
+statement ok
+CREATE TRIGGER o1 AFTER UPDATE OF a ON t FOR EACH STATEMENT INSERT INTO lo VALUES ('a');
+
+
+statement ok
+CREATE TRIGGER o2 AFTER UPDATE OF "A" ON t FOR EACH STATEMENT INSERT INTO lo VALUES ('A');
+
+
+statement ok
+UPDATE t SET "A" = 8 WHERE b = 9;
+
+
+query
+SELECT * FROM lo;
+----
+w
+A
+
+
+statement ok
+CREATE TABLE g (k INT, "A" INT GENERATED ALWAYS AS (k + 1) VIRTUAL, a INT, c INT GENERATED ALWAYS AS ("A" * "A" + a) VIRTUAL);
+
+
+statement ok
+INSERT INTO g (k, a) VALUES (1, 100);
+
+
+query
+SELECT * FROM g;
+----
+k	A	a	c
+1	2	100	104
+
+
+statement ok
+CREATE TABLE bn ("A" INT, a INT);
+
+
+statement ok
+INSERT INTO bn VALUES (1, 2);
+
+
+query
+SELECT * FROM bn UNION ALL BY NAME SELECT * FROM bn;
+----
+A	a
+1	2
+1	2
+
+
+query
+SELECT * EXCLUDE (a) FROM bn;
+----
+A
+1
+
+
+query
+SELECT * REPLACE (a + 5 AS a) FROM bn;
+----
+A	a
+1	7
+
+
+query
+SELECT * RENAME (a AS z) FROM bn;
+----
+A	z
+1	2
+
+
+query
+SELECT COLUMNS(['a']) FROM bn;
+----
+a
+2
+
+
+statement ok
+CREATE TABLE lt ("X" INT, l INT[]);
+
+
+statement ok
+INSERT INTO lt VALUES (100, ARRAY[1, 2]);
+
+
+query
+SELECT list_transform(l, lambda x: x + "X") AS r FROM lt;
+----
+r
+{101,102}
+
+
+statement ok
+CREATE TABLE pk ("A" INT, a INT NOT NULL, b INT, PRIMARY KEY ("A", b));
+
+
+statement ok
+CREATE SCHEMA "Public";
+
+
+statement ok
+CREATE TABLE "Public".p (a INT);
+
+
+statement ok
+INSERT INTO "Public".p VALUES (1);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/ndc_export';
+
+
+statement ok
+CREATE DATABASE ndc_dst_${__DATABASE__};
+
+
+statement ok
+USE ndc_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/ndc_export';
+
+
+query
+SELECT * FROM "Public".p;
+----
+a
+1
+
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'pk'::regclass ORDER BY 1;
+----
+conname
+pk_A_not_null
+pk_a_not_null
+pk_b_not_null
+pk_pkey
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE ndc_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE ndc_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA "Information_Schema";
+
+
+statement ok
+DROP SCHEMA "Information_Schema";

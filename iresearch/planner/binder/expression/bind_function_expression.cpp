@@ -6,6 +6,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/function_overloads.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
@@ -15,21 +16,22 @@
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
-#include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
-#include "iresearch/planner/expression_binder/select_binder.hpp"
 #include "iresearch/planner/name_finder.hpp"
 #include "iresearch/planner/routine.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -39,6 +41,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <functional>
+#include <span>
 
 namespace duckdb {
 
@@ -316,26 +319,6 @@ bool TakesLambdaSource(const FunctionExpression &function, const ScalarFunctionS
 	return source;
 }
 
-std::unique_ptr<ParsedExpression> ListOfRows(std::unique_ptr<ParsedExpression> call, bool whole_row) {
-	auto rows = std::make_unique<TableFunctionRef>();
-	rows->function = std::move(call);
-	const Identifier alias("0_rows");
-	auto from =
-	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(rows))), alias);
-	Identifier value = alias;
-	if (!whole_row) {
-		value = Identifier("0_value");
-		from->column_name_alias.push_back(value);
-	}
-	std::vector<std::unique_ptr<ParsedExpression>> values;
-	values.push_back(std::make_unique<ColumnRefExpression>(std::move(value)));
-	auto result = std::make_unique<SubqueryExpression>();
-	result->SubqueryMutable() = std::make_unique<SelectStatement>(
-	    SelectNode::Of(FunctionExpression::Builtin("list", std::move(values), Kind::Aggregate), std::move(from)));
-	result->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
-	return result;
-}
-
 const ScalarFunctionSet &ScalarsOf(const Object &function) {
 	return function.As<sdb::catalog::ScalarFunctionDefinition>().functions;
 }
@@ -496,20 +479,63 @@ void ExpressionBinder::ThrowNoModifiers(const sdb::catalog::Header &function, Qu
 //! `abs(generate_series(1,3))`) is unaffected -- PostgreSQL expands those.
 template <class FUN>
 static BindResult BindWithoutSetReturningExpansionImpl(ExpressionBinder &binder, FUN &&fun) {
-	auto *select_binder = dynamic_cast<SelectBinder *>(&binder);
-	if (!select_binder) {
-		return fun();
-	}
-	select_binder->function_arg_level++;
+	binder.function_arg_level++;
 	absl::Cleanup restore = [&] {
-		select_binder->function_arg_level--;
+		binder.function_arg_level--;
 	};
 	return fun();
 }
 
+std::unique_ptr<ParsedExpression> ExpressionBinder::RowsOfCall(const FunctionExpression &call, idx_t depth) {
+	auto function = call.Copy();
+	for (auto &argument : function->Cast<FunctionExpression>().GetArgumentsMutable()) {
+		auto &expression = argument.GetExpressionMutable();
+		MacroArgumentScan scan;
+		ScanMacroArgument(*expression, scan);
+		const bool of_caller = scan.is_volatile || !scan.lambda_body || !scan.names.empty();
+		if (!of_caller || scan.blocked || scan.set_returning) {
+			continue;
+		}
+		if (scan.subquery) {
+			LiftCallerExpressions(expression, depth);
+		} else {
+			BindInCaller(expression, depth, false);
+		}
+	}
+	const Identifier alias("0_rows");
+	auto rows = std::make_unique<TableFunctionRef>();
+	rows->function = std::move(function);
+	rows->alias = alias;
+	rows->in_select_list = true;
+	std::vector<std::unique_ptr<ParsedExpression>> values;
+	values.push_back(std::make_unique<ColumnRefExpression>(alias));
+	auto result = std::make_unique<SubqueryExpression>();
+	result->SubqueryMutable() = std::make_unique<SelectStatement>(
+	    SelectNode::Of(FunctionExpression::Builtin("list", std::move(values), Kind::Aggregate), std::move(rows)));
+	result->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
+	result->SetPerCall();
+	return result;
+}
+
+std::unique_ptr<ParsedExpression> ExpressionBinder::PresenceOf(const FunctionExpression &row) {
+	const auto name = TableOfRow(row);
+	if (name.empty()) {
+		return nullptr;
+	}
+	const auto table = binder.bind_context.FindNearest(QualifiedNameView {name});
+	if (!table.only || !table.only->IsNullExtended()) {
+		return nullptr;
+	}
+	for (idx_t scope = 0; scope < ScopeCount(); scope++) {
+		if (auto &owner = ScopeAt(scope); &owner.binder == table.binder) {
+			return owner.binder.bind_context.PresenceOf(*table.only, &owner);
+		}
+	}
+	return nullptr;
+}
+
 BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t depth,
                                             std::unique_ptr<ParsedExpression> &expr_ptr) {
-	const bool whole_row = std::exchange(whole_row_call, false);
 	const auto texts = binder.TextsOfCall();
 	const auto found = FindFunctions(function);
 	const auto routines =
@@ -519,18 +545,11 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 		return BindMacro(function, routines, depth, expr_ptr);
 	}
 
-	// PG compat: in a SELECT list, if the scalar lookup won but a table
-	// function with the same name exists, prefer the table function so it
-	// expands to rows via the unnest rewrite below. Only when we're in a
-	// SelectBinder (not FROM-clause args) and not inside an UNNEST argument
-	// (unnest_level == 0), otherwise the rewrite creates nested UNNESTs.
-	auto *select_binder = dynamic_cast<SelectBinder *>(this);
 	// PG-compat: for the specific functions PG returns a set for, prefer the
-	// table function over the scalar one when called in a SELECT list. Other
+	// table function over the scalar one where a set gives rows. Other
 	// scalar/table dual-name functions like `repeat` keep their scalar
 	// semantics.
-	const bool expands = found.table_function && depth == 0 && select_binder && select_binder->unnest_level == 0 &&
-	                     select_binder->function_arg_level == 0 &&
+	const bool expands = found.table_function && depth == 0 && ExpandsSets() &&
 	                     IsSelectListSetReturningFunction(function.FunctionName());
 	const auto &func = returns_set                 ? *routines.front()
 	                   : found.function && !expands ? *found.function
@@ -570,7 +589,22 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 			    *this, [&]() { return BindLambdaFunction(function, func, depth); });
 		}
 		RejectArrowLambdas(function, ScalarsOf(func).functions.front()->GetSignature());
-		return BindFunction(function, func, depth);
+		auto presence = PresenceOf(function);
+		auto result = BindFunction(function, func, depth);
+		if (!presence || result.HasError()) {
+			return result;
+		}
+		ErrorData error;
+		auto is_there = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
+		                                                          LogicalType::BOOLEAN);
+		is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
+		if (error.HasError()) {
+			return BindResult(std::move(error));
+		}
+		auto &row = result.expression;
+		auto missing = std::make_unique<BoundConstantExpression>(Value(row->GetReturnType()));
+		return BindResult(
+		    std::make_unique<BoundCaseExpression>(std::move(is_there), std::move(row), std::move(missing)));
 	}
 	case Kind::Aggregate: {
 		// an aggregate belongs to the innermost query level in which one of its arguments resolves a
@@ -589,20 +623,8 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 	case Kind::WindowFunction:
 		// window function
 		return BindWindow(function, func, depth);
-	default: {
-		// PG compat: table functions in SELECT -> unnest their results as rows.
-		// Routes through SelectBinder::BindUnnest, sharing BoundUnnestNode with other SRFs.
-		const bool record = returns_set || whole_row;
-		std::vector<FunctionArgument> arguments;
-		arguments.emplace_back(ListOfRows(function.Copy(), record));
-		if (record) {
-			arguments.emplace_back("set_returning", ConstantExpression::Boolean(true));
-		}
-		auto unnest_func = std::make_unique<FunctionExpression>("unnest", std::move(arguments));
-		unnest_func->SetAlias(function.GetAlias().empty() ? function.FunctionName() : function.GetAlias());
-		expr_ptr = std::move(unnest_func);
-		return BindExpression(expr_ptr, depth, false);
-	}
+	default:
+		return BindSet(function, depth);
 	}
 }
 
@@ -894,6 +916,10 @@ BindResult ExpressionBinder::BindWindow(FunctionExpression &expr, const Object &
 
 BindResult ExpressionBinder::BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression) {
 	return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
+}
+
+BindResult ExpressionBinder::BindSet(FunctionExpression &call, idx_t depth) {
+	return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
 }
 
 BindResult ExpressionBinder::BindStar(StarExpression &expr, idx_t depth, bool root_expression) {

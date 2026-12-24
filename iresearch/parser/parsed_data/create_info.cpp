@@ -120,23 +120,21 @@ std::string Stages(const ParsedExpression& stages) {
 }  // namespace
 
 std::string ToString(const ParsedOptions& options) {
-  return absl::StrJoin(
-    options, ", ", [](std::string* out, const auto& option) {
-      absl::StrAppend(out, SQLLabel::ToString(option.first));
-      if (option.second) {
-        absl::StrAppend(out, " = ", option.second->ToString());
-      }
-    });
+  return absl::StrJoin(options, ", ", [](std::string* out, const auto& option) {
+    absl::StrAppend(out, SQLLabel::ToString(option.first));
+    if (option.second) {
+      absl::StrAppend(out, " = ", option.second->ToString());
+    }
+  });
 }
 
 std::string ToString(const sdb::catalog::Options& options) {
-  return absl::StrJoin(
-    options, ", ", [](std::string* out, const auto& option) {
-      absl::StrAppend(out, SQLLabel::ToString(option.first));
-      if (!option.second.IsNull()) {
-        absl::StrAppend(out, " = ", option.second.ToSQLString());
-      }
-    });
+  return absl::StrJoin(options, ", ", [](std::string* out, const auto& option) {
+    absl::StrAppend(out, SQLLabel::ToString(option.first));
+    if (!option.second.IsNull()) {
+      absl::StrAppend(out, " = ", option.second.ToSQLString());
+    }
+  });
 }
 
 std::string CreateInfo::Head(std::string_view noun) const {
@@ -173,9 +171,9 @@ std::string ParsedColumn::ToString() const {
 std::string ParsedConstraint::ToString(Place place) const {
   using Type = sdb::catalog::Constraint::Type;
   const std::string_view space = place == Place::Alone ? " " : "";
-  auto sql = name.empty()
-               ? std::string{}
-               : absl::StrCat("CONSTRAINT ", SQLIdentifier::ToString(name), " ");
+  auto sql = name.empty() ? std::string{}
+                          : absl::StrCat("CONSTRAINT ",
+                                         SQLIdentifier::ToString(name), " ");
   switch (type) {
     case Type::NotNull:
       absl::StrAppend(&sql, "NOT NULL");
@@ -210,14 +208,14 @@ std::string ParsedConstraint::ToString(Place place) const {
 }
 
 std::string ParsedSortKey::ToString() const {
-  return absl::StrCat(
-    expression->ToString(),
-    order == OrderType::ASCENDING    ? " ASC"
-    : order == OrderType::DESCENDING ? " DESC"
-                                     : "",
-    nulls == OrderByNullType::ORDER_DEFAULT ? "" : " ",
-    nulls == OrderByNullType::ORDER_DEFAULT ? std::string_view{}
-                                            : magic_enum::enum_name(nulls));
+  return absl::StrCat(expression->ToString(),
+                      order == OrderType::ASCENDING    ? " ASC"
+                      : order == OrderType::DESCENDING ? " DESC"
+                                                       : "",
+                      nulls == OrderByNullType::ORDER_DEFAULT ? "" : " ",
+                      nulls == OrderByNullType::ORDER_DEFAULT
+                        ? std::string_view{}
+                        : magic_enum::enum_name(nulls));
 }
 
 std::string CreateTableInfo::ToString() const {
@@ -239,11 +237,12 @@ std::string CreateTableInfo::ToString() const {
       constraint.columns.size() == 1 &&
       (constraint.type == Type::NotNull || constraint.type == Type::Unique ||
        constraint.type == Type::Primary);
-    const auto it = on_column ? positions.find(constraint.columns.front())
-                              : positions.end();
+    const auto it =
+      on_column ? positions.find(constraint.columns.front()) : positions.end();
     if (it == positions.end()) {
       elements.push_back(constraint.ToString(ParsedConstraint::Place::Table));
-    } else if (constraint.type != Type::NotNull || !columns[it->second].serial) {
+    } else if (constraint.type != Type::NotNull ||
+               !columns[it->second].serial) {
       absl::StrAppend(&elements[it->second], " ",
                       constraint.ToString(ParsedConstraint::Place::Column));
     }
@@ -289,11 +288,11 @@ bool ParseViewOption(std::string_view name, const Value& value) {
 }
 
 std::string CreateViewInfo::ToString() const {
-  return absl::StrCat(
-    Head(secure ? "SECURE VIEW" : "VIEW"), columns.empty() ? "" : " (",
-    Names(columns), columns.empty() ? "" : ")",
-    security_invoker ? " WITH (security_invoker = true)" : "", " AS ",
-    query->ToString(), ";");
+  return absl::StrCat(Head(secure ? "SECURE VIEW" : "VIEW"),
+                      columns.empty() ? "" : " (", Names(columns),
+                      columns.empty() ? "" : ")",
+                      security_invoker ? " WITH (security_invoker = true)" : "",
+                      " AS ", query->ToString(), ";");
 }
 
 std::string ParsedIndexKey::ToString() const {
@@ -317,10 +316,9 @@ std::string ParsedIndexKey::ToString() const {
   if (options) {
     absl::StrAppend(&sql, " (", duckdb::ToString(*options), ")");
   }
-  absl::StrAppend(&sql,
-                  order == OrderType::ASCENDING    ? " ASC"
-                  : order == OrderType::DESCENDING ? " DESC"
-                                                   : "");
+  absl::StrAppend(&sql, order == OrderType::ASCENDING    ? " ASC"
+                        : order == OrderType::DESCENDING ? " DESC"
+                                                         : "");
   if (nulls != OrderByNullType::ORDER_DEFAULT) {
     absl::StrAppend(&sql, " ", magic_enum::enum_name(nulls));
   }
@@ -471,8 +469,8 @@ std::string CreateServerInfo::ToString() const {
 }
 
 std::string ParsedSchedule::ToString() const {
-  auto sql = absl::StrCat(magic_enum::enum_name(kind), " (",
-                          interval->ToString(), ")");
+  auto sql =
+    absl::StrCat(magic_enum::enum_name(kind), " (", interval->ToString(), ")");
   if (offset) {
     absl::StrAppend(&sql, " OFFSET (", offset->ToString(), ")");
   }

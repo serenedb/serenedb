@@ -28,7 +28,9 @@
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "catalog/definition.h"
@@ -103,13 +105,12 @@ inline const duckdb::LogicalType& FileIndexRowNumberStructType() {
 }
 
 struct ViewFastPath {
+  const catalog::ViewDefinition* view = nullptr;
   std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   catalog::Oid server = 0;
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
-  // Source-side names post CAST-peel. Empty for `SELECT *`.
-  std::vector<std::string> projection_columns;
   std::string function_name;
   bool is_glob = false;
   // 0 = not pinned. Set at query time from the index's commit payload.
@@ -118,12 +119,6 @@ struct ViewFastPath {
   // ExternalColumnKey: the key columns in order (any types, count >= 1).
   std::vector<ExternalKeyColumn> key_columns;
   bool supports_filters = false;
-  // The view supports per-file DELTA refresh -- it decomposes exactly per
-  // source file: glob pk shape, no union_by_name, no LIMIT. LIMIT is the
-  // only admitted construct that couples rows ACROSS files (GROUP BY /
-  // HAVING / QUALIFY / SAMPLE / CTEs / DISTINCT never get a fast path at
-  // all; WHERE re-applies when a pass binds the view narrowed to one file;
-  // ORDER BY drops no rows). Everything else refreshes by rebuild.
   bool supports_delta = false;
 
   // The stored pk column's type -- what the create sink stages and
@@ -135,6 +130,10 @@ struct ViewFastPath {
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, const catalog::ViewDefinition& view,
   const catalog::Options& index_options);
+
+std::vector<duckdb::idx_t> SourceColumnsOf(
+  const ViewFastPath& view, std::span<const std::string_view> of_view,
+  std::vector<std::string_view> of_source);
 
 std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp);
 

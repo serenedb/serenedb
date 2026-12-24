@@ -90,12 +90,18 @@ struct Settings {
                           const ConfigurationOption& option);
   static Value ResetValue(const ClientContext& context,
                           const ConfigurationOption& option);
+  static bool IsOfSession(const ClientContext& context,
+                          const ConfigurationOption& option,
+                          const Value& shown);
 
   static SetScope ScopeOf(const ConfigurationOption& option,
                           std::string_view name, SetScope scope);
+  static void CheckLock(const ClientContext& context, std::string_view name);
   static void Change(ClientContext& context, std::string_view name,
                      SetScope scope, const Value& value,
                      const sdb::catalog::RoleAccess* check_as = nullptr);
+  static void SetAgain(ClientContext& context, std::string_view name,
+                       const Value& value);
   static void Reset(ClientContext& context, std::string_view name,
                     SetScope scope,
                     const sdb::catalog::RoleAccess* check_as = nullptr);
@@ -105,7 +111,15 @@ struct Settings {
                       const Value& previous);
 
   static Value FormatDisplayValue(ClientContext& context, const Value& value);
-  static std::string CurrentText(ClientContext& context, std::string_view name);
+  static std::optional<std::string> ShownText(ClientContext& context,
+                                              std::string_view name,
+                                              const Value& value);
+  static std::optional<std::string> FindText(
+    ClientContext& context, const sdb::catalog::RunScope* scope,
+    std::string_view name);
+  static std::string CurrentText(ClientContext& context,
+                                 const sdb::catalog::RunScope* scope,
+                                 std::string_view name);
   static Identifier PathName(const std::vector<Identifier>& path);
   static bool IsValidCustomName(std::string_view name);
   static bool IsCustomName(std::string_view name);

@@ -99,24 +99,20 @@ PEGTransformerFactory::TransformOnConflictClause(PEGTransformer &transformer,
                                                  std::optional<OnConflictExpressionTarget> on_conflict_target,
                                                  std::unique_ptr<OnConflictInfo> on_conflict_action) {
 	if (on_conflict_target) {
-		on_conflict_action->indexed_columns = on_conflict_target->indexed_columns;
-		if (on_conflict_target->where_clause) {
-			on_conflict_action->condition = std::move(on_conflict_target->where_clause);
-		}
+		on_conflict_action->target = std::move(on_conflict_target->target);
+		on_conflict_action->condition = std::move(on_conflict_target->condition);
 	}
 	return on_conflict_action;
 }
 
 OnConflictExpressionTarget
 PEGTransformerFactory::TransformOnConflictExpressionTarget(PEGTransformer &transformer,
-                                                           const std::vector<std::string> &column_id_list,
+                                                           std::vector<std::unique_ptr<ParsedExpression>> expression,
                                                            std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
-	OnConflictExpressionTarget result;
-	result.indexed_columns = StringsToIdentifiers(column_id_list);
-	if (where_clause) {
-		result.where_clause = std::move(*where_clause);
-	}
-	return result;
+	return {
+	    .target = std::move(expression),
+	    .condition = std::move(where_clause).value_or(nullptr),
+	};
 }
 
 OnConflictExpressionTarget PEGTransformerFactory::TransformOnConflictIndexTarget(PEGTransformer &transformer,

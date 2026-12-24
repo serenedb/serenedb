@@ -154,11 +154,8 @@ void ClientContext::ProcessError(ErrorData& error,
   }
 }
 
-void ClientContext::WarnUser(std::string_view message,
-                             std::string_view subtype) {
-  if (!EmitWarning(message, subtype)) {
-    DUCKDB_LOG_WARNING(*this, message);
-  }
+void ClientContext::WarnUser(std::string_view message, int errcode) {
+  AddNotice(SQL_ERROR_DATA(ERR_CODE(errcode), ERR_MSG(message)));
 }
 
 connection_t ClientContext::GetConnectionId() const {
@@ -269,18 +266,23 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareInternal(
   ParameterTypes types, optional_ptr<const Identifier> name,
   bool failure_keeps_block) {
   auto handle = NewHandle();
-  auto prepare = std::make_unique<PrepareStatement>();
-  prepare->name = Identifier{handle};
-  prepare->query = statement->query;
-  prepare->stmt_location = statement->stmt_location;
-  prepare->statement = std::move(statement);
-  if (types) {
-    prepare->parameter_type_hints = *types;
+  if (statement->type == StatementType::TRANSACTION_STATEMENT) {
+    AddUnplanned(Identifier{handle}, std::move(statement));
+  } else {
+    InitialCleanup(lock);
+    auto prepare = std::make_unique<PrepareStatement>();
+    prepare->name = Identifier{handle};
+    prepare->query = statement->query;
+    prepare->stmt_location = statement->stmt_location;
+    prepare->statement = std::move(statement);
+    if (types) {
+      prepare->parameter_type_hints = *types;
+    }
+    QueryParameters parameters;
+    parameters.result_eagerness = ResultEagerness::FORCED;
+    parameters.failure_keeps_block = failure_keeps_block;
+    RunStatement(lock, std::move(prepare), parameters, false)->ThrowIfError();
   }
-  QueryParameters parameters;
-  parameters.result_eagerness = ResultEagerness::FORCED;
-  parameters.failure_keeps_block = failure_keeps_block;
-  RunStatement(lock, std::move(prepare), parameters, false)->ThrowIfError();
   const auto entry = prepared_statements.find(handle);
   D_ASSERT(entry != prepared_statements.end());
   auto prepared = entry->second;
@@ -298,7 +300,6 @@ std::unique_ptr<PreparedStatement> ClientContext::Replan(
   auto lock = LockContext();
   const auto query = statement->query;
   try {
-    InitialCleanup(lock);
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr);
     auto& handle = prepared_statements.find(prepared->GetName())->second;
     entry->Replan(std::move(handle->plan));
@@ -314,7 +315,6 @@ std::unique_ptr<PreparedStatement> ClientContext::PrepareCustomPlan(
   std::unique_ptr<SQLStatement> statement, ParameterTypes types) {
   auto lock = LockContext();
   try {
-    InitialCleanup(lock);
     constexpr bool kFailureKeepsBlock = true;
     auto prepared = PrepareInternal(lock, std::move(statement), types, nullptr,
                                     kFailureKeepsBlock);
@@ -334,7 +334,6 @@ std::unique_ptr<PreparedStatement> ClientContext::Prepare(
   auto lock = LockContext();
   const auto query = statement->query;
   try {
-    InitialCleanup(lock);
     return PrepareInternal(lock, std::move(statement), types, name);
   } catch (const std::exception& ex) {
     return std::make_unique<PreparedStatement>(Failed(ex, query));
@@ -471,6 +470,11 @@ void ClientContext::Interrupt() {
   }
 }
 
+void ClientContext::Terminate() {
+  _terminated = true;
+  Interrupt();
+}
+
 absl::Mutex& ClientContext::AwaitMutex() { return gAwaitMutex; }
 
 void ClientContext::Notify() { absl::MutexLock wake{gAwaitMutex}; }
@@ -490,6 +494,9 @@ bool ClientContext::IsInterrupted() const {
 void ClientContext::ClearInterrupt() {
   interrupt_state = ClientInterruptState::NOT_INTERRUPTED;
   _scheduler_account->interrupts.Clear();
+  if (_terminated) {
+    Interrupt();
+  }
 }
 
 void ClientContext::SuppressInterrupts() {
@@ -501,7 +508,7 @@ void ClientContext::InterruptCheck() const {
     throw InterruptException();
   }
   if (DeadlinePassed(query_deadline)) {
-    throw InterruptException("Query exceeded maximum execution time");
+    throw InterruptException(InterruptException::TIMEOUT_MESSAGE);
   }
 }
 

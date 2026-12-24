@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
 #include <memory>
@@ -61,12 +63,26 @@ class Session final {
   }
 
   Oid SessionRole() const noexcept { return _session_role; }
-  Oid CurrentRole() const noexcept { return _current_role; }
-  void SetSessionRole(Oid role);
-  void SetCurrentRole(Oid role);
+  Oid ChosenRole() const noexcept { return _chosen_role; }
+  Oid CurrentRole() const noexcept {
+    return _chosen_role != 0 ? _chosen_role : _session_role;
+  }
+  void SetSessionRole(Oid role) noexcept {
+    _session_role = role;
+    ++_settings;
+  }
+  void ChooseRole(Oid role) noexcept {
+    _chosen_role = role;
+    ++_settings;
+  }
 
   uint64_t SettingsNumber() const noexcept { return _settings; }
   void SettingChanged() noexcept { ++_settings; }
+  bool Starting() const noexcept { return _starting; }
+  [[nodiscard]] auto Start() noexcept {
+    _starting = true;
+    return absl::Cleanup{[this] { _starting = false; }};
+  }
 
   Oid NextOid();
   const std::shared_ptr<SessionObjects>& Objects() const noexcept {
@@ -117,7 +133,7 @@ class Session final {
   std::optional<CurrentPlace> _before;
   std::optional<CurrentPlace> _after_commit;
   Oid _session_role = 0;
-  Oid _current_role = 0;
+  Oid _chosen_role = 0;
   uint64_t _settings = 0;
   Oid _next_oid = 0;
   bool _has_context = false;
@@ -125,6 +141,7 @@ class Session final {
   bool _implicit = false;
   bool _continues = false;
   bool _aborted = false;
+  bool _starting = false;
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
   std::optional<Transaction> _transaction;

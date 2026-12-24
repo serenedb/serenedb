@@ -38,9 +38,8 @@ class DeallocateStatement final
   explicit DeallocateStatement(Identifier name) : name{std::move(name)} {}
 
   std::string ToString() const final {
-    return absl::StrCat("DEALLOCATE ",
-                        name.empty() ? "ALL" : SQLIdentifier::ToString(name),
-                        ";");
+    return absl::StrCat(
+      "DEALLOCATE ", name.empty() ? "ALL" : SQLIdentifier::ToString(name), ";");
   }
 
   Identifier name;

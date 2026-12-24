@@ -801,7 +801,7 @@ ce7bd595dd33a075
 	relation
 	NULL
 a3063cee91a13dc6	error	db error: ERROR: cross-database references are not implemented: "otherdb.public.regin_t"
-87c6c3ac530aa9a7	error	db error: ERROR: relation "otherdb.public.regin_t" does not exist\nDETAIL: There is no database or server "otherdb" here.\nHINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+87c6c3ac530aa9a7	error	db error: ERROR: relation "otherdb.public.regin_t" does not exist
 1a8e53187774fe41
 	relation
 	NULL
@@ -1377,7 +1377,7 @@ b69fa9b32a7011a7
 	namespace
 	NULL
 05c7cf5392615f09	error	db error: ERROR: invalid name syntax
-5ae05f127f9f9a01	error	db error: ERROR: schema "a.b" does not exist\nDETAIL: There is no database or server "a" here.\nHINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+5ae05f127f9f9a01	error	db error: ERROR: schema "a.b" does not exist
 e15effbb951f093c
 	namespace
 	NULL

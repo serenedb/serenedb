@@ -57,13 +57,19 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
   if (manifest) {
     fp.pinned_snapshot = manifest->version;
   }
+  const LookupColumns columns{
+    .projected = projected_columns,
+    .types = projected_types,
+    .names = vbd.column_names,
+    .retyped = vbd.retyped,
+    .index = bind_data.relation.name,
+  };
   if (IsExternalPK(fp.pk_spec)) {
-    return std::make_unique<ExternalLookupIndexSource>(
-      context, std::move(fp), projected_columns, projected_types);
+    return std::make_unique<ExternalLookupIndexSource>(context, std::move(fp),
+                                                       columns);
   }
   return std::make_unique<NativeIndexSource>(context, std::move(fp), manifest,
-                                             projected_columns, projected_types,
-                                             pushed_filters);
+                                             columns, pushed_filters);
 }
 
 }  // namespace sdb::connector

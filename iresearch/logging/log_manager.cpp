@@ -23,9 +23,12 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 
 #include <utility>
 
+#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/printer.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -84,13 +87,28 @@ void LogManager::UseStorage(std::string& name,
   if (same && options == _options) {
     return;
   }
-  auto storage = _custom && name == _custom_name
-                   ? _custom
-                   : MakeLogStorage(name, options);
-  _storage->Flush();
+  auto storage =
+    _custom && name == _custom_name ? _custom : MakeLogStorage(name, options);
+  FlushStorage();
   _storage = std::move(storage);
   _options = std::move(options);
+  _flush_failed = false;
   ++_storage_number;
+}
+
+void LogManager::FlushStorage() {
+  try {
+    _storage->Flush();
+    _flush_failed = false;
+  } catch (const std::exception& ex) {
+    ++_storage_number;
+    if (!std::exchange(_flush_failed, true)) {
+      Printer::Print(OutputStream::STREAM_STDERR,
+                     absl::StrCat("could not write the log, its entries are "
+                                  "dropped until a write succeeds: ",
+                                  ErrorData{ex}.RawMessage()));
+    }
+  }
 }
 
 void LogManager::SetConfig(LogConfig config, const LogStorageOptions& options) {
@@ -179,10 +197,10 @@ void LogManager::Write(LogOrigin& origin, std::string_view type, LogLevel level,
   const auto now = Timestamp::GetCurrentTimestamp();
   absl::MutexLock lock{_lock};
   const bool first = origin.written_to != _storage_number;
-  if (origin.id == 0) {
+  if (first) {
     origin.id = ++_last_origin;
+    origin.written_to = _storage_number;
   }
-  origin.written_to = _storage_number;
   _storage->Write({
     .timestamp = now,
     .level = level,
@@ -191,7 +209,11 @@ void LogManager::Write(LogOrigin& origin, std::string_view type, LogLevel level,
     .origin = origin,
     .first_of_origin = first,
   });
-  _unflushed.store(true, std::memory_order_relaxed);
+  const bool full = _storage->IsFull();
+  _unflushed.store(!full, std::memory_order_relaxed);
+  if (full) {
+    FlushStorage();
+  }
 }
 
 void LogManager::Flush() {
@@ -201,7 +223,7 @@ void LogManager::Flush() {
   absl::MutexLock lock{_lock};
   _unflushed.store(false, std::memory_order_relaxed);
   if (!_options.only_flush_on_full_buffer.value_or(false)) {
-    _storage->Flush();
+    FlushStorage();
   }
 }
 
@@ -216,7 +238,7 @@ std::unique_ptr<TableRef> LogManager::ReadFile(LogTable table) {
   if (GetConfig().storage != LogConfig::FILE_STORAGE_NAME) {
     return nullptr;
   }
-  _storage->Flush();
+  FlushStorage();
   return irs::utils::downCast<CsvLogStorage>(*_storage).Read(table);
 }
 

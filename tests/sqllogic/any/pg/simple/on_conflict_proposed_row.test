@@ -45,6 +45,85 @@ k	v	d	t
 2	11	0.00	none
 
 
+# The proposed row has its generated columns too.
+statement ok
+CREATE TABLE ocp_computed (k INT PRIMARY KEY, v INT, doubled INT GENERATED ALWAYS AS (v * 2) STORED,
+  d INT DEFAULT 7, next INT GENERATED ALWAYS AS (d + 1) STORED);
+
+
+statement ok
+INSERT INTO ocp_computed (k, v) VALUES (1, 1), (2, 5);
+
+
+query
+INSERT INTO ocp_computed (k, v) VALUES (2, 7) ON CONFLICT (k) DO UPDATE SET v = excluded.doubled RETURNING *;
+----
+k	v	doubled	d	next
+2	14	28	7	8
+
+
+query rowsort
+INSERT INTO ocp_computed VALUES (2, 8, DEFAULT, 3, DEFAULT), (3, 9, DEFAULT, 4, DEFAULT) ON CONFLICT (k)
+DO UPDATE SET v = excluded.next + ocp_computed.doubled WHERE excluded.doubled = 16 RETURNING *;
+----
+k	v	doubled	d	next
+2	32	64	7	8
+3	9	18	4	5
+
+
+query
+INSERT INTO ocp_computed (k) VALUES (1) ON CONFLICT (k) DO UPDATE SET d = excluded.next, v = excluded.doubled RETURNING *;
+----
+k	v	doubled	d	next
+1	NULL	NULL	8	9
+
+
+query
+SELECT * FROM ocp_computed ORDER BY k;
+----
+k	v	doubled	d	next
+1	NULL	NULL	8	9
+2	32	64	7	8
+3	9	18	4	5
+
+
+statement ok
+DROP TABLE ocp_computed;
+
+
+statement ok
+CREATE TABLE ocp_virtual (id INT PRIMARY KEY, a INT, c INT GENERATED ALWAYS AS (a * 10) VIRTUAL);
+
+
+statement ok
+INSERT INTO ocp_virtual VALUES (1, 5);
+
+
+query
+INSERT INTO ocp_virtual VALUES (1, 7) ON CONFLICT (id) DO UPDATE SET a = excluded.c RETURNING *;
+----
+id	a	c
+1	70	700
+
+
+query
+INSERT INTO ocp_virtual VALUES (1, 2) ON CONFLICT (id) DO UPDATE SET a = ocp_virtual.c + excluded.c RETURNING *;
+----
+id	a	c
+1	720	7200
+
+
+query
+INSERT INTO ocp_virtual VALUES (1, 3) ON CONFLICT (id) DO UPDATE SET a = 999 WHERE excluded.c > 20 RETURNING *;
+----
+id	a	c
+1	999	9990
+
+
+statement ok
+DROP TABLE ocp_virtual;
+
+
 statement ok
 CREATE TABLE ocp_money (k MONEY PRIMARY KEY, m MONEY);
 

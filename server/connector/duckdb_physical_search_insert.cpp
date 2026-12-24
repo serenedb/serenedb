@@ -159,7 +159,7 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, bool replace, bool in_place, std::vector<ColumnId> target,
+  bool return_chunk, bool replace, bool in_place, search::ConflictTarget target,
   std::vector<PatchedColumn> patched)
   : SereneDBSearchInsert{plan,
                          table,
@@ -189,9 +189,13 @@ SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   const auto& target = context.View().Get(_table);
   auto state = std::make_unique<SearchUpsertGlobalState>(context, target);
   Start(context, state->written);
+  std::vector<irs::field_id> arbiters;
+  for (const auto& key :
+       search::ConflictKeys(context.View(), target, _target)) {
+    arbiters.push_back(key.field);
+  }
   state->arbiter = context.Transaction().Writes().ArbitrateConflicts(
-    context, state->table.store,
-    search::ConflictArbiters(context.View(), target, _target));
+    context, state->table.store, arbiters);
   return state;
 }
 

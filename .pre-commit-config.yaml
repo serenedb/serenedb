@@ -10,33 +10,25 @@ exclude: |
   )$|
   ^iresearch/(
     arrow|
-    autocomplete|
     avro|
-    catalog|
     common|
     core_functions|
-    database_connector|
     execution|
     function|
     iceberg|
     icu|
     inet|
     json|
-    logging|
     main|
     markdown|
     optimizer|
-    original|
     parallel|
     parquet|
     planner|
     postgres|
     shell|
     spatial|
-    storage|
-    tpcds|
-    tpch|
-    transaction
+    storage
   )/|
   ^iresearch/formats/(
     arena_span\.hpp|
@@ -110,22 +102,12 @@ exclude: |
     CMakeLists\.txt|
     base_expression\.cpp|
     base_expression\.hpp|
-    column_definition\.cpp|
-    column_definition\.hpp|
-    column_list\.cpp|
-    column_list\.hpp|
     common_table_expression_info\.cpp|
     common_table_expression_info\.hpp|
-    constraint\.cpp|
-    constraint\.hpp|
-    expression_depth_check\.cpp|
-    expression_depth_check\.hpp|
     expression_map\.hpp|
     expression_util\.cpp|
     expression_util\.hpp|
     group_by_node\.hpp|
-    keyword_helper\.cpp|
-    keyword_helper\.hpp|
     literal\.cpp|
     literal\.hpp|
     parsed_expression\.cpp|
@@ -134,10 +116,6 @@ exclude: |
     parsed_expression_iterator\.hpp|
     parser\.cpp|
     parser\.hpp|
-    parser_options\.hpp|
-    qualified_name\.cpp|
-    qualified_name\.hpp|
-    qualified_name_set\.hpp|
     query_error_context\.cpp|
     query_error_context\.hpp|
     query_node\.cpp|
@@ -146,8 +124,6 @@ exclude: |
     result_modifier\.hpp|
     role_spec\.hpp|
     simplified_token\.hpp|
-    sql_statement\.hpp|
-    srf_utils\.hpp|
     tableref\.cpp|
     tableref\.hpp|
     token_iterator\.cpp|
@@ -155,12 +131,9 @@ exclude: |
     tokens\.hpp
   )$|
   ^iresearch/parser/(
-    constraints|
     expression|
-    parsed_data|
     peg|
     query_node|
-    statement|
     tableref
   )/|
   ^scripts/(

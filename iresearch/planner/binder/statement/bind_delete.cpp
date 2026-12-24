@@ -43,8 +43,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   auto scan = BindTarget(*node.table, TableRefUse::DML_TARGET,
                          sdb::catalog::AclMode::Delete);
   const auto target = TargetOf(scan, *node.table, "delete from");
-  if (auto expanded =
-        TryExpandTriggers(node, target, TriggerEventType::DELETE_EVENT)) {
+  if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }
   const auto& get = scan.plan->Cast<LogicalGet>();
@@ -85,21 +84,10 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   remove->return_columns = BindOldRow(target, get, remove->expressions);
   remove->AddChild(std::move(root));
   const auto index = remove->table_index;
-  const auto virtual_columns =
-    sdb::connector::VirtualColumnsOf(target.relation);
   auto returned = target.RowColumns();
-  auto result = BindReturning(
-    std::move(node.returning_list),
-    WrittenRows(node, target, index, returned, virtual_columns));
-  const auto& bases = global_binder_state->trigger_bases;
-  if (const auto base = bases.find(&node); base != bases.end()) {
-    for (const auto id : base->second.virtual_columns) {
-      const auto& column = virtual_columns.at(id);
-      ReturnHidden(result, column.name, column.type,
-                   {index, ProjectionIndex(returned.size())});
-      returned.emplace_back(id);
-    }
-  }
+  auto result = BindReturning(std::move(node.returning_list),
+                              WrittenRows(node, target, index, returned));
+  ReturnVirtual(node, target, index, returned, result);
   for (auto i = target.rows.size(); i < returned.size(); ++i) {
     remove->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
   }

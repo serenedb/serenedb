@@ -113,6 +113,37 @@ t
 
 connection default
 statement ok
+CREATE DATABASE tmpo_elsewhere;
+
+
+connection elsewhere database=tmpo_elsewhere
+query
+SELECT count(*) AS n FROM pg_class WHERE relname IN ('tmpo_t', 'tmpo_v');
+----
+n
+0
+
+
+connection elsewhere database=tmpo_elsewhere
+statement ok
+CREATE TEMP TABLE tmpo_far (id int);
+
+
+connection other
+query
+SELECT count(*) AS n FROM pg_class WHERE relname = 'tmpo_far';
+----
+n
+0
+
+
+connection default
+statement ok
+DROP DATABASE tmpo_elsewhere WITH (FORCE);
+
+
+connection default
+statement ok
 DROP VIEW tmpo_v;
 
 

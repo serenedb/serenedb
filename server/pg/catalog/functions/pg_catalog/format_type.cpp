@@ -192,8 +192,9 @@ void RegisterFormatTypeFunctions(duckdb::BuiltinFunctions& loader) {
   // psql calls format_type(oid, NULL); with default null handling the NULL
   // typmod nulls the whole result before the function runs.
   format_type.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  RegisterScalars(
-    loader, {{.name = "format_type", .function = std::move(format_type)}});
+  RegisterScalars(loader, {{.name = "format_type",
+                            .function = std::move(format_type),
+                            .fallible = true}});
 }
 
 }  // namespace sdb::pg

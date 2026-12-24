@@ -1,0 +1,42 @@
+# The options of COPY that name columns take a column called "user", which is a
+# word of SQL elsewhere.
+
+control substitution on
+
+statement ok
+CREATE TABLE cou (id INT, "user" TEXT, "current_date" TEXT);
+
+
+statement ok
+INSERT INTO cou VALUES (1, 'x', 'y');
+
+
+statement ok
+COPY cou TO '${__TEST_DIR__}/cou.csv' (FORMAT csv, FORCE_QUOTE ("user", "current_date"));
+
+
+query
+SELECT trim(content, chr(10)) AS content FROM read_text('${__TEST_DIR__}/cou.csv');
+----
+content
+1,"x","y"
+
+
+statement ok
+COPY (SELECT 2 AS id, NULL AS a, NULL AS b) TO '${__TEST_DIR__}/cou_null.csv' (FORMAT csv, HEADER false);
+
+
+statement ok
+COPY cou FROM '${__TEST_DIR__}/cou_null.csv' (FORMAT csv, FORCE_NOT_NULL ("user", "current_date"));
+
+
+query
+SELECT id, "user" = '' AS is_empty, "current_date" = '' AS other_is_empty FROM cou ORDER BY id;
+----
+id	is_empty	other_is_empty
+1	f	f
+2	t	t
+
+
+statement ok
+DROP TABLE cou;

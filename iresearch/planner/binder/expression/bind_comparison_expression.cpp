@@ -2,6 +2,7 @@
 #include "iresearch/function/function_overloads.hpp"
 #include "iresearch/function/scalar/row_comparison.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -167,6 +168,19 @@ bool ComparesAsRow(const Expression &expr) {
 	       expr.Cast<BoundFunctionExpression>().Function().GetName() == "row";
 }
 
+bool IsRowOf(const ComparisonExpression &comparison, const ParsedExpression &side) {
+	return side.GetExpressionClass() == ExpressionClass::FUNCTION && side.scope == comparison.scope &&
+	       side.Cast<FunctionExpression>().FunctionName() == "row";
+}
+
+std::unique_ptr<Expression> CompareValues(ExpressionBinder &binder, ExpressionType type,
+                                          std::unique_ptr<Expression> left, std::unique_ptr<Expression> right,
+                                          ErrorData &error) {
+	return binder.PrepareComparison(type, left, right, error)
+	           ? BoundComparisonExpression::Create(type, std::move(left), std::move(right))
+	           : nullptr;
+}
+
 bool IsRowComparison(ExpressionType type) {
 	switch (type) {
 	case ExpressionType::COMPARE_EQUAL:
@@ -211,16 +225,13 @@ std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(ExpressionTy
 		return CreateRowComparison(*this, comparison_type, left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
 		                           right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);
 	}
-	if (!PrepareComparison(comparison_type, left, right, error)) {
-		return nullptr;
-	}
-	// now create the bound comparison expression
-	return BoundComparisonExpression::Create(comparison_type, std::move(left), std::move(right));
+	return CompareValues(*this, comparison_type, std::move(left), std::move(right), error);
 }
 
 BindResult ExpressionBinder::BindExpression(ComparisonExpression &expr, idx_t depth) {
 	// first try to bind the children of the case expression
 	ErrorData error;
+	const bool of_rows = IsRowOf(expr, expr.Left()) && IsRowOf(expr, expr.Right());
 	auto left = BindChild(expr.LeftMutable(), depth, error);
 	auto right = BindChild(expr.RightMutable(), depth, error);
 	if (error.HasError()) {
@@ -228,7 +239,10 @@ BindResult ExpressionBinder::BindExpression(ComparisonExpression &expr, idx_t de
 	}
 
 	ErrorData compare_error;
-	auto result = CreateBoundComparison(expr.GetExpressionType(), std::move(left), std::move(right), compare_error);
+	auto result =
+	    of_rows
+	        ? CreateBoundComparison(expr.GetExpressionType(), std::move(left), std::move(right), compare_error)
+	        : CompareValues(*this, expr.GetExpressionType(), std::move(left), std::move(right), compare_error);
 	if (!result) {
 		compare_error.AddQueryLocation(expr);
 		return BindResult(std::move(compare_error));

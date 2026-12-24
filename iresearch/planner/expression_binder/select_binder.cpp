@@ -10,6 +10,13 @@ SelectBinder::SelectBinder(Binder &binder, ClientContext &context, BoundSelectNo
     : BaseSelectBinder(binder, context, node) {
 }
 
+BindResult SelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
+	if (root_expression) {
+		item = expr_ptr.get();
+	}
+	return BaseSelectBinder::BindExpression(expr_ptr, depth, root_expression);
+}
+
 bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t depth, bool root_expression,
                                             BindResult &result, std::unique_ptr<ParsedExpression> &expr_ptr) {
 	// must be a qualified alias.<name>
@@ -18,12 +25,12 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 	}
 
 	const auto &alias_name = colref.ColumnNames().back();
-	const auto item = node.bind_state.FindAlias(binder, alias_name);
-	if (!item.IsValid()) {
+	const auto item = node.bind_state.FindAlias(binder, colref);
+	if (!item) {
 		return false;
 	}
 
-	const auto alias_index = item.GetIndex();
+	const auto alias_index = item.position;
 	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
 	if (alias_index >= node.bound_column_count) {
 		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "

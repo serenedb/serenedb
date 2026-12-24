@@ -18,17 +18,34 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
+
+#include <iterator>
+#include <memory>
 #include <ranges>
+#include <string_view>
 #include <utility>
 
+#include "catalog/plan_uses.h"
 #include "catalog/source.h"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/common_table_expression_info.hpp"
 #include "iresearch/parser/query_node/list.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/body_error.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/logical_operator_deep_copy.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
+#include "iresearch/planner/operator/logical_column_data_get.hpp"
+#include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -56,6 +73,59 @@ bool Writes(QueryNodeType type) {
 
 bool HasSideEffects(QueryNodeType type) {
   return Writes(type) || type == QueryNodeType::COPY_QUERY_NODE;
+}
+
+void CollectReferences(const LogicalOperator& plan,
+                       absl::btree_set<idx_t>& ctes) {
+  StackDepth::Check();
+  if (plan.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+    ctes.insert(plan.Cast<LogicalCTERef>().cte_index.index);
+  }
+  for (const auto& child : plan.children) {
+    CollectReferences(*child, ctes);
+  }
+  if (plan.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+      plan.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    ctes.erase(plan.Cast<LogicalCTE>().table_index.index);
+  }
+}
+
+bool HasParameter(const LogicalOperator& plan) {
+  StackDepth::Check();
+  bool found = false;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    plan, [&](const std::unique_ptr<Expression>* expression) {
+      found |= (*expression)->HasParameter();
+    });
+  return found || absl::c_any_of(plan.children, [](const auto& child) {
+           return HasParameter(*child);
+         });
+}
+
+bool ReadsKnownData(const LogicalOperator& plan,
+                    const sdb::catalog::PlanUses& uses) {
+  StackDepth::Check();
+  switch (plan.type) {
+    case LogicalOperatorType::LOGICAL_GET:
+      return absl::c_any_of(
+        uses.Data(), [&](const sdb::catalog::UsedData& used) {
+          return used.scan == plan.Cast<LogicalGet>().table_index;
+        });
+    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
+    case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+      return true;
+    default:
+      return !plan.children.empty() &&
+             absl::c_all_of(plan.children, [&](const auto& child) {
+               return ReadsKnownData(*child, uses);
+             });
+  }
+}
+
+[[noreturn]] void ThrowNeedsValues(std::string_view source) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("PIVOT cannot discover columns from ", source,
+                          ". Specify the values in an IN list."));
 }
 
 }  // namespace
@@ -183,10 +253,88 @@ BoundCTEData Binder::PrepareCTE(const Identifier& ctename,
   }
   child.cte_chain->bindings[ctename].push_back(
     {child.cte_chain_position, binding});
+  global_binder_state->open_ctes.try_emplace(
+    result.index, OpenCTE{.name = ctename, .state = *result.state});
   return result;
 }
 
+std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
+  std::unique_ptr<LogicalOperator> plan, idx_t column_count) {
+  RecursiveDependentJoinPlanner::Plan(*this, plan);
+  absl::btree_set<idx_t> references;
+  CollectReferences(*plan, references);
+  while (!references.empty()) {
+    const auto last = std::prev(references.end());
+    const TableIndex index{*last};
+    references.erase(last);
+    const auto known = global_binder_state->open_ctes.find(index);
+    if (known == global_binder_state->open_ctes.end()) {
+      ThrowNeedsValues("the recursive term of a WITH query");
+    }
+    const auto name = known->second.name;
+    auto& state = known->second.state.get();
+    if (HasSideEffects(state.cte.query_node->type)) {
+      ThrowNeedsValues("a data-modifying or COPY CTE");
+    }
+    if (!state.query_binder->correlated_columns.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
+    }
+    const auto materialized = state.cte.materialized;
+    auto definition = ReadAgain(
+      state.query, materialized == CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
+    CollectReferences(*definition, references);
+    plan = std::make_unique<LogicalMaterializedCTE>(
+      name, index, column_count, std::move(definition), std::move(plan),
+      materialized);
+  }
+  if (HasParameter(*plan)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("PIVOT statements with pivot elements extracted from the data "
+              "cannot have parameters in their source"),
+      ERR_HINT("Specify the values in an IN list."));
+  }
+  return plan;
+}
+
+void Binder::DependOnRows(LogicalOperator& source) {
+  if (auto* uses = context.uses; uses && ReadsKnownData(source, *uses) &&
+                                 LogicalSubtreeIsRepeatable(source)) {
+    uses->DependsOnData();
+  } else {
+    SetAlwaysRequireRebind();
+  }
+}
+
+std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
+                                                   bool once) {
+  RecursiveDependentJoinPlanner::Plan(*this, rows.plan);
+  const bool kept = rows.plan->type == LogicalOperatorType::LOGICAL_CHUNK_GET;
+  if (kept || (!once && LogicalSubtreeIsRepeatable(*rows.plan))) {
+    if (auto copy = LogicalOperatorDeepCopy{*this}.DeepCopy(*rows.plan)) {
+      return copy;
+    }
+  }
+  const auto index = rows.plan->GetRootIndex();
+  const auto found = ReadNow([&] -> PlanningRead {
+                       const auto result = context.RunBound(
+                         *this, {
+                                  .plan = WithOpenCTEs(std::move(rows.plan),
+                                                       rows.types.size()),
+                                  .types = rows.types,
+                                  .names = rows.names,
+                                });
+                       return {.rows = result->TakeCollection()};
+                     }).rows;
+  rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
+  return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
+                                                rows.types, found);
+}
+
 BoundStatement Binder::FinishCTE(BoundCTEData& cte, BoundStatement child) {
+  global_binder_state->open_ctes.erase(cte.index);
   auto& state = *cte.state;
   const bool used =
     state.IsBound() || HasSideEffects(state.cte.query_node->type);

@@ -1,5 +1,7 @@
 #include "iresearch/parser/base_expression.hpp"
 
+#include "catalog/builtin.h"
+#include "catalog/definition.h"
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -13,10 +15,37 @@
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
-
-#include <absl/strings/ascii.h>
+#include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 
 namespace duckdb {
+
+static bool IsArrayType(const TypeExpression &type) {
+	const auto &name = type.GetTypeName();
+	const auto count = type.GetChildren().size();
+	return !type.GetQualifiedName().IsQualified() &&
+	       ((name == "list" && count == 1) || (name == "array" && count == 2));
+}
+
+static std::string ColumnNameOfType(const TypeExpression &written) {
+	auto type = &written;
+	while (IsArrayType(*type)) {
+		type = &type->GetChildren()[0]->Cast<TypeExpression>();
+	}
+	const auto &name = type->GetTypeName().GetIdentifierName();
+	const auto *builtin = type->GetQualifiedName().IsQualified()
+	                          ? nullptr
+	                          : sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Type, name);
+	if (!builtin || builtin->header.oid < static_cast<sdb::catalog::Oid>(irs::pg::kSdbTypeAliases)) {
+		return name;
+	}
+	const auto &meant = builtin->As<sdb::catalog::TypeDefinition>().type;
+	const auto *row = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(meant));
+	if (!row || irs::pg::BuiltinLogicalType(*row).id() != meant.id()) {
+		return name;
+	}
+	return std::string {irs::pg::FindBaseType(irs::pg::CatalogTypeOid(UnboundType::TryDefaultBind(*type)))->name};
+}
 
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
@@ -30,9 +59,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 	}
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
-		if (function.IsOperator() || function.IsFromOperator()) {
-			// PG: operators (arithmetic, LIKE, and regex ~/SIMILAR TO desugared to functions)
-			// don't produce column names
+		if (function.IsOperator()) {
 			return 0;
 		}
 		name = function.FunctionName();
@@ -47,29 +74,7 @@ static int FigureColnameInternal(const BaseExpression &expr, std::string &name) 
 		auto &cast = expr.Cast<CastExpression>();
 		int strength = FigureColnameInternal(cast.Child(), name);
 		if (strength <= 1) {
-			auto type = &cast.TargetType();
-			while (type->GetTypeName() == "list" && type->GetChildren().size() == 1) {
-				type = &type->GetChildren()[0]->Cast<TypeExpression>();
-			}
-			name = type->GetChildren().empty() ? type->GetTypeName().GetIdentifierName()
-			                                   : absl::AsciiStrToLower(type->ToString());
-			if (name == "varchar") {
-				name = "text";
-			} else if (name == "integer") {
-				name = "int4";
-			} else if (name == "bigint") {
-				name = "int8";
-			} else if (name == "float") {
-				name = "float4";
-			} else if (name == "double") {
-				name = "float8";
-			} else if (name == "boolean") {
-				name = "bool";
-			} else if (name.starts_with("decimal")) {
-				name = "numeric";
-			} else if (name == "blob") {
-				name = "bytea";
-			}
+			name = ColumnNameOfType(cast.TargetType());
 			return 1;
 		}
 		return strength;

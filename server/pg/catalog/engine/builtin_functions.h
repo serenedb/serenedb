@@ -42,6 +42,7 @@ struct BuiltinFunction {
   duckdb::idx_t lang = 0;
   duckdb::idx_t rettype = 0;
   std::vector<duckdb::idx_t> argtypes;
+  duckdb::idx_t variadic = 0;
   bool retset = false;
   bool strict = false;
   char volatility = 'i';

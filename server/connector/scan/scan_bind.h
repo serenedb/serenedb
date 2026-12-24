@@ -212,6 +212,7 @@ struct LookupSpec {
 
 struct ViewSpec {
   std::vector<std::string> column_names;
+  std::vector<duckdb::idx_t> retyped;
   std::optional<ViewFastPath> fast_path;
 };
 

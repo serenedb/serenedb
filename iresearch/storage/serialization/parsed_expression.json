@@ -27,8 +27,7 @@
       {
         "id": 101,
         "name": "type",
-        "type": "ExpressionType",
-        "serialize_property": "serializer.IsText() ? text_form::TypeOf(*this) : type"
+        "type": "ExpressionType"
       },
       {
         "id": 102,
@@ -60,11 +59,37 @@
         "hash_skip": true
       },
       {
+        "id": 105,
+        "name": "any_case",
+        "type": "uint16_t",
+        "default": "0",
+        "equals_skip": true,
+        "hash_skip": true
+      },
+      {
         "name": "node",
         "type": "uint32_t",
         "serialize_skip": true,
         "equals_skip": true,
         "hash_skip": true
+      }
+    ],
+    "text": [
+      "class",
+      {
+        "name": "type",
+        "type": "ExpressionType",
+        "property": "type",
+        "serialize_property": "text_form::TypeOf(*this)"
+      },
+      "alias",
+      "query_location",
+      "query_location_length",
+      {
+        "name": "any_case",
+        "type": "uint16_t",
+        "property": "any_case",
+        "value": "text_form::kAnyCase"
       }
     ]
   },
@@ -205,6 +230,12 @@
         "type": "bool",
         "serialize_skip": true,
         "hash_skip": true
+      },
+      {
+        "name": "resolved",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ],
     "text": [
@@ -338,14 +369,6 @@
         "accessor": "IsOperator()"
       },
       {
-        "id": 201,
-        "name": "from_operator",
-        "type": "bool",
-        "equals_skip": true,
-        "accessor_mut": "FromOperatorMutable()",
-        "accessor": "IsFromOperator()"
-      },
-      {
         "id": 208,
         "name": "from_keyword",
         "type": "bool",
@@ -358,7 +381,7 @@
         "name": "reference",
         "type": "Reference",
         "default": "Reference()",
-        "equals_skip": true
+        "hash_skip": true
       },
       {
         "id": 207,
@@ -407,7 +430,6 @@
           "function_name"
         ]
       },
-      "from_operator",
       {
         "name": "builtin",
         "type": "bool",
@@ -527,6 +549,11 @@
         "type": "qualified_column_set_t",
         "default": "qualified_column_set_t()",
         "hash_skip": true
+      },
+      {
+        "id": 209,
+        "name": "skips_generated",
+        "type": "bool"
       }
     ]
   },
@@ -581,7 +608,7 @@
         "name": "reference",
         "type": "Reference",
         "default": "Reference()",
-        "equals_skip": true
+        "hash_skip": true
       },
       {
         "id": 204,
@@ -723,13 +750,14 @@
         "name": "reference",
         "type": "Reference",
         "default": "Reference()",
-        "equals_skip": true
+        "hash_skip": true
       },
       {
         "id": 202,
         "name": "children",
         "type": "std::vector<std::unique_ptr<ParsedExpression>>",
-        "accessor_mut": "GetChildren()"
+        "accessor_mut": "GetChildren()",
+        "named": true
       },
       {
         "id": 203,

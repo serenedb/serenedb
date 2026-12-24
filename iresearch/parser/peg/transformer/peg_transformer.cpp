@@ -443,7 +443,6 @@ void PEGTransformer::ClearParameters() {
 void PEGTransformer::Clear() {
 	ClearParameters();
 	pivot_on_data.clear();
-	stored_cte_map.clear();
 	window_clauses.clear();
 }
 
@@ -468,18 +467,19 @@ void PEGTransformer::PivotEntryCheck(std::string_view type) const {
   }
 }
 
-void PEGTransformer::ExtractCTEsRecursive(CommonTableExpressionMap &cte_map) {
-	// Traverse the stack from the most recent scope back to the global scope
-	// Use reverse iterator if you push new scopes to the back
-	for (auto it = stored_cte_map.rbegin(); it != stored_cte_map.rend(); ++it) {
-		auto &current_scope = it->get();
-		for (auto &entry : current_scope.map) {
-			// Check if this CTE name is already in our result map
-			if (cte_map.map.find(entry.first) == cte_map.map.end()) {
-				cte_map.map[entry.first] = entry.second->Copy();
-			}
-		}
-	}
+std::unique_ptr<BaseTableRef> PEGTransformer::TakeInto(const QueryNode& query) {
+  const auto* first = &query;
+  while (first->type == QueryNodeType::SET_OPERATION_NODE) {
+    first = first->Cast<SetOperationNode>().children.front().get();
+  }
+  return first == into_of ? std::move(into) : nullptr;
+}
+
+void PEGTransformer::RequireNoInto() const {
+  if (into) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("SELECT ... INTO is not allowed here"));
+  }
 }
 
 bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary end) {

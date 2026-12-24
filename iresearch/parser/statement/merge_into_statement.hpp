@@ -27,8 +27,8 @@
 namespace duckdb {
 
 class MergeIntoStatement final
-  : public WriteStatementOf<MergeIntoStatement,
-                            StatementType::MERGE_INTO_STATEMENT,
-                            MergeQueryNode> {};
+  : public WriteStatementOf<
+      MergeIntoStatement, StatementType::MERGE_INTO_STATEMENT, MergeQueryNode> {
+};
 
 }  // namespace duckdb

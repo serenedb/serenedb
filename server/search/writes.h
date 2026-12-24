@@ -432,7 +432,8 @@ class Writes {
   void CatchUpKey(duckdb::ClientContext& context, StoreWrites& w,
                   StoreWrites::VerifiedKey& verified, bool last);
   void CatchUpReference(duckdb::ClientContext& context, StoreWrites& w,
-                        StoreWrites::VerifiedReference& verified, bool last);
+                        StoreWrites::VerifiedReference& verified,
+                        const catalog::Object* table, bool last);
 
   catalog::Transaction& _transaction;
   const std::atomic<Tick>& _snapshot;

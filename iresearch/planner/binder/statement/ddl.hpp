@@ -153,6 +153,17 @@ BoundStatement BindTransaction(Binder& binder);
 
 std::shared_ptr<Binder> BinderToRun(ClientContext& context,
                                     const sdb::catalog::RunScope* scope);
+BodyScope& RunsIn(Binder& binder, sdb::catalog::Oid place);
+
+struct StoredDefault {
+  const ParsedExpression* value = nullptr;
+  const sdb::catalog::Object* holder = nullptr;
+};
+
+StoredDefault FindDefault(const sdb::catalog::CatalogView& view,
+                          const sdb::catalog::Object& table,
+                          const LogicalType& type, const ParsedExpression* own);
+
 void RunStatement(Binder& binder, SQLStatement&& statement);
 void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
                   SQLStatement&& statement);

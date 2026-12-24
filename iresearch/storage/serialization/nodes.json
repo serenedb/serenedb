@@ -408,11 +408,6 @@
       },
       {
         "id": 102,
-        "name": "pivot_values",
-        "type": "std::vector<std::string>"
-      },
-      {
-        "id": 103,
         "name": "aggregates",
         "type": "std::vector<Expression*>"
       }

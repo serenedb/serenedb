@@ -23,12 +23,12 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/logging/logger.hpp"
 
-#define DUCKDB_LOG_FILE_SYSTEM(HANDLE, ...)                               \
-  {                                                                       \
-    if ((HANDLE).logger) {                                                \
-      DUCKDB_LOG((HANDLE).logger, ::duckdb::FileSystemLogType, HANDLE,    \
-                 __VA_ARGS__)                                             \
-    }                                                                     \
+#define DUCKDB_LOG_FILE_SYSTEM(HANDLE, ...)                            \
+  {                                                                    \
+    if ((HANDLE).logger) {                                             \
+      DUCKDB_LOG((HANDLE).logger, ::duckdb::FileSystemLogType, HANDLE, \
+                 __VA_ARGS__)                                          \
+    }                                                                  \
   }
 
 #define DUCKDB_LOG_FILE_SYSTEM_READ(HANDLE, BYTES, POS) \

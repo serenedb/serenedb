@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -43,6 +44,7 @@
 #include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <thread>
 
 namespace irs::http {
@@ -177,6 +179,27 @@ std::optional<std::string_view> SentUserAgent(std::span<const Header> headers,
   return options.user_agent;
 }
 
+template<typename Send>
+void ForEachSent(std::span<const Header> headers, const Options& options,
+                 bool foreign, Send send) {
+  const auto send_one = [&](std::string_view name, std::string_view value) {
+    if (!name.empty() && !IsUserAgent(name) &&
+        (!foreign || !Credential(name))) {
+      send(name, value);
+    }
+  };
+  for (const auto& header : headers) {
+    send_one(header.name, header.value);
+  }
+  for (const auto& [name, value] : options.extra_headers) {
+    if (absl::c_none_of(headers, [&](const Header& header) {
+          return absl::EqualsIgnoreCase(header.name, name);
+        })) {
+      send_one(name, value);
+    }
+  }
+}
+
 bool Secret(std::string_view name) noexcept {
   static constexpr std::string_view kSecrets[] = {
     "Authorization",
@@ -235,11 +258,11 @@ std::string RedactUrl(std::string_view url) {
 void LogConnection(const Options& options, std::string_view type,
                    const Url& url) {
   if (options.logger) {
-    DUCKDB_LOG_INTERNAL(options.logger, duckdb::HTTPFSInfoLogType::NAME,
-                        duckdb::HTTPFSInfoLogType::LEVEL,
-                        absl::StrCat(R"({"type":")", type, R"(","host":")",
-                                     url.scheme, "://", url.authority,
-                                     R"("})"));
+    DUCKDB_LOG_INTERNAL(
+      options.logger, duckdb::HTTPFSInfoLogType::NAME,
+      duckdb::HTTPFSInfoLogType::LEVEL,
+      absl::StrCat(R"({"type":")", type, R"(","host":")", url.scheme, "://",
+                   url.authority, R"("})"));
   }
 }
 
@@ -306,7 +329,7 @@ std::chrono::milliseconds RetryBudget::Delay(bool throttled,
   const auto wait =
     std::min(static_cast<double>(_wait.count()) *
                std::pow(static_cast<double>(_backoff), exponent),
-             static_cast<double>(std::numeric_limits<int64_t>::max()));
+             absl::ToDoubleMilliseconds(kLongestTimeout));
   std::chrono::milliseconds sleep{static_cast<int64_t>(wait)};
   if (throttled) {
     sleep = std::min(sleep, kThrottleMaxWait);
@@ -567,30 +590,15 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  for (const auto& header : headers) {
-    if (header.name.empty() || IsUserAgent(header.name) ||
-        (foreign && Credential(header.name))) {
-      continue;
-    }
-    absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
-                    header.value, "\r\n");
-    has_host = has_host || absl::EqualsIgnoreCase(header.name, "Host");
-    has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
-    has_authorization =
-      has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
-  }
-  for (const auto& [name, value] : options.extra_headers) {
-    if (!IsUserAgent(name) && (!foreign || !Credential(name)) &&
-        std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
-          return absl::EqualsIgnoreCase(header.name, name);
-        })) {
+  ForEachSent(
+    headers, options, foreign,
+    [&](std::string_view name, std::string_view value) {
       absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
       has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
       has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
       has_authorization =
         has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
-    }
-  }
+    });
   if (!has_host) {
     absl::StrAppend(&head, "Host: ", url.authority, "\r\n");
   }
@@ -990,7 +998,8 @@ bool Exchange::Attempt() {
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
         LogConnection(_options, "connection_cache_miss", url);
-        Adopt(std::make_unique<Connection>(AsyncRuntime::Get().IoPool().Next()));
+        Adopt(
+          std::make_unique<Connection>(AsyncRuntime::Get().IoPool().Next()));
         _connection->key = std::move(key);
         if (!_connection->Open(url, _options)) {
           _result.error = std::move(_connection->error);
@@ -1216,12 +1225,10 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
-       for (const auto& header : _request.headers) {
-         if (!IsUserAgent(header.name)) {
-           add(header.name, Secret(header.name) ? std::string_view{"REDACTED"}
-                                                : header.value);
-         }
-       }
+       ForEachSent(_request.headers, _options, _foreign,
+                   [&](std::string_view name, std::string_view value) {
+                     add(name, Secret(name) ? "REDACTED" : value);
+                   });
        if (const auto agent = SentUserAgent(_request.headers, _options)) {
          add(kUserAgent, *agent);
        }

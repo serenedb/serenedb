@@ -80,6 +80,7 @@ struct OrderByNode {
 
 public:
 	std::string ToString() const;
+	static bool ListEquals(const std::vector<OrderByNode> &left, const std::vector<OrderByNode> &right);
 
 	void Serialize(Serializer &serializer) const;
 	static OrderByNode Deserialize(Deserializer &deserializer);

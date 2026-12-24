@@ -645,9 +645,9 @@ void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,
                                                    std::vector<Identifier> &names) {
 	schema_combined = true;
 	// combine the types of the files by name - the function can replace or adjust the result
-	identifier_map_t<idx_t> union_names_map;
+	NameIndex union_names;
 	for (auto &data : union_data) {
-		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names_map);
+		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names);
 	}
 	if (settings.combine_schema) {
 		std::vector<std::reference_wrapper<const FunctionData>> bind_data;

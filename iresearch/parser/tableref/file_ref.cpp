@@ -29,16 +29,12 @@ std::string FileRef::ToString() const {
 }
 
 bool FileRef::Equals(const TableRef& other_ref) const {
-  if (!TableRef::Equals(other_ref)) {
-    return false;
-  }
-  const auto& other = other_ref.Cast<FileRef>();
-  return path == other.path && column_name_alias == other.column_name_alias;
+  return TableRef::Equals(other_ref) &&
+         path == other_ref.Cast<FileRef>().path;
 }
 
 std::unique_ptr<TableRef> FileRef::Copy() {
   auto copy = std::make_unique<FileRef>(path);
-  copy->column_name_alias = column_name_alias;
   CopyProperties(*copy);
   return copy;
 }

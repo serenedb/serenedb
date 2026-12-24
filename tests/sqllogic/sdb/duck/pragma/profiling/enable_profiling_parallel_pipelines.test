@@ -29,4 +29,4 @@ SELECT count(*) FROM (SELECT * FROM disable_profiling() UNION ALL SELECT true FR
 query
 SELECT current_setting('enable_profiling')
 ----
-NULL
+(empty)

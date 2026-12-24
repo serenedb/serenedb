@@ -117,6 +117,7 @@ Runtime::~Runtime() {
 }
 
 void Runtime::StopScheduler() {
+  _scheduler.InterruptBackground();
   _file_cache.StopFetching();
   _scheduler.Join();
 }

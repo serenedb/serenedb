@@ -50,10 +50,9 @@ void DropAll(SessionObjects& objects) noexcept {
 
 Session::Session(Login login)
   : _login{std::move(login)},
-    _slot{Transactions::Get().JoinSession(_login.database, _login.process)},
+    _slot{Transactions::Get().JoinSession(_login)},
     _current{.place = _login.database, .path = _login.path},
     _session_role{_login.role},
-    _current_role{_login.role},
     _objects{_login.objects} {
   if (_objects) {
     Transactions::Get().SetObjects(_slot, _objects);
@@ -119,16 +118,6 @@ void Session::ResetPlace() {
 void Session::SetPlace(CurrentPlace current) noexcept {
   _current = std::move(current);
   _slot.place.store(_current.place, std::memory_order_seq_cst);
-  ++_settings;
-}
-
-void Session::SetSessionRole(Oid role) {
-  _session_role = role;
-  SetCurrentRole(role);
-}
-
-void Session::SetCurrentRole(Oid role) {
-  _current_role = role;
   ++_settings;
 }
 

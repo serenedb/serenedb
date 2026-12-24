@@ -47,12 +47,33 @@ void AppendKeywords(ParseResult& parse_result, std::string& out) {
   }
 }
 
+const ParsedExpression& WithoutPlus(const ParsedExpression& expression) {
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return expression;
+  }
+  const auto& call = expression.Cast<FunctionExpression>();
+  const auto& operands = call.GetArguments();
+  if (!call.IsOperator() || call.FunctionName() != "+" ||
+      operands.size() != 1) {
+    return expression;
+  }
+  const auto& number = operands.front().GetExpression();
+  return number.GetExpressionClass() == ExpressionClass::CONSTANT &&
+             !number.Cast<ConstantExpression>()
+                .GetLiteral()
+                .ToString()
+                .starts_with('-')
+           ? number
+           : expression;
+}
+
 }  // namespace
 
 static std::unique_ptr<SQLStatement> ExtractAndTransformStatement(PEGTransformer &transformer,
                                                              const TokenIterator &token_iterator, ParseResult &stmt_pr,
                                                              QueryLocation terminator) {
 	auto stmt = transformer.Transform<std::unique_ptr<SQLStatement>>(stmt_pr);
+	transformer.RequireNoInto();
 
 	if (!transformer.named_parameter_map.empty()) {
 		stmt->named_param_map = transformer.named_parameter_map;
@@ -253,12 +274,13 @@ std::string PEGTransformerFactory::ConstantText(
 }
 
 int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
-  if (expression.GetExpressionClass() != ExpressionClass::CONSTANT) {
+  const auto& constant = WithoutPlus(expression);
+  if (constant.GetExpressionClass() != ExpressionClass::CONSTANT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected an integer constant instead of ",
                             expression.ToString()));
   }
-  const auto& literal = expression.Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = constant.Cast<ConstantExpression>().GetLiteral();
   const auto text =
     literal.kind == LiteralKind::STRING ? literal.text : literal.ToString();
   int64_t value = 0;

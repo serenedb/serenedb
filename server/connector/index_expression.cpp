@@ -34,7 +34,9 @@
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <utility>
 #include <vector>
@@ -180,6 +182,34 @@ std::string NormalizedExpression(
     ExpandStoredExpressions(normalized, *stored_expressions, context);
   }
   return SerializeBoundExpression(*normalized);
+}
+
+std::vector<std::string> NormalizedConjuncts(
+  std::unique_ptr<duckdb::Expression> condition,
+  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
+  std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
+  conjuncts.push_back(duckdb::BoundCastExpression::AddCastToType(
+    context, std::move(condition), duckdb::LogicalType::BOOLEAN));
+  duckdb::LogicalFilter::SplitPredicates(conjuncts);
+  std::vector<std::string> texts;
+  texts.reserve(conjuncts.size());
+  for (const auto& conjunct : conjuncts) {
+    texts.push_back(NormalizedExpression(*conjunct, col_index_to_id, context));
+  }
+  return texts;
+}
+
+std::unique_ptr<duckdb::Expression> OverColumns(
+  std::unique_ptr<duckdb::Expression> over_row) {
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundReferenceExpression>(
+    over_row, [](const duckdb::BoundReferenceExpression& column,
+                 std::unique_ptr<duckdb::Expression>& reference) {
+      reference = std::make_unique<duckdb::BoundColumnRefExpression>(
+        column.GetReturnType(),
+        duckdb::ColumnBinding{kRow, duckdb::ProjectionIndex{column.Index()}});
+    });
+  return over_row;
 }
 
 namespace {

@@ -77,12 +77,6 @@ Identifier PEGTransformerFactory::TransformExplainOptionName(PEGTransformer &tra
 	return transformer.Transform<Identifier>(choice_result);
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformExplainSelectStatement(PEGTransformer &transformer,
-                                                       std::unique_ptr<SelectStatement> select_statement_internal) {
-	return std::move(select_statement_internal);
-}
-
 std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
                                                   const std::vector<GenericCopyOption> &explain_option) {

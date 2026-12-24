@@ -100,9 +100,9 @@ const SqlOwn& OwnOf(const catalog::RemoteObject& object) noexcept {
 
 const SqlVirtualColumn* FindVirtual(const SqlOwn& own,
                                     duckdb::column_t column) {
-  const auto it =
-    absl::c_find_if(own.virtual_columns,
-                    [&](const auto& known) { return known.column == column; });
+  const auto it = absl::c_find_if(own.virtual_columns, [&](const auto& known) {
+    return known.column == column;
+  });
   return it == own.virtual_columns.end() ? nullptr : &*it;
 }
 
@@ -155,14 +155,14 @@ bool AppendOrder(const SqlDialect& dialect, std::string& out,
                  const catalog::RemoteObject& object,
                  const catalog::RemoteOrder& order) {
   const auto& column = object.columns[order.column];
-  return dialect.append_order(out,
-                              {
-                                .column = OwnOf(object).columns[order.column].name,
-                                .type = column.type,
-                                .remote_type = column.remote_type,
-                                .descending = order.descending,
-                                .nulls_first = order.nulls_first,
-                              });
+  return dialect.append_order(
+    out, {
+           .column = OwnOf(object).columns[order.column].name,
+           .type = column.type,
+           .remote_type = column.remote_type,
+           .descending = order.descending,
+           .nulls_first = order.nulls_first,
+         });
 }
 
 std::string OrderText(const SqlDialect& dialect,
@@ -249,11 +249,11 @@ std::vector<duckdb::LogicalType> TypesOf(const SqlRead& read) {
   std::vector<duckdb::LogicalType> types;
   types.reserve(read.columns.size());
   for (const auto column : read.columns) {
-    types.push_back(
-      !duckdb::IsVirtualColumn(column) ? read.object.columns[column].type
-      : column == duckdb::COLUMN_IDENTIFIER_EMPTY
-        ? duckdb::LogicalType::BOOLEAN
-        : read.object.virtual_columns.at(column).type);
+    types.push_back(!duckdb::IsVirtualColumn(column)
+                      ? read.object.columns[column].type
+                    : column == duckdb::COLUMN_IDENTIFIER_EMPTY
+                      ? duckdb::LogicalType::BOOLEAN
+                      : read.object.virtual_columns.at(column).type);
   }
   return types;
 }
@@ -291,9 +291,8 @@ std::vector<std::unique_ptr<catalog::RemoteRows>> SqlSession::Read(
   const catalog::ReadRequest& request) {
   std::vector<std::string> statements;
   std::string snapshot;
-  if (request.query &&
-      (object.columns.empty() ||
-       (request.query->plain && !_dialect.nests_everything))) {
+  if (request.query && (object.columns.empty() ||
+                        (request.query->plain && !_dialect.nests_everything))) {
     statements.push_back(object.text);
   } else {
     const auto conditions = Conditions(_dialect, object, request);

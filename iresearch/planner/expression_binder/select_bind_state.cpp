@@ -1,6 +1,7 @@
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
 #include <span>
@@ -30,25 +31,43 @@ void SelectBindState::NoteItem(Binder &binder, idx_t item) const {
 	}
 }
 
-optional_idx SelectBindState::FindAlias(Binder &binder, const Identifier &name) const {
-	const auto entry = alias_map.find(name);
-	if (entry == alias_map.end()) {
-		return optional_idx();
-	}
-	NoteItem(binder, entry->second);
-	return entry->second;
+NameMatch SelectBindState::FindItem(Binder& binder, const NameIndex& names,
+                                    const ColumnRefExpression& written,
+                                    NameCase name_case) const {
+  const auto part = written.ColumnNames().size() - 1;
+  const auto& name = written.ColumnNames()[part];
+  const auto match = names.Find(name, name_case);
+  if (match.is_ambiguous) {
+    ThrowAmbiguousName(name, written.GetQueryLocation());
+  }
+  if (!match || match.position == DConstants::INVALID_INDEX) {
+    return {};
+  }
+  NoteItem(binder, match.position);
+  if (auto recorder = binder.GetRecorder(); recorder && written.node != 0) {
+    recorder->Name(written.node, 0, Identifier{match.name});
+  }
+  return match;
 }
 
-optional_idx SelectBindState::FindOutput(Binder &binder, const Identifier &name) const {
-	if (const auto alias = FindAlias(binder, name); alias.IsValid()) {
-		return alias;
-	}
-	const auto entry = name_map.find(name);
-	if (entry == name_map.end() || entry->second == DConstants::INVALID_INDEX) {
-		return optional_idx();
-	}
-	NoteItem(binder, entry->second);
-	return entry->second;
+bool SelectBindState::HasAlias(const ColumnRefExpression& written) const {
+  const auto part = written.ColumnNames().size() - 1;
+  const auto match =
+    alias_map.Find(written.ColumnNames()[part], written.CaseOfPart(part));
+  return match || match.is_ambiguous;
+}
+
+NameMatch SelectBindState::FindAlias(
+  Binder& binder, const ColumnRefExpression& written) const {
+  return FindItem(binder, alias_map, written,
+                  written.CaseOfPart(written.ColumnNames().size() - 1));
+}
+
+NameMatch SelectBindState::FindOutput(Binder& binder,
+                                      const ColumnRefExpression& written,
+                                      NameCase name_case) const {
+  const auto alias = FindItem(binder, alias_map, written, name_case);
+  return alias ? alias : FindItem(binder, name_map, written, name_case);
 }
 
 std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {

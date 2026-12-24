@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -113,6 +114,20 @@ struct TypeVisitor {
     return func(ReplaceChildren(type, [&](const LogicalType& child) {
       return VisitReplace(child, func);
     }));
+  }
+
+  template<typename F>
+  static LogicalType Replace(const LogicalType& type, F&& replacement) {
+    if (std::optional<LogicalType> replaced = replacement(type)) {
+      return *std::move(replaced);
+    }
+    bool changed = false;
+    auto result = ReplaceChildren(type, [&](const LogicalType& child) {
+      auto replaced = Replace(child, replacement);
+      changed = changed || replaced != child;
+      return replaced;
+    });
+    return changed ? result : type;
   }
 };
 

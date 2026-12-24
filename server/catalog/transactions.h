@@ -39,6 +39,7 @@
 
 #include "catalog/directory.h"
 #include "catalog/log.h"
+#include "catalog/login.h"
 #include "catalog/oid.h"
 #include "catalog/version.h"
 #include "catalog/walk.h"
@@ -80,6 +81,7 @@ struct alignas(64) SessionSlot {
   std::atomic<Oid> place_before{0};
   std::atomic<Oid> place_next{0};
   std::atomic<bool> left{false};
+  bool client = false;
   int32_t process = 0;
   uint64_t session = 0;
   std::weak_ptr<duckdb::ClientContext> context;
@@ -89,7 +91,6 @@ struct alignas(64) SessionSlot {
 
 struct SessionInfo {
   uint64_t number = 0;
-  int32_t process = 0;
   Oid login = 0;
   Oid place = 0;
   std::weak_ptr<duckdb::ClientContext> context;
@@ -194,7 +195,7 @@ class Transactions final {
   bool WriteFinalCheckpoint(Checkpoint final, bool tidy);
 
   SessionSlot& Join();
-  SessionSlot& JoinSession(Oid login, int32_t process);
+  SessionSlot& JoinSession(const Login& login);
   void Leave(SessionSlot& slot) noexcept ABSL_LOCKS_EXCLUDED(_walk_mutex);
   void SetContext(SessionSlot& slot, duckdb::ClientContext& context)
     ABSL_LOCKS_EXCLUDED(_walk_mutex);

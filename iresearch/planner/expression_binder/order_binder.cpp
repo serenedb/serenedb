@@ -83,7 +83,12 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 		if (!ExpressionBinder::IsPotentialAlias(colref)) {
 			break;
 		}
-		return bind_state.FindOutput(binders[0], colref.ColumnNames().back());
+		auto &binder = binders[0].get();
+		auto output = bind_state.FindOutput(binder, colref, NameCase::Exact);
+		if (!output && (!extra_list || colref.IsQualified() || !binder.bind_context.Knows(colref.GetColumnName()))) {
+			output = bind_state.FindOutput(binder, colref, colref.CaseOfPart(colref.ColumnNames().size() - 1));
+		}
+		return output ? optional_idx(output.position) : optional_idx();
 	}
 	case ExpressionClass::POSITIONAL_REFERENCE: {
 		auto &posref = expr.Cast<PositionalReferenceExpression>();

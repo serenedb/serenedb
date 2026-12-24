@@ -186,7 +186,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'tfd_natd';
 ----
 sql
-CREATE TRIGGER tfd_natd AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING (public.tfd_na NATURAL INNER JOIN (SELECT id, k2 AS k FROM public.tfd_nb) AS tfd_nb) WHERE (tfd_na.id = tfd_log.id);
+CREATE TRIGGER tfd_natd AFTER INSERT ON public.tfd_ev FOR EACH STATEMENT DELETE FROM public.tfd_log USING (public.tfd_na INNER JOIN (SELECT id, k2 AS k FROM public.tfd_nb) AS tfd_nb USING (id, k)) WHERE (tfd_na.id = tfd_log.id);
 
 
 statement ok

@@ -64,6 +64,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/timeout.hpp"
 
 namespace duckdb {
 namespace {
@@ -99,6 +100,12 @@ bool IsQuery(const SQLStatement& statement) {
     default:
       return true;
   }
+}
+
+bool PreparesTransaction(const SQLStatement& statement) {
+  return statement.type == StatementType::PREPARE_STATEMENT &&
+         statement.Cast<PrepareStatement>().statement->type ==
+           StatementType::TRANSACTION_STATEMENT;
 }
 
 const identifier_map_t<BoundParameterData>& ArgumentsOf(
@@ -179,11 +186,14 @@ sdb::catalog::Isolation ClientContext::SupportedIsolation(
 }
 
 void ClientContext::EnsureTransaction() {
-  if (!_session->HasTransaction()) {
-    _session->Begin(
-      *this,
-      SupportedIsolation(Settings::Get<DefaultTransactionIsolationSetting>(*this)),
-      Settings::Get<DefaultTransactionReadOnlySetting>(*this));
+  if (!_session->HasTransaction() && !_session->Aborted()) {
+    _session
+      ->Begin(*this,
+              SupportedIsolation(
+                Settings::Get<DefaultTransactionIsolationSetting>(*this)),
+              Settings::Get<DefaultTransactionReadOnlySetting>(*this))
+      .SetDeferrable(
+        Settings::Get<DefaultTransactionDeferrableSetting>(*this));
   }
 }
 
@@ -198,13 +208,33 @@ void ClientContext::SetIsolation(sdb::catalog::Isolation isolation) {
   transaction.SetIsolation(isolation);
 }
 
+void ClientContext::SetReadOnly(bool on) {
+  auto& transaction = Transaction();
+  if (transaction.HadQuery() && transaction.ReadOnly() && !on) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+      ERR_MSG("transaction read-write mode must be set before any query"));
+  }
+  transaction.SetReadOnly(on);
+}
+
+void ClientContext::SetDeferrable(bool on) {
+  auto& transaction = Transaction();
+  if (transaction.HadQuery()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+                    ERR_MSG("SET TRANSACTION [NOT] DEFERRABLE must be called "
+                            "before any query"));
+  }
+  transaction.SetDeferrable(on);
+}
+
 void ClientContext::BeginBlock(const TransactionInfo& info) {
   if (_session->Aborted()) {
     ThrowAborted();
   }
   if (!_session->AutoCommit() && !_session->InImplicitBlock()) {
     WarnUser("there is already a transaction in progress",
-             "ACTIVE_SQL_TRANSACTION");
+             ERRCODE_ACTIVE_SQL_TRANSACTION);
     return;
   }
   const auto isolation =
@@ -217,15 +247,11 @@ void ClientContext::BeginBlock(const TransactionInfo& info) {
     SetIsolation(*isolation);
   }
   if (info.modifier != TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER) {
-    const bool read_only =
-      info.modifier == TransactionModifierType::TRANSACTION_READ_ONLY;
-    auto& transaction = Transaction();
-    if (transaction.HadQuery() && transaction.ReadOnly() && !read_only) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
-        ERR_MSG("transaction read-write mode must be set before any query"));
-    }
-    transaction.SetReadOnly(read_only);
+    SetReadOnly(info.modifier ==
+                TransactionModifierType::TRANSACTION_READ_ONLY);
+  }
+  if (info.deferrable) {
+    SetDeferrable(*info.deferrable);
   }
   _session->SetAutoCommit(false);
 }
@@ -233,10 +259,7 @@ void ClientContext::BeginBlock(const TransactionInfo& info) {
 void ClientContext::EndBlock(bool commit) {
   if (_session->AutoCommit() || _session->InImplicitBlock()) {
     WarnUser("there is no transaction in progress",
-             "NO_ACTIVE_SQL_TRANSACTION");
-  }
-  if (_session->AutoCommit()) {
-    return;
+             ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
   }
   if (!commit || _session->Aborted()) {
     _session->Rollback(*this);
@@ -289,26 +312,36 @@ std::unique_ptr<QueryResult> ClientContext::EmptyResult(StatementType type) {
   properties.return_type = StatementReturnType::NOTHING;
   return std::make_unique<QueryResult>(
     type, std::move(properties), std::vector<Identifier>{},
-    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator()),
-    GetClientProperties());
+    std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator()));
 }
 
-void ClientContext::StartQuery(std::string_view query) {
+void ClientContext::StartDeadline() {
+  query_deadline = caller_deadline;
+  const auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
+  if (max_execution_time > 0) {
+    const auto limit =
+      irs::BoundedTimeout(absl::Milliseconds(max_execution_time));
+    const auto own = NumericCast<idx_t>(TimePoint::Now() +
+                                        TimePoint::FromNanos(limit.count()));
+    if (!query_deadline.IsValid() || own < query_deadline.GetIndex()) {
+      query_deadline = own;
+    }
+  }
+}
+
+void ClientContext::StartQuery(std::string_view query,
+                               bool failure_keeps_block) {
   D_ASSERT(!_active_query);
   _active_query = std::make_unique<ActiveQueryContext>();
   _active_query->query = query;
+  _active_query->failure_keeps_block = failure_keeps_block;
   {
     absl::MutexLock lock{_query_progress_lock};
     _query_progress.Initialize();
   }
-  const auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
-  if (max_execution_time > 0) {
-    query_deadline = NumericCast<idx_t>(
-      TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1'000'000));
-  } else {
-    query_deadline.SetInvalid();
-  }
+  StartDeadline();
   OnQueryBegin();
+  InterruptCheck();
   logger->Flush();
   _active_query->number = sdb::catalog::Transactions::Get().NextQuery();
   logger = irs::Runtime::Get().Logs().CreateLogger({
@@ -322,12 +355,24 @@ void ClientContext::StartQuery(std::string_view query) {
   DUCKDB_LOG(*this, QueryLogType, _active_query->query);
 }
 
+void ClientContext::ResumeQuery(bool failure_keeps_block) {
+  auto lock = LockContext();
+  ClearInterrupt();
+  if (_active_query) {
+    _active_query->failure_keeps_block = failure_keeps_block;
+    StartDeadline();
+  }
+}
+
 ErrorData ClientContext::EndQuery(QueryEnd end) {
+  if (end == QueryEnd::Failed && _active_query->failure_keeps_block) {
+    end = QueryEnd::Abandoned;
+  }
   if (_active_query->executor) {
     _active_query->executor->CancelTasks();
   }
   ErrorData error;
-  if (end == QueryEnd::Finished && _session->HasTransaction()) {
+  if (end != QueryEnd::Failed && _session->HasTransaction()) {
     try {
       _session->Active().EndStatement(*this);
     } catch (const std::exception& ex) {
@@ -495,7 +540,7 @@ void ClientContext::CheckWrites(const StatementProperties& properties,
 
 std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   std::shared_ptr<PreparedStatementData> prepared,
-  const QueryParameters& parameters, const ClientProperties& properties,
+  const QueryParameters& parameters,
   std::unique_ptr<PhysicalOperator> collector) {
   _active_query->prepared = std::move(prepared);
   const auto& statement = *_active_query->prepared;
@@ -520,8 +565,7 @@ std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   std::shared_ptr<BufferedData> buffer;
   if (!collector->Cast<PhysicalResultCollector>().BuildsOwnResult()) {
     auto& sink = collector->Cast<PhysicalResultSink>();
-    ResultFormatContext format{statement.types, statement.names, properties,
-                               sink.ordering};
+    ResultFormatContext format{statement.types, statement.names, sink.ordering};
     if (sink.ordering == ResultOrdering::BATCH_INDEX_ORDERED) {
       buffer = std::make_shared<BatchedBufferedData>(
         *this, ResultLifetime::UNDECIDED, std::move(format), parameters.format);
@@ -563,13 +607,11 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
     CheckFormat(parameters);
   }
   auto& statement = *prepared;
-  auto properties = GetClientProperties();
   auto types = statement.types;
-  auto buffer = StartExecutor(std::move(prepared), parameters, properties,
-                              std::move(collector));
+  auto buffer =
+    StartExecutor(std::move(prepared), parameters, std::move(collector));
   auto result = std::make_unique<QueryResult>(
-    shared_from_this(), statement, std::move(types), std::move(properties),
-    std::move(buffer));
+    shared_from_this(), statement, std::move(types), std::move(buffer));
   _active_query->SetOpenResult(*result);
   if (delegating && !parameters.caller_drives) {
     result->context.reset();
@@ -584,10 +626,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitTransaction(
   const SQLStatement& statement, const TransactionInfo& info) {
   std::unique_ptr<QueryResult> result;
   try {
-    if (info.type == TransactionType::BEGIN_TRANSACTION &&
-        !_session->Aborted()) {
-      EnsureTransaction();
-    }
+    EnsureTransaction();
     StartQuery(statement.query);
     ExecuteTransaction(info);
     result = EmptyResult(StatementType::TRANSACTION_STATEMENT);
@@ -617,15 +656,8 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
   const auto query = statement->query;
   std::unique_ptr<QueryResult> result;
   try {
-    if (statement->type == StatementType::PREPARE_STATEMENT) {
-      auto& prepare = statement->Cast<PrepareStatement>();
-      if (prepare.statement->type == StatementType::TRANSACTION_STATEMENT) {
-        AddUnplanned(prepare.name, std::move(prepare.statement))->from_sql =
-          !IsPreparedStatementHandle(prepare.name);
-        return EmptyResult(type);
-      }
-    }
-    if (_session->Aborted()) {
+    const bool prepares_transaction = PreparesTransaction(*statement);
+    if (_session->Aborted() && !prepares_transaction) {
       ThrowAborted();
     }
     const bool is_query = IsQuery(executed);
@@ -633,12 +665,20 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
       SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
     }
     EnsureTransaction();
-    StartQuery(query);
+    StartQuery(query, parameters.failure_keeps_block);
+    if (prepares_transaction) {
+      auto& prepare = statement->Cast<PrepareStatement>();
+      AddUnplanned(prepare.name, std::move(prepare.statement))->from_sql = true;
+      result = EmptyResult(type);
+      result->SetError(EndQuery(QueryEnd::Finished));
+      return result;
+    }
     auto& profiler = QueryProfiler::Get(*this);
     profiler.StartQuery(query, IsExplainAnalyze(executed));
     profiler.AddParserTime(parser_timer);
     parser_timer.Reset();
     Transaction().BeginStatement();
+    Transaction().CountStatement();
     if (is_query) {
       Transaction().Queried();
     }
@@ -651,8 +691,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     result = std::make_unique<QueryResult>(Failed(ex, query));
   }
   if (result->HasError() && _active_query) {
-    EndQuery(parameters.failure_keeps_block ? QueryEnd::Abandoned
-                                            : QueryEnd::Failed);
+    EndQuery(QueryEnd::Failed);
   }
   return result;
 }
@@ -822,12 +861,16 @@ void ClientContext::RunNested(std::unique_ptr<SQLStatement> statement) {
 std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
                                                      BoundStatement statement) {
   binder.CheckPrivileges();
-  const NestedQuery nested{*this, {}};
+  const NestedQuery nested{*this, _active_query->query};
+  const absl::Cleanup restore = [&, properties = planned_properties] {
+    planned_properties = properties;
+  };
+  planned_properties = &binder.GetStatementProperties();
+  auto plan = Planner::Decorrelate(binder, std::move(statement.plan));
   Optimizer optimizer{binder, *this};
-  auto plan =
-    Settings::Get<EnableOptimizerSetting>(*this)
-      ? optimizer.Optimize(std::move(statement.plan))
-      : optimizer.LowerMandatoryAggregateRewrites(std::move(statement.plan));
+  plan = Settings::Get<EnableOptimizerSetting>(*this)
+           ? optimizer.Optimize(std::move(plan))
+           : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
   auto prepared =
     std::make_shared<PreparedStatementData>(StatementType::SELECT_STATEMENT);
   prepared->names = std::move(statement.names);
@@ -841,12 +884,12 @@ std::unique_ptr<QueryResult> ClientContext::RunBound(Binder& binder,
 
 void ClientContext::RunToEnd(std::shared_ptr<PreparedStatementData> prepared) {
   QueryParameters parameters;
+  parameters.format = ChunkFormat::BufferManaged();
   parameters.result_eagerness = ResultEagerness::FORCED;
   prepared->Bind(*this, ArgumentsOf(parameters));
   auto collector =
     PhysicalResultCollector::GetResultCollector(*this, *prepared);
-  StartExecutor(std::move(prepared), parameters, GetClientProperties(),
-                std::move(collector));
+  StartExecutor(std::move(prepared), parameters, std::move(collector));
   auto& executor = GetExecutor();
   for (auto state = executor.ExecuteTask(); !IsTerminal(state);
        state = executor.ExecuteTask()) {

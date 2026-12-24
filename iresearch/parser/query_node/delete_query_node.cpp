@@ -39,7 +39,7 @@ bool DeleteQueryNode::Equals(const QueryNode *other_p) const {
 			return false;
 		}
 	}
-	return ParsedExpression::ListEquals(returning_list, other.returning_list);
+	return ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> DeleteQueryNode::Copy() const {

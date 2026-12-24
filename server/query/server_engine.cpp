@@ -74,7 +74,6 @@ void ConfigureServer(duckdb::RuntimeConfig& config) {
     config.SetOptionByName("max_temp_directory_size", duckdb::Value{size});
   }
   config.SetOptionByName("threads", duckdb::Value::UBIGINT(ReadThreads()));
-  config.SetOptionByName("external_threads", duckdb::Value::UBIGINT(0));
 }
 
 }  // namespace sdb::server::query

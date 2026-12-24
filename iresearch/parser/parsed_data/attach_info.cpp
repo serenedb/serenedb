@@ -35,17 +35,16 @@ std::string AttachInfo::ToString() const {
                                                            : "",
     path->ToString(), " AS ", SQLIdentifier::ToString(name));
   if (!options.empty()) {
-    absl::StrAppend(
-      &sql, " (",
-      absl::StrJoin(options, ", ",
-                    [](std::string* out, const auto& option) {
-                      absl::StrAppend(
-                        out, SQLLabel::ToString(option.first),
-                        option.second ? " " : "",
-                        option.second ? option.second->ToString()
-                                      : std::string{});
-                    }),
-      ")");
+    absl::StrAppend(&sql, " (",
+                    absl::StrJoin(options, ", ",
+                                  [](std::string* out, const auto& option) {
+                                    absl::StrAppend(
+                                      out, SQLLabel::ToString(option.first),
+                                      option.second ? " " : "",
+                                      option.second ? option.second->ToString()
+                                                    : std::string{});
+                                  }),
+                    ")");
   }
   return absl::StrCat(sql, ";");
 }

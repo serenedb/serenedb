@@ -137,11 +137,11 @@ COPY (SELECT * FROM (VALUES
 
 query
 SELECT
-    "FlightDate",
-    "UniqueCarrier",
-    "OriginCityName",
-    "DestCityName",
-    "Distance",
+    flightdate,
+    uniquecarrier,
+    origincityname,
+    destcityname,
+    distance,
     replace(
         replace(
             filename,
@@ -435,11 +435,11 @@ COPY (SELECT * FROM (VALUES
 
 query
 SELECT
-    "FlightDate",
-    "UniqueCarrier",
-    "OriginCityName",
-    "DestCityName",
-    "Distance",
+    flightdate,
+    uniquecarrier,
+    origincityname,
+    destcityname,
+    distance,
     replace(
         replace(
             filename,

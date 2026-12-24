@@ -23,7 +23,8 @@
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/common/multi_file/file_columns.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -563,16 +564,10 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 			}
 		}
 
-		if (!options.hive_types_schema.empty()) {
-			// verify that all hive_types are existing partitions
-			options.VerifyHiveTypesArePartitions(partitions);
-		}
-
 		for (auto &part : partitions) {
 			idx_t hive_partitioning_index;
-			auto lookup = absl::c_find_if(names, [&](const Identifier &col_name) { return col_name == part.first; });
-			if (lookup != names.end()) {
-				auto idx = NumericCast<idx_t>(lookup - names.begin());
+			if (const auto known = FindName(names, part.first, NameCase::Any)) {
+				const idx_t idx = known.position;
 				if (bind_data.filename_idx == idx) {
 					throw BinderException(
 					    "Option filename adds column \"%s\", but a hive partition column with this "
@@ -650,17 +645,12 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
                                    const std::vector<MultiFileColumnDefinition> &global_columns,
                                    const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                    optional_ptr<MultiFileReaderGlobalState> global_state) {
-	auto &local_columns = reader_data.reader->GetColumns();
 	auto &file = reader_data.reader->file;
-	irs::containers::FlatHashSet<std::string_view> local_names;
+	std::optional<FileColumns> file_columns;
 	// a column a file lacks is read as NULL when the schema is a union of the files - a schema given up front instead
 	// says what such a column is read as, which the column mapper takes care of
-	const bool missing_columns_are_null = file_options.SchemaIsUnion() && file_options.schema.empty();
-	if (missing_columns_are_null) {
-		local_names.reserve(local_columns.size());
-		for (auto &column : local_columns) {
-			local_names.insert(column.name);
-		}
+	if (file_options.SchemaIsUnion() && file_options.schema.empty()) {
+		file_columns.emplace(reader_data.reader->GetColumns(), global_columns);
 	}
 	absl::btree_map<std::string, std::string> hive_partitions;
 	bool hive_partitions_parsed = false;
@@ -678,9 +668,9 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 		if (IsVirtualColumn(column_id)) {
 			continue;
 		}
-		if (missing_columns_are_null) {
+		if (file_columns) {
 			auto &column = global_columns[column_id];
-			if (!local_names.contains(column.name)) {
+			if (!file_columns->Find(column).IsValid()) {
 				// we need to project a column with name \"global_name\" - but it does not exist in the current file
 				// push a NULL value of the specified type
 				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : column.type;
@@ -1088,26 +1078,26 @@ FileGlobInput MultiFileReader::GetGlobInput(TableFunctionMultiFileWrapper &inter
 HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index) : value(std::move(value_p)), index(index) {
 }
 
-void UnionByName::CombineUnionTypes(const std::vector<std::string> &col_names, const std::vector<LogicalType> &sql_types,
-                                    std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
-                                    identifier_map_t<idx_t> &union_names_map) {
-	D_ASSERT(col_names.size() == sql_types.size());
-
-	for (idx_t col = 0; col < col_names.size(); ++col) {
-		Identifier col_name(col_names[col]);
-		auto union_find = union_names_map.find(col_name);
-
-		if (union_find != union_names_map.end()) {
-			// given same name , union_col's type must compatible with col's type
-			auto &current_type = union_col_types[union_find->second];
-			auto compatible_type = LogicalType::DefaultForceMaxLogicalType(current_type, sql_types[col]);
-			union_col_types[union_find->second] = compatible_type;
-		} else {
-			union_names_map[col_name] = union_col_names.size();
-			union_col_names.emplace_back(col_name);
-			union_col_types.emplace_back(sql_types[col]);
-		}
-	}
+void UnionByName::CombineUnionTypes(const std::vector<std::string>& col_names,
+                                    const std::vector<LogicalType>& sql_types,
+                                    std::vector<LogicalType>& union_col_types,
+                                    std::vector<Identifier>& union_col_names,
+                                    NameIndex& union_names) {
+  SDB_ASSERT(col_names.size() == sql_types.size());
+  const std::vector<std::string_view> names{col_names.begin(), col_names.end()};
+  const auto matches = union_names.Match(names);
+  for (idx_t i = 0; i < names.size(); ++i) {
+    const auto known =
+      matches[i] ? matches[i] : union_names.Find(names[i], NameCase::Exact);
+    if (known) {
+      auto& type = union_col_types[known.position];
+      type = LogicalType::DefaultForceMaxLogicalType(type, sql_types[i]);
+      continue;
+    }
+    const auto& name = union_col_names.emplace_back(names[i]);
+    union_names.Add(name, union_col_names.size() - 1);
+    union_col_types.push_back(sql_types[i]);
+  }
 }
 
 bool MultiFileOptions::AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context) {
@@ -1188,6 +1178,9 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 	if (hp_explicitly_disabled && ht_enabled) {
 		throw InvalidInputException("cannot disable hive_partitioning when hive_types is enabled");
 	}
+	if (ht_enabled) {
+		FindHiveTypes(HivePartitioning::Parse(files.GetFirstFile().path));
+	}
 	if (ht_enabled && auto_detect_hive_partitioning && !hive_partitioning) {
 		// hive_types flag implies hive_partitioning
 		hive_partitioning = true;
@@ -1200,12 +1193,21 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 		AutoDetectHiveTypesInternal(files, context);
 	}
 }
-void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const {
-	for (auto &hive_type : hive_types_schema) {
-		if (partitions.find(hive_type.first) == partitions.end()) {
-			throw InvalidInputException("Unknown hive_type: %s does not appear to be a partition", hive_type.first);
-		}
-	}
+void MultiFileOptions::FindHiveTypes(
+  const absl::btree_map<std::string, std::string>& partitions) {
+  identifier_map_t<LogicalType> found;
+  for (auto& [written, type] : hive_types_schema) {
+    const auto partition =
+      FindListed(partitions, written, [](const auto& known) -> std::string_view {
+        return known.first;
+      });
+    if (!partition) {
+      throw InvalidInputException(
+        "Unknown hive_type: %s does not appear to be a partition", written);
+    }
+    found.insert_or_assign(Identifier{partition.name}, std::move(type));
+  }
+  hive_types_schema = std::move(found);
 }
 LogicalType MultiFileOptions::GetHiveLogicalType(std::string_view hive_partition_column) const {
 	if (!hive_types_schema.empty()) {

@@ -37,6 +37,7 @@
 #include "catalog/transaction.h"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -132,6 +133,8 @@ sdb::catalog::SearchPathPtr PathIn(const sdb::catalog::CatalogView& view,
   return path;
 }
 
+}  // namespace
+
 BodyScope& RunsIn(Binder& binder, Oid place) {
   auto& running = *binder.Scope().runs_in;
   const auto& caller = running.lookup.Scope();
@@ -152,8 +155,6 @@ BodyScope& RunsIn(Binder& binder, Oid place) {
                             running.lookup.ActsAs()});
   return *known;
 }
-
-}  // namespace
 
 const RoleAccess& Binder::CheckAs() const {
   return scope->unchecked ? RoleAccess::System() : ActsAs();
@@ -464,33 +465,13 @@ void Binder::RequireColumns(const WriteTarget& target, AclMode use,
   Deny(CheckRight(*target.checks.role, *object, oids, use), target.checks);
 }
 
-void Binder::RequireCalls(
+void Binder::RequireIndexCalls(
   const WriteTarget& target,
   optional_ptr<const std::vector<PhysicalIndex>> changed) {
   const auto* local =
     std::get_if<sdb::catalog::LocalRelation>(&target.relation);
   if (!target.checks.role || !local || local->directory) {
     return;
-  }
-  const auto require = [&](std::span<const Oid> used) {
-    for (const auto oid : used) {
-      const auto& object = View().Find(oid);
-      if (object && object->header.kind == Kind::Function) {
-        Deny(CheckRight(*target.checks.role, *object, AclMode::Execute),
-             target.checks);
-      }
-    }
-  };
-  const auto& table = *target.Definition();
-  for (const auto& column : table.columns) {
-    if (column.content == sdb::catalog::Column::Content::Virtual) {
-      require(sdb::catalog::UsesOf(*column.value));
-    }
-  }
-  for (const auto& constraint : table.constraints) {
-    if (constraint.check) {
-      require(sdb::catalog::UsesOf(*constraint.check));
-    }
   }
   const auto is_changed = [&](Oid column) {
     return absl::c_any_of(*changed, [&](PhysicalIndex index) {
@@ -500,8 +481,15 @@ void Binder::RequireCalls(
   local->version->ForEachIndex(
     local->object->header.oid, [&](const Object& object) {
       const auto& index = object.As<sdb::catalog::IndexDefinition>();
-      if (!changed || ReadsAny(index, is_changed)) {
-        require(index.used);
+      if (changed && !ReadsAny(index, is_changed)) {
+        return;
+      }
+      for (const auto oid : index.used) {
+        const auto& used = View().Find(oid);
+        if (used && used->header.kind == Kind::Function) {
+          Deny(CheckRight(*target.checks.role, *used, AclMode::Execute),
+               target.checks);
+        }
       }
     });
 }

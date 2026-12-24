@@ -6,6 +6,7 @@
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -21,7 +22,6 @@
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/tableref/bound_ref_wrapper.hpp"
-#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -56,8 +56,10 @@ irs::containers::FlatHashMap<std::string, CopyOption>
 Binder::GetFullCopyOptionsList(const CopyFunction& function,
                                CopyOptionMode mode) {
   irs::containers::FlatHashMap<std::string, CopyOption> options;
-  CopyOptionsInput input{options};
-  function.copy_options(context, input);
+  if (function.copy_options) {
+    CopyOptionsInput input{options};
+    function.copy_options(context, input);
+  }
   if (mode != CopyOptionMode::READ_WRITE) {
     absl::erase_if(options, [&](const auto& known) {
       return known.second.mode != CopyOptionMode::READ_WRITE &&
@@ -92,6 +94,7 @@ void Binder::AddGenericCopyOptions(
     {"write_partition_columns", LogicalTypeId::BOOLEAN},
     {"write_empty_file", LogicalTypeId::BOOLEAN},
     {"hive_file_pattern", LogicalTypeId::BOOLEAN},
+    {"compression_level", LogicalTypeId::BIGINT},
   };
   for (const auto& [name, type] : kOptions) {
     options[name] = {.type = type, .mode = CopyOptionMode::WRITE_ONLY};
@@ -460,12 +463,15 @@ protected:
 private:
 	BindResult BindColumnReference(ColumnRefExpression &col_ref) {
 		if (col_ref.ColumnNames().size() == 1) {
-			auto &column_name = col_ref.GetColumnName();
-			for (idx_t i = 0; i < partition_columns.size(); i++) {
-				auto column_idx = partition_columns[i];
-				if (names[column_idx] == column_name) {
-					return BindResult(std::make_unique<BoundReferenceExpression>(column_name, types[column_idx], i));
-				}
+			const auto &written = col_ref.GetColumnName();
+			const auto column = FindName(partition_columns, written, col_ref.CaseOfPart(0),
+			                             [&](idx_t position) -> std::string_view { return names[position]; });
+			if (column.is_ambiguous) {
+				ThrowAmbiguousName(written, col_ref.GetQueryLocation());
+			}
+			if (column) {
+				return BindResult(std::make_unique<BoundReferenceExpression>(
+				    Identifier(column.name), types[partition_columns[column.position]], column.position));
 			}
 		}
 		throw BinderException(col_ref, "Column \"%s\" referenced in PARTITION_PATH is not a PARTITION_BY column",
@@ -605,22 +611,21 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 	ValidateCopyToOptionCombinations(parsed_options, function, stmt.info->format);
 	auto resolved_options = ResolveCopyToOptions(context, stmt.info->file_path, std::move(parsed_options));
 
-	if (function.writes_typed_columns) {
+	if (function.written_type) {
 		auto select_list = CopySelectColumns(select_node);
 		bool changed = false;
 		for (idx_t i = 0; i < select_list.size(); i++) {
-			auto &type = select_node.types[i];
-			auto target = irs::pg::ColumnarWrittenType(type);
-			if (target != type) {
-				select_list[i] = BoundCastExpression::AddCastToType(context, std::move(select_list[i]), target, false);
+			const auto &type = select_node.types[i];
+			const auto written = TypeVisitor::Replace(
+			    type, [&](const LogicalType &part) { return function.written_type(part, copy_to_type); });
+			if (written != type) {
+				select_list[i] = BoundCastExpression::AddCastToType(context, std::move(select_list[i]), written, false);
 				select_list[i]->SetAlias(select_node.names[i]);
 				changed = true;
 			}
 		}
 		if (changed) {
-			auto names = std::move(select_node.names);
 			ProjectCopySelect(*this, select_node, std::move(select_list));
-			select_node.names = std::move(names);
 		}
 	}
 
@@ -737,12 +742,9 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
   InsertQueryNode insert;
   insert.qualified_name = info.table;
   auto target = BindInsertTarget(insert);
-  RowIndexes indexes;
-  auto columns = BindInsertColumns(target, info.select_list, false, indexes);
-  if (info.select_list.empty()) {
-    std::erase_if(columns,
-                  [&](uint32_t column) { return target.IsGenerated(column); });
-  }
+  const auto columns = info.select_list.empty()
+                         ? target.Writable()
+                         : BindInsertColumns(target, info.select_list);
   std::vector<Identifier> names;
   std::vector<LogicalType> types;
   names.reserve(columns.size());

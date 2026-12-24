@@ -32,6 +32,13 @@
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
+namespace {
+
+int64_t HalfwayTo(absl::Time end, absl::Time now) {
+  return absl::ToUnixMillis(now + (end - now) / 2);
+}
+
+}  // namespace
 
 std::string KeyValueSecret::ToString(SecretDisplayType display) const {
   return absl::StrCat(
@@ -79,9 +86,22 @@ absl::Time KeyValueSecret::Expiration() const {
            : absl::InfiniteFuture();
 }
 
-bool KeyValueSecret::ExpiresSoon() const {
-  return Expiration() <=
-         absl::Now() + absl::Seconds(irs::cloud::kRefreshBefore);
+bool KeyValueSecret::ClaimRenewal() const {
+  const auto end = Expiration();
+  const auto now = absl::Now();
+  if (end - now > absl::Seconds(irs::cloud::kRefreshBefore)) {
+    return false;
+  }
+  auto after = _renew_after.load(std::memory_order_relaxed);
+  return end <= now ||
+         (absl::ToUnixMillis(now) >= after &&
+          _renew_after.compare_exchange_strong(after, HalfwayTo(end, now),
+                                               std::memory_order_relaxed));
+}
+
+void KeyValueSecret::WaitWithRenewal() const {
+  _renew_after.store(HalfwayTo(Expiration(), absl::Now()),
+                     std::memory_order_relaxed);
 }
 
 KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,

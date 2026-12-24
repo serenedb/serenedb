@@ -181,7 +181,7 @@ void PgReplicationClient::RunClient() {
       absl::Cleanup finish = [this] { _stream.Finish(); };
       Feeder();
     }
-    FinishApply();
+    RollbackBlock();
   }
   if (const auto& error = LastError(); !error.errmsg.empty()) {
     SDB_WARN(
@@ -270,11 +270,11 @@ bool PgReplicationClient::DescribeTables() {
         state.matched == _sync_tables[i].columns.size()) {
       return true;
     }
-    Fail(ERRCODE_FEATURE_NOT_SUPPORTED,
-         absl::StrCat("cannot use different column lists for table \"",
-                      _sync_tables[i].name.schema, ".",
-                      _sync_tables[i].name.name,
-                      "\" in different publications"));
+    Fail(
+      ERRCODE_FEATURE_NOT_SUPPORTED,
+      absl::StrCat("cannot use different column lists for table \"",
+                   _sync_tables[i].name.schema, ".", _sync_tables[i].name.name,
+                   "\" in different publications"));
     return false;
   };
   for (size_t row = 0; row < rows.Rows(); ++row) {
@@ -909,9 +909,8 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
                 : std::string{message.namespace_name},
     .name = std::string{message.relation_name},
   };
-  if (const auto it =
-        _relation_index.find(std::pair{std::string_view{info.name.schema},
-                                       std::string_view{info.name.name}});
+  if (const auto it = _relation_index.find(std::pair{
+        std::string_view{info.name.schema}, std::string_view{info.name.name}});
       it != _relation_index.end()) {
     const auto& synced = _target.tables[it->second];
     info.ready = synced.state == 'r';
@@ -926,12 +925,11 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
     const auto& definition = table->As<catalog::TableDefinition>();
     info.mapped = true;
     info.owner = table->header.owner;
-    view.ForEachIn(
-      table->header.oid, catalog::NameSet::Triggers,
-      [&](std::string_view, const catalog::ObjectPtr& trigger) {
-        info.triggers |=
-          FiresForReplica(trigger->As<catalog::TriggerDefinition>().firing);
-      });
+    view.ForEachIn(table->header.oid, catalog::NameSet::Triggers,
+                   [&](std::string_view, const catalog::ObjectPtr& trigger) {
+                     info.triggers |= FiresForReplica(
+                       trigger->As<catalog::TriggerDefinition>().firing);
+                   });
     info.columns.reserve(message.columns.size());
     std::vector<size_t> sent(definition.columns.size(), kNotSent);
     for (const auto& remote : message.columns) {
@@ -1231,12 +1229,11 @@ std::string PgReplicationClient::ApplyContext() const {
   const auto* relation = _batch.rel;
   const auto op = _batch.shape.op;
   const char* type = op == 'I' ? "INSERT" : op == 'U' ? "UPDATE" : "DELETE";
-  return absl::StrCat("processing remote data for replication origin \"pg_",
-                      _target.subscription, "\" during message type \"", type,
-                      "\" for replication target relation \"",
-                      relation->name.schema, ".", relation->name.name,
-                      "\" in transaction ", _xid, ", finished at ",
-                      irs::pg::FormatLsn(_final_lsn));
+  return absl::StrCat(
+    "processing remote data for replication origin \"pg_", _target.subscription,
+    "\" during message type \"", type, "\" for replication target relation \"",
+    relation->name.schema, ".", relation->name.name, "\" in transaction ", _xid,
+    ", finished at ", irs::pg::FormatLsn(_final_lsn));
 }
 
 bool PgReplicationClient::MultipleUniqueConflicts(

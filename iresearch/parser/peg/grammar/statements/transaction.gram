@@ -26,8 +26,6 @@ CommitOrEnd <- 'COMMIT' / 'END'
 # don't rely on the chained txn).
 ChainClause <- 'AND' NoChain? 'CHAIN'
 NoChain <- 'NO'
-# PG: [NOT] DEFERRABLE transaction mode (only meaningful for SERIALIZABLE
-# READ ONLY, which serenedb rejects upfront, so this is a parse-only no-op).
 DeferrableClause <- NotDeferrable / Deferrable
 Deferrable <- 'DEFERRABLE'
 NotDeferrable <- 'NOT' 'DEFERRABLE'

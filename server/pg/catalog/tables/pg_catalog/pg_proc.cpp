@@ -181,6 +181,7 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     Col<"prolang">(&BuiltinFunction::lang), Col<"procost">(kAlways<1.0F>),
     Col<"prorows">(
       [](const auto& function) { return function.retset ? 1000.0F : 0.0F; }),
+    Col<"provariadic">(&BuiltinFunction::variadic),
     Col<"prokind">(&BuiltinFunction::kind),
     Col<"proisstrict">(&BuiltinFunction::strict),
     Col<"proretset">(&BuiltinFunction::retset),
@@ -190,6 +191,18 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
     }),
     Col<"prorettype">(&BuiltinFunction::rettype),
     Col<"proargtypes">(&BuiltinFunction::argtypes),
+    Col<"proallargtypes">([](const auto& function) {
+      return function.variadic ? std::optional{std::span{function.argtypes}}
+                               : std::nullopt;
+    }),
+    Col<"proargmodes">([](const auto& function) {
+      const auto last = function.argtypes.size();
+      const auto mode = [last](size_t i) { return i == last ? 'v' : 'i'; };
+      return function.variadic
+               ? std::optional{std::views::iota(size_t{1}, last + 1) |
+                               std::views::transform(mode)}
+               : std::nullopt;
+    }),
     Col<"prosrc">([](const auto& function) {
       return function.src.empty() ? function.name : function.src;
     }),
@@ -199,7 +212,8 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
   static constexpr auto kFunction = Shape<kSql, const Function>(
     Col<"oid">([](const auto& row) { return row.object.header.oid; }),
     Col<"proname">([](const auto& row) { return kName(row.object); }),
-    Col<"pronamespace">([](const auto& row) { return row.object.header.parent; }),
+    Col<"pronamespace">(
+      [](const auto& row) { return row.object.header.parent; }),
     Col<"proowner">([](const auto& row, SystemScan& scan) {
       return scan.OwnerOf(row.object);
     }),
@@ -217,7 +231,8 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
                ? CatalogTypeOid(duckdb::ListType::GetChildType(*type))
                : 0;
     }),
-    Col<"prokind">([](const auto& row) { return row.IsProcedure() ? 'p' : 'f'; }),
+    Col<"prokind">(
+      [](const auto& row) { return row.IsProcedure() ? 'p' : 'f'; }),
     Col<"prosecdef">(
       [](const auto& row) { return row.definition.security_definer; }),
     Col<"proisstrict">([](const auto& row) { return row.definition.strict; }),
@@ -269,10 +284,9 @@ class PgProc final : public SystemTableScan<kPgProcSql> {
       [](const auto& row) { return row.EachArgument(&Argument::mode); }),
     Col<"proargnames">([](const auto& row) {
       const auto& arguments = row.Arguments();
-      return absl::c_all_of(arguments,
-                            [](const Argument& argument) {
-                              return argument.name.empty();
-                            })
+      return absl::c_all_of(
+               arguments,
+               [](const Argument& argument) { return argument.name.empty(); })
                ? std::nullopt
                : std::optional{arguments |
                                std::views::transform(&Argument::name)};

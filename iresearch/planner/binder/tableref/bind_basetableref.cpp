@@ -69,19 +69,6 @@ using sdb::connector::RelationColumn;
 
 constexpr std::string_view kRecurring = "recurring";
 
-QualifiedName AliasOf(const Identifier& given, const SeenRelation& name,
-                      bool temporary) {
-  if (!given.empty()) {
-    return given;
-  }
-  QualifiedName alias{name.place, name.schema, name.name};
-  alias.temporary = temporary;
-  if (name.schema == sdb::catalog::kTemporarySchema) {
-    alias.schema.clear();
-  }
-  return alias;
-}
-
 bool IsTemporary(const Relation& relation) {
   const auto* local = std::get_if<LocalRelation>(&relation);
   return local && !local->directory &&
@@ -172,6 +159,19 @@ ColumnNames ListedNames(const SeenRelation& seen,
     }
   }
   return names;
+}
+
+QualifiedName AliasOf(const Identifier& given, const SeenRelation& name,
+                      bool temporary) {
+  if (!given.empty()) {
+    return given;
+  }
+  QualifiedName alias{name.place, name.schema, name.name};
+  alias.temporary = temporary;
+  if (name.schema == sdb::catalog::kTemporarySchema) {
+    alias.schema.clear();
+  }
+  return alias;
 }
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -367,10 +367,10 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
   RecordRelation(ref.node, relation, std::move(full_name), columns);
   const auto checks = ReadChecks(relation, use, target);
   auto row_id = sdb::connector::RowIdOf(relation);
+  names = AliasColumnNames(alias.name, std::move(names), ref.column_name_alias);
   auto binding = std::make_unique<TableBinding>(
-    std::move(alias), types,
-    AliasColumnNames(ref.Table(), std::move(names), ref.column_name_alias),
-    index, get->GetMutableColumnIds(), std::move(relation), std::move(columns),
+    std::move(alias), types, std::move(names), index,
+    get->GetMutableColumnIds(), std::move(relation), std::move(columns),
     std::move(virtual_columns), std::move(row_id));
   binding->checks = checks;
   binding->node = ref.node;
@@ -530,10 +530,10 @@ BoundStatement Binder::AddViewBinding(BaseTableRef& ref, Relation relation,
   auto names = ref.reference ? ListedNames(ref.seen, columns, {})
                              : NamesOfNow(columns);
   RecordRelation(ref.node, relation, std::move(full_name), columns);
+  names = AliasColumnNames(alias.name, std::move(names), ref.column_name_alias);
   auto binding = std::make_unique<ViewBinding>(
-    std::move(alias), body.types,
-    AliasColumnNames(ref.Table(), std::move(names), ref.column_name_alias),
-    body.plan->GetRootIndex(), std::move(relation), std::move(output.oids));
+    std::move(alias), body.types, std::move(names), body.plan->GetRootIndex(),
+    std::move(relation), std::move(output.oids));
   binding->checks = checks;
   binding->node = ref.node;
   binding->star_is_list = ref.seen.complete;

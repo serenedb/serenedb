@@ -75,9 +75,9 @@ class OnConflictInfo {
     Deserializer& deserializer);
 
   OnConflictAction action_type = OnConflictAction::THROW;
-  std::vector<Identifier> indexed_columns;
-  std::unique_ptr<UpdateSetInfo> set_info;
+  std::vector<std::unique_ptr<ParsedExpression>> target;
   std::unique_ptr<ParsedExpression> condition;
+  std::unique_ptr<UpdateSetInfo> set_info;
 };
 
 class MergeIntoAction {

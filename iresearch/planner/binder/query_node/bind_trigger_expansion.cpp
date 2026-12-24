@@ -24,6 +24,7 @@
 
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -43,6 +44,7 @@
 #include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/parser/query_node/delete_query_node.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
+#include "iresearch/parser/query_node/merge_query_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/update_query_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
@@ -88,13 +90,83 @@ bool Fires(TriggerFiring firing, ReplicationRole role) {
   SDB_UNREACHABLE();
 }
 
+bool AnyAction(const MergeQueryNode& merge,
+               absl::FunctionRef<bool(const MergeIntoAction&)> matches) {
+  return absl::c_any_of(merge.actions, [&](const auto& group) {
+    return absl::c_any_of(
+      group.second, [&](const auto& action) { return matches(*action); });
+  });
+}
+
+std::vector<TriggerEventType> EventsOf(const QueryNode& node) {
+  using enum TriggerEventType;
+  switch (node.type) {
+    case QueryNodeType::INSERT_QUERY_NODE: {
+      const auto* conflict =
+        node.Cast<InsertQueryNode>().on_conflict_info.get();
+      if (conflict && conflict->action_type != OnConflictAction::NOTHING) {
+        return {INSERT_EVENT, UPDATE_EVENT};
+      }
+      return {INSERT_EVENT};
+    }
+    case QueryNodeType::UPDATE_QUERY_NODE:
+      return {UPDATE_EVENT};
+    case QueryNodeType::DELETE_QUERY_NODE:
+      return {DELETE_EVENT};
+    case QueryNodeType::MERGE_QUERY_NODE: {
+      std::vector<TriggerEventType> events;
+      const auto add = [&](TriggerEventType event, MergeActionType type) {
+        if (AnyAction(node.Cast<MergeQueryNode>(),
+                      [&](const MergeIntoAction& action) {
+                        return action.action_type == type;
+                      })) {
+          events.push_back(event);
+        }
+      };
+      add(INSERT_EVENT, MergeActionType::MERGE_INSERT);
+      add(UPDATE_EVENT, MergeActionType::MERGE_UPDATE);
+      add(DELETE_EVENT, MergeActionType::MERGE_DELETE);
+      return events;
+    }
+    default:
+      return {};
+  }
+}
+
 bool SetsColumn(const QueryNode& node, const WriteTarget& target, Oid column) {
-  return absl::c_any_of(
-    node.Cast<UpdateQueryNode>().set_info->columns,
-    [&](const Identifier& name) {
-      const auto written = target.Find(name);
+  const auto is_in = [&](std::span<const Identifier> names) {
+    return absl::c_any_of(names, [&](const Identifier& name) {
+      const auto written = target.Find(name, CaseOf(name));
       return written && target.columns[*written].oid == column;
     });
+  };
+  switch (node.type) {
+    case QueryNodeType::UPDATE_QUERY_NODE:
+      return is_in(node.Cast<UpdateQueryNode>().set_info->columns);
+    case QueryNodeType::INSERT_QUERY_NODE: {
+      const auto& insert = node.Cast<InsertQueryNode>();
+      if (const auto& set = insert.on_conflict_info->set_info) {
+        return is_in(set->columns);
+      }
+      const bool is_key = absl::c_any_of(
+        sdb::connector::KeysOf(target.relation), [&](const auto& key) {
+          return absl::c_any_of(key.columns, [&](uint32_t part) {
+            return target.columns[part].oid == column;
+          });
+        });
+      return !is_key && (insert.columns.empty() || is_in(insert.columns));
+    }
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return AnyAction(node.Cast<MergeQueryNode>(),
+                       [&](const MergeIntoAction& action) {
+                         return action.action_type ==
+                                  MergeActionType::MERGE_UPDATE &&
+                                (!action.update_info ||
+                                 is_in(action.update_info->columns));
+                       });
+    default:
+      return false;
+  }
 }
 
 auto& ReturningOf(QueryNode& node) {
@@ -103,6 +175,8 @@ auto& ReturningOf(QueryNode& node) {
       return node.Cast<InsertQueryNode>().returning_list;
     case QueryNodeType::UPDATE_QUERY_NODE:
       return node.Cast<UpdateQueryNode>().returning_list;
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return node.Cast<MergeQueryNode>().returning_list;
     default:
       return node.Cast<DeleteQueryNode>().returning_list;
   }
@@ -122,6 +196,8 @@ std::unique_ptr<QueryNode> TakeWrite(QueryNode& node) {
       return Take(node.Cast<InsertQueryNode>());
     case QueryNodeType::UPDATE_QUERY_NODE:
       return Take(node.Cast<UpdateQueryNode>());
+    case QueryNodeType::MERGE_QUERY_NODE:
+      return Take(node.Cast<MergeQueryNode>());
     default:
       return Take(node.Cast<DeleteQueryNode>());
   }
@@ -229,76 +305,111 @@ bool WritesTo(const LogicalOperator& op, Oid table) {
 }  // namespace
 
 std::vector<const Object*> Binder::FiringTriggers(const QueryNode& node,
-                                                  const WriteTarget& target,
-                                                  TriggerEventType event) {
-  auto triggers = sdb::connector::TriggersOf(target.relation);
+                                                  const WriteTarget& target) {
+  std::vector<const Object*> firing;
+  const auto triggers = sdb::connector::TriggersOf(target.relation);
   if (triggers.empty()) {
-    return triggers;
+    return firing;
   }
-  const auto role = sdb::GetReplicationRole(context);
-  std::erase_if(triggers, [&](const Object* trigger) {
-    const auto& definition = trigger->As<TriggerDefinition>();
-    return !absl::c_linear_search(definition.events, event) ||
-           !Fires(definition.firing, role) ||
-           (!definition.columns.empty() &&
-            absl::c_none_of(definition.columns, [&](Oid column) {
-              return SetsColumn(node, target, column);
-            }));
+  const auto table =
+    std::get<LocalRelation>(target.relation).object->header.oid;
+  const auto& expanded = global_binder_state->expanded_triggers;
+  const auto known = expanded.find(table);
+  const auto* created = global_binder_state->created;
+  auto events = EventsOf(node);
+  std::erase_if(events, [&](TriggerEventType event) {
+    return (known != expanded.end() &&
+            absl::c_linear_search(known->second, event)) ||
+           (created && created->header.parent == table &&
+            absl::c_linear_search(created->As<TriggerDefinition>().events,
+                                  event));
   });
-  return triggers;
+  const auto role = sdb::GetReplicationRole(context);
+  const auto add = [&](TriggerTiming timing, TriggerEventType event) {
+    for (const auto* trigger : triggers) {
+      const auto& definition = trigger->As<TriggerDefinition>();
+      if (definition.timing == timing &&
+          absl::c_linear_search(definition.events, event) &&
+          Fires(definition.firing, role) &&
+          (definition.columns.empty() ||
+           absl::c_any_of(definition.columns, [&](Oid column) {
+             return SetsColumn(node, target, column);
+           }))) {
+        firing.push_back(trigger);
+      }
+    }
+  };
+  for (const auto event : events) {
+    add(TriggerTiming::BEFORE, event);
+  }
+  for (const auto event : std::views::reverse(events)) {
+    add(TriggerTiming::AFTER, event);
+  }
+  return firing;
 }
 
 std::optional<BoundStatement> Binder::TryExpandTriggers(
-  QueryNode& node, const WriteTarget& target, TriggerEventType event) {
+  QueryNode& node, const WriteTarget& target) {
   const auto* local = std::get_if<LocalRelation>(&target.relation);
   if (!local) {
     return std::nullopt;
   }
   const auto table = local->object->header.oid;
+  const bool is_merge = node.type == QueryNodeType::MERGE_QUERY_NODE;
   if (const auto* created = global_binder_state->created;
-      created && created->header.parent == table) {
+      created && created->header.parent == table && !is_merge) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Recursive trigger chains are not yet supported (trigger cycle "
               "detected through trigger \"",
               created->header.name, "\" on table \"", target.name, "\")"));
   }
-  auto& expanded = global_binder_state->trigger_expanded_tables;
-  if (expanded.contains(table)) {
-    return std::nullopt;
-  }
-  const auto triggers = FiringTriggers(node, target, event);
+  const auto triggers = FiringTriggers(node, target);
   if (triggers.empty()) {
     return std::nullopt;
   }
-  const bool per_row =
-    triggers.front()->As<TriggerDefinition>().for_each == TriggerForEach::ROW;
-  const auto* conflict = event == TriggerEventType::INSERT_EVENT
-                           ? node.Cast<InsertQueryNode>().on_conflict_info.get()
-                           : nullptr;
-  const auto refuse = [](std::string_view what) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(what));
+  const bool per_row = absl::c_any_of(triggers, [](const Object* trigger) {
+    return trigger->As<TriggerDefinition>().for_each == TriggerForEach::ROW;
+  });
+  const auto refuse = [](std::string_view what, std::string_view where) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(what, " is not yet supported ", where));
   };
-  if (per_row && conflict) {
-    refuse(
-      "ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers");
+  if (per_row) {
+    constexpr std::string_view kRowTriggers =
+      "on tables with FOR EACH ROW triggers";
+    if (is_merge) {
+      refuse("MERGE INTO", kRowTriggers);
+    }
+    if (node.type == QueryNodeType::INSERT_QUERY_NODE &&
+        node.Cast<InsertQueryNode>().on_conflict_info) {
+      refuse("ON CONFLICT", kRowTriggers);
+    }
+    if (!ReturningOf(node).empty()) {
+      refuse("RETURNING", kRowTriggers);
+    }
   }
-  if (per_row && !ReturningOf(node).empty()) {
-    refuse(
-      "RETURNING is not yet supported on tables with FOR EACH ROW triggers");
+  const bool mixes_rows = EventsOf(node).size() > 1;
+  for (const auto* trigger : triggers) {
+    const auto& definition = trigger->As<TriggerDefinition>();
+    const bool reads_new = !definition.new_table.empty();
+    const bool reads_old = !definition.old_table.empty();
+    const bool loses_old =
+      is_merge && reads_old &&
+      absl::c_linear_search(definition.events, TriggerEventType::UPDATE_EVENT);
+    if (loses_old || (mixes_rows && (reads_new || reads_old))) {
+      refuse(is_merge ? "MERGE INTO" : "ON CONFLICT DO UPDATE",
+             absl::StrCat("with REFERENCING ",
+                          loses_old || !reads_new ? "OLD" : "NEW",
+                          " TABLE AS triggers"));
+    }
   }
-  if (conflict && conflict->action_type != OnConflictAction::NOTHING &&
-      absl::c_any_of(triggers, [](const Object* trigger) {
-        return !trigger->As<TriggerDefinition>().new_table.empty();
-      })) {
-    refuse(
-      "ON CONFLICT DO UPDATE is not yet supported with REFERENCING NEW TABLE "
-      "AS triggers");
-  }
-  expanded.insert(table);
+  auto& expanded = global_binder_state->expanded_triggers;
+  const auto outer = expanded[table];
+  expanded[table].append_range(EventsOf(node));
   auto result = per_row ? ExpandRowTriggers(node, target, triggers)
                         : ExpandTriggers(node, target, triggers);
-  expanded.erase(table);
+  expanded[table] = outer;
   return result;
 }
 
@@ -329,12 +440,8 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
     for (size_t i = 0; i < target.columns.size(); ++i) {
       returned.emplace_back(i);
     }
-    result = BindReturning(
-      std::move(returning),
-      WrittenRows(node, target, index, returned,
-                  node.type == QueryNodeType::DELETE_QUERY_NODE
-                    ? sdb::connector::VirtualColumnsOf(target.relation)
-                    : virtual_column_map_t{}));
+    result = BindReturning(std::move(returning),
+                           WrittenRows(node, target, index, returned));
     for (auto i = target.columns.size(); i < returned.size(); ++i) {
       base.virtual_columns.push_back(returned[i].GetPrimaryIndex());
     }
@@ -423,6 +530,13 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes to the trigger table (self-referential triggers are not "
            "supported)");
+  }
+  if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
+        return op.type == LogicalOperatorType::LOGICAL_MERGE_INTO;
+      })) {
+    refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
+           "writes with MERGE INTO or ON CONFLICT DO UPDATE (not yet supported "
+           "in row triggers)");
   }
   if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
         return op.type == LogicalOperatorType::LOGICAL_TRIGGER;

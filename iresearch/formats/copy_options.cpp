@@ -1135,8 +1135,8 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 	}
 	std::vector<bool> mask(names.size(), columns.all);
 	for (auto &name : columns.names) {
-		const auto found = FindCopyColumn(names, name);
-		if (!found.IsValid()) {
+		const auto found = FindListed(names, name);
+		if (!found) {
 			if (!require_all) {
 				continue;
 			}
@@ -1146,7 +1146,7 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 			}
 			throw BinderException("%s expected to find %s, but it was not found in the table", option, name);
 		}
-		mask[found.GetIndex()] = true;
+		mask[found.position] = true;
 	}
 	return mask;
 }

@@ -40,10 +40,9 @@ inline auto RowColumns(const catalog::TableDefinition& table) {
 
 inline const catalog::Column* FindColumn(const catalog::TableDefinition& table,
                                          ColumnId storage) noexcept {
-  const auto it =
-    absl::c_find_if(table.columns, [&](const catalog::Column& column) {
-      return column.storage == storage;
-    });
+  const auto it = absl::c_find_if(
+    table.columns,
+    [&](const catalog::Column& column) { return column.storage == storage; });
   return it == table.columns.end() ? nullptr : &*it;
 }
 
@@ -94,26 +93,41 @@ class NotNullColumns final {
   std::vector<catalog::Oid> _columns;
 };
 
+struct IndexedViewColumn {
+  uint32_t number = 0;
+  const duckdb::LogicalType& type;
+};
+
 class IndexedViewColumns final {
  public:
-  explicit IndexedViewColumns(const catalog::IndexDefinition& index) noexcept
-    : _seen{index.seen.columns} {}
+  IndexedViewColumns(const catalog::IndexDefinition& index,
+                     std::span<const catalog::ViewColumn> columns) noexcept
+    : _seen{index.seen.columns}, _columns{columns} {}
 
-  uint32_t NumberOf(const catalog::ViewColumn& column,
-                    size_t position) noexcept {
+  IndexedViewColumn At(size_t position) noexcept {
+    const auto& column = _columns[position];
     for (size_t i = 0; i != _seen.size(); ++i, ++_next) {
       _next = _next < _seen.size() ? _next : 0;
       const auto& seen = _seen[_next];
       if (seen.column == column.oid &&
-          (column.oid != 0 || seen.name == column.name)) {
-        return static_cast<uint32_t>(_next++);
+          (seen.name == column.name || IsOnlyOne(column.oid))) {
+        return {.number = static_cast<uint32_t>(_next++), .type = seen.type};
       }
     }
-    return static_cast<uint32_t>(_seen.size() + position);
+    return {.number = static_cast<uint32_t>(_seen.size() + position),
+            .type = column.type};
   }
 
  private:
+  bool IsOnlyOne(catalog::Oid oid) const noexcept {
+    return oid != 0 &&
+           absl::c_count_if(_columns, [&](const catalog::ViewColumn& column) {
+             return column.oid == oid;
+           }) == 1;
+  }
+
   std::span<const duckdb::SeenColumn> _seen;
+  std::span<const catalog::ViewColumn> _columns;
   size_t _next = 0;
 };
 

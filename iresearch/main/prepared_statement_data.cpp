@@ -144,6 +144,21 @@ bool PreparedStatementData::IsCurrent(ClientContext& context) const {
   return uses->Holds(context);
 }
 
+std::shared_ptr<PlanningReads> PreparedStatementData::TakeReads(
+  ClientContext& context) {
+  auto taken = std::move(reads);
+  if (!taken) {
+    return nullptr;
+  }
+  const auto& transaction = context.Transaction();
+  const bool follows = taken->transaction == transaction.Id() &&
+                       taken->statement + 1 == transaction.Statements();
+  if (!follows || !IsCurrent(context)) {
+    return nullptr;
+  }
+  return taken;
+}
+
 void PreparedStatementData::Bind(
   ClientContext& context, const identifier_map_t<BoundParameterData>& values) {
   D_ASSERT(!unbound_statement ||

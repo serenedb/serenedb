@@ -1,5 +1,6 @@
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 
@@ -567,26 +568,15 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 		// Unions can be cast if the source tags are a subset of the target tags
 		// in which case the most expensive cost is used
 		int64_t cost = -1;
+		const auto matches = MatchFields(to, from);
 		for (idx_t from_member_idx = 0; from_member_idx < UnionType::GetMemberCount(from); from_member_idx++) {
-			auto &from_member_name = UnionType::GetMemberName(from, from_member_idx);
-
-			bool found = false;
-			for (idx_t to_member_idx = 0; to_member_idx < UnionType::GetMemberCount(to); to_member_idx++) {
-				auto &to_member_name = UnionType::GetMemberName(to, to_member_idx);
-
-				if (from_member_name == to_member_name) {
-					auto &from_member_type = UnionType::GetMemberType(from, from_member_idx);
-					auto &to_member_type = UnionType::GetMemberType(to, to_member_idx);
-
-					auto child_cost = CastRules::ImplicitCast(from_member_type, to_member_type);
-					cost = std::max(cost, child_cost);
-					found = true;
-					break;
-				}
-			}
-			if (!found) {
+			const auto match = matches[from_member_idx + 1];
+			if (!match.IsValid()) {
 				return -1;
 			}
+			auto child_cost = CastRules::ImplicitCast(UnionType::GetMemberType(from, from_member_idx),
+			                                          UnionType::GetMemberType(to, match.GetIndex() - 1));
+			cost = std::max(cost, child_cost);
 		}
 		// If not found, try casting source to member of target (below)
 		if (cost != -1) {
@@ -612,49 +602,19 @@ static int64_t ImplicitCastBaseType(const LogicalType &from, const LogicalType &
 			return 0;
 		}
 
-		auto target_is_unnamed = StructType::IsUnnamed(to);
-		auto source_is_unnamed = StructType::IsUnnamed(from);
-		auto named_struct_cast = !source_is_unnamed && !target_is_unnamed;
-
 		int64_t cost = -1;
-		if (named_struct_cast) {
-			// Collect the target members in a map for easy lookup
-			identifier_map_t<idx_t> target_members;
-			for (idx_t target_idx = 0; target_idx < target_children.size(); target_idx++) {
-				auto &target_name = target_children[target_idx].first;
-				if (target_members.find(target_name) != target_members.end()) {
-					// duplicate name in target struct
-					return -1;
-				}
-				target_members[target_name] = target_idx;
+		const auto matches = MatchFields(to, from);
+		for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
+			if (!matches[source_idx].IsValid()) {
+				// element in source struct was not found in target struct
+				return -1;
 			}
-			// Match the source members to the target members by name
-			for (idx_t source_idx = 0; source_idx < source_children.size(); source_idx++) {
-				auto &source_child = source_children[source_idx];
-				auto entry = target_members.find(source_child.first);
-				if (entry == target_members.end()) {
-					// element in source struct was not found in target struct
-					return -1;
-				}
-				auto target_idx = entry->second;
-				target_members.erase(entry);
-				auto child_cost = CastRules::ImplicitCast(source_child.second, target_children[target_idx].second);
-				if (child_cost == -1) {
-					return -1;
-				}
-				cost = std::max(cost, child_cost);
+			auto child_cost = CastRules::ImplicitCast(source_children[source_idx].second,
+			                                          target_children[matches[source_idx].GetIndex()].second);
+			if (child_cost == -1) {
+				return -1;
 			}
-		} else {
-			// Match the source members to the target members by position
-			for (idx_t i = 0; i < source_children.size(); i++) {
-				auto &source_child = source_children[i];
-				auto &target_child = target_children[i];
-				auto child_cost = CastRules::ImplicitCast(source_child.second, target_child.second);
-				if (child_cost == -1) {
-					return -1;
-				}
-				cost = std::max(cost, child_cost);
-			}
+			cost = std::max(cost, child_cost);
 		}
 		return cost;
 	}

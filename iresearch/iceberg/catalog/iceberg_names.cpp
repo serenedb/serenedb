@@ -112,17 +112,13 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
   return *location;
 }
 
-std::string RootOf(const std::string& metadata_file,
-                   const duckdb::IcebergTableMetadata& metadata,
-                   duckdb::FileSystem& files) {
-  constexpr std::string_view kDefault = "metadata";
+constexpr std::string_view kMetadata = "metadata";
+
+std::string RootAbove(const std::string& metadata_file,
+                      std::initializer_list<std::string_view> directories) {
   const auto path = duckdb::Path::FromString(metadata_file);
   const auto& parts = path.GetPathSegments();
-  const auto recorded = metadata.GetMetadataPath(files);
-  const auto own =
-    duckdb::IcebergUtils::RelativeTo(metadata.GetLocation(), recorded)
-      .value_or(kDefault);
-  for (const auto directory : {own, kDefault}) {
+  for (const auto directory : directories) {
     const std::vector<std::string_view> steps =
       absl::StrSplit(directory, '/', absl::SkipEmpty());
     if (parts.size() > steps.size() &&
@@ -131,6 +127,16 @@ std::string RootOf(const std::string& metadata_file,
     }
   }
   return path.Parent().ToString();
+}
+
+std::string RootOf(const std::string& metadata_file,
+                   const duckdb::IcebergTableMetadata& metadata,
+                   duckdb::FileSystem& files) {
+  const auto recorded = metadata.GetMetadataPath(files);
+  const auto own =
+    duckdb::IcebergUtils::RelativeTo(metadata.GetLocation(), recorded)
+      .value_or(kMetadata);
+  return RootAbove(metadata_file, {own, kMetadata});
 }
 
 }  // namespace
@@ -224,7 +230,10 @@ std::shared_ptr<duckdb::IcebergScanInfo> NamedScan(
     context, location, files, options);
   auto metadata =
     ReadMetadata(context, file, options.metadata_compression_codec);
-  if (options.allow_moved_paths && location == file) {
+  const bool names_file = location == file;
+  call.binder->AllowLocation(names_file ? RootAbove(file, {kMetadata})
+                                        : location);
+  if (options.allow_moved_paths && names_file) {
     location = RootOf(file, *metadata, files);
   }
   return std::make_shared<duckdb::IcebergScanInfo>(

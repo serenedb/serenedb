@@ -29,6 +29,10 @@ public:
 protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) override;
 	BindResult BindUnnest(FunctionExpression &function, idx_t depth, bool root_expression) override;
+	bool ExpandsSets() const override {
+		return unnest_level == 0 && function_arg_level == 0;
+	}
+	BindResult BindSet(FunctionExpression &call, idx_t depth) override;
 	void ThrowIfUnnestInLambda(const ColumnBinding &column_binding) override;
 
 	std::string UnsupportedAggregateMessage() override;

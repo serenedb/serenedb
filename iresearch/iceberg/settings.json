@@ -19,7 +19,7 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "iceberg_equality_delete_fast_filter",
@@ -78,7 +78,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "false",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "unsafe_enable_version_guessing",

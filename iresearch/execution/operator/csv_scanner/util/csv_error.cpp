@@ -280,20 +280,21 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p, idx_t colum
 	full_error_message = absl::StrCat(error_message, "\n", fixes, "\n", reader_options.ToString(current_path), "\n");
 }
 
-CSVError CSVError::ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names) {
-	for (auto &name : names) {
-		sql_types_per_column.erase(name);
-	}
-	if (sql_types_per_column.empty()) {
-		return CSVError("", COLUMN_NAME_TYPE_MISMATCH, {});
-	}
-	return CSVError(absl::StrCat("COLUMN_TYPES error: Columns with names: ",
-	                             absl::StrJoin(sql_types_per_column, ",",
-	                                           [](std::string *out, const auto &col) {
-		                                           absl::StrAppend(out, "\"", col.first.GetIdentifierName(), "\"");
-	                                           }),
-	                             " do not exist in the CSV File"),
-	                COLUMN_NAME_TYPE_MISMATCH, {});
+CSVError CSVError::ColumnTypesError(
+  const identifier_map_t<idx_t>& sql_types_per_column,
+  const std::vector<Identifier>& names) {
+  const NameIndex known{names};
+  std::string missing;
+  for (const auto& [written, _] : sql_types_per_column) {
+    if (!known.FindListed(written)) {
+      absl::StrAppend(&missing, missing.empty() ? "\"" : ",\"", written, "\"");
+    }
+  }
+  if (!missing.empty()) {
+    missing = absl::StrCat("COLUMN_TYPES error: Columns with names: ", missing,
+                           " do not exist in the CSV File");
+  }
+  return CSVError(std::move(missing), COLUMN_NAME_TYPE_MISMATCH, {});
 }
 
 void CSVError::RemoveNewLine(std::string &error) {

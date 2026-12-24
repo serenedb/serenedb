@@ -50,6 +50,12 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   if (planner.properties.always_require_rebind) {
     planner.plan.reset();
   }
+  if (auto reads = planner.binder->TakeReads()) {
+    const auto& transaction = context.Transaction();
+    reads->transaction = transaction.Id();
+    reads->statement = transaction.Statements();
+    prepared->reads = std::move(reads);
+  }
 
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;

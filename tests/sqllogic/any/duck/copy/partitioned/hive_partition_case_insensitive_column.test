@@ -4,17 +4,8 @@ control substitution on
 
 # description: Test when columns in the hive partitioned files differ only in case from the partitions themselves
 
-skipif serenedb
 query
 SELECT * FROM  '${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/ci-column-names/**/*.parquet' ORDER BY ALL
 ----
 Hannes	2
 Mark	1
-
-# Names that differ in case are two names in SereneDB, so the partition is a column beside the one in the files.
-onlyif serenedb
-query
-SELECT * FROM  '${TEST_RESOURCES}/duckdb/data/parquet-testing/hive-partitioning/ci-column-names/**/*.parquet' ORDER BY ALL
-----
-Hannes	2	Hannes
-Mark	1	Mark

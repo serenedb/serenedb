@@ -51,6 +51,7 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/binder/statement/struct_fields.hpp"
 #include "iresearch/planner/binder/statement/table_builder.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -85,7 +86,6 @@ using sdb::catalog::Oid;
 using sdb::catalog::RunScope;
 using sdb::catalog::TableDefinition;
 using sdb::catalog::TriggerDefinition;
-using sdb::catalog::TypeDefinition;
 using sdb::catalog::ViewDefinition;
 
 namespace {
@@ -294,6 +294,13 @@ bool IsNull(const ParsedExpression& expression) {
          expression.Cast<ConstantExpression>().GetLiteral().IsNull();
 }
 
+std::unique_ptr<Expression> BindCheck(Binder& binder, const Object& table,
+                                      const Constraint& constraint) {
+  return RowBinder::BindOfRow(binder.context, binder.GetRunScope().get(), table,
+                              *constraint.check, LogicalType::BOOLEAN,
+                              RowBinder::kCheck);
+}
+
 class TableAlteration final {
  public:
   TableAlteration(Binder& binder, Change& draft, const Object& before)
@@ -337,9 +344,9 @@ class TableAlteration final {
       const bool touched = IsTouched(constraint);
       if (!constraint.validated) {
         if (touched && constraint.check) {
-          static_cast<void>(RowBinder::BindOfRow(
-            _context, _binder.GetRunScope().get(), _table.Table(),
-            *constraint.check, LogicalType::BOOLEAN, RowBinder::kCheck));
+          static_cast<void>(RowBinder::BindUnchecked(
+            _context, _table.Table(), *constraint.check, LogicalType::BOOLEAN,
+            RowBinder::kCheck));
         }
         continue;
       }
@@ -485,9 +492,8 @@ class TableAlteration final {
   void CheckDefault(const Column& column) {
     try {
       const auto value =
-        RowBinder::BindOfRow(_context, _binder.GetRunScope().get(),
-                             _table.Table(), *column.value, column.type,
-                             RowBinder::kDefault);
+        RowBinder::BindUnchecked(_context, _table.Table(), *column.value,
+                                 column.type, RowBinder::kDefault);
       if (value->IsFoldable()) {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
@@ -886,29 +892,21 @@ class TableAlteration final {
     }
   }
 
-  const ParsedExpression* ValueOfRows(const LogicalType& type,
-                                      const ParsedExpression* value) {
-    if (value && !IsNull(*value)) {
-      return value;
+  std::unique_ptr<Expression> ValueOfRows(const Column& column,
+                                          const ParsedExpression* own) {
+    const auto stored = FindDefault(_draft.View(), _before, column.type, own);
+    const bool is_domain = column.type.IsDomain();
+    if (!stored.value || IsNull(*stored.value)) {
+      return is_domain ? BoundCastExpression::AddCastToType(
+                           _binder,
+                           std::make_unique<BoundConstantExpression>(Value{}),
+                           column.type)
+                       : nullptr;
     }
-    if (!type.IsDomain()) {
-      return nullptr;
-    }
-    const auto& domain =
-      *_draft.View().Get(type.Oid()).As<TypeDefinition>().domain;
-    if (!value && domain.default_value) {
-      return domain.default_value.get();
-    }
-    static const auto kNull = ConstantExpression::Null();
-    return kNull.get();
-  }
-
-  std::unique_ptr<Expression> BoundValue(const Column& column,
-                                         const ParsedExpression& value) {
-    auto bound = RowBinder::BindOfRow(
-      _context, _binder.GetRunScope().get(), _before, value, column.type,
-      column.IsGenerated() ? RowBinder::kGenerated : RowBinder::kDefault);
-    if (column.type.IsDomain() || !bound->IsFoldable()) {
+    const auto binder = BinderToRun(_context, _binder.GetRunScope().get());
+    auto bound =
+      binder->BindDefault(*stored.holder, *stored.value, column.type);
+    if (is_domain || !bound->IsFoldable()) {
       return bound;
     }
     auto constant = ExpressionExecutor::EvaluateScalar(_context, *bound, true);
@@ -938,10 +936,8 @@ class TableAlteration final {
     }
     for (const auto& added : _added) {
       const auto& column = *ColumnOf(Definition(), added.column);
-      if (const auto* value = ValueOfRows(column.type, added.value.get())) {
-        if (auto bound = BoundValue(column, *value)) {
-          add(column, std::move(bound));
-        }
+      if (auto value = ValueOfRows(column, added.value.get())) {
+        add(column, std::move(value));
       }
     }
     change.indexes.reserve(_indexes.size());
@@ -1000,6 +996,11 @@ class TableAlteration final {
     auto rules = RulesToVerify();
     if (rules.empty()) {
       return;
+    }
+    for (const auto& constraint : Definition().constraints) {
+      if (constraint.check && absl::c_linear_search(rules, constraint.oid)) {
+        static_cast<void>(BindCheck(_binder, after, constraint));
+      }
     }
     if (!claimed) {
       transaction.ClaimLayout(
@@ -1112,10 +1113,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
           read(static_cast<column_t>(column - definition.columns.data())));
       continue;
     }
-    auto check =
-      RowBinder::BindOfRow(binder.context, binder.GetRunScope().get(), after,
-                           *constraint.check, LogicalType::BOOLEAN,
-                           RowBinder::kCheck);
+    auto check = BindCheck(binder, after, constraint);
     ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
       check, [&](BoundReferenceExpression& reference,
                  std::unique_ptr<Expression>& expression) {

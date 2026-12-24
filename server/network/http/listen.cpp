@@ -29,6 +29,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -63,12 +64,12 @@ void SetTimeouts() {
     gHttpHeaderTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_idle_session_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_idle_session_timeout));
       timeout > kOff) {
     gHttpKeepAliveTimeout = timeout;
   }
   if (const auto timeout =
-        absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_http_body_timeout));
+        irs::BoundedTimeout(absl::GetFlag(FLAGS_http_body_timeout));
       timeout > kOff) {
     gHttpBodyTimeout = timeout;
   }

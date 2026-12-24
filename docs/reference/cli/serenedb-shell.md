@@ -68,6 +68,8 @@ You can also pipe a script via standard input:
 echo "SELECT 'piped' AS src;" | serenedb shell
 ```
 
+Results go to the standard output, errors and warnings to the standard error, so a script can read or redirect the results alone. A warning with the same text is printed once in a session.
+
 ## SQL dialect
 
 The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.

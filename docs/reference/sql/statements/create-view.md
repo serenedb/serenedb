@@ -120,6 +120,10 @@ The [`pg_views`](https://www.postgresql.org/docs/current/view-pg-views.html) sys
 
 <SqlLogicTest id="reference/sql/statements/create-view/definition" />
 
+The query is printed on one line. A name has its schema where the `search_path` of the session doesn't lead to it, and operators and clauses look the way they are written in a query, so the session can run the text again:
+
+<SqlLogicTest id="reference/sql/statements/create-view/definition_operators" />
+
 In `psql`, `\d+ customer_totals` shows the columns and the query. The `sql` column of `sdb_views()` has the `CREATE VIEW` statement, including `SECURE`.
 
 ## Change the tables behind a view

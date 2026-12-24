@@ -40,6 +40,7 @@ struct CommonTableExpressionInfo {
 	void Serialize(Serializer &serializer) const;
 	static std::unique_ptr<CommonTableExpressionInfo> Deserialize(Deserializer &deserializer);
 	std::unique_ptr<CommonTableExpressionInfo> Copy() const;
+	bool Equals(const CommonTableExpressionInfo &other) const;
 };
 
 } // namespace duckdb

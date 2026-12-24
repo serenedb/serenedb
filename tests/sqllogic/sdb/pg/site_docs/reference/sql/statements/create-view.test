@@ -239,6 +239,28 @@ WHERE schemaname = 'public'
 definition
 SELECT customer, count(*) AS order_count, sum(total) AS spent FROM orders GROUP BY customer;
 
+# DOCS_TEST: definition_operators
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW first_customers AS
+SELECT id, total / 2 AS half
+FROM orders
+WHERE customer ~ '^[A-B]'
+  AND customer NOT LIKE '%!_%' ESCAPE '!';
+
+query
+SELECT pg_get_viewdef('first_customers'::regclass) AS definition;
+----
+definition
+SELECT id, (total / 2) AS half FROM orders WHERE ((customer ~ '^[A-B]') AND (NOT (customer LIKE '%!_%' ESCAPE '!')));
+
+# DOCS_TEST: definition_operators_drop
+
+statement ok
+DROP VIEW first_customers;
+
 # DOCS_TEST: rename_column
 
 # DOCS_TEST_BODY

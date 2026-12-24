@@ -2128,7 +2128,7 @@ void ShellLogStorage::Write(const duckdb::LogEntry& entry) {
       return;
     }
     _highlight.PrintText(absl::StrCat(level, ":\n", entry.message, "\n\n"),
-                         PrintOutput::STDOUT, color);
+                         PrintOutput::STDERR, color);
     return;
   }
   const auto prefix = absl::StrCat(level, ":", entry.type);

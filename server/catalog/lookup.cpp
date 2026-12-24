@@ -995,7 +995,7 @@ bool Search::LeadsTo(const Object& object, Oid part) {
       const auto oid = in.schema->header.oid;
       if (oid == schema) {
         on_path = true;
-        return false;
+        return true;
       }
       in.version->ForEachFunction(oid, header.name,
                                   [&](const ObjectPtr&) { hidden = true; });

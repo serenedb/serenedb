@@ -37,12 +37,8 @@ DROP TABLE "SCHEMA"."TABLE";
 statement ok
 CREATE TABLE "SCHEMA"."TABLE"("COLUMN" ROW("SOME" ROW("IN" INTEGER)));
 
-# the names of fields match exactly too
-statement error STRUCT to STRUCT cast must have at least one matching member
-INSERT INTO "SCHEMA"."TABLE" VALUES ({'some': {'in': 3}});
-
 statement ok
-INSERT INTO "SCHEMA"."TABLE" VALUES ({'SOME': {'IN': 3}});
+INSERT INTO "SCHEMA"."TABLE" VALUES ({'some': {'in': 3}});
 
 # struct fields with column references
 query

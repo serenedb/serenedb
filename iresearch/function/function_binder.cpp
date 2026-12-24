@@ -30,6 +30,7 @@
 #include "catalog/builtin.h"
 #include "catalog/rights.h"
 #include "catalog/view.h"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -715,30 +716,15 @@ void ExtractCollations(const LogicalType& source, const LogicalType& target,
       const auto& type =
         StructType::IsStruct(target) && target.HasParameters() ? target
                                                                : source;
-      const auto& source_fields = StructType::GetChildTypes(source);
-      const auto& fields = StructType::GetChildTypes(type);
-      identifier_map_t<idx_t> positions;
-      const bool by_name =
-        !StructType::IsUnnamed(source) && !StructType::IsUnnamed(type);
-      if (by_name) {
-        positions.reserve(source_fields.size());
-        for (idx_t i = 0; i < source_fields.size(); ++i) {
-          positions.emplace(source_fields[i].first, i);
+      const auto matches = MatchFields(type, source);
+      for (idx_t i = 0; i < matches.size(); ++i) {
+        if (!matches[i].IsValid()) {
+          continue;
         }
-      }
-      for (idx_t i = 0; i < fields.size(); ++i) {
-        auto position = i;
-        if (by_name) {
-          const auto found = positions.find(fields[i].first);
-          if (found == positions.end()) {
-            continue;
-          }
-          position = found->second;
-        } else if (i >= source_fields.size()) {
-          return;
-        }
-        ExtractCollations(source_fields[position].second, fields[i].second,
-                          collations.Field(FieldName(type, i)));
+        const auto position = matches[i].GetIndex();
+        ExtractCollations(StructType::GetChildType(source, i),
+                          StructType::GetChildType(type, position),
+                          collations.Field(FieldName(type, position)));
       }
       return;
     }

@@ -51,7 +51,7 @@ struct MultiFileOptions {
 	DUCKDB_API void AutoDetectHivePartitioning(MultiFileList &files, ClientContext &context);
 	DUCKDB_API static bool AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context);
 	DUCKDB_API void AutoDetectHiveTypesInternal(MultiFileList &files, ClientContext &context);
-	DUCKDB_API void VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const;
+	void FindHiveTypes(const absl::btree_map<std::string, std::string> &partitions);
 	DUCKDB_API LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;
 	DUCKDB_API Value GetHivePartitionValue(std::string_view base, std::string_view entry, ClientContext &context) const;
 	DUCKDB_API bool AnySet() const;

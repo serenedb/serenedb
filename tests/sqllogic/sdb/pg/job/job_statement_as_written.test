@@ -38,6 +38,50 @@ statement ok
 DROP TABLE jsw_made;
 
 
+# The columns of a pivot come from the rows that every run finds.
+statement ok
+CREATE TABLE jsw_rows AS SELECT 'a' AS kind, 10 AS v;
+
+
+statement ok
+CREATE JOB jsw_pivot AFTER 1 HOUR SUSPENDED AS
+CREATE OR REPLACE TABLE jsw_pivoted AS PIVOT (SELECT kind, v FROM jsw_rows) ON kind USING sum(v);
+
+
+statement ok
+EXECUTE JOB jsw_pivot;
+
+
+query
+SELECT * FROM jsw_pivoted;
+----
+a
+10
+
+
+statement ok
+INSERT INTO jsw_rows VALUES ('b', 20);
+
+
+statement ok
+EXECUTE JOB jsw_pivot;
+
+
+query
+SELECT * FROM jsw_pivoted;
+----
+a	b
+10	20
+
+
+statement ok
+DROP JOB jsw_pivot;
+
+
+statement ok
+DROP TABLE jsw_rows, jsw_pivoted;
+
+
 # Names and paths with quotes.
 statement ok
 CREATE DATABASE "jsw a-b ${__DATABASE__}";

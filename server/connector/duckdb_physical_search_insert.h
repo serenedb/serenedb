@@ -32,6 +32,7 @@
 #include "connector/row_checks.h"
 #include "connector/search_sink_rows.h"
 #include "connector/table_write.h"
+#include "search/conflict_target.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
@@ -77,7 +78,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
                        RowRules rules, std::vector<duckdb::LogicalType> types,
                        duckdb::idx_t estimated_cardinality, bool return_chunk,
                        bool replace, bool in_place,
-                       std::vector<ColumnId> target,
+                       search::ConflictTarget target,
                        std::vector<PatchedColumn> patched);
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
@@ -100,7 +101,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
  private:
   bool _replace;
   bool _in_place;
-  std::vector<ColumnId> _target;
+  search::ConflictTarget _target;
   std::vector<PatchedColumn> _patched;
 };
 

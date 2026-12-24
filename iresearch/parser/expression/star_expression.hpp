@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -16,6 +18,11 @@
 namespace duckdb {
 
 enum class StarExpressionType : uint8_t { STAR, COLUMNS, UNPACKED, NONE };
+
+struct SpelledColumn {
+	QualifiedColumnName written;
+	Identifier name;
+};
 
 //! Represents a * expression in the SELECT clause
 class StarExpression : public ParsedExpression {
@@ -50,6 +57,7 @@ public:
 	qualified_column_map_t<Identifier> &RenameListMutable() {
 		return rename_list;
 	}
+	void SetNamesInLists(std::span<const SpelledColumn> columns);
 	const std::unique_ptr<ParsedExpression> &Expression() const {
 		return expr;
 	}
@@ -61,6 +69,12 @@ public:
 	}
 	bool &IsColumnsMutable() {
 		return columns;
+	}
+	bool SkipsGenerated() const {
+		return skips_generated;
+	}
+	void SkipGenerated() {
+		skips_generated = true;
 	}
 
 	std::string ToString() const override;
@@ -79,6 +93,7 @@ public:
 private:
 	//! Whether or not this is a COLUMNS expression
 	bool columns = false;
+	bool skips_generated = false;
 	//! The relation name in case of tbl.*, or empty if this is a normal *
 	Identifier relation_name;
 	//! List of columns to exclude from the STAR expression

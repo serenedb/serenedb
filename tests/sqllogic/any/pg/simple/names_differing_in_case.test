@@ -1,177 +1,336 @@
-# Two names that differ only in case are two names, for columns, tables, types,
-# fields and functions.
-
 statement ok
-CREATE TABLE ndc_t ("A" INT, a INT);
+CREATE TABLE ndc_t ("A" INT, a INT, b INT);
 
 
 statement ok
-INSERT INTO ndc_t VALUES (2, 1), (2, 3), (1, 2);
+INSERT INTO ndc_t VALUES (1, 20, 3), (2, 10, 6);
+
+
+statement ok
+ANALYZE ndc_t;
+
+
+statement ok
+ANALYZE ndc_t ("A", a);
+
+
+statement ok
+CREATE TABLE ndc_chk ("A" INT, a INT, CHECK ("A" < a));
 
 
 query
-SELECT "A", a, count(*) AS n FROM ndc_t GROUP BY "A", a ORDER BY 1, 2;
+SELECT conname FROM pg_constraint WHERE conrelid = 'ndc_chk'::regclass;
 ----
-A	a	n
-1	2	1
-2	1	1
-2	3	1
+conname
+ndc_chk_check
+
+
+statement ok
+CREATE TABLE ndc_gen ("A" INT, a INT GENERATED ALWAYS AS ("A" + 1) VIRTUAL, CHECK ("A" < 10));
+
+
+statement ok
+INSERT INTO ndc_gen VALUES (5);
 
 
 query
-SELECT "A" FROM ndc_t ORDER BY a;
+SELECT "A", a FROM ndc_gen;
 ----
+A	a
+5	6
+
+
+statement ok
+CREATE TABLE ndc_idx ("A" INT, a TEXT);
+
+
+statement ok
+CREATE INDEX ndc_idx_i ON ndc_idx (upper(a));
+
+
+query
+SELECT attname, atttypid::regtype AS type FROM pg_attribute WHERE attrelid = 'ndc_idx_i'::regclass;
+----
+attname	type
+upper	text
+
+
+statement ok
+CREATE VIEW ndc_v AS SELECT "A", a FROM ndc_t;
+
+
+query
+SELECT attname FROM pg_attribute WHERE attrelid = 'ndc_v'::regclass AND attnum > 0 ORDER BY attnum;
+----
+attname
 A
-2
-1
-2
+a
 
 
 query
-SELECT "a" FROM (SELECT 1 AS "A", 2 AS "a") s;
+SELECT a FROM ndc_v ORDER BY "A";
 ----
 a
+20
+10
+
+
+statement ok
+COMMENT ON COLUMN ndc_v.a IS 'the small one';
+
+
+query
+SELECT col_description('ndc_v'::regclass, 1) AS big, col_description('ndc_v'::regclass, 2) AS small;
+----
+big	small
+NULL	the small one
+
+
+statement ok
+CREATE FUNCTION ndc_f("X" INT, x INT) RETURNS INT LANGUAGE sql AS 'SELECT "X" * 100 + x';
+
+
+query
+SELECT ndc_f(1, 2) AS positional, ndc_f(x => 1, "X" => 2) AS named;
+----
+positional	named
+102	201
+
+
+statement ok
+CREATE TABLE ndc_users (id INT);
+
+
+statement ok
+CREATE TABLE "ndc_Users" (id INT);
+
+
+statement ok
+INSERT INTO ndc_users VALUES (1), (2);
+
+
+statement ok
+INSERT INTO "ndc_Users" VALUES (2);
+
+
+query
+SELECT id FROM ndc_users WHERE EXISTS (SELECT 1 FROM "ndc_Users" WHERE "ndc_Users".id = ndc_users.id);
+----
+id
 2
 
 
-statement error (missing FROM-clause entry for table|Referenced table) "NDC_T"
-SELECT "NDC_T".a FROM ndc_t;
-
-
-statement error [cC]olumn "zzz" (does not exist|not found)
-SELECT a AS "ZZZ" FROM ndc_t GROUP BY "zzz";
-
-
-# A generated column reads the column that it names.
-statement ok
-CREATE TABLE ndc_g (x INT, "X" INT, g INT GENERATED ALWAYS AS (x + 100) STORED);
-
-
-statement ok
-INSERT INTO ndc_g (x, "X") VALUES (1, 2);
-
-
-statement ok
-UPDATE ndc_g SET "X" = 50;
+query
+SELECT id FROM ndc_users WHERE NOT EXISTS (SELECT 1 FROM "ndc_Users" WHERE "ndc_Users".id = ndc_users.id);
+----
+id
+1
 
 
 query
-SELECT x, "X", g FROM ndc_g;
+SELECT u.id, (SELECT count(*) FROM ndc_users "U" WHERE "U".id = u.id) AS same FROM ndc_users u ORDER BY 1;
 ----
-x	X	g
-1	50	101
-
-
-statement ok
-UPDATE ndc_g SET x = 5;
+id	same
+1	1
+2	1
 
 
 query
-SELECT x, "X", g FROM ndc_g;
+SELECT ndc_users.id FROM ndc_users JOIN "ndc_Users" ON ndc_users.id = "ndc_Users".id;
 ----
-x	X	g
-5	50	105
-
-
-# Types and the fields of a composite type.
-statement ok
-CREATE TYPE "Text" AS ENUM ('a');
-
-
-statement ok
-CREATE TABLE ndc_e (c "Text", d TEXT);
-
-
-statement error (invalid input value for enum "Text": "b"|Could not convert string 'b' to Text)
-INSERT INTO ndc_e VALUES ('b', 'b');
-
-
-statement ok
-INSERT INTO ndc_e VALUES ('a', 'b');
+id
+2
 
 
 query
-SELECT c, d FROM ndc_e;
+SELECT u.id, l.id AS lid FROM ndc_users u, LATERAL (SELECT "U".id FROM "ndc_Users" "U" WHERE "U".id = u.id) l;
 ----
-c	d
-a	b
+id	lid
+2	2
 
 
 statement ok
-COMMENT ON TYPE "Text" IS 'an enum';
-
-
-statement error type "INTEGER" does not exist
-SELECT 1::"INTEGER";
-
-
-statement ok
-CREATE TYPE ndc_pair AS ("MixedCase" INT, mixedcase INT);
+DELETE FROM ndc_users WHERE NOT EXISTS (SELECT 1 FROM "ndc_Users" WHERE "ndc_Users".id = ndc_users.id);
 
 
 query
-SELECT (ROW(1, 2)::ndc_pair)."MixedCase", (ROW(1, 2)::ndc_pair).mixedcase;
+SELECT * FROM ndc_users;
 ----
-MixedCase	mixedcase
+id
+2
+
+
+statement ok
+CREATE TABLE ndc_x (v INT);
+
+
+statement ok
+INSERT INTO ndc_x VALUES (55);
+
+
+query
+WITH "NDC_X" AS (SELECT 2 AS v) SELECT v FROM ndc_x;
+----
+v
+55
+
+
+query
+WITH x AS (SELECT 1 AS v), "X" AS (SELECT 2 AS v) SELECT x.v AS small, "X".v AS big FROM x, "X";
+----
+small	big
 1	2
 
 
-# Functions and procedures.
-statement ok
-CREATE FUNCTION "NdcFunc"(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+query
+SELECT b, sum(b) OVER w AS whole, sum(b) OVER "W" AS running FROM ndc_t WINDOW w AS (), "W" AS (ORDER BY b) ORDER BY b;
+----
+b	whole	running
+3	9	3
+6	9	9
 
 
 query
-SELECT "NdcFunc"(1) AS v;
+SELECT "A" AS "Q", a AS q FROM ndc_t ORDER BY "Q";
 ----
-v
+Q	q
+1	20
+2	10
+
+
+query
+SELECT "A" AS "Q", a AS q FROM ndc_t ORDER BY q;
+----
+Q	q
+2	10
+1	20
+
+
+query
+SELECT "A" AS "G", a AS g, count(*) FROM ndc_t GROUP BY "G", g ORDER BY g;
+----
+G	g	count
+2	10	1
+1	20	1
+
+
+statement ok
+CREATE TABLE ndc_n ("K" INT, k INT);
+
+
+statement ok
+INSERT INTO ndc_n VALUES (5, 1), (50, 2), (50, 3);
+
+
+query
+SELECT "K" AS k, count(*) FROM ndc_n GROUP BY "K" ORDER BY k;
+----
+k	count
+5	1
+50	2
+
+
+query
+SELECT "K", k FROM ndc_n ORDER BY k DESC;
+----
+K	k
+50	3
+50	2
+5	1
+
+
+query
+SELECT n."K" AS k, sum(n.k) AS total FROM ndc_n n GROUP BY 1 HAVING n."K" > 10;
+----
+k	total
+50	5
+
+
+statement ok
+CREATE TABLE ndc_j ("K" INT, k INT, v TEXT);
+
+
+statement ok
+INSERT INTO ndc_j VALUES (1, 50, 'x'), (50, 1, 'y');
+
+
+query
+SELECT "K", ndc_n.k AS nk, v FROM ndc_n JOIN ndc_j USING ("K") ORDER BY nk;
+----
+K	nk	v
+50	2	y
+50	3	y
+
+
+query
+SELECT k, ndc_n."K" AS nk, v FROM ndc_n JOIN ndc_j USING (k);
+----
+k	nk	v
+1	5	y
+
+
+statement ok
+CREATE TABLE ndc_u ("Id" INT PRIMARY KEY, id INT);
+
+
+statement ok
+INSERT INTO ndc_u VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO ndc_u VALUES (1, 11) ON CONFLICT ("Id") DO UPDATE SET id = excluded.id + ndc_u."Id";
+
+
+statement ok
+UPDATE ndc_u SET "Id" = "Id" + 5, id = "Id" WHERE id = 20;
+
+
+query
+SELECT * FROM ndc_u ORDER BY 1;
+----
+Id	id
+1	12
+7	2
+
+
+statement ok
+MERGE INTO ndc_u USING (SELECT 1 AS "Id", 99 AS id) s ON ndc_u."Id" = s."Id" WHEN MATCHED THEN UPDATE SET id = s.id;
+
+
+query
+INSERT INTO ndc_u (id, "Id") VALUES (30, 3) RETURNING "Id", id;
+----
+Id	id
+3	30
+
+
+query
+SELECT t.id FROM (SELECT "Id", id FROM ndc_u) t ORDER BY t."Id";
+----
+id
+99
+30
 2
 
 
-statement error (function ndcfunc\(integer\)|function "ndcfunc") does not exist
-SELECT NdcFunc(1);
-
-
-statement ok
-CREATE FUNCTION ndcfunc(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 2';
+query
+SELECT (SELECT ("T").k FROM (VALUES (1, 2)) t(x, y)) AS outer_row, (SELECT (t).x FROM (VALUES (1, 2)) t(x, y)) AS inner_row
+FROM (VALUES (5)) "T"(k);
+----
+outer_row	inner_row
+5	1
 
 
 query
-SELECT NdcFunc(1) AS lower_case, "NdcFunc"(1) AS mixed_case;
+SELECT (SELECT t.x FROM (VALUES (1, 2)) t(x, y) WHERE ("T").k = 5) AS matching FROM (VALUES (5), (6)) "T"(k) ORDER BY 1;
 ----
-lower_case	mixed_case
-3	2
-
-
-statement ok
-DROP FUNCTION "NdcFunc"(INT);
-
-
-query
-SELECT NdcFunc(1) AS lower_case;
-----
-lower_case
-3
-
-
-statement ok
-CREATE PROCEDURE "NdcProc"() LANGUAGE sql AS 'INSERT INTO ndc_t VALUES (7, 7)';
-
-
-statement ok
-CALL "NdcProc"();
-
-
-query
-SELECT count(*) AS n FROM ndc_t WHERE "A" = 7;
-----
-n
+matching
 1
+NULL
 
 
-statement ok
-DROP TABLE ndc_e;
-
-
-statement ok
-DROP TYPE "Text";
+query
+SELECT l.* FROM (VALUES (5)) "Q"(k), LATERAL (SELECT "Q".* FROM (VALUES (1)) q(z)) l;
+----
+k
+5

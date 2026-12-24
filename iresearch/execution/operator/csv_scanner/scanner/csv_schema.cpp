@@ -147,6 +147,7 @@ idx_t CSVSchema::GetRowsRead() const {
 bool CSVSchema::SchemasMatch(std::string &error_message, SnifferResult &sniffer_result, const std::string &cur_file_path,
                              bool is_minimal_sniffer) const {
 	D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
+	sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()), std::move(sniffer_result.names));
 	irs::containers::NodeHashMap<std::string, TypeIdxPair> current_schema;
 
 	for (idx_t i = 0; i < sniffer_result.names.size(); i++) {

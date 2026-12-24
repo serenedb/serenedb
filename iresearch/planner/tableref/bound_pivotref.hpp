@@ -21,13 +21,11 @@ struct BoundPivotInfo {
 	idx_t group_count;
 	//! The set of types
 	std::vector<LogicalType> types;
-	//! The set of values to pivot on
-	std::vector<std::string> pivot_values;
 	//! The set of aggregate functions that is being executed
 	std::vector<std::unique_ptr<Expression>> aggregates;
 
 	BoundPivotInfo Copy() const {
-		return {group_count, types, pivot_values, irs::utils::CopyOf(aggregates)};
+		return {group_count, types, irs::utils::CopyOf(aggregates)};
 	}
 
 	void Serialize(Serializer &serializer) const;

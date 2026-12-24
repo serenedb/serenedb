@@ -289,7 +289,7 @@ A cast to a `MAP` type casts each key and each value.
 
 ### Structs
 
-A cast to a `STRUCT` type matches fields by name. The result has the fields of the target type, in its order:
+A cast to a `STRUCT` type matches fields by name, in any letter case. The result has the fields of the target type, in its order:
 
 - a field missing from the value is `NULL`
 - a field missing from the target type is dropped

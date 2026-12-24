@@ -82,7 +82,8 @@ std::string TypeExpression::ToString() const {
 		} else {
 			auto &node = *item.node;
 			auto &type_name = node.qualified_name.name;
-			const bool plain = !node.qualified_name.IsQualified();
+			const auto oid = node.reference.oid;
+			const bool plain = !node.qualified_name.IsQualified() && (oid == 0 || sdb::catalog::IsBuiltin(oid));
 			const auto *collation = CollationOf(node.children);
 			const std::span params {node.children.data(), node.children.size() - (collation ? 1 : 0)};
 			if (collation) {
@@ -127,11 +128,14 @@ std::string TypeExpression::ToString() const {
 				// We ignore interval types parameters.
 				stack.push_back(StackItem {nullptr, "INTERVAL"});
 			} else {
-				const auto type_id = plain ? TransformStringToLogicalTypeId(type_name.GetIdentifierName())
-				                           : LogicalTypeId::UNBOUND;
-				auto result = type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL
-				                  ? type_name.GetIdentifierName()
-				                  : node.qualified_name.ToString();
+				const auto type_id = node.qualified_name.IsQualified()
+				                         ? LogicalTypeId::UNBOUND
+				                         : TransformStringToLogicalTypeId(type_name.GetIdentifierName());
+				const bool is_word = type_id != LogicalTypeId::UNBOUND && type_id != LogicalTypeId::SQLNULL;
+				const bool is_builtin = plain && oid != 0 && type_name != "char" && type_name != "any";
+				auto result = is_builtin || (plain && is_word) ? type_name.GetIdentifierName()
+				              : is_word                        ? SQLQuotedIdentifier::ToString(type_name)
+				                                               : node.qualified_name.ToString();
 				if (params.empty()) {
 					stack.push_back(StackItem {nullptr, std::move(result)});
 					continue;

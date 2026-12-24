@@ -36,6 +36,7 @@
 #include "catalog/object.h"
 #include "catalog/view.h"
 #include "connector/column_id.h"
+#include "search/conflict_target.h"
 #include "search/hot_keys.h"
 #include "search/store_commit.h"
 
@@ -46,9 +47,15 @@ struct ReferencingKey {
   const catalog::Constraint* constraint = nullptr;
 };
 
-std::vector<irs::field_id> ConflictArbiters(
-  const catalog::CatalogView& view, const catalog::Object& table,
-  std::span<const connector::ColumnId> target);
+struct ConflictKey {
+  irs::field_id field = 0;
+  const catalog::Constraint* constraint = nullptr;
+  const catalog::Object* index = nullptr;
+};
+
+std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
+                                      const catalog::Object& table,
+                                      const ConflictTarget& target);
 
 // Whether a row is gone: deleted by a commit, or removed by the transaction
 // asking.

@@ -40,6 +40,7 @@
 #include "iresearch/function/scalar/like_matcher.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
+#include "iresearch/parser/parser_options.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -144,7 +145,8 @@ std::vector<Definition> LocalDefinitions(duckdb::ClientContext& context) {
   const auto& view = context.View();
   const auto place = context.Session().Place();
   const auto temporary = view.TemporarySchema();
-  const catalog::Printer printer{view, place ? place : temporary, &context};
+  const catalog::Printer printer{view, place ? place : temporary, &context,
+                                 context.GetParserOptions().integer_division};
   std::vector<Definition> definitions;
   if (place != 0) {
     view.ForEachIn(place, catalog::NameSet::Schemas,

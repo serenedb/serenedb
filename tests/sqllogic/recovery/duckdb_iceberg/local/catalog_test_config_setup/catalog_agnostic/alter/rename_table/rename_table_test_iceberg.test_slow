@@ -48,11 +48,12 @@ i
 2
 3
 
-# No hint names the table that this transaction has renamed (#4060).
+# The hint names a table that is there, never the old name of the renamed one (#4060).
 statement error
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
 db error: ERROR: relation "my_datalake.default_<slt:ignore>.renamed_table1" does not exist
+HINT: Did you mean "my_datalake.default_<slt:ignore>.renamed_table2"?
 
 
 statement ok

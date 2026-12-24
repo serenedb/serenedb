@@ -122,7 +122,6 @@ struct SessionIdentity {
   network::CancelRegistry* cancel_registry = nullptr;
   std::shared_ptr<const pg::ClientNetwork> network;
   std::string work;
-  bool client_backend = false;
 };
 
 class ConnectionContext final : public duckdb::ClientContext {
@@ -142,9 +141,12 @@ class ConnectionContext final : public duckdb::ClientContext {
   }
   auto* GetCancelRegistry() const noexcept { return _cancel_registry; }
 
-  void SetCurrentRole(catalog::Oid role);
+  void ChooseRole(catalog::Oid role);
   void SetSessionRole(catalog::Oid role);
   void ApplyLoginSettings();
+  void StartWith(std::string_view setting, std::string_view value,
+                 const catalog::RoleAccess& role);
+  void WorkForServer();
 
   auto* GetSendBuffer() const noexcept { return _send_buffer; }
   auto* GetSendGate() const noexcept { return _send_gate; }
@@ -160,14 +162,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   }
 
   void PreventInTransactionBlock(std::string_view statement) const;
-
-  void AddNotice(irs::pg::SqlErrorData notice) {
-    auto* node = new NoticeNode{std::move(notice), nullptr};
-    node->next = _notices.load(std::memory_order_relaxed);
-    while (!_notices.compare_exchange_weak(
-      node->next, node, std::memory_order_release, std::memory_order_relaxed)) {
-    }
-  }
 
   bool HasNotices() const { return _notices.load(std::memory_order_relaxed); }
 
@@ -189,13 +183,10 @@ class ConnectionContext final : public duckdb::ClientContext {
       fn(current->data);
     }
   }
-  void LogNotices();
 
   std::optional<std::string> Get(std::string_view key);
 
-  void SetSetting(std::string_view key, duckdb::Value value);
-  void SetSettingChecked(std::string_view key, std::string_view value,
-                         const catalog::RoleAccess* role = nullptr);
+  void SetSetting(std::string_view key, const duckdb::Value& value);
 
   void OnTransactionEnd(bool committed) noexcept;
 
@@ -208,7 +199,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     return _progress;
   }
   void ReportIdle();
-  void ReportRefusedQuery(std::string_view query);
+  void ReportQuery(std::string_view query);
 
   std::atomic<int> copy_stdin_open_count = 0;
 
@@ -226,7 +217,8 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   backup::BackupSession::Lease backup_lease;
 
-  bool EmitWarning(std::string_view message, std::string_view subtype) final;
+  void AddNotice(irs::pg::SqlErrorData notice) final;
+  void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept final;
   void OnSettingChange(std::string_view name, duckdb::SetScope scope,
                        const duckdb::Value& previous) final;
   void OnQueryBegin() final;
@@ -245,7 +237,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   struct SavedSetting {
     duckdb::Value value;
     catalog::Oid session_role = 0;
-    catalog::Oid current_role = 0;
+    catalog::Oid chosen_role = 0;
   };
 
   struct ChangedSetting {
@@ -259,6 +251,9 @@ class ConnectionContext final : public duckdb::ClientContext {
   void PublishSuperuser();
   void PublishApplicationName();
   void ResetAIQuery() noexcept;
+
+  std::string LogText(const irs::pg::SqlErrorData& notice) const;
+  void QueueForClient(irs::pg::SqlErrorData notice);
 
   void Save(std::string_view name, bool is_local, duckdb::Value previous);
   void Restore(std::string_view name, const SavedSetting& saved) noexcept;

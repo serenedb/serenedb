@@ -33,8 +33,7 @@ namespace duckdb {
 std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
                                     VacuumScope scope) {
   return absl::AsciiStrToLower(absl::StrCat(magic_enum::enum_name(maintenance),
-                                            "_",
-                                            magic_enum::enum_name(scope)));
+                                            "_", magic_enum::enum_name(scope)));
 }
 
 std::string VacuumInfo::ToString() const {
@@ -50,9 +49,8 @@ std::string VacuumInfo::ToString() const {
     absl::StrAppend(&sql, " ", target.ToString());
   }
   if (!columns.empty()) {
-    absl::StrAppend(&sql, " (",
-                    absl::StrJoin(columns, ", ", SQLIdentifierFormatter{}),
-                    ")");
+    absl::StrAppend(
+      &sql, " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter{}), ")");
   }
   return absl::StrCat(sql, ";");
 }

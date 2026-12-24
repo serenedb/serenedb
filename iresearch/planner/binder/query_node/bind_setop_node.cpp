@@ -71,7 +71,7 @@ void SetOpAliasGatherer::GatherAliases(BoundStatement &stmt, const std::vector<i
 	SDB_ASSERT(reorder_idx.size() == stmt.names.size());
 	for (idx_t i = 0; i < stmt.names.size(); i++) {
 		const bool renamed = i < stmt.sources.size() && !stmt.sources[i].key.empty();
-		bind_state.alias_map.try_emplace(renamed ? stmt.sources[i].key : stmt.names[i], reorder_idx[i]);
+		bind_state.alias_map.Add(renamed ? stmt.sources[i].key : stmt.names[i], reorder_idx[i]);
 	}
 	// check if the expression matches one of the expressions in the original expression list
 	auto &select_list = stmt.extra_info.original_expressions;
@@ -151,6 +151,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode &result) {
 		// `?column?` is the placeholder for a column the user did not name, so several of them are not a
 		// duplicate-name conflict: they only need distinct keys to line up positionally
 		NumberUnnamedColumns(child_names);
+		child_names = SpellLike(result.names, std::move(child_names));
 		identifier_map_t<ProjectionIndex> node_name_map;
 		for (idx_t i = 0; i < child_names.size(); ++i) {
 			auto &col_name = child_names[i];

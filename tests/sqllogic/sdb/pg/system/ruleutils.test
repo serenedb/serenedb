@@ -246,8 +246,8 @@ SELECT tgname, pg_get_triggerdef(oid) AS def, pg_get_triggerdef(oid, true) AS pr
 FROM pg_trigger WHERE tgrelid = 'rs.t'::regclass ORDER BY tgname;
 ----
 tgname	def	pretty
-t_ins	CREATE TRIGGER t_ins AFTER INSERT ON rs.t FOR EACH ROW INSERT INTO rs.audit (VALUES (new.a))	CREATE TRIGGER t_ins AFTER INSERT ON rs.t FOR EACH ROW INSERT INTO rs.audit (VALUES (new.a))
-t_upd	CREATE TRIGGER t_upd BEFORE UPDATE OF a, b ON rs.t FOR EACH STATEMENT INSERT INTO rs.audit (VALUES (0))	CREATE TRIGGER t_upd BEFORE UPDATE OF a, b ON rs.t FOR EACH STATEMENT INSERT INTO rs.audit (VALUES (0))
+t_ins	CREATE TRIGGER t_ins AFTER INSERT ON rs.t FOR EACH ROW INSERT INTO rs.audit VALUES (new.a)	CREATE TRIGGER t_ins AFTER INSERT ON rs.t FOR EACH ROW INSERT INTO rs.audit VALUES (new.a)
+t_upd	CREATE TRIGGER t_upd BEFORE UPDATE OF a, b ON rs.t FOR EACH STATEMENT INSERT INTO rs.audit VALUES (0)	CREATE TRIGGER t_upd BEFORE UPDATE OF a, b ON rs.t FOR EACH STATEMENT INSERT INTO rs.audit VALUES (0)
 
 
 query
@@ -255,8 +255,8 @@ SELECT trigger_name, action_statement, action_condition
 FROM information_schema.triggers WHERE trigger_schema = 'rs' ORDER BY trigger_name;
 ----
 trigger_name	action_statement	action_condition
-t_ins	INSERT INTO rs.audit (VALUES (new.a))	NULL
-t_upd	INSERT INTO rs.audit (VALUES (0))	NULL
+t_ins	INSERT INTO rs.audit VALUES (new.a)	NULL
+t_upd	INSERT INTO rs.audit VALUES (0)	NULL
 
 
 statement ok
@@ -289,7 +289,7 @@ WHERE tgrelid IN ('rs.watched'::regclass, 'rs.watched_rows'::regclass) ORDER BY 
 ----
 tgname	def
 w_both	CREATE TRIGGER w_both AFTER UPDATE ON rs.watched REFERENCING OLD TABLE AS "Old Rows" NEW TABLE AS new_rows FOR EACH STATEMENT INSERT INTO rs.audit SELECT a FROM new_rows
-w_del	CREATE TRIGGER w_del AFTER DELETE ON rs.watched_rows FOR EACH ROW INSERT INTO rs.audit (VALUES (old.a))
+w_del	CREATE TRIGGER w_del AFTER DELETE ON rs.watched_rows FOR EACH ROW INSERT INTO rs.audit VALUES (old.a)
 w_new	CREATE TRIGGER w_new AFTER INSERT ON rs.watched REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT INSERT INTO rs.audit SELECT a FROM fresh
 w_old	CREATE TRIGGER w_old AFTER DELETE ON rs.watched REFERENCING OLD TABLE AS gone FOR EACH STATEMENT INSERT INTO rs.audit SELECT a FROM gone
 

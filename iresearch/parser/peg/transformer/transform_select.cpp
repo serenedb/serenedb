@@ -63,59 +63,36 @@ void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformSelectStatement(PEGTransformer &transformer,
                                                 std::unique_ptr<SelectStatement> select_statement_internal) {
-	if (!transformer.select_into_target) {
+	const auto into = transformer.TakeInto(*select_statement_internal->node);
+	if (!into) {
 		return std::move(select_statement_internal);
 	}
 	auto info = std::make_unique<CreateTableInfo>();
-	info->name = std::exchange(transformer.select_into_target, nullptr)->GetQualifiedName();
+	info->name = into->GetQualifiedName();
 	info->query = std::move(select_statement_internal->node);
 	return std::make_unique<CreateStatement>(std::move(info));
-}
-
-static void PushSelectStatementInternalRemainder(PEGTransformer &transformer, GeneratedTransformProcess &process) {
-	auto &list_pr = process.parse_result.Cast<ListParseResult>();
-	auto &result_modifiers_opt = list_pr.Child<OptionalParseResult>(2);
-	if (result_modifiers_opt.HasResult()) {
-		process.PushChild({result_modifiers_opt.GetResult()}, 2);
-	}
-	transformer.select_depth++;
-	process.PushChild({list_pr.GetChild(1)}, 1);
 }
 
 void PEGTransformerFactory::InitializeSelectStatementInternalTrampoline(PEGTransformer &transformer,
                                                                         GeneratedTransformProcess &process) {
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
 	process.ReserveChildSlots(3);
+	auto &result_modifiers_opt = list_pr.Child<OptionalParseResult>(2);
+	if (result_modifiers_opt.HasResult()) {
+		process.PushChild({result_modifiers_opt.GetResult()}, 2);
+	}
+	process.PushChild({list_pr.GetChild(1)}, 1);
 	auto &with_clause_opt = list_pr.Child<OptionalParseResult>(0);
 	if (with_clause_opt.HasResult()) {
-		process.manual_state = 0;
 		process.PushChild({with_clause_opt.GetResult()}, 0);
-		return;
 	}
-	process.manual_state = 1;
-	PushSelectStatementInternalRemainder(transformer, process);
 }
 
 arena_ptr<TransformResultValue>
 PEGTransformerFactory::FinalizeSelectStatementInternalTrampoline(PEGTransformer &transformer,
                                                                  GeneratedTransformProcess &process) {
-	if (process.manual_state == 0) {
-		auto &cte_map = process.GetResult<CommonTableExpressionMap>(0);
-		if (!cte_map.map.empty()) {
-			transformer.stored_cte_map.push_back(cte_map);
-		}
-		process.manual_state = 1;
-		PushSelectStatementInternalRemainder(transformer, process);
-		return nullptr;
-	}
-	transformer.select_depth--;
-
 	CommonTableExpressionMap cte_map;
 	if (process.child_results[0]) {
-		if (!process.GetResult<CommonTableExpressionMap>(0).map.empty()) {
-			// the CTEs are visible while transforming the select statement and its result modifiers
-			transformer.stored_cte_map.pop_back();
-		}
 		cte_map = process.TakeResult<CommonTableExpressionMap>(0);
 	}
 	auto select_statement = process.TakeResult<std::unique_ptr<SelectStatement>>(1);
@@ -1344,10 +1321,9 @@ PEGTransformerFactory::TransformSelectClause(PEGTransformer &transformer, std::o
 		result->select_list.push_back(std::move(expr_ptr));
 	}
 	if (select_into_clause) {
-		if (transformer.select_depth > 1 || transformer.select_into_target) {
-			throw ParserException("SELECT ... INTO is not allowed here");
-		}
-		transformer.select_into_target = std::move(*select_into_clause);
+		transformer.RequireNoInto();
+		transformer.into = std::move(*select_into_clause);
+		transformer.into_of = result.get();
 	}
 	return result;
 }

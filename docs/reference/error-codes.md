@@ -223,7 +223,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `42P05` | `duplicate_prepared_statement` | A prepared statement gets a name in use: `prepared statement "p" already exists` |
 | `42P06` | `duplicate_schema` | `CREATE SCHEMA` names a schema that exists: `schema "public" already exists` |
 | `42P07` | `duplicate_table` | `CREATE TABLE` names a table that exists: `relation "t" already exists` |
-| `42P10` | `invalid_column_reference` | The columns of `ON CONFLICT` have no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
+| `42P10` | `invalid_column_reference` | The target of `ON CONFLICT` has no unique constraint or index: `The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX` |
 | `42P16` | `invalid_table_definition` | A change would break a table's definition, such as `DROP NOT NULL` on a key column: `column "a" is in a primary key` |
 | `42P17` | `invalid_object_definition` | The definition of an object is not valid: `tablespace location cannot be in memory` |
 | `42P18` | `indeterminate_datatype` | `list_reduce` gets an empty list: `Cannot perform list_reduce on an empty input list` |

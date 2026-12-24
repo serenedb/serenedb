@@ -43,8 +43,8 @@ Value MapOf(const auto& pairs) {
     keys.emplace_back(std::string_view{key});
     values.emplace_back(std::string_view{value});
   }
-  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR,
-                    std::move(keys), std::move(values));
+  return Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(keys),
+                    std::move(values));
 }
 
 Value ListOf(std::span<const std::string> names) {
@@ -71,10 +71,10 @@ std::string OperatorMessage(
 
 std::string FileMessage(const FileHandle& handle, std::string_view op,
                         std::string_view position) {
-  return absl::StrCat("{\"fs\":\"", handle.file_system.GetName(),
-                      "\",\"path\":",
-                      JSONStringWriter::EscapedString(handle.path),
-                      ",\"op\":\"", op, "\"", position, "}");
+  return absl::StrCat(
+    "{\"fs\":\"", handle.file_system.GetName(),
+    "\",\"path\":", JSONStringWriter::EscapedString(handle.path), ",\"op\":\"",
+    op, "\"", position, "}");
 }
 
 }  // namespace
@@ -176,8 +176,7 @@ std::string AdaptiveFilterLogType::ConstructLogMessage(
   return MessageOf({
     {"event", event},
     {"file_path", file_path},
-    {"permutation",
-     absl::StrCat("[", absl::StrJoin(permutation, ", "), "]")},
+    {"permutation", absl::StrCat("[", absl::StrJoin(permutation, ", "), "]")},
     {"info", MapOf(info)},
   });
 }

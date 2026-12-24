@@ -285,7 +285,7 @@ query ok retry 80 backoff 250ms
 SELECT success, error FROM sdb_job_runs() WHERE job_name = 'jrec_doomed';
 ----
 success	error
-f	Interrupted!
+f	canceling statement due to user request
 
 
 connection r2

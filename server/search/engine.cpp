@@ -32,6 +32,7 @@
 #include <utility>
 
 #include "catalog/transactions.h"
+#include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
 #include "search/task.h"
@@ -95,10 +96,8 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   }
   if (!_idle.connection) {
     _idle.connection = std::make_unique<duckdb::Connection>();
-    auto& context = *_idle.connection->context;
-    duckdb::Settings::Change(context, duckdb::MaxExecutionTimeSetting::Name,
-                             duckdb::SetScope::SESSION,
-                             duckdb::Value::BIGINT(0));
+    auto& context = ConnectionContext::Get(*_idle.connection->context);
+    context.WorkForServer();
     _idle.account = context.GetSchedulerAccount();
   }
   auto& context = **this;

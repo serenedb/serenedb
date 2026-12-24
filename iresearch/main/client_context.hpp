@@ -59,6 +59,8 @@
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_error.hpp"
 
 namespace irs::httpfs {
 
@@ -132,10 +134,11 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   static sdb::catalog::Isolation SupportedIsolation(
     TransactionIsolationLevel level);
   void SetIsolation(sdb::catalog::Isolation isolation);
+  void SetReadOnly(bool on);
+  void SetDeferrable(bool on);
 
-  virtual bool EmitWarning(std::string_view message, std::string_view subtype) {
-    return false;
-  }
+  virtual void AddNotice(irs::pg::SqlErrorData notice) = 0;
+  virtual void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept = 0;
   virtual void OnSettingChange(std::string_view name, SetScope scope,
                                const Value& previous);
   virtual void OnQueryBegin() {}
@@ -187,7 +190,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void CheckFileAccess(const std::string& path, RoleCapability sufficient);
   sdb::catalog::SecretsOf SecretsFor(std::string_view path) const;
 
-  void WarnUser(std::string_view message, std::string_view subtype = {});
+  void WarnUser(std::string_view message, int errcode = ERRCODE_WARNING);
   void ProcessError(ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();
@@ -196,6 +199,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
 
   void InterruptFromSignal();
   void Interrupt();
+  void Terminate();
   bool IsInterrupted() const;
   void ClearInterrupt();
   void SuppressInterrupts();
@@ -276,6 +280,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   }
 
   bool IsActiveResult(ClientContextLock& lock, BaseQueryResult& result);
+  bool HasActiveQuery() const noexcept { return !!_active_query; }
+  void ResumeQuery(bool failure_keeps_block);
   Executor& GetExecutor();
   std::string_view GetCurrentQuery() const;
   uint64_t CurrentQueryNumber() const;
@@ -292,6 +298,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   std::atomic<ClientInterruptState> interrupt_state{
     ClientInterruptState::NOT_INTERRUPTED};
   optional_idx query_deadline;
+  optional_idx caller_deadline;
   Profiler parser_timer;
   irs::Lazy<std::shared_ptr<irs::httpfs::QueryState>> http_state;
   irs::Lazy<std::shared_ptr<RejectedFiles>> rejected_files;
@@ -332,7 +339,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void ExecuteTransaction(const TransactionInfo& info);
   void EndTransaction(QueryEnd end);
 
-  void StartQuery(std::string_view query);
+  void StartQuery(std::string_view query, bool failure_keeps_block = false);
+  void StartDeadline();
   ErrorData EndQuery(QueryEnd end);
   void FinishQuery(ErrorData& error);
   void CleanupInternal(ClientContextLock& lock,
@@ -356,7 +364,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void CheckWrites(const StatementProperties& properties, StatementType type);
   std::shared_ptr<BufferedData> StartExecutor(
     std::shared_ptr<PreparedStatementData> prepared,
-    const QueryParameters& parameters, const ClientProperties& properties,
+    const QueryParameters& parameters,
     std::unique_ptr<PhysicalOperator> collector);
   void RunToEnd(std::shared_ptr<PreparedStatementData> prepared);
 
@@ -405,6 +413,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   std::shared_ptr<Logger> _session_logger;
   std::unique_ptr<sdb::catalog::Session> _session;
   uint64_t _handles = 0;
+  std::atomic<bool> _terminated{false};
 };
 
 }  // namespace duckdb

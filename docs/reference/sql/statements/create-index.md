@@ -75,7 +75,7 @@ An `include_spec` is a stored-only column with an optional compression codec:
 | `table`      | The table the index is built on. |
 | `column`     | A column of the table to index. |
 | `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot use a temporary function, type or dictionary, unless the table or view is temporary too. |
-| `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. A `UNIQUE` index on a table can't have one: it fails with `partial unique indexes are not supported on a table`. Optional. |
+| `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. Optional. |
 | `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../../search/inverted-index.md). Any other name fails with `access method "<name>" does not exist`. Optional. |
 | `option`     | An index option, written `name = value`; see [Index options](#index-options). A name that is not an index option fails with `unrecognized parameter "<name>"`. Optional. |
 
@@ -146,7 +146,13 @@ CREATE INDEX recent_errors ON logs USING inverted(message log_dict)
   WHERE level = 'error';
 ```
 
-The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, as in PostgreSQL. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters.
+The predicate is a boolean expression over the table's columns; a row whose predicate evaluates to `NULL` is treated as non-matching, as in PostgreSQL. Queries against the index only ever see matching rows: rows enter and leave it as DML moves them across the predicate boundary. On a table, the index's fields are kept for every row, so queries on the table itself use them whatever the predicate, and a query through the index checks the predicate as one of its filters. An indexed expression is therefore computed for every row, also for those the predicate leaves out: a row it fails for is refused, unlike in PostgreSQL. Index `(TRY_CAST(code AS INTEGER))` instead of `(code::INTEGER)` where `code` is a number only in the matching rows.
+
+A partial `UNIQUE` index keeps the key unique among the matching rows only, for example among the accounts that are open. Rows that don't satisfy the predicate can repeat the key, and an `UPDATE` that makes a row satisfy it is checked like an `INSERT`:
+
+<SqlLogicTest id="reference/sql/statements/create-index/partial_unique" />
+
+[`INSERT ... ON CONFLICT`](insert.md#defining-a-conflict-target) names such an index with its predicate. A foreign key can't reference it. Its predicate can't convert to or from `reg*` types.
 
 A constant predicate, one that reads no column and calls no function whose result can change (such as `now()`), is evaluated once by `CREATE INDEX`, the way a query's `WHERE` evaluates it. `WHERE 'true'` or `WHERE 1 + 1 = 2` builds an ordinary index, which `pg_indexes` shows without a `WHERE`; `WHERE 'f'` is stored as `WHERE false` and the index stays empty. A string that is not a boolean fails as in a query: `WHERE 'abc'` raises `Could not convert string 'abc' to BOOL`. This holds for plain indexes too.
 

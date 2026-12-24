@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/common/types.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/query_node.hpp>
@@ -48,24 +49,28 @@ enum class Script : uint8_t {
 class Printer final {
  public:
   Printer(const CatalogView& view, Oid home,
-          duckdb::ClientContext* context = nullptr) noexcept
-    : _view{view}, _context{context}, _home{home} {}
-  explicit Printer(const Lookup& reader, bool pretty = false) noexcept
-    : _view{reader.View()},
-      _reader{&reader},
-      _context{&reader.Context()},
-      _home{reader.Scope().place},
-      _pretty{pretty} {}
+          duckdb::ClientContext* context = nullptr,
+          bool divides_integers = false) noexcept
+    : _view{view},
+      _context{context},
+      _home{home},
+      _divides_integers{divides_integers} {}
+  explicit Printer(const Lookup& reader, bool pretty = false);
 
   const CatalogView& View() const noexcept { return _view; }
-  Printer Whole() const noexcept { return {_view, _home, _context}; }
+  Printer Whole() const noexcept {
+    return {_view, _home, _context, _divides_integers};
+  }
 
   std::span<const ViewColumn> ColumnsOf(const Object& view) const;
   duckdb::QualifiedName NameOf(const Object& object, Oid part = 0) const;
   duckdb::QualifiedName NameOf(Oid place,
                                const duckdb::SeenRelation& builtin) const;
   duckdb::QualifiedName SubjectOf(const Object& object) const;
+  bool CallsOnlyBuiltin(const duckdb::Identifier& name,
+                        const ArgumentNames& arguments) const;
   void Shorten(std::vector<duckdb::OrderByNode>& orders) const;
+  void WriteDivision(duckdb::FunctionExpression& call) const;
   std::string Name(const Object& object) const;
   std::string Signature(const Object& function) const;
   std::string ArgumentTypes(const Object& function) const;
@@ -96,8 +101,10 @@ class Printer final {
   duckdb::ClientContext* _context = nullptr;
   Oid _home;
   bool _pretty = false;
+  bool _divides_integers = false;
 };
 
+std::string_view WithoutParentheses(std::string_view text);
 std::string ScheduleText(const JobSchedule& schedule);
 Options OptionsOf(const CatalogView& view, const ServerDefinition& server);
 

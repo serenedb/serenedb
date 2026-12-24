@@ -56,9 +56,7 @@ public:
 	//! Sets whose interrupt ends the waits that start on this thread while it is open
 	class InterruptScope {
 	public:
-		//! No one's: cleanup that has to finish after a cancel, and work other queries wait on as well
-		InterruptScope() : InterruptScope(nullptr) {
-		}
+		InterruptScope();
 		//! [account]'s: a query's work that runs on a thread of another account or of no task, as a shell's main thread
 		explicit InterruptScope(std::shared_ptr<SchedulerAccount> account);
 		~InterruptScope();
@@ -132,6 +130,7 @@ public:
 	void SetThreads(idx_t total, idx_t external);
 	void SetAsyncThreads(idx_t n);
 	void RelaunchThreads();
+	void InterruptBackground();
 	void Join();
 
 	//! Yield to other threads

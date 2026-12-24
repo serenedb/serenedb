@@ -149,10 +149,17 @@ CREATE INDEX sc_idx_expr ON sc_idx_kinds ((a + b));
 statement ok
 CREATE TABLE sc_idx_part_u (a INTEGER);
 
-statement error
+statement ok
 CREATE UNIQUE INDEX sc_idx_part_u_idx ON sc_idx_part_u (a) WHERE a > 5;
+
+statement ok
+INSERT INTO sc_idx_part_u VALUES (1), (1), (6);
+
+statement error
+INSERT INTO sc_idx_part_u VALUES (6);
 ----
-db error: ERROR: partial unique indexes are not supported on a table
+db error: ERROR: duplicate key value violates unique constraint "sc_idx_part_u_idx"
+DETAIL: Key (a)=(6) already exists.
 
 
 # --- Data Manipulation ---

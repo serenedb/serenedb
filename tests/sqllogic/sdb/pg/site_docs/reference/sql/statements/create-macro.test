@@ -391,6 +391,26 @@ evens
 4
 6
 
+# DOCS_TEST: example_049
+
+statement ok
+CREATE TABLE towns (name text, country text);
+
+statement ok
+INSERT INTO towns VALUES ('Bern', 'CH'), ('Graz', 'AT'), ('Zug', 'CH');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION towns_in(code text) RETURNS SETOF towns LANGUAGE sql AS 'SELECT * FROM towns WHERE country = code';
+
+query
+SELECT * FROM towns_in('CH') ORDER BY name;
+----
+name	country
+Bern	CH
+Zug	CH
+
 # DOCS_TEST: example_038
 
 # DOCS_TEST_BODY

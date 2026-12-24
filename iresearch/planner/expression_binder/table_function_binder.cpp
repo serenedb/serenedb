@@ -2,10 +2,14 @@
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -14,7 +18,8 @@ namespace duckdb {
 TableFunctionBinder::TableFunctionBinder(Binder &binder, ClientContext &context, std::string table_function_name_p,
                                          std::string clause_p, bool identifiers_are_strings_p)
     : ExpressionBinder(binder, context), table_function_name(std::move(table_function_name_p)),
-      clause(std::move(clause_p)), identifiers_are_strings(identifiers_are_strings_p) {
+      clause(std::move(clause_p)), identifiers_are_strings(identifiers_are_strings_p),
+      names_are_values(identifiers_are_strings_p) {
 }
 
 BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression &expr, idx_t depth) {
@@ -26,13 +31,10 @@ BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression &expr, i
 BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
                                                     bool root_expression) {
 	auto &col_ref = expr_ptr->Cast<ColumnRefExpression>();
+	if (auto parameter = ColumnQualifier(binder, lambda_bindings).LambdaParameter(col_ref)) {
+		return BindExpression(parameter, depth, root_expression);
+	}
 	if (!col_ref.IsQualified()) {
-		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
-		if (lambda_ref) {
-			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
-		}
-
 		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
 			throw ParameterNotResolvedException();
 		}
@@ -72,8 +74,14 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 		                      result_name);
 	}
 
-	if (identifiers_are_strings || inside_struct_literal) {
+	if (names_are_values) {
 		return BindResult(std::make_unique<BoundConstantExpression>(Value(std::move(result_name))));
+	}
+	if (identifiers_are_strings) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(clause, " take names as they are, \"", result_name, "\" cannot be part of an expression"),
+		                CURSOR_POS(query_location.CursorPosition()),
+		                ERR_HINT("Compute the value in the query of the COPY and use the name of its column."));
 	}
 	throw BinderException(query_location, "Referenced column \"%s\" not found in FROM clause!", result_name);
 }
@@ -92,22 +100,19 @@ BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression>
 		return BindResult(absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:
 		return BindResult(absl::StrCat(clause, " cannot contain window functions!"));
-	case ExpressionClass::FUNCTION: {
-		auto &function = expr.Cast<FunctionExpression>();
-		if (function.FunctionName() == "struct_pack") {
-			// bare identifiers in struct-literal values are documented string values
-			// (e.g. hive_types={'release': DATE}, columns={id: UBIGINT})
-			auto saved = inside_struct_literal;
-			inside_struct_literal = true;
-			auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
-			inside_struct_literal = saved;
-			return result;
-		}
-		return ExpressionBinder::BindExpression(expr_ptr, depth);
-	}
 	default:
-		return ExpressionBinder::BindExpression(expr_ptr, depth);
+		break;
 	}
+	const auto saved = names_are_values;
+	const absl::Cleanup restore = [&] { names_are_values = saved; };
+	names_are_values = [&] {
+		if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
+			return false;
+		}
+		const auto &name = expr.Cast<FunctionExpression>().FunctionName();
+		return name == "struct_pack" || (saved && (name == "row" || name == "list_value" || name == "map"));
+	}();
+	return ExpressionBinder::BindExpression(expr_ptr, depth);
 }
 
 std::string TableFunctionBinder::UnsupportedAggregateMessage() {

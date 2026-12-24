@@ -51,6 +51,22 @@ ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> names)
     absl::c_none_of(column_names, [](const auto& name) { return name.empty(); }));
 }
 
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::Listed(
+  Identifier column_name) {
+  const auto name_case = CaseOf(column_name);
+  auto result = std::make_unique<ColumnRefExpression>(std::move(column_name));
+  result->any_case = name_case == NameCase::Any;
+  return result;
+}
+
+std::unique_ptr<ColumnRefExpression> ColumnRefExpression::Resolved(
+  Identifier column_name, const QualifiedName& table) {
+  auto result =
+    std::make_unique<ColumnRefExpression>(std::move(column_name), table);
+  result->resolved = true;
+  return result;
+}
+
 std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(
   Identifier column_name) {
   auto result = std::make_unique<ColumnRefExpression>(std::move(column_name));
@@ -64,6 +80,13 @@ std::unique_ptr<ColumnRefExpression> ColumnRefExpression::MacroArgument(
     std::move(column_name), QualifiedName{std::move(table_name)});
   result->macro_argument = true;
   return result;
+}
+
+void ColumnRefExpression::DropParts(size_t count) {
+  SDB_ASSERT(count < column_names.size());
+  column_names.erase(column_names.begin(),
+                     column_names.begin() + static_cast<ptrdiff_t>(count));
+  any_case >>= count;
 }
 
 bool ColumnRefExpression::IsQualified() const {

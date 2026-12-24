@@ -451,7 +451,7 @@ statement error
 DELETE FROM fk_coll_p WHERE id = 'ABC';
 ----
 db error: ERROR: update or delete on table "fk_coll_p" violates foreign key constraint "fk_coll_c_pid_fkey" on table "fk_coll_c"
-DETAIL: Key (id)=(abc) is still referenced from table "fk_coll_c".
+DETAIL: Key (id)=(Abc) is still referenced from table "fk_coll_c".
 
 
 query

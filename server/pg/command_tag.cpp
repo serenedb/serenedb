@@ -304,14 +304,9 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("IMPORT DATABASE");
     case StatementType::CREATE_STATEMENT: {
       const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
-      // CREATE TABLE AS / SELECT INTO complete as "SELECT n" in PG, not
-      // "CREATE TABLE n" (createas.c uses CMDTAG_SELECT). The CHANGED_ROWS
-      // count they return is the rows produced, matching PG's es_processed.
-      if (info.kind == catalog::Kind::Table &&
-          info.Cast<duckdb::CreateTableInfo>().query) {
-        return make("SELECT", true);
-      }
-      return make(TagsOf(TypeOf(info)).create);
+      const bool from_query = info.kind == catalog::Kind::Table &&
+                              info.Cast<duckdb::CreateTableInfo>().query;
+      return make(from_query ? "CREATE TABLE AS" : TagsOf(TypeOf(info)).create);
     }
     case StatementType::DROP_STATEMENT:
       return make(

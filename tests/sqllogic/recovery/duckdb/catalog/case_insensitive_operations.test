@@ -30,7 +30,7 @@ db error: ERROR: Table "integers" does not have a column named "I"
 Candidate bindings: "i"
 
 
-# serened compares names exactly, as PostgreSQL does, so "zzz" isn't the output column "ZZZ"
+# serened matches a quoted name exactly, as PostgreSQL does, so "zzz" isn't the output column "ZZZ"
 statement error
 SELECT integers.i AS "ZZZ" FROM integers GROUP BY "zzz" ORDER BY "integers"."i";
 ----
@@ -45,7 +45,7 @@ db error: ERROR: Referenced table "INTEGERS" not found!<slt:ignore>
 
 
 query
-SELECT integers.i AS "ZZZ" FROM integers GROUP BY "ZZZ" ORDER BY "integers"."i";
+SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz ORDER BY "integers"."i";
 ----
 NULL
 1
@@ -55,9 +55,9 @@ NULL
 # as above, and cte isn't "CTE"
 statement error
 WITH "CTE"("ZZZ") AS (
-	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "ZZZ"
+	SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz
 )
-SELECT * FROM cte ORDER BY "ZZZ";
+SELECT * FROM cte ORDER BY zZz;
 ----
 db error: ERROR: relation "cte" does not exist<slt:ignore>
 
@@ -65,9 +65,9 @@ db error: ERROR: relation "cte" does not exist<slt:ignore>
 # as above
 query
 WITH "CTE"("ZZZ") AS (
-	SELECT integers.i AS "ZZZ" FROM integers GROUP BY "ZZZ"
+	SELECT integers.i AS "ZZZ" FROM integers GROUP BY zzz
 )
-SELECT * FROM "CTE" ORDER BY "ZZZ";
+SELECT * FROM "CTE" ORDER BY zZz;
 ----
 NULL
 1

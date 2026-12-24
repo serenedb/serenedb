@@ -131,7 +131,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 			return BindMacro(macro, routines, depth, macro_expr);
 		}
 	}
-	auto count_star = binder.TryRewriteQualifiedCountStar(window);
+	auto count_star = binder.TryRewriteQualifiedCountStar(window, this);
 	if (count_star) {
 		return BindWindowExpression(count_star->Cast<WindowExpression>(), depth);
 	}

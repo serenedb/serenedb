@@ -551,10 +551,16 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			if (positional) {
 				result.names[i] = bind_context.GetColumnDisplayName(
 				    *bind_context.PositionToColumn(expr->Cast<PositionalReferenceExpression>()));
-			} else if (has_alias[i]) {
-				result.names[i] = expr->GetAlias();
-			} else if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-				result.names[i] = bind_context.GetColumnDisplayName(expr->Cast<ColumnRefExpression>());
+			} else {
+				result.names[i] = bind_context.ShownName(*expr, std::move(result.names[i]));
+			}
+		}
+		if (!from_star && TracksSources() && expr->node == 0 && expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
+			if (auto source = bind_context.SourceOf(expr->Cast<ColumnRefExpression>()); source.node != 0) {
+				sources.resize(statement.select_list.size());
+				source.name = result.names[i];
+				source.key.clear();
+				sources[i] = std::move(source);
 			}
 		}
 		if (result.names[i].StartsWith(kHiddenColumn)) {
@@ -567,12 +573,11 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		                                                        : result.names[i];
 		const bool has_key = !key.StartsWith(kHiddenColumn);
 		if (has_key && has_alias[i]) {
-			bind_state.alias_map[key] = i;
-		} else if (has_key && (has_modifiers || has_groups)) {
-			const auto [entry, is_new] = bind_state.name_map.try_emplace(key, i);
-			auto &known = entry->second;
-			if (!is_new && known != DConstants::INVALID_INDEX && !statement.select_list[known]->Equals(*expr)) {
-				known = DConstants::INVALID_INDEX;
+			bind_state.alias_map.Set(key, i);
+		} else if (has_key && (has_modifiers || has_groups) && !bind_state.name_map.Add(key, i)) {
+			const auto known = bind_state.name_map.Find(key, NameCase::Exact).position;
+			if (known != DConstants::INVALID_INDEX && !statement.select_list[known]->Equals(*expr)) {
+				bind_state.name_map.Set(key, DConstants::INVALID_INDEX);
 			}
 		}
 		if (has_modifiers) {
@@ -596,9 +601,15 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		}
 		auto &column = group.Cast<ColumnRefExpression>();
 		auto &name = column.GetColumnName();
-		return !column.IsQualified() && !column.MacroParameter().IsValid() &&
-		       bind_state.FindOutput(*this, name).IsValid() && bind_context.GetMatchingBindings(name).empty() &&
-		       !(macro_binding && macro_binding->HasMatchingBinding(name));
+		if (column.IsQualified() || column.MacroParameter().IsValid() || bind_context.Knows(name)) {
+			return false;
+		}
+		if (bind_state.FindOutput(*this, column, NameCase::Exact)) {
+			return true;
+		}
+		const auto name_case = column.CaseOfPart(0);
+		return bind_context.OtherSpelling({.name = name, .name_case = name_case}, column.GetQueryLocation()).empty() &&
+		       bind_state.FindOutput(*this, column, name_case);
 	};
 	for (idx_t i = 0; i < statement.groups.group_expressions.size(); i++) {
 		auto &grp = statement.groups.group_expressions[i];

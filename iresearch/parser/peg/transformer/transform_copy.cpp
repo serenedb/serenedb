@@ -125,6 +125,10 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCopySelect(
   PEGTransformer& transformer, std::unique_ptr<SelectStatement> query,
   std::unique_ptr<ParsedExpression> path,
   const std::optional<std::vector<GenericCopyOption>>& options) {
+  if (transformer.TakeInto(*query->node)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("COPY (SELECT INTO) is not supported"));
+  }
   auto statement = std::make_unique<CopyStatement>();
   auto& info = *statement->info;
   info.select_statement = std::move(query->node);

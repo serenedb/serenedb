@@ -42,6 +42,9 @@ std::string TransactionInfo::ToString() const {
                       ? " READ ONLY"
                       : " READ WRITE");
   }
+  if (deferrable) {
+    absl::StrAppend(&sql, *deferrable ? " DEFERRABLE" : " NOT DEFERRABLE");
+  }
   return absl::StrCat(sql, ";");
 }
 

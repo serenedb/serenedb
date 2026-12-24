@@ -181,8 +181,8 @@ Rules BindRules(duckdb::ClientContext& context, const catalog::Object& table,
       }
       continue;
     }
-    rule.check = duckdb::RowBinder::BindOfRow(
-      context, nullptr, table, *constraint.check, duckdb::LogicalType::BOOLEAN,
+    rule.check = duckdb::RowBinder::BindUnchecked(
+      context, table, *constraint.check, duckdb::LogicalType::BOOLEAN,
       duckdb::RowBinder::kCheck);
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(

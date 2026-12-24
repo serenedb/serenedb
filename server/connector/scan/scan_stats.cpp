@@ -126,7 +126,7 @@ uint64_t KeyDistinct(const ScanBindData& bind,
     return 0;
   }
   for (const auto& spec : bind.relation.layout->Committed().keys) {
-    if (!spec.key.IsSingleColumn() || spec.key.columns.front() != column) {
+    if (!spec.key.HoldsOneColumn() || spec.key.columns.front() != column) {
       continue;
     }
     if (spec.kind == search::KeyKind::Unique) {

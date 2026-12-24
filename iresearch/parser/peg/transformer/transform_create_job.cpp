@@ -57,7 +57,6 @@ std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateJobStmt(
 JobBodyClause PEGTransformerFactory::TransformJobStatement(
   PEGTransformer& transformer, std::unique_ptr<SQLStatement> statement,
   optional_idx location) {
-  transformer.PivotEntryCheck("job");
   if (transformer.ParamCount() > 0) {
     Refuse("cannot have parameters");
   }
@@ -131,13 +130,10 @@ PEGTransformerFactory::TransformJobIntervalShort(
   transformer.AddDepth(units.size() - 1);
   auto result = std::move(units.front());
   for (size_t i = 1; i != units.size(); ++i) {
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    children.push_back(std::move(result));
-    children.push_back(std::move(units[i]));
-    auto sum =
-      std::make_unique<FunctionExpression>(Identifier{"+"}, std::move(children));
-    sum->IsOperatorMutable() = true;
-    result = std::move(sum);
+    std::vector<std::unique_ptr<ParsedExpression>> operands;
+    operands.push_back(std::move(result));
+    operands.push_back(std::move(units[i]));
+    result = FunctionExpression::OfOperator("+", std::move(operands));
   }
   return result;
 }

@@ -14,8 +14,6 @@ CAUSES = {
     "pgonly": "Identity columns, referential actions, PL/pgSQL and DDL ORMs emit are not supported, a jsonb column "
               "is json, and a column of a domain over a built-in type has the base type",
     "ri_triggers": "SereneDB checks foreign keys without internal triggers",
-    "sdb_docs": "SereneDB has one more system schema, sdb_docs. One listing of schemas shows it, the other queries "
-                "leave it out as they leave out pg_toast",
     "serial_sequence": "serial creates a bigint sequence where PostgreSQL creates an integer one",
     "server_credentials": "pg_foreign_server shows options that carry credentials, so only a superuser reads it",
     "system_columns": "pg_attribute lists no system columns",
@@ -924,7 +922,7 @@ check('''SELECT q.c1::regnamespace::text AS oid, q.c2::regnamespace::text AS oid
   CASE WHEN q.c3 IN ('pg_catalog', 'public', 'information_schema') THEN NULL ELSE q.c6 END AS description FROM (
 SELECT n.oid,n.*,d.description FROM pg_catalog.pg_namespace n left outer join pg_catalog.pg_description d on d.objoid=n.oid and d.objsubid=0 and d.classoid='pg_namespace'::regclass WHERE n.nspname NOT LIKE 'pg_temp%' AND n.nspname NOT LIKE 'pg_toast_temp%' ORDER BY nspname
 ) q(c1, c2, c3, c4, c5, c6)
-WHERE q.c3 NOT IN ('pg_toast', 'sdb_docs')
+WHERE q.c3 IS DISTINCT FROM 'pg_toast'
 ORDER BY q.c3::text COLLATE "C"''')
 check('''SELECT q.c1::regclass::text AS oid, q.c2::regclass::text AS oid, q.c3 AS relname,
   q.c4::regnamespace::text AS relnamespace, q.c5::regtype::text AS reltype, q.c6 AS reloftype,
@@ -968,7 +966,7 @@ check('''SELECT q.nspname FROM (
 select distinct nspname from pg_namespace where nspname not like 'pg_temp%' and nspname not like 'pg_toast_temp%'
 ) q
 WHERE q.nspname IS DISTINCT FROM 'pg_toast'
-ORDER BY q.nspname::text COLLATE "C"''', "sdb_docs")
+ORDER BY q.nspname::text COLLATE "C"''')
 check(r'''SELECT q.referenced_schema, q.referenced_name, q.dependent_schema, q.dependent_name FROM (
 with relation as ( select pg_rewrite.ev_class as class, pg_rewrite.oid as id from pg_rewrite ), class as ( select oid as id, relname as name, relnamespace as schema, relkind as kind from pg_class ), dependency as ( select distinct pg_depend.objid as id, pg_depend.refobjid as ref from pg_depend ), schema as ( select pg_namespace.oid as id, pg_namespace.nspname as name from pg_namespace where nspname != 'information_schema' and nspname not like 'pg\_%' ), referenced as ( select relation.id AS id, referenced_class.name, referenced_class.schema, referenced_class.kind from relation join class as referenced_class on relation.class=referenced_class.id where referenced_class.kind in ('r', 'v', 'm') ), relationships as ( select referenced.name as referenced_name, referenced.schema as referenced_schema_id, dependent_class.name as dependent_name, dependent_class.schema as dependent_schema_id, referenced.kind as kind from referenced join dependency on referenced.id=dependency.id join class as dependent_class on dependency.ref=dependent_class.id where (referenced.name != dependent_class.name or referenced.schema != dependent_class.schema) ) select referenced_schema.name as referenced_schema, relationships.referenced_name as referenced_name, dependent_schema.name as dependent_schema, relationships.dependent_name as dependent_name from relationships join schema as dependent_schema on relationships.dependent_schema_id=dependent_schema.id join schema as referenced_schema on relationships.referenced_schema_id=referenced_schema.id group by referenced_schema, referenced_name, dependent_schema, dependent_name order by referenced_schema, referenced_name, dependent_schema, dependent_name
 ) q
@@ -1019,7 +1017,7 @@ ORDER BY q.relname::text COLLATE "C"''')
 check('''SELECT q.table_schema, q.table_name, q.table_type, q.is_insertable_into FROM (
 select table_schema, table_name, table_type, is_insertable_into from information_schema.tables where table_schema not in ('pg_catalog', 'information_schema') order by 1, 2
 ) q
-WHERE q.table_name @NOT IN ('active_customers') AND q.table_schema <> 'sdb_docs'
+WHERE q.table_name @NOT IN ('active_customers')
 ORDER BY q.table_name::text COLLATE "C"''', "updatable_views")
 check('''SELECT q."name", q.database_type, q.database_position, q.table_schema, q.table_name, q.pk, q.field_comment,
   q.database_required, q.database_is_auto_increment FROM (
@@ -1130,7 +1128,6 @@ check(r'''SELECT q.oid::regnamespace::text AS oid, q."name", q.can_create, q.has
   CASE WHEN q."name" IN ('pg_catalog', 'public', 'information_schema') THEN NULL ELSE q.description END AS description FROM (
 SELECT nsp.oid, nsp.nspname as name, pg_catalog.has_schema_privilege(nsp.oid, 'CREATE') as can_create, pg_catalog.has_schema_privilege(nsp.oid, 'USAGE') as has_usage, des.description FROM pg_catalog.pg_namespace nsp LEFT OUTER JOIN pg_catalog.pg_description des ON (des.objoid=nsp.oid AND des.classoid='pg_namespace'::regclass) WHERE NOT ( (nsp.nspname = 'pg_catalog' AND EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relname = 'pg_class' AND relnamespace = nsp.oid LIMIT 1)) OR (nsp.nspname = 'pgagent' AND EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relname = 'pga_job' AND relnamespace = nsp.oid LIMIT 1)) OR (nsp.nspname = 'information_schema' AND EXISTS (SELECT 1 FROM pg_catalog.pg_class WHERE relname = 'tables' AND relnamespace = nsp.oid LIMIT 1)) ) AND nsp.nspname NOT LIKE 'pg\_%' ORDER BY nspname
 ) q
-WHERE q."name" <> 'sdb_docs'
 ORDER BY q."name"::text COLLATE "C"''')
 check('''SELECT q.oid::regclass::text AS oid, q."name", q.triggercount, q.has_enable_triggers, q.is_partitioned, q."schema",
   q.schema_id::regnamespace::text AS schema_id, q.is_partition, q.description, q.rlspolicy, q.forcerlspolicy FROM (
@@ -1740,7 +1737,6 @@ FROM pg_catalog.pg_namespace n
 WHERE n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
 ORDER BY 1
 ) q
-WHERE q."Name" <> 'sdb_docs'
 ORDER BY q."Name"::text COLLATE "C"''')
 check(r'''SELECT q."Schema", q."Name", q."Type",
   trim(regexp_replace(q."Access privileges", '[[:space:]]+', ' ', 'g')) AS "Access privileges", q."Column privileges",
@@ -1837,9 +1833,9 @@ check("SELECT schemaname, relname FROM pg_catalog.pg_stat_user_tables WHERE reln
 check("SELECT count(pg_catalog.pg_get_constraintdef(oid)) AS n FROM pg_catalog.pg_constraint WHERE contype = 'p' AND oid >= 16384")
 check("""SELECT count(i.indexrelid::regclass::text) AS n FROM pg_catalog.pg_index i
 JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
-WHERE c.relnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'pg_toast', 'sdb_docs'))""")
+WHERE c.relnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'pg_toast'))""")
 check("""SELECT count(*) AS n FROM pg_catalog.pg_class
-WHERE relnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'pg_toast', 'sdb_docs'))""")
+WHERE relnamespace NOT IN (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname IN ('pg_catalog', 'information_schema', 'pg_toast'))""")
 check("SELECT count(*) AS n FROM pg_catalog.pg_description WHERE objoid = 1259 AND classoid = 1259")
 check("""SELECT count(*) AS dangling FROM pg_catalog.pg_type t LEFT JOIN pg_catalog.pg_proc p ON p.oid = t.typinput
 WHERE t.typinput <> 0 AND p.oid IS NULL""")

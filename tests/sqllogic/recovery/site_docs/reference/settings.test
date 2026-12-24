@@ -393,7 +393,7 @@ query
 SHOW enable_profiling;
 ----
 enable_profiling
-NULL
+(empty)
 
 statement ok
 PRAGMA enable_profiling;

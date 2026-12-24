@@ -36,6 +36,7 @@
 #include "connector/relation_column.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
@@ -76,6 +77,7 @@ struct SoughtColumn {
   const Identifier& name;
   sdb::catalog::Oid oid = 0;
   bool by_caller = false;
+  NameCase name_case = NameCase::Exact;
 };
 
 struct Binding {
@@ -88,6 +90,7 @@ struct Binding {
   column_t GetBindingIndex(const Identifier& column_name) const;
   bool HasMatchingBinding(const Identifier& column_name) const;
   const Identifier* NameOf(const SoughtColumn& sought) const;
+  NameMatch OtherSpelling(const SoughtColumn& sought) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
 
   virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
@@ -139,13 +142,14 @@ struct Binding {
   BindingType binding_type;
   bool null_extended = false;
   bool star_is_list = false;
+  bool row_is_value = false;
   uint32_t node = 0;
   uint32_t from_item = 0;
   TableIndex index;
   QualifiedName alias;
   std::vector<LogicalType> types;
   ColumnNames names;
-  identifier_map_t<column_t> name_map;
+  NameIndex name_index;
   std::vector<ColumnSource> sources;
   RelationChecks checks;
 };

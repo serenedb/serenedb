@@ -35,6 +35,7 @@ struct Login {
   Oid database = 0;
   SearchPathPtr path;
   int32_t process = 0;
+  bool client = false;
   std::shared_ptr<SessionObjects> objects;
 };
 

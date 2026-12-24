@@ -88,7 +88,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Ordered Indexes         | Yes           |  |
 | Unique Indexes          | Yes           |                                                    |
 | Indexes on Expressions  | Yes           |                                                    |
-| Partial Indexes         | Partial       | [Indexes](../sql/statements/create-index.md#partial-indexes) honor `WHERE`; a partial `UNIQUE` index is not supported |
+| Partial Indexes         | Yes           | [Indexes](../sql/statements/create-index.md#partial-indexes), `UNIQUE` ones too, honor `WHERE` |
 | INCLUDE                 | Yes           | [Indexes](../sql/statements/create-index.md#include-columns) store `INCLUDE` columns, with or without `USING inverted`; a `UNIQUE` index is unique on its key columns alone, as in PostgreSQL |
 
 ### Misc
@@ -105,7 +105,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Scheduled Jobs             | Yes           | SereneDB extension, not PostgreSQL syntax: [`CREATE JOB`](../sql/statements/create-job.md) |
 | Functions & Procedures     | Yes           |  |
 | Custom Types               | Yes           |                                                 |
-| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers, not both. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
+| Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION` is not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers for an event, not both. `INSERT ... ON CONFLICT DO UPDATE` fires the statement triggers of `INSERT` and of `UPDATE`; `ON CONFLICT` is not supported with `FOR EACH ROW` triggers, and `DO UPDATE` not with transition tables. `MERGE` is not supported on a table when one of its actions would fire a trigger. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
 | Advisory Locks             | No            |                                                 |
 
@@ -120,7 +120,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | RETURNING    | Yes           |  |
 | COPY FROM    | Yes           |      |
 | COPY TO      | Yes           |      |
-| ON CONFLICT  | Partial       |   |
+| ON CONFLICT  | Partial       | [Targets](../sql/statements/insert.md#defining-a-conflict-target) are columns, expressions and the predicate of a partial index; `ON CONFLICT ON CONSTRAINT` is not supported. The condition after a target has to contain the predicate of an index as it is written |
 
 ## Queries
 | Feature                    | Support State | Details        |
@@ -935,7 +935,7 @@ The rule works both ways: a table created with a quoted name is not found under 
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_006" />
 
-Case insensitivity therefore only works if you never quote identifiers with different cases. Column names and aliases follow the same rule, the output columns of a subquery or a file included. `serenedb shell` follows the same rules.
+Columns are the exception. A query finds a column written without quotes whatever its case is, so `SELECT userid` reads the column `UserId` of a file or of a table, where PostgreSQL needs the quotes. A column in lowercase goes first, as in PostgreSQL. See [Columns in queries](../sql/identifiers-and-keywords.md#columns-in-queries). `serenedb shell` follows the same rules.
 
 <a id="using-double-equality-sign-for-comparison"></a>
 

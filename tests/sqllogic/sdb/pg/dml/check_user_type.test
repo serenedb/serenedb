@@ -190,14 +190,14 @@ statement error
 INSERT INTO uq_expr VALUES (3, 'y')
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"
-DETAIL: Key (CAST(s AS chk_kind))=(y) already exists.
+DETAIL: Key ((CAST(s AS chk_kind)))=(y) already exists.
 
 
 statement error
 UPDATE uq_expr SET s = 'y' WHERE id = 2
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_expr_k"
-DETAIL: Key (CAST(s AS chk_kind))=(y) already exists.
+DETAIL: Key ((CAST(s AS chk_kind)))=(y) already exists.
 
 
 query

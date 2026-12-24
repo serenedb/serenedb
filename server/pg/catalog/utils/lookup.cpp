@@ -27,6 +27,7 @@
 
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/static_strings.hpp>
 #include <limits>
 #include <system_error>
 #include <utility>
@@ -142,6 +143,14 @@ bool IsOtherTemporarySchema(const Session& session, uint64_t oid) {
   const auto* object = FindOfOtherSession(session, oid);
   return object && object->header.kind == Kind::Schema &&
          object->header.parent == 0;
+}
+
+bool IsListed(const Object& object) {
+  static const auto* const kDocs = catalog::Builtins::Get().Find(
+    NameSet::Schemas, irs::StaticStrings::kDocsSchema);
+  const auto& header = object.header;
+  return !kDocs || (header.oid != kDocs->header.oid &&
+                    header.parent != kDocs->header.oid);
 }
 
 const Object* FindShown(const Session& session, uint64_t oid) {

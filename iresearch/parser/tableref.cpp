@@ -36,13 +36,15 @@ std::string TableRef::BaseToString(std::string result, const std::vector<Identif
 
 bool TableRef::Equals(const TableRef &other) const {
 	StackDepth::Check();
-	return type == other.type && alias == other.alias && SampleOptions::Equals(sample.get(), other.sample.get());
+	return type == other.type && alias == other.alias && column_name_alias == other.column_name_alias &&
+	       SampleOptions::Equals(sample.get(), other.sample.get());
 }
 
 void TableRef::CopyProperties(TableRef &target) const {
 	SDB_ASSERT(type == target.type);
 	target.node = node;
 	target.alias = alias;
+	target.column_name_alias = column_name_alias;
 	target.query_location = query_location;
 	target.sample = sample ? sample->Copy() : nullptr;
 }

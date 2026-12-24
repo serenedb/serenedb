@@ -285,7 +285,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(ClientConte
 			// the schema of this file was not auto-detected - fall back to combining the types
 			return nullptr;
 		}
-		JSONStructure::MergeNodes(merged, *json_data.structure);
+		JSONStructure::MergeNodes(merged, *json_data.structure, NameCase::Any);
 		if (!first_file) {
 			first_file = json_data;
 		}

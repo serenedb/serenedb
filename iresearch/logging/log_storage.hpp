@@ -80,6 +80,7 @@ class LogStorage {
   virtual ~LogStorage() = default;
 
   virtual void Write(const LogEntry& entry) = 0;
+  virtual bool IsFull() const noexcept { return false; }
   virtual void Flush() {}
   virtual void Truncate() {}
 };
@@ -92,6 +93,9 @@ class MemoryLogStorage final : public LogStorage {
   explicit MemoryLogStorage(const LogStorageOptions& options);
 
   void Write(const LogEntry& entry) final;
+  bool IsFull() const noexcept final {
+    return _entries.buffer.size() >= _limit;
+  }
   void Flush() final;
   void Truncate() final;
 
@@ -117,6 +121,7 @@ class CsvLogStorage final : public LogStorage {
   CsvLogStorage(const LogStorageOptions& options, bool to_file);
 
   void Write(const LogEntry& entry) final;
+  bool IsFull() const noexcept final { return _rows >= _limit; }
   void Flush() final;
   void Truncate() final;
 

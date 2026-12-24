@@ -90,42 +90,36 @@ const std::vector<Identifier> &BaseQueryResult::GetNames() const {
 // Construction
 //===--------------------------------------------------------------------===//
 QueryResult::QueryResult(std::shared_ptr<ClientContext> context_p, PreparedStatementData &statement,
-                         std::vector<LogicalType> types_p, ClientProperties client_properties_p,
-                         std::shared_ptr<BufferedData> buffer_p)
+                         std::vector<LogicalType> types_p, std::shared_ptr<BufferedData> buffer_p)
     : BaseQueryResult(statement.statement_type, statement.properties, std::move(types_p), statement.names),
-      client_properties(std::move(client_properties_p)), context(std::move(context_p)), buffer(std::move(buffer_p)) {
+      context(std::move(context_p)), buffer(std::move(buffer_p)) {
 	if (buffer) {
 		format = buffer->SharedFormat();
 		format_state = buffer->SharedFormatState();
 	} else {
 		format = ChunkFormat::InMemory();
-		InitializeChunkFormatState();
+		format_state = std::make_unique<ChunkFormat::GlobalState>();
 	}
 }
 
 QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, std::vector<Identifier> names_p,
-                         std::unique_ptr<ColumnDataCollection> collection_p, ClientProperties client_properties_p)
+                         std::unique_ptr<ColumnDataCollection> collection_p)
     : BaseQueryResult(statement_type, std::move(properties), collection_p->Types(), std::move(names_p)),
-      client_properties(std::move(client_properties_p)), format(ChunkFormat::InMemory()),
+      format(ChunkFormat::InMemory()), format_state(std::make_unique<ChunkFormat::GlobalState>()),
       collection(std::make_unique<ChunkRetainedCollection>(std::move(collection_p))) {
-	InitializeChunkFormatState();
 }
 
 QueryResult::QueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types_p,
                          std::vector<Identifier> names_p, std::unique_ptr<RetainedResultCollection> collection_p,
-                         std::shared_ptr<ResultFormat> format_p, std::shared_ptr<ResultFormatGlobalState> format_state_p,
-                         ClientProperties client_properties_p)
+                         std::shared_ptr<ResultFormat> format_p, std::shared_ptr<ResultFormatGlobalState> format_state_p)
     : BaseQueryResult(statement_type, std::move(properties), std::move(types_p), std::move(names_p)),
-      client_properties(std::move(client_properties_p)), format(std::move(format_p)),
-      format_state(std::move(format_state_p)), collection(std::move(collection_p)) {
+      format(std::move(format_p)), format_state(std::move(format_state_p)), collection(std::move(collection_p)) {
 	D_ASSERT(format && format_state && collection);
 }
 
 QueryResult::QueryResult(ErrorData error)
-    : BaseQueryResult(std::move(error)),
-      client_properties("UTC", ArrowOffsetSize::REGULAR, false, false, ArrowFormatVersion::V1_0, nullptr),
-      format(ChunkFormat::InMemory()) {
-	InitializeChunkFormatState();
+    : BaseQueryResult(std::move(error)), format(ChunkFormat::InMemory()),
+      format_state(std::make_unique<ChunkFormat::GlobalState>()) {
 }
 
 QueryResult::~QueryResult() {
@@ -244,11 +238,6 @@ std::unique_ptr<QueryResult> QueryResult::TakeCollectorResult() {
 //===--------------------------------------------------------------------===//
 // Format
 //===--------------------------------------------------------------------===//
-void QueryResult::InitializeChunkFormatState() {
-	ResultFormatContext format_context {GetTypes(), GetNames(), client_properties, ResultOrdering::UNORDERED};
-	format_state = format->InitGlobal(format_context);
-}
-
 const ResultFormat &QueryResult::Format() const {
 	D_ASSERT(format);
 	return *format;

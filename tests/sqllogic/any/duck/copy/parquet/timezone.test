@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 query
-select typeof("TimeRecStart") from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet' limit 1;
+select typeof(TimeRecStart) from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet' limit 1;
 ----
 TIMESTAMP WITH TIME ZONE
 
@@ -17,7 +17,7 @@ statement ok
 SET timezone='UTC'
 
 query rowsort
-select "TimeRecStart" from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet';
+select TimeRecStart from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet';
 ----
 2022-10-17 21:52:27+00
 2022-10-17 21:52:27+00

@@ -70,7 +70,7 @@ WITH copied AS (
     COPY (SELECT * FROM copy_cte_source)
     TO '${__TEST_DIR__}/copy_cte_once.parquet' (FORMAT PARQUET)
 )
-SELECT lhs."Count", rhs."Count" FROM copied lhs, copied rhs;
+SELECT lhs.Count, rhs.Count FROM copied lhs, copied rhs;
 ----
 3	3
 
@@ -82,7 +82,7 @@ WITH first_copy AS (
 ), second_copy AS (
     COPY copy_cte_source TO '${__TEST_DIR__}/copy_cte_second.csv' (FORMAT CSV)
 )
-SELECT first_copy."Count", second_copy."Count"
+SELECT first_copy.Count, second_copy.Count
 FROM first_copy, second_copy;
 ----
 3	3
@@ -113,7 +113,7 @@ WITH copied AS (
     COPY (SELECT * FROM copy_cte_source)
     TO '${__TEST_DIR__}/copy_cte_return_files.parquet' (FORMAT PARQUET, RETURN_FILES)
 )
-SELECT "Count", len("Files") FROM copied;
+SELECT Count, len(Files) FROM copied;
 ----
 3	1
 

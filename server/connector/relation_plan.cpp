@@ -60,6 +60,7 @@
 #include "connector/table_columns.h"
 #include "pg/catalog/engine/scan_function.h"
 #include "search/store.h"
+#include "search/table_keys.h"
 #include "search/writes.h"
 
 namespace sdb::connector {
@@ -147,6 +148,42 @@ std::vector<RelationColumn> ColumnsInOrder(std::span<const Column> columns) {
   return result;
 }
 
+RelationKey KeyOf(const catalog::TableDefinition& table,
+                  const catalog::Constraint& constraint) {
+  RelationKey key{
+    .constraint = constraint.oid,
+    .primary = constraint.type == catalog::Constraint::Type::Primary,
+    .deferred = constraint.IsDeferred(),
+  };
+  key.columns.reserve(constraint.columns.size());
+  for (const auto column : constraint.columns) {
+    key.columns.push_back(PositionOf(table, column));
+  }
+  return key;
+}
+
+RelationKey KeyOf(const catalog::TableDefinition& table,
+                  const catalog::Object& object) {
+  const auto& index = object.As<catalog::IndexDefinition>();
+  RelationKey key{
+    .predicate = index.predicate.get(),
+    .constraint = object.header.oid,
+  };
+  key.columns.reserve(index.keys.size());
+  for (size_t i = 0; i != index.keys.size(); ++i) {
+    const auto& part = index.keys[i];
+    if (part.column != 0) {
+      key.columns.push_back(PositionOf(table, part.column));
+    } else {
+      key.computed.push_back({
+        .expression = part.expression.get(),
+        .type = &index.form->keys[i].type,
+      });
+    }
+  }
+  return key;
+}
+
 std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
   std::vector<RelationKey> result;
   const auto* table = TableOf(relation);
@@ -154,33 +191,19 @@ std::vector<RelationKey> KeysOfTable(const LocalRelation& relation) {
     return result;
   }
   for (const auto& constraint : table->constraints) {
-    if (!constraint.IsKey()) {
-      continue;
+    if (constraint.IsKey()) {
+      result.push_back(KeyOf(*table, constraint));
     }
-    auto& key = result.emplace_back();
-    key.columns.reserve(constraint.columns.size());
-    for (const auto column : constraint.columns) {
-      key.columns.push_back(PositionOf(*table, column));
-    }
-    key.constraint = constraint.oid;
-    key.primary = constraint.type == catalog::Constraint::Type::Primary;
-    key.deferred = constraint.IsDeferred();
   }
   relation.version->ForEachIndex(
     HostOf(relation).header.oid, [&](const catalog::Object& object) {
       const auto& index = object.As<catalog::IndexDefinition>();
-      if (!index.unique || index.predicate ||
-          !absl::c_all_of(index.keys, [](const catalog::IndexKey& key) {
+      if (index.unique && !index.predicate &&
+          absl::c_all_of(index.keys, [](const catalog::IndexKey& key) {
             return key.column != 0;
           })) {
-        return;
+        result.push_back(KeyOf(*table, object));
       }
-      auto& key = result.emplace_back();
-      key.columns.reserve(index.keys.size());
-      for (const auto& part : index.keys) {
-        key.columns.push_back(PositionOf(*table, part.column));
-      }
-      key.constraint = object.header.oid;
     });
   return result;
 }
@@ -265,18 +288,11 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
     ShareScanPayloads(child);
     return result;
   }
-  const auto row = RowOf(table.As<catalog::TableDefinition>());
-  std::vector<ColumnId> target;
-  target.reserve(insert.on_conflict_filter.size());
-  for (duckdb::column_t i = 0; i != row.size(); ++i) {
-    if (insert.on_conflict_filter.contains(i)) {
-      target.push_back(row[i]->storage);
-    }
-  }
   const bool replace = insert.action_type == duckdb::OnConflictAction::REPLACE;
   const bool in_place = replace && insert.replace_in_place;
   std::vector<PatchedColumn> patched;
   if (in_place) {
+    const auto row = RowOf(table.As<catalog::TableDefinition>());
     patched.reserve(insert.set_columns.size());
     for (const auto index : insert.set_columns) {
       const auto& column = *row[index.index];
@@ -289,7 +305,7 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
     insert.estimated_cardinality, insert.return_chunk, replace, in_place,
-    std::move(target), std::move(patched));
+    std::move(insert.conflict_target), std::move(patched));
   result.children.emplace_back(child);
   return result;
 }
@@ -516,9 +532,11 @@ std::vector<RelationColumn> ColumnsOf(duckdb::ClientContext& context,
           duckdb::Binder::ColumnsOfView(context, HostOf(local));
         auto columns = ColumnsInOrder(of_view);
         if (const auto* index = local.object->If<catalog::IndexDefinition>()) {
-          IndexedViewColumns indexed{*index};
+          IndexedViewColumns indexed{*index, of_view};
           for (size_t i = 0; i != columns.size(); ++i) {
-            columns[i].storage = indexed.NumberOf(of_view[i], i);
+            const auto column = indexed.At(i);
+            columns[i].storage = column.number;
+            columns[i].type = &column.type;
           }
         }
         return columns;
@@ -645,6 +663,18 @@ std::vector<RelationKey> KeysOf(const catalog::Relation& relation) {
     relation);
 }
 
+std::vector<RelationKey> ArbitersOf(const catalog::CatalogView& view,
+                                    const catalog::Object& table,
+                                    const search::ConflictTarget& target) {
+  const auto& definition = table.As<catalog::TableDefinition>();
+  std::vector<RelationKey> result;
+  for (const auto& key : search::ConflictKeys(view, table, target)) {
+    result.push_back(key.index ? KeyOf(definition, *key.index)
+                               : KeyOf(definition, *key.constraint));
+  }
+  return result;
+}
+
 std::vector<const catalog::Object*> TriggersOf(
   const catalog::Relation& relation) {
   std::vector<const catalog::Object*> result;
@@ -687,18 +717,20 @@ bool UpdatesInPlace(duckdb::ClientContext& context,
 
 ConflictReplace ReplaceOnConflict(
   duckdb::ClientContext& context, const catalog::Relation& relation,
-  const irs::containers::NodeHashSet<duckdb::column_t>& key,
+  std::span<const uint32_t> key,
   std::span<const duckdb::PhysicalIndex> columns) {
   const auto* local = std::get_if<LocalRelation>(&relation);
   if (!local) {
     return {};
   }
-  const auto row = RowOf(local->object->As<catalog::TableDefinition>());
+  const auto& table = local->object->As<catalog::TableDefinition>();
   return {
     .in_place = PatchesColumns(context, *local, columns),
-    .exact_key = absl::c_all_of(
-      key,
-      [&](duckdb::column_t column) { return ExactKeyType(row[column]->type); }),
+    .exact_key =
+      absl::c_all_of(key,
+                     [&](uint32_t column) {
+                       return ExactKeyType(table.columns[column].type);
+                     }),
   };
 }
 

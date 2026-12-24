@@ -35,27 +35,33 @@ class RowBinder final : public ExpressionBinder {
   struct Clause {
     std::string_view one;
     std::string_view all;
+    bool stored;
   };
 
   static constexpr Clause kCheck{
     .one = "check constraint",
     .all = "check constraints",
+    .stored = true,
   };
   static constexpr Clause kDefault{
     .one = "DEFAULT expression",
     .all = "DEFAULT expressions",
+    .stored = true,
   };
   static constexpr Clause kGenerated{
     .one = "column generation expression",
     .all = "column generation expressions",
+    .stored = true,
   };
   static constexpr Clause kIndex{
     .one = "index expressions",
     .all = "index expressions",
+    .stored = true,
   };
   static constexpr Clause kTransform{
     .one = "transform expression",
     .all = "transform expressions",
+    .stored = false,
   };
 
   RowBinder(Binder& binder, ClientContext& context, Clause clause)
@@ -65,6 +71,9 @@ class RowBinder final : public ExpressionBinder {
     ClientContext& context, const sdb::catalog::RunScope* scope,
     const sdb::catalog::Object& relation, const ParsedExpression& expression,
     const LogicalType& type, Clause clause);
+  static std::unique_ptr<Expression> BindUnchecked(
+    ClientContext& context, const sdb::catalog::Object& relation,
+    const ParsedExpression& expression, const LogicalType& type, Clause clause);
 
   std::unique_ptr<Expression> BindOverRow(
     std::unique_ptr<ParsedExpression>& expression);

@@ -50,11 +50,14 @@ Settings change how the server works while it runs. `SET SESSION` changes a sett
 
 `ALTER DATABASE` and `ALTER ROLE` store values that sessions start with:
 
+- `ALTER ROLE ALL SET` for every session.
 - `ALTER DATABASE name SET` for every session in the database.
 - `ALTER ROLE name SET` for every session of the role.
 - `ALTER ROLE name IN DATABASE db SET` for the sessions of the role in that database.
 
 At login a session applies them in this order, and each value overrides the one before. The settings the client sends when it connects, such as [`options`](../get-started/connect.md#connection-strings), come after them. `RESET` of such a setting returns it to the value the session started with.
+
+A run of a [job](../reference/sql/statements/create-job.md#security) and the workers of a [subscription](../reference/sql/statements/create-subscription.md) start with the values stored for their owner in the same way.
 
 Here a database `shop` and a role `reporting` get defaults:
 
@@ -74,7 +77,7 @@ A session of `reporting` in `shop` starts with all three values:
 | A change for the session or the transaction | At once, in that session or transaction |
 | A change for the whole server, such as `SET GLOBAL` | At once, in every session that has not set its own value, open sessions included |
 | `SET hba`, `SET sdb_ident` | At once, for the logins that follow |
-| `ALTER ROLE ... SET`, `ALTER DATABASE ... SET` | At the next login, while open sessions keep their values |
+| `ALTER ROLE ... SET`, `ALTER DATABASE ... SET` | At the next login or run of a job, while open sessions keep their values |
 
 A read-only setting, such as `server_version`, cannot be changed: `SET` fails with `parameter "server_version" cannot be changed`.
 

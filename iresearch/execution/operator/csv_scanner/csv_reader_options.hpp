@@ -192,6 +192,7 @@ struct CSVReaderOptions {
 	std::string ToString(std::string_view current_file_path) const;
 	//! If the type for column with idx i was manually set
 	bool WasTypeManuallySet(idx_t i) const;
+	std::vector<optional_idx> TypesByName(const std::vector<Identifier> &names) const;
 
 	std::string NewLineIdentifierToString() const {
 		switch (dialect_options.state_machine_options.new_line.GetValue()) {

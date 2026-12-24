@@ -45,11 +45,19 @@ class HavingBinder;
 
 std::unique_ptr<ParsedExpression> StructField(
   std::unique_ptr<ParsedExpression> base, const Identifier& field);
+std::unique_ptr<ParsedExpression> StructField(
+  std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& written,
+  size_t part);
+void SpellField(Binder& binder, const LogicalType& type,
+                ParsedExpression& field);
+bool HasFields(const LogicalType& type);
 void ReplaceColumns(
   std::unique_ptr<ParsedExpression>& expression,
   absl::FunctionRef<std::unique_ptr<ParsedExpression>(sdb::catalog::Oid)>
     replace);
+std::unique_ptr<ParsedExpression> RowOf(const Binding& binding);
 std::vector<Identifier> RowNames(const ParsedExpression& row);
+std::span<const Identifier> TableOfRow(const ParsedExpression& row);
 void QualifyParameters(Binder& binder, const DummyBinding& parameters,
                        std::unique_ptr<ParsedExpression>& body);
 
@@ -80,6 +88,8 @@ class ColumnQualifier final {
 
   std::unique_ptr<ParsedExpression> QualifyColumnName(
     ColumnRefExpression& column, ErrorData& error);
+  std::unique_ptr<ParsedExpression> LambdaParameter(
+    const ColumnRefExpression& column);
   void QualifyColumnNames(std::unique_ptr<ParsedExpression>& expression,
                           std::vector<identifier_set_t>& lambda_params,
                           bool within_function = false);
@@ -89,23 +99,37 @@ class ColumnQualifier final {
   bool report_errors = true;
 
  private:
-  void QualifyColumnNamesInLambda(FunctionExpression& function,
-                                  std::vector<identifier_set_t>& lambda_params);
-  std::unique_ptr<ParsedExpression> Resolve(ColumnRefExpression& column,
-                                            ErrorData& error);
-  std::unique_ptr<ParsedExpression> ResolveUnqualified(
-    const ColumnRefExpression& column);
-  std::unique_ptr<ParsedExpression> ResolveQualified(
-    const ColumnRefExpression& column, uint32_t& used_parts, ErrorData& error);
-  std::unique_ptr<ParsedExpression> ResolveInBody(
-    const ColumnRefExpression& column, uint32_t& used_parts);
-  std::unique_ptr<ParsedExpression> ResolveParameter(
-    const ColumnRefExpression& column, const DummyBinding& parameters);
+  struct Resolved {
+    explicit operator bool() const { return !!expression; }
+
+    std::unique_ptr<ParsedExpression> expression;
+    Identifier name;
+    uint32_t used_parts = 1;
+  };
+
+  std::unique_ptr<ParsedExpression> FieldsOf(
+    std::unique_ptr<ParsedExpression> base, const ColumnRefExpression& column,
+    uint32_t used_parts);
+  Resolved Resolve(const ColumnRefExpression& column, ErrorData& error);
+  Resolved ResolveLambdaParameter(const ColumnRefExpression& column,
+                                  bool needs_field);
+  Resolved ResolveUnqualified(const ColumnRefExpression& column);
+  Resolved ResolveQualified(const ColumnRefExpression& column,
+                            ErrorData& error);
+  Resolved ResolveMerged(const ColumnRefExpression& column,
+                         const Identifier& name);
+  Resolved ResolveInTables(const ColumnRefExpression& column,
+                           const SoughtColumn& sought);
+  Resolved ResolveInBody(const ColumnRefExpression& column);
+  Resolved ResolveParameter(const ColumnRefExpression& column,
+                            const DummyBinding& parameters);
+  Resolved ReferenceTo(const ColumnRefExpression& written, const Binding& table,
+                       const SoughtColumn& sought, uint32_t part);
   bool IsColumnOfEnclosingTable(const ColumnRefExpression& column) const;
   std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
-  std::unique_ptr<ParsedExpression> ReferenceTo(
-    const ColumnRefExpression& written, const Binding& table,
-    const Identifier& column, uint32_t part);
+  std::unique_ptr<ParsedExpression> ColumnOfRow(ParsedExpression& access);
+  const LogicalType* TypeOf(const ParsedExpression& expression) const;
+  void SpellField(ParsedExpression& access);
 
   Binder& _binder;
   optional_ptr<std::vector<DummyBinding>> _lambda_bindings;

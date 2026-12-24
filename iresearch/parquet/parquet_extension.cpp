@@ -28,7 +28,7 @@
 #include "iresearch/function/pragma_function.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/parquet/parquet_multi_file_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
@@ -38,6 +38,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include <absl/synchronization/mutex.h>
 #include <mutex>
 #include "iresearch/common/numeric_utils.hpp"
@@ -189,12 +190,11 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 			    absl::EqualsIgnoreCase(StringValue::Get(option_values[0]), "auto")) {
 				throw NotImplementedException("The 'auto' option is not yet implemented for 'shredding'");
 			} else {
-				identifier_set_t variant_names;
+				std::vector<Identifier> variant_names;
 				for (idx_t col_idx = 0; col_idx < names.size(); col_idx++) {
-					if (sql_types[col_idx].id() != LogicalTypeId::VARIANT) {
-						continue;
+					if (sql_types[col_idx].id() == LogicalTypeId::VARIANT) {
+						variant_names.push_back(names[col_idx]);
 					}
-					variant_names.emplace(names[col_idx]);
 				}
 				auto &shredding_types_value = option_values[0];
 				if (shredding_types_value.type().id() != LogicalTypeId::STRUCT) {
@@ -206,8 +206,8 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 				D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
 				for (idx_t i = 0; i < struct_children.size(); i++) {
 					const auto &col_name = StructType::GetChildName(struct_type, i);
-					auto it = variant_names.find(col_name);
-					if (it == variant_names.end()) {
+					const auto found = FindListed(variant_names, col_name);
+					if (!found) {
 						const auto first_named = absl::c_find_if(
 						    variant_names, [](const Identifier &name) { return !name.GetIdentifierName().empty(); });
 						if (first_named == variant_names.end()) {
@@ -221,7 +221,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(ClientContext &context, Co
 						    "column is a partition column. Available names of VARIANT columns: [%s]",
 						    col_name, absl::StrJoin(first_named, variant_names.end(), ", ", IdentifierNameFormatter()));
 					}
-					bind_data->shredding_types.AddChild(col_name,
+					bind_data->shredding_types.AddChild(variant_names[found.position],
 					                                    ShreddingType::GetShreddingTypes(struct_children[i], context));
 				}
 			}
@@ -452,112 +452,46 @@ static optional_idx ParquetWriteDesiredBatchSize(ClientContext &context, Functio
 }
 
 //===--------------------------------------------------------------------===//
-// Select
+// Written types
 //===--------------------------------------------------------------------===//
-// Helper predicates for ParquetWriteSelect
-static bool IsTypeNotSupported(const LogicalType &type) {
-	if (type.IsNested()) {
-		return false;
-	}
-	return !ParquetWriter::TryGetParquetType(type);
+namespace {
+
+bool IsTypeNotSupported(const LogicalType &type) {
+	return !type.IsNested() && !ParquetWriter::TryGetParquetType(type);
 }
 
-static bool IsTypeLossy(const LogicalType &type) {
+bool IsTypeLossy(const LogicalType &type) {
 	return type.id() == LogicalTypeId::HUGEINT || type.id() == LogicalTypeId::UHUGEINT;
 }
 
-static bool IsLossyNamedType(const LogicalType &type) {
+bool IsLossyNamedType(const LogicalType &type) {
 	return type.IsNamed() && TypeVisitor::Contains(type, IsTypeLossy);
 }
 
-static LogicalType ReplaceLossyNamedTypes(const LogicalType &type) {
-	if (IsLossyNamedType(type)) {
-		return LogicalType::VARCHAR;
-	}
-	if (!type.HasParameters() || !TypeVisitor::Contains(type, IsLossyNamedType)) {
-		return type;
-	}
-	auto replace_children = [](child_list_t<LogicalType> children) {
-		for (auto &child : children) {
-			child.second = ReplaceLossyNamedTypes(child.second);
-		}
-		return children;
-	};
-	switch (type.id()) {
-	case LogicalTypeId::STRUCT:
-		return LogicalType::STRUCT(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::TUPLE:
-		return LogicalType::TUPLE(replace_children(StructType::GetChildTypes(type)));
-	case LogicalTypeId::UNION:
-		return LogicalType::UNION(replace_children(UnionType::CopyMemberTypes(type)));
-	case LogicalTypeId::LIST:
-		return LogicalType::LIST(ReplaceLossyNamedTypes(ListType::GetChildType(type)));
-	case LogicalTypeId::ARRAY:
-		return LogicalType::ARRAY(ReplaceLossyNamedTypes(ArrayType::GetChildType(type)), ArrayType::GetSize(type));
-	case LogicalTypeId::MAP:
-		return LogicalType::MAP(ReplaceLossyNamedTypes(MapType::KeyType(type)),
-		                        ReplaceLossyNamedTypes(MapType::ValueType(type)));
-	default:
-		return type;
-	}
+bool IsLossyInExport(const LogicalType &type) {
+	return IsTypeLossy(type) || type.id() == LogicalTypeId::INTERVAL || type.id() == LogicalTypeId::TIME_TZ;
 }
 
-static std::vector<std::unique_ptr<Expression>> ParquetWriteSelect(CopyToSelectInput &input) {
-	auto &context = input.context;
-
-	std::vector<std::unique_ptr<Expression>> result;
-
-	bool any_change = false;
-
-	for (auto &expr : input.select_list) {
-		const auto &type = expr->GetReturnType();
-		const auto &name = expr->GetAlias();
-
-		if (TypeVisitor::Contains(type, IsLossyNamedType)) {
-			auto cast_expr =
-			    BoundCastExpression::AddCastToType(context, std::move(expr), ReplaceLossyNamedTypes(type), false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// If this is an EXPORT DATABASE statement, we dont want to write "lossy" types, instead cast them to VARCHAR
-		else if (input.copy_to_type == CopyToType::EXPORT_DATABASE && TypeVisitor::Contains(type, IsTypeLossy)) {
-			// Replace all lossy types with VARCHAR
-			auto new_type = TypeVisitor::VisitReplace(
-			    type, [](const LogicalType &ty) -> LogicalType { return IsTypeLossy(ty) ? LogicalType::VARCHAR : ty; });
-
-			// Cast the column to the new type
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Else look if there is any unsupported type
-		else if (TypeVisitor::Contains(type, IsTypeNotSupported)) {
-			// If there is at least one unsupported type, replace all unsupported types with varchar
-			// and perform a CAST
-			auto new_type = TypeVisitor::VisitReplace(type, [](const LogicalType &ty) -> LogicalType {
-				return IsTypeNotSupported(ty) ? LogicalType::VARCHAR : ty;
-			});
-
-			auto cast_expr = BoundCastExpression::AddCastToType(context, std::move(expr), new_type, false);
-			cast_expr->SetAlias(name);
-			result.push_back(std::move(cast_expr));
-			any_change = true;
-		}
-		// Otherwise, just reference the input column
-		else {
-			result.push_back(std::move(expr));
-		}
+std::optional<LogicalType> ParquetWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
+	if (is_export && type.id() != LogicalTypeId::VARIANT && TypeVisitor::Contains(type, LogicalTypeId::VARIANT)) {
+		return LogicalType(LogicalTypeId::INVALID);
 	}
-
-	// If any change was made, return the new expressions
-	// otherwise, return an empty vector to indicate no change and avoid pushing another projection on to the plan
-	if (any_change) {
-		return result;
+	if (irs::pg::IsWrittenAsText(type) || IsTypeNotSupported(type) || IsLossyNamedType(type) ||
+	    (is_export && IsLossyInExport(type))) {
+		return LogicalType(LogicalTypeId::VARCHAR);
 	}
-	return {};
+	if (is_export && type.id() == LogicalTypeId::UNION) {
+		auto members = UnionType::CopyMemberTypes(type);
+		for (auto &member : members) {
+			member.second = LogicalType::VARCHAR;
+		}
+		return LogicalType::UNION(std::move(members));
+	}
+	return std::nullopt;
 }
+
+} // namespace
 
 //! Bind a COPY ... FROM a parquet file - the reader is the same one read_parquet is built on
 static std::unique_ptr<FunctionData> ParquetCopyFromBind(ClientContext &context, CopyFromFunctionBindInput &input,
@@ -614,8 +548,7 @@ void RegisterParquet(BuiltinFunctions &loader) {
 	loader.AddFunction(VariantColumnWriter::GetBytesToVariantFunction());
 
 	CopyFunction function("parquet");
-	function.writes_typed_columns = true;
-	function.copy_to_select = ParquetWriteSelect;
+	function.written_type = ParquetWrittenType;
 	function.copy_to_bind = ParquetWriteBind;
 	function.copy_to_propagate_statistics = ParquetCopyToPropagateStatistics;
 	function.copy_options = ParquetListCopyOptions;

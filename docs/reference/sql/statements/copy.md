@@ -64,6 +64,8 @@ Copying from a file on the server requires a superuser or a member of `pg_read_s
 
 A file `COPY ... TO` writes on the server gets the mode `0666` less the umask of `serened`, such as `0644`, which lets every user read it. A directory it creates gets the mode `0755` less the umask, which lets every user list it. The same holds for the files and directories `EXPORT DATABASE` writes. `COPY ... TO` replaces a file that already exists with a new one, whatever the old file's mode was; with `USE_TMP_FILE false` it writes into the existing file, which keeps its mode. `serened` creates its own files with the same umask, so a server, WAL or temporary directory it did not create itself needs permissions that keep other users out, as [Security](../../../operate/security/index.md) describes.
 
+Without a list of columns, `COPY` leaves out the [generated columns](create-table.md#generated-columns) in both directions: `COPY ... TO` doesn't write them, and `COPY ... FROM` computes them. `COPY (SELECT * FROM t) TO` writes them too.
+
 ## `COPY ... FROM`
 
 `COPY ... FROM` imports data from an external file into an existing table. The data is appended to whatever data is in the table already. The amount of columns inside the file must match the amount of columns in the table `tbl`, and the contents of the columns must be convertible to the column types of the table. In case this is not possible, an error will be thrown.

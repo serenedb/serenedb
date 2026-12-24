@@ -32,6 +32,7 @@
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -186,9 +187,13 @@ bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
 }
 
 std::unique_ptr<duckdb::Expression> BindCheck(
-  duckdb::ClientContext& context, const duckdb::ParsedExpression& check,
-  const duckdb::LogicalType& value) {
-  const auto binder = duckdb::Binder::CreateBinder(context);
+  duckdb::ClientContext& context,
+  duckdb::optional_ptr<duckdb::Binder> statement, const catalog::Object& domain,
+  const duckdb::ParsedExpression& check, const duckdb::LogicalType& value) {
+  const auto binder = duckdb::BinderToRun(
+    context, statement ? statement->GetRunScope().get() : nullptr);
+  binder->Enter(duckdb::RunsIn(*binder, context.View().PlaceOf(domain)));
+  binder->Scope().unchecked = statement && statement->Scope().unchecked;
   binder->bind_context.AddGenericBinding(
     binder->GenerateTableIndex(), duckdb::Identifier{"domain"},
     {duckdb::Identifier{"value"}}, {value});
@@ -199,6 +204,7 @@ std::unique_ptr<duckdb::Expression> BindCheck(
 }
 
 void AddConstraints(duckdb::ClientContext& context,
+                    duckdb::optional_ptr<duckdb::Binder> statement,
                     const catalog::Object& object, DomainCastData& data) {
   const auto& view = context.View();
   const auto& type = object.As<catalog::TypeDefinition>();
@@ -206,14 +212,15 @@ void AddConstraints(duckdb::ClientContext& context,
     context.uses->NoteObject(object);
   }
   if (type.type.IsDomain()) {
-    AddConstraints(context, view.Get(type.type.Oid()), data);
+    AddConstraints(context, statement, view.Get(type.type.Oid()), data);
   }
   data.not_null |= type.domain->not_null;
   const auto first = data.checks.size();
   data.checks.reserve(first + type.domain->checks.size());
   for (const auto& check : type.domain->checks) {
     data.checks.emplace_back(
-      check.name, BindCheck(context, *check.expression, data.base_type));
+      check.name,
+      BindCheck(context, statement, object, *check.expression, data.base_type));
   }
   std::sort(data.checks.begin() + static_cast<ptrdiff_t>(first),
             data.checks.end(),
@@ -239,7 +246,7 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
   auto cast = input.GetCastFunction(source, base);
   auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
                                                (*object)->header.name);
-  AddConstraints(*input.context, **object, *data);
+  AddConstraints(*input.context, input.binder, **object, *data);
   if (!data->not_null && data->checks.empty()) {
     return duckdb::DefaultCasts::Reinterpreting(std::move(data->base_cast));
   }

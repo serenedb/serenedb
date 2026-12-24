@@ -1010,8 +1010,8 @@ struct ReadColumns {
         columns.insert(key.column);
       }
       if (form.unique) {
-        columns.insert(form.unique->columns.begin(),
-                       form.unique->columns.end());
+        columns.insert(form.unique->predicate_columns.begin(),
+                       form.unique->predicate_columns.end());
       }
     }
     if (change.table) {

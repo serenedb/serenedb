@@ -202,6 +202,8 @@ The data of stored generated columns is stored on disk and is computed every tim
 
 Both `VIRTUAL` and `STORED` are accepted; `VIRTUAL` is the default when the last field is left blank.
 
+A statement that names a generated column can only give it `DEFAULT`, in `INSERT`, `UPDATE` and `MERGE` alike. A statement that writes rows without naming their columns can [leave the generated ones out](insert.md#fewer-values-than-columns): `INSERT INTO t SELECT ...` needs no column for them, and `COPY t TO` and `COPY t FROM` neither write nor expect them.
+
 The simplest syntax for a generated column:
 
 The type is derived from the expression, and the variant defaults to `VIRTUAL`:
@@ -223,13 +225,15 @@ SereneDB follows PostgreSQL's generated-column behavior in most respects: `VIRTU
 Two expressions that PostgreSQL rejects are accepted by SereneDB:
 
 -   the expression may **reference other generated columns**, not just regular columns of the same row;
--   the expression is **not required to be immutable** — volatile functions such as `random()` are accepted.
+-   the expression of a `STORED` column is **not required to be immutable** — volatile functions such as `random()` are accepted.
 
 ## Functions in Column Expressions
 
 The names in a `DEFAULT` value, a `CHECK` constraint and a generated column are looked up once, through the `search_path` of the session that runs the `CREATE TABLE` or `ALTER TABLE`: user-defined functions, types such as the one in `DEFAULT 'a'::mood`, and the sequences named in `nextval`, `currval` or `setval`, also as `'<name>'::regclass`. The same holds for the `USING` expression of `ALTER COLUMN TYPE`, the `DEFAULT` of a field added to a struct column (`ADD COLUMN s.f ... DEFAULT ...`) and the expressions of an index.
 
 From then on the expression uses the objects that it found. Neither the `search_path` of a session that writes to the table nor its temporary objects matter, a function with the same name created later doesn't take the place of the one that was found, and a function, type or sequence that is renamed or moved to another schema is still the same one. The definition of the table shows each of them with its schema: `CHECK (is_positive(v))`, written while the function's schema `app` is on the `search_path`, is shown as `CHECK (app.is_positive(v))`, and `DEFAULT nextval('ids')` as `nextval('app.ids')`. An object of another database is shown with its database too.
+
+The expressions run in the table's database, as the role whose statement writes the row. `DEFAULT current_database()` gives the name of the table's database, also to a row that a session of another database writes, and `current_user` is the role that session uses, or the owner of the `SECURITY DEFINER` function that contains the statement. That role needs [`EXECUTE`](../../../operate/security/privileges.md#available-privileges) on the functions that the expressions call. A `USING` expression is not stored with the table and runs in the database of the session.
 
 A table that uses a temporary function, type or sequence can only be temporary. `CREATE TABLE` without a schema in the table's name makes it so, with the notice `table "<name>" will be a temporary table`. With a schema, and when an `ALTER TABLE` or `CREATE INDEX` brings the temporary object to a table that isn't temporary, the statement fails.
 

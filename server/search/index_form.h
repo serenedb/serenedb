@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <iresearch/analysis/tokenizer_config.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
@@ -85,6 +87,8 @@ struct UniqueForm {
   irs::field_id field = irs::field_limits::invalid();
   std::vector<irs::field_id> columns;
   std::vector<std::string> expressions;
+  std::vector<std::string> predicate;
+  std::vector<irs::field_id> predicate_columns;
 };
 
 struct IndexForm {
@@ -97,15 +101,21 @@ struct IndexForm {
 };
 
 struct ConstraintKey {
-  bool IsSingleColumn() const noexcept {
-    return columns.size() == 1 &&
+  bool HoldsOneColumn() const noexcept {
+    return columns.size() == 1 && predicate.empty() &&
            (expressions.empty() || expressions.front().empty());
+  }
+  bool Reads(irs::field_id column) const noexcept {
+    return absl::c_linear_search(columns, column) ||
+           absl::c_linear_search(predicate_columns, column);
   }
 
   irs::field_id field = irs::field_limits::invalid();
   std::vector<irs::field_id> columns;
   std::vector<duckdb::LogicalType> types;
   std::vector<std::string> expressions;
+  std::vector<std::string> predicate;
+  std::vector<irs::field_id> predicate_columns;
 };
 
 struct DeclaredCodec {

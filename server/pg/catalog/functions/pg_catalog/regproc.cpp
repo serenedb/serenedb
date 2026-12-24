@@ -979,20 +979,26 @@ std::vector<duckdb::LogicalType> LogicalTypes(
   return types;
 }
 
-const Proc* FindSignature(std::span<const Proc> procs,
-                          std::span<const duckdb::idx_t> types) {
-  const auto it = absl::c_find_if(procs, [&](const Proc& proc) {
-    return absl::c_equal(proc.Types(), types);
-  });
-  return it == procs.end() ? nullptr : &*it;
+std::optional<Proc> FindSignature(const Session& session,
+                                  const duckdb::QualifiedName& name,
+                                  std::span<const duckdb::idx_t> types) {
+  const auto logical = LogicalTypes(session, types);
+  for (const auto* exactly : {&logical, decltype(&logical){}}) {
+    auto procs = FindProcs(session, name, exactly);
+    const auto it = absl::c_find_if(procs, [&](const Proc& proc) {
+      return absl::c_equal(proc.Types(), types);
+    });
+    if (it != procs.end()) {
+      return std::move(*it);
+    }
+  }
+  return std::nullopt;
 }
 
 bool ProcIsVisible(const Session& session, const Proc& proc) {
-  const auto types = LogicalTypes(session, proc.Types());
-  const auto procs =
-    FindProcs(session, duckdb::QualifiedName{proc.name}, &types);
-  const auto* first = FindSignature(procs, proc.Types());
-  return first && first->oid == proc.oid;
+  const auto first =
+    FindSignature(session, duckdb::QualifiedName{proc.name}, proc.Types());
+  return first && first->schema == proc.schema;
 }
 
 bool IsOnlyProc(const Session& session, const Proc& proc) {
@@ -1142,10 +1148,9 @@ std::optional<uint64_t> ProcedureIn(const Session& session,
   if (!signature) {
     return std::nullopt;
   }
-  const auto types = LogicalTypes(session, signature->types);
-  const auto procs = FindProcs(session, signature->name, &types);
+  const auto proc = FindSignature(session, signature->name, signature->types);
   SDB_PARK_ONCE_ON_FAILURE("pause_procedure_in_after_find");
-  if (const auto* proc = FindSignature(procs, signature->types)) {
+  if (proc) {
     return proc->oid;
   }
   return Miss(soft_error, SQL_ERROR_DATA(

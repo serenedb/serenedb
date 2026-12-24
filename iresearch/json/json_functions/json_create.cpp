@@ -1367,10 +1367,10 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext &context, const FunctionD
 //! Look up a column that the user named in a COPY option
 static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_types, const std::string &name,
                                       const char *option_name) {
-	const auto found = FindCopyColumn(
-	    child_types, name, [](const auto &child) -> const std::string & { return child.first.GetIdentifierName(); });
-	if (found.IsValid()) {
-		return found;
+	const auto found =
+	    FindListed(child_types, name, [](const auto &child) -> std::string_view { return child.first; });
+	if (found) {
+		return found.position;
 	}
 	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
@@ -1417,13 +1417,8 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &cont
 		if (!id_column->empty()) {
 			id_index = FindGeoJSONColumn(child_types, *id_column, "ID_COLUMN");
 		}
-	} else {
-		for (idx_t i = 0; i < child_types.size(); i++) {
-			if (child_types[i].first == "id") {
-				id_index = i;
-				break;
-			}
-		}
+	} else if (const auto found = FindField(payload_type, "id", NameCase::Any)) {
+		id_index = found.position;
 	}
 	if (geometry_index.IsValid() && id_index.IsValid() && geometry_index.GetIndex() == id_index.GetIndex()) {
 		throw BinderException("COPY ... TO ... (FORMAT GEOJSON) cannot write the same column as both the geometry "

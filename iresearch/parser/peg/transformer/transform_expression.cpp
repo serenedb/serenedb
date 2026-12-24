@@ -33,11 +33,43 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
+
+#include <algorithm>
+#include <ranges>
+
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+bool HasQuotes(const MatcherToken& token) {
+  return token.text.starts_with('"');
+}
+
+idx_t TokenAt(const TokenIterator& tokens, idx_t offset) {
+  return *std::ranges::partition_point(
+    std::views::iota(idx_t{0}, tokens.Size()),
+    [&](idx_t index) { return tokens.GetToken(index).offset < offset; });
+}
+
+uint16_t PartsInAnyCase(const TokenIterator& tokens, optional_idx location) {
+  uint16_t any_case = 0;
+  auto index = TokenAt(tokens, location.GetIndex());
+  for (uint32_t part = 0; part < std::numeric_limits<uint16_t>::digits;
+       ++part) {
+    if (!HasQuotes(tokens.GetToken(index))) {
+      any_case |= uint16_t{1} << part;
+    }
+    if (index + 2 >= tokens.Size() || tokens.GetToken(index + 1).text != ".") {
+      break;
+    }
+    index += 2;
+  }
+  return any_case;
+}
+
+}  // namespace
 
 //! Only an unqualified star (e.g. COUNT(*)) refers to the rows themselves - a qualified star (e.g. COUNT(tbl.*))
 //! refers to the columns of that relation and is expanded by the binder
@@ -234,9 +266,8 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformColumnReference(
   PEGTransformer& transformer, std::unique_ptr<ColumnRefExpression> child,
   optional_idx location) {
-  const auto& first = transformer.token_iterator.GetToken(0);
-  if (child->IsQualified() ||
-      first.text.data()[location.GetIndex() - first.offset] == '"') {
+  child->any_case = PartsInAnyCase(transformer.token_iterator, location);
+  if (child->IsQualified() || child->any_case == 0) {
     return child;
   }
   if (child->GetColumnName() == "user") {
@@ -300,7 +331,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
     PEGTransformer &transformer, const QualifiedName &function_identifier,
     MethodArguments function_expression_arguments, std::optional<std::vector<OrderByNode>> within_group_clause,
     std::optional<std::unique_ptr<ParsedExpression>> filter_clause, const bool &has_result,
-    std::optional<std::unique_ptr<WindowExpression>> over_clause) {
+    std::optional<std::unique_ptr<WindowExpression>> over_clause, optional_idx location) {
 	auto function = function_identifier;
 	auto &name = function.name;
 	const bool builtin = !function.temporary && function.place.empty() &&
@@ -410,6 +441,9 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 	auto result = std::make_unique<FunctionExpression>(std::move(function), std::move(function_children),
 	                                            std::move(filter_expr), std::move(order_modifier), distinct, false,
 	                                            export_clause);
+	if (!function_identifier.schema.empty()) {
+		result->any_case = PartsInAnyCase(transformer.token_iterator, location);
+	}
 
 	return std::move(result);
 }
@@ -561,12 +595,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformOverlapsParent
 
 void PEGTransformerFactory::RemoveOrderQualificationRecursive(std::unique_ptr<ParsedExpression> &root_expr) {
 	ParsedExpressionIterator::VisitExpressionMutable<ColumnRefExpression>(
-	    *root_expr, [&](ColumnRefExpression &col_ref) {
-		    auto &col_names = col_ref.ColumnNamesMutable();
-		    if (col_names.size() > 1) {
-			    col_names = std::vector<Identifier> {col_names.back()};
-		    }
-	    });
+	    *root_expr, [](ColumnRefExpression &col_ref) { col_ref.DropParts(col_ref.ColumnNames().size() - 1); });
 }
 
 std::unique_ptr<ParsedExpression>
@@ -1040,76 +1069,30 @@ ExpressionType PEGTransformerFactory::TransformOperatorGreaterThanEquals(PEGTran
 	return ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 }
 
-bool TryNegateLikeFunction(Identifier &function_name) {
-	if (function_name == "~~") {
-		function_name = "!~~";
-		return true;
-	} else if (function_name == "~~*") {
-		function_name = "!~~*";
-		return true;
-	} else if (function_name == "~~~") {
-		return false;
-	} else if (function_name == "regexp_matches") {
-		return false;
-	} else if (function_name == "regexp_full_match") {
-		return false;
-	}
-	return false;
+static bool IsRegexMatch(std::string_view symbol) {
+	absl::ConsumePrefix(&symbol, "!");
+	return symbol == "~" || symbol == "~*";
 }
 
-static bool IsRegexMatchFunctionName(std::string_view name) {
-	absl::ConsumePrefix(&name, "!");
-	return name == "regexp_matches" || name == "regexp_full_match";
+static std::unique_ptr<ParsedExpression> Negate(std::unique_ptr<ParsedExpression> expression) {
+	return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(expression));
 }
 
-static bool TryRemoveRegexOperatorNegation(Identifier &function_name) {
-	if (function_name == "!regexp_matches") {
-		function_name = "regexp_matches";
-		return true;
+static std::unique_ptr<ParsedExpression> OperatorCall(std::string_view symbol,
+                                                      std::vector<std::unique_ptr<ParsedExpression>> operands) {
+	if (IsRegexMatch(symbol) && absl::ConsumePrefix(&symbol, "!")) {
+		return Negate(FunctionExpression::OfOperator(symbol, std::move(operands)));
 	}
-	if (function_name == "!regexp_full_match") {
-		function_name = "regexp_full_match";
-		return true;
-	}
-	return false;
+	return FunctionExpression::OfOperator(symbol, std::move(operands));
 }
 
-static bool TryRemoveRegexCaseInsensitiveSuffix(std::string &function_name) {
-	constexpr std::string_view REGEX_CASE_INSENSITIVE_SUFFIX = "__case_insensitive";
-	if (!absl::EndsWith(function_name, REGEX_CASE_INSENSITIVE_SUFFIX)) {
-		return false;
-	}
-	function_name.resize(function_name.size() - REGEX_CASE_INSENSITIVE_SUFFIX.size());
-	return true;
-}
-
-static bool TryGetRegexMatchOperator(std::string_view op_string, std::string &function_name, bool &negated,
-                                     bool &case_insensitive) {
-	if (op_string == "~") {
-		function_name = "regexp_matches";
-		negated = false;
-		case_insensitive = false;
-		return true;
-	}
-	if (op_string == "!~") {
-		function_name = "regexp_matches";
-		negated = true;
-		case_insensitive = false;
-		return true;
-	}
-	if (op_string == "~*") {
-		function_name = "regexp_matches";
-		negated = false;
-		case_insensitive = true;
-		return true;
-	}
-	if (op_string == "!~*") {
-		function_name = "regexp_matches";
-		negated = true;
-		case_insensitive = true;
-		return true;
-	}
-	return false;
+static std::unique_ptr<ParsedExpression> InfixCall(std::string_view symbol, std::unique_ptr<ParsedExpression> left,
+                                                   std::unique_ptr<ParsedExpression> right) {
+	std::vector<std::unique_ptr<ParsedExpression>> operands;
+	operands.reserve(2);
+	operands.push_back(std::move(left));
+	operands.push_back(std::move(right));
+	return FunctionExpression::OfOperator(symbol, std::move(operands));
 }
 
 static std::unique_ptr<ParsedExpression> MakeFunctionExpression(const std::string &name,
@@ -1148,20 +1131,13 @@ static std::unique_ptr<ParsedExpression> MakeListHasNull(std::unique_ptr<ParsedE
 
 static std::unique_ptr<ParsedExpression> TransformRegexAnyAllList(std::unique_ptr<ParsedExpression> left_expr,
                                                              std::unique_ptr<ParsedExpression> right_expr,
-                                                             const std::string &function_name, bool negated,
-                                                             bool case_insensitive, bool is_any) {
+                                                             std::string_view symbol, bool is_any) {
 	std::vector<std::unique_ptr<ParsedExpression>> regex_children;
 	regex_children.push_back(std::move(left_expr));
 	regex_children.push_back(std::make_unique<ColumnRefExpression>("__regex_pattern"));
-	if (case_insensitive) {
-		regex_children.push_back(ConstantExpression::String("i"));
-	}
-	std::unique_ptr<ParsedExpression> regex_match = MakeFunctionExpression(function_name, std::move(regex_children));
-	if (negated) {
-		regex_match = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(regex_match));
-	}
 
-	auto pattern_lambda = std::make_unique<LambdaExpression>(std::vector<std::string> {"__regex_pattern"}, std::move(regex_match));
+	auto pattern_lambda = std::make_unique<LambdaExpression>(std::vector<std::string> {"__regex_pattern"},
+	                                                         OperatorCall(symbol, std::move(regex_children)));
 	std::vector<std::unique_ptr<ParsedExpression>> transform_children;
 	transform_children.push_back(std::move(right_expr));
 	transform_children.push_back(std::move(pattern_lambda));
@@ -1184,59 +1160,42 @@ static std::unique_ptr<ParsedExpression> TransformRegexAnyAllList(std::unique_pt
 
 static std::unique_ptr<ParsedExpression> ApplyBetweenInLikeOperator(std::unique_ptr<ParsedExpression> expr,
                                                                BetweenInLikeOperator &predicate) {
-	auto between_in_like_expr = std::move(predicate.expression);
+	auto result = std::move(predicate.expression);
 	bool has_not = predicate.has_not;
-	if (between_in_like_expr->GetExpressionClass() == ExpressionClass::BETWEEN) {
-		auto between_expr = irs::utils::downCast<BetweenExpression>(std::move(between_in_like_expr));
-		between_expr->InputMutable() = std::move(expr);
-		if (has_not) {
-			expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(between_expr));
-		} else {
-			expr = std::move(between_expr);
+	switch (result->GetExpressionClass()) {
+	case ExpressionClass::BETWEEN:
+		result->Cast<BetweenExpression>().InputMutable() = std::move(expr);
+		break;
+	case ExpressionClass::FUNCTION: {
+		auto &call = result->Cast<FunctionExpression>();
+		auto &arguments = call.GetArgumentsMutable();
+		if (!call.IsOperator()) {
+			arguments.push_back(std::move(expr));
+			break;
 		}
-	} else if (between_in_like_expr->GetExpressionClass() == ExpressionClass::FUNCTION) {
-		auto func_expr = irs::utils::downCast<FunctionExpression>(std::move(between_in_like_expr));
-		if (func_expr->FunctionName() == "contains") {
-			func_expr->GetArgumentsMutable().push_back(std::move(expr));
-		} else {
-			func_expr->GetArgumentsMutable().insert(func_expr->GetArgumentsMutable().begin(), std::move(expr));
+		std::string symbol = call.FunctionName().GetIdentifierName();
+		if (has_not && (symbol == "~~" || symbol == "~~*")) {
+			symbol.insert(0, "!");
+			has_not = false;
 		}
-		auto function_name = func_expr->FunctionName();
-		auto regex_operator_negated = TryRemoveRegexOperatorNegation(function_name);
-		bool negated_like = has_not && !regex_operator_negated && TryNegateLikeFunction(function_name);
-		func_expr->SetFunctionName(std::move(function_name));
-		if (has_not) {
-			if (regex_operator_negated) {
-				expr = std::move(func_expr);
-			} else if (!negated_like) {
-				// If it wasn't a special "Like" function, wrap it in a standard NOT operator
-				expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(func_expr));
-			} else {
-				expr = std::move(func_expr);
-			}
-		} else if (regex_operator_negated) {
-			expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(func_expr));
-		} else {
-			expr = std::move(func_expr);
+		std::vector<std::unique_ptr<ParsedExpression>> operands;
+		operands.reserve(arguments.size() + 1);
+		operands.push_back(std::move(expr));
+		for (auto &argument : arguments) {
+			operands.push_back(std::move(argument.GetExpressionMutable()));
 		}
-	} else if (between_in_like_expr->GetExpressionClass() == ExpressionClass::OPERATOR) {
-		auto &operator_expr = between_in_like_expr->Cast<OperatorExpression>();
-		operator_expr.GetChildrenMutable().insert(operator_expr.GetChildrenMutable().begin(), std::move(expr));
-		if (has_not) {
-			expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(between_in_like_expr));
-		} else {
-			expr = std::move(between_in_like_expr);
-		}
-	} else if (between_in_like_expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
-		auto &subquery_expr = between_in_like_expr->Cast<SubqueryExpression>();
-		subquery_expr.GetChildMutable() = std::move(expr);
-		if (has_not) {
-			expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(between_in_like_expr));
-		} else {
-			expr = std::move(between_in_like_expr);
-		}
+		result = OperatorCall(symbol, std::move(operands));
+		break;
 	}
-	return expr;
+	case ExpressionClass::SUBQUERY:
+		result->Cast<SubqueryExpression>().GetChildMutable() = std::move(expr);
+		break;
+	default: {
+		auto &children = result->Cast<OperatorExpression>().GetChildrenMutable();
+		children.insert(children.begin(), std::move(expr));
+	}
+	}
+	return has_not ? Negate(std::move(result)) : std::move(result);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBetweenInLikeExpression(
@@ -1373,58 +1332,29 @@ bool PEGTransformerFactory::TransformBetweenAsymmetric(PEGTransformer &transform
 	return false;
 }
 
-static std::unique_ptr<ParsedExpression> SimilarToPattern(PEGTransformer &transformer,
-                                                          std::vector<std::unique_ptr<ParsedExpression>> similar_args) {
-	std::vector<std::unique_ptr<ParsedExpression>> pattern;
-	pattern.push_back(ConstantExpression::String("(?s)"));
-	pattern.push_back(
-	    std::make_unique<FunctionExpression>(Identifier("similar_to_escape"), std::move(similar_args)));
-	transformer.AddDepth(2);
-	return std::make_unique<FunctionExpression>(Identifier("||"), std::move(pattern), nullptr, nullptr, false, true);
-}
-
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformLikeClause(PEGTransformer &transformer, const std::string &like_variations,
                                            std::unique_ptr<ParsedExpression> other_operator_expression,
                                            std::optional<std::unique_ptr<ParsedExpression>> escape_clause) {
-	std::string like_variation = like_variations;
-	bool case_insensitive_regex = TryRemoveRegexCaseInsensitiveSuffix(like_variation);
-	if (like_variation == "regexp_full_match_similar") {
-		std::vector<std::unique_ptr<ParsedExpression>> similar_args;
-		similar_args.push_back(std::move(other_operator_expression));
-		if (escape_clause) {
-			similar_args.push_back(std::move(*escape_clause));
-			escape_clause.reset();
-		}
-		other_operator_expression = SimilarToPattern(transformer, std::move(similar_args));
-		like_variation = "regexp_full_match";
-	}
-	bool is_regex_operator = IsRegexMatchFunctionName(like_variation);
-	std::vector<std::unique_ptr<ParsedExpression>> like_children;
-	like_children.push_back(std::move(other_operator_expression));
-	if (is_regex_operator && escape_clause) {
-		throw ParserException("ESCAPE clause is not supported with regular expression match operators");
-	}
+	std::string_view symbol = like_variations;
+	std::vector<std::unique_ptr<ParsedExpression>> operands;
+	operands.push_back(std::move(other_operator_expression));
 	if (escape_clause) {
-		if (like_variation == "~~") {
-			like_variation = "like_escape";
-		} else if (like_variation == "~~*") {
-			like_variation = "ilike_escape";
+		if (IsRegexMatch(symbol)) {
+			throw ParserException("ESCAPE clause is not supported with regular expression match operators");
 		}
-		like_children.push_back(std::move(*escape_clause));
+		if (symbol == "~~") {
+			symbol = "LIKE";
+		} else if (symbol == "~~*") {
+			symbol = "ILIKE";
+		}
+		operands.push_back(std::move(*escape_clause));
 	}
-	if (case_insensitive_regex) {
-		like_children.push_back(ConstantExpression::String("i"));
+	if (symbol == "SIMILAR TO") {
+		transformer.AddDepth(2);
 	}
-	auto result = std::make_unique<FunctionExpression>(Identifier(like_variation), std::move(like_children));
-	// Whole family (LIKE/ILIKE/GLOB/SIMILAR TO/~/~*) came from operator syntax, so it names as
-	// "?column?" like PG. is_operator additionally drives operator rendering, but only for the ones
-	// whose name is a real infix symbol (~~/~~*/~~~) -- regexp_full_match/regexp_matches must render
-	// as function calls, so they stay is_operator=false but are still from_operator.
-	result->FromOperatorMutable() = true;
-	if (!is_regex_operator) {
-		result->IsOperatorMutable() = true;
-	}
+	auto result = std::make_unique<FunctionExpression>(Identifier(symbol), std::move(operands));
+	result->IsOperatorMutable() = true;
 	return std::move(result);
 }
 
@@ -1447,15 +1377,15 @@ std::string PEGTransformerFactory::TransformGlobToken(PEGTransformer &transforme
 }
 
 std::string PEGTransformerFactory::TransformSimilarToToken(PEGTransformer &transformer) {
-	return "regexp_full_match_similar";
+	return "SIMILAR TO";
 }
 
 std::string PEGTransformerFactory::TransformRegexMatchToken(PEGTransformer &transformer) {
-	return "regexp_matches";
+	return "~";
 }
 
 std::string PEGTransformerFactory::TransformRegexInsensitiveMatchToken(PEGTransformer &transformer) {
-	return "regexp_matches__case_insensitive";
+	return "~*";
 }
 
 std::string PEGTransformerFactory::TransformNotILikeOp(PEGTransformer &transformer) {
@@ -1467,45 +1397,32 @@ std::string PEGTransformerFactory::TransformNotLikeOp(PEGTransformer &transforme
 }
 
 std::string PEGTransformerFactory::TransformNotRegexInsensitiveMatchOp(PEGTransformer &transformer) {
-	return "!regexp_matches__case_insensitive";
+	return "!~*";
 }
 
 std::string PEGTransformerFactory::TransformNotSimilarToOp(PEGTransformer &transformer) {
-	return "!regexp_matches";
+	return "!~";
+}
+
+static std::string_view BuiltinOperatorName(std::string_view operator_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
+	absl::ConsumePrefix(&operator_name, "pg_catalog.");
+	return operator_name.contains('.') ? std::string_view{} : operator_name;
 }
 
 static std::unique_ptr<ParsedExpression> TransformOperatorFunction(const std::string &operator_name,
                                                               std::vector<std::unique_ptr<ParsedExpression>> children) {
-	std::vector<std::string_view> split_operator = absl::StrSplit(operator_name, ".", absl::SkipEmpty());
-	if (split_operator.empty()) {
-		split_operator.emplace_back(operator_name);
+	const auto symbol = BuiltinOperatorName(operator_name);
+	auto result = OperatorCall(symbol.empty() ? operator_name : symbol, std::move(children));
+	if (symbol != operator_name && result->GetExpressionClass() == ExpressionClass::FUNCTION) {
+		if (auto &call = result->Cast<FunctionExpression>(); !call.IsBuiltin()) {
+			call.SetQualifiedName(QualifiedName::Parse(operator_name));
+		}
 	}
-	std::string_view schema_name;
-	std::string_view function_name;
-	if (split_operator.size() == 1) {
-		function_name = split_operator[0];
-	} else if (split_operator.size() == 2) {
-		schema_name = split_operator[0];
-		function_name = split_operator[1];
-	} else {
-		throw ParserException("Too many identifiers found, expected schema.operator or operator");
-	}
-
-	auto result = std::make_unique<FunctionExpression>(
-	    QualifiedName(Identifier(schema_name), Identifier(function_name)), std::move(children));
-	result->IsOperatorMutable() = true;
-	return std::move(result);
+	return result;
 }
 
-static std::string_view BuiltinOperatorName(std::string_view operator_name ABSL_ATTRIBUTE_LIFETIME_BOUND) {
-	std::vector<std::string_view> split_operator = absl::StrSplit(operator_name, ".", absl::SkipEmpty());
-	if (split_operator.size() <= 1) {
-		return operator_name;
-	}
-	if (split_operator.size() == 2 && absl::EqualsIgnoreCase(split_operator.front(), "pg_catalog")) {
-		return split_operator.back();
-	}
-	return {};
+static std::string_view DivisionSymbol(const PEGTransformer &transformer) {
+	return transformer.options.integer_division ? "//" : "/";
 }
 
 static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer &transformer, const std::string &operator_name,
@@ -1514,31 +1431,18 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer 
 	if (op == "->") {
 		return std::make_unique<OperatorExpression>(ExpressionType::ARROW, std::move(children[0]), std::move(children[1]));
 	}
-	if (op == "#>" || op == "#>>") {
-		auto json = std::make_unique<FunctionExpression>(
-		    Identifier(op == "#>" ? "pg_json_extract_path" : "pg_json_extract_path_text"), std::move(children));
-		json->IsOperatorMutable() = true;
-		return std::move(json);
-	}
-	std::string regex_function_name;
-	bool regex_negated;
-	bool regex_case_insensitive;
-	if (!op.empty() && TryGetRegexMatchOperator(op, regex_function_name, regex_negated, regex_case_insensitive)) {
-		if (regex_case_insensitive) {
-			children.push_back(ConstantExpression::String("i"));
-		}
-		auto regex = std::make_unique<FunctionExpression>(Identifier(regex_function_name), std::move(children));
-		regex->IsOperatorMutable() = !regex_negated;
-		if (!regex_negated) {
-			return std::move(regex);
-		}
-		transformer.AddDepth(1);
-		return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT, std::move(regex));
-	}
 	if (const auto comparison = OperatorToExpressionType(op); comparison != ExpressionType::INVALID) {
 		return std::make_unique<ComparisonExpression>(comparison, std::move(children[0]), std::move(children[1]));
 	}
-	return TransformOperatorFunction(operator_name, std::move(children));
+	auto name = operator_name;
+	if (op == "/") {
+		name.replace(name.size() - 1, 1, DivisionSymbol(transformer));
+	}
+	auto result = TransformOperatorFunction(name, std::move(children));
+	if (result->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
+		transformer.AddDepth(1);
+	}
+	return result;
 }
 
 // Ported from v2026.05.18's TransformAExprInternal: LIKE-family
@@ -1622,13 +1526,9 @@ static std::unique_ptr<ParsedExpression> TransformAnyAllComparison(PEGTransforme
 			return TransformLikeAnyAllList(transformer, std::move(expr), std::move(right_expr), Identifier("ilike_escape"),
 			                               is_not_ilike, is_any);
 		}
-		std::string regex_function_name;
-		bool regex_negated;
-		bool regex_case_insensitive;
-		if (TryGetRegexMatchOperator(op_string, regex_function_name, regex_negated, regex_case_insensitive)) {
+		if (IsRegexMatch(op_string)) {
 			transformer.AddDepth(6);
-			return TransformRegexAnyAllList(std::move(expr), std::move(right_expr), regex_function_name, regex_negated,
-			                                regex_case_insensitive, is_any);
+			return TransformRegexAnyAllList(std::move(expr), std::move(right_expr), op_string, is_any);
 		}
 		if (expression_type == ExpressionType::INVALID) {
 			// not a comparison, so the generic `left=ANY((SELECT UNNEST(right)))` rewrite below cannot
@@ -1768,7 +1668,7 @@ std::string PEGTransformerFactory::TransformQualifiedOperatorContents(PEGTransfo
 	if (!col_id_dot || col_id_dot->empty()) {
 		return any_operator_literal;
 	}
-	return absl::StrCat(absl::StrJoin(*col_id_dot, "."), ".", any_operator_literal);
+	return absl::StrCat(absl::StrJoin(*col_id_dot, ".", SQLIdentifierFormatter()), ".", any_operator_literal);
 }
 
 std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(PEGTransformer &transformer,
@@ -1795,12 +1695,7 @@ PEGTransformerFactory::TransformBitwiseExpression(PEGTransformer &transformer,
 	}
 	transformer.AddDepth(bitwise_expression_tail->size());
 	for (auto &bit_expr : *bitwise_expression_tail) {
-		std::vector<std::unique_ptr<ParsedExpression>> bit_children;
-		bit_children.push_back(std::move(expr));
-		bit_children.push_back(std::move(bit_expr.expression));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(std::move(bit_expr.op)), std::move(bit_children));
-		func_expr->IsOperatorMutable() = true;
-		expr = std::move(func_expr);
+		expr = InfixCall(bit_expr.op, std::move(expr), std::move(bit_expr.expression));
 	}
 	return expr;
 }
@@ -1815,15 +1710,10 @@ PEGTransformerFactory::TransformAdditiveExpression(PEGTransformer &transformer,
 	}
 	transformer.AddDepth(additive_expression_tail->size());
 	for (auto &term_expr : *additive_expression_tail) {
-		std::vector<std::unique_ptr<ParsedExpression>> term_children;
-		term_children.push_back(std::move(expr));
-		term_children.push_back(std::move(term_expr.expression));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(std::move(term_expr.op)), std::move(term_children));
-		func_expr->IsOperatorMutable() = true;
+		expr = InfixCall(term_expr.op, std::move(expr), std::move(term_expr.expression));
 		if (term_expr.query_location.IsValid()) {
-			transformer.SetQueryLocation(*func_expr, term_expr.query_location);
+			transformer.SetQueryLocation(*expr, term_expr.query_location);
 		}
-		expr = std::move(func_expr);
 	}
 	return expr;
 }
@@ -1837,16 +1727,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformMultiplicative
 	}
 	transformer.AddDepth(multiplicative_expression_tail->size());
 	for (auto &factor_expr : *multiplicative_expression_tail) {
-		auto factor = std::move(factor_expr.op);
-		if (factor == "/" && transformer.options.integer_division) {
-			factor = "//";
-		}
-		std::vector<std::unique_ptr<ParsedExpression>> factor_children;
-		factor_children.push_back(std::move(expr));
-		factor_children.push_back(std::move(factor_expr.expression));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(std::move(factor)), std::move(factor_children));
-		func_expr->IsOperatorMutable() = true;
-		expr = std::move(func_expr);
+		const auto symbol = factor_expr.op == "/" ? DivisionSymbol(transformer) : std::string_view(factor_expr.op);
+		expr = InfixCall(symbol, std::move(expr), std::move(factor_expr.expression));
 	}
 	return expr;
 }
@@ -1860,13 +1742,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExponentiation
 	}
 	transformer.AddDepth(exponentiation_expression_tail->size());
 	for (auto &exponent_expr : *exponentiation_expression_tail) {
-		std::vector<std::unique_ptr<ParsedExpression>> exponent_children;
-		exponent_children.push_back(std::move(expr));
-		exponent_children.push_back(std::move(exponent_expr.expression));
-		auto func_expr =
-		    std::make_unique<FunctionExpression>(Identifier(std::move(exponent_expr.op)), std::move(exponent_children));
-		func_expr->IsOperatorMutable() = true;
-		expr = std::move(func_expr);
+		expr = InfixCall(exponent_expr.op, std::move(expr), std::move(exponent_expr.expression));
 	}
 	return expr;
 }
@@ -2026,13 +1902,11 @@ static std::unique_ptr<ParsedExpression> FinalizePrefixOperators(PEGTransformer 
 		}
 		std::vector<std::unique_ptr<ParsedExpression>> children;
 		children.push_back(std::move(expr));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(prefix), std::move(children));
-		func_expr->IsOperatorMutable() = true;
+		expr = TransformOperatorFunction(prefix, std::move(children));
 		if (locate_operators) {
 			const auto start = prefix_children[i - 1].get().GetLocation().Start();
-			func_expr->SetQueryLocation(QueryLocation(start, rule_location.End() - start));
+			expr->SetQueryLocation(QueryLocation(start, rule_location.End() - start));
 		}
-		expr = std::move(func_expr);
 	}
 	return expr;
 }
@@ -2256,9 +2130,15 @@ PEGTransformerFactory::TransformDotMethodOperator(PEGTransformer &transformer,
 	return method_expression;
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDotColumnOperator(PEGTransformer &transformer,
-                                                                               const std::string &col_label) {
-	return ConstantExpression::String(col_label);
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformDotColumnOperator(PEGTransformer& transformer,
+                                                  const std::string& col_label,
+                                                  optional_idx location) {
+  const auto& tokens = transformer.token_iterator;
+  const auto dot = TokenAt(tokens, location.GetIndex());
+  auto field = ConstantExpression::String(col_label);
+  field->any_case = HasQuotes(tokens.GetToken(dot + 1)) ? 0 : 1;
+  return field;
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDotStarOperator(PEGTransformer &transformer) {
@@ -2424,9 +2304,11 @@ PEGTransformerFactory::TransformStarExpression(
   const std::optional<qualified_column_set_t>& exclude_list,
   std::optional<identifier_map_t<std::unique_ptr<ParsedExpression>>>
     replace_list,
-  const std::optional<qualified_column_map_t<std::string>>& rename_list) {
+  const std::optional<qualified_column_map_t<std::string>>& rename_list,
+  optional_idx location) {
   auto result = std::make_unique<StarExpression>();
   if (star_qualifier_list) {
+    result->any_case = PartsInAnyCase(transformer.token_iterator, location);
     if (star_qualifier_list->size() > 1) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Did not expect more than one column in front "
@@ -2935,7 +2817,8 @@ PEGTransformerFactory::TransformSubstringSimilar(PEGTransformer &transformer, st
 	similar_args.push_back(std::move(expression_2));
 	std::vector<std::unique_ptr<ParsedExpression>> regex_args;
 	regex_args.push_back(std::move(expression));
-	regex_args.push_back(SimilarToPattern(transformer, std::move(similar_args)));
+	regex_args.push_back(FunctionExpression::SimilarPattern(std::move(similar_args)));
+	transformer.AddDepth(2);
 	return std::make_unique<FunctionExpression>(Identifier("substring"), std::move(regex_args));
 }
 

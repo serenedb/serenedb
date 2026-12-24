@@ -37,7 +37,7 @@ SET temp_directory = NULL
 
 
 query
-SELECT current_setting('pg_statement_timeout_millis') IS NULL AS no_timeout, current_setting('temp_directory') = '' AS no_temp_directory;
+SELECT current_setting('pg_statement_timeout_millis') = '' AS no_timeout, current_setting('temp_directory') = '' AS no_temp_directory;
 ----
 no_timeout	no_temp_directory
 t	t

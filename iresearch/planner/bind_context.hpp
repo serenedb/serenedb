@@ -47,6 +47,7 @@
 namespace duckdb {
 
 class Binder;
+class ExpressionBinder;
 class PositionalReferenceExpression;
 class StarExpression;
 
@@ -64,13 +65,27 @@ struct UsingColumnSet {
   bool has_name = true;
 };
 
+struct StarItem {
+  const QualifiedName& table;
+  const Identifier& column;
+  const Binding* binding = nullptr;
+  idx_t position = 0;
+  const UsingColumnSet* merged = nullptr;
+  bool is_merged = false;
+};
+
 struct StarColumn {
   std::unique_ptr<ParsedExpression> expression;
   ColumnSource source;
 };
 
+struct FoundColumn {
+  optional_ptr<Binding> table;
+  Identifier name;
+};
+
 struct NearestTable {
-  const Binder* binder = nullptr;
+  Binder* binder = nullptr;
   Binding* only = nullptr;
 };
 
@@ -78,6 +93,10 @@ class BindContext {
  public:
   explicit BindContext(Binder& binder) : binder(binder) {}
 
+  bool Knows(const Identifier& column) const;
+  FoundColumn FindColumn(const SoughtColumn& sought, QueryLocation location);
+  Identifier OtherSpelling(const SoughtColumn& sought, QueryLocation location,
+                           const QualifiedNameView& table = QualifiedName{});
   optional_ptr<Binding> GetMatchingBinding(const SoughtColumn& sought,
                                            QueryLocation location);
   std::vector<std::reference_wrapper<Binding>> GetMatchingBindings(
@@ -86,6 +105,8 @@ class BindContext {
 
   BindResult BindColumn(ColumnRefExpression& colref, idx_t depth);
   Identifier GetColumnDisplayName(const ColumnRefExpression& colref);
+  Identifier ShownName(const ParsedExpression& item, Identifier written);
+  ColumnSource SourceOf(const ColumnRefExpression& column);
   std::unique_ptr<ColumnRefExpression> TryPositionToColumn(
     const PositionalReferenceExpression& ref, idx_t& count);
   std::unique_ptr<ColumnRefExpression> PositionToColumn(
@@ -107,14 +128,12 @@ class BindContext {
                         std::vector<ColumnIndex>& bound_column_ids,
                         virtual_column_map_t virtual_columns,
                         std::vector<column_t> row_id_columns = {});
-  void AddSubquery(TableIndex index, const Identifier& alias,
-                   const std::vector<Identifier>& column_aliases,
-                   BoundStatement& subquery);
+  Binding& AddSubquery(TableIndex index, const Identifier& alias,
+                       const std::vector<Identifier>& column_aliases,
+                       BoundStatement& subquery);
   void AddGenericBinding(TableIndex index, const Identifier& alias,
                          const std::vector<Identifier>& names,
                          const std::vector<LogicalType>& types);
-  void AddColumnAlias(TableIndex index, const Identifier& column_alias,
-                      column_t column_index);
 
   optional_ptr<CTEBinding> GetCTEBinding(const QualifiedName& name);
   void AddCTEBinding(TableIndex index, const Identifier& name,
@@ -144,7 +163,19 @@ class BindContext {
 
   void BeginFromItem() { from_item_counter++; }
 
+  void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
+  std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,
+                                               ExpressionBinder* reader);
+
  private:
+  struct RowMark {
+    TableIndex table;
+    Identifier alias;
+  };
+
+  std::vector<StarColumn> ApplyLists(const StarExpression& star,
+                                     std::span<const StarItem> items,
+                                     std::span<const Identifier> path);
   optional_ptr<Binding> FindInScopes(
     absl::FunctionRef<optional_ptr<Binding>(BindContext&)> find);
   [[noreturn]] void ThrowAmbiguous(const QualifiedNameView& table) const;
@@ -158,6 +189,8 @@ class BindContext {
   InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier>
     using_columns;
   std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
+  std::vector<LogicalOperator*> plans;
+  std::vector<RowMark> row_marks;
 };
 
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set);
@@ -171,6 +204,7 @@ ColumnNames NamesOf(const BoundStatement& statement);
 bool MakeDistinct(std::vector<Identifier>& names);
 void NameColumns(BoundStatement& statement, const ColumnNames& names);
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
-                             std::span<const Identifier> column_aliases);
+                             std::span<const Identifier> column_aliases,
+                             idx_t more_columns = 0);
 
 }  // namespace duckdb

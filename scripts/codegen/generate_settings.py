@@ -75,11 +75,11 @@ class Setting:
                 ("to_shown", "ToShown", "Value", "const Value& stored"),
             ]
         result = []
+        if self.generic and "reads_as" in spec:
+            result.append(("number", "Number", "uint64_t", "const Value& value"))
+        if spec.get("on_callbacks"):
+            result.append(("set_callback", "OnSet", "void", "SettingCallbackInfo& info, Value& input"))
         if self.generic:
-            if "reads_as" in spec:
-                result.append(("number", "Number", "uint64_t", "const Value& value"))
-            if spec.get("on_callbacks"):
-                result.append(("set_callback", "OnSet", "void", "SettingCallbackInfo& info, Value& input"))
             return result
         resets = spec.get("resets", [])
         if "global" in spec["scope"]:

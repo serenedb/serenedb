@@ -31,11 +31,16 @@ SELECT * FROM test
 12	13	5
 
 #Using VALUES with not enough values - cant rely on DEFAULT here
+onlyif duckdb
 statement error
 INSERT INTO test VALUES (22)
 ----
 <REGEX>:.*table "test" has 2 columns.*
 
+
+skipif duckdb
+statement ok
+INSERT INTO test VALUES (22)
 
 #Using VALUES correctly
 statement ok
@@ -45,7 +50,13 @@ INSERT INTO test VALUES (22, 10);
 statement error
 INSERT INTO test VALUES (22, 10, 10)
 ----
-<REGEX>:.*table "test" has 2 columns.*
+<REGEX>:.*(table "test" has 2 columns|cannot insert a non-DEFAULT value into column "bar").*
+
+
+statement error
+INSERT INTO test VALUES (22, 10, 10, 10)
+----
+<REGEX>:.*table "test" has (2|3) columns.*
 
 
 statement ok

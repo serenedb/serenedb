@@ -81,9 +81,8 @@ class TpcFunctions final {
     for (auto& signature :
          {FunctionSignature(), FunctionSignature().AddPositionalOnly(
                                  "scale_factor", LogicalType::DOUBLE)}) {
-      auto function =
-        ListingFunction<kQueryColumns, ListQueries, BindScale>(queries,
-                                                               signature);
+      auto function = ListingFunction<kQueryColumns, ListQueries, BindScale>(
+        queries, signature);
       function.GetSignature().WithTypedKwargs("options", AddScale);
       query_functions.AddFunction(std::move(function));
     }

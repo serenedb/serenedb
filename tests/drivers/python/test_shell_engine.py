@@ -119,6 +119,13 @@ def test_one_thread_reads_parquet(tmp_path: Path) -> None:
     ) == [["n", "s"], ["10000", "49995000"]]
 
 
+def test_one_thread_finishes_the_background_work() -> None:
+    assert _rows(
+        "SET GLOBAL threads = 1;\n"
+        "CREATE TABLE t AS SELECT 1 AS i;\n"
+        "SELECT count(*) AS n FROM t;\n") == [["n"], ["1"]]
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 

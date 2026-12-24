@@ -119,7 +119,10 @@ std::unique_ptr<duckdb::Expression> BindInputExpression(
     binder->GenerateTableIndex(), duckdb::Identifier{owner},
     {duckdb::Identifier{kInputColumn}}, {input});
   duckdb::RowBinder row{
-    *binder, ctx, {.one = "an SQL stage", .all = "SQL stages"}};
+    *binder,
+    ctx,
+    {.one = "an SQL stage", .all = "SQL stages", .stored = true},
+  };
   std::unique_ptr<duckdb::Expression> bound;
   try {
     bound = row.BindOverRow(parsed);
@@ -378,9 +381,8 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
   duckdb::MemoryStream stream;
   duckdb::BinarySerializer::Serialize(*bound, stream);
   return {
-    .expression = std::make_shared<BoundSqlExpression>(
-      std::string{reinterpret_cast<const char*>(stream.GetData()),
-                  stream.GetPosition()}),
+    .expression = std::make_shared<BoundSqlExpression>(std::string{
+      reinterpret_cast<const char*>(stream.GetData()), stream.GetPosition()}),
     .type = bound->GetReturnType(),
   };
 }

@@ -15,7 +15,7 @@ INSERT OR IGNORE INTO w (i) SELECT 5, 6;
 statement error expected 2 columns but 1 values were supplied
 INSERT OR IGNORE INTO w (i, j) SELECT 5;
 
-statement error table "w" has 2 columns but 3 values were supplied
+statement error cannot insert a non-DEFAULT value into column "g"
 INSERT OR IGNORE INTO w SELECT 5, 6, 7;
 
 statement error cannot insert a non-DEFAULT value into column "g"

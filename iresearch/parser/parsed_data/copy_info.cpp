@@ -69,14 +69,13 @@ bool CopyInfo::Equals(const CopyInfo& other) const {
          ParsedExpression::Equals(file_path_expression,
                                   other.file_path_expression) &&
          ParsedExpression::Equals(where_clause, other.where_clause) &&
-         absl::c_all_of(parsed_options,
-                        [&](const auto& option) {
-                          const auto it =
-                            other.parsed_options.find(option.first);
-                          return it != other.parsed_options.end() &&
-                                 ParsedExpression::Equals(option.second,
-                                                          it->second);
-                        }) &&
+         absl::c_all_of(
+           parsed_options,
+           [&](const auto& option) {
+             const auto it = other.parsed_options.find(option.first);
+             return it != other.parsed_options.end() &&
+                    ParsedExpression::Equals(option.second, it->second);
+           }) &&
          (select_statement
             ? select_statement->Equals(other.select_statement.get())
             : !other.select_statement);
@@ -122,10 +121,12 @@ std::unique_ptr<QueryNode> CopyInfo::TakeSource() {
   rows->from_table = std::make_unique<BaseTableRef>(table);
   rows->select_list.reserve(std::max<size_t>(select_list.size(), 1));
   for (const auto& column : select_list) {
-    rows->select_list.push_back(std::make_unique<ColumnRefExpression>(column));
+    rows->select_list.push_back(ColumnRefExpression::Listed(column));
   }
   if (rows->select_list.empty()) {
-    rows->select_list.push_back(std::make_unique<StarExpression>());
+    auto star = std::make_unique<StarExpression>();
+    star->SkipGenerated();
+    rows->select_list.push_back(std::move(star));
   }
   return rows;
 }

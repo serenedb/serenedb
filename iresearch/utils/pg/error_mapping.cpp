@@ -162,10 +162,11 @@ SqlErrorData DuckErrorToSqlData(const duckdb::ErrorData& error) {
   const bool interrupted = error.Type() == duckdb::ExceptionType::INTERRUPT;
   SqlErrorData data{
     .errcode = DuckExceptionToErrcode(error),
-    .errmsg = !interrupted ? error.RawMessage()
-              : error.RawMessage() == "Query exceeded maximum execution time"
-                ? "canceling statement due to statement timeout"
-                : "canceling statement due to user request",
+    .errmsg =
+      !interrupted ? error.RawMessage()
+      : error.RawMessage() == duckdb::InterruptException::TIMEOUT_MESSAGE
+        ? "canceling statement due to statement timeout"
+        : "canceling statement due to user request",
   };
   // PG's error Position is a 1-based offset into the query; DuckDB records a
   // 0-based one in extra_info["position"].
@@ -218,6 +219,9 @@ SqlErrorData ToSqlError(const duckdb::ErrorData& error) {
 void ThrowWithContext(std::string_view context, const std::exception& exception,
                       std::source_location location) {
   auto error = ToSqlError(exception);
+  if (error.errcode == ERRCODE_QUERY_CANCELED) {
+    throw;
+  }
   error.errmsg = absl::StrCat(context, ": ", error.errmsg);
   error.cursorpos = -1;
   throw irs::SqlException{std::move(error), location};

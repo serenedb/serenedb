@@ -84,10 +84,10 @@ std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs
 }
 
 std::optional<std::string_view> IcebergUtils::RelativeTo(std::string_view location, std::string_view path) {
-	if (absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) && absl::ConsumePrefix(&path, "/")) {
-		return path;
+	if (!absl::ConsumePrefix(&path, absl::StripSuffix(location, "/")) || !absl::StartsWith(path, "/")) {
+		return std::nullopt;
 	}
-	return std::nullopt;
+	return path.substr(std::min(path.find_first_not_of('/'), path.size()));
 }
 
 std::string IcebergUtils::GetFullPath(std::string_view iceberg_path, std::string_view recorded_location,

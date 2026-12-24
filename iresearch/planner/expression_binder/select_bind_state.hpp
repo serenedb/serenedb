@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/name_lookup.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -21,15 +22,15 @@ namespace duckdb {
 //! Bind state during a SelectNode
 struct SelectBindState {
 	// Mapping of (alias -> index) and a mapping of (Expression -> index) for the SELECT list
-	identifier_map_t<idx_t> alias_map;
-	identifier_map_t<idx_t> name_map;
+	NameIndex alias_map;
+	NameIndex name_map;
 	parsed_expression_map_t<idx_t> projection_map;
 	//! The original unparsed expressions. This is exported after binding, because the binding might change the
 	//! expressions (e.g. when a * clause is present)
 	std::vector<std::unique_ptr<ParsedExpression>> original_expressions;
 	std::vector<std::unique_ptr<ParsedExpression>> unbound_groups;
 	parsed_expression_map_t<ProjectionIndex> group_map;
-	identifier_map_t<ProjectionIndex> group_alias_map;
+	NameIndex group_alias_map;
 	irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex> collated_groups;
 	irs::containers::NodeHashSet<idx_t> used_group_aliases;
 	std::vector<ColumnSource> sources;
@@ -38,8 +39,9 @@ public:
 	idx_t PlaceOf(idx_t position) const;
 	idx_t ItemAt(Binder &binder, idx_t position) const;
 	void NoteItem(Binder &binder, idx_t item) const;
-	optional_idx FindAlias(Binder &binder, const Identifier &name) const;
-	optional_idx FindOutput(Binder &binder, const Identifier &name) const;
+	bool HasAlias(const ColumnRefExpression &written) const;
+	NameMatch FindAlias(Binder &binder, const ColumnRefExpression &written) const;
+	NameMatch FindOutput(Binder &binder, const ColumnRefExpression &written, NameCase name_case) const;
 	std::unique_ptr<ParsedExpression> BindAlias(idx_t index);
 	void ReferenceAlias(idx_t index);
 	bool IsExpandedColumn(idx_t index) const {
@@ -57,6 +59,9 @@ public:
 	ProjectionIndex GetFinalIndex(idx_t index) const;
 
 private:
+	NameMatch FindItem(Binder &binder, const NameIndex &names, const ColumnRefExpression &written,
+	                   NameCase name_case) const;
+
 	//! The set of referenced aliases
 	irs::containers::NodeHashSet<idx_t> referenced_aliases;
 	//! The set of expressions that is volatile

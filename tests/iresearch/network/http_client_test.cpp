@@ -557,6 +557,28 @@ TEST(HttpClientTest, ReadsOptionsFromSettings) {
   EXPECT_FALSE(absl::StrContains(response.body, "X-Two:\r\n"));
 }
 
+TEST(HttpClientTest, TakesLimitsLongerThanTheClock) {
+  duckdb::Connection connection;
+  for (const std::string_view setting :
+       {"http_timeout", "http_connect_timeout_ms", "http_retry_wait_ms"}) {
+    const auto result = connection.Query(
+      absl::StrCat("SET ", setting, " = 18446744073709551615"));
+    ASSERT_FALSE(result->HasError()) << result->GetError();
+  }
+  duckdb::ClientContextFileOpener opener{*connection.context};
+  const auto options = ReadOptions(&opener);
+  static constexpr std::chrono::hours kYear{365 * 24};
+  EXPECT_GT(options.timeout, kYear);
+  EXPECT_GT(options.connect_timeout, kYear);
+  EXPECT_GT(options.retry_wait, kYear);
+
+  Server server{
+    [](const std::string&, const std::string&) { return Reply{Ok("hello")}; }};
+  const auto response = Fetch({.url = server.Url("/")}, options);
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "hello");
+}
+
 TEST(HttpClientTest, KeepsCredentialsOnlyWithinTheOrigin) {
   std::mutex mutex;
   std::string away;

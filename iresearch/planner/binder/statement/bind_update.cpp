@@ -94,7 +94,7 @@ void Binder::BindAssignments(
     }
     assigned.Add(target, column, BindValue(target, column, std::move(value)));
   }
-  NoteWritten(target, columns);
+  NoteWritten(target, columns, set.columns);
   RequireColumns(target, sdb::catalog::AclMode::Update, columns);
   BindGeneratedColumns(target, get, assigned);
 }
@@ -126,8 +126,7 @@ BoundStatement Binder::Bind(UpdateStatement& statement) {
 BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   auto scan = BindTarget(*node.table, TableRefUse::DML_TARGET);
   const auto target = TargetOf(scan, *node.table, "update");
-  if (auto expanded =
-        TryExpandTriggers(node, target, TriggerEventType::UPDATE_EVENT)) {
+  if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }
   const auto& get = scan.plan->Cast<LogicalGet>();
@@ -172,7 +171,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   };
   BindAssignments(*node.set_info, target, get, root, assigned);
   update->update_column_count = update->columns.size();
-  RequireCalls(target, update->columns);
+  RequireIndexCalls(target, update->columns);
   const bool rewrites =
     BindUpdatedRow(target, get, update->return_chunk, assigned);
   update->update_is_del_and_insert = rewrites || captures;
@@ -191,9 +190,8 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   }
   const auto index = update->table_index;
   auto returned = target.RowColumns();
-  auto result =
-    BindReturning(std::move(node.returning_list),
-                  WrittenRows(node, target, index, returned, {}));
+  auto result = BindReturning(std::move(node.returning_list),
+                              WrittenRows(node, target, index, returned));
   if (captures) {
     for (size_t i = 0; i < target.rows.size(); ++i) {
       const auto& column = target.columns[target.rows[i]];

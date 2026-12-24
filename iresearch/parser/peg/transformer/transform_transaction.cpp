@@ -7,14 +7,21 @@ std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformBeginTransaction(PEGTransformer &transformer, const bool &has_result,
                                                  const std::optional<TransactionIsolationLevel> &isolation_level_clause,
                                                  const std::optional<TransactionModifierType> &read_or_write,
-                                                 const bool &has_result_1) {
-	// has_result_1 is the optional [NOT] DEFERRABLE clause: only meaningful in PG
-	// for SERIALIZABLE READ ONLY (rejected upfront here), so it is a parse-only no-op.
+                                                 const std::optional<bool> &deferrable_clause) {
 	return std::make_unique<TransactionStatement>(TransactionInfo {
 	    .type = TransactionType::BEGIN_TRANSACTION,
 	    .modifier = read_or_write.value_or(TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER),
 	    .isolation_level = isolation_level_clause.value_or(TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION),
+	    .deferrable = deferrable_clause,
 	});
+}
+
+bool PEGTransformerFactory::TransformDeferrable(PEGTransformer &transformer) {
+	return true;
+}
+
+bool PEGTransformerFactory::TransformNotDeferrable(PEGTransformer &transformer) {
+	return false;
 }
 
 // IsolationLevelClause <- 'ISOLATION' 'LEVEL' IsolationLevel

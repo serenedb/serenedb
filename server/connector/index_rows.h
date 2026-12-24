@@ -48,6 +48,13 @@ duckdb::BoundStatement BindRowsOf(duckdb::Binder& binder,
                                   const catalog::Object& view);
 duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan);
 
+struct SourceUse {
+  bool alone = true;
+  bool row_by_row = true;
+};
+
+SourceUse UseOfSource(const duckdb::LogicalOperator& plan) noexcept;
+
 std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
                                        const catalog::Object& view,
                                        const catalog::Object& index,

@@ -42,19 +42,6 @@ const ConfigurationOption& StoredAs(const ConfigurationOption& option) {
   return option.to_stored ? RuntimeConfig::GetOptions()[option.stored_as] : option;
 }
 
-void CheckLock(const ConfigurationOption* option, std::string_view name) {
-  const auto& config = irs::Runtime::Get().Config();
-  if (!Settings::Get<LockConfigurationSetting>(config) ||
-      (option && (option->name == SearchPathSetting::Name ||
-                  option->name == SchemaSetting::Name ||
-                  config.options.allowed_configs.contains(option->index)))) {
-    return;
-  }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-                  ERR_MSG("Cannot change configuration option \"", name,
-                          "\" - the configuration has been locked"));
-}
-
 void RefuseInBlock(ClientContext& context, std::string_view name,
                    SetScope scope, std::string_view change) {
   if (scope == SetScope::GLOBAL && context.Session().InTransactionBlock()) {
@@ -65,9 +52,13 @@ void RefuseInBlock(ClientContext& context, std::string_view name,
   }
 }
 
+bool LivesInSession(const ConfigurationOption& option) {
+  return option.get_local && option.survives_rollback;
+}
+
 Value OwnValue(const ClientContext& context,
                const ConfigurationOption& option) {
-  if (option.get_local) {
+  if (LivesInSession(option)) {
     return option.get_local(context);
   }
   const auto* own = context.config.user_settings.Find(option.index);
@@ -83,29 +74,45 @@ void NoteChange(ClientContext& context, const ConfigurationOption& option,
   }
 }
 
-void Store(ClientContext& context, const ConfigurationOption& option,
-           SetScope scope, Value value) {
-  CheckLock(&option, option.name);
-  auto& config = irs::Runtime::Get().Config();
-  if (scope == SetScope::GLOBAL) {
-    config.SetOption(option, value, &context);
-    return;
-  }
-  NoteChange(context, option, scope);
-  if (option.set_local) {
-    option.set_local(context, value, scope);
-    return;
-  }
+void RunCallback(ClientContext& context, const ConfigurationOption& option,
+                 SetScope scope, Value& value, bool is_reset) {
   if (option.set_callback) {
     SettingCallbackInfo info{
-      .config = config,
+      .config = irs::Runtime::Get().Config(),
       .option = option,
       .context = &context,
       .scope = scope,
+      .is_reset = is_reset,
     };
     option.set_callback(info, value);
   }
-  context.config.user_settings.Set(option.index, std::move(value));
+}
+
+void Keep(ClientContext& context, const ConfigurationOption& option,
+          SetScope scope, Value value) {
+  if (option.set_local) {
+    option.set_local(context, value, scope);
+  }
+  if (!LivesInSession(option)) {
+    context.config.user_settings.Set(option.index, std::move(value));
+  }
+}
+
+void Forget(ClientContext& context, const ConfigurationOption& option,
+            SetScope scope) {
+  if (option.reset_local) {
+    option.reset_local(context, scope);
+  } else if (option.set_local) {
+    option.set_local(context, option.initial.value, scope);
+  }
+  context.config.user_settings.Clear(option.index);
+}
+
+void Store(ClientContext& context, const ConfigurationOption& option,
+           SetScope scope, Value value, bool is_reset) {
+  NoteChange(context, option, scope);
+  RunCallback(context, option, scope, value, is_reset);
+  Keep(context, option, scope, std::move(value));
 }
 
 void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
@@ -118,7 +125,7 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("parameter \"", name, "\" cannot be set globally"));
   }
-  CheckLock(nullptr, name);
+  Settings::CheckLock(context, name);
   auto& settings = context.config.custom_settings;
   const auto previous = settings.find(name);
   context.OnSettingChange(
@@ -129,47 +136,31 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
 
 void ResetOption(ClientContext& context, const ConfigurationOption& option,
                  SetScope scope) {
-  auto& config = irs::Runtime::Get().Config();
   if (scope == SetScope::GLOBAL) {
-    CheckLock(&option, option.name);
-    config.ResetOption(option, &context);
+    Settings::CheckLock(context, option.name);
+    irs::Runtime::Get().Config().ResetOption(option, &context);
     return;
   }
-  auto& session = context.config;
+  const auto& session = context.config;
+  if (!LivesInSession(option) && !session.user_settings.IsSet(option.index)) {
+    return;
+  }
   const auto kept = session.session_defaults.find(option.index);
   const bool has_default = kept != session.session_defaults.end();
-  if (!option.IsGeneric() && (has_default || !option.reset_local)) {
-    const auto& value = has_default ? kept->second : option.initial.value;
-    if (!Value::NotDistinctFrom(OwnValue(context, option), value)) {
-      Store(context, option, scope, value);
-    }
+  if (!has_default ||
+      !Value::NotDistinctFrom(OwnValue(context, option), kept->second)) {
+    Settings::CheckLock(context, option.name);
+  } else if (!option.set_callback) {
     return;
-  }
-  if (option.IsGeneric() && !session.user_settings.IsSet(option.index)) {
-    return;
-  }
-  CheckLock(&option, option.name);
-  NoteChange(context, option, scope);
-  if (option.reset_local) {
-    option.reset_local(context, scope);
-    return;
-  }
-  auto value = has_default ? kept->second : option.initial.value;
-  if (option.set_callback) {
-    SettingCallbackInfo info{
-      .config = config,
-      .option = option,
-      .context = &context,
-      .scope = scope,
-      .is_reset = true,
-    };
-    option.set_callback(info, value);
   }
   if (has_default) {
-    session.user_settings.Set(option.index, std::move(value));
-  } else {
-    session.user_settings.Clear(option.index);
+    Store(context, option, scope, kept->second, /*is_reset=*/true);
+    return;
   }
+  NoteChange(context, option, scope);
+  auto value = option.initial.value;
+  RunCallback(context, option, scope, value, /*is_reset=*/true);
+  Forget(context, option, scope);
 }
 
 }  // namespace
@@ -270,6 +261,19 @@ Value Settings::ResetValue(const ClientContext& context,
   return option.get_global ? option.get_global(config) : option.initial.value;
 }
 
+bool Settings::IsOfSession(const ClientContext& context,
+                           const ConfigurationOption& option,
+                           const Value& shown) {
+  const auto& stored = StoredAs(option);
+  if (!LivesInSession(stored) &&
+      !context.config.user_settings.IsSet(stored.index)) {
+    return false;
+  }
+  const auto own = LivesInSession(stored) ? shown : OwnValue(context, stored);
+  return stored.IsGeneric() ||
+         !Value::NotDistinctFrom(own, ResetValue(context, stored));
+}
+
 SetScope Settings::ScopeOf(const ConfigurationOption& option,
                            std::string_view name, SetScope scope) {
   const bool global = option.scope == SettingScopeTarget::GLOBAL_ONLY ||
@@ -286,6 +290,22 @@ SetScope Settings::ScopeOf(const ConfigurationOption& option,
               scope == SetScope::GLOBAL ? "globally" : "locally"));
   }
   return scope;
+}
+
+void Settings::CheckLock(const ClientContext& context, std::string_view name) {
+  const auto& config = irs::Runtime::Get().Config();
+  if (!Get<LockConfigurationSetting>(config) || context.Session().Starting()) {
+    return;
+  }
+  const auto* option = RuntimeConfig::GetOptionByName(name);
+  if (option && (option->name == SearchPathSetting::Name ||
+                 option->name == SchemaSetting::Name ||
+                 config.options.allowed_configs.contains(option->index))) {
+    return;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                  ERR_MSG("Cannot change configuration option \"", name,
+                          "\" - the configuration has been locked"));
 }
 
 void Settings::Change(ClientContext& context, std::string_view name,
@@ -309,17 +329,35 @@ void Settings::Change(ClientContext& context, std::string_view name,
   if (option->to_stored) {
     input = option->to_stored(input);
   }
-  Store(context, StoredAs(*option), scope, std::move(input));
+  const auto& stored = StoredAs(*option);
+  CheckLock(context, stored.name);
+  if (scope == SetScope::GLOBAL) {
+    irs::Runtime::Get().Config().SetOption(stored, input, &context);
+  } else {
+    Store(context, stored, scope, std::move(input), /*is_reset=*/false);
+  }
+}
+
+void Settings::SetAgain(ClientContext& context, std::string_view name,
+                        const Value& value) {
+  const auto& option = *RuntimeConfig::GetOptionByName(name);
+  CheckLock(context, option.name);
+  Store(context, option, SetScope::SESSION, value, /*is_reset=*/true);
 }
 
 void Settings::Reset(ClientContext& context, std::string_view name,
                      SetScope scope, const sdb::catalog::RoleAccess* check_as) {
   const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
-    const auto& defaults = context.config.custom_defaults;
-    const auto kept = defaults.find(name);
-    StoreCustom(context, name, scope,
-                kept == defaults.end() ? Value{} : kept->second);
+    const auto& session = context.config;
+    const auto own = session.custom_settings.find(name);
+    const auto kept = session.custom_defaults.find(name);
+    const bool has_default = kept != session.custom_defaults.end();
+    if (scope == SetScope::GLOBAL || !has_default ||
+        own == session.custom_settings.end() ||
+        !Value::NotDistinctFrom(own->second, kept->second)) {
+      StoreCustom(context, name, scope, has_default ? kept->second : Value{});
+    }
     return;
   }
   scope = ScopeOf(*option, name, scope);
@@ -370,21 +408,14 @@ void Settings::KeepAsDefault(ClientContext& context, std::string_view name) {
 
 void Settings::Restore(ClientContext& context, std::string_view name,
                        const Value& previous) {
-  auto& session = context.config;
   const auto* option = RuntimeConfig::GetOptionByName(name);
   if (!option) {
-    session.custom_settings.insert_or_assign(
+    context.config.custom_settings.insert_or_assign(
       name, previous.IsNull() ? Value{""} : previous);
-  } else if (!option->IsGeneric()) {
-    if (previous.IsNull() && option->reset_local) {
-      option->reset_local(context, SetScope::SESSION);
-    } else {
-      option->set_local(context, previous, SetScope::SESSION);
-    }
-  } else if (previous.IsNull()) {
-    session.user_settings.Clear(option->index);
+  } else if (previous.type().id() == LogicalTypeId::SQLNULL) {
+    Forget(context, *option, SetScope::SESSION);
   } else {
-    session.user_settings.Set(option->index, previous);
+    Keep(context, *option, SetScope::SESSION, previous);
   }
 }
 
@@ -395,13 +426,35 @@ Value Settings::FormatDisplayValue(ClientContext& context, const Value& value) {
   return value.CastAs(context, LogicalType::VARCHAR);
 }
 
-std::string Settings::CurrentText(ClientContext& context,
-                                  std::string_view name) {
+std::optional<std::string> Settings::ShownText(ClientContext& context,
+                                               std::string_view name,
+                                               const Value& value) {
+  if (!value.IsNull()) {
+    return FormatDisplayValue(context, value).ToString();
+  }
+  return IsValidCustomName(name) ? std::nullopt
+                                 : std::optional{std::string{}};
+}
+
+std::optional<std::string> Settings::FindText(
+  ClientContext& context, const sdb::catalog::RunScope* scope,
+  std::string_view name) {
   Value value;
-  if (!context.TryGetCurrentSetting(name, value)) {
+  if (!context.TryGetCurrentSetting(scope, name, value) &&
+      !RuntimeConfig::GetOptionByName(name)) {
+    return std::nullopt;
+  }
+  return ShownText(context, name, value);
+}
+
+std::string Settings::CurrentText(ClientContext& context,
+                                  const sdb::catalog::RunScope* scope,
+                                  std::string_view name) {
+  auto text = FindText(context, scope, name);
+  if (!text) {
     ThrowUnrecognized(context, name);
   }
-  return FormatDisplayValue(context, value).ToString();
+  return *std::move(text);
 }
 
 Identifier Settings::PathName(const std::vector<Identifier>& path) {

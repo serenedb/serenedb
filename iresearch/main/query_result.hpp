@@ -16,7 +16,6 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
@@ -94,22 +93,18 @@ class QueryResult : public BaseQueryResult {
 public:
 	//! Creates the handle of a freshly submitted query
 	DUCKDB_API QueryResult(std::shared_ptr<ClientContext> context, PreparedStatementData &statement,
-	                       std::vector<LogicalType> types, ClientProperties client_properties,
-	                       std::shared_ptr<BufferedData> buffer);
+	                       std::vector<LogicalType> types, std::shared_ptr<BufferedData> buffer);
 	//! Creates a detached result over an existing, finalized collection
 	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<Identifier> names,
-	                       std::unique_ptr<ColumnDataCollection> collection, ClientProperties client_properties);
+	                       std::unique_ptr<ColumnDataCollection> collection);
 	//! Creates a detached result over an existing, finalized retained collection of any format
 	DUCKDB_API QueryResult(StatementType statement_type, StatementProperties properties, std::vector<LogicalType> types,
 	                       std::vector<Identifier> names, std::unique_ptr<RetainedResultCollection> collection,
-	                       std::shared_ptr<ResultFormat> format, std::shared_ptr<ResultFormatGlobalState> format_state,
-	                       ClientProperties client_properties);
+	                       std::shared_ptr<ResultFormat> format, std::shared_ptr<ResultFormatGlobalState> format_state);
 	//! Creates an unsuccessful query result with error condition
 	DUCKDB_API explicit QueryResult(ErrorData error);
 	DUCKDB_API ~QueryResult() override;
 
-	//! Properties from the client context
-	ClientProperties client_properties;
 	//! The next result (if any)
 	std::unique_ptr<QueryResult> next;
 
@@ -243,8 +238,6 @@ private:
 	bool IsCollected() const {
 		return collection != nullptr;
 	}
-	//! A result without a buffer is in the chunk format, with a state built from its own metadata
-	void InitializeChunkFormatState();
 	//! Takes the rows only: the handle already holds the format and state its buffer settled at submission
 	void AdoptCollected(QueryResult &produced);
 	DUCKDB_API void PrepareCollected(const char *expected);

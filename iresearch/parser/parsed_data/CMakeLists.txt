@@ -11,7 +11,10 @@ add_library_unity(
   pragma_info.cpp
   transaction_info.cpp
   vacuum_info.cpp
-  write_info.cpp)
+  write_info.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parsed_data>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parsed_data>
+    PARENT_SCOPE
+)

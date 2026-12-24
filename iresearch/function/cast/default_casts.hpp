@@ -208,6 +208,7 @@ struct BindCastInput {
 	CastFunctionSet &function_set;
 	optional_ptr<BindCastInfo> info;
 	optional_ptr<ClientContext> context;
+	optional_ptr<Binder> binder;
 	QueryLocation query_location;
 
 public:

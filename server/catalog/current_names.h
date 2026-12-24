@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <iresearch/common/identifier.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/parser/query_node.hpp>
@@ -50,5 +52,8 @@ std::unique_ptr<duckdb::ParsedExpression> WithCurrentNames(
 std::unique_ptr<duckdb::QueryNode> WithCurrentNames(
   const Printer& printer, const duckdb::QueryNode& tree,
   const Object* trigger = nullptr);
+std::unique_ptr<duckdb::QueryNode> WithOutputNames(
+  const Printer& printer, const duckdb::QueryNode& tree,
+  std::span<const duckdb::Identifier> names, size_t columns);
 
 }  // namespace sdb::catalog

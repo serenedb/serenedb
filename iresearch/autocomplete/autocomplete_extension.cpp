@@ -188,11 +188,16 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
     const auto aliases = RuntimeConfig::GetAliases();
     Candidates found;
     found.reserve(options.size() + aliases.size());
+    const auto add = [&](std::string_view name) {
+      found.emplace_back(std::string{name},
+                         SuggestionState::SUGGEST_SETTING_NAME, 0,
+                         CandidateType::LITERAL);
+    };
     for (const auto& option : options) {
-      found.emplace_back(option.name, SuggestionState::SUGGEST_SETTING_NAME);
+      add(option.name);
     }
     for (const auto& alias : aliases) {
-      found.emplace_back(alias.alias, SuggestionState::SUGGEST_SETTING_NAME);
+      add(alias.alias);
     }
     return found;
   }
@@ -214,22 +219,21 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
     directory = !directory.empty() ? files.ExpandPath(directory)
                 : is_absolute      ? "/"
                                    : ".";
-    files.ListFiles(directory, [&](const std::string& name,
-                                   bool is_directory) {
+    files.ListFiles(directory, [&](const std::string& name, bool is_directory) {
       static constexpr std::string_view kRead[] = {
         ".parquet", ".csv", ".tsv", ".csv.gz", ".tsv.gz", ".tbl",
       };
       const bool is_read = absl::c_any_of(kRead, [&](std::string_view each) {
         return absl::EndsWith(name, each);
       });
-      auto& candidate = found.emplace_back(
-        name,
-        is_directory ? SuggestionState::SUGGEST_DIRECTORY
-                     : SuggestionState::SUGGEST_FILE_NAME,
-        is_read                              ? 1
-        : is_directory && !name.starts_with('.') ? 2
-                                                 : 0,
-        CandidateType::LITERAL);
+      auto& candidate =
+        found.emplace_back(name,
+                           is_directory ? SuggestionState::SUGGEST_DIRECTORY
+                                        : SuggestionState::SUGGEST_FILE_NAME,
+                           is_read                                  ? 1
+                           : is_directory && !name.starts_with('.') ? 2
+                                                                    : 0,
+                           CandidateType::LITERAL);
       candidate.extra_char =
         is_directory ? files.PathSeparator(name).front() : '\'';
     });
@@ -297,10 +301,9 @@ struct StatementBindData final : TableFunctionData {
 const std::string& SqlArgument(const TableFunctionBindInput& input) {
   const auto& sql = input.inputs.front();
   if (sql.IsNull()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-      ERR_MSG(input.table_function.GetName().GetIdentifierName(),
-              " first parameter cannot be NULL"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                    ERR_MSG(input.table_function.GetName().GetIdentifierName(),
+                            " first parameter cannot be NULL"));
   }
   return StringValue::Get(sql);
 }
@@ -464,9 +467,8 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
     return config;
   }
   const auto refuse = [&](const auto&... text) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(function.GetIdentifierName(), ": ", text...));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(function.GetIdentifierName(), ": ", text...));
   };
   for (const auto& pair : MapValue::GetChildren(options)) {
     const auto& entry = StructValue::GetChildren(pair);
@@ -477,9 +479,8 @@ FormatterConfig ParseFormatterConfig(const Identifier& function,
         fast_float::chars_format::allow_leading_plus |
         fast_float::chars_format::skip_white_space};
       idx_t parsed = 0;
-      if (fast_float::from_chars_advanced(value.data(),
-                                          value.data() + value.size(), parsed,
-                                          kFormat)
+      if (fast_float::from_chars_advanced(
+            value.data(), value.data() + value.size(), parsed, kFormat)
             .ec != std::errc{}) {
         refuse(key, " must be a non-negative integer; got '", value, "'");
       }
@@ -511,8 +512,7 @@ std::unique_ptr<FunctionData> BindFormatSQL(BindScalarFunctionInput& input) {
   return data;
 }
 
-void FormatStatements(DataChunk& args, ExpressionState& state,
-                      Vector& result) {
+void FormatStatements(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& config = state.expr.Cast<BoundFunctionExpression>()
                          .BindInfo()
                          ->Cast<FormatSQLBindData>()

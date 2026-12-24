@@ -8,6 +8,6 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
+    "context": "user"
   }
 ]

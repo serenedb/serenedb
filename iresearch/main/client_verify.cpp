@@ -227,6 +227,9 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
 void ClientContext::StatementVerification(
   ClientContextLock& lock, std::unique_ptr<SQLStatement>& statement,
   const QueryParameters& parameters) {
+  if (statement->type == StatementType::LOGICAL_PLAN_STATEMENT) {
+    return;
+  }
   const auto verification = ArmedDebugStatementVerification();
   const auto selects = statement->type == StatementType::SELECT_STATEMENT;
   auto verified = [&] -> std::unique_ptr<SQLStatement> {
@@ -234,9 +237,7 @@ void ClientContext::StatementVerification(
       case DebugStatementVerification::NONE:
         return nullptr;
       case DebugStatementVerification::COPY_STATEMENT:
-        return statement->type == StatementType::LOGICAL_PLAN_STATEMENT
-                 ? nullptr
-                 : statement->Copy();
+        return statement->Copy();
       case DebugStatementVerification::REPARSE_STATEMENT:
         return Reparsed(*this, *statement);
       case DebugStatementVerification::SERIALIZE_STATEMENT:

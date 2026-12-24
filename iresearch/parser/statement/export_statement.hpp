@@ -39,15 +39,12 @@ class ExportStatement final
   explicit ExportStatement(std::unique_ptr<CopyInfo> copy)
     : copy{std::move(copy)} {}
   ExportStatement(const ExportStatement& other)
-    : StatementOf{other},
-      copy{other.copy->Copy()},
-      database{other.database} {}
+    : StatementOf{other}, copy{other.copy->Copy()}, database{other.database} {}
 
   std::string ToString() const final {
-    return absl::StrCat("EXPORT DATABASE ", database.ToString(),
-                        database.empty() ? "" : " TO ",
-                        SQLString::ToString(copy->file_path),
-                        copy->OptionsToString(), ";");
+    return absl::StrCat(
+      "EXPORT DATABASE ", database.ToString(), database.empty() ? "" : " TO ",
+      SQLString::ToString(copy->file_path), copy->OptionsToString(), ";");
   }
 
   std::unique_ptr<CopyInfo> copy;

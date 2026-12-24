@@ -139,7 +139,7 @@ ALTER SERVER analytics OWNER TO etl;
 
 ## Querying through a server
 
-A server behaves as a catalog. Reference remote objects with the server name in the catalog position:
+The name of a server stands where the name of a database does, in front of the schema:
 
 ```sql
 SELECT id, val FROM analytics.events.pageviews ORDER BY id;

@@ -40,7 +40,9 @@
 #include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <ranges>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -95,7 +97,8 @@ std::vector<Covered> GroupByDeletes(const IcebergObserve& observe) {
     for (const IcebergEqualityDeleteFile& file : deletes) {
       key.push_back(&file);
     }
-    const auto [group, added] = known.try_emplace(std::move(key), groups.size());
+    const auto [group, added] =
+      known.try_emplace(std::move(key), groups.size());
     if (added) {
       groups.push_back({.deletes = std::move(deletes)});
     }
@@ -106,11 +109,11 @@ std::vector<Covered> GroupByDeletes(const IcebergObserve& observe) {
 
 std::optional<size_t> ColumnShowingStored(int32_t field,
                                           const IcebergObserve& observe,
-                                          const ViewFastPath& source,
+                                          std::span<const duckdb::idx_t> shown,
                                           std::span<const ViewColumn> columns) {
   const auto& stored = observe.GlobalColumns();
-  const auto column = absl::c_find_if(
-    stored, [&](const duckdb::MultiFileColumnDefinition& each) {
+  const auto column =
+    absl::c_find_if(stored, [&](const duckdb::MultiFileColumnDefinition& each) {
       return !each.identifier.IsNull() &&
              each.identifier.GetValue<int32_t>() == field;
     });
@@ -118,14 +121,10 @@ std::optional<size_t> ColumnShowingStored(int32_t field,
     return std::nullopt;
   }
   const auto position = static_cast<size_t>(column - stored.begin());
-  const auto& name = column->name.GetIdentifierName();
   const auto type = duckdb::WithoutRemoteName(column->type);
-  const auto& shown = source.projection_columns;
   for (size_t i = 0; i != columns.size(); ++i) {
-    const bool shows =
-      shown.empty() ? i == position : i < shown.size() && shown[i] == name;
     const bool is_cast = columns[i].type != type;
-    if (shows && !is_cast) {
+    if (shown[i] == position && !is_cast) {
       return i;
     }
   }
@@ -135,22 +134,22 @@ std::optional<size_t> ColumnShowingStored(int32_t field,
 std::string TextOf(const DeletedRow& row) {
   std::string text;
   for (const auto& [column, value] : row) {
-    absl::StrAppend(&text, column, value.IsNull() ? "!" : "=",
-                    value.ToString(), ";");
+    absl::StrAppend(&text, column, value.IsNull() ? "!" : "=", value.ToString(),
+                    ";");
   }
   return text;
 }
 
 std::optional<std::vector<DeletedRow>> RowsOf(
   const DeleteFiles& deletes, const IcebergObserve& observe,
-  const ViewFastPath& source, std::span<const ViewColumn> of_view) {
+  std::span<const duckdb::idx_t> shown, std::span<const ViewColumn> of_view) {
   std::vector<DeletedRow> rows;
   irs::containers::FlatHashSet<std::string> seen;
   for (const IcebergEqualityDeleteFile& file : deletes) {
     std::vector<size_t> columns;
     columns.reserve(file.equality_ids.size());
     for (const auto field : file.equality_ids) {
-      const auto column = ColumnShowingStored(field, observe, source, of_view);
+      const auto column = ColumnShowingStored(field, observe, shown, of_view);
       if (!column) {
         return std::nullopt;
       }
@@ -163,10 +162,10 @@ std::optional<std::vector<DeletedRow>> RowsOf(
       for (size_t c = 0; c != columns.size(); ++c) {
         row.push_back({columns[c], values.GetValue(c, i)});
       }
-      absl::c_sort(row, [](const DeletedValue& left,
-                           const DeletedValue& right) {
-        return left.column < right.column;
-      });
+      absl::c_sort(row,
+                   [](const DeletedValue& left, const DeletedValue& right) {
+                     return left.column < right.column;
+                   });
       const bool has_null = absl::c_any_of(
         row, [](const DeletedValue& each) { return each.value.IsNull(); });
       if (!has_null || seen.insert(TextOf(row)).second) {
@@ -261,10 +260,10 @@ std::unique_ptr<ParsedExpression> InTable(
   in->GetSubqueryTypeMutable() = duckdb::SubqueryType::ANY;
   in->GetComparisonTypeMutable() = ExpressionType::COMPARE_EQUAL;
   in->SubqueryMutable() = std::move(query);
-  in->GetChildMutable() =
-    keys.size() == 1 ? std::move(keys.front())
-                     : duckdb::FunctionExpression::Builtin(
-                         duckdb::Identifier{"row"}, std::move(keys));
+  in->GetChildMutable() = keys.size() == 1
+                            ? std::move(keys.front())
+                            : duckdb::FunctionExpression::Builtin(
+                                duckdb::Identifier{"row"}, std::move(keys));
   return in;
 }
 
@@ -274,9 +273,8 @@ std::unique_ptr<ParsedExpression> AnyOf(std::span<const DeletedRow> rows,
   std::vector<const DeletedRow*> complete;
   complete.reserve(rows.size());
   for (const auto& row : rows) {
-    if (absl::c_any_of(row, [](const DeletedValue& each) {
-          return each.value.IsNull();
-        })) {
+    if (absl::c_any_of(
+          row, [](const DeletedValue& each) { return each.value.IsNull(); })) {
       branches.push_back(SameValues(row, columns));
     } else {
       complete.push_back(&row);
@@ -288,11 +286,10 @@ std::unique_ptr<ParsedExpression> AnyOf(std::span<const DeletedRow> rows,
   const auto same = [](const DeletedValue& left, const DeletedValue& right) {
     return left.column == right.column;
   };
-  absl::c_stable_sort(complete,
-                      [&](const DeletedRow* left, const DeletedRow* right) {
-                        return absl::c_lexicographical_compare(*left, *right,
-                                                               before);
-                      });
+  absl::c_stable_sort(
+    complete, [&](const DeletedRow* left, const DeletedRow* right) {
+      return absl::c_lexicographical_compare(*left, *right, before);
+    });
   for (auto rest = std::span{complete}; !rest.empty();) {
     const auto end = absl::c_find_if(rest, [&](const DeletedRow* row) {
       return !absl::c_equal(*rest.front(), *row, same);
@@ -327,9 +324,17 @@ std::optional<std::unique_ptr<ParsedExpression>> RowsDeletedByValue(
       })) {
     return std::nullopt;
   }
+  using Names = std::vector<std::string_view>;
+  const auto shown = SourceColumnsOf(
+    source,
+    columns | std::views::transform(&ViewColumn::name) |
+      std::ranges::to<Names>(),
+    observe.GlobalColumns() |
+      std::views::transform(&duckdb::MultiFileColumnDefinition::name) |
+      std::ranges::to<Names>());
   std::vector<std::unique_ptr<ParsedExpression>> branches;
   for (const auto& [files, deletes] : GroupByDeletes(observe)) {
-    const auto rows = RowsOf(deletes, observe, source, columns);
+    const auto rows = RowsOf(deletes, observe, shown, columns);
     if (!rows) {
       return std::nullopt;
     }

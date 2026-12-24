@@ -228,6 +228,11 @@ bool IsVoid(const LogicalType& type) noexcept {
   return type.Oid() == irs::pg::kVoid;
 }
 
+bool IsRowType(const LogicalType& type) noexcept {
+  return type.id() == LogicalTypeId::STRUCT &&
+         !catalog::IsBuiltin(type.BaseOid());
+}
+
 bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared) {
   if (result == declared || declared.id() == LogicalTypeId::ANY ||
       IsVoid(declared)) {
@@ -356,8 +361,11 @@ RoutineCall ChooseRoutine(Binder& binder,
       });
       return it == named.end() ? nullptr : &*it;
     }();
-    auto expression = argument ? std::move(argument->expression)
-                               : parameter.default_value->Copy();
+    auto expression =
+      argument ? std::move(argument->expression)
+               : expression_binder.DefaultArgument(
+                   *result.function, *parameter.default_value,
+                   parameter.type.value_or(LogicalType{}));
     if (argument) {
       binder.NoteCaller(*expression);
     }

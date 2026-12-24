@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -166,6 +167,8 @@ using copy_to_get_written_statistics_t =
            GlobalFunctionData& gstate, CopyFunctionFileStatistics& statistics);
 using copy_to_select_t =
   std::vector<std::unique_ptr<Expression>> (*)(CopyToSelectInput& input);
+using copy_written_type_t = std::optional<LogicalType> (*)(
+  const LogicalType& type, CopyToType copy_to_type);
 using copy_to_initialize_operator_t = void (*)(GlobalFunctionData& gstate,
                                                const PhysicalOperator& op);
 using copy_to_propagate_statistics_t =
@@ -200,6 +203,16 @@ struct CopyFunctionBatchAnalyzer {
   const optional_idx batch_size_bytes;
 };
 
+template<LogicalTypeId... Lost>
+std::optional<LogicalType> LostInExport(const LogicalType& type,
+                                        CopyToType copy_to_type) {
+  if (copy_to_type == CopyToType::EXPORT_DATABASE &&
+      ((type.id() == Lost) || ...)) {
+    return LogicalType{LogicalTypeId::INVALID};
+  }
+  return std::nullopt;
+}
+
 class CopyFunction : public Function {
  public:
   using Function::Function;
@@ -209,6 +222,7 @@ class CopyFunction : public Function {
     const FunctionData& bind_data);
 
   copy_to_plan_t plan = nullptr;
+  copy_written_type_t written_type = nullptr;
   copy_to_select_t copy_to_select = nullptr;
   copy_to_bind_t copy_to_bind = nullptr;
   copy_options_t copy_options = nullptr;
@@ -228,7 +242,6 @@ class CopyFunction : public Function {
   copy_from_bind_t copy_from_bind = nullptr;
   TableFunction copy_from_function;
   std::string extension;
-  bool writes_typed_columns = false;
   bool parallel_sink = false;
 };
 

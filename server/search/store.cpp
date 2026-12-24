@@ -308,11 +308,13 @@ Store::~Store() {
 }
 
 bool Store::CloseFiles() {
-  const auto head = HeadState();
-  _versions.reset();
-  _writes.reset();
-  RemoveUnpinned(_root, *_released);
-  _released->Close();
+  if (_versions) {
+    const auto head = HeadState();
+    _versions.reset();
+    _writes.reset();
+    RemoveUnpinned(_root, *_released);
+    _released->Close();
+  }
   return _released->Empty();
 }
 

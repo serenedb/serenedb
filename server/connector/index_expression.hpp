@@ -30,6 +30,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "connector/column_id.h"
 #include "search/index_form.h"
@@ -77,6 +78,13 @@ std::string NormalizedExpression(
   const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
   duckdb::ClientContext& context,
   const search::IndexConfig* stored_expressions = nullptr);
+
+std::vector<std::string> NormalizedConjuncts(
+  std::unique_ptr<duckdb::Expression> condition,
+  std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context);
+
+std::unique_ptr<duckdb::Expression> OverColumns(
+  std::unique_ptr<duckdb::Expression> over_row);
 
 bool ComputedFromRowAlone(const duckdb::Expression& expr);
 

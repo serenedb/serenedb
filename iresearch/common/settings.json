@@ -206,6 +206,14 @@
         "context": "user"
     },
     {
+        "name": "default_transaction_deferrable",
+        "description": "Sets the default deferrable status of new transactions.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
         "name": "default_transaction_isolation",
         "description": "Sets the transaction isolation level of each new transaction.",
         "type": "ENUM<TransactionIsolationLevel>",
@@ -320,7 +328,13 @@
         "type": "VARCHAR",
         "scope": "local",
         "nullable": true,
-        "context": "user"
+        "resets": [
+            "local"
+        ],
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "enable_progress_bar",
@@ -427,7 +441,7 @@
         "description": "The number of external threads that work on the database's tasks.",
         "type": "UBIGINT",
         "scope": "global",
-        "default_value": "1",
+        "default_value": "0",
         "on_callbacks": [
             "set"
         ],
@@ -753,7 +767,10 @@
         "type": "VARCHAR",
         "scope": "local",
         "initial_value": "",
-        "superuser_read": true
+        "superuser_read": true,
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "profiling_renderer_settings",
@@ -761,7 +778,10 @@
         "type": "MAP(VARCHAR, VARCHAR)",
         "scope": "local",
         "initial_value": "{}",
-        "context": "user"
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "progress_bar_time",
@@ -769,10 +789,10 @@
         "type": "BIGINT",
         "scope": "local",
         "initial_value": "2000",
-        "resets": [
-            "local"
-        ],
-        "context": "user"
+        "context": "user",
+        "on_callbacks": [
+            "set"
+        ]
     },
     {
         "name": "read_ahead_depth",
@@ -857,11 +877,37 @@
         "context": "user"
     },
     {
+        "name": "transaction_deferrable",
+        "description": "Whether to defer a read-only serializable transaction until it can be executed with no possible serialization failures.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
         "name": "transaction_isolation",
         "description": "Sets the current transaction's isolation level.",
         "type": "ENUM<TransactionIsolationLevel>",
         "scope": "local",
         "initial_value": "repeatable read",
+        "resets": [
+            "local"
+        ],
+        "no_reset_all": true,
+        "survives_rollback": true,
+        "context": "user"
+    },
+    {
+        "name": "transaction_read_only",
+        "description": "Sets the current transaction's read-only status.",
+        "type": "BOOLEAN",
+        "scope": "local",
+        "initial_value": "false",
         "resets": [
             "local"
         ],

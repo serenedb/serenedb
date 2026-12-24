@@ -215,9 +215,8 @@ ColumnResolution ExpressionBinder::ResolveMacroParameter(ColumnRefExpression &co
 std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const ColumnRefExpression &colref) {
 	auto &parameter = binder.global_binder_state->macro_parameters[colref.MacroParameter().GetIndex()];
 	auto result = parameter.argument->Copy();
-	auto &names = colref.ColumnNames();
-	for (idx_t i = parameter.names; i < names.size(); i++) {
-		result = StructField(std::move(result), names[i]);
+	for (idx_t i = parameter.names; i < colref.ColumnNames().size(); i++) {
+		result = StructField(std::move(result), colref, i);
 	}
 	result->SetAlias(colref.GetAlias());
 	return result;
@@ -227,8 +226,7 @@ std::unique_ptr<ParsedExpression> ExpressionBinder::MacroParameterArgument(const
 //! they bind in a chain of their own, so a column inside one says nothing about this expression.
 //! Lambda parameters are skipped for the same reason: they are bound by the lambda rather than by any
 //! scope, so a parameter that happens to share a name with an outer column must not pull the
-//! expression out to that scope. The parameter names are read exactly as `ColumnQualifier` reads them,
-//! so the resolver sees the same names a real bind would.
+//! expression out to that scope.
 static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identifier_set_t> &lambda_params,
                                      std::vector<std::reference_wrapper<ColumnRefExpression>> &result) {
 	switch (expr.GetExpressionClass()) {
@@ -236,9 +234,7 @@ static void CollectResolvableColumns(ParsedExpression &expr, std::vector<identif
 		return;
 	case ExpressionClass::COLUMN_REF: {
 		auto &col_ref = expr.Cast<ColumnRefExpression>();
-		// a lambda parameter is always a bare name, so a qualified reference is a column even when its
-		// last component happens to match one - `t.x` inside `lambda x: ...` names the table's column
-		if (!col_ref.IsQualified() && LambdaExpression::IsLambdaParameter(lambda_params, col_ref.GetName())) {
+		if (LambdaExpression::IsLambdaParameter(lambda_params, col_ref)) {
 			return;
 		}
 		if (col_ref.IsQualified() && col_ref.IsMacroArgument()) {

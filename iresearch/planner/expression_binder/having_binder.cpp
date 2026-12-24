@@ -19,27 +19,17 @@ HavingBinder::HavingBinder(Binder &binder, ClientContext &context, BoundSelectNo
 	target_type = LogicalType(LogicalTypeId::BOOLEAN);
 }
 
-BindResult HavingBinder::BindLambdaReference(LambdaRefExpression &expr, idx_t depth) {
-	D_ASSERT(lambda_bindings && expr.LambdaIndex() < lambda_bindings->size());
-	auto &lambda_ref = expr.Cast<LambdaRefExpression>();
-	return (*lambda_bindings)[expr.LambdaIndex()].Bind(lambda_ref, depth);
-}
-
 BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	// Keep the original column name to return a meaningful error message.
 	auto col_ref = expr_ptr->Cast<ColumnRefExpression>();
 	const auto &column_name = col_ref.GetColumnName();
 
+	if (auto parameter = ColumnQualifier(binder, lambda_bindings).LambdaParameter(col_ref)) {
+		return BindExpression(parameter, depth);
+	}
 	auto &names = col_ref.ColumnNames();
 	if (binder.macro_binding && col_ref.IsQualified() && names[names.size() - 2] == binder.macro_binding->GetAlias()) {
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
-	}
-	if (!col_ref.IsQualified()) {
-		// Try binding as a lambda parameter.
-		auto lambda_ref = LambdaRefExpression::FindMatchingBinding(lambda_bindings, col_ref.GetColumnName());
-		if (lambda_ref) {
-			return BindLambdaReference(lambda_ref->Cast<LambdaRefExpression>(), depth);
-		}
 	}
 
 	// Bind the alias.

@@ -18,7 +18,8 @@ constexpr BuiltinMacro JSON_MACROS[] = {
      "to_json(n::VARCHAR) END || ':' || CASE WHEN v IS NULL THEN 'null'::JSON ELSE to_json(v) END, ',') || '}' AS "
      "JSON)"},
     {"json_group_structure", {{"x"}}, "json_structure(json_group_array(x))->0"},
-    {"json", {{"x"}}, "json_extract(x, '$')"},
+    {"json", {{"x", "varchar"}}, "json_extract(x, '$')"},
+    {"json", {{"x", "json"}}, "json_extract(CAST(x AS VARCHAR), '$')"},
     {"json_copy_strftime_if_date", {{"x"}, {"format"}}, "x"},
     {"json_copy_strftime_if_date", {{"x", "date"}, {"format"}}, "strftime(x, format)"},
     {"json_copy_strftime_if_timestamp", {{"x"}, {"format"}}, "x"},

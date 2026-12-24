@@ -57,8 +57,8 @@
 #include <iresearch/parser/parsed_data/create_view_info.hpp>
 #include <iresearch/parser/parsed_data/grant_info.hpp>
 #include <iresearch/parser/parsed_data/object_name.hpp>
+#include <iresearch/parser/parser_options.hpp>
 #include <iresearch/parser/query_node/select_node.hpp>
-#include <iresearch/parser/query_node/set_operation_node.hpp>
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/conninfo.hpp>
@@ -147,12 +147,18 @@ duckdb::LogicalType WithNames(const Printer& printer,
                               const duckdb::LogicalType& type) {
   if (const auto oid = type.Oid(); oid != 0) {
     const auto& object = printer.View().Holding(oid);
-    const bool is_keyword =
-      IsBuiltin(oid) && object && object->header.name != type.Name();
-    return object && !is_keyword
-             ? type.WithOid(oid, printer.NameOf(*object, oid).ToString(),
-                            type.ArrayOid())
-             : type;
+    if (!object || (IsBuiltin(oid) && object->header.name != type.Name())) {
+      return type;
+    }
+    const auto* definition = object->If<TypeDefinition>();
+    const auto collation = duckdb::StringType::GetCollation(type);
+    const bool has_own_collation =
+      collation.empty() || !definition ||
+      collation != duckdb::StringType::GetCollation(definition->type);
+    return (has_own_collation
+              ? type
+              : duckdb::LogicalType::VARCHAR_COLLATION(type, {}))
+      .WithOid(oid, printer.NameOf(*object, oid).ToString(), type.ArrayOid());
   }
   if (type.IsNamed()) {
     return type;
@@ -468,19 +474,26 @@ std::vector<Identifier> NamesOf(std::span<const ViewColumn> columns) {
 std::vector<Identifier> ListedNames(const Printer& printer,
                                     const Object& object) {
   const auto& view = object.As<ViewDefinition>();
-  if (view.has_star && !view.names.empty()) {
-    if (const auto columns = printer.ColumnsOf(object); !columns.empty()) {
-      return NamesOf(columns);
-    }
+  std::vector<Identifier> given{view.names.begin(), view.names.end()};
+  if (!view.has_star || given.empty()) {
+    return given;
   }
-  return {view.names.begin(), view.names.end()};
+  auto now = NamesOf(printer.ColumnsOf(object));
+  return now.empty() || std::ranges::starts_with(now, given) ? given : now;
 }
 
 std::string ViewText(const Printer& printer, const Object& object) {
   const auto& view = object.As<ViewDefinition>();
+  const auto& query = view.query.Get();
   auto info = Named<duckdb::CreateViewInfo>(printer, object);
-  info.columns = ListedNames(printer, object);
-  info.query = Current(printer, view.query.Get());
+  auto names = ListedNames(printer, object);
+  if (!view.has_star && names.size() == view.columns.size()) {
+    info.query = WithOutputNames(printer, *query, names, names.size());
+  }
+  if (!info.query) {
+    info.columns = std::move(names);
+    info.query = Current(printer, query);
+  }
   info.secure = view.secure;
   info.security_invoker = view.security_invoker;
   return TextOf(info);
@@ -1018,16 +1031,6 @@ std::string WrapperGrantsText(const CatalogView& view, const Object& object) {
   return GrantTexts(view, object, Kind::Wrapper, std::move(info));
 }
 
-duckdb::SelectNode& FirstSelect(duckdb::QueryNode& query, bool& by_name) {
-  auto* node = &query;
-  while (node->type == duckdb::QueryNodeType::SET_OPERATION_NODE) {
-    auto& set = node->Cast<duckdb::SetOperationNode>();
-    by_name |= set.setop_type == duckdb::SetOperationType::UNION_BY_NAME;
-    node = set.children.front().get();
-  }
-  return node->Cast<duckdb::SelectNode>();
-}
-
 bool MayRepeatNames(const duckdb::QueryNode& query) {
   if (query.type != duckdb::QueryNodeType::SELECT_NODE ||
       !query.cte_map.map.empty()) {
@@ -1056,6 +1059,27 @@ Options OptionsOf(const CatalogView& view, const ServerDefinition& server) {
   return options;
 }
 
+std::string_view WithoutParentheses(std::string_view text) {
+  if (!text.starts_with('(')) {
+    return text;
+  }
+  char quote = 0;
+  size_t depth = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (quote != 0) {
+      quote = c == quote ? 0 : quote;
+    } else if (c == '\'' || c == '"') {
+      quote = c;
+    } else if (c == '(') {
+      ++depth;
+    } else if (c == ')' && --depth == 0) {
+      return i + 1 == text.size() ? text.substr(1, i - 1) : text;
+    }
+  }
+  return text;
+}
+
 std::string ScheduleText(const JobSchedule& schedule) {
   const auto interval = [](std::string_view keyword,
                            const duckdb::interval_t& value) {
@@ -1070,6 +1094,14 @@ std::string ScheduleText(const JobSchedule& schedule) {
                       interval(" RANDOMIZE FOR", schedule.randomize),
                       schedule.concurrent ? " CONCURRENT" : "");
 }
+
+Printer::Printer(const Lookup& reader, bool pretty)
+  : _view{reader.View()},
+    _reader{&reader},
+    _context{&reader.Context()},
+    _home{reader.Scope().place},
+    _pretty{pretty},
+    _divides_integers{_context->GetParserOptions().integer_division} {}
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;
@@ -1130,6 +1162,28 @@ duckdb::QualifiedName Printer::NameOf(
 
 duckdb::QualifiedName Printer::SubjectOf(const Object& object) const {
   return _pretty ? NameOf(object) : Whole().NameOf(object);
+}
+
+bool Printer::CallsOnlyBuiltin(const Identifier& name,
+                               const ArgumentNames& arguments) const {
+  if (!_reader) {
+    return true;
+  }
+  const duckdb::QualifiedName call{name};
+  return absl::c_all_of(
+    _reader->FindFunctions({.name = call}, arguments),
+    [](const Object* found) { return IsBuiltin(found->header.oid); });
+}
+
+void Printer::WriteDivision(duckdb::FunctionExpression& call) const {
+  if (!_divides_integers || !call.IsOperator() || !call.IsBuiltin()) {
+    return;
+  }
+  if (call.FunctionName() == "/") {
+    call.IsOperatorMutable() = false;
+  } else if (_reader && call.FunctionName() == "//") {
+    call.SetFunctionName(Identifier{"/"});
+  }
 }
 
 void Printer::Shorten(std::vector<duckdb::OrderByNode>& orders) const {
@@ -1351,8 +1405,14 @@ std::span<const ViewColumn> Printer::ColumnsOf(const Object& view) const {
 
 std::string Printer::ViewQuery(const Object& view) const {
   const auto& definition = view.As<ViewDefinition>();
-  auto query = WithCurrentNames(*this, *definition.query);
   auto names = ListedNames(*this, view);
+  if (!names.empty() && !definition.has_star) {
+    if (const auto named = WithOutputNames(*this, *definition.query, names,
+                                           definition.columns.size())) {
+      return named->ToString();
+    }
+  }
+  const auto query = WithCurrentNames(*this, *definition.query);
   if (names.empty() && definition.has_star && MayRepeatNames(*query)) {
     const auto columns = ColumnsOf(view);
     const auto* now = KnownColumns(_view, definition);
@@ -1363,21 +1423,10 @@ std::string Printer::ViewQuery(const Object& view) const {
   if (names.empty()) {
     return query->ToString();
   }
-  bool by_name = false;
-  auto& outputs = FirstSelect(*query, by_name).select_list;
-  if (by_name || definition.has_star ||
-      outputs.size() != definition.columns.size()) {
-    return absl::StrCat(
-      "SELECT * FROM (", query->ToString(), ") AS ",
-      SQLIdentifier::ToString(view.header.name), "(",
-      absl::StrJoin(names, ", ", duckdb::SQLIdentifierFormatter{}), ")");
-  }
-  for (size_t i = 0; i != names.size(); ++i) {
-    if (outputs[i]->GetColumnName() != names[i].GetIdentifierName()) {
-      outputs[i]->SetAlias(std::move(names[i]));
-    }
-  }
-  return query->ToString();
+  return absl::StrCat(
+    "SELECT * FROM (", query->ToString(), ") AS ",
+    SQLIdentifier::ToString(view.header.name), "(",
+    absl::StrJoin(names, ", ", duckdb::SQLIdentifierFormatter{}), ")");
 }
 
 std::string Printer::ConstraintOf(const Object& table,
@@ -1432,13 +1481,20 @@ std::string Printer::IndexElement(const Object& index, size_t position) const {
 
 std::string Printer::IndexAttribute(const Object& index,
                                     size_t position) const {
-  return AtPosition(index.As<IndexDefinition>(), position,
-                    [&](const auto& element) {
-                      return duckdb::ParsedIndexKey{
-                        .expression = AttributeOf(*this, index, element),
-                      }
-                        .ToString();
-                    });
+  auto text =
+    AtPosition(index.As<IndexDefinition>(), position, [&](const auto& element) {
+      return duckdb::ParsedIndexKey{
+        .expression = AttributeOf(*this, index, element),
+      }
+        .ToString();
+    });
+  if (_pretty) {
+    const auto inside = WithoutParentheses(text);
+    if (WithoutParentheses(inside).size() != inside.size()) {
+      return std::string{inside};
+    }
+  }
+  return text;
 }
 
 std::string Printer::IndexAttributeName(const Object& index,

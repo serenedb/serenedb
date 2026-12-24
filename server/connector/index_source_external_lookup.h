@@ -33,10 +33,9 @@ namespace sdb::connector {
 
 class ExternalLookupIndexSource final : public ViewIndexSourceBase {
  public:
-  ExternalLookupIndexSource(
-    duckdb::ClientContext& context, ViewFastPath fast_path,
-    std::span<const duckdb::idx_t> projected_columns,
-    std::span<const duckdb::LogicalType> projected_types);
+  ExternalLookupIndexSource(duckdb::ClientContext& context,
+                            ViewFastPath fast_path,
+                            const LookupColumns& columns);
 
   duckdb::idx_t Materialize(duckdb::ClientContext& context, duckdb::Vector& pk,
                             duckdb::idx_t count,

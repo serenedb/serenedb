@@ -286,8 +286,7 @@ TEST_F(PrintTest, SequencesTypesAndSchemas) {
             "ALTER SEQUENCE public.numbers OWNED BY public.orders.id;\n");
 
   TypeDefinition pair;
-  pair.type = LogicalType::STRUCT({{"a", Mood()}, {"b", LogicalType::DATE}})
-                .WithOid(Stored(41), "pair");
+  pair.type = LogicalType::STRUCT({{"a", Mood()}, {"b", LogicalType::DATE}});
   EXPECT_EQ(Create(Make(Stored(41), kPublicSchemaOid, "pair", std::move(pair))),
             "CREATE TYPE public.pair AS STRUCT(a public.mood, b DATE)");
 

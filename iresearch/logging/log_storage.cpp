@@ -29,6 +29,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -179,6 +181,22 @@ void PutEntry(auto& row, const LogEntry& entry) {
   row.Put(entry.message);
 }
 
+void Append(FileHandle& file, std::string& text) {
+  absl::Cleanup cut = [&, end = file.GetFileSize()] {
+    try {
+      file.Truncate(NumericCast<int64_t>(end));
+    } catch (const std::exception&) {
+    }
+  };
+  SDB_IF_FAILURE("log_write_fails") {
+    file.Write(text.data(), text.size() / 2);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DISK_FULL),
+                    ERR_MSG("no space left on device"));
+  }
+  file.Write(text.data(), text.size());
+  std::move(cut).Cancel();
+}
+
 }  // namespace
 
 std::span<const LogColumn> LogColumns(LogTable table) {
@@ -292,16 +310,16 @@ void MemoryLogStorage::Write(const LogEntry& entry) {
   row.Put(entry.origin.id);
   PutEntry(row, entry);
   row.Commit();
-  if (_entries.buffer.size() >= _limit) {
-    Flush();
-  }
 }
 
 void MemoryLogStorage::Flush() {
+  const absl::Cleanup reset = [&] {
+    _contexts.buffer.Reset();
+    _entries.buffer.Reset();
+  };
   for (auto* table : {&_contexts, &_entries}) {
     if (table->buffer.size() != 0) {
       table->rows.Append(table->buffer);
-      table->buffer.Reset();
     }
   }
 }
@@ -327,9 +345,9 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
   }
   const auto& path = *options.path;
   if (RuntimeFileSystem::IsRemote(path)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Cannot log to '", path,
-                            "': log files must be on a local disk"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot log to '", path, "': log files must be on a local disk"));
   }
   const bool one_file = path.ends_with(".csv");
   _split = options.normalize.value_or(!one_file);
@@ -346,8 +364,7 @@ CsvLogStorage::CsvLogStorage(const LogStorageOptions& options, bool to_file)
   if (files.SubSystemIsDisabled("LocalFileSystem")) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
-      ERR_MSG(
-        "Can not enable file logging with the LocalFileSystem disabled"));
+      ERR_MSG("Can not enable file logging with the LocalFileSystem disabled"));
   }
   if (!one_file) {
     files.CreateDirectoriesRecursive(path);
@@ -403,20 +420,21 @@ void CsvLogStorage::Write(const LogEntry& entry) {
     }
     PutEntry(line, entry);
   });
-  if (++_rows >= _limit) {
-    Flush();
-  }
+  ++_rows;
 }
 
 void CsvLogStorage::Flush() {
-  _rows = 0;
+  const absl::Cleanup reset = [&] {
+    _rows = 0;
+    _contexts.text.clear();
+    _entries.text.clear();
+  };
   for (auto* output : {&_contexts, &_entries}) {
-    absl::Cleanup written = [&] { output->text.clear(); };
     if (output->text.empty()) {
       continue;
     }
     if (output->file) {
-      output->file->Write(output->text.data(), output->text.size());
+      Append(*output->file, output->text);
     } else {
       Printer::RawPrint(OutputStream::STREAM_STDOUT, output->text);
       Printer::Flush(OutputStream::STREAM_STDOUT);
@@ -448,8 +466,8 @@ std::unique_ptr<TableRef> CsvLogStorage::Read(LogTable table) const {
   }
   std::vector<FunctionArgument> arguments;
   arguments.emplace_back(ConstantExpression::String(output.path));
-  arguments.emplace_back(
-    "columns", ConstantExpression::FromValue(Value::STRUCT(std::move(columns))));
+  arguments.emplace_back("columns", ConstantExpression::FromValue(
+                                      Value::STRUCT(std::move(columns))));
   arguments.emplace_back("auto_detect", ConstantExpression::Boolean(false));
   arguments.emplace_back("header", ConstantExpression::Boolean(true));
   arguments.emplace_back(

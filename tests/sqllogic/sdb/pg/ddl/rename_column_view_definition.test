@@ -66,15 +66,15 @@ query
 SELECT viewname, definition FROM pg_views WHERE schemaname = 'public' AND viewname LIKE 'rcv%' ORDER BY viewname;
 ----
 viewname	definition
-rcv_cte	WITH c AS (SELECT a FROM (SELECT a2 AS a FROM rcv_t) AS rcv_t) SELECT a FROM c;
+rcv_cte	WITH c AS (SELECT a2 AS a FROM rcv_t) SELECT a FROM c;
 rcv_function	SELECT rcv_t.a2 AS a, r.range AS g FROM rcv_t , range(2) AS r;
-rcv_grouped	SELECT a, count(*) AS n FROM (SELECT a2 AS a FROM rcv_t) AS rcv_t GROUP BY a HAVING (count(a) > 0) ORDER BY a;
+rcv_grouped	SELECT a2 AS a, count(*) AS n FROM rcv_t GROUP BY a2 HAVING (count(a2) > 0) ORDER BY a;
 rcv_join	SELECT rcv_t.a2 AS a, rcv_u.a AS ua, x FROM (rcv_t INNER JOIN rcv_u ON ((rcv_t.a2 = rcv_u.a)));
 rcv_qualify	SELECT a2 AS a FROM rcv_t QUALIFY (row_number() OVER (ORDER BY a2 DESC) = 1);
 rcv_recursive	WITH RECURSIVE r (n) AS ((SELECT a2 AS a FROM rcv_t WHERE (a2 = 1)) UNION ALL (SELECT (n + 1) FROM r WHERE (n < 3))) SELECT n FROM r;
 rcv_scalar	SELECT (SELECT max(a2) FROM rcv_t) AS m;
 rcv_star	SELECT rcv_t.* FROM rcv_t;
-rcv_subquery	SELECT s.a FROM (SELECT a FROM (SELECT a2 AS a FROM rcv_t) AS rcv_t) AS s;
+rcv_subquery	SELECT s.a FROM (SELECT a2 AS a FROM rcv_t) AS s;
 rcv_union	(SELECT a2 AS a FROM rcv_t) UNION ALL (SELECT 5 AS a);
 
 

@@ -72,7 +72,6 @@ information_schema	postgres
 pg_catalog	postgres
 public	pg_database_owner
 sales	postgres
-sdb_docs	postgres
 
 # DOCS_TEST: nullable
 

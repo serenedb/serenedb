@@ -29,6 +29,7 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
@@ -143,10 +144,11 @@ RowRules::RowRules(duckdb::ClientContext& context,
     if (column.type.ContainsDomain() &&
         (assigned.empty() ||
          absl::c_linear_search(assigned, duckdb::PhysicalIndex{position}))) {
+      const auto binder = duckdb::BinderToRun(context, scope);
       domains.push_back(duckdb::BoundCastExpression::AddCastToType(
-        context,
+        *binder,
         duckdb::BoundCastExpression::AddCastToType(
-          context,
+          *binder,
           std::make_unique<duckdb::BoundReferenceExpression>(column.type,
                                                              position),
           column.type.WithBases()),

@@ -1,0 +1,118 @@
+control substitution on
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TEXT SEARCH DICTIONARY vicn_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'x', 'red fox', 'plain'), (2, 'y', 'grey owl', 'a fox')) AS t(id, secret, body, note)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vicn_v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vicn.parquet');
+
+
+statement ok
+CREATE INDEX vicn_new ON vicn_v USING inverted(body vicn_en, (upper(note)) vicn_en) INCLUDE (note);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body) TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW vicn_lost AS SELECT * FROM read_parquet('${__TEST_DIR__}/vicn_lost.parquet');
+
+
+statement ok
+CREATE INDEX vicn_lost_idx ON vicn_lost USING inverted(id, body vicn_en) WITH (reindex_interval = 100);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('plain', 'red fox', 1), ('a fox', 'grey owl', 2)) AS t(note, body, id)) TO '${__TEST_DIR__}/vicn.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS words) TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT * FROM vicn_v ORDER BY id;
+----
+note	body	id
+plain	red fox	1
+a fox	grey owl	2
+
+
+connection after_crash
+query
+SELECT note FROM vicn_new WHERE body @@ 'fox';
+----
+note
+plain
+
+
+connection after_crash
+query
+SELECT note FROM vicn_new WHERE upper(note) @@ 'FOX';
+----
+note
+a fox
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT last_status, last_error LIKE 'index "vicn_lost_idx" uses column "body", which view "vicn_lost" does not have%' AS named
+FROM sdb_jobs() WHERE job_name = 'vicn_lost_idx';
+----
+last_status	named
+failed	t
+
+
+connection after_crash
+query
+SELECT count(*) FROM vicn_lost_idx WHERE id = 1;
+----
+count
+1
+
+
+connection after_crash
+statement error
+SELECT id FROM vicn_lost_idx WHERE body @@ 'fox';
+----
+db error: ERROR: Referenced column "body" not found in FROM clause!
+Candidate bindings: "words", "id"
+
+
+connection after_crash
+statement error
+REINDEX INDEX vicn_lost_idx;
+----
+db error: ERROR: index "vicn_lost_idx" uses column "body", which view "vicn_lost" does not have
+HINT: Drop the index and create it again with the columns the view has.
+
+
+connection after_crash
+statement ok
+COPY (SELECT 1 AS id, 'red fox' AS body UNION ALL SELECT 2, 'old fox') TO '${__TEST_DIR__}/vicn_lost.parquet' (FORMAT parquet);
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM vicn_lost_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id
+1
+2

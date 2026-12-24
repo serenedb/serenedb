@@ -39,6 +39,7 @@
 #include <iresearch/database_connector/sql_writer.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/pg/catalog/oids.hpp>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/protocol.hpp>
@@ -560,7 +561,12 @@ std::string LastOfEachKey(std::string_view rows,
   }
   std::string key;
   std::string nulls;
-  for (const auto& name : conflict.indexed_columns) {
+  for (const auto& part : conflict.target) {
+    if (part->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
+      return std::string{rows};
+    }
+    const auto& name =
+      part->Cast<duckdb::ColumnRefExpression>().ColumnNames().back();
     const auto it = absl::c_find_if(given, [&](uint32_t column) {
       return name == object.columns[column].name;
     });

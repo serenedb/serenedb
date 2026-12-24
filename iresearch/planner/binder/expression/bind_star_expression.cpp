@@ -13,6 +13,7 @@
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -298,6 +299,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root, option
 
 	auto columns_expr = std::make_unique<StarExpression>(star.RelationName());
 	columns_expr->node = star.node;
+	columns_expr->any_case = star.any_case;
 	columns_expr->IsColumnsMutable() = true;
 	columns_expr->ExpressionMutable() = std::move(child_expr);
 	columns_expr->SetAlias(std::move(original_alias));
@@ -344,36 +346,40 @@ static bool IsCount(const Identifier &function_name, bool distinct) {
 	return function_name == "count" && !distinct;
 }
 
-bool Binder::IsQualifiedCountStar(const ParsedExpression &expr) {
+static const ParsedExpression *WhatIsCounted(const ParsedExpression &expr) {
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
 		if (!IsCount(function.FunctionName(), function.Distinct())) {
-			return false;
+			return nullptr;
 		}
 		break;
 	}
 	case ExpressionClass::WINDOW: {
 		auto &window = expr.Cast<WindowExpression>();
 		if (!IsCount(window.FunctionName(), window.Distinct())) {
-			return false;
+			return nullptr;
 		}
 		break;
 	}
 	default:
-		return false;
+		return nullptr;
 	}
 	auto &arguments = GetFunctionArguments(expr);
-	return arguments.size() == 1 && IsQualifiedStar(arguments[0].GetExpression());
+	return arguments.size() == 1 ? &arguments[0].GetExpression() : nullptr;
+}
+
+bool Binder::IsQualifiedCountStar(const ParsedExpression &expr) {
+	const auto *counted = WhatIsCounted(expr);
+	return counted && IsQualifiedStar(*counted);
 }
 
 //! CASE WHEN col1 IS NOT NULL OR ... OR coln IS NOT NULL THEN 1 END
-static std::unique_ptr<ParsedExpression> AnyColumnNotNull(std::vector<StarColumn> columns) {
+static std::unique_ptr<ParsedExpression> AnyColumnNotNull(std::vector<std::unique_ptr<ParsedExpression>> columns) {
 	std::vector<std::unique_ptr<ParsedExpression>> checks;
 	checks.reserve(columns.size());
 	for (auto &column : columns) {
-		checks.push_back(
-		    std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(column.expression)));
+		checks.push_back(std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(column)));
 	}
 	auto case_expr = std::make_unique<CaseExpression>();
 	CaseCheck case_check;
@@ -384,71 +390,77 @@ static std::unique_ptr<ParsedExpression> AnyColumnNotNull(std::vector<StarColumn
 	return std::move(case_expr);
 }
 
-static std::unique_ptr<ParsedExpression> GetRowIdColumn(const Binding &binding) {
-	if (binding.GetBindingType() != BindingType::TABLE) {
+static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(const ParsedExpression &row, BindContext &tables) {
+	std::vector<std::unique_ptr<ParsedExpression>> columns;
+	if (row.GetExpressionClass() == ExpressionClass::STAR) {
+		for (auto &column : tables.ColumnsOfStar(row.Cast<StarExpression>())) {
+			columns.push_back(std::move(column.expression));
+		}
+		return columns;
+	}
+	for (auto &field : row.Cast<FunctionExpression>().GetArguments()) {
+		columns.push_back(field.GetExpression().Copy());
+	}
+	return columns;
+}
+
+static std::unique_ptr<ParsedExpression> WhatCountsRows(BindContext &tables, const Binding &table,
+                                                        const ParsedExpression &row, ExpressionBinder *reader) {
+	if (!table.IsNullExtended()) {
 		return nullptr;
 	}
-	auto &table_binding = binding.Cast<TableBinding>();
-	auto row_id = table_binding.RowIdColumn();
-	if (!row_id.IsValid()) {
-		return nullptr;
-	}
-	auto entry = table_binding.virtual_columns.find(row_id.GetIndex());
-	if (entry == table_binding.virtual_columns.end()) {
-		return nullptr;
-	}
-	column_t column_index;
-	if (!binding.TryGetBindingIndex(entry->second.name, column_index) || column_index != row_id.GetIndex()) {
-		// the row id is shadowed by a regular column
-		return nullptr;
-	}
-	return std::make_unique<ColumnRefExpression>(entry->second.name, binding.GetBindingAlias());
+	auto presence = tables.PresenceOf(table, reader);
+	return presence ? std::move(presence) : AnyColumnNotNull(ColumnsOfRow(row, tables));
 }
 
 //! Returns the argument that COUNT(tbl.*) counts, or nullptr if every row of tbl is counted
-static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &star, BindContext &bind_context) {
+static std::unique_ptr<ParsedExpression> GetCountStarArgument(BindContext &bind_context, const StarExpression &star,
+                                                              ExpressionBinder *reader) {
 	if (bind_context.GetBindingsList().empty()) {
 		// nothing to resolve the relation against (e.g. when verifying a macro definition)
 		return nullptr;
 	}
 	const QualifiedName relation {star.RelationName()};
-	auto binding = bind_context.GetBinding(relation);
-	if (binding) {
-		if (!binding->IsNullExtended()) {
-			return nullptr;
-		}
-		auto row_id = GetRowIdColumn(*binding);
-		if (row_id) {
-			// the row id is only NULL for NULL-extended rows
-			return row_id;
-		}
-		// without a row id, a row in which all columns are NULL is indistinguishable from a NULL-extended row
-		return AnyColumnNotNull(bind_context.ColumnsOfStar(star));
+	if (const auto table = bind_context.GetBinding(relation)) {
+		return WhatCountsRows(bind_context, *table, star, reader);
 	}
 	// struct.*
-	auto struct_binding = bind_context.GetMatchingBinding({.name = star.RelationName()}, star.GetQueryLocation());
-	if (!struct_binding) {
+	auto found = bind_context.FindColumn({.name = star.RelationName(), .name_case = star.CaseOfPart(0)},
+	                                     star.GetQueryLocation());
+	if (!found.table) {
 		bind_context.NotFound(relation).Throw();
 	}
-	if (!struct_binding->IsNullExtended()) {
+	if (!found.table->IsNullExtended()) {
 		return nullptr;
 	}
-	return std::make_unique<ColumnRefExpression>(star.RelationName(), struct_binding->GetBindingAlias());
+	return std::make_unique<ColumnRefExpression>(std::move(found.name), found.table->GetBindingAlias());
 }
 
 //! COUNT(tbl.*) counts every row of tbl, except for the rows that an outer join NULL-extended
-std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const ParsedExpression &expr) {
-	if (!IsQualifiedCountStar(expr)) {
+std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(const ParsedExpression &expr,
+                                                                       ExpressionBinder *reader) {
+	const auto *counted = WhatIsCounted(expr);
+	if (!counted) {
 		return nullptr;
 	}
+	std::unique_ptr<ParsedExpression> count_argument;
+	const bool is_star = IsQualifiedStar(*counted);
+	if (is_star) {
+		count_argument = GetCountStarArgument(bind_context, counted->Cast<StarExpression>(), reader);
+	} else {
+		const auto name = TableOfRow(*counted);
+		const auto table = name.empty() ? nullptr : bind_context.GetBinding(QualifiedNameView {name});
+		if (!table) {
+			return nullptr;
+		}
+		count_argument = WhatCountsRows(bind_context, *table, *counted, reader);
+	}
 	auto result = expr.Copy();
-	if (result->GetAlias().empty()) {
+	if (is_star && result->GetAlias().empty()) {
 		// the rewrite is an implementation detail - keep the original expression as the name
 		result->SetAlias(Identifier(expr.ToString()));
 	}
 	auto &arguments = GetFunctionArgumentsMutable(*result);
-	auto &star = arguments[0].GetExpressionMutable()->Cast<StarExpression>();
-	auto count_argument = GetCountStarArgument(star, bind_context);
 	if (count_argument) {
 		arguments[0] = FunctionArgument(std::move(count_argument));
 	} else {

@@ -82,6 +82,7 @@ SyncSession::~SyncSession() = default;
 void SyncSession::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
   _publisher.Interrupt();
+  _token.Terminate();
 }
 
 void SyncSession::Fail(const irs::pg::SqlErrorData& error) {
@@ -348,6 +349,9 @@ bool SyncSession::SetupApplyConnection() {
       .work = absl::StrCat("subscription \"", _target.name, "\""),
     });
     _connection_ctx = &ConnectionContext::Get(*_conn->context);
+    _token.Enter(*_connection_ctx);
+    _connection_ctx->ApplyLoginSettings();
+    _connection_ctx->WorkForServer();
     _connection_ctx->SetSetting("session_replication_role",
                                 duckdb::Value{"replica"});
     return true;
@@ -355,13 +359,6 @@ bool SyncSession::SetupApplyConnection() {
     ApplyFailed(irs::pg::ToSqlError(ex));
   }
   return false;
-}
-
-void SyncSession::FinishApply() {
-  RollbackBlock();
-  if (_connection_ctx) {
-    _connection_ctx->LogNotices();
-  }
 }
 
 void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {
@@ -400,6 +397,8 @@ const catalog::ObjectPtr& SyncSession::LookupTable(
 }
 
 int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
+  const duckdb::TaskScheduler::InterruptScope interrupts{
+    _connection_ctx->GetSchedulerAccount()};
   std::vector<duckdb::Value> values;
   auto result = prepared.Execute(values);
   if (result->HasError()) {
@@ -419,8 +418,8 @@ void SyncSession::UseRole(catalog::Oid table_owner) {
     context.RunFunctionInTransaction([&] {
       const auto& view = context.View();
       const auto& owner = view.Find(table_owner);
-      if (!owner || !Check(view, context.Role(role), *owner,
-                           catalog::AclMode::SetRole)) {
+      if (!owner ||
+          !Check(view, context.Role(role), *owner, catalog::AclMode::SetRole)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
           ERR_MSG("role \"", _target.owner_name, "\" cannot SET ROLE to \"",
@@ -430,7 +429,7 @@ void SyncSession::UseRole(catalog::Oid table_owner) {
     });
     role = table_owner;
   }
-  _connection_ctx->SetCurrentRole(role);
+  _connection_ctx->ChooseRole(role);
 }
 
 TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
@@ -438,7 +437,7 @@ TableSyncWorker::TableSyncWorker(ReplicationTarget target, SyncPlan& plan)
 
 bool TableSyncWorker::Run() {
   bool ok = Connect() && SetupApplyConnection() && CopyTables();
-  FinishApply();
+  RollbackBlock();
   return ok;
 }
 

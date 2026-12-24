@@ -18,11 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,8 +33,10 @@
 #include "catalog/place_script.h"
 #include "catalog/rights.h"
 #include "catalog/session.h"
+#include "catalog/statement/describe.h"
 #include "connector/table_columns.h"
 #include "iresearch/common/file_system.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
@@ -56,6 +60,13 @@ constexpr std::array<std::string_view, 2> kScriptSettings{
   "check_function_bodies",
   "integer_division",
 };
+constexpr std::array<std::string_view, 1> kFloatDigits{"extra_float_digits"};
+constexpr std::pair<std::string_view, std::string_view> kOnlyWritten[] = {
+  {"csv", "force_quote"},
+  {"json", "encoding"},
+  {"arrow", "compression"},
+  {"arrows", "compression"},
+};
 
 std::string PlainName(std::string_view name) {
   std::string plain{name};
@@ -63,6 +74,22 @@ std::string PlainName(std::string_view name) {
     letter = absl::ascii_isalpha(letter) ? absl::ascii_tolower(letter) : '_';
   }
   return plain;
+}
+
+auto KeepSettings(ClientContext& context,
+                  std::span<const std::string_view> names) {
+  std::vector<Value> own;
+  own.reserve(names.size());
+  for (const auto name : names) {
+    const auto* set =
+      context.config.user_settings.Find(Settings::IndexOf(name));
+    own.push_back(set ? set->value : Value{});
+  }
+  return absl::Cleanup{[&context, names, own = std::move(own)] {
+    for (size_t i = 0; i != names.size(); ++i) {
+      Settings::Restore(context, names[i], own[i]);
+    }
+  }};
 }
 
 class Exporter final {
@@ -82,11 +109,16 @@ class Exporter final {
       _load{sdb::catalog::kScriptHead} {}
 
   void Run() {
+    const auto settings = KeepSettings(_context, kFloatDigits);
+    Settings::Restore(_context, kFloatDigits[0], Value::INTEGER(1));
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto script =
       sdb::catalog::ScriptOf({_context.View(), place, &_context}, place,
                              [](const Object&) { return true; });
+    for (const auto* table : script.tables) {
+      RequireKept(*table);
+    }
     if (!_files.DirectoryExists(directory)) {
       _files.CreateDirectory(directory);
     }
@@ -110,19 +142,56 @@ class Exporter final {
         options.try_emplace("delimiter", std::vector{Value{","}});
       }
       options.try_emplace("quote", std::vector{Value{"\""}});
-      options.erase("force_quote");
     }
-    if (_format.copy_options) {
-      const auto known =
-        _binder->GetFullCopyOptionsList(_format, CopyOptionMode::READ_ONLY);
-      absl::erase_if(options, [&](const auto& option) {
-        return !known.contains(option.first);
-      });
+    for (const auto& [format, option] : kOnlyWritten) {
+      if (format == _written.format) {
+        options.erase(option);
+      }
+    }
+    for (const auto& [name, option] :
+         _binder->GetFullCopyOptionsList(_format, CopyOptionMode::WRITE_ONLY)) {
+      if (option.mode == CopyOptionMode::WRITE_ONLY) {
+        options.erase(name);
+      }
     }
     return read;
   }
 
   bool IsCsv() const { return _written.format == "csv"; }
+
+  std::string_view SchemaOf(const Object& table) const {
+    return _context.View().Get(table.header.parent).header.name;
+  }
+
+  void RequireKept(const Object& table) const {
+    if (!_format.written_type) {
+      return;
+    }
+    const LogicalType* lost = nullptr;
+    const auto is_lost = [&](const LogicalType& part) {
+      const auto written =
+        _format.written_type(part, CopyToType::EXPORT_DATABASE);
+      if (written && written->id() == LogicalTypeId::INVALID) {
+        lost = &part;
+      }
+      return lost != nullptr;
+    };
+    for (const auto& column :
+         table.As<sdb::catalog::TableDefinition>().columns) {
+      if (column.IsGenerated() ||
+          !TypeVisitor::Contains(column.type, is_lost)) {
+        continue;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot export column \"", column.name, "\" of table \"",
+                SchemaOf(table), ".", table.header.name, "\" with FORMAT ",
+                _written.format),
+        ERR_DETAIL("The file cannot hold every value of type ",
+                   sdb::catalog::TypeName(_binder->GetLookup(), *lost), "."),
+        ERR_HINT("Use FORMAT arrow."));
+    }
+  }
 
   void Add(const Object& table) {
     const auto& definition = table.As<sdb::catalog::TableDefinition>();
@@ -142,8 +211,7 @@ class Exporter final {
     if (columns.empty()) {
       return;
     }
-    const Identifier schema{
-      _context.View().Get(table.header.parent).header.name};
+    const Identifier schema{SchemaOf(table)};
     const Identifier name{table.header.name};
     const auto file = FileFor(schema, name);
 
@@ -219,13 +287,7 @@ std::string ReadScript(ClientContext& context, FileSystem& files,
 void Import(ClientContext& context, std::string_view directory) {
   auto& session = context.Session();
   const sdb::catalog::CurrentPlace before{session.Place(), session.Path()};
-  std::array<Value, kScriptSettings.size()> settings;
-  for (size_t i = 0; i < settings.size(); ++i) {
-    if (const auto* own = context.config.user_settings.Find(
-          Settings::IndexOf(kScriptSettings[i]))) {
-      settings[i] = own->value;
-    }
-  }
+  const auto settings = KeepSettings(context, kScriptSettings);
   auto& files = FileSystem::GetFileSystem(context);
   for (const auto name : {kSchemaFile, kLoadFile}) {
     auto parser = Parser::GetBuiltinParser();
@@ -240,9 +302,6 @@ void Import(ClientContext& context, std::string_view directory) {
     }
   }
   session.Use(before);
-  for (size_t i = 0; i < settings.size(); ++i) {
-    Settings::Restore(context, kScriptSettings[i], settings[i]);
-  }
 }
 
 }  // namespace

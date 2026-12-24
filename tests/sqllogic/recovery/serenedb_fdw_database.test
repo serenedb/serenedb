@@ -154,9 +154,8 @@ SELECT
 indexes	tables
 0	0
 
-# The view sdb_docs.docs is in the fixed part of every place.
 query
-SELECT reloptions FROM sfd_snap.pg_catalog.pg_class WHERE relname = 'docs' AND relkind = 'r';
+SELECT reloptions FROM sfd_snap.pg_catalog.pg_class WHERE relname = 'docs';
 ----
 reloptions
 {compaction_interval=600000}

@@ -60,6 +60,8 @@ inline constexpr std::string_view kTemporarySchemaPrefix = "pg_temp_";
 const catalog::Object* FindTemporarySchema(const Session& session,
                                            std::string_view name);
 
+bool IsListed(const catalog::Object& object);
+
 const catalog::Object* FindShown(const Session& session, uint64_t oid);
 const catalog::Object* FindShown(const Session& session, uint64_t oid,
                                  catalog::Kind kind);

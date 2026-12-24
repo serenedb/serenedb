@@ -130,7 +130,7 @@ More examples, on a table with one document:
 
 <SqlLogicTest id="reference/sql/functions/json/example_022" />
 
-The dot syntax of `STRUCT` values doesn't read the members of a `JSON` value: it returns `NULL`. Use `->` or `->>` instead:
+The dot syntax of `STRUCT` values reads the members of a `JSON` value too, with the same result as `->`:
 
 <SqlLogicTest id="reference/sql/functions/json/example_023" />
 

@@ -62,6 +62,30 @@ statement error duplicate key value violates unique constraint "rix_expr"
 INSERT INTO rix_s.rix_t VALUES (3);
 
 
+# No answer changes, so a read-only transaction may do it.
+statement ok
+BEGIN READ ONLY;
+
+
+statement ok
+REINDEX TABLE rix_s.rix_t;
+
+
+statement ok
+REINDEX INDEX rix_s.rix_plain;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n FROM rix_s.rix_t WHERE x = 3;
+----
+n
+1
+
+
 statement error relation "rix_nope" does not exist
 REINDEX INDEX rix_nope;
 

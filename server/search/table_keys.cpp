@@ -58,47 +58,54 @@ const irs::TermReader* KeyField(const irs::SegmentView& sub,
   return nullptr;
 }
 
+bool Names(const ConflictTarget& target, const UniqueForm& key) {
+  const auto in = [](const auto& parts) {
+    return [&](const auto& part) { return absl::c_linear_search(parts, part); };
+  };
+  for (size_t i = 0; i != key.columns.size(); ++i) {
+    const bool is_column =
+      key.expressions.empty() || key.expressions[i].empty();
+    if (!(is_column ? in(target.columns)(key.columns[i])
+                    : in(target.expressions)(key.expressions[i]))) {
+      return false;
+    }
+  }
+  return absl::c_all_of(target.columns, in(key.columns)) &&
+         absl::c_all_of(target.expressions, in(key.expressions)) &&
+         absl::c_all_of(key.predicate, in(target.predicate));
+}
+
 }  // namespace
 
-std::vector<irs::field_id> ConflictArbiters(
-  const catalog::CatalogView& view, const catalog::Object& table,
-  std::span<const connector::ColumnId> target) {
+std::vector<ConflictKey> ConflictKeys(const catalog::CatalogView& view,
+                                      const catalog::Object& table,
+                                      const ConflictTarget& target) {
+  const auto is_meant = [&](const UniqueForm& key) {
+    return target.Empty() || Names(target, key);
+  };
   const auto oid = table.header.oid;
   const auto& definition = table.As<catalog::TableDefinition>();
-  const auto within = [](std::span<const connector::ColumnId> columns,
-                         std::span<const connector::ColumnId> of) {
-    return absl::c_all_of(columns, [&](connector::ColumnId column) {
-      return absl::c_linear_search(of, column);
-    });
-  };
-  const auto is_target = [&](std::span<const connector::ColumnId> columns) {
-    return within(columns, target) && within(target, columns);
-  };
-  std::vector<irs::field_id> arbiters;
-  std::vector<connector::ColumnId> columns;
+  std::vector<ConflictKey> keys;
   for (const auto& constraint : definition.constraints) {
     if (!constraint.IsKey() || constraint.IsDeferred()) {
       continue;
     }
-    if (!target.empty()) {
-      columns.clear();
-      for (const auto column : constraint.columns) {
-        columns.push_back(catalog::ColumnOf(definition, column)->storage);
-      }
-      if (!is_target(columns)) {
-        continue;
-      }
+    UniqueForm key;
+    key.columns.reserve(constraint.columns.size());
+    for (const auto column : constraint.columns) {
+      key.columns.push_back(catalog::ColumnOf(definition, column)->storage);
     }
-    arbiters.push_back(constraint.oid);
+    if (is_meant(key)) {
+      keys.push_back({.field = constraint.oid, .constraint = &constraint});
+    }
   }
   view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
     const auto& unique = index.As<catalog::IndexDefinition>().form->unique;
-    if (unique && (target.empty() || (unique->expressions.empty() &&
-                                      is_target(unique->columns)))) {
-      arbiters.push_back(unique->field);
+    if (unique && is_meant(*unique)) {
+      keys.push_back({.field = unique->field, .index = &index});
     }
   });
-  return arbiters;
+  return keys;
 }
 
 void KeyProbe::Add(const Segment& segment) {

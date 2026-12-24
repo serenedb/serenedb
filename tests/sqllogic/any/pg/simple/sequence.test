@@ -1097,3 +1097,33 @@ DROP VIEW seq_restart_v;
 
 statement ok
 DROP SEQUENCE seq_restart_view;
+
+
+statement ok
+CREATE SEQUENCE seq_signs START WITH +5 INCREMENT BY +2 MINVALUE -7;
+
+
+query
+SELECT nextval('seq_signs') AS first, nextval('seq_signs') AS second;
+----
+first	second
+5	7
+
+
+statement ok
+ALTER SEQUENCE seq_signs RESTART WITH +9;
+
+
+query
+SELECT nextval('seq_signs') AS first, nextval('seq_signs') AS second;
+----
+first	second
+9	11
+
+
+statement error
+CREATE SEQUENCE seq_two_signs START WITH + -5;
+
+
+statement ok
+DROP SEQUENCE seq_signs;

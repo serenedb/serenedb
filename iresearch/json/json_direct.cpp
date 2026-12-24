@@ -6,6 +6,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
@@ -946,11 +947,8 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 		if (field.unescaped_key().get(key)) {
 			return false;
 		}
-		idx_t tag = 0;
-		while (tag < node.names.size() && node.names[tag] != key) {
-			tag++;
-		}
-		if (tag == node.names.size()) {
+		const auto tag = FindName(node.names, key, NameCase::Any);
+		if (!tag) {
 			state.validity->SetInvalid(row);
 			state.tags->SetInvalid(row);
 			if (!options.strict_cast) {
@@ -958,11 +956,11 @@ bool JsonDirectDecoder::Union(idx_t id, ondemand::value &value, idx_t row) {
 			}
 			return Fail(absl::StrCat("Found object containing unknown key, instead of union: ", key));
 		}
-		reinterpret_cast<union_tag_t *>(state.data)[row] = NumericCast<union_tag_t>(tag);
+		reinterpret_cast<union_tag_t *>(state.data)[row] = NumericCast<union_tag_t>(tag.position);
 		state.validity->SetValid(row);
 		state.tags->SetValid(row);
 		auto child = std::move(field).value();
-		if (!Decode(node.children[tag], child, row)) {
+		if (!Decode(node.children[tag.position], child, row)) {
 			return false;
 		}
 	}

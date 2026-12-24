@@ -459,6 +459,7 @@ CopyFunction JSONFunctions::GetJSONCopyFunction() {
 	function.extension = "json";
 
 	function.plan = CopyToJSONPlan;
+	function.written_type = LostInExport<LogicalTypeId::VARIANT>;
 	function.copy_to_bind = JSONCopyBind;
 	function.copy_to_select = JSONCopySelect;
 	SetCopyRowsCallbacks(function);

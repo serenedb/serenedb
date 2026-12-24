@@ -134,38 +134,34 @@ void ParseColumnsParameter(ClientContext &context, const Value &value, const std
 	}
 }
 
-std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value> &set, const std::vector<Identifier> &names,
-                                  const Identifier &option_name) {
-	std::vector<idx_t> result;
-
-	if (set.empty()) {
-		throw BinderException("%s expects a column list or * as parameter", option_name);
-	}
-
-	// Maps option to bool indicating if its found and the index in the original set
-	identifier_map_t<std::pair<bool, idx_t>> option_map;
-	for (idx_t i = 0; i < set.size(); i++) {
-		const auto [it, inserted] = option_map.emplace(std::make_pair(set[i].ToString(), std::make_pair(false, i)));
-		if (!inserted) {
-			throw BinderException("%s does now allow duplicate columns (found: %s)", option_name, set[i].ToString());
-		}
-	}
-	result.resize(option_map.size());
-
-	for (idx_t i = 0; i < names.size(); i++) {
-		auto entry = option_map.find(names[i]);
-		if (entry != option_map.end() && !entry->second.first) {
-			result[entry->second.second] = i;
-			entry->second.first = true;
-		}
-	}
-	for (auto &entry : option_map) {
-		if (!entry.second.first) {
-			throw BinderException("%s expected to find %s, but it was not found in the table", option_name,
-			                      entry.first.c_str());
-		}
-	}
-	return result;
+std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
+                                       const std::vector<Identifier>& names,
+                                       const Identifier& option_name) {
+  if (set.empty()) {
+    throw BinderException("%s expects a column list or * as parameter",
+                          option_name);
+  }
+  const NameIndex known{names};
+  std::vector<idx_t> columns;
+  columns.reserve(set.size());
+  std::vector<bool> is_listed(names.size());
+  for (const auto& value : set) {
+    const auto written = value.ToString();
+    const auto column = known.FindListed(written);
+    if (!column) {
+      throw BinderException(
+        "%s expected to find %s, but it was not found in the table",
+        option_name, written);
+    }
+    if (is_listed[column.position]) {
+      throw BinderException(
+        "%s does now allow duplicate columns (found: %s)", option_name,
+        written);
+    }
+    is_listed[column.position] = true;
+    columns.push_back(column.position);
+  }
+  return columns;
 }
 
 std::vector<idx_t> ParseColumnsOrdered(const Value &value, const std::vector<Identifier> &names, const Identifier &option_name) {

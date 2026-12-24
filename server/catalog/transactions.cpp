@@ -235,6 +235,10 @@ void Transactions::Open(ServerDirectory directory, std::unique_ptr<Log> log,
 }
 
 void Transactions::CloseCatalog() {
+  _catalog->Prune({}, _last_commit.load(std::memory_order_acquire));
+  AdvanceEpoch();
+  _catalog->FreeRetired();
+  search::CloseStores();
   _catalog.emplace(std::make_shared<const CatalogVersion>());
 }
 
@@ -367,11 +371,12 @@ SessionSlot& Transactions::Join() {
   return Link(std::make_unique<SessionSlot>());
 }
 
-SessionSlot& Transactions::JoinSession(Oid login, int32_t process) {
+SessionSlot& Transactions::JoinSession(const Login& login) {
   auto slot = std::make_unique<SessionSlot>();
-  slot->login.store(login, std::memory_order_relaxed);
-  slot->place.store(login, std::memory_order_relaxed);
-  slot->process = process;
+  slot->login.store(login.database, std::memory_order_relaxed);
+  slot->place.store(login.database, std::memory_order_relaxed);
+  slot->client = login.client;
+  slot->process = login.process;
   slot->session = _last_session.fetch_add(1, std::memory_order_relaxed) + 1;
   _open_sessions.fetch_add(1, std::memory_order_relaxed);
   return Link(std::move(slot));
@@ -419,7 +424,6 @@ std::vector<SessionInfo> Transactions::Sessions() {
     if (slot.session != 0) {
       sessions.push_back({
         .number = slot.session,
-        .process = slot.process,
         .login = slot.login.load(std::memory_order_relaxed),
         .place = slot.place.load(std::memory_order_relaxed),
         .context = slot.context,
@@ -475,7 +479,7 @@ std::vector<int32_t> Transactions::AwaitPlace(duckdb::ClientContext& context,
     processes.clear();
     absl::MutexLock lock{&_walk_mutex};
     WalkSlots([&](const SessionSlot& slot) {
-      if (slot.process != 0 &&
+      if (slot.client &&
           absl::c_any_of(std::array{&slot.login, &slot.place,
                                     &slot.place_before, &slot.place_next},
                          [&](const std::atomic<Oid>* in) {

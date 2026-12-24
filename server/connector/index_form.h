@@ -25,6 +25,7 @@
 #include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <memory>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -41,9 +42,14 @@ void CheckTakesDictionary(std::string_view label,
                           const duckdb::LogicalType& type,
                           std::string_view dictionary);
 
+std::vector<ColumnId> IndexedColumns(
+  const catalog::IndexDefinition& index,
+  std::span<const catalog::ViewColumn> of_view);
 std::vector<ColumnId> IndexedColumns(duckdb::ClientContext& context,
                                      const catalog::Object& relation,
                                      const catalog::IndexDefinition& index);
+void RequireColumns(const catalog::Object& index, const catalog::Object& view,
+                    std::span<const ColumnId> columns);
 
 std::unique_ptr<duckdb::Expression> BindOverColumns(
   duckdb::ClientContext& context, const catalog::Object& relation,

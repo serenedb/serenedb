@@ -53,10 +53,9 @@ std::string PragmaInfo::ToString() const {
   for (size_t i = 0; i != parameters.size(); ++i) {
     elements[i] = parameters[i]->ToString();
   }
-  return absl::StrCat("PRAGMA ", SQLIdentifier::ToString(name),
-                      elements.empty() ? "" : "(",
-                      absl::StrJoin(elements, ", "),
-                      elements.empty() ? "" : ")", ";");
+  return absl::StrCat(
+    "PRAGMA ", SQLIdentifier::ToString(name), elements.empty() ? "" : "(",
+    absl::StrJoin(elements, ", "), elements.empty() ? "" : ")", ";");
 }
 
 }  // namespace duckdb

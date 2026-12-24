@@ -97,8 +97,7 @@ std::string SubjectOf(const SqlDialect& dialect, std::string_view column,
     case duckdb::ExpressionClass::BOUND_COLUMN_REF:
       return std::string{column};
     case duckdb::ExpressionClass::BOUND_FUNCTION: {
-      const auto& function =
-        expression.Cast<duckdb::BoundFunctionExpression>();
+      const auto& function = expression.Cast<duckdb::BoundFunctionExpression>();
       duckdb::idx_t field = 0;
       if (!duckdb::TryGetStructExtractChildIndex(function, field) ||
           function.GetChildren().empty()) {
@@ -150,8 +149,7 @@ bool AppendComparison(const SqlDialect& dialect, std::string& out,
     return false;
   }
   const bool collated = ComparesText(dialect, value.type());
-  const bool twice =
-    collated && type == duckdb::ExpressionType::COMPARE_EQUAL;
+  const bool twice = collated && type == duckdb::ExpressionType::COMPARE_EQUAL;
   if (twice) {
     absl::StrAppend(&out, "(", subject, comparison);
     if (!AppendConstant(dialect, out, value, false)) {
@@ -218,8 +216,8 @@ bool AppendAll(const SqlDialect& dialect, std::string& out,
     absl::StrAppend(&out, mark == begin ? "(" : every ? " AND " : " OR ");
     if (!AppendFilter(dialect, out, column, *child)) {
       out.resize(mark);
-      if (!every || !duckdb::ExpressionFilter::IsRootOptionalExpression(
-                      *child)) {
+      if (!every ||
+          !duckdb::ExpressionFilter::IsRootOptionalExpression(*child)) {
         return false;
       }
     }
@@ -488,13 +486,15 @@ bool AppendOnConflict(const SqlDialect& dialect, std::string& out,
                       const duckdb::OnConflictInfo& conflict) {
   ConflictWriter writer{dialect, out, table};
   absl::StrAppend(&out, " ON CONFLICT");
-  if (!conflict.indexed_columns.empty()) {
-    std::string_view separator = " (";
-    for (const auto& column : conflict.indexed_columns) {
-      out += std::exchange(separator, ", ");
-      AppendName(dialect, out, column);
+  if (!conflict.target.empty()) {
+    std::string_view separator = " ((";
+    for (const auto& part : conflict.target) {
+      out += std::exchange(separator, "), (");
+      if (!writer.Append(*part)) {
+        return false;
+      }
     }
-    out += ")";
+    out += "))";
   }
   if (conflict.condition) {
     absl::StrAppend(&out, " WHERE ");

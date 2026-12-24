@@ -120,6 +120,10 @@ std::unique_ptr<ParsedExpression> ShareGenerated(
   return FunctionExpression::Builtin("invoke", std::move(arguments));
 }
 
+bool IsSystemColumn(column_t id) {
+  return id <= COLUMN_IDENTIFIER_TABLE_OID && id >= COLUMN_IDENTIFIER_CMAX;
+}
+
 }  // namespace
 
 Binding::Binding(BindingType binding_type, QualifiedName alias,
@@ -136,11 +140,11 @@ Binding::Binding(BindingType binding_type, QualifiedName alias,
 void Binding::Initialize() {
   auto& bound = names.bound;
   SDB_ASSERT(types.size() == bound.size());
-  name_map.reserve(bound.size());
+  name_index.Reserve(bound.size());
   std::vector<idx_t> repeated;
   for (idx_t i = 0; i < bound.size(); ++i) {
     SDB_ASSERT(!bound[i].empty());
-    if (!name_map.emplace(bound[i], i).second) {
+    if (!name_index.Add(bound[i], i)) {
       repeated.push_back(i);
     }
   }
@@ -157,11 +161,11 @@ void Binding::Initialize() {
       std::string_view{name}.substr(0, name.size() - plain.size());
     for (idx_t n = 1;; ++n) {
       const auto numbered = absl::StrCat(plain, ":", n);
-      if (hidden.empty() && name_map.contains(Identifier{numbered})) {
+      if (hidden.empty() && name_index.Contains(numbered)) {
         continue;
       }
       Identifier key{absl::StrCat(hidden, kRepeatedColumn, numbered)};
-      if (name_map.emplace(key, i).second) {
+      if (name_index.Add(key, i)) {
         bound[i] = std::move(key);
         break;
       }
@@ -171,22 +175,22 @@ void Binding::Initialize() {
 
 bool Binding::TryGetBindingIndex(const Identifier& column_name,
                                  column_t& result) const {
-  const auto entry = name_map.find(column_name);
-  if (entry == name_map.end()) {
+  const auto known = name_index.Find(column_name, NameCase::Exact);
+  if (!known) {
     return false;
   }
-  result = entry->second;
+  result = known.position;
   return true;
 }
 
 column_t Binding::GetBindingIndex(const Identifier& column_name) const {
-  const auto entry = name_map.find(column_name);
-  SDB_ASSERT(entry != name_map.end());
-  return entry->second;
+  const auto known = name_index.Find(column_name, NameCase::Exact);
+  SDB_ASSERT(known);
+  return known.position;
 }
 
 bool Binding::HasMatchingBinding(const Identifier& column_name) const {
-  return name_map.contains(column_name);
+  return name_index.Contains(column_name);
 }
 
 const Identifier* Binding::NameOf(const SoughtColumn& sought) const {
@@ -200,23 +204,40 @@ const Identifier* Binding::NameOf(const SoughtColumn& sought) const {
     }
     return nullptr;
   }
-  const auto known = name_map.find(sought.name);
+  const auto known = name_index.Find(sought.name, NameCase::Exact);
   if (sought.by_caller && !shown.empty()) {
     if (const auto it = absl::c_find(shown, sought.name); it != shown.end()) {
       return &bound[it - shown.begin()];
     }
-    if (GetRelation() && known != name_map.end() &&
-        known->second < bound.size() && bound[known->second] == sought.name) {
+    if (GetRelation() && known && known.position < bound.size() &&
+        bound[known.position] == sought.name) {
       return nullptr;
     }
   }
-  return known == name_map.end() ? nullptr : &sought.name;
+  return known ? &sought.name : nullptr;
+}
+
+NameMatch Binding::OtherSpelling(const SoughtColumn& sought) const {
+  const auto find = [&] {
+    return name_index.Find(sought.name, NameCase::Any);
+  };
+  if (!sought.by_caller || names.shown.empty()) {
+    return find();
+  }
+  auto match = FindName(names.shown, sought.name, NameCase::Any);
+  if (!match && !match.is_ambiguous) {
+    match = find();
+    if (GetRelation() && match.position < names.bound.size()) {
+      return {};
+    }
+  }
+  return match;
 }
 
 void Binding::AddColumnAlias(const Identifier& column_alias,
                              column_t column_index) {
   SDB_ASSERT(column_index < names.bound.size());
-  name_map.try_emplace(column_alias, column_index);
+  name_index.Add(column_alias, column_index);
 }
 
 bool Binding::IsRepeated(idx_t column) const {
@@ -311,8 +332,12 @@ TableBinding::TableBinding(
     row_id_columns{std::move(row_id_columns)} {
   for (const auto& [id, column] : this->virtual_columns) {
     SDB_ASSERT(id >= VIRTUAL_COLUMN_START);
-    if (id != COLUMN_IDENTIFIER_EMPTY && id != COLUMN_IDENTIFIER_ROW_NUMBER) {
-      name_map.try_emplace(column.name, id);
+    if (id == COLUMN_IDENTIFIER_EMPTY || id == COLUMN_IDENTIFIER_ROW_NUMBER) {
+      continue;
+    }
+    const auto own = name_index.Find(column.name, NameCase::Any);
+    if (IsSystemColumn(id) || (!own && !own.is_ambiguous)) {
+      name_index.Add(column.name, id);
     }
   }
 }
@@ -346,12 +371,16 @@ std::unique_ptr<ParsedExpression> TableBinding::ExpandGeneratedColumn(
 
 void TableBinding::PointToColumns(
   std::unique_ptr<ParsedExpression>& expression) const {
+  const auto row = relation ? TableOid(*relation) : 0;
   ReplaceColumns(expression, [&](sdb::catalog::Oid oid) {
+    if (oid == row) {
+      return RowOf(*this);
+    }
     const auto used = absl::c_find_if(
       columns, [&](const auto& column) { return column.oid == oid; });
     SDB_ASSERT(used != columns.end());
-    return std::make_unique<ColumnRefExpression>(
-      names.bound[used - columns.begin()], alias);
+    return std::unique_ptr<ParsedExpression>{ColumnRefExpression::Resolved(
+      names.bound[used - columns.begin()], alias)};
   });
 }
 

@@ -73,7 +73,7 @@ FROM pg_stat_database d, stat_before b
 WHERE d.datname = current_database();
 ----
 commits
-7
+5
 
 
 connection c_rubick_a database=rubick_stat_db
@@ -136,6 +136,45 @@ WHERE d.datname = current_database();
 ----
 rollbacks
 3
+
+
+connection c_rubick_a database=rubick_stat_db
+statement ok
+CREATE TABLE stat_outside AS
+SELECT xact_commit, xact_rollback
+FROM pg_stat_database WHERE datname = current_database();
+
+
+connection c_rubick_a database=rubick_stat_db
+statement ok
+COMMIT;
+
+
+connection c_rubick_a database=rubick_stat_db
+statement ok
+ROLLBACK;
+
+
+connection c_rubick_a database=rubick_stat_db
+skipif pg-wire-extended
+query
+SELECT d.xact_commit - b.xact_commit AS commits, d.xact_rollback - b.xact_rollback AS rollbacks
+FROM pg_stat_database d, stat_outside b
+WHERE d.datname = current_database();
+----
+commits	rollbacks
+2	1
+
+
+connection c_rubick_a database=rubick_stat_db
+onlyif pg-wire-extended
+query
+SELECT d.xact_commit - b.xact_commit AS commits, d.xact_rollback - b.xact_rollback AS rollbacks
+FROM pg_stat_database d, stat_outside b
+WHERE d.datname = current_database();
+----
+commits	rollbacks
+5	1
 
 
 query

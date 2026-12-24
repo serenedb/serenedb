@@ -50,15 +50,6 @@ struct SettingValue final : FunctionData {
   Value value;
 };
 
-Value ReadSetting(ClientContext& context, const sdb::catalog::RunScope* scope,
-                  std::string_view name) {
-  Value value;
-  if (!context.TryGetCurrentSetting(scope, name, value)) {
-    Settings::ThrowUnrecognized(context, name);
-  }
-  return Settings::FormatDisplayValue(context, value);
-}
-
 void BoundSetting(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& call = state.expr.Cast<BoundFunctionExpression>();
   result.Reference(call.BindInfo()->Cast<SettingValue>().value,
@@ -74,12 +65,8 @@ void SettingOfRow(DataChunk& args, ExpressionState& state, Vector& result) {
       writer.WriteNull();
       continue;
     }
-    const auto value = ReadSetting(context, scope, name.GetValue().AsView());
-    if (value.IsNull()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto text = value.ToString();
+    const auto text =
+      Settings::CurrentText(context, scope, name.GetValue().AsView());
     writer.WriteValue(string_t{text});
   }
 }
@@ -89,31 +76,23 @@ std::unique_ptr<FunctionData> BindSetting(BindScalarFunctionInput& input) {
   const auto& argument = *input.GetArguments()[0];
   if (!argument.HasParameter() && !argument.IsFoldable()) {
     function.SetFunctionCallback(SettingOfRow);
-    function.SetReturnType(LogicalType::VARCHAR);
+    function.SetFallible();
     return nullptr;
   }
   const auto name = input.GetConstant(0);
   if (name.IsNull()) {
-    function.SetReturnType(LogicalType::VARCHAR);
     return std::make_unique<SettingValue>(Value{LogicalType::VARCHAR});
   }
-  const auto& text = StringValue::Get(name);
-  if (text.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("Key name for current_setting must not be empty"));
-  }
-  auto value = ReadSetting(
+  return std::make_unique<SettingValue>(Value{Settings::CurrentText(
     input.GetClientContext(),
-    input.HasBinder() ? input.GetBinder().GetRunScope().get() : nullptr, text);
-  function.SetReturnType(value.type());
-  return std::make_unique<SettingValue>(std::move(value));
+    input.HasBinder() ? input.GetBinder().GetRunScope().get() : nullptr,
+    StringValue::Get(name))});
 }
 
 }  // namespace
 
 ScalarFunction CurrentSettingFun::GetFunction() {
-  ScalarFunction function{{}, LogicalType::ANY, BoundSetting, BindSetting};
+  ScalarFunction function{{}, LogicalType::VARCHAR, BoundSetting, BindSetting};
   function.GetSignature().AddParameter("setting_name", LogicalType::VARCHAR);
   function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   function.SetStability(FunctionStability::CONSISTENT_WITHIN_QUERY);

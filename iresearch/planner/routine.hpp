@@ -101,6 +101,7 @@ LogicalType ResultTypeOf(const sdb::catalog::FunctionDefinition& function);
 
 LogicalType WithoutModifiers(const LogicalType& type);
 bool IsVoid(const LogicalType& type) noexcept;
+bool IsRowType(const LogicalType& type) noexcept;
 bool ResultNeedsCast(const LogicalType& result, const LogicalType& declared);
 
 optional_idx CostOf(std::span<const sdb::catalog::Object* const> overloads,

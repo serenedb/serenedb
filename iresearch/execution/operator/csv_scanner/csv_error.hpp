@@ -57,7 +57,8 @@ public:
 	         const std::string &fixes, std::string_view current_path);
 	CSVError(std::string error_message, CSVErrorType type, LinesPerBoundary error_info);
 	//! Produces error messages for column name -> type mismatch.
-	static CSVError ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names);
+	static CSVError ColumnTypesError(const identifier_map_t<idx_t> &sql_types_per_column,
+	                                 const std::vector<Identifier> &names);
 	//! Produces error messages for casting errors
 	static CSVError CastError(const CSVReaderOptions &options, const std::string &column_name, std::string &cast_error,
 	                          idx_t column_idx, std::string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,

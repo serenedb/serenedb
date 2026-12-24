@@ -79,7 +79,23 @@ class ConstraintKeyEncoder {
   const duckdb::Vector& Encode(duckdb::DataChunk& chunk,
                                std::span<const ColumnId> column_ids);
 
+  std::vector<duckdb::Value> ValuesOf(duckdb::DataChunk& chunk,
+                                      std::span<const ColumnId> column_ids,
+                                      duckdb::idx_t row) const;
+
  private:
+  struct KeptRows {
+    KeptRows(duckdb::ClientContext& context,
+             std::unique_ptr<duckdb::Expression> over_chunk,
+             const std::vector<duckdb::LogicalType>& types);
+
+    std::unique_ptr<duckdb::Expression> predicate;
+    duckdb::ExpressionExecutor executor;
+    duckdb::SelectionVector rows{STANDARD_VECTOR_SIZE};
+    duckdb::DataChunk chunk;
+    duckdb::DataChunk keys;
+  };
+
   struct Prepared {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
@@ -88,14 +104,21 @@ class ConstraintKeyEncoder {
     duckdb::DataChunk input;
     std::optional<KeyEncoder> encoder;
     duckdb::DataChunk keys;
+    std::optional<KeptRows> kept;
   };
 
+  std::unique_ptr<duckdb::Expression> PartOf(
+    size_t part, const duckdb::DataChunk& chunk,
+    std::span<const ColumnId> column_ids) const;
   void Prepare(const duckdb::DataChunk& chunk,
                std::span<const ColumnId> column_ids);
+  void EncodeAll(duckdb::DataChunk& chunk, duckdb::Vector& keys);
+  void EncodeKept(duckdb::DataChunk& chunk, duckdb::Vector& keys);
 
   duckdb::ClientContext* _context;
   search::ConstraintKey _key;
   std::vector<std::unique_ptr<duckdb::Expression>> _expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> _predicate;
   std::unique_ptr<Prepared> _prepared;
 };
 
@@ -103,7 +126,8 @@ class ConstraintKeyEncoder {
 std::optional<std::string> ConstraintKeyText(
   duckdb::ClientContext& context, const catalog::RoleAccess& role,
   const catalog::Object& table, const search::KeySpec& spec,
-  std::string_view key, std::span<const catalog::Oid> order = {});
+  std::span<const duckdb::Value> values,
+  std::span<const catalog::Oid> order = {});
 
 std::string EncodeKeyValue(const duckdb::Value& value);
 

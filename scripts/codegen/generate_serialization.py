@@ -44,6 +44,7 @@ TEXT_KEYS = {
     "setter",
     "parts",
     "optional",
+    "value",
 }
 
 MEMBER_KEYS = {
@@ -57,6 +58,7 @@ MEMBER_KEYS = {
     "default",
     "equals_skip",
     "hash_skip",
+    "named",
     "accessor",
     "accessor_mut",
     "nullable",
@@ -150,10 +152,19 @@ class TextMember(Member):
         self.optional = entry.get("optional", False)
         self.setter = entry.get("setter")
         self.is_read = "property" in entry or "setter" in entry
+        self.value = entry.get("value")
+
+    def write(self):
+        return "" if self.value else super().write()
+
+    def read(self, target=""):
+        return f"{self.local} = {self.value};\n" if self.value else super().read(target)
 
     def read_into(self, result):
         if not self.is_read:
             return ""
+        if self.value:
+            return f"\t{result}{self.read()}"
         value = self.read().removesuffix(";\n")
         if self.parts:
             tags = ", ".join(f'"{part}"' for part in self.parts)

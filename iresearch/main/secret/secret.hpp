@@ -22,6 +22,7 @@
 
 #include <absl/time/time.h>
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -74,7 +75,8 @@ class KeyValueSecret final {
   bool TryGetValue(const Identifier& key, Value& result) const;
   bool TrySetValue(const Identifier& key, const CreateSecretInput& input);
   absl::Time Expiration() const;
-  bool ExpiresSoon() const;
+  bool ClaimRenewal() const;
+  void WaitWithRenewal() const;
 
   identifier_tree_t<Value> secret_map;
   identifier_set_t redact_keys;
@@ -84,6 +86,7 @@ class KeyValueSecret final {
   Identifier _type;
   Identifier _provider;
   Identifier _name;
+  mutable std::atomic<int64_t> _renew_after{0};
 };
 
 class KeyValueSecretReader {

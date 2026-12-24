@@ -921,12 +921,11 @@ db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, i
 
 query
 SELECT
-    {'id': 7, 'name': 'Ann'}::STRUCT(Name TEXT, ID BIGINT)::TEXT AS folded,
-    typeof({'id': 7, 'name': 'Ann'}::STRUCT(Name TEXT, ID BIGINT)) AS folded_type,
-    {'ID': 7, 'name': 'Ann'}::STRUCT(name TEXT, id BIGINT)::TEXT AS other_name;
+    {'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)::TEXT AS any_case,
+    typeof({'ID': 7, 'Name': 'Ann'}::STRUCT(name TEXT, id BIGINT)) AS any_case_type;
 ----
-folded	folded_type	other_name
-{'name': Ann, 'id': 7}	STRUCT(name VARCHAR, id BIGINT)	{'name': Ann, 'id': NULL}
+any_case	any_case_type
+{'name': Ann, 'id': 7}	STRUCT(name VARCHAR, id BIGINT)
 
 # DOCS_TEST: object_names
 

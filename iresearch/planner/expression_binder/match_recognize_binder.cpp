@@ -182,11 +182,7 @@ idx_t MatchRecognizeNavigationOffset(const std::string &function_name, const Par
 
 std::unique_ptr<ParsedExpression> MatchRecognizeWithoutQualifier(const ColumnRefExpression &colref) {
 	auto copy = colref.Copy();
-	auto &copied = copy->Cast<ColumnRefExpression>();
-	auto names = copied.ColumnNames();
-	D_ASSERT(names.size() > 1);
-	names.erase(names.begin());
-	copied.ColumnNamesMutable() = std::move(names);
+	copy->Cast<ColumnRefExpression>().DropParts(1);
 	return copy;
 }
 

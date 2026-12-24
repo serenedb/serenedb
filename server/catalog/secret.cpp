@@ -130,23 +130,11 @@ SecretValues::Ptr SecretValues::Known() const {
 
 SecretValues::Ptr SecretValues::Get(duckdb::ClientContext* context,
                                     const Object& secret) {
-  Ptr known;
-  {
-    absl::ReaderMutexLock lock{_mutex};
-    if (_values && (!_values->ExpiresSoon() || absl::Now() < _renew_after)) {
-      return _values;
-    }
-    known = _values;
-  }
-  if (known) {
-    try {
-      return Renew(context, secret, *known);
-    } catch (const std::exception&) {
-      if (known->Expiration() <= absl::Now()) {
-        throw;
-      }
-      return known;
-    }
+  if (auto known = Known()) {
+    return RenewInTime(std::move(known),
+                       [&](const duckdb::KeyValueSecret& seen) {
+                         return Renew(context, secret, seen);
+                       });
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
   absl::MutexLock lock{_mutex};
@@ -168,11 +156,6 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
   if (!seen.TryGetValue("refresh_info", refresh)) {
     return _values;
   }
-  const auto half_of = [](const duckdb::KeyValueSecret& values) {
-    const auto now = absl::Now();
-    return now + (values.Expiration() - now) / 2;
-  };
-  _renew_after = half_of(seen);
   try {
     Options options;
     const auto& children = duckdb::StructValue::GetChildren(refresh);
@@ -184,7 +167,6 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
     auto renewed = Fetch(
       context, secret.header.name,
       BindSecret(seen.GetType(), seen.GetProvider(), seen.GetScope(), options));
-    _renew_after = half_of(*renewed);
     if (!SameValues(*renewed, seen)) {
       _values = std::move(renewed);
       LogRenewed(context, *_values);
@@ -198,7 +180,27 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
       error.errmsg, "'");
     THROW_SQL_ERROR_FROM_DATA(std::move(error));
   }
+  _values->WaitWithRenewal();
   return _values;
+}
+
+SecretValues::Ptr RenewInTime(
+  SecretValues::Ptr known,
+  absl::FunctionRef<SecretValues::Ptr(const duckdb::KeyValueSecret& seen)>
+    renew) {
+  if (!known->ClaimRenewal()) {
+    return known;
+  }
+  try {
+    if (auto renewed = renew(*known)) {
+      return renewed;
+    }
+  } catch (const std::exception&) {
+    if (known->Expiration() <= absl::Now()) {
+      throw;
+    }
+  }
+  return known;
 }
 
 ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,

@@ -10,7 +10,7 @@
         "name": "current_setting",
         "parameters": "setting_name",
         "description": "Returns the current value of the configuration setting",
-        "example": "current_setting('access_mode')",
+        "example": "current_setting('search_path')",
         "type": "scalar_function"
     },
     {

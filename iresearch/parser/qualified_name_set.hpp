@@ -55,9 +55,7 @@ template<typename T>
 using qualified_name_map_t = irs::containers::NodeHashMap<QualifiedName, T>;
 
 template<typename T>
-using qualified_column_map_t =
-  irs::containers::NodeHashMap<QualifiedColumnName, T,
-                               QualifiedColumnHashFunction,
-                               QualifiedColumnEquality>;
+using qualified_column_map_t = irs::containers::NodeHashMap<
+  QualifiedColumnName, T, QualifiedColumnHashFunction, QualifiedColumnEquality>;
 
 }  // namespace duckdb

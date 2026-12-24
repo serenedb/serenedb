@@ -3,11 +3,11 @@ control comparemode duckdb
 
 # description: Test operator_memory_limit setting
 
-# verify default is NULL (unset)
+# verify default is unset
 query
 SELECT current_setting('operator_memory_limit')
 ----
-NULL
+(empty)
 
 # set and verify
 statement ok
@@ -25,7 +25,7 @@ RESET operator_memory_limit
 query
 SELECT current_setting('operator_memory_limit')
 ----
-NULL
+(empty)
 
 # NULL assignment resets
 statement ok
@@ -37,7 +37,7 @@ SET operator_memory_limit=NULL
 query
 SELECT current_setting('operator_memory_limit')
 ----
-NULL
+(empty)
 
 # appears in duckdb_settings()
 query

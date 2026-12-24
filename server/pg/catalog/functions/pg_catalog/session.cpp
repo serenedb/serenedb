@@ -32,7 +32,6 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -121,13 +120,10 @@ duckdb::Value StatementTimestamp(duckdb::ClientContext& context) {
 }
 
 bool ReloadConfiguration(duckdb::ClientContext& context) {
-  auto& connection = ConnectionContext::Get(context);
   auto errors = network::pg::ReloadAuthConfig();
   absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
   for (const auto& error : errors) {
-    SDB_WARN(GENERAL, error);
-    connection.AddNotice(
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
+    context.WarnUser(error);
   }
   return true;
 }
@@ -149,7 +145,7 @@ bool Signal(const Session& session, int32_t pid) {
     return false;
   }
   const auto& caller = session.Role();
-  const auto role = token->role.load(std::memory_order_relaxed);
+  const auto role = token->Role();
   const auto* target = session.View().Newest().Roles().Find(role);
   if (role == 0 || (target && target->superuser)) {
     if (!caller.superuser) {
@@ -182,10 +178,8 @@ template<bool Terminate>
 bool SignalBackend(const Session& session, int32_t pid) {
   const bool found = Signal<Terminate>(session, pid);
   if (!found) {
-    ConnectionContext::Get(*session.context)
-      .AddNotice(SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_WARNING),
-        ERR_MSG("PID ", pid, " is not a PostgreSQL backend process")));
+    session.context->WarnUser(
+      absl::StrCat("PID ", pid, " is not a PostgreSQL backend process"));
   }
   return found;
 }
@@ -193,18 +187,13 @@ bool SignalBackend(const Session& session, int32_t pid) {
 std::optional<std::string> CurrentSetting(const Session& session,
                                           std::string_view name,
                                           bool missing_ok) {
-  auto& context = *session.context;
-  duckdb::Value value;
-  if (!context.TryGetCurrentSetting(session.scope, name, value)) {
-    if (missing_ok) {
-      return std::nullopt;
-    }
+  auto text = duckdb::Settings::FindText(*session.context, session.scope, name);
+  if (!text && !missing_ok) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("unrecognized configuration parameter \"", name, "\""));
   }
-  value = duckdb::Settings::FormatDisplayValue(context, value);
-  return value.IsNull() ? std::nullopt : std::optional{value.ToString()};
+  return text;
 }
 
 [[noreturn]] void ThrowCannotSet(std::string_view name,
@@ -252,7 +241,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       duckdb::Settings::Reset(context, setting, scope, &caller);
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
-    return duckdb::Settings::CurrentText(context, setting);
+    return duckdb::Settings::CurrentText(context, session.scope, setting);
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {
         return vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;

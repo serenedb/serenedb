@@ -115,7 +115,7 @@ CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src INSERT INTO "t upsert
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'upsert_trigger';
 ----
-upsert_trigger	CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" (VALUES (1, 1, 1, 1)) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
+upsert_trigger	CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" VALUES (1, 1, 1, 1) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
 
 # The stored text creates the same trigger again
 statement ok
@@ -127,7 +127,7 @@ CREATE TRIGGER upsert_trigger AFTER INSERT ON t_upsert_src FOR EACH STATEMENT IN
 query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'upsert_trigger';
 ----
-CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" (VALUES (1, 1, 1, 1)) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
+CREATE TRIGGER upsert_trigger AFTER INSERT ON public.t_upsert_src FOR EACH STATEMENT INSERT INTO public."t upsert" VALUES (1, 1, 1, 1) ON CONFLICT ("Two Words") DO UPDATE SET "V v" = ("t upsert"."V v" + 1), "select" = excluded."select", mixedcase = 2 WHERE ("t upsert"."V v" < 10);
 
 statement ok
 INSERT INTO t_upsert_src VALUES (1), (2);
@@ -234,7 +234,7 @@ CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON trig_cat.public.t_base FOR 
 query
 SELECT trigger_name, sql FROM sdb_triggers() WHERE trigger_name = 'cat_qualified_trigger';
 ----
-cat_qualified_trigger	CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON public.t_base FOR EACH STATEMENT INSERT INTO public.t_audit (VALUES ('fired'));
+cat_qualified_trigger	CREATE TRIGGER cat_qualified_trigger AFTER INSERT ON public.t_base FOR EACH STATEMENT INSERT INTO public.t_audit VALUES ('fired');
 
 # The trigger fires
 statement ok

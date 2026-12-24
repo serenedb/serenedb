@@ -23,8 +23,12 @@
 
 #include <memory>
 #include <utility>
+#include <vector>
 
+#include "catalog/statement/describe.h"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
@@ -35,6 +39,7 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/operator/logical_execute.hpp"
 #include "iresearch/planner/planner.hpp"
+#include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -43,6 +48,12 @@ namespace duckdb {
 namespace {
 
 using Arguments = identifier_map_t<BoundParameterData>;
+
+struct RefusedArgument {
+  Identifier name;
+  LogicalType wanted;
+  ErrorData error;
+};
 
 bool AreNumbered(const identifier_map_t<idx_t>& parameters) {
   return absl::c_all_of(parameters, [](const auto& parameter) {
@@ -87,6 +98,59 @@ BoundParameterData Evaluate(Binder& binder,
   return {literal.TakeValue(), std::move(known)};
 }
 
+bool KeepsItsType(const LogicalType& parameter) {
+  return parameter.id() == LogicalTypeId::VARCHAR ||
+         parameter.id() == LogicalTypeId::DECIMAL;
+}
+
+bool IsAssigned(const LogicalType& from, const LogicalType& to) {
+  if (from.id() == LogicalTypeId::LIST && to.id() == LogicalTypeId::LIST) {
+    return IsAssigned(ListType::GetChildType(from),
+                      ListType::GetChildType(to));
+  }
+  return (from.IsNumeric() && to.IsNumeric()) ||
+         (from.IsTemporal() && to.IsTemporal()) ||
+         CastFunctionSet::Get().ImplicitCastCost(from, to) >= 0;
+}
+
+bool HasCast(ClientContext& context, const LogicalType& from,
+             const LogicalType& to) {
+  GetCastFunctionInput input{context};
+  return !CastFunctionSet::Get().GetCastFunction(from, to, input).IsNullCast();
+}
+
+void Convert(Binder& binder, const Identifier& name, LogicalType type,
+             bool is_declared, QueryLocation location,
+             BoundParameterData& argument) {
+  const auto& value = argument.GetValue();
+  if (value.type() == type) {
+    argument.return_type = std::move(type);
+    return;
+  }
+  if (value.type().id() == LogicalTypeId::SQLNULL) {
+    argument = {Value{type}, type};
+    return;
+  }
+  const bool is_text =
+    argument.return_type.id() == LogicalTypeId::STRING_LITERAL;
+  if (!HasCast(binder.context, value.type(), type) ||
+      !(is_declared || is_text || IsAssigned(value.type(), type))) {
+    const auto& names = binder.GetLookup();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+      ERR_MSG("parameter $", name.GetIdentifierName(), " of type ",
+              sdb::catalog::TypeName(names, value.type()),
+              " cannot be coerced to the expected type ",
+              sdb::catalog::TypeName(names, type)),
+      ERR_HINT("You will need to rewrite or cast the expression."),
+      CURSOR_POS(location.CursorPosition()));
+  }
+  const auto cast = BoundCastExpression::AddCastToType(
+    binder, std::make_unique<BoundConstantExpression>(value), type);
+  argument = {ExpressionExecutor::EvaluateScalar(binder.context, *cast),
+              std::move(type)};
+}
+
 }  // namespace
 
 BoundStatement Binder::Bind(ExecuteStatement& statement) {
@@ -119,28 +183,51 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   } else {
     PreparedStatement::VerifyParameters(arguments, parameters, &context);
   }
-  const auto values = CreateBinder(context);
-  for (auto& [name, argument] : statement.named_values) {
-    arguments.insert_or_assign(name, Evaluate(*values, argument));
-  }
-  for (const auto& [name, type] : stored->parameter_type_hints) {
-    const auto argument = arguments.find(name);
-    if (argument == arguments.end() || argument->second.return_type == type) {
-      continue;
+  std::vector<RefusedArgument> refused;
+  const auto convert = [&](const Identifier& name, QueryLocation location,
+                           BoundParameterData& argument) {
+    const auto& declared = stored->parameter_type_hints;
+    if (const auto type = declared.find(name); type != declared.end()) {
+      if (argument.return_type != type->second) {
+        Convert(*this, name, type->second, true, location, argument);
+      }
+      return;
     }
-    const auto cast = BoundCastExpression::AddCastToType(
-      *this,
-      std::make_unique<BoundConstantExpression>(argument->second.GetValue()),
-      type);
-    argument->second = {ExpressionExecutor::EvaluateScalar(context, *cast),
-                        type};
+    const auto inferred = stored->value_map.find(name);
+    if (inferred == stored->value_map.end()) {
+      return;
+    }
+    const auto& type = inferred->second->return_type;
+    if (argument.return_type == type || KeepsItsType(type)) {
+      return;
+    }
+    try {
+      Convert(*this, name, WithoutModifiers(type), false, location, argument);
+    } catch (const std::exception& ex) {
+      refused.emplace_back(name, type, ErrorData{ex});
+    }
+  };
+  for (auto& [name, argument] : arguments) {
+    convert(name, {}, argument);
+  }
+  const auto values = CreateBinder(context);
+  for (auto& [name, expression] : statement.named_values) {
+    const auto location = expression->GetQueryLocation();
+    auto argument = Evaluate(*values, expression);
+    convert(name, location, argument);
+    arguments.insert_or_assign(name, std::move(argument));
   }
   stored->PopulateMissingParameterValues(context, arguments);
 
   auto prepared = stored;
   std::unique_ptr<LogicalOperator> plan;
+  const auto reads = stored->TakeReads(context);
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
+    if (reads) {
+      reads->next = 0;
+      planner.binder->UseReads(reads);
+    }
     if (given) {
       planner.parameter_data = *given;
     }
@@ -157,7 +244,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     return true;
   };
   const auto changes_result = [&] {
-    return prepared->types != stored->types &&
+    return (prepared->types != stored->types ||
+            prepared->names != stored->names) &&
            FixesResultTypes(*stored, arguments);
   };
   bool is_custom = stored->RequireRebind(context, arguments);
@@ -167,7 +255,24 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     is_custom = !replaces_plan;
   }
   if (is_custom) {
-    plan_again(&arguments, false);
+    try {
+      plan_again(&arguments, false);
+    } catch (const std::exception&) {
+      if (!refused.empty()) {
+        refused.front().error.Throw();
+      }
+      throw;
+    }
+    for (const auto& argument : refused) {
+      const auto parameter = prepared->value_map.find(argument.name);
+      const bool is_wanted_still =
+        parameter != prepared->value_map.end() &&
+        parameter->second->return_type == argument.wanted;
+      if (is_wanted_still || (stored->properties.bound_all_parameters &&
+                              prepared->types != stored->types)) {
+        argument.error.Throw();
+      }
+    }
     if (changes_result()) {
       plan_again(nullptr, false);
     }

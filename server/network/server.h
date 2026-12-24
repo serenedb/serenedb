@@ -44,7 +44,8 @@ ServerConfig ReadServerConfig();
 
 class Server final {
  public:
-  Server(irs::network::IoThreadPool& pool, ServerConfig config);
+  Server(irs::network::IoThreadPool& pool, ServerConfig config,
+         network::CancelRegistry& cancel);
   ~Server();
 
  private:
@@ -53,7 +54,7 @@ class Server final {
   irs::network::IoThreadPool& _pool;
   const ServerConfig _config;
 
-  network::CancelRegistry _cancel;
+  network::CancelRegistry& _cancel;
   std::atomic<std::uint32_t> _active{0};
   // Every accepted session's Run() future; the slot is taken by the acceptor
   // at spawn and the initial hold is released by ~Server().

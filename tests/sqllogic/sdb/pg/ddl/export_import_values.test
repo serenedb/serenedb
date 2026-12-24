@@ -1,0 +1,325 @@
+# What an import gives back is what was there when the database was exported, in every format. A format that can't do that for a type says so before it writes anything.
+
+control substitution on
+
+statement ok
+CREATE DATABASE eiv_src_${__DATABASE__};
+
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+
+statement ok
+CREATE TYPE eiv_mood AS ENUM ('happy', 'sad');
+
+
+statement ok
+CREATE TYPE eiv_pair AS (span INTERVAL, bits BIT);
+
+
+statement ok
+CREATE DOMAIN eiv_span AS INTERVAL;
+
+
+statement ok
+CREATE TABLE eiv_t (id INT, iv INTERVAL, tz TIMETZ, bits BIT, big UHUGEINT, mood eiv_mood, pair eiv_pair, span eiv_span, mac MACADDR, moment TIMESTAMP(3), digits FLOAT8, ivs INTERVAL[], tzs TIMETZ[2], field STRUCT(tz TIMETZ, bits BIT, big HUGEINT, moods eiv_mood[]), macs MAP(TEXT, MACADDR));
+
+
+statement ok
+INSERT INTO eiv_t VALUES
+  (1, INTERVAL '1 day 1.5 milliseconds', '12:00:00+05:30', '101', 340282366920938463463374607431768211455, 'sad', ROW(INTERVAL '-1 us', '1'), INTERVAL '25 hours', '08:00:2b:01:02:03', '2024-02-29 01:02:03.004', 0.1::FLOAT8 + 0.2::FLOAT8, ARRAY[INTERVAL '-1 month', NULL], ARRAY['00:30:00-03', NULL]::TIMETZ[2], {'tz': '10:00:00.123456+00', 'bits': '0110', 'big': -170141183460469231731687303715884105728, 'moods': ['happy', NULL]}, MAP {'a': '08:00:2b:01:02:04', 'b': NULL}),
+  (2, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+
+
+# The digits that the session shows aren't those of the export.
+statement ok
+SET extra_float_digits = 0;
+
+
+foreach format csv text binary json arrow parquet
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiv_${format}' (FORMAT ${format});
+
+statement ok
+CREATE DATABASE eiv_${format}_${__DATABASE__};
+
+statement ok
+USE eiv_${format}_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiv_${format}';
+
+query
+SELECT id, iv, tz, bits, big, mood, pair, span, mac, moment, digits = 0.1::FLOAT8 + 0.2::FLOAT8 AS digits FROM eiv_t ORDER BY id;
+----
+id	iv	tz	bits	big	mood	pair	span	mac	moment	digits
+1	1 day 00:00:00.0015	12:00:00+05:30	101	340282366920938463463374607431768211455	sad	(-00:00:00.000001,1)	25:00:00	08:00:2b:01:02:03	2024-02-29 01:02:03.004	t
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+query
+SELECT id, ivs, tzs, field::TEXT AS field, macs::TEXT AS macs FROM eiv_t ORDER BY id;
+----
+id	ivs	tzs	field	macs
+1	{"-1 mons",NULL}	{00:30:00-03,NULL}	(10:00:00.123456+00,0110,-170141183460469231731687303715884105728,"{happy,NULL}")	{"(a,08:00:2b:01:02:04)","(b,)"}
+2	NULL	NULL	NULL	NULL
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE eiv_${format}_${__DATABASE__};
+
+endloop
+
+
+query
+SHOW extra_float_digits;
+----
+extra_float_digits
+0
+
+
+statement ok
+RESET extra_float_digits;
+
+
+# A union comes back with the member that it had.
+statement ok
+DROP TABLE eiv_t;
+
+
+statement ok
+CREATE TABLE eiv_u (id INT, u UNION(moment TIMESTAMP(3), bits BIT, n INT, t TEXT), us UNION(span INTERVAL, n INT)[]);
+
+
+statement ok
+INSERT INTO eiv_u VALUES (1, union_value(moment := '2024-02-29 01:02:03.004'::TIMESTAMP(3)), [union_value(span := INTERVAL '1 us')]);
+
+
+statement ok
+INSERT INTO eiv_u VALUES (2, union_value(bits := '101'::BIT), [union_value(n := 5), NULL]), (3, union_value(n := 7), NULL), (4, union_value(t := '7'), []), (5, NULL, NULL);
+
+
+foreach format json arrow parquet
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiv_union_${format}' (FORMAT ${format});
+
+statement ok
+CREATE DATABASE eiv_${format}_${__DATABASE__};
+
+statement ok
+USE eiv_${format}_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiv_union_${format}';
+
+query
+SELECT id, u, union_tag(u)::TEXT AS tag, us FROM eiv_u ORDER BY id;
+----
+id	u	tag	us
+1	2024-02-29 01:02:03.004	moment	{00:00:00.000001}
+2	101	bits	{5,NULL}
+3	7	n	NULL
+4	7	t	{}
+5	NULL	NULL	NULL
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE eiv_${format}_${__DATABASE__};
+
+endloop
+
+
+foreach format csv text binary
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/eiv_refused' (FORMAT ${format});
+----
+db error: ERROR: cannot export column "u" of table "public.eiv_u" with FORMAT <slt:ignore>
+DETAIL: The file cannot hold every value of type UNION(moment TIMESTAMP_MS, bits BIT, n INTEGER, t VARCHAR).
+HINT: Use FORMAT arrow.
+
+
+endloop
+
+
+# The binary format has microseconds.
+statement ok
+DROP TABLE eiv_u;
+
+
+statement ok
+CREATE TABLE eiv_n (id INT, moments STRUCT(at TIMESTAMP(9))[]);
+
+
+statement ok
+INSERT INTO eiv_n VALUES (1, [{'at': '2024-02-29 01:02:03.123456789'}]);
+
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/eiv_refused' (FORMAT binary);
+----
+db error: ERROR: cannot export column "moments" of table "public.eiv_n" with FORMAT binary
+DETAIL: The file cannot hold every value of type TIMESTAMP_NS.
+HINT: Use FORMAT arrow.
+
+
+foreach format csv text json arrow parquet
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiv_nanos_${format}' (FORMAT ${format});
+
+statement ok
+CREATE DATABASE eiv_${format}_${__DATABASE__};
+
+statement ok
+USE eiv_${format}_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiv_nanos_${format}';
+
+query
+SELECT moments[1].at AS at FROM eiv_n;
+----
+at
+2024-02-29 01:02:03.123456789
+
+statement ok
+USE eiv_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE eiv_${format}_${__DATABASE__};
+
+endloop
+
+
+# A variant knows the type of its value, a text doesn't.
+statement ok
+DROP TABLE eiv_n;
+
+
+statement ok
+CREATE TABLE eiv_v (id INT, v VARIANT);
+
+
+statement ok
+INSERT INTO eiv_v VALUES (1, 42), (2, '42'), (3, '2024-02-29'::DATE);
+
+
+foreach format csv text binary json
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/eiv_refused' (FORMAT ${format});
+----
+db error: ERROR: cannot export column "v" of table "public.eiv_v" with FORMAT ${format}
+DETAIL: The file cannot hold every value of type variant.
+HINT: Use FORMAT arrow.
+
+
+endloop
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiv_variant' (FORMAT parquet);
+
+
+statement ok
+CREATE DATABASE eiv_variant_${__DATABASE__};
+
+
+statement ok
+USE eiv_variant_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiv_variant';
+
+
+query
+SELECT id, v::TEXT AS v, variant_typeof(v) AS type FROM eiv_v ORDER BY id;
+----
+id	v	type
+1	42	INT32
+2	42	VARCHAR
+3	2024-02-29	DATE
+
+
+# Parquet holds a variant only as a column of its own.
+statement ok
+USE eiv_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eiv_w (id INT, vs VARIANT[]);
+
+
+statement ok
+INSERT INTO eiv_w VALUES (1, [42::VARIANT, NULL]);
+
+
+statement error
+EXPORT DATABASE '${__TEST_DIR__}/eiv_refused' (FORMAT parquet);
+----
+db error: ERROR: cannot export column "vs" of table "public.eiv_w" with FORMAT parquet
+DETAIL: The file cannot hold every value of type variant[].
+HINT: Use FORMAT arrow.
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiv_nested' (FORMAT arrow);
+
+
+statement ok
+CREATE DATABASE eiv_nested_${__DATABASE__};
+
+
+statement ok
+USE eiv_nested_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiv_nested';
+
+
+query
+SELECT id, vs::TEXT AS vs FROM eiv_w;
+----
+id	vs
+1	[42, NULL]
+
+
+query
+SELECT count(*) AS files FROM glob('${__TEST_DIR__}/eiv_refused/*');
+----
+files
+0
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eiv_variant_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eiv_nested_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eiv_src_${__DATABASE__};

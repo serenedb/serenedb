@@ -26,8 +26,11 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <ranges>
 #include <span>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "catalog/source.h"
 #include "catalog/transaction.h"
@@ -37,19 +40,19 @@ namespace sdb::connector {
 
 ExternalLookupIndexSource::ExternalLookupIndexSource(
   duckdb::ClientContext& context, ViewFastPath fast_path,
-  std::span<const duckdb::idx_t> projected_columns,
-  std::span<const duckdb::LogicalType> projected_types)
+  const LookupColumns& columns)
   : ViewIndexSourceBase{std::move(fast_path)} {
   const auto& remote = *_fast_path.remote;
-  _columns.reserve(projected_columns.size());
-  InitProjection(
-    context, projected_columns, projected_types,
-    SourceColumns{remote.columns, &catalog::RemoteColumn::name},
-    [&](duckdb::idx_t source_col) {
-      SDB_ASSERT(source_col < remote.columns.size());
-      _columns.push_back(static_cast<uint32_t>(source_col));
-      return remote.columns[source_col].type;
-    });
+  _columns.reserve(columns.projected.size());
+  InitProjection(context, columns,
+                 remote.columns |
+                   std::views::transform(&catalog::RemoteColumn::name) |
+                   std::ranges::to<std::vector<std::string_view>>(),
+                 [&](duckdb::idx_t source_col) {
+                   SDB_ASSERT(source_col < remote.columns.size());
+                   _columns.push_back(static_cast<uint32_t>(source_col));
+                   return remote.columns[source_col].type;
+                 });
   std::vector<duckdb::LogicalType> types;
   types.reserve(_columns.size() + 1);
   types.push_back(duckdb::LogicalType::BIGINT);

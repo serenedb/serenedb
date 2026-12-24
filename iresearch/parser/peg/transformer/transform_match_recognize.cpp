@@ -214,8 +214,10 @@ PEGTransformerFactory::TransformMeasureSemanticsExpression(PEGTransformer &trans
                                                            std::unique_ptr<ParsedExpression> function_expression) {
 	std::vector<std::unique_ptr<ParsedExpression>> wrapped;
 	wrapped.push_back(std::move(function_expression));
-	return std::make_unique<FunctionExpression>(
+	auto marker = std::make_unique<FunctionExpression>(
 	    measure_semantics ? MATCH_RECOGNIZE_FINAL_MARKER : MATCH_RECOGNIZE_RUNNING_MARKER, std::move(wrapped));
+	marker->IsOperatorMutable() = true;
+	return std::move(marker);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformDefineElement(PEGTransformer &transformer,

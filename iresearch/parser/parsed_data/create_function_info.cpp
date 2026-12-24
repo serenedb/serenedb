@@ -115,17 +115,16 @@ std::string ParsedFunction::Returns() const {
       "TABLE(",
       absl::StrJoin(result, ", ",
                     [](std::string* out, const ParsedResultColumn& column) {
-                      absl::StrAppend(out,
-                                      SQLIdentifier::ToString(column.name), " ",
-                                      column.type.ToString());
+                      absl::StrAppend(out, SQLIdentifier::ToString(column.name),
+                                      " ", column.type.ToString());
                     }),
       ")");
   }
   return result.empty()
            ? std::string{}
-           : absl::StrCat(returns_set ? "SETOF " : "",
-                          result.size() > 1 ? "record"
-                                            : result.front().type.ToString());
+           : absl::StrCat(
+               returns_set ? "SETOF " : "",
+               result.size() > 1 ? "record" : result.front().type.ToString());
 }
 
 std::string ParsedFunction::ToString(Type type) const {

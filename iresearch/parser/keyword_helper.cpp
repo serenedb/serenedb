@@ -49,9 +49,8 @@ KeywordCategory KeywordHelper::KeywordCategoryType(std::string_view text) {
 bool KeywordHelper::NamesColumns(std::string_view word) {
   const auto& keywords = DuckDBKeywordHelper::Instance();
   const auto known = keywords.LookupKeyword(word);
-  return !known.IsKeyword() ||
-         known.HasAnyFlags(
-           keywords.GetIdentifierMask(SuggestionState::SUGGEST_COLUMN_NAME));
+  return !known.IsKeyword() || known.HasAnyFlags(keywords.GetIdentifierMask(
+                                 SuggestionState::SUGGEST_COLUMN_NAME));
 }
 
 void KeywordHelper::AppendQuotedAndEscaped(std::string* out,

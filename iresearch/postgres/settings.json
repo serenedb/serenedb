@@ -5,7 +5,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_idle_in_transaction_timeout_millis",
@@ -24,7 +24,7 @@
     "on_callbacks": [
       "set"
     ],
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_numeric_nan_as_null",
@@ -32,7 +32,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_order_pushdown",
@@ -40,7 +40,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_pages_per_task",
@@ -48,7 +48,7 @@
     "type": "UBIGINT",
     "default_scope": "local",
     "default_value": "1000",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "pg_statement_timeout_millis",
@@ -64,6 +64,6 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   }
 ]

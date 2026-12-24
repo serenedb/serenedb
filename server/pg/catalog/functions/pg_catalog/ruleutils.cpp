@@ -64,7 +64,8 @@ Definition ViewDefinition(const Session& session, uint64_t oid) {
 }
 
 Definition ViewDefinitionByName(const Session& session, std::string_view name) {
-  return ViewDefinition(session, *RegIn(session, RegKind::Class, name, nullptr));
+  return ViewDefinition(session,
+                        *RegIn(session, RegKind::Class, name, nullptr));
 }
 
 Definition RuleDefinition(const Session& session, uint64_t oid, bool pretty) {
@@ -83,27 +84,6 @@ Definition PlainRule(const Session& session, uint64_t oid) {
   return RuleDefinition(session, oid, false);
 }
 
-std::string_view WithoutParentheses(std::string_view text) {
-  if (!text.starts_with('(')) {
-    return text;
-  }
-  char quote = 0;
-  size_t depth = 0;
-  for (size_t i = 0; i < text.size(); ++i) {
-    const char c = text[i];
-    if (quote != 0) {
-      quote = c == quote ? 0 : quote;
-    } else if (c == '\'' || c == '"') {
-      quote = c;
-    } else if (c == '(') {
-      ++depth;
-    } else if (c == ')' && --depth == 0) {
-      return i + 1 == text.size() ? text.substr(1, i - 1) : text;
-    }
-  }
-  return text;
-}
-
 Definition ConstraintDefinition(const Session& session, uint64_t oid,
                                 bool pretty) {
   const auto* owner = FindShownOwner(session, oid);
@@ -112,14 +92,14 @@ Definition ConstraintDefinition(const Session& session, uint64_t oid,
                    owner->As<catalog::TypeDefinition>().domain))) {
     return std::nullopt;
   }
-  auto text = Printer{session.lookup}.ConstraintDefinition(
-    *owner, static_cast<Oid>(oid));
+  auto text =
+    Printer{session.lookup}.ConstraintDefinition(*owner, static_cast<Oid>(oid));
   constexpr std::string_view kCheck = "CHECK (";
   if (const auto end = text.rfind(')');
       pretty && text.starts_with(kCheck) && end != std::string::npos) {
     const auto inside =
       std::string_view{text}.substr(kCheck.size(), end - kCheck.size());
-    return absl::StrCat(kCheck, WithoutParentheses(inside),
+    return absl::StrCat(kCheck, catalog::WithoutParentheses(inside),
                         std::string_view{text}.substr(end));
   }
   return NonEmpty(std::move(text));
@@ -214,10 +194,13 @@ Definition Arguments(const Session& session, uint64_t oid) {
   if (!builtin) {
     return std::nullopt;
   }
-  return absl::StrJoin(builtin->argtypes, ", ",
-                       [&](std::string* out, duckdb::idx_t type) {
-                         out->append(RegOut(session, RegKind::Type, type));
-                       });
+  const auto& types = builtin->argtypes;
+  return absl::StrJoin(
+    types, ", ", [&](std::string* out, const duckdb::idx_t& type) {
+      absl::StrAppend(
+        out, builtin->variadic && &type == &types.back() ? "VARIADIC " : "",
+        RegOut(session, RegKind::Type, type));
+    });
 }
 
 Definition Result(const Session& session, uint64_t oid) {
@@ -269,20 +252,20 @@ std::string SqlBodyText(const Printer& printer,
 
 std::string BodyText(const Printer& printer,
                      const catalog::FunctionDefinition& function) {
-  return std::visit(
-    absl::Overload{
-      [](const std::string& body) { return body; },
-      [&](const catalog::StoredExpression& body) {
-        return printer.Expression(*body);
-      },
-      [&](const std::vector<catalog::StoredQuery>& body) {
-        return absl::StrJoin(body, ";\n",
-                             [&](std::string* out, const auto& query) {
-                               out->append(printer.Query(*query));
-                             });
-      },
-    },
-    function.body);
+  return std::visit(absl::Overload{
+                      [](const std::string& body) { return body; },
+                      [&](const catalog::StoredExpression& body) {
+                        return printer.Expression(*body);
+                      },
+                      [&](const std::vector<catalog::StoredQuery>& body) {
+                        return absl::StrJoin(
+                          body, ";\n",
+                          [&](std::string* out, const auto& query) {
+                            out->append(printer.Query(*query));
+                          });
+                      },
+                    },
+                    function.body);
 }
 
 void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {

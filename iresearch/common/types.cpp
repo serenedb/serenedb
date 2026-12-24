@@ -2045,11 +2045,11 @@ static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
 		switch (arg->GetExpressionType()) {
 		case ExpressionType::TYPE:
 			arguments.emplace_back(arg->GetAlias().GetIdentifierName(), TryDefaultBindTypeExpression(*arg),
-			                       QueryLocation());
+			                       arg->GetQueryLocation());
 			break;
 		case ExpressionType::VALUE_CONSTANT:
 			arguments.emplace_back(arg->GetAlias().GetIdentifierName(),
-			                       arg->Cast<ConstantExpression>().GetLiteral().ToValue());
+			                       arg->Cast<ConstantExpression>().GetLiteral().ToValue(), arg->GetQueryLocation());
 			break;
 		default:
 			throw InvalidInputException("Cannot default bind unbound type with non-type, non-expression parameter");

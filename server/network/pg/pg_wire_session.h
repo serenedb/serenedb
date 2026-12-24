@@ -212,7 +212,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
 
   std::optional<irs::pg::SqlErrorData> CommitImplicitBlock();
   catalog::Session& Session() const noexcept;
-  void OpenBlockFor(const duckdb::SQLStatement* statement);
   void RequireNotAborted(const duckdb::SQLStatement* statement) const;
   sdb::pg::CommandTag TagOf(const duckdb::SQLStatement& statement) const;
 
@@ -256,7 +255,17 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
     std::unique_ptr<duckdb::SQLStatement> statement, CopyFormat format);
   yaclib::Future<> RunCopyInFeeder(irs::pg::CopyInBatches& batches,
                                    CopyFormat format);
-  void HandleParse(std::string_view payload);
+  struct ParseRequest {
+    std::string_view name;
+    std::string_view query;
+    std::vector<uint64_t> param_oids;
+    std::unique_ptr<duckdb::SQLStatement> statement;
+  };
+  bool StartsAnother(char type, std::string_view payload);
+  yaclib::Task<> LeaveSuspended();
+  yaclib::Task<> SendKept(PortalExecution& exec);
+  ParseRequest ReadParse(std::string_view payload);
+  void HandleParse(ParseRequest request);
   void HandleBind(std::string_view payload);
   void HandleDescribe(std::string_view payload);
   yaclib::Task<> HandleExecute(std::string_view payload);
@@ -318,8 +327,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   // 25P02), returning the discard mode the command loop must enter.
   PostError FunnelError(const std::exception& exception, char type);
   void WriteCommandTag(const sdb::pg::CommandTag& tag,
-                       duckdb::QueryResult& result,
-                       duckdb::StatementReturnType return_type);
+                       duckdb::QueryResult& result);
 
   const ListenerTls* const _tls;
   bool _allow_cleartext = false;

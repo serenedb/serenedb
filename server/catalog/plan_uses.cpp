@@ -49,8 +49,7 @@ bool Same(const SearchPathPtr& used, const SearchPathPtr& now) noexcept {
 
 template<typename T, typename Key>
 void Deduplicate(std::vector<T>& values, Key&& key) {
-  absl::c_sort(values,
-               [&](const T& a, const T& b) { return key(a) < key(b); });
+  absl::c_sort(values, [&](const T& a, const T& b) { return key(a) < key(b); });
   const auto [first, last] = std::ranges::unique(
     values, [&](const T& a, const T& b) { return key(a) == key(b); });
   values.erase(first, last);
@@ -175,9 +174,8 @@ void PlanUses::NoteWrittenInPlace(
 
 void PlanUses::NoteData(duckdb::ClientContext& context, const Object& relation,
                         duckdb::TableIndex scan) {
-  const auto& holder = relation.running
-                         ? relation
-                         : context.View().Get(relation.header.parent);
+  const auto& holder =
+    relation.running ? relation : context.View().Get(relation.header.parent);
   auto& used = _data.emplace_back(holder.header.oid, scan);
   if (const auto* version = context.Transaction().Writes().CommittedVersion(
         holder.RunningAs<search::Store>())) {
@@ -259,8 +257,8 @@ bool PlanUses::SameNames(const CatalogView& view) const {
          absl::c_all_of(_functions,
                         [&](const UsedFunctions& used) {
                           return OverloadsOf(view.VersionOf(used.schema),
-                                             used.schema, used.name) ==
-                                 used.found;
+                                             used.schema,
+                                             used.name) == used.found;
                         }) &&
          absl::c_all_of(_lists, [&](const UsedList& used) {
            return Referring(view, used.referenced, used.kind) == used.found;
@@ -288,9 +286,9 @@ bool PlanUses::HasRights(const CatalogView& view) const {
       return false;
     }
     const auto* role = view.Role(used.role, used.role_database);
-    return role &&
-           (used.of_columns ? Check(view, *role, *object, used.columns, used.use)
-                            : Check(view, *role, *object, used.use));
+    return role && (used.of_columns
+                      ? Check(view, *role, *object, used.columns, used.use)
+                      : Check(view, *role, *object, used.use));
   });
 }
 
@@ -304,14 +302,14 @@ bool PlanUses::SameRemotes(duckdb::ClientContext& context) const {
 bool PlanUses::SameData(duckdb::ClientContext& context) const {
   const auto& view = context.View();
   auto& writes = context.Transaction().Writes();
+  const bool any_data = _points_only && !_depends_on_data;
   const auto same = [&](const UsedData& used) {
     const auto* now = writes.CommittedVersion(
       view.Get(used.relation).RunningAs<search::Store>());
-    return now && (_points_only || used.written == now->written) &&
+    return now && (any_data || used.written == now->written) &&
            (!_depends_on_segments || used.arranged == now->arranged);
   };
-  return ((_points_only && !_depends_on_segments) ||
-          absl::c_all_of(_data, same)) &&
+  return ((any_data && !_depends_on_segments) || absl::c_all_of(_data, same)) &&
          absl::c_all_of(_written_in_place, [&](const WrittenInPlace& used) {
            const LocalRelation table{
              .version = &view.VersionOf(used.table),

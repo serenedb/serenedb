@@ -55,6 +55,8 @@ DROP DOMAIN [ IF EXISTS ] name [, ...] [ RESTRICT | CASCADE ]
 
 A `CHECK` expression refers to the value being checked as `VALUE`. A constraint without a name is named `<domain>_check` or `<domain>_not_null`, with a number added when that name is taken. `COLLATE` is allowed only for a text base type.
 
+The default and the `CHECK` expressions run in the domain's database, as the role whose statement casts or writes the value. That role needs `EXECUTE` on the functions they call.
+
 `pg_typeof` and `pg_attribute` show a column or a value of a domain with the domain, clients receive it with its base type, and `information_schema.columns` lists both: the base type in `data_type` and the domain in `domain_name`. The domain appears in `pg_type` with `typtype` `d` and its constraints in `pg_constraint`; the `information_schema` views `domains` and `domain_constraints` list domains and their constraints, and `column_domain_usage` lists the columns that use them.
 
 A function or an operator takes a value of a domain as a value of the base type. What it computes has the base type too, so `-price` can be negative although the domain of `price` forbids it, and is checked where it becomes a value of the domain, for example when it is stored. The domain stays where a value is returned as it is, as by `first_value`, and in the result of a function that is declared with it. With an overload for the domain and another one for its base type, a value of the domain calls the one for the domain.

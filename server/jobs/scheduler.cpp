@@ -36,10 +36,14 @@
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/parallel/interrupt_listeners.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler_token.hpp>
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/parser/statement/reindex_statement.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
@@ -57,6 +61,25 @@ namespace sdb {
 namespace {
 
 constexpr int64_t kShortestMonthDays = 28;
+
+class CallerScope final : public duckdb::InterruptListener {
+ public:
+  CallerScope(duckdb::ClientContext& context,
+              const duckdb::ClientContext& caller)
+    : _context{context}, _caller{caller.GetSchedulerAccount()} {
+    _context.caller_deadline = caller.query_deadline;
+    _caller->interrupts.Listen(*this);
+  }
+  ~CallerScope() { _caller->interrupts.Unlisten(*this); }
+  CallerScope(const CallerScope&) = delete;
+  CallerScope& operator=(const CallerScope&) = delete;
+
+  void Interrupted() noexcept final { _context.Terminate(); }
+
+ private:
+  duckdb::ClientContext& _context;
+  const std::shared_ptr<duckdb::SchedulerAccount> _caller;
+};
 
 [[noreturn]] void ThrowInterrupted() {
   duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
@@ -182,9 +205,9 @@ void VerifySchedule(const catalog::JobSchedule& schedule) {
       ERR_MSG("job schedule interval must be positive, got ", text(every)));
   }
   if (IsNegative(shift)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("job schedule offset must not be negative, got ",
-                            text(shift)));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("job schedule offset must not be negative, got ", text(shift)));
   }
   if (schedule.kind == duckdb::JobScheduleKind::EVERY && every.months != 0 &&
       (every.days != 0 || every.micros != 0)) {
@@ -249,8 +272,8 @@ JobState::Work JobState::WorkOf(const catalog::CatalogVersion& version,
     name.temporary = catalog::IsSession(*index);
     if (place) {
       name.place = duckdb::Identifier{place->header.name};
-      name.schema = duckdb::Identifier{
-        version.Find(version.SchemaOf(object))->header.name};
+      name.schema =
+        duckdb::Identifier{version.Find(version.SchemaOf(object))->header.name};
     }
   }
   return work;
@@ -270,8 +293,8 @@ void JobState::End() noexcept {
   absl::MutexLock lock{_mutex};
   _ended = true;
   _status.scheduled = false;
-  for (const auto& context : _contexts) {
-    context->Interrupt();
+  for (const auto& run : _runs) {
+    run->Terminate();
   }
 }
 
@@ -389,7 +412,7 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
   run.success = !error.HasError();
   if (!run.success) {
-    run.error = error.RawMessage();
+    run.error = irs::pg::ToSqlError(error).errmsg;
   }
   auto& scheduler = *JobScheduler::Instance();
   scheduler.AddToHistory(run);
@@ -410,20 +433,7 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   return error;
 }
 
-void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
-  uint32_t depth = 1;
-  if (caller) {
-    depth += ConnectionContext::Get(*caller).job_depth;
-    const auto max_depth =
-      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
-    if (depth > max_depth) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
-        ERR_MSG("Max job depth limit of ", max_depth,
-                " exceeded. Use \"SET sdb_job_max_depth TO x\" to increase the "
-                "maximum job depth."));
-    }
-  }
+catalog::Login JobState::LoginOf(const Work& work) const {
   const auto& definition = *work.definition;
   const auto stored = catalog::Transactions::Get().Published();
   if (!stored->Roles().Find(work.owner)) {
@@ -445,8 +455,7 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
       ThrowInterrupted();
     }
     if (in_database && definition.place != _login) {
-      RequireConnect(stored, *stored->Roles().Find(work.owner, _login),
-                     *place);
+      RequireConnect(stored, *stored->Roles().Find(work.owner, _login), *place);
     }
   } else {
     const auto& database =
@@ -458,26 +467,68 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
     RequireConnect(stored, *stored->Roles().Find(work.owner, login.database),
                    *database);
   }
-  const duckdb::Connection connection{SessionIdentity{
-    .login = login,
-    .work = absl::StrCat("job \"", work.run.name, "\""),
-  }};
-  auto& context = ConnectionContext::Get(*connection.context);
-  context.job_depth = depth;
-  if (definition.place != 0 && definition.place != login.database) {
-    context.Session().Use({.place = definition.place, .path = login.path});
+  return login;
+}
+
+void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
+  uint32_t depth = 1;
+  if (caller) {
+    depth += ConnectionContext::Get(*caller).job_depth;
+    const auto max_depth =
+      duckdb::Settings::Get<"sdb_job_max_depth", uint32_t>(*caller);
+    if (depth > max_depth) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
+        ERR_MSG("Max job depth limit of ", max_depth,
+                " exceeded. Use \"SET sdb_job_max_depth TO x\" to increase the "
+                "maximum job depth."));
+    }
   }
+  const auto& definition = *work.definition;
+  auto login = LoginOf(work);
+  const auto run = std::make_shared<network::CancelToken>();
   {
     absl::MutexLock lock{_mutex};
     if (_ended) {
       ThrowInterrupted();
     }
-    _contexts.push_back(&context);
+    _runs.push_back(run);
   }
-  absl::Cleanup leave = [&] {
+  const absl::Cleanup leave = [&] {
     absl::MutexLock lock{_mutex};
-    std::erase(_contexts, &context);
+    std::erase(_runs, run);
   };
+  auto* registry = JobScheduler::Instance()->GetCancelRegistry();
+  const auto key = registry ? registry->Register(run) : 0;
+  const absl::Cleanup unregister = [&] {
+    if (key != 0) {
+      registry->Unregister(key);
+    }
+  };
+  login.process = network::ProcessOf(key);
+  const duckdb::Connection connection{SessionIdentity{
+    .login = login,
+    .cancel_registry = registry,
+    .work = absl::StrCat("job \"", work.run.name, "\""),
+  }};
+  auto& context = ConnectionContext::Get(*connection.context);
+  run->Enter(context);
+  const absl::Cleanup end = [&] { run->End(); };
+  std::optional<CallerScope> of_caller;
+  if (caller) {
+    of_caller.emplace(context, *caller);
+  }
+  const duckdb::TaskScheduler::InterruptScope interrupts{
+    context.GetSchedulerAccount()};
+  context.job_depth = depth;
+  context.ApplyLoginSettings();
+  if (work.index) {
+    context.WorkForServer();
+  }
+  context.Session().Use({
+    .place = definition.place != 0 ? definition.place : login.database,
+    .path = login.path,
+  });
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
@@ -487,12 +538,11 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
       ->ThrowIfError();
     return;
   }
+  context.SetSetting(duckdb::IntegerDivisionSetting::Name,
+                     duckdb::Value::BOOLEAN(definition.integer_division));
   duckdb::Parser parser{context};
   parser.ParseQuery(std::get<std::string>(definition.work));
   for (auto& statement : parser.statements) {
-    if (Ended()) {
-      ThrowInterrupted();
-    }
     context.Query(std::move(statement), parameters)->ThrowIfError();
     if (Ended()) {
       return;
@@ -501,7 +551,9 @@ void JobState::RunWork(const Work& work, duckdb::ClientContext* caller) {
   }
 }
 
-JobScheduler::JobScheduler(irs::AsyncRuntime& runtime) : _runtime{runtime} {
+JobScheduler::JobScheduler(irs::AsyncRuntime& runtime,
+                           network::CancelRegistry* cancel)
+  : _runtime{runtime}, _cancel{cancel} {
   gInstance = this;
   absl::Cleanup stop = [this] { Stop(); };
   for (const auto& job : JobsIn(*catalog::Transactions::Get().Published())) {
@@ -517,16 +569,16 @@ JobScheduler::~JobScheduler() { Stop(); }
 
 void JobScheduler::Arm(std::shared_ptr<JobState> job, uint64_t timer,
                        duckdb::timestamp_t at) {
-  const auto wait = absl::ToChronoNanoseconds(
-    absl::FromUnixMicros(at.value) - absl::Now());
+  const auto wait =
+    absl::ToChronoNanoseconds(absl::FromUnixMicros(at.value) - absl::Now());
   _runs.Add();
-  _runtime.Delay(wait).Detach(
-    _runtime.Background(), [this, job = std::move(job), timer] {
-      if (!_runtime.IsStopping()) {
-        job->Fire(timer);
-      }
-      _runs.Done();
-    });
+  _runtime.Delay(wait).Detach(_runtime.Background(),
+                              [this, job = std::move(job), timer] {
+                                if (!_runtime.IsStopping()) {
+                                  job->Fire(timer);
+                                }
+                                _runs.Done();
+                              });
 }
 
 void JobScheduler::AddToHistory(const JobRunRecord& run) {
@@ -550,8 +602,8 @@ void JobScheduler::Stop() noexcept {
 std::shared_ptr<catalog::Running> MakeJob(duckdb::ClientContext* context,
                                           catalog::Oid job) {
   if (!catalog::IsSession(job)) {
-    return std::make_shared<JobState>(
-      job, 0, std::weak_ptr<catalog::SessionObjects>{});
+    return std::make_shared<JobState>(job, 0,
+                                      std::weak_ptr<catalog::SessionObjects>{});
   }
   const auto& session = context->Session();
   return std::make_shared<JobState>(job, session.LoggedIn().database,
@@ -559,8 +611,8 @@ std::shared_ptr<catalog::Running> MakeJob(duckdb::ClientContext* context,
 }
 
 void EndJobs(const catalog::SessionObjects& session) noexcept {
-  const auto jobs = JobsIn(*session.chain.Latest(
-    catalog::Transactions::Get().SharedWalks()));
+  const auto jobs =
+    JobsIn(*session.chain.Latest(catalog::Transactions::Get().SharedWalks()));
   for (const auto& job : jobs) {
     job->End();
   }

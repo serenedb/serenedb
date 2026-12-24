@@ -28,7 +28,6 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -52,14 +51,10 @@ SourceResultType PhysicalSet::GetDataInternal(ExecutionContext& context,
 void PhysicalSet::WarnOutsideTransaction(ClientContext& context,
                                          SetScope scope,
                                          std::string_view statement) {
-  if (scope != SetScope::LOCAL || context.Session().InTransactionBlock()) {
-    return;
-  }
-  const auto message =
-    absl::StrCat(statement, " can only be used in transaction blocks");
-  if (!context.EmitWarning(message, "NO_ACTIVE_SQL_TRANSACTION")) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
-                    ERR_MSG(message));
+  if (scope == SetScope::LOCAL && !context.Session().InTransactionBlock()) {
+    context.WarnUser(
+      absl::StrCat(statement, " can only be used in transaction blocks"),
+      ERRCODE_NO_ACTIVE_SQL_TRANSACTION);
   }
 }
 

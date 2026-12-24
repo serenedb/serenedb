@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -37,6 +38,7 @@
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/lateral_binder.hpp"
@@ -44,7 +46,6 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -54,10 +55,12 @@ namespace {
 struct SideColumn {
   optional_ptr<UsingColumnSet> merged;
   UsingColumnSet::Column column;
+  Identifier name;
 };
 
 struct JoinColumn {
   Identifier name;
+  Identifier written;
   SideColumn left;
   SideColumn right;
 };
@@ -72,10 +75,19 @@ struct JoinColumn {
 SideColumn FindSide(BindContext& scope, const Identifier& name,
                     std::string_view side) {
   if (const auto merged = scope.GetUsingBinding(name)) {
-    return {merged, merged->primary};
+    return {
+      .merged = merged,
+      .column = merged->primary,
+      .name = absl::EqualsIgnoreCase(merged->name, name) ? merged->name : name,
+    };
   }
   const auto tables = scope.GetMatchingBindings(name);
   if (tables.empty()) {
+    if (const auto other = scope.OtherSpelling(
+          {.name = name, .name_case = CaseOf(name)}, {});
+        !other.empty()) {
+      return FindSide(scope, other, side);
+    }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("Column \"", name.GetIdentifierName(),
                             "\" does not exist on ", side, " side of join!"));
@@ -83,19 +95,29 @@ SideColumn FindSide(BindContext& scope, const Identifier& name,
   if (tables.size() > 1) {
     ThrowRepeated(name.GetIdentifierName(), side);
   }
-  return {nullptr, {tables.front().get().GetBindingAlias(), name}};
+  return {
+    .column = {tables.front().get().GetBindingAlias(), name},
+    .name = name,
+  };
 }
 
 std::vector<JoinColumn> UsingColumns(const JoinRef& ref, BindContext& left,
                                      BindContext& right) {
   std::vector<JoinColumn> columns;
   columns.reserve(ref.using_columns.size());
-  irs::containers::FlatHashSet<std::string_view> known;
-  for (const auto& name : ref.using_columns) {
-    if (known.insert(name).second) {
-      columns.emplace_back(name, FindSide(left, name, "left"),
-                           FindSide(right, name, "right"));
+  identifier_set_t known;
+  for (const auto& written : ref.using_columns) {
+    auto left_side = FindSide(left, written, "left");
+    if (!known.insert(left_side.name).second) {
+      continue;
     }
+    auto right_side = FindSide(right, written, "right");
+    columns.push_back({
+      .name = left_side.name,
+      .written = left_side.name == right_side.name ? left_side.name : written,
+      .left = std::move(left_side),
+      .right = std::move(right_side),
+    });
   }
   return columns;
 }
@@ -159,14 +181,13 @@ class NaturalSide final {
 
 SideColumn SideOf(const NaturalSide::Column& column, std::string_view side) {
   if (column.merged) {
-    return {column.merged, column.merged->primary};
+    return {.merged = column.merged, .column = column.merged->primary};
   }
   if (column.is_ambiguous) {
     ThrowRepeated(column.name, side);
   }
-  return {nullptr,
-          {column.table->GetBindingAlias(),
-           column.table->GetColumnNames()[column.position]}};
+  return {.column = {column.table->GetBindingAlias(),
+                     column.table->GetColumnNames()[column.position]}};
 }
 
 std::vector<JoinColumn> NaturalColumns(BindContext& left, BindContext& right) {
@@ -175,8 +196,12 @@ std::vector<JoinColumn> NaturalColumns(BindContext& left, BindContext& right) {
   std::vector<JoinColumn> columns;
   for (const auto& column : left_side.Columns()) {
     if (const auto* other = right_side.Find(column.key)) {
-      columns.emplace_back(Identifier{column.name}, SideOf(column, "left"),
-                           SideOf(*other, "right"));
+      columns.push_back({
+        .name = Identifier{column.name},
+        .written = Identifier{column.name},
+        .left = SideOf(column, "left"),
+        .right = SideOf(*other, "right"),
+      });
     }
   }
   return columns;
@@ -218,7 +243,7 @@ std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
     }
   }
   set->has_name = absl::c_all_of(columns, [&](const auto& merged) {
-    return merged.name == columns.front().name;
+    return absl::EqualsIgnoreCase(merged.name, columns.front().name);
   });
   switch (type) {
     case JoinType::LEFT:
@@ -246,12 +271,6 @@ Identifier NameOfTarget(const TableRef& target) {
     return target.Cast<BaseTableRef>().Table();
   }
   return {};
-}
-
-void ExtendWithNull(BindContext& scope) {
-  for (const auto& table : scope.GetBindingsList()) {
-    table->SetNullExtended();
-  }
 }
 
 }  // namespace
@@ -336,9 +355,17 @@ BoundStatement Binder::Bind(JoinRef& ref) {
 
   auto& left_scope = left_binder.bind_context;
   auto& right_scope = right_binder.bind_context;
-  const bool is_natural = ref.ref_type == JoinRefType::NATURAL;
-  auto columns = is_natural ? NaturalColumns(left_scope, right_scope)
-                            : UsingColumns(ref, left_scope, right_scope);
+  auto columns = ref.ref_type == JoinRefType::NATURAL
+                   ? NaturalColumns(left_scope, right_scope)
+                   : UsingColumns(ref, left_scope, right_scope);
+  if (auto recorder = GetRecorder(); recorder && ref.node != 0) {
+    std::vector<Identifier> names;
+    names.reserve(columns.size());
+    for (const auto& column : columns) {
+      names.push_back(column.written);
+    }
+    recorder->JoinColumns(ref.node, std::move(names));
+  }
 
   std::vector<std::unique_ptr<Expression>> conditions;
   conditions.reserve(columns.size() + 1);
@@ -365,21 +392,20 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     merged_columns.push_back(*set);
     AddUsingBindingSet(std::move(set));
   }
-  if (is_natural && ref.node != 0) {
-    for (const auto* scope : {&left_scope, &right_scope}) {
-      for (const auto& table : scope->GetBindingsList()) {
-        NoteStar(*table);
-      }
-    }
-  }
 
   const bool pads_both =
     join.type == JoinType::OUTER || ref.ref_type == JoinRefType::POSITIONAL;
+  std::vector<std::reference_wrapper<Binding>> padded;
+  const auto pad = [&](const BindContext& side) {
+    for (const auto& table : side.GetBindingsList()) {
+      padded.emplace_back(*table);
+    }
+  };
   if (join.type == JoinType::LEFT || pads_both) {
-    ExtendWithNull(right_scope);
+    pad(right_scope);
   }
   if (join.type == JoinType::RIGHT || pads_both) {
-    ExtendWithNull(left_scope);
+    pad(left_scope);
   }
 
   const auto hidden_tables = [&] -> std::vector<QualifiedName> {
@@ -400,16 +426,17 @@ BoundStatement Binder::Bind(JoinRef& ref) {
     bind_context.BeginFromItem();
   }
   bind_context.AddContext(std::move(right_scope));
-  if (!is_natural) {
-    for (const auto& set : merged_columns) {
-      bind_context.NoteRead(set);
-    }
+  for (const auto& set : merged_columns) {
+    bind_context.NoteRead(set);
   }
 
   if (ref.condition) {
     WhereBinder condition_binder{*this, context};
     conditions.front() = condition_binder.Bind(ref.condition);
     InvokeInliningRule::InlinePredicate(conditions.front());
+  }
+  for (Binding& table : padded) {
+    table.SetNullExtended();
   }
   join.condition =
     conditions.empty()

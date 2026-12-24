@@ -369,7 +369,8 @@ public:
 	void SetParamCount(idx_t new_count);
 	idx_t ParamCount() const;
 	void PivotEntryCheck(std::string_view type) const;
-	void ExtractCTEsRecursive(CommonTableExpressionMap &cte_map);
+	std::unique_ptr<BaseTableRef> TakeInto(const QueryNode &query);
+	void RequireNoInto() const;
 	bool IsWindowFrameDefault(WindowBoundary start, WindowBoundary end);
 	void RegisterWindowClause(const Identifier &window_name, const WindowExpression &window);
 	std::unique_ptr<WindowExpression> GetWindowClause(const Identifier &window_name);
@@ -409,14 +410,9 @@ public:
 	std::deque<identifier_map_t<NamedWindow>> window_clauses;
 
 	std::string pivot_on_data;
-	std::vector<std::reference_wrapper<CommonTableExpressionMap>> stored_cte_map;
 
-	//! When parsing a top-level SELECT ... INTO target, captures the target table.
-	//! Consumed and cleared at the statement boundary. select_depth counts the
-	//! SelectStatementInternal frames currently on the stack; INTO is rejected
-	//! whenever more than one frame is active (i.e. a nested SELECT).
-	std::unique_ptr<BaseTableRef> select_into_target;
-	idx_t select_depth = 0;
+	std::unique_ptr<BaseTableRef> into;
+	const QueryNode *into_of = nullptr;
 
 	PreparedParamType last_param_type = PreparedParamType::INVALID;
 	bool in_window_definition = false;

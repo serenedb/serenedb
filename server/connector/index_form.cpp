@@ -34,7 +34,6 @@
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_lambda_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/types.hpp>
@@ -48,6 +47,8 @@
 #include <utility>
 #include <variant>
 
+#include "catalog/lookup.h"
+#include "catalog/statement/describe.h"
 #include "connector/geo_validate.h"
 #include "connector/index_expression.hpp"
 #include "connector/index_options.h"
@@ -305,6 +306,9 @@ class FormBuilder final {
     if (_index.unique) {
       SetUnique();
     }
+    if (_index.predicate) {
+      SetPredicate();
+    }
     if (const auto* view = _relation.If<catalog::ViewDefinition>()) {
       _form.query_number = view->query_number;
     }
@@ -355,14 +359,7 @@ class FormBuilder final {
     SDB_ASSERT(known != seen.end());
     const auto number = static_cast<ColumnId>(known - seen.begin());
     const auto now = absl::c_find(_columns, number);
-    if (now == _columns.end()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-        ERR_MSG("column \"", known->name, "\" of relation \"",
-                _relation.header.name, "\" does not exist"),
-        ERR_HINT("An index of this view was made with it. Drop the index and "
-                 "create it again."));
-    }
+    SDB_ASSERT(now != _columns.end());
     const auto& own = duckdb::Binder::ColumnsOfView(
       _context, _relation)[now - _columns.begin()];
     return {.label = own.name, .type = own.type, .column = number};
@@ -376,14 +373,14 @@ class FormBuilder final {
       }
       return {.label = own.name,
               .type = own.type,
-              .expression = BindOverColumns(_context, _relation, *own.value,
-                                            own.type)};
+              .expression =
+                BindOverColumns(_context, _relation, *own.value, own.type)};
     }
     if (column != 0) {
       return ColumnOfView(column, {});
     }
-    if (!_table &&
-        expression->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    if (!_table && expression->GetExpressionClass() ==
+                     duckdb::ExpressionClass::COLUMN_REF) {
       const auto& names =
         expression->Cast<duckdb::ColumnRefExpression>().ColumnNames();
       if (names.size() == 1) {
@@ -447,8 +444,8 @@ class FormBuilder final {
       ann->column_id = added.bare ? added.column : added.number;
       if (_index.form) {
         const auto& before = *_index.form;
-        const auto& known = before.fields.at(
-          before.keys[_form.keys.size() - 1].field);
+        const auto& known =
+          before.fields.at(before.keys[_form.keys.size() - 1].field);
         ann->sample_factor = known.column_options.ann_info->sample_factor;
         ann->posting_size = known.column_options.ann_info->posting_size;
       }
@@ -535,6 +532,40 @@ class FormBuilder final {
     }
   }
 
+  void SetPredicate() {
+    auto predicate = BindOverColumns(_context, _relation, *_index.predicate);
+    if (const auto& type = predicate->GetReturnType();
+        type.id() != duckdb::LogicalTypeId::BOOLEAN &&
+        type.id() != duckdb::LogicalTypeId::SQLNULL) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("argument of WHERE must be type boolean, not type ",
+                catalog::TypeName(catalog::SessionLookup(_context), type)));
+    }
+    if (!_form.unique) {
+      return;
+    }
+    if (ReadsCatalog(*predicate)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+        ERR_MSG("the predicate of a unique index cannot convert to or from "
+                "reg* types: the conversion reads the catalog"));
+    }
+    EvaluateConstants(_context, *predicate);
+    auto& unique = *_form.unique;
+    duckdb::ExpressionIterator::VisitExpression<
+      duckdb::BoundColumnRefExpression>(
+      *predicate, [&](const duckdb::BoundColumnRefExpression& reference) {
+        const auto column =
+          _columns[reference.Binding().column_index.GetIndex()];
+        if (!absl::c_linear_search(unique.predicate_columns, column)) {
+          unique.predicate_columns.push_back(column);
+        }
+      });
+    unique.predicate =
+      NormalizedConjuncts(std::move(predicate), _columns, _context);
+  }
+
   std::optional<duckdb::LogicalType> KeyOfRows() const {
     if (_table) {
       return duckdb::LogicalType::ROW_TYPE;
@@ -565,8 +596,7 @@ void CheckTakesDictionary(std::string_view label,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Column '", label, "' has type ", type.ToString(),
-              " and can not use the text search dictionary '", dictionary,
-              "'"),
+              " and can not use the text search dictionary '", dictionary, "'"),
       ERR_HINT("Index an ", type.ToString(), " column without an opclass: (",
                label, ")"));
   }
@@ -583,41 +613,60 @@ bool HasTermDictionary(const duckdb::LogicalType& type) {
          term_dict::IsIndexable(type);
 }
 
+std::vector<ColumnId> IndexedColumns(
+  const catalog::IndexDefinition& index,
+  std::span<const catalog::ViewColumn> of_view) {
+  std::vector<ColumnId> columns;
+  columns.reserve(of_view.size());
+  IndexedViewColumns indexed{index, of_view};
+  for (size_t i = 0; i != of_view.size(); ++i) {
+    columns.push_back(indexed.At(i).number);
+  }
+  return columns;
+}
+
 std::vector<ColumnId> IndexedColumns(duckdb::ClientContext& context,
                                      const catalog::Object& relation,
                                      const catalog::IndexDefinition& index) {
-  std::vector<ColumnId> columns;
-  if (const auto* table = relation.If<TableDefinition>()) {
-    columns.reserve(table->columns.size());
-    for (const auto& column : RowColumns(*table)) {
-      columns.push_back(column.storage);
-    }
-    return columns;
+  const auto* table = relation.If<TableDefinition>();
+  if (!table) {
+    return IndexedColumns(index,
+                          duckdb::Binder::ColumnsOfView(context, relation));
   }
-  const auto of_view = duckdb::Binder::ColumnsOfView(context, relation);
-  IndexedViewColumns numbers{index};
-  columns.reserve(of_view.size());
-  for (const auto& column : of_view) {
-    columns.push_back(numbers.NumberOf(column, columns.size()));
+  std::vector<ColumnId> columns;
+  columns.reserve(table->columns.size());
+  for (const auto& column : RowColumns(*table)) {
+    columns.push_back(column.storage);
   }
   return columns;
+}
+
+void RequireColumns(const catalog::Object& index, const catalog::Object& view,
+                    std::span<const ColumnId> columns) {
+  const auto& used = index.As<catalog::IndexDefinition>().seen.columns;
+  const auto found = absl::c_count_if(
+    columns, [&](ColumnId column) { return column < used.size(); });
+  if (static_cast<size_t>(found) == used.size()) {
+    return;
+  }
+  for (size_t i = 0; i != used.size(); ++i) {
+    if (!absl::c_linear_search(columns, ColumnId{i})) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("index \"", index.header.name, "\" uses column \"",
+                used[i].name, "\", which view \"", view.header.name,
+                "\" does not have"),
+        ERR_HINT("Drop the index and create it again with the columns the "
+                 "view has."));
+    }
+  }
 }
 
 std::unique_ptr<duckdb::Expression> BindOverColumns(
   duckdb::ClientContext& context, const catalog::Object& relation,
   const duckdb::ParsedExpression& expression, const duckdb::LogicalType& type) {
-  auto bound = duckdb::RowBinder::BindOfRow(
-    context, nullptr, relation, expression, type, duckdb::RowBinder::kIndex);
-  duckdb::ExpressionIterator::VisitExpressionMutable<
-    duckdb::BoundReferenceExpression>(
-    bound, [](const duckdb::BoundReferenceExpression& column,
-              std::unique_ptr<duckdb::Expression>& reference) {
-      reference = std::make_unique<duckdb::BoundColumnRefExpression>(
-        column.GetReturnType(),
-        duckdb::ColumnBinding{duckdb::TableIndex{0},
-                              duckdb::ProjectionIndex{column.Index()}});
-    });
-  return bound;
+  return OverColumns(duckdb::RowBinder::BindUnchecked(
+    context, relation, expression, type, duckdb::RowBinder::kIndex));
 }
 
 std::shared_ptr<const search::IndexForm> MakeIndexForm(

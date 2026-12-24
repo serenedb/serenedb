@@ -121,8 +121,10 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
   }
   const auto unit = absl::StripLeadingAsciiWhitespace(
     trimmed.substr(static_cast<size_t>(ptr - trimmed.data())));
-  double scale = unitless_ms;
-  if (!unit.empty()) {
+  double ms = negative ? -number : number;
+  if (unit.empty()) {
+    ms *= unitless_ms;
+  } else {
     const auto it = absl::c_find_if(
       kTimeUnits, [&](const std::pair<std::string_view, double>& time_unit) {
         return time_unit.first == unit;
@@ -134,9 +136,13 @@ int64_t ParseDurationMillis(std::string_view name, std::string_view text,
         ERR_HINT("Valid units for this parameter are \"us\", "
                  "\"ms\", \"s\", \"min\", \"h\", and \"d\"."));
     }
-    scale = it->second;
+    ms *= it->second;
+    if (it != std::begin(kTimeUnits)) {
+      const auto smaller = std::prev(it)->second;
+      ms = std::rint(ms / smaller) * smaller;
+    }
   }
-  const auto ms = std::rint((negative ? -number : number) * scale);
+  ms = std::rint(ms);
   if (ms < 0 || ms > std::numeric_limits<int32_t>::max()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::StrFormat("%g", ms),
@@ -419,20 +425,19 @@ void SetRoleCallback(duckdb::ClientContext& ctx, duckdb::SetScope,
                      duckdb::Value& value) {
   const auto name = value.ToString();
   auto& conn = ConnectionContext::Get(ctx);
-  const auto session_role = ctx.Session().SessionRole();
-  if (name.empty() || absl::EqualsIgnoreCase(name, "none")) {
-    conn.SetCurrentRole(session_role);
+  if (name.empty() || name == "none") {
+    conn.ChooseRole(0);
     value = duckdb::Value{"none"};
     return;
   }
   const auto& role = RoleNamed(ctx, name);
-  if (!catalog::Check(ctx.View(), ctx.Role(session_role), role,
+  if (!catalog::Check(ctx.View(), ctx.Role(ctx.Session().SessionRole()), role,
                       catalog::AclMode::SetRole)) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
                     ERR_MSG("permission denied to set role \"", name, "\""));
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_set_role");
-  conn.SetCurrentRole(role.header.oid);
+  conn.ChooseRole(role.header.oid);
 }
 
 void SetSessionAuthCallback(duckdb::ClientContext& ctx, duckdb::SetScope,

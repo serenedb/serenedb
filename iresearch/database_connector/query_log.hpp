@@ -41,9 +41,8 @@ enum class QueryLogName : uint8_t {
 
 template<QueryLogName Name>
 struct QueryLog {
-  static constexpr std::string_view NAME = Name == QueryLogName::Postgres
-                                             ? "PostgresQueryLog"
-                                             : "ClickHouseQueryLog";
+  static constexpr std::string_view NAME =
+    Name == QueryLogName::Postgres ? "PostgresQueryLog" : "ClickHouseQueryLog";
   static constexpr auto LEVEL = duckdb::LogLevel::LOG_DEBUG;
 
   static duckdb::LogicalType GetLogType() {

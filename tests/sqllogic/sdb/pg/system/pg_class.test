@@ -219,8 +219,6 @@ oid	relname	reltablespace	relkind
 <slt:ignore>	sdb_tables	0	v
 <slt:ignore>	sdb_types	0	v
 <slt:ignore>	sdb_views	0	v
-<slt:ignore>	docs	0	v
-<slt:ignore>	objects	0	v
 
 
 statement ok

@@ -170,6 +170,8 @@ BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info) {
   definition->search_path = ToString(*scope.path);
   definition->suspended = info.suspended;
   definition->quoted = info.quoted;
+  definition->integer_division =
+    binder.context.GetParserOptions().integer_division;
   const Change change{binder.context, binder.GetRunScope().get()};
   return BindCreate(binder, kCommand,
                     {

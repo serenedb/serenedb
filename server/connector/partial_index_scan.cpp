@@ -47,10 +47,9 @@ void FilterPartialIndexScan(duckdb::ClientContext& context,
   if (relation.kind != ScanKind::TableIndex || !relation.index->predicate) {
     return;
   }
-  auto predicate = duckdb::RowBinder::BindOfRow(
-    context, get.scope.get(), *relation.planned_table,
-    *relation.index->predicate, duckdb::LogicalType::BOOLEAN,
-    duckdb::RowBinder::kIndex);
+  auto predicate = duckdb::RowBinder::BindUnchecked(
+    context, *relation.planned_table, *relation.index->predicate,
+    duckdb::LogicalType::BOOLEAN, duckdb::RowBinder::kIndex);
   std::vector<duckdb::column_t> positions;
   positions.reserve(relation.table->columns.size());
   for (const auto& column : RowColumns(*relation.table)) {

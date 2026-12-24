@@ -132,10 +132,70 @@ db error: ERROR: parameter "enable_logging" cannot be set locally
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SET Calendar = 'gregorian';
+SET http_timeout = 10;
 ----
-db error: ERROR: permission denied to set parameter "calendar"
+db error: ERROR: permission denied to set parameter "http_timeout"
 DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+SET Calendar = 'japanese';
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+SET json_strict_paths = on;
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+query
+SELECT name, setting, context FROM pg_settings
+WHERE name IN ('Calendar', 'binary_as_string', 'geometry_always_xy', 'json_geometry_format', 'json_strict_paths', 'pg_numeric_nan_as_null') ORDER BY name;
+----
+name	setting	context
+Calendar	japanese	user
+binary_as_string	off	user
+geometry_always_xy	(empty)	user
+json_geometry_format	wkt	user
+json_strict_paths	on	user
+pg_numeric_nan_as_null	on	user
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement error
+SET GLOBAL json_strict_paths = on;
+----
+db error: ERROR: permission denied to set parameter "json_strict_paths"
+DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+RESET Calendar;
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+RESET json_strict_paths;
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement error
+PRAGMA enable_print_progress_bar;
+----
+db error: ERROR: permission denied to set parameter "enable_progress_bar_print"
+DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+PRAGMA disable_progress_bar;
+
+
+connection c_ved user=esp_vedernikoff password=esp_pw
+statement ok
+RESET enable_progress_bar;
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
@@ -164,9 +224,9 @@ DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SHOW Calendar;
+SHOW http_timeout;
 ----
-db error: ERROR: permission denied to examine "calendar"
+db error: ERROR: permission denied to examine "http_timeout"
 DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
 
 
@@ -219,9 +279,9 @@ DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SELECT current_setting(name, true) FROM (VALUES ('Calendar')) AS t(name);
+SELECT current_setting(name, true) FROM (VALUES ('http_timeout')) AS t(name);
 ----
-db error: ERROR: permission denied to examine "Calendar"
+db error: ERROR: permission denied to examine "http_timeout"
 DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
 
 
@@ -235,15 +295,15 @@ t
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 statement error
-SELECT current_setting(name) FROM (VALUES ('Calendar')) AS t(name);
+SELECT current_setting(name) FROM (VALUES ('http_timeout')) AS t(name);
 ----
-db error: ERROR: permission denied to examine "Calendar"
+db error: ERROR: permission denied to examine "http_timeout"
 DETAIL: Only roles with privileges of the "pg_read_all_settings" role may examine this parameter.
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 query
-SELECT count(*) AS shown FROM sdb_settings() WHERE name IN ('Calendar', 'http_proxy_password');
+SELECT count(*) AS shown FROM sdb_settings() WHERE name IN ('http_timeout', 'http_proxy_password');
 ----
 shown
 0
@@ -251,14 +311,14 @@ shown
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 query
-SELECT count(*) AS shown FROM pg_settings WHERE name IN ('Calendar', 'http_proxy_password');
+SELECT count(*) AS shown FROM pg_settings WHERE name IN ('http_timeout', 'http_proxy_password');
 ----
 shown
 0
 
 
 query
-SELECT count(*) AS shown FROM sdb_settings() WHERE name IN ('Calendar', 'http_proxy_password');
+SELECT count(*) AS shown FROM sdb_settings() WHERE name IN ('http_timeout', 'http_proxy_password');
 ----
 shown
 2
@@ -368,8 +428,12 @@ arrow_lossless_conversion
 arrow_output_list_view
 arrow_output_version
 asof_loop_join_threshold
+binary_as_string
 bytea_output
+Calendar
 catalog_error_max_schemas
+ch_experimental_filter_pushdown
+ch_order_pushdown
 check_function_bodies
 client_encoding
 client_min_messages
@@ -384,11 +448,14 @@ default_null_order
 default_order
 default_table_access_method
 default_tablespace
+default_transaction_deferrable
 default_transaction_isolation
 default_transaction_read_only
+disable_parquet_prefetching
 disable_timestamptz_casts
 disabled_optimizers
 dynamic_or_filter_threshold
+enable_geoparquet_conversion
 enable_optimizer
 enable_profiling
 enable_progress_bar
@@ -397,6 +464,9 @@ explain_output
 explain_output_format
 extra_float_digits
 filter_reorder
+geometry_always_xy
+iceberg_default_format_version
+iceberg_use_server_side_scan_planning
 idle_in_transaction_session_timeout
 ieee_floating_point_ops
 ignore_unknown_crs
@@ -404,6 +474,8 @@ integer_datetimes
 integer_division
 integer_overflow
 IntervalStyle
+json_geometry_format
+json_strict_paths
 late_materialization_lookup_max_rows
 late_materialization_max_rows
 lock_timeout
@@ -416,10 +488,17 @@ nested_loop_join_threshold
 operator_memory_limit
 order_by_non_integer_literal
 ordered_aggregate_threshold
+parquet_prefetch_column_gap
 partitioned_write_flush_threshold
 partitioned_write_max_open_files
 password_encryption
 perfect_ht_threshold
+pg_experimental_filter_pushdown
+pg_null_byte_replacement
+pg_numeric_nan_as_null
+pg_order_pushdown
+pg_pages_per_task
+pg_use_ctid_scan
 pivot_filter_threshold
 pivot_limit
 prefer_range_joins
@@ -469,7 +548,9 @@ synchronize_seqscans
 threads
 TimeZone
 tracked_metrics
+transaction_deferrable
 transaction_isolation
+transaction_read_only
 transaction_timeout
 xmloption
 
@@ -531,10 +612,10 @@ GRANT pg_read_all_settings TO esp_vedernikoff;
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 query
-SELECT name FROM pg_settings WHERE name IN ('Calendar', 'hba', 's3_secret_access_key', 'http_proxy_password') ORDER BY name;
+SELECT name FROM pg_settings WHERE name IN ('http_timeout', 'hba', 's3_secret_access_key', 'http_proxy_password') ORDER BY name;
 ----
 name
-Calendar
+http_timeout
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw

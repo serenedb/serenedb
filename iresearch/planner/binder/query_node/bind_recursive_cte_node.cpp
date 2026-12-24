@@ -1,4 +1,5 @@
 #include "catalog/builtin.h"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -18,8 +19,6 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-
-#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -157,13 +156,13 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			// If user provided an alias, prioritize that.
 			// Otherwise, we try to infer the target column from the first argument
 			if (func_expr.HasAlias()) {
-				const auto column = absl::c_find(names.bound, func_expr.GetAlias());
-				if (column == names.bound.end()) {
+				const auto column = FindListed(names.bound, func_expr.GetAlias());
+				if (!column) {
 					throw BinderException(expr->GetQueryLocation(),
 					                      "Could not find column with name %s to bind aggregate to.",
 					                      func_expr.GetAlias());
 				}
-				aggregate_idx = ProjectionIndex(static_cast<idx_t>(column - names.bound.begin()));
+				aggregate_idx = ProjectionIndex(column.position);
 			} else {
 				if (bound_children.empty() ||
 				    bound_children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

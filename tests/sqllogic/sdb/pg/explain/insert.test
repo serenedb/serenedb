@@ -21,8 +21,8 @@ INSERT
   COLUMN_DATA_SCAN (est=1)
 
 
-query error db error: ERROR: table "t" has 2 columns but 1 values were supplied
-EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text');
+query error db error: ERROR: table "t" has 2 columns but 3 values were supplied
+EXPLAIN (FORMAT compact) INSERT INTO t VALUES ('text', 42, 43);
 
 
 statement error

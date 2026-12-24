@@ -30,8 +30,8 @@ namespace duckdb {
 std::string ObjectName::ToString() const {
   auto text = name.ToString();
   if (arguments) {
-    absl::StrAppend(
-      &text, "(", absl::StrJoin(*arguments, ", ", ToStringFormatter{}), ")");
+    absl::StrAppend(&text, "(",
+                    absl::StrJoin(*arguments, ", ", ToStringFormatter{}), ")");
   }
   return text;
 }

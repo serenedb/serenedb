@@ -305,7 +305,8 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
   for (const auto& change : info.changes) {
     auto name = CheckedName(context, caller, change.name);
     if (change.from_current) {
-      auto value = Settings::CurrentText(context, name);
+      auto value =
+        Settings::CurrentText(context, binder.GetRunScope().get(), name);
       settings.set.emplace_back(std::move(name), std::move(value));
     } else if (change.value) {
       CheckValue(context, name, *change.value);

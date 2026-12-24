@@ -185,12 +185,9 @@ class Walk {
       case SUBQUERY:
         Query(node.template Cast<duckdb::SubqueryRef>().subquery);
         return;
-      case TABLE_FUNCTION: {
-        auto& function = node.template Cast<duckdb::TableFunctionRef>();
-        Expression(function.function);
-        Query(function.subquery);
+      case TABLE_FUNCTION:
+        Expression(node.template Cast<duckdb::TableFunctionRef>().function);
         return;
-      }
       case EXPRESSION_LIST:
         for (auto& row :
              node.template Cast<duckdb::ExpressionListRef>().values) {
@@ -280,8 +277,9 @@ class Walk {
         auto& insert = node.template Cast<duckdb::InsertQueryNode>();
         Query(insert.select_statement);
         if (insert.on_conflict_info) {
-          Set(insert.on_conflict_info->set_info);
+          Expressions(insert.on_conflict_info->target);
           Expression(insert.on_conflict_info->condition);
+          Set(insert.on_conflict_info->set_info);
         }
         Expressions(insert.returning_list);
         return;

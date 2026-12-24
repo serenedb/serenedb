@@ -40,6 +40,9 @@ class ColumnRefExpression : public ParsedExpression {
   explicit ColumnRefExpression(Identifier column_name);
   explicit ColumnRefExpression(std::vector<Identifier> column_names);
 
+  static std::unique_ptr<ColumnRefExpression> Listed(Identifier column_name);
+  static std::unique_ptr<ColumnRefExpression> Resolved(
+    Identifier column_name, const QualifiedName& table);
   static std::unique_ptr<ColumnRefExpression> MacroArgument(
     Identifier column_name);
   static std::unique_ptr<ColumnRefExpression> MacroArgument(
@@ -62,6 +65,8 @@ class ColumnRefExpression : public ParsedExpression {
     return column_names.size() - 1 - fields;
   }
 
+  void DropParts(size_t count);
+
   bool IsQualified() const;
   const Identifier& GetColumnName() const;
   bool IsScalar() const final { return false; }
@@ -79,6 +84,7 @@ class ColumnRefExpression : public ParsedExpression {
 
   sdb::catalog::Oid column = 0;
   uint32_t fields = 0;
+  bool resolved = false;
 
  private:
   ColumnRefExpression();

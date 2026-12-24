@@ -59,6 +59,7 @@
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/table_column.hpp"
+#include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/qualified_name_set.hpp"
@@ -72,6 +73,7 @@
 #include "iresearch/planner/bound_statement.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/planning_reads.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/routine.hpp"
@@ -79,6 +81,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "search/conflict_target.h"
 
 namespace duckdb_re2 {
 
@@ -211,12 +214,14 @@ struct MacroArgumentScan {
   bool lambda_body = true;
   bool subquery = false;
   bool set_returning = false;
+  bool is_volatile = false;
   identifier_set_t names;
 };
 
 struct MacroBodyUse {
   std::vector<Identifier> names;
   identifier_map_t<MacroParameterUse> parameters;
+  bool is_macro = true;
   bool is_volatile = false;
   bool lambda_body = true;
   bool level_independent = true;
@@ -229,6 +234,7 @@ struct MacroBodyUse {
 struct BoundMacroArgument {
   std::unique_ptr<Expression> expression;
   optional_ptr<const ExpressionBinder> owner;
+  idx_t depth = 0;
 };
 
 struct MacroParameterReference {
@@ -289,7 +295,8 @@ struct ViewOutput {
 };
 
 struct NamedText {
-  static constexpr uint16_t kFarScope = std::numeric_limits<uint16_t>::max();
+  static constexpr uint16_t kFarScope =
+    (1 << ParsedExpression::kScopeBits) - 1;
 
   std::string text;
   ObjectMark reference;
@@ -305,13 +312,19 @@ struct WriteTarget {
   WriteTarget(const WriteTarget&) = delete;
   WriteTarget(WriteTarget&&) = default;
 
-  std::optional<uint32_t> Find(std::string_view column) const;
-  uint32_t Get(std::string_view column) const;
+  std::optional<uint32_t> Find(std::string_view column,
+                               NameCase name_case = NameCase::Exact) const;
+  uint32_t Get(std::string_view column, NameCase name_case) const;
+  uint32_t Get(std::string_view column) const {
+    return Get(column, CaseOf(column));
+  }
   const sdb::catalog::TableDefinition* Definition() const;
   bool ServerFills() const;
   bool HasUnknownDefault(uint32_t column) const;
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
+  [[noreturn]] void RefuseValues(size_t expected, size_t given) const;
+  std::vector<uint32_t> Writable() const;
   std::vector<ColumnIndex> RowColumns() const;
   bool IsGenerated(uint32_t column) const {
     return !source && columns[column].generated;
@@ -336,6 +349,11 @@ struct WriteTarget {
   bool star_is_list = false;
 };
 
+struct BoundConflictTarget {
+  std::vector<uint32_t> columns;
+  sdb::search::ConflictTarget form;
+};
+
 struct AssignedValues {
   size_t Add(const WriteTarget& target, uint32_t column,
              std::unique_ptr<Expression> value);
@@ -352,6 +370,11 @@ using RowIndexes = IndexVector<idx_t, PhysicalIndex>;
 struct TriggerBase {
   bool old_row = false;
   std::vector<column_t> virtual_columns;
+};
+
+struct OpenCTE {
+  Identifier name;
+  std::reference_wrapper<CTEBindState> state;
 };
 
 struct GlobalBinderState {
@@ -373,22 +396,27 @@ struct GlobalBinderState {
   BindingMode mode = BindingMode::STANDARD_BINDING;
   std::vector<std::unique_ptr<UsingColumnSet>> using_column_sets;
   optional_ptr<BoundParameterMap> parameters;
-  irs::containers::FlatHashSet<sdb::catalog::Oid> trigger_expanded_tables;
+  irs::containers::FlatHashMap<sdb::catalog::Oid, std::vector<TriggerEventType>>
+    expanded_triggers;
   irs::containers::FlatHashMap<const QueryNode*, TriggerBase> trigger_bases;
   const sdb::catalog::Object* created = nullptr;
   irs::containers::FlatHashMap<TableIndex, const sdb::catalog::Object*>
     bound_views;
+  irs::containers::FlatHashMap<TableIndex, OpenCTE> open_ctes;
   std::deque<sdb::catalog::CatalogView> views;
   std::deque<BodyScope> scopes;
   optional_ptr<DefinitionRecorder> recorder;
   std::vector<NamedText> named_texts;
   std::vector<sdb::catalog::Relation> relations_of_callers;
+  std::shared_ptr<PlanningReads> reads;
   uint32_t open_calls = 0;
   bool tracks_sources = false;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
                         const sdb::catalog::Relation& relation);
+QualifiedName AliasOf(const Identifier& given, const SeenRelation& name,
+                      bool temporary);
 
 class Binder : public std::enable_shared_from_this<Binder> {
   friend class ColumnQualifier;
@@ -477,8 +505,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
             const RelationChecks& checks);
   void RequireColumns(const WriteTarget& target, sdb::catalog::AclMode use,
                       std::span<const uint32_t> columns);
-  void RequireCalls(const WriteTarget& target,
-                    optional_ptr<const std::vector<PhysicalIndex>> changed);
+  void RequireIndexCalls(
+    const WriteTarget& target,
+    optional_ptr<const std::vector<PhysicalIndex>> changed);
   void CheckColumnRead(const Binding& binding, column_t column,
                        const ColumnRefExpression& written);
   void NoteRead(const Binding& binding, column_t column);
@@ -537,6 +566,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   void NoteText(const ConstantExpression& constant);
   void NoteCaller(ParsedExpression& argument) const;
+  std::unique_ptr<ParsedExpression> KeepBound(
+    std::unique_ptr<Expression> value,
+    optional_ptr<const ExpressionBinder> owner = nullptr, idx_t depth = 0);
   [[nodiscard]] auto TextsOfCall() {
     ++global_binder_state->open_calls;
     return absl::Cleanup{[&state = *global_binder_state] {
@@ -566,6 +598,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
                         std::vector<ColumnIndex>& read);
   std::unique_ptr<Expression> BindDefault(
     const sdb::catalog::Relation& relation, uint32_t column);
+  std::unique_ptr<Expression> BindDefault(const sdb::catalog::Object& holder,
+                                          const ParsedExpression& value,
+                                          const LogicalType& type);
 
   TableIndex GenerateTableIndex() {
     return TableIndex(global_binder_state->bound_tables++);
@@ -575,6 +610,12 @@ class Binder : public std::enable_shared_from_this<Binder> {
   }
   void SetAlwaysRequireRebind() {
     global_binder_state->prop.always_require_rebind = true;
+  }
+  void UseReads(std::shared_ptr<PlanningReads> reads) {
+    global_binder_state->reads = std::move(reads);
+  }
+  std::shared_ptr<PlanningReads> TakeReads() {
+    return std::move(global_binder_state->reads);
   }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
@@ -601,7 +642,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   static bool IsQualifiedCountStar(const ParsedExpression& expr);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
-    const ParsedExpression& expr);
+    const ParsedExpression& expr, ExpressionBinder* reader);
   static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(
     LogicalOperator& op);
   static optional_ptr<ParsedExpression> GetResolvedColumnExpression(
@@ -708,12 +749,23 @@ class Binder : public std::enable_shared_from_this<Binder> {
                           CommonTableExpressionInfo& statement,
                           bool continues_chain);
   BoundStatement FinishCTE(BoundCTEData& bound_cte, BoundStatement child_data);
+  std::unique_ptr<LogicalOperator> WithOpenCTEs(
+    std::unique_ptr<LogicalOperator> plan, idx_t column_count);
+  std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
+  void DependOnRows(LogicalOperator& source);
+  template<typename Read>
+  PlanningRead ReadNow(Read&& read) {
+    auto& reads = global_binder_state->reads;
+    if (!reads) {
+      reads = std::make_shared<PlanningReads>();
+    }
+    return reads->Next(std::forward<Read>(read));
+  }
 
   std::vector<const sdb::catalog::Object*> FiringTriggers(
-    const QueryNode& node, const WriteTarget& target, TriggerEventType event);
+    const QueryNode& node, const WriteTarget& target);
   std::optional<BoundStatement> TryExpandTriggers(QueryNode& node,
-                                                  const WriteTarget& target,
-                                                  TriggerEventType event);
+                                                  const WriteTarget& target);
   BoundStatement ExpandTriggers(
     QueryNode& node, const WriteTarget& target,
     std::span<const sdb::catalog::Object* const> triggers);
@@ -793,16 +845,18 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(ShowRef& ref);
 
   std::unique_ptr<SelectNode> BindPivot(
-    PivotRef& expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
+    std::shared_ptr<Binder> source, PivotRef& ref,
+    std::vector<std::unique_ptr<ParsedExpression>> all_columns);
   std::unique_ptr<SelectNode> BindUnpivot(
     Binder& child_binder, PivotRef& expr,
     std::vector<std::unique_ptr<ParsedExpression>> all_columns);
   BoundStatement BindBoundPivot(PivotRef& expr);
-  void AddValuesInData(PivotColumn& pivot);
+  std::vector<PivotColumnEntry> ValuesOfQuery(QueryNode& query);
+  std::vector<PivotColumnEntry> ValuesInRows(BoundStatement& rows,
+                                             const std::vector<Identifier>& names,
+                                             const ParsedExpression& value);
   void ExtractUnpivotEntries(Binder& child_binder, PivotColumnEntry& entry,
                              std::vector<UnpivotEntry>& unpivot_entries);
-  void ExtractUnpivotColumnName(ParsedExpression& expr,
-                                std::vector<Identifier>& result);
 
   BoundStatement BindDescribe(ShowRef& ref);
   BoundStatement BindSummarize(ShowRef& ref);
@@ -810,7 +864,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<BoundAtClause> BindAtClause(optional_ptr<AtClause> at_clause);
 
   UnfoldedQuery UnfoldRoutine(
-    FunctionExpression& call,
+    TableFunctionRef& ref,
     std::span<const sdb::catalog::Object* const> overloads);
   BoundStatement BindRoutine(
     TableFunctionRef& ref,
@@ -871,8 +925,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   WriteTarget TargetOf(const BoundStatement& scan, const TableRef& written,
                        std::string_view verb);
   void NoteWrite(const sdb::catalog::Relation& relation);
-  void NoteWritten(const WriteTarget& target,
-                   std::span<const uint32_t> columns);
+  void NoteWritten(const WriteTarget& target, std::span<const uint32_t> columns,
+                   std::span<const Identifier> written = {});
   std::unique_ptr<Expression> ReadColumn(const LogicalGet& get,
                                          column_t column);
   void BindRowId(const LogicalGet& get,
@@ -881,7 +935,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const WriteTarget& target, const LogicalGet& get,
     std::vector<std::unique_ptr<Expression>>& expressions);
   std::unique_ptr<ParsedExpression> DefaultOf(const WriteTarget& target,
-                                              uint32_t column) const;
+                                              uint32_t column);
   std::unique_ptr<Expression> BindValue(const WriteTarget& target,
                                         uint32_t column,
                                         std::unique_ptr<Expression> given);
@@ -892,29 +946,34 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void EvaluateOnce(LogicalProjection& projection);
   std::unique_ptr<TableBinding> WrittenRows(
     const QueryNode& node, const WriteTarget& target, TableIndex index,
-    std::vector<ColumnIndex>& columns, virtual_column_map_t virtual_columns);
+    std::vector<ColumnIndex>& columns);
   BoundStatement BindReturning(
     std::vector<std::unique_ptr<ParsedExpression>> returning_list,
     std::unique_ptr<TableBinding> rows);
   static void ReturnHidden(BoundStatement& result, std::string_view name,
                            const LogicalType& type, ColumnBinding column);
+  void ReturnVirtual(const QueryNode& node, const WriteTarget& target,
+                     TableIndex index, std::vector<ColumnIndex>& returned,
+                     BoundStatement& result);
   BoundStatement CountOf(std::unique_ptr<LogicalOperator> write);
 
   WriteTarget BindInsertTarget(InsertQueryNode& node);
   BoundStatement BindInsert(InsertQueryNode& node, WriteTarget target);
   static void CheckInsertCount(const WriteTarget& target, size_t expected,
-                               size_t given, bool columns_provided);
+                               size_t given);
   std::vector<uint32_t> BindInsertColumns(const WriteTarget& target,
-                                          std::span<const Identifier> names,
-                                          bool default_values,
-                                          RowIndexes& indexes);
+                                          std::span<const Identifier> names);
+  std::vector<uint32_t> ColumnsOfValues(
+    const WriteTarget& target, size_t values,
+    absl::FunctionRef<bool(size_t value)> is_default);
+  static RowIndexes IndexesOf(const WriteTarget& target,
+                              std::span<const uint32_t> columns);
   static void OmitServerDefaults(
     const WriteTarget& target, std::span<const uint32_t> columns,
     std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
     RowIndexes& indexes);
   void BindValuesList(ExpressionListRef& values, const WriteTarget& target,
-                      std::span<const uint32_t> columns, bool columns_provided,
-                      RowIndexes& indexes);
+                      std::span<const uint32_t> columns, RowIndexes& indexes);
   std::vector<std::unique_ptr<Expression>> BindInsertedRow(
     const WriteTarget& target, const RowIndexes& indexes,
     absl::FunctionRef<std::unique_ptr<Expression>(idx_t)> given,
@@ -924,6 +983,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<LogicalOperator> source,
     std::span<const LogicalType> source_types,
     std::vector<PhysicalIndex>& columns);
+  void NoteColumn(const WriteTarget& target, const ColumnRefExpression& written,
+                  uint32_t column, uint32_t parts_after);
+  BoundConflictTarget BindConflictTarget(const InsertQueryNode& node,
+                                         const WriteTarget& target);
   bool BindConflict(InsertQueryNode& node, const WriteTarget& target,
                     std::span<const uint32_t> columns,
                     std::vector<sdb::connector::RelationKey>& arbiters,

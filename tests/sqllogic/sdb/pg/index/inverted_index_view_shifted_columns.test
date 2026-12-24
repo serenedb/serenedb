@@ -1,0 +1,294 @@
+control substitution on
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ivsc_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'x', 'red fox', 'one', 'plain'), (2, 'y', 'grey owl', 'two', 'a fox')) AS t(id, secret, body, title, note)) TO '${__TEST_DIR__}/ivsc_drop.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_drop AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc_drop.parquet');
+
+
+statement ok
+CREATE INDEX ivsc_drop_idx ON ivsc_drop USING inverted(body ivsc_en, (upper(note)) ivsc_en) INCLUDE (title, note);
+
+
+query
+SELECT id, secret, body, title, note FROM ivsc_drop_idx WHERE body @@ 'fox';
+----
+id	secret	body	title	note
+1	x	red fox	one	plain
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'one', 'plain'), (2, 'grey owl', 'two', 'a fox'), (3, 'old fox', 'three', 'a cat')) AS t(id, body, title, note)) TO '${__TEST_DIR__}/ivsc_drop.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM ivsc_drop ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+2	grey owl	two	a fox
+3	old fox	three	a cat
+
+
+query
+SELECT title, note FROM ivsc_drop_idx WHERE body @@ 'fox';
+----
+title	note
+one	plain
+
+
+query
+SELECT title, note FROM ivsc_drop_idx WHERE upper(note) @@ 'FOX';
+----
+title	note
+two	a fox
+
+
+query
+SELECT upper(note) AS note FROM ivsc_drop_idx WHERE title = 'two';
+----
+note
+A FOX
+
+
+query
+SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.objid = 'ivsc_drop_idx'::regclass AND d.refobjid = 'ivsc_drop'::regclass ORDER BY a.attname;
+----
+attname
+body
+note
+title
+
+
+statement ok
+REINDEX INDEX ivsc_drop_idx;
+
+
+query
+SELECT id, body, title, note FROM ivsc_drop_idx WHERE body @@ 'fox' ORDER BY id;
+----
+id	body	title	note
+1	red fox	one	plain
+3	old fox	three	a cat
+
+
+query
+SELECT id, body, title, note FROM ivsc_drop_idx WHERE upper(note) @@ 'FOX' ORDER BY id;
+----
+id	body	title	note
+2	grey owl	two	a fox
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('plain', 'one', 'red fox', 1), ('new fox', 'four', 'blue dog', 4)) AS t(note, title, body, id)) TO '${__TEST_DIR__}/ivsc_drop.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX ivsc_drop_idx;
+
+
+query
+SELECT * FROM ivsc_drop_idx WHERE body @@ 'fox';
+----
+note	title	body	id
+plain	one	red fox	1
+
+
+query
+SELECT * FROM ivsc_drop_idx WHERE upper(note) @@ 'FOX';
+----
+note	title	body	id
+new fox	four	blue dog	4
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'plain'), (2, 'grey owl', 'a fox')) AS t(id, body, note)) TO '${__TEST_DIR__}/ivsc_front.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_front AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc_front.parquet');
+
+
+statement ok
+CREATE INDEX ivsc_front_idx ON ivsc_front USING inverted(body ivsc_en) INCLUDE (note);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('fox a', 1, 'red fox', 'plain'), ('fox b', 2, 'grey owl', 'a fox')) AS t(extra, id, body, note)) TO '${__TEST_DIR__}/ivsc_front.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX ivsc_front_idx;
+
+
+query
+SELECT extra, id, body, note FROM ivsc_front_idx WHERE body @@ 'fox';
+----
+extra	id	body	note
+fox a	1	red fox	plain
+
+
+query
+SELECT extra, note FROM ivsc_front_idx ORDER BY id;
+----
+extra	note
+fox a	plain
+fox b	a fox
+
+
+statement error
+SELECT id FROM ivsc_front_idx WHERE extra @@ 'fox';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'plain'), (2, 'grey owl', 'a fox')) AS t(id, body, note)) TO '${__TEST_DIR__}/ivsc_swap.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_swap AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc_swap.parquet');
+
+
+statement ok
+CREATE INDEX ivsc_swap_idx ON ivsc_swap USING inverted(body ivsc_en) INCLUDE (note);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'plain', 'red fox'), (2, 'a fox', 'grey owl')) AS t(id, note, body)) TO '${__TEST_DIR__}/ivsc_swap.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM ivsc_swap ORDER BY id;
+----
+id	note	body
+1	plain	red fox
+2	a fox	grey owl
+
+
+query
+SELECT note FROM ivsc_swap_idx WHERE body @@ 'fox';
+----
+note
+plain
+
+
+statement error
+SELECT note FROM ivsc_swap_idx WHERE note @@ 'fox';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement ok
+REINDEX INDEX ivsc_swap_idx;
+
+
+query
+SELECT * FROM ivsc_swap_idx WHERE body @@ 'fox';
+----
+id	note	body
+1	plain	red fox
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'red fox', 'one', 'plain'), (2, 'grey owl', 'two', 'a fox')) AS t(id, body, title, note)) TO '${__TEST_DIR__}/ivsc_gone.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE VIEW ivsc_gone AS SELECT * FROM read_parquet('${__TEST_DIR__}/ivsc_gone.parquet');
+
+
+statement ok
+CREATE INDEX ivsc_gone_idx ON ivsc_gone USING inverted(body ivsc_en, (upper(body)) ivsc_en, title ivsc_en) INCLUDE (note);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'one', 'plain'), (2, 'two', 'a fox')) AS t(id, title, note)) TO '${__TEST_DIR__}/ivsc_gone.parquet' (FORMAT parquet);
+
+
+query
+SELECT * FROM ivsc_gone ORDER BY id;
+----
+id	title	note
+1	one	plain
+2	two	a fox
+
+
+query
+SELECT note FROM ivsc_gone_idx WHERE title @@ 'two';
+----
+note
+a fox
+
+
+query
+SELECT count(*) FROM ivsc_gone_idx;
+----
+count
+2
+
+
+statement error
+SELECT note FROM ivsc_gone_idx WHERE body @@ 'fox';
+----
+db error: ERROR: Referenced column "body" not found in FROM clause!
+Candidate bindings: "id", "note"
+
+
+query
+SELECT attname, format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'ivsc_gone_idx'::regclass ORDER BY attnum;
+----
+attname	type
+body	text
+upper	text
+title	text
+note	text
+
+
+query
+SELECT a.attname FROM pg_depend d JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE d.objid = 'ivsc_gone_idx'::regclass AND d.refobjid = 'ivsc_gone'::regclass ORDER BY a.attname;
+----
+attname
+note
+title
+
+
+statement error
+REINDEX INDEX ivsc_gone_idx;
+----
+db error: ERROR: index "ivsc_gone_idx" uses column "body", which view "ivsc_gone" does not have
+HINT: Drop the index and create it again with the columns the view has.
+
+
+query
+SELECT note FROM ivsc_gone_idx WHERE title @@ 'two';
+----
+note
+a fox
+
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, 'one', 'plain', 'red fox'), (2, 'two', 'a fox', 'blue dog')) AS t(id, title, note, body)) TO '${__TEST_DIR__}/ivsc_gone.parquet' (FORMAT parquet);
+
+
+statement ok
+REINDEX INDEX ivsc_gone_idx;
+
+
+query
+SELECT * FROM ivsc_gone_idx WHERE body @@ 'fox' AND upper(body) @@ 'RED';
+----
+id	title	note	body
+1	one	plain	red fox

@@ -48,7 +48,9 @@
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/parser.hpp"
+#include "iresearch/parser/query_node/query_outputs.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
+#include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
@@ -146,20 +148,20 @@ std::unique_ptr<QueryNode> RowOf(std::unique_ptr<ParsedExpression> expression,
                         std::make_unique<EmptyTableRef>());
 }
 
-std::unique_ptr<QueryNode> RecordOf(
-  std::unique_ptr<QueryNode> body,
-  std::span<const sdb::catalog::ResultColumn> columns) {
+std::unique_ptr<QueryNode> RecordOf(std::unique_ptr<QueryNode> body,
+                                    const LogicalType& row) {
   const Identifier alias{"0_record"};
   auto from = std::make_unique<SubqueryRef>(
     std::make_unique<SelectStatement>(std::move(body)), alias);
+  const auto& columns = StructType::GetChildTypes(row);
   std::vector<std::unique_ptr<ParsedExpression>> fields;
   fields.reserve(columns.size());
   from->column_name_alias.reserve(columns.size());
-  for (const auto& column : columns) {
-    auto field = std::make_unique<ColumnRefExpression>(column.name, alias);
-    field->SetAlias(column.name);
+  for (const auto& [name, _] : columns) {
+    auto field = std::make_unique<ColumnRefExpression>(name, alias);
+    field->SetAlias(name);
     fields.push_back(std::move(field));
-    from->column_name_alias.emplace_back(column.name);
+    from->column_name_alias.push_back(name);
   }
   return SelectNode::Of(
     FunctionExpression::Builtin("struct_pack", std::move(fields)),
@@ -285,8 +287,8 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
   }
   const bool scalar = !result.empty() && !definition.returns_set;
   auto rows = scalar && record ? query->Copy() : nullptr;
-  if (rows) {
-    query = RecordOf(std::move(query), result);
+  if (rows || GivesFields(definition, *query)) {
+    query = RecordOf(std::move(query), ResultTypeOf(definition));
   } else if (returns_nothing) {
     query = RunForNothing(std::move(query), result[0].type);
   }
@@ -301,6 +303,21 @@ RoutineBody::RoutineBody(const FunctionDefinition& definition) {
     query = std::move(rows);
     from_query = true;
   }
+}
+
+bool GivesFields(const FunctionDefinition& function, const QueryNode& body) {
+  const auto& result = function.result;
+  if (result.size() != 1 || !IsRowType(result.front().type)) {
+    return false;
+  }
+  const auto* node = &body;
+  while (node->type == QueryNodeType::SET_OPERATION_NODE) {
+    node = node->Cast<SetOperationNode>().children.front().get();
+  }
+  const auto* outputs = OutputsOf(*node);
+  return outputs && !outputs->empty() &&
+         (outputs->size() > 1 ||
+          outputs->front()->GetExpressionClass() == ExpressionClass::STAR);
 }
 
 const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {

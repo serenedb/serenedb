@@ -5,7 +5,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
@@ -26,53 +26,36 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindC
 		throw TypeMismatchException(input.query_location, source, target, "Cannot cast STRUCTs of different size");
 	}
 
-	InsertionOrderPreservingMap<idx_t, Identifier> target_children_map;
-	if (!is_unnamed) {
-		for (idx_t i = 0; i < target_children.size(); i++) {
-			auto &name = target_children[i].first;
-			if (target_children_map.find(name) != target_children_map.end()) {
-				throw NotImplementedException("Error while casting - duplicate name %s in struct", name);
-			}
-			target_children_map[name] = i;
-		}
-	}
-
+	const auto matches = MatchFields(target, source);
 	std::vector<idx_t> source_indexes;
 	std::vector<idx_t> target_indexes;
-	std::vector<idx_t> target_null_indexes;
-	bool has_any_match = is_unnamed;
+	std::vector<bool> is_filled(target_children.size());
 
 	for (idx_t i = 0; i < source_children.size(); i++) {
-		auto &source_child = source_children[i];
-		auto target_idx = i;
-
-		// Map to the correct index for names structs.
-		if (!is_unnamed) {
-			auto target_child = target_children_map.find(source_child.first);
-			if (target_child == target_children_map.end()) {
-				// Skip any children that have no target.
-				continue;
-			}
-			target_idx = target_child->second;
-			target_children_map.erase(target_child);
-			has_any_match = true;
+		if (!matches[i].IsValid()) {
+			// Skip any children that have no target.
+			continue;
 		}
-
+		const auto target_idx = matches[i].GetIndex();
+		is_filled[target_idx] = true;
 		source_indexes.push_back(i);
 		target_indexes.push_back(target_idx);
-		auto child_cast = input.GetCastFunction(source_child.second, target_children[target_idx].second);
+		auto child_cast = input.GetCastFunction(source_children[i].second, target_children[target_idx].second);
 		child_cast_info.push_back(std::move(child_cast));
 	}
 
-	if (!has_any_match) {
+	if (!is_unnamed && source_indexes.empty()) {
 		throw BinderException("STRUCT to STRUCT cast must have at least one matching member, inputs are (%s) and (%s)",
 		                      source.ToString(), target.ToString());
 	}
 
 	// The remaining target children have no match in the source struct.
 	// Thus, they become NULL.
-	for (const auto &target_child : target_children_map) {
-		target_null_indexes.push_back(target_child.second);
+	std::vector<idx_t> target_null_indexes;
+	for (idx_t i = 0; i < target_children.size(); i++) {
+		if (!is_filled[i]) {
+			target_null_indexes.push_back(i);
+		}
 	}
 
 	return std::make_unique<StructBoundCastData>(std::move(child_cast_info), target, std::move(source_indexes),

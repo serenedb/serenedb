@@ -121,6 +121,10 @@ Without `SETOF`, the function returns the first row of the body, also when its r
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_037" />
 
+A function can return a composite type, such as the rows of a table. Its body returns one value of that type or one column for each field:
+
+<SqlLogicTest id="reference/sql/statements/create-macro/example_049" />
+
 `RETURNS TABLE` names and types the columns:
 
 <SqlLogicTest id="reference/sql/statements/create-macro/example_038" />

@@ -21,8 +21,8 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
-#include <absl/time/time.h>
 
 #include <iresearch/common/named_parameter_map.hpp>
 #include <iresearch/main/client_context.hpp>
@@ -71,8 +71,12 @@ class SecretValues final : public Running {
  private:
   mutable absl::Mutex _mutex;
   Ptr _values ABSL_GUARDED_BY(_mutex);
-  absl::Time _renew_after ABSL_GUARDED_BY(_mutex) = absl::InfinitePast();
 };
+
+SecretValues::Ptr RenewInTime(
+  SecretValues::Ptr known,
+  absl::FunctionRef<SecretValues::Ptr(const duckdb::KeyValueSecret& seen)>
+    renew);
 
 std::optional<size_t> MatchedLength(std::span<const std::string> scope,
                                     std::string_view path);

@@ -177,6 +177,7 @@ statement error
 SELECT 'a' COLLATE nocse = 'A';
 ----
 db error: ERROR: collation "nocse" for encoding "UTF8" does not exist
+HINT: Did you mean "nocase"?
 
 
 # DOCS_TEST: combine
@@ -269,7 +270,7 @@ statement error
 INSERT INTO users VALUES ('ann@EXAMPLE.com', 'Ann again');
 ----
 db error: ERROR: duplicate key value violates unique constraint "users_pkey"
-DETAIL: Key (email)=(<slt:ignore>) already exists.
+DETAIL: Key (email)=(ann@EXAMPLE.com) already exists.
 
 
 # DOCS_TEST_END
@@ -284,7 +285,7 @@ statement error
 INSERT INTO unique_codes VALUES ('ABC');
 ----
 db error: ERROR: duplicate key value violates unique constraint "unique_codes_code_key"
-DETAIL: Key (code)=(<slt:ignore>) already exists.
+DETAIL: Key (code)=(ABC) already exists.
 
 
 # DOCS_TEST: catalog

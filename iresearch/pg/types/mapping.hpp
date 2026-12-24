@@ -111,7 +111,7 @@ struct PgTypeMapping {
 std::span<const PgTypeMapping> PgTypeMappings();
 duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type);
 
-duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type);
+bool IsWrittenAsText(const duckdb::LogicalType& type);
 
 constexpr bool IsValueOfList(int32_t oid) noexcept {
   switch (oid) {

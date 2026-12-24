@@ -1,10 +1,13 @@
 #include "iresearch/function/table/range.hpp"
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/routine.hpp"
 #include "iresearch/execution/operator/projection/physical_unnest.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -42,6 +45,7 @@ struct UnnestLocalState : public LocalTableFunctionState {
 	}
 
 	std::unique_ptr<OperatorState> operator_state;
+	DataChunk rows;
 };
 
 static std::unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunctionBindInput &input,
@@ -54,11 +58,17 @@ static std::unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFun
 		if (input_type.id() != LogicalTypeId::LIST && input_type.id() != LogicalTypeId::ARRAY) {
 			throw BinderException("UNNEST requires list or array arguments");
 		}
-		if (input_type.id() == LogicalTypeId::LIST) {
-			return_types.push_back(ListType::GetChildType(input_type));
-		} else {
-			return_types.push_back(ArrayType::GetChildType(input_type));
+		const auto &type = input_type.id() == LogicalTypeId::LIST ? ListType::GetChildType(input_type)
+		                                                          : ArrayType::GetChildType(input_type);
+		if (IsRowType(type)) {
+			for (const auto &[name, field] : StructType::GetChildTypes(type)) {
+				return_types.push_back(field);
+				names.push_back(name);
+			}
+			input.table_function.BaseTableFunction::return_type = TableFunctionReturnType::TABLE_RETURNING_FUNCTION;
+			continue;
 		}
+		return_types.push_back(type);
 		names.push_back(input.input_table_types.size() > 1 ? Identifier(absl::StrCat("unnest", i + 1))
 		                                                    : Identifier("unnest"));
 	}
@@ -71,6 +81,14 @@ static std::unique_ptr<LocalTableFunctionState> UnnestLocalInit(ExecutionContext
 
 	auto result = std::make_unique<UnnestLocalState>();
 	result->operator_state = PhysicalUnnest::GetState(context, gstate.select_list);
+	std::vector<LogicalType> types;
+	types.reserve(gstate.select_list.size());
+	for (const auto &unnest : gstate.select_list) {
+		types.push_back(unnest->GetReturnType());
+	}
+	if (absl::c_any_of(types, IsRowType)) {
+		result->rows.Initialize(context.client, types);
+	}
 	return std::move(result);
 }
 
@@ -94,7 +112,26 @@ static OperatorResultType UnnestFunction(ExecutionContext &context, TableFunctio
                                          DataChunk &output) {
 	auto &state = data_p.global_state->Cast<UnnestGlobalState>();
 	auto &lstate = data_p.local_state->Cast<UnnestLocalState>();
-	return PhysicalUnnest::ExecuteInternal(context, input, output, *lstate.operator_state, state.select_list, false);
+	auto &rows = lstate.rows;
+	if (rows.data.empty()) {
+		return PhysicalUnnest::ExecuteInternal(context, input, output, *lstate.operator_state, state.select_list,
+		                                       false);
+	}
+	rows.Reset();
+	const auto result =
+	    PhysicalUnnest::ExecuteInternal(context, input, rows, *lstate.operator_state, state.select_list, false);
+	idx_t column = 0;
+	for (const auto &row : rows.data) {
+		if (!IsRowType(row.GetType())) {
+			output.data[column++].Reference(row);
+			continue;
+		}
+		for (const auto &field : StructVector::GetEntries(row)) {
+			output.data[column++].Reference(field);
+		}
+	}
+	output.SetChildCardinality(rows.size());
+	return result;
 }
 
 void UnnestTableFunction::RegisterFunction(BuiltinFunctions &set) {

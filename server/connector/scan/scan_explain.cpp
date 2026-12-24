@@ -95,7 +95,7 @@ const search::ConstraintKey* KeyOfField(const ScanBindData& bind_data,
     return nullptr;
   }
   for (const auto& key : bind_data.relation.config->constraint_keys) {
-    if (key.field == field && key.IsSingleColumn()) {
+    if (key.field == field && key.HoldsOneColumn()) {
       return &key;
     }
   }

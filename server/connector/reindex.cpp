@@ -39,6 +39,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -124,7 +125,8 @@ struct ReindexRun {
   bool manual = false;
   duckdb::timestamp_t start;
   duckdb::timestamp_t finish;
-  Refreshed done;
+  std::optional<Refreshed> done;
+  std::string error;
 };
 
 utils::RunHistory<ReindexRun>& History() {
@@ -135,6 +137,11 @@ utils::RunHistory<ReindexRun>& History() {
 size_t HistorySize() {
   return duckdb::Settings::Get<"sdb_reindex_history_size", uint64_t>(
     irs::Runtime::Get().Config());
+}
+
+void Record(ReindexRun run) {
+  run.finish = duckdb::Timestamp::GetCurrentTimestamp();
+  History().Add(std::move(run), HistorySize());
 }
 
 const std::shared_ptr<search::Store> StoreOf(const Object& index) {
@@ -250,9 +257,11 @@ class Refresh final {
     }
     const auto binder = duckdb::Binder::CreateBinder(_context);
     const auto rows = BindRowsOf(*binder, _view);
-    if (!found || !IsFilePkSpec(found->pk_spec)) {
+    const auto use = UseOfSource(*rows.plan);
+    if (!found || !IsFilePkSpec(found->pk_spec) || !use.alone) {
       return std::nullopt;
     }
+    found->supports_delta = found->supports_delta && use.row_by_row;
     Source source{.fast_path = *std::move(found)};
     source.bind = std::move(ScanOf(*rows.plan).bind_data);
     source.list =
@@ -265,8 +274,9 @@ class Refresh final {
 
   bool ComputeAgain() {
     const auto& definition = _index->As<IndexDefinition>();
-    const auto numbers = IndexedColumns(_context, _view, definition);
     const auto columns = duckdb::Binder::ColumnsOfView(_context, _view);
+    const auto numbers = IndexedColumns(definition, columns);
+    RequireColumns(*_index, _view, numbers);
     auto seen = definition.seen;
     bool same =
       definition.form->query_number == _view.As<ViewDefinition>().query_number;
@@ -432,6 +442,11 @@ duckdb::Value Time(duckdb::timestamp_t value) {
   return duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{value});
 }
 
+template<auto Member>
+std::optional<int64_t> Files(const ReindexRun& run) {
+  return run.done ? std::optional{(*run.done).*Member} : std::nullopt;
+}
+
 constexpr std::tuple kReindexRunColumns{
   Col{"database_name",
       [](const ReindexRun& run) -> const auto& { return run.place; }},
@@ -449,13 +464,15 @@ constexpr std::tuple kReindexRunColumns{
       TimeType},
   Col{"action",
       [](const ReindexRun& run) {
-        return magic_enum::enum_name(run.done.action);
+        return run.done ? std::optional{magic_enum::enum_name(run.done->action)}
+                        : std::nullopt;
       }},
-  Col{"files_added", [](const ReindexRun& run) { return run.done.added; }},
-  Col{"files_changed", [](const ReindexRun& run) { return run.done.changed; }},
-  Col{"files_removed", [](const ReindexRun& run) { return run.done.removed; }},
-  Col{"files_rescanned",
-      [](const ReindexRun& run) { return run.done.rescanned; }},
+  Col{"files_added", Files<&Refreshed::added>},
+  Col{"files_changed", Files<&Refreshed::changed>},
+  Col{"files_removed", Files<&Refreshed::removed>},
+  Col{"files_rescanned", Files<&Refreshed::rescanned>},
+  Col{"error",
+      [](const ReindexRun& run) { return run.done ? nullptr : &run.error; }},
 };
 
 duckdb::ListedRows<ReindexRun> ListReindexRuns(
@@ -498,30 +515,40 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
   pg::ProgressMetrics::Set(progress.current_relid, oid);
   context.Transaction().ClaimReindex(context, asked);
   progress.SetPhase(pg::progress_phase::Reindex::Refreshing);
-  const auto start = duckdb::Timestamp::GetCurrentTimestamp();
-  SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
-  std::optional<Refreshed> done;
-  while (!done) {
-    context.InterruptCheck();
-    done = Refresh{context, context.View().Get(oid)}.Run();
-  }
   const auto& view = context.View();
   const auto& index = view.Get(oid);
-  const auto& schema = view.Get(view.SchemaOf(index));
   const auto place = view.PlaceOf(index);
-  History().Add(
-    {
-      .place_oid = place,
-      .index_oid = oid,
-      .place = place == 0 ? std::string{} : view.Get(place).header.name,
-      .schema = schema.header.name,
-      .name = index.header.name,
-      .manual = connection.job_depth == 0,
-      .start = start,
-      .finish = duckdb::Timestamp::GetCurrentTimestamp(),
-      .done = *done,
-    },
-    HistorySize());
+  ReindexRun run{
+    .place_oid = place,
+    .index_oid = oid,
+    .place = place == 0 ? std::string{} : view.Get(place).header.name,
+    .schema = view.Get(view.SchemaOf(index)).header.name,
+    .name = index.header.name,
+    .manual = connection.job_depth == 0,
+    .start = duckdb::Timestamp::GetCurrentTimestamp(),
+  };
+  SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
+  std::optional<Refreshed> done;
+  try {
+    do {
+      context.InterruptCheck();
+      done = Refresh{context, context.View().Get(oid)}.Run();
+    } while (!done);
+    context.InterruptCheck();
+  } catch (const std::exception& ex) {
+    run.error = irs::pg::ToSqlError(ex).errmsg;
+    Record(std::move(run));
+    throw;
+  }
+  context.Transaction().AtEnd(
+    [run = std::move(run), done = *done](bool committed) mutable {
+      if (committed) {
+        run.done = done;
+      } else {
+        run.error = "the transaction was rolled back";
+      }
+      Record(std::move(run));
+    });
 }
 
 void RegisterReindexFunction(duckdb::BuiltinFunctions& loader) {

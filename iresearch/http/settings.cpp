@@ -33,6 +33,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <span>
 #include <string>
 #include <utility>
@@ -53,9 +54,9 @@ void ParseProxy(std::string_view value, Proxy& proxy) {
   if (value.find(':', colon + 1) != std::string_view::npos ||
       !absl::SimpleAtoi(value.substr(colon + 1), &port) || port == 0 ||
       port > 65535) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("Failed to parse http_proxy '", value,
-                            "' into a host and port"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Failed to parse http_proxy '", value, "' into a host and port"));
   }
   proxy.port = static_cast<uint16_t>(port);
 }
@@ -106,18 +107,18 @@ Options ReadOptions(duckdb::optional_ptr<duckdb::FileOpener> opener) {
     value = setting.GetValue<T>();
     return true;
   };
-  if (uint64_t seconds = 0; read("http_timeout", seconds)) {
-    options.timeout = std::chrono::seconds{seconds};
-  }
-  if (uint64_t milliseconds = 0;
-      read("http_connect_timeout_ms", milliseconds)) {
-    options.connect_timeout = std::chrono::milliseconds{milliseconds};
-  }
+  const auto read_time = [&](const char* name, absl::Duration unit,
+                             std::chrono::milliseconds& value) {
+    if (double count = 0; read(name, count)) {
+      value = BoundedTimeout<std::chrono::milliseconds>(unit * count);
+    }
+  };
+  read_time("http_timeout", absl::Seconds(1), options.timeout);
+  read_time("http_connect_timeout_ms", absl::Milliseconds(1),
+            options.connect_timeout);
+  read_time("http_retry_wait_ms", absl::Milliseconds(1), options.retry_wait);
   if (uint64_t retries = 0; read("http_retries", retries)) {
     options.retries = static_cast<uint32_t>(retries);
-  }
-  if (uint64_t milliseconds = 0; read("http_retry_wait_ms", milliseconds)) {
-    options.retry_wait = std::chrono::milliseconds{milliseconds};
   }
   read("http_retry_backoff", options.retry_backoff);
   read("http_keep_alive", options.keep_alive);

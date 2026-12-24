@@ -238,7 +238,7 @@ SELECT (SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'sd
        (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'sdb_docs');
 ----
 count	count
-1	2
+0	0
 
 connection docs database=postgres
 statement error

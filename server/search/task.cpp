@@ -489,6 +489,12 @@ void PruneVersions(std::span<const Tick> running, Tick published,
   }
 }
 
+void CloseStores() {
+  for (const auto& store : LiveStores()) {
+    store->Close();
+  }
+}
+
 bool FreeVersions() {
   bool remaining = false;
   for (const auto& store : LiveStores()) {

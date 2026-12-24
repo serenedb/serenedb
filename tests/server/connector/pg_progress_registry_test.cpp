@@ -255,9 +255,9 @@ TEST(ProgressRegistryTest, ListsSessionsOfClientsAndOfWork) {
 TEST(ProgressRegistryTest, AConnectionIsListedUntilItIsDestroyed) {
   auto login = EmbeddedLogin();
   login.process = 1006;
+  login.client = true;
   std::optional<duckdb::Connection> conn;
-  conn.emplace(
-    SessionIdentity{.login = std::move(login), .client_backend = true});
+  conn.emplace(SessionIdentity{.login = std::move(login)});
   ConnectionContext::Get(*conn->context)
     .ProgressSource()
     ->BeginQuery("SELECT 1", 8000, false);

@@ -28,7 +28,10 @@ namespace duckdb {
 
 std::string DropInfo::ToString() const {
   return absl::StrCat(
-    "DROP ", !persistent ? "" : *persistent ? "PERSISTENT " : "TEMPORARY ",
+    "DROP ",
+    !persistent   ? ""
+    : *persistent ? "PERSISTENT "
+                  : "TEMPORARY ",
     magic_enum::enum_name(type), if_exists ? " IF EXISTS " : " ",
     duckdb::ToString(objects), table.empty() ? "" : " ON ",
     table.empty() ? std::string{} : table.ToString(),

@@ -15,5 +15,7 @@ select 1 OPERATOR(pg_catalog.+) 2;
 ----
 3
 
-statement error Too many identifiers found
+statement error
 select 1 OPERATOR(foo.bar.main.+) 2;
+----
+db error: ERROR: improper qualified name (too many dotted names): foo.bar.main."+"

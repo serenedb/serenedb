@@ -43,6 +43,7 @@ struct ActiveQueryContext {
   std::unique_ptr<Executor> executor;
   std::unique_ptr<ProgressBar> progress_bar;
   const BaseQueryResult* open = nullptr;
+  bool failure_keeps_block = false;
 };
 
 }  // namespace duckdb

@@ -189,7 +189,10 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
   for (const auto& parameter : macro.parameters) {
     auto& added = definition->parameters.emplace_back();
     added.name = parameter.name;
-    if (!parameter.type.empty()) {
+    if (const auto* own = FindEntry(Kind::Type, parameter.type)) {
+      added.type =
+        static_cast<const catalog::BuiltinTypeDefinition&>(**own).type;
+    } else if (!parameter.type.empty()) {
       added.type = TypeNamed(parameter.type);
     }
     if (!parameter.default_value.empty()) {

@@ -4,7 +4,7 @@ redirect_from:
     - /docs/sql/statements/attach/duckdb
     - /docs/cookbook/file_formats/read_duckdb
 title: ATTACH AND DETACH
-description: "Attach a PostgreSQL or ClickHouse database with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
+description: "Attach a PostgreSQL or ClickHouse database with ATTACH, query its tables as database.schema.table, and close it with DETACH."
 split: headings
 sidebar_position: 5
 ---
@@ -14,7 +14,7 @@ import RailroadSource from './attach.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`ATTACH` opens a whole database for the session, and `DETACH` closes it again. The tables of an attached database can be read, written and joined with your local tables in one query. An attached database is a catalog like any other, and its tables are named `catalog.schema.table`.
+`ATTACH` opens a whole database for the session, and `DETACH` closes it again. The tables of an attached database can be read, written and joined with your local tables in one query. Its tables are named `database.schema.table`, where `database` is the name that `ATTACH` gave it.
 
 These pages cover each kind of database:
 

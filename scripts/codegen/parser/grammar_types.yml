@@ -88,7 +88,6 @@ SQLStatement:
     - ExecuteJobStatement
     - ExplainStatement
     - ExplainableStatements
-    - ExplainSelectStatement
     - ExportStatement
     - ExpressionStatement
     - ImportStatement
@@ -559,7 +558,6 @@ Expression:
     - ArrayBoundedListExpression
     - ArrayParensSelect
     - StructExpression
-    - FunctionExpression
     - FilterClause
     - FilterClauseExpression
     - FilterClauseContents
@@ -573,12 +571,10 @@ Expression:
     - DotOperator
     - MethodExpression
     - DotMethodOperator
-    - DotColumnOperator
     - DotStarOperator
     - SliceExpression
     - EndSliceBound
     - StepSliceBound
-    - StarExpression
     - SpecialFunctionExpression
     - CoalesceExpression
     - XmlConcatExpression
@@ -1462,11 +1458,14 @@ String:
     - StringLiteral
     - BigintType
     - BooleanType
+    - CharacterType
     - DoubleType
+    - FixedCharacterType
     - IntType
     - IntegerType
     - RealType
     - SmallintType
+    - VaryingCharacterType
     - AlterGroupAction
     - MacroOrFunction
     - MemberOptionName
@@ -1628,6 +1627,9 @@ Bool:
     - PrecedingOrFollowing
     - JobConcurrent
     - JobSuspended
+    - Deferrable
+    - NotDeferrable
+    - DeferrableClause
     - IfExists
     - IncludeOrExcludeNulls
     - AnalyzeVerbose
@@ -2102,6 +2104,18 @@ overrides:
     type: "std::unique_ptr<ParsedExpression>"
     by_value: true
     pass_location: true
+  FunctionExpression:
+    type: "std::unique_ptr<ParsedExpression>"
+    by_value: true
+    pass_location: true
+  DotColumnOperator:
+    type: "std::unique_ptr<ParsedExpression>"
+    by_value: true
+    pass_location: true
+  StarExpression:
+    type: "std::unique_ptr<ParsedExpression>"
+    by_value: true
+    pass_location: true
   CaseWhenThen:
     type: "CaseCheck"
     by_value: true
@@ -2353,7 +2367,6 @@ excluded_rules:
   - StarSymbol
   - PlainIdentifier
   - QuotedIdentifier
-  - CharacterType
   - AtTimeZoneOperator
   - PublicationFor
   - PublicationForAllTables
@@ -2381,9 +2394,6 @@ excluded_rules:
   - ShowSettingAlias
   - ChainClause
   - NoChain
-  - DeferrableClause
-  - Deferrable
-  - NotDeferrable
 
 MatchRecognizeClauseEntry:
   type: "MatchRecognizeClause"

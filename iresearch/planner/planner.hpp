@@ -39,6 +39,8 @@ class Planner {
  public:
   explicit Planner(ClientContext& context);
 
+  static std::unique_ptr<LogicalOperator> Decorrelate(
+    Binder& binder, std::unique_ptr<LogicalOperator> bound);
   void CreatePlan(std::unique_ptr<SQLStatement> statement);
   std::shared_ptr<PreparedStatementData> PrepareSQLStatement(
     std::unique_ptr<SQLStatement> statement, bool keep);

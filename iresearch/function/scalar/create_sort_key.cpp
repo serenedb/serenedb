@@ -13,6 +13,7 @@
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/radix.hpp"
 #include "iresearch/common/swar.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -1021,6 +1022,44 @@ void CreateSortKeyHelpers::CreateSortKey(const Vector &input, idx_t input_count,
 	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
 	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+}
+
+static void NormalizeOwnIntervals(Vector &vector) {
+	switch (vector.GetType().InternalType()) {
+	case PhysicalType::INTERVAL: {
+		const auto values = FlatVector::GetDataMutable<interval_t>(vector);
+		const auto &validity = FlatVector::Validity(vector);
+		for (idx_t i = 0; i < vector.size(); i++) {
+			if (validity.RowIsValid(i)) {
+				values[i] = values[i].Normalize();
+			}
+		}
+		break;
+	}
+	case PhysicalType::STRUCT:
+		for (auto &child : StructVector::GetEntries(vector)) {
+			NormalizeOwnIntervals(child);
+		}
+		break;
+	case PhysicalType::LIST:
+		NormalizeOwnIntervals(ListVector::GetChildMutable(vector));
+		break;
+	case PhysicalType::ARRAY:
+		NormalizeOwnIntervals(ArrayVector::GetChildMutable(vector));
+		break;
+	default:
+		break;
+	}
+}
+
+void CreateSortKeyHelpers::NormalizeIntervals(const Vector &input, Vector &result) {
+	if (input.GetType().InternalType() == PhysicalType::INTERVAL) {
+		UnaryExecutor::Execute<interval_t, interval_t>(input, result, input.size(),
+		                                               [](interval_t value) { return value.Normalize(); });
+		return;
+	}
+	result.Append(input, input.size(), VectorAppendMode::ALLOW_RESIZE);
+	NormalizeOwnIntervals(result);
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(const Vector &input, Vector &result,

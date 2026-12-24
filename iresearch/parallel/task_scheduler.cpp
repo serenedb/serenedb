@@ -124,6 +124,11 @@ TaskScheduler::BlockingScope::~BlockingScope() {
 	}
 }
 
+TaskScheduler::InterruptScope::InterruptScope() : InterruptScope([] {
+  auto* runtime = irs::Runtime::Find();
+  return runtime ? runtime->Scheduler().background_account : nullptr;
+}()) {}
+
 TaskScheduler::InterruptScope::InterruptScope(std::shared_ptr<SchedulerAccount> account_p)
     : account(std::move(account_p)), previous(std::exchange(thread_interrupts, this)) {
 }
@@ -144,6 +149,10 @@ TaskScheduler::DriverSlice::~DriverSlice() {
 
 TaskScheduler::TaskScheduler()
     : pool(std::make_unique<TaskSchedulerPool>()), background_account(CreateAccount(SchedulerClass::BACKGROUND)) {
+}
+
+void TaskScheduler::InterruptBackground() {
+  background_account->interrupts.Interrupt();
 }
 
 void TaskScheduler::Join() {

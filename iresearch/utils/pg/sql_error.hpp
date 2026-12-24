@@ -22,6 +22,8 @@
 
 #include <string>
 
+#include "iresearch/utils/pg/errcodes.hpp"
+
 namespace irs::pg {
 
 struct SqlErrorData {
@@ -36,5 +38,9 @@ struct SqlErrorData {
   std::string column;
   std::string constraint;
 };
+
+inline bool IsWarning(const SqlErrorData& notice) noexcept {
+  return notice.errcode != ERRCODE_SUCCESSFUL_COMPLETION;
+}
 
 }  // namespace irs::pg

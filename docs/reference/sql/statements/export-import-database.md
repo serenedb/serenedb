@@ -60,7 +60,7 @@ Roles, tablespaces, secrets, foreign servers and other databases aren't part of 
 
 The import uses the schemas that the database has already, such as its default schema `public`, and creates the others. Any other object that exists already makes the import fail. Each text search dictionary is written with its analyzer expression and its feature flags. The expression is stored as the dictionary was compiled: named arguments in place of positional ones, SQL stages as lambdas, and a dictionary used as a stage written out in full. A dictionary copied from another one therefore loads even when the source was dropped. Inverted indexes keep their column list, their per-column options such as `emb hnsw (m = 16, metric = 'cosine')` and their `WITH` options. A view-backed index is written with the interval of its [refresh job](../../../search/views.md#automatic-refresh) as `reindex_interval`, or with `reindex_interval = 0` when it has none, so the importing session's setting does not apply. `ALTER JOB` statements after the index restore the job's schedule and, when they differ from what `reindex_interval` creates, its name and suspension. The import creates each refresh job under its index's name before renaming it, so it fails when another job already has that name at that point, for example after two refresh jobs swapped names; rename such a job before exporting. The index content itself is not exported. `schema.sql` creates the indexes of a table before `load.sql` copies the rows in, so the rows are indexed as they load. An index over a view is created after the rows, from the rows of the view.
 
-The `load.sql` file contains a set of `COPY` statements that can be used to read the data from the CSV files again. The file contains a single `COPY` statement for every table found in the schema, except for a table of generated columns only. Generated columns are not exported; their values are computed again on import. An empty string is written as a quoted empty field and `NULL` as an empty field, so both load back as they were.
+The `load.sql` file contains a set of `COPY` statements that can be used to read the data from the CSV files again. The file contains a single `COPY` statement for every table found in the schema, except for a table of generated columns only. Generated columns are not exported; their values are computed again on import. An empty string is written as a quoted empty field and `NULL` as an empty field, so both load back as they were. Options that only say how files are written, such as `COMPRESSION_LEVEL` and `ROW_GROUP_SIZE`, are left out of `load.sql`.
 
 ### Data formats
 
@@ -68,11 +68,13 @@ Use `FORMAT parquet`: it exports and imports far faster than the text formats an
 
 | `FORMAT` | Data after import |
 | :-- | :-- |
-| `parquet` | The same values. The export fails with `Parquet files do not support negative intervals` when a table holds a negative `INTERVAL`, because the Parquet interval type has no sign. |
-| `csv` (the default), `text`, `binary` | The same values, for every type. |
-| `json` | The same values, except: a `NUMERIC` passes through a double, so digits beyond its precision change (`1234567890.0123456789` loads as `1234567890.0123457536`); a `BYTEA` loads as the bytes of its escaped text (`\x00\xFF`) rather than the bytes themselves; a `JSON` value loads without its insignificant whitespace, and a JSON `null` loads as SQL `NULL`. |
+| `parquet` | The same values. A type that Parquet holds only in part or not at all, such as `INTERVAL` or `TIMETZ`, is in the file as its text. A `VARIANT` inside of another type, such as `VARIANT[]`, can't be exported. |
+| `arrow` | The same values, for every type. A type that Arrow holds only in part or not at all, such as `BIT` or `TIMETZ`, is in the file as its text. |
+| `csv` (the default), `text` | The same values. A column with a `UNION` or a `VARIANT` can't be exported. |
+| `binary` | The same values. A column with a `UNION`, a `VARIANT` or a type that has nanoseconds (`TIMESTAMP(9)`, `TIMESTAMPTZ_NS`, `TIME_NS`) can't be exported. |
+| `json` | The same values, except: a `NUMERIC` passes through a double, so digits beyond its precision change (`1234567890.0123456789` loads as `1234567890.0123457536`); a `BYTEA` loads as the bytes of its escaped text (`\x00\xFF`) rather than the bytes themselves; a `JSON` value loads without its insignificant whitespace, and a JSON `null` loads as SQL `NULL`. A column with a `VARIANT` can't be exported. |
 
-Fall back to `csv`, `text` or `binary` for a database that holds negative intervals.
+When a column can't be exported, the statement fails with `cannot export column "<column>" of table "<table>" with FORMAT <format>` and writes no file. The values don't depend on the settings of the session that exports, such as `extra_float_digits`.
 
 ### Syntax
 

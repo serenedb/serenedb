@@ -58,13 +58,13 @@ bool AreEqual(const Expressions& left, const Expressions& right) {
 
 std::string UpdateSetInfo::ToString() const {
   return absl::StrCat(
-    "SET ",
-    absl::StrJoin(std::views::zip(columns, expressions), ", ",
-                  [](std::string* out, const auto& change) {
-                    const auto& [column, expression] = change;
-                    absl::StrAppend(out, SQLIdentifier::ToString(column), " = ",
-                                    expression->ToString());
-                  }));
+    "SET ", absl::StrJoin(std::views::zip(columns, expressions), ", ",
+                          [](std::string* out, const auto& change) {
+                            const auto& [column, expression] = change;
+                            absl::StrAppend(out,
+                                            SQLIdentifier::ToString(column),
+                                            " = ", expression->ToString());
+                          }));
 }
 
 std::unique_ptr<UpdateSetInfo> UpdateSetInfo::Copy() const {
@@ -101,9 +101,9 @@ std::string_view OnConflictInfo::ActionToString(
 std::unique_ptr<OnConflictInfo> OnConflictInfo::Copy() const {
   auto copy = std::make_unique<OnConflictInfo>();
   copy->action_type = action_type;
-  copy->indexed_columns = indexed_columns;
-  copy->set_info = CopyOf(set_info);
+  copy->target = CopyOf(target);
   copy->condition = CopyOf(condition);
+  copy->set_info = CopyOf(set_info);
   return copy;
 }
 
@@ -113,14 +113,14 @@ bool OnConflictInfo::Equals(const std::unique_ptr<OnConflictInfo>& left,
     return !left && !right;
   }
   return left->action_type == right->action_type &&
-         left->indexed_columns == right->indexed_columns &&
-         UpdateSetInfo::Equals(left->set_info, right->set_info) &&
-         ParsedExpression::Equals(left->condition, right->condition);
+         AreEqual(left->target, right->target) &&
+         ParsedExpression::Equals(left->condition, right->condition) &&
+         UpdateSetInfo::Equals(left->set_info, right->set_info);
 }
 
 std::string MergeIntoAction::ToString() const {
   const auto when = condition
-                      ? absl::StrCat(" AND ", condition->ToString(), " THEN ")
+                      ? absl::StrCat("AND ", condition->ToString(), " THEN ")
                       : std::string{"THEN "};
   const std::string_view by_name =
     column_order == InsertColumnOrder::INSERT_BY_NAME ? "BY NAME " : "";

@@ -94,8 +94,7 @@ void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out);
 
 class SqlSession : public catalog::RemoteSession {
  public:
-  explicit SqlSession(const SqlDialect& dialect) noexcept
-    : _dialect{dialect} {}
+  explicit SqlSession(const SqlDialect& dialect) noexcept : _dialect{dialect} {}
 
   catalog::RemoteObject Planned(catalog::RemoteCall& call,
                                 const duckdb::SQLStatement& create,

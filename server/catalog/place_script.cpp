@@ -191,6 +191,24 @@ bool NeedsRows(const CatalogView& view, const Object& object,
          });
 }
 
+bool DividesIntegers(const Object& object) {
+  if (const auto* function = object.If<FunctionDefinition>()) {
+    return function->integer_division;
+  }
+  const auto* job = object.If<JobDefinition>();
+  return job && job->integer_division;
+}
+
+void AddStatements(std::string& script, const Object& object,
+                   std::string_view statements) {
+  if (statements.empty() || !DividesIntegers(object)) {
+    absl::StrAppend(&script, statements);
+    return;
+  }
+  absl::StrAppend(&script, "SET integer_division = true;\n", statements,
+                  "SET integer_division = false;\n");
+}
+
 }  // namespace
 
 PlaceScript ScriptOf(const Printer& printer, Oid place,
@@ -218,16 +236,12 @@ PlaceScript ScriptOf(const Printer& printer, Oid place,
       if (is_late) {
         late.insert(header.oid);
       }
-      const auto* function = object->If<FunctionDefinition>();
-      const bool divides_integers = function && function->integer_division;
-      absl::StrAppend(is_late ? &script.after_rows : &script.before_rows,
-                      divides_integers ? "SET integer_division = true;\n" : "",
-                      text, ";\n",
-                      divides_integers ? "SET integer_division = false;\n" : "");
+      AddStatements(is_late ? script.after_rows : script.before_rows, *object,
+                    absl::StrCat(text, ";\n"));
     }
     if (header.oid != place) {
-      absl::StrAppend(&script.after_rows, printer.AfterRows(*object),
-                      printer.Comments(*object));
+      AddStatements(script.after_rows, *object, printer.AfterRows(*object));
+      absl::StrAppend(&script.after_rows, printer.Comments(*object));
     }
     if (header.kind == Kind::Table) {
       script.tables.push_back(object);

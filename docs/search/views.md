@@ -98,8 +98,9 @@ A **fast-path source** is a view body SereneDB recognizes well enough to both de
 
 The view body may shape the source and still qualify as fast-path:
 
-- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`);
-- one cast on a column (`SELECT id::BIGINT, body FROM …`);
+- a column subset, reordering or renaming (`SELECT body, id FROM …`, `SELECT a AS x FROM …`, `SELECT * EXCLUDE (secret) RENAME (a AS x) FROM …`);
+- one cast on a column (`SELECT id::BIGINT, body FROM …`, `SELECT * REPLACE (id::BIGINT AS id) FROM …`);
+- a `REPLACE` with any other expression (`SELECT * REPLACE (upper(title) AS title) FROM …`): this column can be returned only when the index [stores](#include-columns) it, the others are read from the source;
 - a `WHERE` / `ORDER BY` / `LIMIT` in the view body (the index then captures only the rows the view emits).
 
 An indexed **expression** over source columns (`upper(body)`, `(json ->> 'b')`) goes in the index definition, over a plain view.
@@ -115,12 +116,13 @@ Besides losing [materialization](#materializing-real-columns), a generic view's 
 | An expression in the select list: `SELECT id, upper(body) AS body FROM …` | A plain view, with the expression in the index: `USING inverted((upper(body)) en)` |
 | Several casts in a row or a `TRY_CAST`: `SELECT price::INT::TEXT AS price FROM …` | One plain cast per column: `SELECT price::TEXT AS price FROM …` |
 | A qualified column: `SELECT t.id, t.body FROM … AS t` | Bare column names: `SELECT id, body FROM …` |
-| A join, a subquery, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
+| A join, a subquery in `FROM`, `UNION ALL` or inline `VALUES` | One table or one reader call per view |
+| `COLUMNS(…)`, or the fields of a column: `SELECT nested.* FROM …` | The columns by name |
 | A SereneDB table | An index on the table itself, or [`INCLUDE`](#include-columns) the columns you return |
 | `GROUP BY`, `HAVING`, `DISTINCT`, `QUALIFY`, `SAMPLE` or a `WITH` clause | A plain view; aggregate or deduplicate in the query |
 | A reader over a list of files: `read_parquet(['a.parquet', 'b.parquet'])` | One glob: `read_parquet('data/*.parquet')` |
 
-Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option.
+Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option. With a subquery in the `WHERE` clause or in a `REPLACE` every refresh is a full rebuild, because the tables it reads can have changed too.
 
 ### Referencing the source
 
@@ -165,6 +167,8 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 <SqlLogicTest id="search/views/materialize" />
 
 Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. A file rewritten with rows removed also shifts the position or byte offset of every later row, so such an identity reads whatever row now sits there, and a file that disappeared raises an error; [refreshing the index](#refreshing-the-index) brings it back in line with the source. Edited content shows its new value. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+
+A column the index uses keeps the type it had when the index was built or last refreshed, whatever type the source gives it since then: searches, filters and stored columns go on with that type. A value that has to be read from the source and has another type there raises `index "<name>" is out of date: the type of column "<column>" changed`; [refreshing the index](#refreshing-the-index) takes over the new type.
 
 Here the last row of the file is removed after the index was built: the count still sees two matches, while the materialized result has one row:
 
@@ -214,10 +218,12 @@ What a pass detects — and how much work it does — depends on the source:
 | **File glob** (Parquet/CSV/JSON/Avro, local or S3) | files that appeared, changed or disappeared | **delta** — unchanged files are not re-read |
 | **Everything else** (base tables, attached databases, generic views) | any change | **full rebuild** each pass |
 
-Two caveats:
+The caveats:
 
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
+
+When the source has lost a column that the index uses, the pass fails with `index "<name>" uses column "<column>", which view "<view>" does not have`, and the index goes on serving its last published state. Bring the column back, or drop the index and create it again with the columns the view has.
 
 `sdb_reindex_runs()` returns the most recent passes over indexes on views, in the order they finished: up to [`sdb_reindex_history_size`](../reference/settings.md#logging-metrics-and-profiling) of them for all indexes together, 1024 by default. `trigger` is `job` for a `REINDEX` a job runs, such as the index's reindex job, and `manual` for any other. `action` is `rebuild`, `delta` or `up_to_date`; `files_added`, `files_changed` and `files_removed` count the source files the pass found added, changed and removed, and `files_rescanned` how many of the changed files it read again. The passes are kept in memory, so a restart empties the list. A second `REINDEX` right after the first finds nothing to do:
 
@@ -233,7 +239,7 @@ The job appears in `sdb_jobs()` with its run counters and last error, and the us
 
 <SqlLogicTest id="search/views/reindex_interval_job" />
 
-The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session and reads **global** settings — apply options the source needs with `SET GLOBAL`; a manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
+The job is persisted with the index, so the refresh survives server restarts. A failed pass (source unreachable, empty glob) leaves the index serving its last published state and is recorded as the job's last error; the next pass retries. The pass runs in its own session, which starts with the settings that [`ALTER ROLE ... SET`](../reference/sql/statements/alter-role.md) stores for the job's owner and [`ALTER DATABASE ... SET`](../operate/configure.md#defaults-for-roles-and-databases) for the database — store the options the source needs there, or for the whole server with `SET GLOBAL`. A `statement_timeout` or a `default_transaction_read_only` among them does not stop a pass. A manual `REINDEX` uses the calling session's settings. The job's [owner](../reference/sql/statements/create-job.md#security) is the owner of the indexed view, who has the `MAINTAIN` privilege `REINDEX` needs: `ALTER VIEW ... OWNER TO` passes the job to the new owner together with the index.
 
 ## Snapshot and isolation
 

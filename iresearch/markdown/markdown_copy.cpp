@@ -152,8 +152,8 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(ClientContext &context,
 	}
 
 	const auto find_column = [&](const std::string &column) {
-		const auto found = FindCopyColumn(names, column);
-		return found.IsValid() ? found.GetIndex() : DConstants::INVALID_INDEX;
+		const auto found = FindListed(names, column);
+		return found ? found.position : DConstants::INVALID_INDEX;
 	};
 
 	// For document mode, resolve column indices

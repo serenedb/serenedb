@@ -70,6 +70,7 @@ struct UnfoldedRoutine {
   const sdb::catalog::Object* function = nullptr;
   optional_ptr<BodyScope> scope;
   bool probed = false;
+  bool own_names = false;
   std::vector<std::unique_ptr<Expression>> shared_arguments;
 };
 
@@ -142,11 +143,15 @@ public:
 	                             const std::vector<bool> &bound_once, std::unique_ptr<ParsedExpression> &expr, bool sql_function,
 	                             optional_ptr<const ExpressionBinder> caller);
 	BindResult BindMacroArgumentType(std::unique_ptr<ParsedExpression> &argument, idx_t depth);
-	std::unique_ptr<TableRef> BindTableMacroArguments(QueryNode &body, DummyBinding &binding,
+	std::unique_ptr<TableRef> BindTableMacroArguments(BodyScope &scope, QueryNode &body, DummyBinding &binding,
 	                                             std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	bool BindsAnywhere(const ParsedExpression &argument);
 	bool BindAnywhere(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
 	void FoldArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
+	bool RunsOutside(const std::vector<std::unique_ptr<ParsedExpression>> &arguments);
+	void KeepArguments(std::vector<std::unique_ptr<ParsedExpression>> &arguments);
+	std::unique_ptr<ParsedExpression> DefaultArgument(const sdb::catalog::Object &function, const ParsedExpression &value,
+	                                                  const LogicalType &type);
 	static std::unique_ptr<TableRef> LiftArguments(const Identifier &alias, idx_t positional, const DummyBinding &binding,
 	                                               std::vector<std::unique_ptr<ParsedExpression>> &arguments,
 	                                               std::vector<FunctionArgument> &call_arguments);
@@ -159,6 +164,11 @@ public:
 	optional_ptr<DummyBinding> macro_binding;
 	optional_ptr<std::vector<DummyBinding>> lambda_bindings;
 	bool searched_last = false;
+	//! how deep we are inside another function's arguments. PostgreSQL only expands a
+	//! set-returning function at the top level of the select list; nested in an
+	//! argument the value is wanted, so generate_series must stay the scalar
+	//! LIST-returning overload there (`list_apply(generate_series(1, n), ...)`).
+	idx_t function_arg_level = 0;
 
 public:
 	std::unique_ptr<Expression> Bind(std::unique_ptr<ParsedExpression> &expr, optional_ptr<LogicalType> result_type = nullptr,
@@ -195,6 +205,9 @@ public:
 
 	//! Whether this scope groups by the given expression, i.e. whether a reference to it resolves to a group
 	virtual bool MatchesGroup(ParsedExpression &expr);
+	virtual bool ReadsRows() const {
+		return true;
+	}
 
 	//! Whether the name matches a select-list alias of this scope. Such a scope owns the name even
 	//! though qualification cannot resolve it, and it is the one that reports any error.
@@ -263,10 +276,6 @@ public:
 	//! Recursively replaces macro parameters with the provided input parameters.
 	void ReplaceMacroParameters(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,
 	                            optional_ptr<MacroCall> call = nullptr, bool in_query = false);
-	//! Enables special-handling of lambda parameters during macro replacement by tracking them in the lambda_params
-	//! vector.
-	void ReplaceMacroParametersInLambda(FunctionExpression &function, std::vector<identifier_set_t> &lambda_params,
-	                                    optional_ptr<MacroCall> call, bool in_query);
 	ColumnResolution ResolveMacroParameter(ColumnRefExpression &colref);
 	std::unique_ptr<ParsedExpression> MacroParameterArgument(const ColumnRefExpression &colref);
 
@@ -336,6 +345,7 @@ protected:
 protected:
 	virtual BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth);
 	BindResult BindFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
+	std::unique_ptr<ParsedExpression> PresenceOf(const FunctionExpression &row);
 	virtual BindResult BindLambdaFunction(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	BindResult BindLambdaFunction(const FunctionExpression &function, const sdb::catalog::Object &func,
 	                              LambdaExpression &lambda_expr, idx_t lambda_expr_idx,
@@ -345,6 +355,11 @@ protected:
 	virtual BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	BindResult BindWindow(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth);
 	virtual BindResult BindUnnest(FunctionExpression &expr, idx_t depth, bool root_expression);
+	virtual bool ExpandsSets() const {
+		return false;
+	}
+	virtual BindResult BindSet(FunctionExpression &call, idx_t depth);
+	std::unique_ptr<ParsedExpression> RowsOfCall(const FunctionExpression &call, idx_t depth);
 	virtual BindResult BindStar(StarExpression &expr, idx_t depth, bool root_expression);
 	BindResult BindMacro(FunctionExpression &expr, std::span<const sdb::catalog::Object *const> overloads, idx_t depth,
 	                     std::unique_ptr<ParsedExpression> &expr_ptr);
@@ -358,8 +373,7 @@ protected:
 	bool InlinesQueryBody(const ParsedExpression &item);
 	bool IsAggregate(const FunctionExpression &function);
 	bool HasAggregate(const ParsedExpression &expr);
-	std::unique_ptr<ParsedExpression> LiteralOf(const Expression &bound);
-	std::unique_ptr<ParsedExpression> KeepBound(std::unique_ptr<Expression> bound);
+	std::unique_ptr<ParsedExpression> LiteralOf(const Expression &bound, bool of_caller = true);
 	[[noreturn]] static void ThrowNoModifiers(const sdb::catalog::Header &function, QueryLocation location);
 	std::vector<bool> MacroArgumentsBindInPlace(FunctionExpression &function,
 	                                       std::span<const sdb::catalog::Object *const> overloads,
@@ -381,7 +395,6 @@ protected:
 	                              bool sql_function);
 	void AnalyzeMacroBody(ParsedExpression &expr, bool shareable, bool aggregated, bool in_subquery,
 	                      std::vector<identifier_set_t> &lambda_params, DummyBinding &parameters, MacroBodyUse &use);
-	bool ResolvesInScope(ParsedExpression &argument);
 	void LiftCallerExpressions(std::unique_ptr<ParsedExpression> &expr, idx_t depth);
 	std::unique_ptr<Expression> BindSubqueryArgument(const ParsedExpression &argument, idx_t depth, ErrorData &error);
 	virtual std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression &input, idx_t depth, ErrorData &error);
@@ -397,7 +410,6 @@ protected:
 	ClientContext &context;
 	std::vector<BoundColumnReferenceInfo> bound_columns;
 	bool inside_try = false;
-	bool whole_row_call = false;
 	bool binding_subquery_argument = false;
 
 	//! Binds a lambda as its source text, a value of FunctionSignature::LambdaSourceType(), and a list literal as a

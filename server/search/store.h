@@ -115,6 +115,11 @@ class Store final : public catalog::Running,
   bool IsDropped() const noexcept {
     return _dropped.load(std::memory_order_acquire);
   }
+  void Close() {
+    if (IsDurable() && !IsDropped()) {
+      CloseFiles();
+    }
+  }
 
   void Break(std::string error);
   bool IsBroken() const noexcept { return !_broken.empty(); }

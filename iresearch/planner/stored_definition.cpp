@@ -25,6 +25,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -183,8 +184,21 @@ const Expression& InconsistentPart(const Expression& expression) {
   return expression;
 }
 
+enum class Gives : uint8_t {
+  Value,
+  Rows,
+  Fields,
+};
+
+Gives WhatGives(const FunctionDefinition& function, const RoutineBody& body) {
+  if (!body.query) {
+    return Gives::Value;
+  }
+  return GivesFields(function, *body.query) ? Gives::Fields : Gives::Rows;
+}
+
 void CheckResult(ClientContext& context, const FunctionDefinition& function,
-                 std::span<const LogicalType> types, bool is_value) {
+                 std::span<const LogicalType> types, Gives gives) {
   const auto& declared = function.result;
   if (declared.empty() || types.empty() ||
       (declared.size() == 1 && IsVoid(declared.front().type))) {
@@ -206,8 +220,9 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
               .GetCastFunction(type, wanted, input)
               .IsNullCast();
   };
-  if (is_value || declared.size() == 1) {
-    const auto wanted = ResultTypeOf(function);
+  const auto wanted = ResultTypeOf(function);
+  if (gives == Gives::Value ||
+      (gives == Gives::Rows && declared.size() == 1)) {
     if (!fits(types.front(), wanted)) {
       refuse(name_of(wanted), absl::StrCat("Actual return type is ",
                                            name_of(types.front()), "."));
@@ -218,19 +233,19 @@ void CheckResult(ClientContext& context, const FunctionDefinition& function,
     }
     return;
   }
-  for (size_t i = 0; i != std::min(types.size(), declared.size()); ++i) {
-    if (!fits(types[i], declared[i].type)) {
-      refuse("record",
-             absl::StrCat("Final statement returns ", name_of(types[i]),
-                          " instead of ", name_of(declared[i].type),
-                          " at column ", i + 1, "."));
+  const auto name = gives == Gives::Fields ? name_of(wanted) : "record";
+  const auto& columns = StructType::GetChildTypes(wanted);
+  for (size_t i = 0; i != std::min(types.size(), columns.size()); ++i) {
+    if (const auto& column = columns[i].second; !fits(types[i], column)) {
+      refuse(name, absl::StrCat("Final statement returns ", name_of(types[i]),
+                                " instead of ", name_of(column), " at column ",
+                                i + 1, "."));
     }
   }
-  if (types.size() != declared.size()) {
-    refuse("record",
-           absl::StrCat("Final statement returns too ",
-                        types.size() > declared.size() ? "many" : "few",
-                        " columns."));
+  if (types.size() != columns.size()) {
+    refuse(name, absl::StrCat("Final statement returns too ",
+                              types.size() > columns.size() ? "many" : "few",
+                              " columns."));
   }
 }
 
@@ -446,7 +461,11 @@ class Creation final {
     std::vector<ColumnIndex> read;
     auto& table = binder->AddRows(relation, read);
     table.node = rows;
-    List(std::get<LocalRelation>(*table.relation), table.columns);
+    table.alias =
+      AliasOf({}, List(std::get<LocalRelation>(*table.relation), table.columns),
+              sdb::catalog::IsSession(relation.header.oid));
+    recorder.ReadsRowsOf(relation.header.oid);
+    ExpressionBinder::QualifyColumnNames(*binder, tree);
     RowBinder row{*binder, binder->context, clause};
     return Bind(row, tree);
   }
@@ -522,22 +541,6 @@ Result Written(Creation& creation, const std::shared_ptr<Tree>& tree,
   return result;
 }
 
-void LeaveOutTable(ParsedExpression& tree) {
-  const auto expression = [](ParsedExpression& node) {
-    if (node.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-      auto& column = node.Cast<ColumnRefExpression>();
-      const auto in_front = static_cast<ptrdiff_t>(column.ColumnPart());
-      auto& names = column.ColumnNamesMutable();
-      names.erase(names.begin(), names.begin() + in_front);
-    }
-  };
-  VisitTree(tree, sdb::catalog::TreeVisitor{
-                    .expression = expression,
-                    .relation = [](std::unique_ptr<TableRef>&) {},
-                    .query = [](QueryNode&) {},
-                  });
-}
-
 }  // namespace
 
 StoredQueryTree Store(Binder& binder, const StoredIn& in,
@@ -556,24 +559,23 @@ StoredExpressionTree Store(Binder& binder, const StoredIn& in,
   CheckStorable(parsed, in.place == StoredPlace::FunctionBody &&
                           HasPositions(in.holder));
   Creation creation{binder, in};
-  const std::shared_ptr<ParsedExpression> tree{parsed.Copy()};
+  auto tree = parsed.Copy();
   creation.recorder.Number(*tree);
   StoredExpressionTree result;
   if (in.place == StoredPlace::FunctionBody) {
-    creation.BindBody(tree, result);
-  } else if (in.place != StoredPlace::ParameterDefault) {
+    const std::shared_ptr<ParsedExpression> body{std::move(tree)};
+    creation.BindBody(body, result);
+    return Written(creation, body, std::move(result));
+  }
+  if (in.place != StoredPlace::ParameterDefault) {
     result.types.push_back(WithoutRemoteName(creation.BindValue(*tree)));
+    creation.recorder.TakeColumnsOfRow(tree);
   } else if (auto constant = creation.FoldDefault(*tree)) {
     result.tree = std::move(constant);
     return result;
   }
-  auto stored = Written(creation, tree, std::move(result));
-  if (in.place == StoredPlace::StoredColumn ||
-      in.place == StoredPlace::VirtualColumn ||
-      in.place == StoredPlace::TableCheck) {
-    LeaveOutTable(*tree);
-  }
-  return stored;
+  return Written(creation, std::shared_ptr<ParsedExpression>{std::move(tree)},
+                 std::move(result));
 }
 
 void CheckBody(Binder& binder, const CatalogView& view,
@@ -586,12 +588,12 @@ void CheckBody(Binder& binder, const CatalogView& view,
   own->Enter(own->ScopeOf(function));
   own->Create(function);
   auto body = PlainBody(definition, definition.body);
-  const bool is_value = !!body.expression;
+  const auto gives = WhatGives(definition, body);
   const auto bound = InBody(function, [&] {
     return BindIfTyped(*own, function, std::move(body));
   });
   if (bound) {
-    CheckResult(binder.context, definition, bound->types, is_value);
+    CheckResult(binder.context, definition, bound->types, gives);
   }
 }
 
@@ -618,10 +620,10 @@ void BindAgain(ClientContext& context, const Object& object) {
   }
   binder->Enter(binder->ScopeOf(object));
   auto body = PlainBody(function, function.body);
-  const bool is_value = !!body.expression;
+  const auto gives = WhatGives(function, body);
   const auto bound = InBody(
     object, [&] { return binder->BindBody(object, std::move(body)); });
-  CheckResult(context, function, bound.types, is_value);
+  CheckResult(context, function, bound.types, gives);
 }
 
 LogicalType WithoutRemoteName(const LogicalType& type) {

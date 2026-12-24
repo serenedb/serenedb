@@ -3,6 +3,7 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -178,15 +179,10 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		children.push_back(BindChild(op.GetChildrenMutable()[0], depth, error));
 		inside_try = false;
 	} else {
-		idx_t first = 0;
-		if (operator_type == ExpressionType::STRUCT_EXTRACT &&
-		    op.GetChildrenMutable()[0]->GetExpressionClass() == ExpressionClass::FUNCTION) {
-			whole_row_call = true;
-			children.push_back(BindChild(op.GetChildrenMutable()[0], depth, error));
-			whole_row_call = false;
-			first = 1;
-		}
-		for (idx_t i = first; i < op.GetChildrenMutable().size(); i++) {
+		for (idx_t i = 0; i < op.GetChildrenMutable().size(); i++) {
+			if (operator_type == ExpressionType::STRUCT_EXTRACT && i == 1 && children[0]) {
+				SpellField(binder, children[0]->GetReturnType(), *op.GetChildrenMutable()[1]);
+			}
 			children.push_back(BindChild(op.GetChildrenMutable()[i], depth, error));
 		}
 	}
@@ -247,10 +243,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		}
 		auto &name_exp = *children[1];
 		const auto &extract_expr_type = extract_exp.GetReturnType();
-		if (extract_expr_type.id() != LogicalTypeId::STRUCT && extract_expr_type.id() != LogicalTypeId::UNION &&
-		    extract_expr_type.id() != LogicalTypeId::MAP && extract_expr_type.id() != LogicalTypeId::SQLNULL &&
-		    !extract_expr_type.IsJSONType() && extract_expr_type.id() != LogicalTypeId::VARIANT &&
-		    extract_expr_type.id() != LogicalTypeId::GEOMETRY) {
+		if (!HasFields(extract_expr_type)) {
 			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
 			                               extract_exp.ToString(),
 			                               "\" because it is not a struct, union, map, json or geometry"));
@@ -259,23 +252,12 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 			function_name = "union_extract";
 		} else if (extract_expr_type.id() == LogicalTypeId::MAP) {
 			function_name = "map_extract_value";
-		} else if (extract_expr_type.id() == LogicalTypeId::VARIANT) {
-			function_name = "variant_extract";
-			auto &i_exp = *children[1];
-			if (i_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-				auto &const_exp = i_exp.Cast<BoundConstantExpression>();
-				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(const_exp.GetValue().ToString());
-					const_exp.SetReturnType(LogicalType::VARCHAR);
-				}
-			}
-		} else if (extract_expr_type.IsJSONType()) {
-			function_name = "json_extract";
-			// Make sure we only extract fields, not array elements, by adding $. syntax
+		} else if (extract_expr_type.id() == LogicalTypeId::VARIANT || extract_expr_type.IsJSONType()) {
+			function_name = extract_expr_type.IsJSONType() ? "json_extract" : "variant_extract";
 			if (name_exp.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
 				auto &const_exp = name_exp.Cast<BoundConstantExpression>();
 				if (!const_exp.GetValue().IsNull()) {
-					const_exp.SetValue(absl::StrCat("$.\"", const_exp.GetValue().ToString(), "\""));
+					const_exp.SetValue(const_exp.GetValue().ToString());
 					const_exp.SetReturnType(LogicalType::VARCHAR);
 				}
 			}

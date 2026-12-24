@@ -18,7 +18,7 @@ INSERT OR REPLACE INTO w (i, i) VALUES (1, 2);
 statement error expected 1 columns but 2 values were supplied
 INSERT OR REPLACE INTO w (i) SELECT 5, 6;
 
-statement error table "w" has 2 columns but 3 values were supplied
+statement error cannot insert a non-DEFAULT value into column "g"
 INSERT OR REPLACE INTO w SELECT 5, 6, 7;
 
 statement error cannot insert a non-DEFAULT value into column "g"

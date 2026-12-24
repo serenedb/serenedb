@@ -39,6 +39,7 @@
 #include "catalog/builtin.h"
 #include "catalog/definition.h"
 #include "pg/catalog/oids.h"
+#include "pg/catalog/utils/lookup.h"
 
 using irs::pg::kUnknown;
 
@@ -115,6 +116,7 @@ bool Exact(const duckdb::LogicalType& type) {
 struct Overload {
   std::string key;
   bool exact;
+  bool is_part;
   BuiltinFunction function;
 };
 
@@ -126,8 +128,7 @@ class Collector final {
       return;
     }
     irs::Resolve<catalog::BuiltinFunctionAxis>(
-      object.header.kind,
-      [&]<typename D> { Add(object, object.As<D>()); });
+      object.header.kind, [&]<typename D> { Add(object, object.As<D>()); });
   }
 
   std::vector<Overload> Sorted() && {
@@ -139,7 +140,8 @@ class Collector final {
 
  private:
   void Add(const catalog::Object& object, std::string_view kind,
-           std::string_view parameters, bool exact, BuiltinFunction function) {
+           std::string_view parameters, bool exact, BuiltinFunction function,
+           bool is_part = false) {
     const auto& header = object.header;
     SDB_ASSERT(header.oid < kFirstBuiltinFunction);
     function.name = header.name;
@@ -149,10 +151,9 @@ class Collector final {
     if (function.retset) {
       function.rettype = irs::pg::kRecord;
     }
-    _overloads.emplace_back(
-      absl::StrCat(kind, " ", header.parent, ".", header.name, "(", parameters,
-                   ")"),
-      exact, std::move(function));
+    _overloads.emplace_back(absl::StrCat(kind, " ", header.parent, ".",
+                                         header.name, "(", parameters, ")"),
+                            exact, is_part, std::move(function));
   }
 
   void Add(const catalog::Object& object,
@@ -180,40 +181,66 @@ class Collector final {
   void Add(const catalog::Object& object,
            const catalog::BuiltinFunction<K, Set>& builtin) {
     using enum catalog::Kind;
-    constexpr bool kReturns = K == ScalarFunction || K == Aggregate ||
-                              K == WindowFunction;
+    constexpr bool kReturns =
+      K == ScalarFunction || K == Aggregate || K == WindowFunction;
     constexpr auto kName = K == ScalarFunction   ? "scalar"
                            : K == Aggregate      ? "aggregate"
                            : K == WindowFunction ? "window"
                            : K == TableFunction  ? "table"
                                                  : "pragma";
     for (const auto& function : builtin.functions.functions) {
-      const auto& signature = function->GetSignature();
-      std::vector<duckdb::idx_t> types;
+      std::vector<const duckdb::LogicalType*> types;
+      const duckdb::LogicalType* rest = nullptr;
       std::string parameters;
-      bool exact = true;
-      for (const auto& parameter : signature.GetParameters()) {
+      for (const auto& parameter : function->GetSignature().GetParameters()) {
         const auto& type = parameter.GetType();
         if (!parameter.IsVariadic()) {
-          types.emplace_back(TypeOid(type));
+          types.emplace_back(&type);
+        } else if (parameter.GetKind() ==
+                   duckdb::FunctionParameterKind::VAR_POSITIONAL) {
+          rest = &type;
         }
         absl::StrAppend(&parameters, parameters.empty() ? "" : ", ",
                         type.ToString(), parameter.IsVariadic() ? "..." : "");
-        exact = exact && !parameter.IsVariadic() && Exact(type);
+      }
+      const bool needs_one = rest && !types.empty() && *types.back() == *rest;
+      if (needs_one) {
+        types.pop_back();
       }
       BuiltinFunction row{
-        .kind = K == Aggregate ? 'a' : K == WindowFunction ? 'w' : 'f',
+        .kind = K == Aggregate        ? 'a'
+                : K == WindowFunction ? 'w'
+                                      : 'f',
         .rettype = kUnknown,
-        .argtypes = std::move(types),
         .retset = K == TableFunction,
         .capability = builtin.required,
       };
+      row.argtypes.reserve(types.size() + 1);
+      bool exact = true;
+      for (const auto* type : types) {
+        row.argtypes.emplace_back(TypeOid(*type));
+        exact = exact && Exact(*type);
+      }
       if constexpr (kReturns) {
         row.rettype = TypeOid(function->GetReturnType());
         row.strict = K == ScalarFunction &&
                      function->GetNullHandling() ==
                        duckdb::FunctionNullHandling::DEFAULT_NULL_HANDLING;
         row.volatility = Volatility(function->GetStability());
+      }
+      if (rest) {
+        if (!needs_one) {
+          Add(object, "without_rest", parameters, exact, row, true);
+        }
+        if (rest->IsComplete()) {
+          const auto list = duckdb::LogicalType::LIST(*rest);
+          row.variadic = TypeOid(*rest);
+          row.argtypes.emplace_back(TypeOid(list));
+          exact = exact && Exact(list);
+        } else {
+          row.variadic = irs::pg::kAny;
+          row.argtypes.emplace_back(irs::pg::kAny);
+        }
       }
       Add(object, kName, parameters, exact, std::move(row));
     }
@@ -235,6 +262,9 @@ BuiltinFunctions::BuiltinFunctions() {
   version.ForEachIn(
     0, catalog::NameSet::Schemas,
     [&](std::string_view, const catalog::ObjectPtr& schema) {
+      if (!IsListed(*schema)) {
+        return;
+      }
       for (const auto set :
            {catalog::NameSet::Functions, catalog::NameSet::Pragmas}) {
         version.ForEachIn(
@@ -274,6 +304,8 @@ BuiltinFunctions::BuiltinFunctions() {
         function.rettype = pg->setof;
         function.retset = true;
       }
+    } else if (overload.is_part) {
+      continue;
     } else {
       function.oid = next++;
     }

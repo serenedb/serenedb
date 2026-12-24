@@ -114,13 +114,13 @@ void SystemScan::AddAreas() {
 }
 
 void SystemScan::AddOtherSessions() {
-  const auto& own = _context.Session();
-  if (std::exchange(_has_other_sessions, true) || _place != own.Place()) {
+  if (std::exchange(_has_other_sessions, true)) {
     return;
   }
+  const auto own = _context.Session().Number();
   auto& transactions = catalog::Transactions::Get();
   for (const auto& session : transactions.Sessions()) {
-    if (session.number == own.Number() || !session.objects) {
+    if (session.login != _place || session.number == own || !session.objects) {
       continue;
     }
     const auto& view = _views.emplace_back(_context.View().WithSession(
@@ -246,13 +246,13 @@ void SystemScan::AddScopes(const CatalogSource& source,
         }
         break;
       case SystemScope::Schemas:
-        area.version.ForEachIn(area.place, NameSet::Schemas,
-                               [&](std::string_view, const ObjectPtr& schema) {
-                                 if (allows(area, *schema)) {
-                                   objects.scopes.emplace_back(
-                                     &area, schema->header.oid);
-                                 }
-                               });
+        area.version.ForEachIn(
+          area.place, NameSet::Schemas,
+          [&](std::string_view, const ObjectPtr& schema) {
+            if (IsListed(*schema) && allows(area, *schema)) {
+              objects.scopes.emplace_back(&area, schema->header.oid);
+            }
+          });
         break;
     }
   }
@@ -392,7 +392,8 @@ void SystemScan::FindOid(const CatalogSource& source, Oid oid, bool dependents,
            area.version.PlaceOf(object) == area.place;
   };
   const auto add = [&](const ObjectPtr& object) {
-    if (!object || !objects.wanted.test(Bit(object->header.kind))) {
+    if (!object || !objects.wanted.test(Bit(object->header.kind)) ||
+        !IsListed(*object)) {
       return;
     }
     for (auto& area : _areas) {

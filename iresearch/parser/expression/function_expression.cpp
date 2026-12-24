@@ -22,16 +22,17 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_replace.h>
 
 #include <iterator>
 #include <string_view>
 #include <utility>
 
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/function/match_recognize.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
@@ -57,7 +58,107 @@ constexpr FunctionWord kFunctionWords[]{
   {"user", "current_user"},
 };
 
+struct OperatorFunction {
+  std::string_view symbol;
+  std::string_view function;
+  size_t operands = 2;
+  std::string_view flag;
+};
+
+constexpr OperatorFunction kOperatorFunctions[]{
+  {.symbol = "~", .function = "regexp_matches"},
+  {.symbol = "~*", .function = "regexp_matches", .flag = "i"},
+  {.symbol = "#>", .function = "pg_json_extract_path"},
+  {.symbol = "#>>", .function = "pg_json_extract_path_text"},
+  {.symbol = "LIKE", .function = "like_escape", .operands = 3},
+  {.symbol = "ILIKE", .function = "ilike_escape", .operands = 3},
+  {.symbol = "FINAL",
+   .function = MATCH_RECOGNIZE_FINAL_MARKER,
+   .operands = 1},
+  {.symbol = "RUNNING",
+   .function = MATCH_RECOGNIZE_RUNNING_MARKER,
+   .operands = 1},
+};
+
+constexpr std::string_view kSimilar = "SIMILAR TO";
+constexpr std::string_view kSimilarFunction = "regexp_full_match";
+constexpr std::string_view kSimilarPattern = "similar_to_escape";
+
+const std::vector<FunctionArgument>* ArgumentsOf(
+  const FunctionArgument& argument, std::string_view function) {
+  const auto& expression = argument.GetExpression();
+  if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
+    return nullptr;
+  }
+  const auto& call = expression.Cast<FunctionExpression>();
+  return call.FunctionName() == function ? &call.GetArguments() : nullptr;
+}
+
+std::string SimilarToString(const std::vector<FunctionArgument>& operands) {
+  if (operands.size() != 2) {
+    return {};
+  }
+  const auto* sides = ArgumentsOf(operands.back(), "||");
+  const auto* pattern = sides && sides->size() == 2
+                          ? ArgumentsOf(sides->back(), kSimilarPattern)
+                          : nullptr;
+  if (!pattern || pattern->empty()) {
+    return {};
+  }
+  return absl::StrCat("(", operands.front().ToString(), " ", kSimilar, " ",
+                      absl::StrJoin(*pattern, " ESCAPE ", ToStringFormatter()),
+                      ")");
+}
+
+std::string AsOperator(const FunctionExpression& call) {
+  const auto& arguments = call.GetArguments();
+  if (call.FunctionName() == kSimilarFunction) {
+    return SimilarToString(arguments);
+  }
+  std::vector<std::string> operands;
+  operands.reserve(arguments.size());
+  for (const auto& argument : arguments) {
+    operands.push_back(argument.ToString());
+  }
+  return OperatorToString(call.GetQualifiedName(), operands);
+}
+
 }  // namespace
+
+std::string OperatorToString(const QualifiedName& function,
+                             std::span<const std::string> operands) {
+  const auto* known =
+    absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
+      return entry.function == function.name &&
+             operands.size() == entry.operands + !entry.flag.empty() &&
+             (entry.flag.empty() ||
+              operands.back() == SQLString::ToString(entry.flag));
+    });
+  if (known != std::end(kOperatorFunctions)) {
+    if (known->operands == 1) {
+      return absl::StrCat("(", known->symbol, " ", operands[0], ")");
+    }
+    const bool has_escape = known->operands == 3;
+    return absl::StrCat("(", operands[0], " ", known->symbol, " ", operands[1],
+                        has_escape ? " ESCAPE " : "",
+                        has_escape ? operands[2] : std::string{}, ")");
+  }
+  if (operands.size() > 2 || function.name == kSimilarFunction) {
+    return {};
+  }
+  const auto symbol = [&] -> std::string {
+    if (!function.IsQualified()) {
+      return function.name.GetIdentifierName();
+    }
+    QualifiedNameView holder{function};
+    holder.name = {};
+    return absl::StrCat("OPERATOR(", holder.ToString(), ".",
+                        function.name.GetIdentifierName(), ")");
+  }();
+  return operands.size() == 1
+           ? absl::StrCat("(", symbol, "(", operands[0], "))")
+           : absl::StrCat("(", operands[0], " ", symbol, " ", operands[1], ")");
+}
 
 FunctionExpression::FunctionExpression()
   : ParsedExpression{ExpressionType::FUNCTION, ExpressionClass::FUNCTION} {}
@@ -134,6 +235,45 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfKeyword(
   return result;
 }
 
+std::unique_ptr<FunctionExpression> FunctionExpression::SimilarPattern(
+  std::vector<std::unique_ptr<ParsedExpression>> pattern) {
+  std::vector<std::unique_ptr<ParsedExpression>> sides;
+  sides.push_back(ConstantExpression::String("(?s)"));
+  sides.push_back(Builtin(Identifier{kSimilarPattern}, std::move(pattern)));
+  auto result = Builtin(Identifier{"||"}, std::move(sides));
+  result->is_operator = true;
+  return result;
+}
+
+std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
+  std::string_view symbol,
+  std::vector<std::unique_ptr<ParsedExpression>> operands) {
+  auto result = [&] {
+    if (symbol == kSimilar) {
+      std::vector<std::unique_ptr<ParsedExpression>> pattern{
+        std::make_move_iterator(operands.begin() + 1),
+        std::make_move_iterator(operands.end())};
+      operands.resize(1);
+      operands.push_back(SimilarPattern(std::move(pattern)));
+      return Builtin(Identifier{kSimilarFunction}, std::move(operands));
+    }
+    const auto* known =
+      absl::c_find_if(kOperatorFunctions, [&](const OperatorFunction& entry) {
+        return entry.symbol == symbol && entry.operands == operands.size();
+      });
+    if (known == std::end(kOperatorFunctions)) {
+      return std::make_unique<FunctionExpression>(Identifier{symbol},
+                                                  std::move(operands));
+    }
+    if (!known->flag.empty()) {
+      operands.push_back(ConstantExpression::String(std::string{known->flag}));
+    }
+    return Builtin(Identifier{known->function}, std::move(operands));
+  }();
+  result->is_operator = true;
+  return result;
+}
+
 std::string FunctionExpression::ToString() const {
   const std::string_view name = qualified_name.name;
   if (from_keyword) {
@@ -144,17 +284,8 @@ std::string FunctionExpression::ToString() const {
   }
   if (is_operator) {
     SDB_ASSERT(!distinct);
-    if (arguments.size() == 1) {
-      if (absl::StrContains(name, "__postfix")) {
-        return absl::StrCat("((", arguments[0].ToString(), ")",
-                            absl::StrReplaceAll(name, {{"__postfix", ""}}),
-                            ")");
-      }
-      return absl::StrCat("(", name, "(", arguments[0].ToString(), "))");
-    }
-    if (arguments.size() == 2) {
-      return absl::StrCat("(", arguments[0].ToString(), " ", name, " ",
-                          arguments[1].ToString(), ")");
+    if (auto text = AsOperator(*this); !text.empty()) {
+      return text;
     }
   }
   const bool ordered = order_bys && !order_bys->orders.empty();
@@ -164,10 +295,9 @@ std::string FunctionExpression::ToString() const {
     counts_rows   ? "count"
     : IsBuiltin() ? qualified_name.ToBuiltinString()
                   : qualified_name.ToString(),
-    "(", distinct ? "DISTINCT " : "", counts_rows ? "*" : "",
+    "(", distinct ? "DISTINCT " : "", counts_rows && !ordered ? "*" : "",
     absl::StrJoin(arguments, ", ", ToStringFormatter()),
-    ordered && arguments.empty() ? ") WITHIN GROUP (" : "",
-    ordered ? " ORDER BY " : "",
+    ordered && !arguments.empty() ? " " : "", ordered ? "ORDER BY " : "",
     ordered ? absl::StrJoin(order_bys->orders, ", ", ToStringFormatter())
             : std::string{},
     ")", filter ? " FILTER (WHERE " : "",

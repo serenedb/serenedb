@@ -148,8 +148,8 @@ class ConnectionPool final
     --_open;
   }
 
-  void Give(std::unique_ptr<Connection> connection,
-            absl::Time opened) noexcept ABSL_LOCKS_EXCLUDED(_mutex) {
+  void Give(std::unique_ptr<Connection> connection, absl::Time opened) noexcept
+    ABSL_LOCKS_EXCLUDED(_mutex) {
     const auto now = absl::Now();
     const bool keep =
       now - opened < _limits.max_lifetime && connection->Reset();
@@ -170,10 +170,9 @@ class ConnectionPool final
 
   void TakeExpired(absl::Time now, std::vector<Idle>& expired)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex) {
-    const auto begin =
-      std::stable_partition(_idle.begin(), _idle.end(), [&](const Idle& idle) {
-        return now < Expires(idle);
-      });
+    const auto begin = std::stable_partition(
+      _idle.begin(), _idle.end(),
+      [&](const Idle& idle) { return now < Expires(idle); });
     expired.insert(expired.end(), std::make_move_iterator(begin),
                    std::make_move_iterator(_idle.end()));
     _open -= expired.size();
@@ -194,13 +193,13 @@ class ConnectionPool final
     _closing = true;
     auto& runtime = irs::AsyncRuntime::Get();
     runtime.Delay(absl::ToChronoNanoseconds(next - now))
-      .Then(runtime.Background(),
-            [&runtime, weak = this->weak_from_this()] {
-              if (const auto self =
-                    runtime.IsStopping() ? nullptr : weak.lock()) {
-                self->CloseExpired();
-              }
-            })
+      .Then(
+        runtime.Background(),
+        [&runtime, weak = this->weak_from_this()] {
+          if (const auto self = runtime.IsStopping() ? nullptr : weak.lock()) {
+            self->CloseExpired();
+          }
+        })
       .Detach();
   }
 

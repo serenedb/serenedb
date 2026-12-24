@@ -164,9 +164,13 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 			expr_callback(at_clause->GetExpression());
 		}
 		break;
+	case TableReferenceType::SHOW_REF:
+		if (auto &query = ref.Cast<ShowRef>().query) {
+			EnumerateQueryNodeChildren(*query, expr_callback, ref_callback);
+		}
+		break;
 	case TableReferenceType::EMPTY_FROM:
 	case TableReferenceType::FILE:
-	case TableReferenceType::SHOW_REF:
 	case TableReferenceType::COLUMN_DATA:
 		// these TableRefs do not need to be unfolded
 		break;
@@ -187,6 +191,9 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		auto &rcte_node = node.Cast<RecursiveCTENode>();
 		EnumerateQueryNodeChildren(*rcte_node.left, expr_callback, ref_callback);
 		EnumerateQueryNodeChildren(*rcte_node.right, expr_callback, ref_callback);
+		for (auto &target : rcte_node.key_targets) {
+			expr_callback(target);
+		}
 		break;
 	}
 	case QueryNodeType::SELECT_NODE: {
@@ -264,16 +271,21 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 		for (auto &expr : ins_node.returning_list) {
 			expr_callback(expr);
 		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->set_info) {
-			for (auto &expr : ins_node.on_conflict_info->set_info->expressions) {
+		if (auto &conflict = ins_node.on_conflict_info) {
+			for (auto &expr : conflict->target) {
 				expr_callback(expr);
 			}
-			if (ins_node.on_conflict_info->set_info->condition) {
-				expr_callback(ins_node.on_conflict_info->set_info->condition);
+			if (conflict->condition) {
+				expr_callback(conflict->condition);
 			}
-		}
-		if (ins_node.on_conflict_info && ins_node.on_conflict_info->condition) {
-			expr_callback(ins_node.on_conflict_info->condition);
+			if (auto &set_info = conflict->set_info) {
+				for (auto &expr : set_info->expressions) {
+					expr_callback(expr);
+				}
+				if (set_info->condition) {
+					expr_callback(set_info->condition);
+				}
+			}
 		}
 		break;
 	}

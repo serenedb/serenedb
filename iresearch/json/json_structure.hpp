@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/json/json_common.hpp"
 
 namespace duckdb {
@@ -94,7 +95,8 @@ public:
 struct JSONStructure {
 public:
 	static void ExtractStructure(const JSONNode &val, JSONStructureNode &node, bool detect_geojson);
-	static void MergeNodes(JSONStructureNode &merged, const JSONStructureNode &node);
+	static void MergeNodes(JSONStructureNode &merged, const JSONStructureNode &node,
+	                       NameCase name_case = NameCase::Exact);
 	static LogicalType StructureToType(ClientContext &context, const JSONStructureNode &node, idx_t max_depth,
 	                                   double field_appearance_threshold, idx_t map_inference_threshold,
 	                                   idx_t depth = 0, const LogicalType &null_type = LogicalType::JSON());

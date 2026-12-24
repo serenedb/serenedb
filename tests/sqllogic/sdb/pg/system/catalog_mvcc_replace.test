@@ -4140,7 +4140,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v2', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v2', new.a);
 
 
 connection s2
@@ -4148,7 +4148,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v1', new.a);
 
 
 connection s2
@@ -4443,7 +4443,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v3', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v3', new.a);
 
 
 connection s1
@@ -4525,7 +4525,7 @@ query
 SELECT sql FROM sdb_triggers() WHERE trigger_name = 'cmr_tr'
 ----
 sql
-CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta (VALUES ('v1', new.a));
+CREATE TRIGGER cmr_tr AFTER INSERT ON public.cmr_tt FOR EACH ROW INSERT INTO public.cmr_ta VALUES ('v1', new.a);
 
 
 statement ok

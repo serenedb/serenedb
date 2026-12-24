@@ -319,10 +319,8 @@ void WriteFatalResponse(message::Buffer& out,
 
 void WriteNoticeResponse(message::Buffer& out,
                          const irs::pg::SqlErrorData& notice) {
-  WriteDiagnostic(
-    out, PQ_MSG_NOTICE_RESPONSE,
-    notice.errcode == ERRCODE_SUCCESSFUL_COMPLETION ? "NOTICE" : "WARNING",
-    notice);
+  WriteDiagnostic(out, PQ_MSG_NOTICE_RESPONSE,
+                  irs::pg::IsWarning(notice) ? "WARNING" : "NOTICE", notice);
 }
 
 void WriteParameterDescription(message::Buffer& out,

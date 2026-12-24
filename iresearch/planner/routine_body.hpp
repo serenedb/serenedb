@@ -45,6 +45,9 @@ struct RoutineBody {
   bool from_query = false;
 };
 
+bool GivesFields(const sdb::catalog::FunctionDefinition& function,
+                 const QueryNode& body);
+
 [[noreturn]] void ThrowNoParameter(const ParameterExpression& parameter);
 
 }  // namespace duckdb

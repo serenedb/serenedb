@@ -316,11 +316,21 @@ PEGTransformerFactory::TransformTypeModifiers(
   return std::move(*modifiers);
 }
 
+std::string PEGTransformerFactory::TransformVaryingCharacterType(
+  PEGTransformer& transformer) {
+  return "varchar";
+}
+
+std::string PEGTransformerFactory::TransformFixedCharacterType(
+  PEGTransformer& transformer) {
+  return "bpchar";
+}
+
 std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformCharacterSimpleType(
-  PEGTransformer& transformer,
+  PEGTransformer& transformer, std::string_view name,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed("varchar", std::move(modifiers));
+  return TypeNamed(name, std::move(modifiers));
 }
 
 std::unique_ptr<ParsedExpression>
@@ -404,7 +414,8 @@ std::pair<Identifier, LogicalType> PEGTransformerFactory::TransformColIdType(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
   PEGTransformer& transformer, const bool& varying,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed("bit", std::move(modifiers));
+  return TypeNamed(!varying ? "bit" : modifiers ? "bitstring" : "varbit",
+                   std::move(modifiers));
 }
 
 std::unique_ptr<ParsedExpression>

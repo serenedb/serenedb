@@ -20,11 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
-#include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -34,25 +31,6 @@ namespace duckdb {
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
-
-std::unique_ptr<QueryNode> ValuesInData(PEGTransformer& transformer,
-                                        TableRef& source,
-                                        const ParsedExpression& column) {
-  auto select = std::make_unique<SelectNode>();
-  transformer.ExtractCTEsRecursive(select->cte_map);
-  select->from_table = source.Copy();
-  select->select_list.push_back(
-    std::make_unique<CastExpression>(LogicalType::VARCHAR, column.Copy()));
-  select->where_clause = std::make_unique<OperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, column.Copy());
-  select->modifiers.push_back(std::make_unique<DistinctModifier>());
-  auto order = std::make_unique<OrderModifier>();
-  order->orders.emplace_back(OrderType::ASCENDING,
-                             OrderByNullType::ORDER_DEFAULT,
-                             ConstantExpression::Integer(1));
-  select->modifiers.push_back(std::move(order));
-  return select;
-}
 
 arena_ptr<TransformResultValue> SelectResult(
   PEGTransformer& transformer, std::unique_ptr<SelectNode> select) {
@@ -69,17 +47,8 @@ std::vector<PivotColumn> PEGTransformerFactory::TransformPivotOn(
 
 std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(
   PEGTransformer& transformer, std::vector<PivotColumn> columns) {
-  for (auto& column : columns) {
-    auto& expressions = column.pivot_expressions;
-    if (expressions.size() > 1 &&
-        absl::c_none_of(column.entries, [](const PivotColumnEntry& entry) {
-          return entry.values.size() > 1;
-        })) {
-      auto row = std::make_unique<FunctionExpression>(
-        "row", std::exchange(expressions, {}));
-      expressions.push_back(std::move(row));
-    }
-    for (const auto& expression : expressions) {
+  for (const auto& column : columns) {
+    for (const auto& expression : column.pivot_expressions) {
       const bool constant = expression->IsScalar();
       if (constant || expression->HasSubquery()) {
         THROW_SQL_ERROR(
@@ -112,64 +81,45 @@ PivotColumn PEGTransformerFactory::TransformPivotColumnExpression(
 void PEGTransformerFactory::InitializePivotStatementTrampoline(
   PEGTransformer& transformer, GeneratedTransformProcess& process) {
   auto& parts = process.parse_result.Cast<ListParseResult>();
-  process.manual_state = transformer.ParamCount();
-  process.ReserveChildSlots(5);
+  process.ReserveChildSlots(4);
+  for (const idx_t part : {4, 3, 2}) {
+    auto& clause = parts.Child<OptionalParseResult>(part);
+    if (clause.HasResult()) {
+      process.PushChild({clause.GetResult()}, part - 1);
+    }
+  }
+  if (!process.HasPendingChild()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("PIVOT requires an ON, USING or GROUP BY clause"));
+  }
   process.PushChild({parts.GetChild(1)}, 0);
 }
 
 arena_ptr<TransformResultValue>
 PEGTransformerFactory::FinalizePivotStatementTrampoline(
   PEGTransformer& transformer, GeneratedTransformProcess& process) {
-  auto& parts = process.parse_result.Cast<ListParseResult>();
-  auto& written_columns = parts.Child<OptionalParseResult>(2);
-  auto& written_aggregates = parts.Child<OptionalParseResult>(3);
-  auto& written_groups = parts.Child<OptionalParseResult>(4);
-  if (!written_columns.HasResult() && !written_aggregates.HasResult() &&
-      !written_groups.HasResult()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("PIVOT requires an ON, USING or GROUP BY clause"));
-  }
-  if (!process.child_results[4]) {
-    process.SetChildResult(4, transformer.MakeResult<bool>(
-                                transformer.ParamCount() >
-                                process.manual_state));
-    if (written_groups.HasResult()) {
-      process.PushChild({written_groups.GetResult()}, 3);
-    }
-    if (written_aggregates.HasResult()) {
-      process.PushChild({written_aggregates.GetResult()}, 2);
-    }
-    if (written_columns.HasResult()) {
-      process.PushChild({written_columns.GetResult()}, 1);
-    }
-    if (process.HasPendingChild()) {
-      return nullptr;
-    }
-  }
   auto source = process.TakeResult<std::unique_ptr<TableRef>>(0);
-  const bool has_parameters = process.TakeResult<bool>(4);
   std::vector<Identifier> groups;
-  if (written_groups.HasResult()) {
+  if (process.child_results[3]) {
     groups =
       StringsToIdentifiers(process.TakeResult<std::vector<std::string>>(3));
   }
   Expressions aggregates;
-  if (written_aggregates.HasResult()) {
+  if (process.child_results[2]) {
     aggregates = process.TakeResult<Expressions>(2);
   }
 
-  if (!written_columns.HasResult()) {
+  if (!process.child_results[1]) {
     auto select = std::make_unique<SelectNode>();
     select->from_table = std::move(source);
     if (!groups.empty()) {
       GroupingSet set;
       for (auto& group : groups) {
         set.insert(ProjectionIndex(select->groups.group_expressions.size()));
-        select->select_list.push_back(
-          std::make_unique<ColumnRefExpression>(group));
+        select->select_list.push_back(ColumnRefExpression::Listed(group));
         select->groups.group_expressions.push_back(
-          std::make_unique<ColumnRefExpression>(std::move(group)));
+          ColumnRefExpression::Listed(std::move(group)));
       }
       select->groups.grouping_sets.push_back(std::move(set));
     }
@@ -181,27 +131,12 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(
 
   auto pivot = std::make_unique<PivotRef>();
   pivot->pivots = process.TakeResult<std::vector<PivotColumn>>(1);
-  for (auto& column : pivot->pivots) {
-    if (!column.pivot_enum.empty() || !column.entries.empty()) {
-      continue;
-    }
-    SDB_ASSERT(column.pivot_expressions.size() == 1);
-    const auto& expression = *column.pivot_expressions.front();
-    if (has_parameters) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("PIVOT statements with pivot elements extracted from the data "
-                "cannot have parameters in their source.\n"
-                "In order to use parameters the PIVOT values must be manually "
-                "specified, e.g.:\nPIVOT ... ON ",
-                expression.ToString(), " IN (val1, val2, ...)"));
-    }
-    if (transformer.pivot_on_data.empty()) {
-      transformer.pivot_on_data = expression.ToString();
-    }
-    if (!column.subquery) {
-      column.subquery = ValuesInData(transformer, *source, expression);
-    }
+  const auto on_data = absl::c_find_if(
+    pivot->pivots, [](const PivotColumn& column) {
+      return column.pivot_enum.empty() && column.entries.empty();
+    });
+  if (on_data != pivot->pivots.end() && transformer.pivot_on_data.empty()) {
+    transformer.pivot_on_data = on_data->pivot_expressions.front()->ToString();
   }
   if (aggregates.empty()) {
     aggregates.push_back(

@@ -80,22 +80,12 @@ struct Setting {
   const duckdb::Identifier& name;
   const duckdb::ConfigurationOption& option;
   mutable std::optional<duckdb::Value> current;
-  mutable duckdb::SettingScope found_in = duckdb::SettingScope::INVALID;
 
   const duckdb::Value& Current() const {
     if (!current) {
-      found_in =
-        duckdb::Settings::Read(context, scope, option, current.emplace()).scope;
+      duckdb::Settings::Read(context, scope, option, current.emplace());
     }
     return *current;
-  }
-
-  bool IsOfSession() const {
-    const auto& value = Current();
-    return found_in == duckdb::SettingScope::LOCAL &&
-           (option.IsGeneric() ||
-            !duckdb::Value::NotDistinctFrom(
-              value, duckdb::Settings::ResetValue(context, option)));
   }
 };
 
@@ -114,10 +104,13 @@ class PgShowAllSettings final : public SystemTableScan<kPgShowAllSettingsSql> {
     Col<"name">([](const auto& row) -> const auto& { return row.name; }),
     Col<"short_desc">([](const auto& row) { return row.option.description; }),
     Col<"source">([](const auto& row) {
-      return std::string_view{row.IsOfSession() ? "session" : "default"};
+      return std::string_view{
+        duckdb::Settings::IsOfSession(row.context, row.option, row.Current())
+          ? "session"
+          : "default"};
     }),
     Col<"pending_restart">(kAlways<false>), Col<"setting">([](const auto& row) {
-      return Display(row.context, row.Current());
+      return duckdb::Settings::ShownText(row.context, row.name, row.Current());
     }),
     Col<"boot_val">([](const auto& row) {
       return Display(row.context,

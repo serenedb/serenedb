@@ -35,6 +35,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
@@ -228,8 +229,13 @@ std::unique_ptr<FunctionData> BindEnableLogging(
   return change;
 }
 
-void EnableLogging(ClientContext& context, TableFunctionInput& data,
+void ChangeLogging(ClientContext& context, TableFunctionInput& data,
                    DataChunk&) {
+  for (const auto name :
+       {EnableLogging::Name, EnabledLogTypes::Name, DisabledLogTypes::Name,
+        LoggingLevel::Name, LoggingMode::Name, LoggingStorage::Name}) {
+    Settings::CheckLock(context, name);
+  }
   const auto& change = data.bind_data->Cast<LoggingChange>();
   DUCKDB_LOG_DEBUG(context,
                    "The logging settings have been changed so you may lose "
@@ -238,7 +244,8 @@ void EnableLogging(ClientContext& context, TableFunctionInput& data,
   irs::Runtime::Get().Logs().SetConfig(change.config, change.options);
 }
 
-void DisableLogging(ClientContext&, TableFunctionInput&, DataChunk&) {
+void DisableLogging(ClientContext& context, TableFunctionInput&, DataChunk&) {
+  Settings::CheckLock(context, EnableLogging::Name);
   irs::Runtime::Get().Logs().SetEnableLogging(false);
 }
 
@@ -275,7 +282,7 @@ TableFunction SdbLogContexts() {
 }
 
 void RegisterLogging(BuiltinFunctions& builtins) {
-  TableFunction enable{"enable_logging", {}, EnableLogging, BindEnableLogging};
+  TableFunction enable{"enable_logging", {}, ChangeLogging, BindEnableLogging};
   enable.GetSignature()
     .AddArgs("args", LogicalType::ANY)
     .AddKeywordOnly("level", LogicalType::VARCHAR, Value("INFO"))

@@ -132,8 +132,7 @@ bool ScanOnly(duckdb::LogicalGet& scan, duckdb::ProjectionIndex file_index,
   }
   bind.initial_reader.reset();
   scan.table_filters.PushFilter(
-    file_index,
-    std::make_unique<duckdb::ExpressionFilter>(std::move(wanted)));
+    file_index, std::make_unique<duckdb::ExpressionFilter>(std::move(wanted)));
   return true;
 }
 
@@ -189,8 +188,7 @@ duckdb::BoundStatement BindRowsOf(duckdb::Binder& binder,
                                   const catalog::Object& view) {
   duckdb::BaseTableRef relation;
   relation.reference.oid = view.header.oid;
-  auto rows =
-    binder.BindTarget(relation, duckdb::TableRefUse::UTILITY_TARGET);
+  auto rows = binder.BindTarget(relation, duckdb::TableRefUse::UTILITY_TARGET);
   while (rows.plan->type == duckdb::LogicalOperatorType::LOGICAL_SECURE_VIEW) {
     rows.plan = std::move(rows.plan->children.front());
   }
@@ -200,10 +198,29 @@ duckdb::BoundStatement BindRowsOf(duckdb::Binder& binder,
 duckdb::LogicalGet& ScanOf(duckdb::LogicalOperator& plan) {
   auto* scan = &plan;
   while (scan->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
-    SDB_ASSERT(scan->children.size() == 1);
+    SDB_ASSERT(!scan->children.empty());
     scan = scan->children.front().get();
   }
   return scan->Cast<duckdb::LogicalGet>();
+}
+
+SourceUse UseOfSource(const duckdb::LogicalOperator& plan) noexcept {
+  SourceUse use;
+  for (const auto* part = &plan; !part->children.empty();
+       part = part->children.front().get()) {
+    use.alone = use.alone && part->children.size() == 1;
+    switch (part->type) {
+      case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
+      case duckdb::LogicalOperatorType::LOGICAL_FILTER:
+      case duckdb::LogicalOperatorType::LOGICAL_ORDER_BY:
+      case duckdb::LogicalOperatorType::LOGICAL_UNNEST:
+        break;
+      default:
+        use.row_by_row = false;
+        break;
+    }
+  }
+  return use;
 }
 
 std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
@@ -223,6 +240,8 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
                  "\" calls a function whose result depends on the session or "
                  "the query, so its index would hold one reader's rows."));
   }
+  const auto numbers = IndexedColumns(context, view, definition);
+  RequireColumns(index, view, numbers);
 
   IndexRows result;
   duckdb::IndexInput input;
@@ -232,8 +251,7 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
     auto& scan = ScanOf(*rows.plan);
     if (IsFilePkSpec(source->pk_spec) && !changed) {
       result.manifest = CaptureManifest(
-        context,
-        *scan.bind_data->Cast<duckdb::MultiFileBindData>().file_list);
+        context, *scan.bind_data->Cast<duckdb::MultiFileBindData>().file_list);
     }
     if (form.pk == search::PkColumnKind::Has) {
       for (const auto column : BackfillPkVirtualColumns(*source)) {
@@ -268,7 +286,6 @@ std::optional<IndexRows> BindIndexRows(duckdb::Binder& binder,
   }
   std::vector<std::unique_ptr<duckdb::Expression>> values;
   std::vector<std::unique_ptr<duckdb::Expression>> computed;
-  const auto numbers = IndexedColumns(context, view, definition);
   for (size_t i = 0; i != form.keys.size(); ++i) {
     const auto& part = form.keys[i];
     if (part.expression.empty()) {

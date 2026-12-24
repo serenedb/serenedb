@@ -447,6 +447,19 @@ c_uint8
 1
 2
 
+# A filter on an enum runs here, so the LIMIT stays here too. Sent alone it would cut off the row that matches.
+query
+SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_enum8 = 'a' ORDER BY c_uint8 DESC LIMIT 1;
+----
+c_uint8
+1
+
+query
+SELECT count(*) FROM (SELECT c_uint8 FROM chexp.chtest.types_all WHERE c_enum8 = 'b' LIMIT 1);
+----
+count
+1
+
 # A non-matching BLOB predicate returns the empty result.
 query ?
 SELECT count(*) AS n FROM chexp.chtest.types_all WHERE c_fixedstr = 'zzzz'::BLOB;

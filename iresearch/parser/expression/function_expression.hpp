@@ -23,6 +23,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -99,6 +100,11 @@ class FunctionExpression : public ParsedExpression {
     Identifier name, std::vector<FunctionArgument> arguments,
     sdb::catalog::Kind kind = sdb::catalog::Kind::ScalarFunction);
   static std::unique_ptr<FunctionExpression> OfKeyword(std::string_view word);
+  static std::unique_ptr<FunctionExpression> OfOperator(
+    std::string_view symbol,
+    std::vector<std::unique_ptr<ParsedExpression>> operands);
+  static std::unique_ptr<FunctionExpression> SimilarPattern(
+    std::vector<std::unique_ptr<ParsedExpression>> pattern);
 
   const QualifiedName& GetQualifiedName() const noexcept {
     return qualified_name;
@@ -116,8 +122,6 @@ class FunctionExpression : public ParsedExpression {
 
   bool IsOperator() const noexcept { return is_operator; }
   bool& IsOperatorMutable() noexcept { return is_operator; }
-  bool IsFromOperator() const noexcept { return from_operator; }
-  bool& FromOperatorMutable() noexcept { return from_operator; }
   bool IsFromKeyword() const noexcept { return from_keyword; }
   bool& FromKeywordMutable() noexcept { return from_keyword; }
   bool IsBuiltin() const noexcept {
@@ -161,7 +165,6 @@ class FunctionExpression : public ParsedExpression {
   FunctionExpression();
 
   bool is_operator = false;
-  bool from_operator = false;
   bool from_keyword = false;
   bool distinct = false;
   bool export_state = false;
@@ -175,5 +178,8 @@ class FunctionExpression : public ParsedExpression {
   std::unique_ptr<ParsedExpression> filter;
   std::unique_ptr<OrderModifier> order_bys;
 };
+
+std::string OperatorToString(const QualifiedName& function,
+                             std::span<const std::string> operands);
 
 }  // namespace duckdb

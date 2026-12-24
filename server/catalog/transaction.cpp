@@ -607,6 +607,10 @@ void Transaction::Release(bool committed) noexcept {
   _slot.held.store(kNoSnapshot, std::memory_order_seq_cst);
   _slot.snapshot.store(kNoSnapshot, std::memory_order_seq_cst);
   transactions.Ended(snapshot);
+  for (auto& then : _at_end) {
+    then(committed);
+  }
+  _at_end.clear();
 }
 
 }  // namespace sdb::catalog

@@ -76,9 +76,6 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		} else {
 			limit_percent = 100.0;
 		}
-		if (limit_percent < 0.0) {
-			throw BinderException("Percentage value(%f) can't be negative", limit_percent);
-		}
 		state.is_limit_set = true;
 	}
 	if (!state.offset.IsValid()) {

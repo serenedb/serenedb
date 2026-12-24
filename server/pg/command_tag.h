@@ -36,9 +36,9 @@ struct CommandTag {
   // `<TAG> N` form.
   duckdb::StatementType effective_type;
   // PG's display_rowcount: whether CommandComplete appends an affected/returned
-  // row count. True for SELECT / INSERT / UPDATE / DELETE / MERGE / COPY (and
-  // CREATE TABLE AS, which completes as "SELECT N"); false for everything else,
-  // including TRUNCATE ("TRUNCATE TABLE", no count), DDL, BEGIN, SET, ...
+  // row count. True for SELECT / INSERT / UPDATE / DELETE / MERGE / COPY; false
+  // for everything else, including TRUNCATE ("TRUNCATE TABLE", no count), DDL,
+  // BEGIN, SET, ...
   bool rowcount = false;
 };
 

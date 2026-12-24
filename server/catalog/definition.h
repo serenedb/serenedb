@@ -475,6 +475,7 @@ struct JobDefinition : Definition {
   std::string search_path;
   bool suspended = false;
   bool quoted = false;
+  bool integer_division = false;
 };
 
 template<typename... D>

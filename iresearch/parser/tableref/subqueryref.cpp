@@ -29,7 +29,6 @@ bool SubqueryRef::Equals(const TableRef &other_p) const {
 
 std::unique_ptr<TableRef> SubqueryRef::Copy() {
 	auto copy = std::make_unique<SubqueryRef>(irs::utils::downCast<SelectStatement>(subquery->Copy()), alias);
-	copy->column_name_alias = column_name_alias;
 	copy->lateral = lateral;
 	CopyProperties(*copy);
 	return std::move(copy);

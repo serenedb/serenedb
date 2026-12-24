@@ -87,5 +87,6 @@ struct HistogramAggState {
 ScalarFunction GetKeyExtractFunction();
 ScalarFunction GetIndexExtractFunction();
 ScalarFunction GetExtractAtFunction();
+std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value, idx_t field);
 
 } // namespace duckdb

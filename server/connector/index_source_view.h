@@ -22,15 +22,15 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <functional>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <ranges>
+#include <memory>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -38,20 +38,12 @@
 
 namespace sdb::connector {
 
-class SourceColumns {
- public:
-  template<std::ranges::input_range Names, typename Proj = std::identity>
-  explicit SourceColumns(const Names& names, Proj proj = {}) {
-    duckdb::idx_t index = 0;
-    for (const auto& candidate : names) {
-      _by_name.try_emplace(std::invoke(proj, candidate), index++);
-    }
-  }
-
-  duckdb::idx_t operator()(std::string_view name) const;
-
- private:
-  irs::containers::FlatHashMap<std::string_view, duckdb::idx_t> _by_name;
+struct LookupColumns {
+  std::span<const duckdb::idx_t> projected;
+  std::span<const duckdb::LogicalType> types;
+  std::span<const std::string> names;
+  std::span<const duckdb::idx_t> retyped;
+  std::string_view index;
 };
 
 class ViewIndexSourceBase : public irs::IndexSource {
@@ -65,11 +57,12 @@ class ViewIndexSourceBase : public irs::IndexSource {
     : _fast_path{std::move(fast_path)} {}
 
   void InitProjection(
-    duckdb::ClientContext& context,
-    std::span<const duckdb::idx_t> projected_columns,
-    std::span<const duckdb::LogicalType> projected_types,
-    absl::FunctionRef<duckdb::idx_t(std::string_view)> col_by_name,
+    duckdb::ClientContext& context, const LookupColumns& columns,
+    std::vector<std::string_view> of_source,
     absl::FunctionRef<duckdb::LogicalType(duckdb::idx_t)> add_source_column);
+  std::unique_ptr<duckdb::Expression> ValueOf(duckdb::ClientContext& context,
+                                              size_t column,
+                                              duckdb::idx_t index) const;
 
   void AliasOutput(duckdb::DataChunk& output);
   void RunCastPass(duckdb::DataChunk& output, duckdb::idx_t row_count);

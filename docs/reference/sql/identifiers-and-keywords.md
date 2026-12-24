@@ -54,7 +54,7 @@ The names of tables, columns, schemas and other objects follow these rules:
 - A quoted name keeps its case and matches only that spelling.
 - Folding changes only the ASCII letters `A` to `Z`.
 
-A table created with a quoted name needs the quotes in every query:
+A table created with a quoted name needs the quotes in every query. Its columns [do not](#columns-in-queries):
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted_case" />
 
@@ -66,9 +66,23 @@ Letters outside ASCII keep their case: `ÜBERSICHT` becomes `Übersicht`.
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/ascii_folding" />
 
-The output columns of subqueries, views and files follow the same rules, so a column named `Total` needs quotes:
+### Columns in queries {#columns-in-queries}
+
+A query finds a column written without quotes whatever its case is, such as the column `UserId` of a file or of another database. The column keeps its own name in the result:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/query_columns" />
+
+With quotes, only the exact spelling is found:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/quoted_column" />
+
+When several columns of the `FROM` clause differ only in case, the lowercase one is meant. Without a lowercase one, the query has to write the name in quotes:
+
+<SqlLogicTest id="reference/sql/identifiers-and-keywords/several_spellings" />
+
+This holds for every place of a statement that reads or writes a column, such as `WHERE`, `USING`, `EXCLUDE`, the column list of an `INSERT`, and options that name columns, such as `PARTITION_BY`. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
+
+Statements that change the columns of a table or the rights on them, such as `ALTER TABLE`, `COMMENT` and `GRANT`, match only the exact name, and so does `NATURAL JOIN`.
 
 ### Keys in nested values {#case-sensitivity-of-keys-in-nested-data-structures}
 
@@ -76,7 +90,7 @@ The keys of a `MAP` are case-sensitive, so the key `A` does not find the key `a`
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/map_keys" />
 
-The field names of a `STRUCT` and the tags of a `UNION` follow the rules for names. An unquoted field name folds to lowercase, and a key given as a string matches only that spelling:
+The field names of a `STRUCT` follow the rules for columns: a field written without quotes is found whatever its case is. A key given as a string, also the tag of a `UNION`, matches only that spelling:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/struct_keys" />
 

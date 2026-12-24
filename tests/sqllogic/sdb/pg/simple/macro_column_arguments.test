@@ -58,8 +58,8 @@ SELECT * FROM mca_all ORDER BY name, v;
 name	v
 beside	101
 beside	102
-lambda	{2,3}
-lambda	{3,4}
+lambda	[2, 3]
+lambda	[3, 4]
 one	2
 outer	1
 outer	2
@@ -83,8 +83,8 @@ SELECT * FROM mca_all ORDER BY name, v;
 name	v
 beside	101
 beside	102
-lambda	{2,3}
-lambda	{3,4}
+lambda	[2, 3]
+lambda	[3, 4]
 one	2
 outer	1
 outer	2
@@ -118,9 +118,9 @@ v
 
 
 query
-SELECT mca_max(before) AS before, mca_max(a) AS a;
+SELECT mca_max(before) AS renamed, mca_max(a) AS added;
 ----
-before	a
+renamed	added
 2	9
 
 

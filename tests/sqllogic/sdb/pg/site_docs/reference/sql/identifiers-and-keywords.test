@@ -114,20 +114,43 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
-statement error
+query
 SELECT total
+FROM (SELECT 42 AS "Total");
+----
+Total
+42
+
+# DOCS_TEST: quoted_column
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT "total"
 FROM (SELECT 42 AS "Total");
 ----
 db error: ERROR: Referenced column "total" not found in FROM clause!
 Candidate bindings: "Total"
 
 
+# DOCS_TEST: several_spellings
+
+# DOCS_TEST_BODY
+
 query
-SELECT "Total"
-FROM (SELECT 42 AS "Total");
+SELECT Total, "Total"
+FROM (SELECT 1 AS total, 2 AS "Total");
 ----
-Total
-42
+total	Total
+1	2
+
+statement error
+SELECT total
+FROM (SELECT 1 AS "Total", 2 AS "TOTAL");
+----
+db error: ERROR: column reference "total" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
 
 # DOCS_TEST: keywords_case
 
@@ -305,4 +328,3 @@ statement error
 SELECT {'a': 1, 'a': 2};
 ----
 db error: ERROR: Duplicate named argument "a" in function call to "struct_pack"
-

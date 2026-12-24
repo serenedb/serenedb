@@ -454,6 +454,28 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
    R"(CASE WHEN key IS NULL THEN error('null value not allowed for object key')
            ELSE CAST(to_json(CAST(key AS VARCHAR)) AS VARCHAR) END ||
       ' : ' || sdb_json_value(value))"},
+  {"sdb_json_strict_member", {{"key"}, {"value"}},
+   R"(CASE WHEN key IS NULL OR value IS NOT NULL
+           THEN sdb_json_member(key, value) END)"},
+  {"sdb_json_pair", {{"key"}, {"value"}},
+   R"({'key': CAST(key AS VARCHAR), 'member': sdb_json_member(key, value)})"},
+  {"sdb_json_strict_pair", {{"key"}, {"value"}},
+   R"({'key': CAST(key AS VARCHAR),
+       'member': sdb_json_strict_member(key, value)})"},
+  {"sdb_json_object", {{"members"}},
+   R"(CASE WHEN members IS NOT NULL
+           THEN CAST('{ ' || coalesce(array_to_string(members, ', '), '') ||
+                     ' }' AS JSON) END)"},
+  {"sdb_json_repeated", {{"keys"}},
+   "list_filter(keys, lambda k, i: list_position(keys, k) < i)[1]"},
+  {"sdb_json_unique_object", {{"pairs"}},
+   R"(CASE WHEN len(pairs) <>
+                list_unique(list_transform(pairs, lambda p: p.key))
+             THEN error('duplicate JSON object key value: ' ||
+                        CAST(to_json(sdb_json_repeated(
+                          list_transform(pairs, lambda p: p.key))) AS VARCHAR))
+           ELSE sdb_json_object(list_transform(pairs, lambda p: p.member))
+      END)"},
   {"json_agg", {{"x"}}, "sdb_json_array(list(x))"},
   {"json_agg_strict", {{"x"}},
    "sdb_json_array(list_filter(list(x), lambda e: e IS NOT NULL))"},
@@ -461,26 +483,11 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
    R"(CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') || ' }'
            AS JSON))"},
   {"json_object_agg_strict", {{"key"}, {"value"}},
-   R"(CASE WHEN count(*) = 0 THEN NULL
-           ELSE CAST('{ ' || coalesce(string_agg(
-                  CASE WHEN key IS NULL OR value IS NOT NULL
-                       THEN sdb_json_member(key, value) END, ', '), '') ||
-                ' }' AS JSON) END)"},
+   "sdb_json_object(list(sdb_json_strict_member(key, value)))"},
   {"json_object_agg_unique", {{"key"}, {"value"}},
-   R"(CASE WHEN count(key) <> count(DISTINCT key)
-             THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
-           ELSE CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') ||
-                     ' }' AS JSON) END)"},
+   "sdb_json_unique_object(list(sdb_json_pair(key, value)))"},
   {"json_object_agg_unique_strict", {{"key"}, {"value"}},
-   R"(CASE WHEN count(*) = 0 THEN NULL
-           WHEN count(key) <> count(DISTINCT key)
-             THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
-           ELSE CAST('{ ' || coalesce(string_agg(
-                  CASE WHEN key IS NULL OR value IS NOT NULL
-                       THEN sdb_json_member(key, value) END, ', '), '') ||
-                ' }' AS JSON) END)"},
+   "sdb_json_unique_object(list(sdb_json_strict_pair(key, value)))"},
   // clang-format on
 };
 

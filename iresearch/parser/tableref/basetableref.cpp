@@ -37,7 +37,6 @@ bool BaseTableRef::Equals(const TableRef& other_ref) const {
   }
   const auto& other = other_ref.Cast<BaseTableRef>();
   return qualified_name == other.qualified_name &&
-         column_name_alias == other.column_name_alias &&
          AtClause::Equals(at_clause.get(), other.at_clause.get());
 }
 
@@ -46,7 +45,6 @@ std::unique_ptr<TableRef> BaseTableRef::Copy() {
   copy->reference = reference;
   copy->seen = seen;
   copy->of_caller = of_caller;
-  copy->column_name_alias = column_name_alias;
   copy->at_clause = at_clause ? at_clause->Copy() : nullptr;
   CopyProperties(*copy);
   return copy;

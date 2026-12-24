@@ -114,9 +114,9 @@ connector::ColumnId ColumnIdByName(const connector::ScanBindData& bind_data,
                              : bind_data.columns.ids[it - names.begin()];
   }
   const auto& columns = bind_data.relation.table->columns;
-  const auto it = absl::c_find_if(
-    columns,
-    [&](const catalog::Column& column) { return column.name == name; });
+  const auto it = absl::c_find_if(columns, [&](const catalog::Column& column) {
+    return column.name == name;
+  });
   return it == columns.end() ? connector::kInvalidColumnId
                              : connector::ColumnId{it->storage};
 }
@@ -265,7 +265,7 @@ irs::field_id SingleColumnKey(const connector::ScanBindData& scan,
     return irs::field_limits::invalid();
   }
   for (const auto& key : scan.relation.config->constraint_keys) {
-    if (key.IsSingleColumn() && key.columns.front() == col_id) {
+    if (key.HoldsOneColumn() && key.columns.front() == col_id) {
       return key.field;
     }
   }
@@ -973,11 +973,10 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
       index.NullPadded(op, *scan)) {
     return false;
   }
-  const auto* stored =
-    config
-      .FindExpressionKeys(
-        connector::NormalizedExpression(*expr, scan->Ids(), context))
-      .stored;
+  const auto* stored = config
+                         .FindExpressionKeys(connector::NormalizedExpression(
+                           *expr, scan->Ids(), context))
+                         .stored;
   if (!stored || stored->type != expr->GetReturnType()) {
     return false;
   }

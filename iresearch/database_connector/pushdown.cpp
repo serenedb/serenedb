@@ -200,19 +200,20 @@ std::optional<uint64_t> ConstantOf(const duckdb::BoundLimitNode& node) {
 
 void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
           std::unique_ptr<duckdb::LogicalOperator>& op) {
-  const auto replace = [&](
-                         const std::vector<duckdb::ProjectionIndex>& columns) {
-    auto child = std::move(op->children.front());
-    const auto kept = columns;
-    const bool is_root = op.get() == &root;
-    op = std::move(child);
-    KeepColumns(is_root ? *op : root, *op, kept);
-  };
+  const auto replace =
+    [&](const std::vector<duckdb::ProjectionIndex>& columns) {
+      auto child = std::move(op->children.front());
+      const auto kept = columns;
+      const bool is_root = op.get() == &root;
+      op = std::move(child);
+      KeepColumns(is_root ? *op : root, *op, kept);
+    };
   switch (op->type) {
     case duckdb::LogicalOperatorType::LOGICAL_TOP_N: {
       auto& top = op->Cast<duckdb::LogicalTopN>();
       auto& child = *op->children.front();
-      if (const auto scan = FindScan(context, child)) {
+      if (const auto scan = FindScan(context, child);
+          scan && scan->get.FiltersBeforeLimit()) {
         if (auto order = OrderOf(*scan, top.orders, child)) {
           scan->data.order = std::move(*order);
           scan->data.limit = top.limit;
@@ -239,12 +240,12 @@ void Push(duckdb::ClientContext& context, duckdb::LogicalOperator& root,
       const auto& limit = op->Cast<duckdb::LogicalLimit>();
       const auto rows = ConstantOf(limit.limit_val);
       const auto skipped = ConstantOf(limit.offset_val);
-      if (!rows ||
-          (!skipped &&
-           limit.offset_val.Type() != duckdb::LimitNodeType::UNSET)) {
+      if (!rows || (!skipped &&
+                    limit.offset_val.Type() != duckdb::LimitNodeType::UNSET)) {
         break;
       }
-      if (const auto scan = FindScan(context, *op->children.front())) {
+      if (const auto scan = FindScan(context, *op->children.front());
+          scan && scan->get.FiltersBeforeLimit()) {
         scan->data.limit = rows;
         scan->data.offset = skipped.value_or(0);
         op = std::move(op->children.front());

@@ -8,6 +8,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/parser/parsed_expression_iterator.hpp"
 
 namespace duckdb {
 
@@ -19,6 +20,27 @@ const ColumnRefExpression &LambdaParameter(const ParsedExpression &expr) {
 		                      "or x, y.");
 	}
 	return expr.Cast<ColumnRefExpression>();
+}
+
+void RenameReferences(ParsedExpression &expr, const Identifier &from, const Identifier &to) {
+	switch (expr.GetExpressionClass()) {
+	case ExpressionClass::COLUMN_REF: {
+		auto &column = expr.Cast<ColumnRefExpression>();
+		if (!column.resolved && column.ColumnNames().front() == from) {
+			column.ColumnNamesMutable().front() = to;
+		}
+		return;
+	}
+	case ExpressionClass::LAMBDA:
+		if (expr.Cast<LambdaExpression>().ParameterNames().contains(from)) {
+			return;
+		}
+		break;
+	default:
+		break;
+	}
+	ParsedExpressionIterator::EnumerateChildren(
+	    expr, [&](ParsedExpression &child) { RenameReferences(child, from, to); });
 }
 
 } // namespace
@@ -61,6 +83,16 @@ identifier_set_t LambdaExpression::ParameterNames() const {
 		names.insert(column_ref.get().GetColumnName());
 	}
 	return names;
+}
+
+void LambdaExpression::RenameParameter(const Identifier &from, const Identifier &to) {
+	RenameReferences(*lhs, from, to);
+	RenameReferences(*expr, from, to);
+}
+
+bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,
+                                         const ColumnRefExpression &column) {
+	return !column.resolved && IsLambdaParameter(lambda_params, column.ColumnNames().front());
 }
 
 bool LambdaExpression::IsLambdaParameter(const std::vector<identifier_set_t> &lambda_params,

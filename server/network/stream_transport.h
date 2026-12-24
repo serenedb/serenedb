@@ -137,8 +137,7 @@ class StreamTransport : public TransportBase {
   // Run is the session's sole owner: Start hands it the acceptor's reference.
   static void Start(std::shared_ptr<Session> session) {
     auto& self = *session;
-    self._cancel_token = std::make_shared<CancelToken>();
-    self._cancel_token->session = session;
+    self._cancel_token = std::make_shared<CancelToken>(session);
     if (self._cancel) {
       self._cancel_key = self._cancel->Register(self._cancel_token);
     }
@@ -208,12 +207,12 @@ class StreamTransport : public TransportBase {
     return IoPin{this};
   }
 
-  // Detach-then-Unregister on every exit path, while the connection is still
+  // End-then-Unregister on every exit path, while the connection is still
   // alive, so a racing Cancel/Terminate can never touch a torn-down context or
   // session.
   auto CancelGuard() {
     return absl::Cleanup{[this] {
-      _cancel_token->Detach();
+      _cancel_token->End();
       if (_cancel && _cancel_key) {
         _cancel->Unregister(_cancel_key);
       }
@@ -604,8 +603,7 @@ class StreamTransport : public TransportBase {
   Session& Self() noexcept { return *static_cast<Session*>(this); }
 
   static std::shared_ptr<CpuResumer> MakeResumer() {
-    return std::make_shared<CpuResumer>(
-      irs::Runtime::Get().Scheduler());
+    return std::make_shared<CpuResumer>(irs::Runtime::Get().Scheduler());
   }
 
   void Unpin() noexcept {

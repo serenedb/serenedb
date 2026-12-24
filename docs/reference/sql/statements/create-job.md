@@ -102,7 +102,7 @@ A job runs **as its owner**, the role that created it, in a session of its own: 
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_005" />
 
-The job's session starts in the database that `CREATE JOB` ran in, with the [search path](./use.md#relationship-to-search_path) of that moment, so the names in the body find the same tables whichever schema the job itself is in. The session reads **global** settings: other settings of the session that created the job do not apply. It has no temporary tables. When the body names one of the creating session, `CREATE JOB` sends a notice that the job will not see it. A body that names a table it cannot find still creates the job, and fails when it runs:
+The job's session starts in the database that `CREATE JOB` ran in, with the [search path](./use.md#relationship-to-search_path) of that moment, so the names in the body find the same tables whichever schema the job itself is in. Everything else is as in a client's session of the owner: it starts with the settings that [`ALTER ROLE ... SET`](./alter-role.md) and [`ALTER DATABASE ... SET`](../../../operate/configure.md#defaults-for-roles-and-databases) store, `statement_timeout` among them. What the session that created the job had `SET` does not apply, except [`integer_division`](../../settings.md#configuration-reference): it decides what `/` in the body means, so the job keeps the value of that moment. The job's session has no temporary tables. When the body names one of the creating session, `CREATE JOB` sends a notice that the job will not see it. A body that names a table it cannot find still creates the job, and fails when it runs:
 
 <SqlLogicTest id="reference/sql/statements/create-job/example_010" />
 

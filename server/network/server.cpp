@@ -105,8 +105,9 @@ ServerConfig ReadServerConfig() {
   return config;
 }
 
-Server::Server(irs::network::IoThreadPool& pool, ServerConfig config)
-  : _pool{pool}, _config{std::move(config)} {
+Server::Server(irs::network::IoThreadPool& pool, ServerConfig config,
+               network::CancelRegistry& cancel)
+  : _pool{pool}, _config{std::move(config)}, _cancel{cancel} {
   StartListeners();
 }
 

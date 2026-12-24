@@ -153,6 +153,8 @@ duckdb::CopyFunction MakeCopyFunction(const char* name) {
   duckdb::CopyFunction function{name};
   function.extension = name;
   function.copy_to_bind = BindCopyTo<Format>;
+  function.written_type = duckdb::LostInExport<duckdb::LogicalTypeId::UNION,
+                                               duckdb::LogicalTypeId::VARIANT>;
   function.copy_to_select = SelectCopyTo<Format>;
   duckdb::SetCopyRowsCallbacks(function);
   function.copy_from_bind = BindCopyFrom<Format>;

@@ -1811,9 +1811,9 @@ void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader) {
 
   using enum duckdb::TableFunctionReturnType;
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElements>(
-    "json_array_elements", TABLE_RETURNING_FUNCTION));
+    "json_array_elements", SET_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ArrayElementsText>(
-    "json_array_elements_text", TABLE_RETURNING_FUNCTION));
+    "json_array_elements_text", SET_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::EachText>(
     "json_each_text", TABLE_RETURNING_FUNCTION));
   loader.AddFunction(MakeJsonSetFunction<JsonSetFunction::ObjectKeys>(

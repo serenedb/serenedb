@@ -97,3 +97,23 @@ SELECT id, name FROM products_idx WHERE name @@ 'trail' ORDER BY id;
 id	name
 1	Trail Shoe
 2	trail map
+
+# DOCS_TEST: partial_unique
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE accounts (id INTEGER, email VARCHAR, closed BOOLEAN);
+
+statement ok
+CREATE UNIQUE INDEX accounts_open ON accounts (email) WHERE NOT closed;
+
+statement ok
+INSERT INTO accounts
+VALUES (1, 'ann@example.com', true), (2, 'ann@example.com', true), (3, 'ann@example.com', false);
+
+statement error
+UPDATE accounts SET closed = false WHERE id = 1;
+----
+db error: ERROR: duplicate key value violates unique constraint "accounts_open"
+DETAIL: Key (email)=(ann@example.com) already exists.

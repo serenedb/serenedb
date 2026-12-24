@@ -1208,12 +1208,13 @@ FoundKeys FindRemoteKeys(duckdb::ClientContext& context, std::string_view type,
     const auto& server = *session->State().server;
     auto call = CallOf(context, server);
     if (auto keys = session->KeysFor(call, type, path)) {
-      if (keys->ExpiresSoon()) {
-        if (auto renewed = RenewKeys(call, *session, *keys)) {
-          keys = std::move(renewed);
-        }
-      }
-      return {.server = server.header.oid, .keys = std::move(keys)};
+      return {
+        .server = server.header.oid,
+        .keys = RenewInTime(std::move(keys),
+                            [&](const duckdb::KeyValueSecret& seen) {
+                              return RenewKeys(call, *session, seen);
+                            }),
+      };
     }
   }
   return {};
@@ -1259,8 +1260,9 @@ void SkipOrThrow(duckdb::ClientContext& context, bool skips,
   if (!skips) {
     THROW_SQL_ERROR_FROM_DATA(std::move(problem));
   }
+  problem.errcode = ERRCODE_SUCCESSFUL_COMPLETION;
   problem.errmsg += ", skipping";
-  ConnectionContext::Get(context).AddNotice(std::move(problem));
+  context.AddNotice(std::move(problem));
 }
 
 void ThrowNotEmpty(std::string_view schema, std::string_view hint) {

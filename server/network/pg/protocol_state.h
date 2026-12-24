@@ -39,11 +39,10 @@
 #include <string_view>
 #include <vector>
 
+#include "network/pg/wire_collector.h"
 #include "pg/command_tag.h"
 
 namespace sdb::network::pg {
-
-class WireSinkContext;
 
 using PlanPtr = std::shared_ptr<duckdb::PreparedStatement>;
 using TypesByName = duckdb::identifier_map_t<duckdb::LogicalType>;
@@ -158,16 +157,24 @@ class Statement {
 
   void MarkDescribed(const duckdb::PreparedStatement& plan) {
     _described = true;
+    _described_rows = ReturnsRows(plan);
     _described_types = plan.GetTypes();
     _described_names = plan.GetNames();
   }
   bool DescribedShapeMatches(const duckdb::PreparedStatement& plan) const {
-    return !_described ||
-           (absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
-            plan.GetNames() == _described_names);
+    if (!_described || (!_described_rows && !ReturnsRows(plan))) {
+      return true;
+    }
+    return _described_rows == ReturnsRows(plan) &&
+           absl::c_equal(plan.GetTypes(), _described_types, SameColumnType) &&
+           plan.GetNames() == _described_names;
   }
 
  private:
+  static bool ReturnsRows(const duckdb::PreparedStatement& plan) {
+    return plan.GetStatementProperties().return_type ==
+           duckdb::StatementReturnType::QUERY_RESULT;
+  }
   void DropResolution() {
     _resolved.reset();
     _resolved_hints.clear();
@@ -175,6 +182,7 @@ class Statement {
 
   Kind _kind = Kind::Unbound;
   bool _described = false;
+  bool _described_rows = false;
   PlanPtr _prepared;
   PlanPtr _resolved;
   TypesByName _resolved_hints;
@@ -242,8 +250,13 @@ enum class PortalState : uint8_t {
 struct PortalExecution {
   ClosingPending pending;
   std::shared_ptr<WireSinkContext> wire;
+  std::unique_ptr<KeptRows> kept;
   PortalState state = PortalState::Unstarted;
 };
+
+inline bool IsSuspended(const PortalExecution& execution) {
+  return execution.state == PortalState::Paging && !execution.kept;
+}
 
 struct Portal {
   StatementPtr stmt;

@@ -260,7 +260,7 @@ onlyif duckdb
 statement ok
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
 
-# SereneDB matches the names exactly
+# SereneDB matches a name with capitals exactly, as one in quotes
 skipif duckdb
 statement error Column name "I" specified in FIELD_IDS not found
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
@@ -274,17 +274,8 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 ----
 42
 
-onlyif duckdb
 statement ok
 copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : 42})
-
-skipif duckdb
-statement error Column name "i" specified in FIELD_IDS not found
-copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : 42})
-
-skipif duckdb
-statement ok
-copy (select range as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : 42})
 
 query
 select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'I'
@@ -313,13 +304,8 @@ select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = '
 ----
 43
 
-onlyif duckdb
 statement ok
 copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i : {__duckdb_field_id: 42, f: 43}})
-
-skipif duckdb
-statement ok
-copy (select {"F" : range} as "I" from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {"I" : {__duckdb_field_id: 42, "F": 43}})
 
 query
 select field_id from parquet_schema('${__TEST_DIR__}/my.parquet') where name = 'I' and num_children > 0

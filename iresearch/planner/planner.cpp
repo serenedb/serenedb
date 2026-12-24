@@ -176,6 +176,19 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
 }
 
+std::unique_ptr<LogicalOperator> Planner::Decorrelate(
+  Binder& binder, std::unique_ptr<LogicalOperator> bound) {
+  RewriteTriggersToDependent(binder, *bound);
+  RecursiveDependentJoinPlanner::Plan(binder, bound);
+  bound =
+    FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
+  D_ASSERT_V(!ContainsDependentJoin(*bound));
+  D_ASSERT_V(VerifyPlannedExpressions(*bound));
+  D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
+  LogicalPlanVerifier::Verify(*bound);
+  return bound;
+}
+
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
@@ -201,14 +214,7 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   }
   CheckParameterGaps(*statement);
   if (plan) {
-    RewriteTriggersToDependent(*binder, *plan);
-    RecursiveDependentJoinPlanner::Plan(*binder, plan);
-    plan =
-      FlattenDependentJoins::DecorrelateIndependent(*binder, std::move(plan));
-    D_ASSERT_V(!ContainsDependentJoin(*plan));
-    D_ASSERT_V(VerifyPlannedExpressions(*plan));
-    D_ASSERT_V(VerifyCanonicalComparisonJoins(*plan));
-    LogicalPlanVerifier::Verify(*plan);
+    plan = Decorrelate(*binder, std::move(plan));
   }
   properties = binder->GetStatementProperties();
   properties.parameter_count = statement->named_param_map.size();

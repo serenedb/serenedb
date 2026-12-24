@@ -19,7 +19,7 @@ COPY (SELECT 1 AS "a b", 2 AS "1col", 3 AS "a-b", 4 AS "é", 5 AS valid_1)
 TO '${__TEST_DIR__}/sanitize.avro' (FORMAT AVRO, SANITIZE_FIELD_NAMES true);
 
 query
-SELECT a_x20b, _1col, "a_x2Db", "_xC3_xA9", valid_1 FROM read_avro('${__TEST_DIR__}/sanitize.avro');
+SELECT a_x20b, _1col, a_x2Db, _xC3_xA9, valid_1 FROM read_avro('${__TEST_DIR__}/sanitize.avro');
 ----
 1	2	3	4	5
 

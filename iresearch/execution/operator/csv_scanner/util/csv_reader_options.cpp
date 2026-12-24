@@ -253,6 +253,21 @@ bool CSVReaderOptions::WasTypeManuallySet(idx_t i) const {
 	return was_type_manually_set[i];
 }
 
+std::vector<optional_idx> CSVReaderOptions::TypesByName(
+  const std::vector<Identifier>& names) const {
+  std::vector<optional_idx> types(names.size());
+  if (sql_types_per_column.empty()) {
+    return types;
+  }
+  const NameIndex known{names};
+  for (const auto& [written, type] : sql_types_per_column) {
+    if (const auto column = known.FindListed(written)) {
+      types[column.position] = type;
+    }
+  }
+  return types;
+}
+
 std::string CSVReaderOptions::ToString(std::string_view current_file_path) const {
 	auto &delimiter = dialect_options.state_machine_options.delimiter;
 	auto &quote = dialect_options.state_machine_options.quote;

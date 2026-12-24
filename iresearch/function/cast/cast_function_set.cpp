@@ -20,6 +20,7 @@ BindCastInput::BindCastInput(CastFunctionSet &function_set, optional_ptr<BindCas
 
 BoundCastInfo BindCastInput::GetCastFunction(const LogicalType &source, const LogicalType &target) {
 	GetCastFunctionInput input(context);
+	input.binder = binder;
 	input.query_location = query_location;
 	return function_set.GetCastFunction(source, target, input);
 }
@@ -44,10 +45,9 @@ BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const 
 		result.SetStatisticsCallback(CastStatistics::Propagate);
 		return result;
 	}
-	const bool chooses_member = target.id() == LogicalTypeId::UNION && source.id() != LogicalTypeId::UNION;
-	if ((source.HasBase() && !chooses_member) || (target.HasBase() && !target.IsDomain())) {
-		return DefaultCasts::Reinterpreting(GetCastFunction(chooses_member ? source : source.Base(),
-		                                                    target.IsDomain() ? target : target.Base(), get_input));
+	const bool by_members = target.id() == LogicalTypeId::UNION && source.Base() != target.Base();
+	if (!target.IsDomain() && !by_members && (source.HasBase() || target.HasBase())) {
+		return DefaultCasts::Reinterpreting(GetCastFunction(source.Base(), target.Base(), get_input));
 	}
 	if (registration_probe) {
 		// VARIANT selects additional casts from runtime values.
@@ -56,6 +56,7 @@ BoundCastInfo CastFunctionSet::GetCastFunction(const LogicalType &source, const 
 	}
 	auto bind_cast = [&](BindCastFunction &bind_function) {
 		BindCastInput input(*this, bind_function.info.get(), get_input.context);
+		input.binder = get_input.binder;
 		input.query_location = get_input.query_location;
 		return bind_function.function(input, source, target);
 	};

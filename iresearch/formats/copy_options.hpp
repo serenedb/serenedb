@@ -211,21 +211,6 @@ bool IsCopyFormatOption(const Identifier &key);
 
 CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value> &values);
 
-template <class COLUMNS, class NAME_OF>
-optional_idx FindCopyColumn(const COLUMNS &columns, const std::string &name, NAME_OF &&name_of) {
-	for (idx_t i = 0; i < columns.size(); i++) {
-		if (name_of(columns[i]) == name) {
-			return i;
-		}
-	}
-	return optional_idx();
-}
-
-inline optional_idx FindCopyColumn(const std::vector<Identifier> &names, const std::string &name) {
-	return FindCopyColumn(names, name,
-	                      [](const Identifier &column) -> const std::string & { return column.GetIdentifierName(); });
-}
-
 std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<Identifier> &names, const Identifier &option,
                             CopyDialectKind dialect, bool require_all = true);
 

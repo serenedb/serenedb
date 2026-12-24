@@ -262,10 +262,10 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 			if (!exception.error_message.empty()) {
 				throw BinderException(exception.error_message);
 			}
+			const auto types = options.TypesByName(names);
 			for (idx_t i = 0; i < names.size(); i++) {
-				auto entry = options.sql_types_per_column.find(names[i]);
-				if (entry != options.sql_types_per_column.end()) {
-					return_types[i] = options.sql_type_list[entry->second];
+				if (types[i].IsValid()) {
+					return_types[i] = options.sql_type_list[types[i].GetIndex()];
 				}
 			}
 		}
@@ -417,7 +417,7 @@ static void NoticeSkippedRows(ClientContext &context, const CSVReaderOptions &op
 		return;
 	}
 	const auto notice = [&](std::string_view message) {
-		context.WarnUser(message, "SUCCESSFUL_COMPLETION");
+		context.WarnUser(message, ERRCODE_SUCCESSFUL_COMPLETION);
 	};
 	const auto rows = handler.CopySkippedRows();
 	const auto verbosity = rules->options.log_verbosity;

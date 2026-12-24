@@ -46,6 +46,7 @@
 #include "connector/relation_plan.hpp"
 #include "connector/table_rewrite.h"
 #include "iresearch/common/fault_points.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -53,6 +54,7 @@
 #include "iresearch/parser/statement/reindex_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/operator/logical_build_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -165,10 +167,11 @@ class IndexBuilder final {
       _index{index},
       _definition{definition},
       _columns{ColumnsOf(binder.context, relation)},
+      _owner{binder.ScopeAs(binder.OwnerOf(relation)).run},
       _plain{plain} {
-    _by_name.reserve(_columns.size());
-    for (auto& column : _columns) {
-      _by_name.try_emplace(column.name, &column);
+    _by_name.Reserve(_columns.size());
+    for (size_t i = 0; i < _columns.size(); ++i) {
+      _by_name.Add(Identifier{_columns[i].name}, i);
     }
   }
 
@@ -228,11 +231,6 @@ class IndexBuilder final {
   }
 
   void SetPredicate(const ParsedExpression& parsed) {
-    if (_definition.unique) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("partial unique indexes are not supported on a table"));
-    }
     auto stored = Store(StoredPlace::IndexPredicate, parsed);
     auto bound = sdb::connector::BindOverColumns(_binder.context, _relation,
                                                  *stored.tree);
@@ -247,13 +245,6 @@ class IndexBuilder final {
         _definition.predicate = ConstantExpression::Boolean(false);
       }
       return;
-    }
-    if (const auto& type = bound->GetReturnType();
-        type != LogicalType::BOOLEAN && type.id() != LogicalTypeId::SQLNULL) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("argument of WHERE must be type boolean, not type ",
-                TypeName(_binder.GetLookup(), type)));
     }
     _definition.predicate = std::move(stored.tree);
   }
@@ -286,6 +277,11 @@ class IndexBuilder final {
                              const ParsedExpression& parsed) {
     auto stored = StoreTree(_binder, {.place = place, .holder = _index},
                             parsed, _session_object);
+    if (!AsColumn(*stored.tree)) {
+      static_cast<void>(RowBinder::BindOfRow(
+        _binder.context, _owner.get(), _relation, *stored.tree,
+        LogicalType::ANY, RowBinder::kIndex));
+    }
     auto& seen = _definition.seen;
     if (seen.name.empty()) {
       seen.place = std::move(stored.seen.place);
@@ -310,16 +306,22 @@ class IndexBuilder final {
     return stored;
   }
 
-  IndexableColumn* Find(Oid oid, std::string_view name) const {
-    const auto it = _by_name.find(name);
-    return it != _by_name.end() && (oid == 0 || it->second->oid == oid)
-             ? it->second
-             : nullptr;
+  IndexableColumn* Find(Oid oid, std::string_view name) {
+    const auto match = _by_name.Find(name, NameCase::Exact);
+    if (!match) {
+      return nullptr;
+    }
+    auto& column = _columns[match.position];
+    return oid == 0 || column.oid == oid ? &column : nullptr;
   }
 
   void RequireColumn(const ColumnRefExpression& written) const {
+    if (written.IsQualified()) {
+      return;
+    }
     const auto& name = written.GetColumnName();
-    if (written.IsQualified() || Find(0, name)) {
+    const auto match = _by_name.Find(name, written.CaseOfPart(0));
+    if (match || match.is_ambiguous) {
       return;
     }
     const sdb::catalog::LocalRelation relation{
@@ -330,12 +332,16 @@ class IndexBuilder final {
                         [&](const auto& column) {
                           return column.second.name == name;
                         })) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-        ERR_MSG("column \"", name, "\" does not exist"),
-        ERR_HINT(sdb::catalog::CaseHint(
-          _columns | std::views::transform(&IndexableColumn::name), name)));
+      ThrowNoColumn(name);
     }
+  }
+
+  [[noreturn]] void ThrowNoColumn(const Identifier& name) const {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("column \"", name, "\" does not exist"),
+      ERR_HINT(sdb::catalog::CaseHint(
+        _columns | std::views::transform(&IndexableColumn::name), name)));
   }
 
   Element Take(const ParsedExpression& parsed) {
@@ -350,16 +356,19 @@ class IndexBuilder final {
       element.expression = std::move(stored.tree);
       return element;
     }
-    const auto& column = *Find(name->column, name->GetColumnName());
-    element.label = column.name;
-    if (!column.by_name) {
-      element.column = column.oid;
-      element.is_virtual = column.is_virtual;
+    const auto* column = Find(name->column, name->GetColumnName());
+    if (!column) {
+      ThrowNoColumn(name->GetColumnName());
+    }
+    element.label = column->name;
+    if (!column->by_name) {
+      element.column = column->oid;
+      element.is_virtual = column->is_virtual;
       return element;
     }
     auto reference =
-      std::make_shared<ColumnRefExpression>(Identifier{column.name});
-    reference->column = column.oid;
+      std::make_shared<ColumnRefExpression>(Identifier{column->name});
+    reference->column = column->oid;
     element.expression = std::move(reference);
     return element;
   }
@@ -414,7 +423,8 @@ class IndexBuilder final {
   const Object& _index;
   IndexDefinition& _definition;
   std::vector<IndexableColumn> _columns;
-  irs::containers::FlatHashMap<std::string_view, IndexableColumn*> _by_name;
+  NameIndex _by_name;
+  std::shared_ptr<const RunScope> _owner;
   const Object* _session_object = nullptr;
   bool _plain;
 };
@@ -724,7 +734,6 @@ BoundStatement Binder::Bind(ReindexStatement& statement) {
   }
   const auto& object = *found.object;
   const auto oid = object.header.oid;
-  Writes(*this, oid);
   auto table = oid;
   std::vector<Oid> indexes;
   std::string notice;

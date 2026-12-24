@@ -331,6 +331,24 @@ void LogicalGet::SetPartitionsToScan(std::vector<idx_t> partition_indices) {
 	function.set_partitions_to_scan(std::move(partition_indices), bind_data.get());
 }
 
+bool LogicalGet::FiltersBeforeLimit() {
+	for (auto &entry : table_filters) {
+		if (!function.supports_pushdown_filter || !bind_data) {
+			return false;
+		}
+		const auto column = GetColumnIndex(entry.GetIndex()).GetPrimaryIndex();
+		switch (function.supports_pushdown_filter(*bind_data, column, entry.Filter())) {
+		case TableFilterPushdown::BeforeLimit:
+		case TableFilterPushdown::Drop:
+			break;
+		case TableFilterPushdown::AfterLimit:
+		case TableFilterPushdown::Reject:
+			return false;
+		}
+	}
+	return true;
+}
+
 void LogicalGet::Serialize(Serializer &serializer) const {
 	SDB_ASSERT(SupportSerialization());
 	LogicalOperator::Serialize(serializer);

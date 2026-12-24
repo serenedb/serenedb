@@ -101,11 +101,10 @@ SELECT json_serialize_plan('SELECT 42', format := true) LIKE '{' || chr(10) || '
 ----
 t
 
-# serened's json() of a JSON value returns NULL: https://github.com/serenedb/serenedb/issues/3689
 query
 SELECT json(json_serialize_plan('SELECT 42', format := true)) = json_serialize_plan('SELECT 42');
 ----
-NULL
+t
 
 statement ok
 CREATE TABLE moods (m ENUM('sad', 'ok', 'happy'));

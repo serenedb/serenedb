@@ -53,7 +53,7 @@ LIMIT 1;
 ----
 DOUBLE	BIGINT	TINYINT
 
-# SereneDB matches the name of a column exactly
+# SereneDB matches a name with capitals exactly, as one in quotes
 skipif duckdb
 statement error COLUMN_TYPES error: Columns with names: "A" do not exist in the CSV File
 SELECT typeof(a), typeof(b), typeof(c)

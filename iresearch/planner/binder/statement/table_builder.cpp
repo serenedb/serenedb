@@ -45,12 +45,13 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/stored_definition.hpp"
+#include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -59,47 +60,65 @@ namespace duckdb {
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Asked;
+using sdb::catalog::CatalogView;
 using sdb::catalog::Column;
 using sdb::catalog::ColumnNamed;
 using sdb::catalog::ColumnOf;
 using sdb::catalog::Constraint;
 using sdb::catalog::Kind;
+using sdb::catalog::LocalRelation;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
 using sdb::catalog::TableDefinition;
 
 namespace {
 
+constexpr std::string_view kDependsOnItself =
+  "This would cause the generated column to depend on its own value.";
+
+std::shared_ptr<Binder> BinderOfColumns(Binder& caller, const CatalogView& view,
+                                        const Object& table) {
+  const auto& columns = table.As<TableDefinition>().columns;
+  ColumnNames names;
+  std::vector<LogicalType> types;
+  names.bound.reserve(columns.size());
+  types.reserve(columns.size());
+  for (const auto& column : columns) {
+    names.bound.emplace_back(column.name);
+    types.push_back(column.type);
+  }
+  const LocalRelation relation{
+    .version = &view.VersionOf(table.header.oid),
+    .object = &table,
+  };
+  auto binder = Binder::CreateBinder(caller.context, caller);
+  binder->bind_context.AddBinding(std::make_unique<Binding>(
+    BindingType::BASE,
+    AliasOf({}, FullNameOf(view, relation),
+            sdb::catalog::IsSession(table.header.oid)),
+    std::move(types), std::move(names), binder->GenerateTableIndex()));
+  return binder;
+}
+
 template<typename Visit>
-void ForEachColumnPath(const ParsedExpression& expression,
-                       std::vector<std::string_view>& parameters,
-                       const Visit& visit) {
-  switch (expression.GetExpressionClass()) {
-    case ExpressionClass::COLUMN_REF: {
-      const auto& path =
-        expression.Cast<ColumnRefExpression>().ColumnNames();
-      if (!absl::c_linear_search(parameters, path.front())) {
-        visit(path);
-      }
-      return;
+void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
+  if (!RowNames(expression).empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+      ERR_MSG("cannot use whole-row variable in column generation expression"),
+      ERR_DETAIL(kDependsOnItself),
+      CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
+  }
+  if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
+    const auto& column = expression.Cast<ColumnRefExpression>();
+    if (column.resolved) {
+      visit(column.GetColumnName());
     }
-    case ExpressionClass::LAMBDA: {
-      const auto& lambda = expression.Cast<LambdaExpression>();
-      const auto before = parameters.size();
-      for (const auto& name : lambda.ExtractColumnRefExpressions()) {
-        parameters.push_back(name.get().GetColumnName());
-      }
-      ForEachColumnPath(lambda.Right(), parameters, visit);
-      parameters.resize(before);
-      return;
-    }
-    default:
-      break;
+    return;
   }
   ParsedExpressionIterator::EnumerateChildren(
-    expression, [&](const ParsedExpression& child) {
-      ForEachColumnPath(child, parameters, visit);
-    });
+    expression,
+    [&](const ParsedExpression& child) { ForEachColumn(child, visit); });
 }
 
 std::string_view KeyNoun(Constraint::Type type) noexcept {
@@ -259,8 +278,10 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
       generated.emplace(columns[i].name, i);
     }
   }
+  const auto names = generated.empty()
+                       ? nullptr
+                       : BinderOfColumns(_binder, After(), _table);
   std::vector<State> states(columns.size(), State::Waiting);
-  std::vector<std::string_view> parameters;
   const auto add = [&](this const auto& self, size_t i) -> void {
     const auto& parsed = columns[i];
     if (!parsed.value || states[i] == State::Done) {
@@ -271,20 +292,17 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
         ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
         ERR_MSG("cannot use generated column \"", parsed.name,
                 "\" in column generation expression"),
-        ERR_DETAIL("This would cause the generated column to depend on its own "
-                   "value."));
+        ERR_DETAIL(kDependsOnItself));
     }
     states[i] = State::Entered;
     if (parsed.IsGenerated()) {
-      ForEachColumnPath(
-        *parsed.value, parameters, [&](const std::vector<Identifier>& path) {
-          for (const auto& name : path) {
-            if (const auto it = generated.find(name); it != generated.end()) {
-              self(it->second);
-              return;
-            }
-          }
-        });
+      auto value = parsed.value->Copy();
+      ExpressionBinder::QualifyColumnNames(*names, value);
+      ForEachColumn(*value, [&](std::string_view name) {
+        if (const auto it = generated.find(name); it != generated.end()) {
+          self(it->second);
+        }
+      });
     }
     SetValue(added[i], *parsed.value);
     states[i] = State::Done;

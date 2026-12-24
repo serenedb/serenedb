@@ -1,0 +1,94 @@
+# Two columns of the view come from one column of the table: the index knows which of them it has.
+statement ok
+CREATE TABLE ivsj (k INT, a TEXT);
+
+
+statement ok
+INSERT INTO ivsj VALUES (1, 'red'), (2, 'blue');
+
+
+statement ok
+CREATE VIEW ivsj_v AS SELECT * FROM ivsj JOIN ivsj o ON ivsj.k <> o.k;
+
+
+statement ok
+CREATE INDEX ivsj_i ON ivsj_v USING inverted(a_1) INCLUDE (k, a_1);
+
+
+query
+SELECT k, a_1 FROM ivsj_i WHERE a_1 = 'red';
+----
+k	a_1
+2	red
+
+
+statement error
+SELECT a FROM ivsj_i WHERE a_1 = 'red';
+----
+db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+
+
+statement ok
+CREATE INDEX ivsj_both ON ivsj_v USING inverted(a_1, a) INCLUDE (a_1, a);
+
+
+query
+SELECT a, a_1 FROM ivsj_both WHERE a = 'red';
+----
+a	a_1
+red	blue
+
+
+statement ok
+REINDEX INDEX ivsj_both;
+
+
+query
+SELECT a, a_1 FROM ivsj_both WHERE a_1 = 'red';
+----
+a	a_1
+blue	red
+
+
+# The columns of both views follow the table's, and so do the indexes.
+statement ok
+CREATE VIEW ivsj_one AS SELECT * FROM ivsj;
+
+
+statement ok
+CREATE INDEX ivsj_one_i ON ivsj_one USING inverted(a) INCLUDE (a);
+
+
+statement ok
+ALTER TABLE ivsj RENAME COLUMN a TO color;
+
+
+query
+SELECT color FROM ivsj_one_i WHERE color = 'red';
+----
+color
+red
+
+
+statement ok
+REINDEX INDEX ivsj_one_i;
+
+
+statement ok
+INSERT INTO ivsj VALUES (3, 'green');
+
+
+statement ok
+REINDEX INDEX ivsj_i;
+
+
+query
+SELECT k, color_1 FROM ivsj_i WHERE color_1 = 'green' ORDER BY k;
+----
+k	color_1
+1	green
+2	green
+
+
+statement ok
+DROP TABLE ivsj CASCADE;

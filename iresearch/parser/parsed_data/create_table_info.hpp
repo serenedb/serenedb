@@ -49,8 +49,7 @@ struct ParsedColumn {
   Identifier name;
   LogicalType type;
   std::shared_ptr<const ParsedExpression> value;
-  sdb::catalog::Column::Content content =
-    sdb::catalog::Column::Content::Plain;
+  sdb::catalog::Column::Content content = sdb::catalog::Column::Content::Plain;
   bool serial = false;
   uint8_t compression_level = 0;
   CompressionType compression = CompressionType::COMPRESSION_AUTO;

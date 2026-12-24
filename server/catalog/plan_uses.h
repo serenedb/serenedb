@@ -75,6 +75,7 @@ class PlanUses final {
   void NoteSetting(std::string_view name, const duckdb::Value& value);
 
   std::span<const UsedData> Data() const noexcept { return _data; }
+  void DependsOnData() noexcept { _depends_on_data = true; }
   void ReadsPointsOnly() noexcept { _points_only = true; }
   void DependsOnSegments() noexcept { _depends_on_segments = true; }
 
@@ -186,6 +187,7 @@ class PlanUses final {
   std::vector<UsedRemote> _remotes;
   std::vector<WrittenInPlace> _written_in_place;
   std::vector<UsedData> _data;
+  bool _depends_on_data = false;
   bool _points_only = false;
   bool _depends_on_segments = false;
   bool _outdated = false;

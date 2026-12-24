@@ -32,11 +32,10 @@ public:
 	//! Process-local input for this invocation, retained when copying the reference
 	std::shared_ptr<TableFunctionInfo> bind_info;
 
-	// if the function takes a subquery as argument its in here
-	std::unique_ptr<SelectStatement> subquery;
-
 	//! Whether or not WITH ORDINALITY has been invoked
 	OrdinalityType with_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
+
+	bool in_select_list = false;
 
 public:
 	std::string ToString() const override;

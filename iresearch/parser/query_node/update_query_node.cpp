@@ -33,7 +33,7 @@ bool UpdateQueryNode::Equals(const QueryNode *other_p) const {
 	if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
 		return false;
 	}
-	return ParsedExpression::ListEquals(returning_list, other.returning_list);
+	return ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {

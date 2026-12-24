@@ -143,9 +143,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     if (_conn && !_conn_checked) {
       absl::Cleanup release = [this] { ReleaseConnection(); };
       RequireLogin();
-      if (!_run_as.empty()) {
-        _connection_ctx->RunFunctionInTransaction([&] { RunAs(); });
-      }
+      RunAs();
       std::move(release).Cancel();
       _conn_checked = true;
     }
@@ -157,30 +155,21 @@ class HttpSession final : public StreamTransport<HttpSession>,
       }
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
       auto login = RequireLogin();
-      login.login.process = static_cast<int32_t>(_cancel_key >> 32);
-      _cancel_token->role.store(login.login.role, std::memory_order_relaxed);
+      login.login.process = ProcessOf(_cancel_key);
       _conn.emplace(SessionIdentity{.login = login.login,
                                     .system_user = _identity.system_user,
                                     .claims = _identity.claims,
                                     .send_gate = &this->_send_gate,
                                     .cancel_registry = _cancel,
-                                    .network = this->Network(_host.name),
-                                    .client_backend = true});
+                                    .network = this->Network(_host.name)});
       absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
-      {
-        absl::MutexLock lock{&_cancel_token->mu};
-        _cancel_token->ctx = _conn->context.get();
-      }
+      _cancel_token->Enter(*_connection_ctx);
       _connection_ctx->Session().CheckLogin();
       sdb::pg::CheckConnectionLimits(login, _identity.user, DatabaseName());
-      _connection_ctx->RunFunctionInTransaction([&] {
-        _connection_ctx->ApplyLoginSettings();
-        if (!_run_as.empty()) {
-          RunAs();
-        }
-      });
+      _connection_ctx->ApplyLoginSettings();
+      RunAs();
       _connection_ctx->ReportIdle();
       _conn_run_as = _run_as;
       _conn_checked = true;
@@ -306,10 +295,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<> Serve();
 
   void ReleaseConnection() {
-    {
-      absl::MutexLock lock{&_cancel_token->mu};
-      _cancel_token->ctx = nullptr;
-    }
+    _cancel_token->Leave();
     _prepared = {};
     _connection_ctx = nullptr;
     _conn.reset();
@@ -329,8 +315,13 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
   void RunAs() {
+    if (_run_as.empty()) {
+      return;
+    }
     try {
-      _connection_ctx->SetSettingChecked("role", _run_as);
+      _connection_ctx->RunFunctionInTransaction([&] {
+        _connection_ctx->StartWith("role", _run_as, _connection_ctx->Role());
+      });
     } catch (const std::exception& e) {
       if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
         throw;

@@ -38,15 +38,26 @@ std::string Replace(ClientContext&, const FunctionParameters&) {
   return std::string{Query};
 }
 
-template<bool ClientConfig::* Flag, bool Value>
-void SetFlag(ClientContext& context, const FunctionParameters&) {
-  context.config.*Flag = Value;
+template<typename Setting, bool On>
+void Set(ClientContext& context, const FunctionParameters&) {
+  Settings::Change(context, Setting::Name, SetScope::SESSION,
+                   Value::BOOLEAN(On), &context.Role());
 }
 
-template<bool Enable>
-void SetOptimizer(ClientContext& context, const FunctionParameters&) {
-  Settings::Change(context, EnableOptimizerSetting::Name, SetScope::SESSION,
-                   Value::BOOLEAN(Enable));
+void EnableProfiling(ClientContext& context, const FunctionParameters&) {
+  Settings::SetAgain(context, EnableProfilingSetting::Name,
+                     Value{context.config.profiler_print_format});
+}
+
+void DisableProfiling(ClientContext& context, const FunctionParameters&) {
+  Settings::Change(context, EnableProfilingSetting::Name, SetScope::SESSION,
+                   Value{});
+}
+
+template<bool On>
+void VerifyParallelism(ClientContext& context, const FunctionParameters&) {
+  Settings::CheckLock(context, "verify_parallelism");
+  context.config.verify_parallelism = On;
 }
 
 constexpr std::string_view kVersion =
@@ -86,21 +97,18 @@ struct Switch {
 };
 
 constexpr Switch kSwitches[] = {
-  {"enable_profile", SetFlag<&ClientConfig::enable_profiler, true>},
-  {"enable_profiling", SetFlag<&ClientConfig::enable_profiler, true>},
-  {"disable_profile", SetFlag<&ClientConfig::enable_profiler, false>},
-  {"disable_profiling", SetFlag<&ClientConfig::enable_profiler, false>},
-  {"verify_parallelism", SetFlag<&ClientConfig::verify_parallelism, true>},
-  {"disable_verify_parallelism",
-   SetFlag<&ClientConfig::verify_parallelism, false>},
-  {"enable_optimizer", SetOptimizer<true>},
-  {"disable_optimizer", SetOptimizer<false>},
-  {"enable_progress_bar", SetFlag<&ClientConfig::enable_progress_bar, true>},
-  {"disable_progress_bar", SetFlag<&ClientConfig::enable_progress_bar, false>},
-  {"enable_print_progress_bar",
-   SetFlag<&ClientConfig::print_progress_bar, true>},
-  {"disable_print_progress_bar",
-   SetFlag<&ClientConfig::print_progress_bar, false>},
+  {"enable_profile", EnableProfiling},
+  {"enable_profiling", EnableProfiling},
+  {"disable_profile", DisableProfiling},
+  {"disable_profiling", DisableProfiling},
+  {"verify_parallelism", VerifyParallelism<true>},
+  {"disable_verify_parallelism", VerifyParallelism<false>},
+  {"enable_optimizer", Set<EnableOptimizerSetting, true>},
+  {"disable_optimizer", Set<EnableOptimizerSetting, false>},
+  {"enable_progress_bar", Set<EnableProgressBarSetting, true>},
+  {"disable_progress_bar", Set<EnableProgressBarSetting, false>},
+  {"enable_print_progress_bar", Set<EnableProgressBarPrintSetting, true>},
+  {"disable_print_progress_bar", Set<EnableProgressBarPrintSetting, false>},
 };
 
 std::string StorageInfo(ClientContext&, const FunctionParameters& parameters) {

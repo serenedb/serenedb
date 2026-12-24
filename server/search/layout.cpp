@@ -165,6 +165,16 @@ std::vector<std::string> ExpressionTexts(
   return texts;
 }
 
+ConstraintKey KeyOf(const UniqueForm& form) {
+  return {
+    .field = form.field,
+    .columns = form.columns,
+    .expressions = form.expressions,
+    .predicate = form.predicate,
+    .predicate_columns = form.predicate_columns,
+  };
+}
+
 LayoutIndex MakeIndex(const catalog::Object& index,
                       const catalog::TableDefinition* table,
                       const StoreOptions& options, const Layout* before) {
@@ -187,11 +197,7 @@ LayoutIndex MakeIndex(const catalog::Object& index,
   config->row_group_size = options.row_group_size;
   config->expression_texts = std::move(texts);
   if (form.unique) {
-    config->constraint_keys.push_back({
-      .field = form.unique->field,
-      .columns = form.unique->columns,
-      .expressions = form.unique->expressions,
-    });
+    config->constraint_keys.push_back(KeyOf(*form.unique));
   }
   return {
     .oid = index.header.oid,
@@ -392,10 +398,9 @@ bool Layout::HasColumnsOf(const catalog::Definition& definition) const {
 
 bool Layout::ReadsColumn(irs::field_id column) const noexcept {
   return _config->ReadsColumn(column) ||
-         absl::c_any_of(_config->constraint_keys,
-                        [&](const ConstraintKey& key) {
-                          return absl::c_linear_search(key.columns, column);
-                        });
+         absl::c_any_of(
+           _config->constraint_keys,
+           [&](const ConstraintKey& key) { return key.Reads(column); });
 }
 
 StoreOptions OptionsOf(const catalog::Options& options) {
@@ -438,12 +443,7 @@ KeySpec UniqueKeyOf(const catalog::Object& index,
   KeySpec spec{
     .kind = KeyKind::Unique,
     .oid = index.header.oid,
-    .key =
-      {
-        .field = form.unique->field,
-        .columns = form.unique->columns,
-        .expressions = form.unique->expressions,
-      },
+    .key = KeyOf(*form.unique),
     .constraint = index.header.name,
   };
   const auto texts =

@@ -53,14 +53,12 @@ std::string Rights(const ParsedGrant& grant) {
   }
   std::vector<std::string> items;
   for (const auto& privilege : sdb::catalog::kAclPrivileges) {
-    if ((grant.rights & privilege.mode) !=
-        sdb::catalog::AclMode::NoRights) {
+    if ((grant.rights & privilege.mode) != sdb::catalog::AclMode::NoRights) {
       items.emplace_back(privilege.keyword);
     }
     std::vector<Identifier> columns;
     for (const auto& column : grant.columns) {
-      if ((column.rights & privilege.mode) !=
-          sdb::catalog::AclMode::NoRights) {
+      if ((column.rights & privilege.mode) != sdb::catalog::AclMode::NoRights) {
         columns.push_back(column.column);
       }
     }
@@ -76,8 +74,8 @@ std::string Rights(const ParsedGrant& grant) {
 }  // namespace
 
 std::string AlterTarget::ToString() const {
-  return absl::StrCat(magic_enum::enum_name(type), if_exists ? " IF EXISTS" : "",
-                      " ", object.ToString());
+  return absl::StrCat(magic_enum::enum_name(type),
+                      if_exists ? " IF EXISTS" : "", " ", object.ToString());
 }
 
 std::string RenameInfo::ToString() const {
@@ -101,10 +99,9 @@ std::string CommentInfo::ToString() const {
       return absl::StrCat("COLUMN ", of, ".", SQLIdentifier::ToString(column));
     }
     if (!constraint.empty()) {
-      return absl::StrCat("CONSTRAINT ", SQLIdentifier::ToString(constraint),
-                          " ON ",
-                          target.type == ObjectType::Domain ? "DOMAIN " : "",
-                          of);
+      return absl::StrCat(
+        "CONSTRAINT ", SQLIdentifier::ToString(constraint), " ON ",
+        target.type == ObjectType::Domain ? "DOMAIN " : "", of);
     }
     return table.empty()
              ? target.ToString()
@@ -116,17 +113,19 @@ std::string CommentInfo::ToString() const {
 }
 
 std::string AlterTableInfo::ToString(const Action& action) {
-  const auto path = [](const Path& names) { return IdentifierPathToSQL(names); };
+  const auto path = [](const Path& names) {
+    return IdentifierPathToSQL(names);
+  };
   return std::visit(
     absl::Overload{
       [&](const AddColumn& add) {
-        auto sql = absl::StrCat(
-          "ADD COLUMN ", add.if_not_exists ? "IF NOT EXISTS " : "",
-          path(add.parent), add.parent.empty() ? "" : ".",
-          add.column.ToString());
+        auto sql =
+          absl::StrCat("ADD COLUMN ", add.if_not_exists ? "IF NOT EXISTS " : "",
+                       path(add.parent), add.parent.empty() ? "" : ".",
+                       add.column.ToString());
         for (const auto& constraint : add.constraints) {
-          absl::StrAppend(
-            &sql, " ", constraint.ToString(ParsedConstraint::Place::Column));
+          absl::StrAppend(&sql, " ",
+                          constraint.ToString(ParsedConstraint::Place::Column));
         }
         return sql;
       },
@@ -173,10 +172,9 @@ std::string AlterTableInfo::ToString(const Action& action) {
                             SQLIdentifier::ToString(validate.name));
       },
       [&](const DropConstraint& drop) {
-        return absl::StrCat("DROP CONSTRAINT ",
-                            drop.if_exists ? "IF EXISTS " : "",
-                            SQLIdentifier::ToString(drop.name),
-                            drop.cascade ? " CASCADE" : "");
+        return absl::StrCat(
+          "DROP CONSTRAINT ", drop.if_exists ? "IF EXISTS " : "",
+          SQLIdentifier::ToString(drop.name), drop.cascade ? " CASCADE" : "");
       },
       [&](const RenameConstraint& rename) {
         return absl::StrCat("RENAME CONSTRAINT ",
@@ -226,11 +224,11 @@ std::string AlterTableInfo::ToString(const Action& action) {
 }
 
 std::string AlterTableInfo::ToString() const {
-  return Alter(target,
-               absl::StrJoin(actions, ", ",
-                             [](std::string* out, const Action& action) {
-                               out->append(ToString(action));
-                             }));
+  return Alter(
+    target,
+    absl::StrJoin(actions, ", ", [](std::string* out, const Action& action) {
+      out->append(ToString(action));
+    }));
 }
 
 std::string AlterRoleInfo::ToString() const {
@@ -331,9 +329,8 @@ std::string ParsedGrant::ToString(std::string_view on,
 std::string GrantInfo::ToString() const {
   return grant.ToString(
     absl::StrCat(all_in_schema ? "ALL " : "",
-                 type == ObjectType::Server
-                   ? std::string_view{"FOREIGN SERVER"}
-                   : magic_enum::enum_name(type),
+                 type == ObjectType::Server ? std::string_view{"FOREIGN SERVER"}
+                                            : magic_enum::enum_name(type),
                  all_in_schema ? "S IN SCHEMA " : " ",
                  duckdb::ToString(objects)),
     granted_by);
@@ -366,9 +363,9 @@ std::string AlterSequenceInfo::ToString() const {
                                                      ? "NONE"
                                                      : owned_by->ToString()));
   }
-  return Alter(target,
-               restart_with ? absl::StrCat("RESTART WITH ", *restart_with)
-                            : "RESTART");
+  return Alter(target, restart_with
+                         ? absl::StrCat("RESTART WITH ", *restart_with)
+                         : "RESTART");
 }
 
 std::string AlterFunctionInfo::ToString() const {
@@ -411,10 +408,9 @@ std::string AlterJobInfo::ToString() const {
 }
 
 std::string AlterSchemaInfo::ToString() const {
-  return Alter(target,
-               set.empty()
-                 ? absl::StrCat("RESET (", Quoted(reset), ")")
-                 : absl::StrCat("SET (", duckdb::ToString(set), ")"));
+  return Alter(target, set.empty()
+                         ? absl::StrCat("RESET (", Quoted(reset), ")")
+                         : absl::StrCat("SET (", duckdb::ToString(set), ")"));
 }
 
 std::string AlterDatabaseInfo::ToString() const {
@@ -423,23 +419,22 @@ std::string AlterDatabaseInfo::ToString() const {
 
 std::string AlterServerInfo::ToString() const {
   return Alter(
-    target,
-    absl::StrCat(
-      "OPTIONS (",
-      absl::StrJoin(options, ", ",
-                    [](std::string* out, const Option& option) {
-                      absl::StrAppend(
-                        out,
-                        option.action == Action::Add   ? "ADD "
-                        : option.action == Action::Set ? "SET "
-                                                       : "DROP ",
-                        SQLLabel::ToString(option.name));
-                      if (option.action != Action::Drop) {
-                        absl::StrAppend(out, " ",
-                                        SQLString::ToString(option.value));
-                      }
-                    }),
-      ")"));
+    target, absl::StrCat(
+              "OPTIONS (",
+              absl::StrJoin(options, ", ",
+                            [](std::string* out, const Option& option) {
+                              absl::StrAppend(
+                                out,
+                                option.action == Action::Add   ? "ADD "
+                                : option.action == Action::Set ? "SET "
+                                                               : "DROP ",
+                                SQLLabel::ToString(option.name));
+                              if (option.action != Action::Drop) {
+                                absl::StrAppend(
+                                  out, " ", SQLString::ToString(option.value));
+                              }
+                            }),
+              ")"));
 }
 
 std::string AlterSubscriptionInfo::ToString() const {

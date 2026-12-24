@@ -116,32 +116,9 @@ bool QueryNode::Equals(const QueryNode *other) const {
 			return false;
 		}
 	}
-	// WITH clauses (CTEs)
-	if (cte_map.map.size() != other->cte_map.map.size()) {
-		return false;
-	}
-
-	for (auto &entry : cte_map.map) {
-		auto other_entry = other->cte_map.map.find(entry.first);
-		if (other_entry == other->cte_map.map.end()) {
-			return false;
-		}
-
-		if (entry.second->aliases != other->cte_map.map.at(entry.first)->aliases) {
-			return false;
-		}
-		if (!ParsedExpression::ListEquals(entry.second->key_targets, other_entry->second->key_targets)) {
-			return false;
-		}
-		if (!ParsedExpression::ListEquals(entry.second->payload_aggregates, other_entry->second->payload_aggregates)) {
-			return false;
-		}
-		if (!entry.second->query_node ||
-		    !entry.second->query_node->Equals(other->cte_map.map.at(entry.first)->query_node.get())) {
-			return false;
-		}
-	}
-	return true;
+	return absl::c_equal(cte_map.map, other->cte_map.map, [](const auto &left, const auto &right) {
+		return left.first == right.first && left.second->Equals(*right.second);
+	});
 }
 
 void QueryNode::CopyProperties(QueryNode &other) const {

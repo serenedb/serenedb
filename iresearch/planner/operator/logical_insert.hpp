@@ -27,7 +27,7 @@
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/parser/parsed_data/write_info.hpp"
 #include "iresearch/planner/operator/logical_write.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "search/conflict_target.h"
 
 namespace duckdb {
 
@@ -44,7 +44,7 @@ class LogicalInsert final : public LogicalWrite {
 
   OnConflictAction action_type = OnConflictAction::THROW;
   bool replace_in_place = false;
-  irs::containers::NodeHashSet<column_t> on_conflict_filter;
+  sdb::search::ConflictTarget conflict_target;
   std::vector<PhysicalIndex> set_columns;
   std::vector<PhysicalIndex> columns;
   std::shared_ptr<const OnConflictInfo> on_conflict;

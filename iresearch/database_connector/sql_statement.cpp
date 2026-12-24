@@ -412,10 +412,10 @@ class StatementWriter final {
         const auto& schema = info.Cast<duckdb::CreateSchemaInfo>();
         Require(schema.owner.empty() && schema.options.empty(),
                 "create a schema with options");
-        Require(info.on_conflict !=
-                    duckdb::OnCreateConflict::REPLACE_ON_CONFLICT ||
-                  _syntax.cascades,
-                "replace a schema");
+        Require(
+          info.on_conflict != duckdb::OnCreateConflict::REPLACE_ON_CONFLICT ||
+            _syntax.cascades,
+          "replace a schema");
         Head(info, ObjectType::Schema, {});
         return;
       }
@@ -752,10 +752,8 @@ class StatementWriter final {
     const auto& name = ColumnOf(path);
     if (const auto& object = catalog::DescribeRemote(
           _call.session, _call.server, _target, nullptr)) {
-      const auto column =
-        absl::c_find_if(object->columns, [&](const auto& known) {
-          return name == known.name;
-        });
+      const auto column = absl::c_find_if(
+        object->columns, [&](const auto& known) { return name == known.name; });
       if (column != object->columns.end()) {
         return *column;
       }

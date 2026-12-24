@@ -277,37 +277,6 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
   }
 }
 
-constexpr bool IsWrittenAsText(int32_t oid) noexcept {
-  switch (oid) {
-    case kTid:
-    case kPgLsn:
-    case kMacaddr:
-    case kMacaddr8:
-    case kInt4Range:
-    case kInt8Range:
-    case kNumrange:
-    case kDaterange:
-    case kTsrange:
-    case kTstzrange:
-    case kInt4Multirange:
-    case kInt8Multirange:
-    case kNummultirange:
-    case kDatemultirange:
-    case kTsmultirange:
-    case kTstzmultirange:
-    case kPoint:
-    case kLine:
-    case kLseg:
-    case kBox:
-    case kPath:
-    case kPolygon:
-    case kCircle:
-      return true;
-    default:
-      return RegKindOf(oid).has_value();
-  }
-}
-
 }  // namespace
 
 PgTypeInfo Logical2Pg(const duckdb::LogicalType& type, bool in_array) {
@@ -351,29 +320,35 @@ duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type) {
   return TypeId::INVALID;
 }
 
-duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type) {
-  if (IsWrittenAsText(static_cast<int32_t>(type.BaseOid()))) {
-    return duckdb::LogicalType::VARCHAR;
-  }
-  switch (type.id()) {
-    case duckdb::LogicalTypeId::LIST: {
-      const auto& child = duckdb::ListType::GetChildType(type);
-      auto written = ColumnarWrittenType(child);
-      return written == child ? type
-                              : duckdb::LogicalType::LIST(std::move(written));
-    }
-    case duckdb::LogicalTypeId::STRUCT: {
-      auto children = duckdb::StructType::GetChildTypes(type);
-      bool changed = false;
-      for (auto& child : children) {
-        auto written = ColumnarWrittenType(child.second);
-        changed = changed || written != child.second;
-        child.second = std::move(written);
-      }
-      return changed ? duckdb::LogicalType::STRUCT(std::move(children)) : type;
-    }
+bool IsWrittenAsText(const duckdb::LogicalType& type) {
+  const auto oid = static_cast<int32_t>(type.BaseOid());
+  switch (oid) {
+    case kTid:
+    case kPgLsn:
+    case kMacaddr:
+    case kMacaddr8:
+    case kInt4Range:
+    case kInt8Range:
+    case kNumrange:
+    case kDaterange:
+    case kTsrange:
+    case kTstzrange:
+    case kInt4Multirange:
+    case kInt8Multirange:
+    case kNummultirange:
+    case kDatemultirange:
+    case kTsmultirange:
+    case kTstzmultirange:
+    case kPoint:
+    case kLine:
+    case kLseg:
+    case kBox:
+    case kPath:
+    case kPolygon:
+    case kCircle:
+      return true;
     default:
-      return type;
+      return RegKindOf(oid).has_value();
   }
 }
 

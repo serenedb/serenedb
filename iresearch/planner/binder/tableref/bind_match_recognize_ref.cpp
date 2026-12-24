@@ -112,8 +112,7 @@ static std::unique_ptr<MatchRecognizePattern> BuildPattern(const ParsedExpressio
 //! of its own. Computing rather than rewriting is what keeps two tables' columns of the same name
 //! apart, and a struct field behind a qualifier from reading as a column.
 struct HoistedInputRefs {
-	HoistedInputRefs(GeneratedNames &names_p, const identifier_set_t &input_columns_p,
-	                 const identifier_set_t &input_tables_p)
+	HoistedInputRefs(GeneratedNames &names_p, const NameIndex &input_columns_p, const identifier_set_t &input_tables_p)
 	    : names(names_p), input_columns(input_columns_p), input_tables(input_tables_p) {
 	}
 
@@ -124,6 +123,7 @@ struct HoistedInputRefs {
 			const auto &identifier = name.GetIdentifierName();
 			absl::StrAppend(out, identifier.size(), ":", identifier);
 		});
+		absl::StrAppend(&key, "|", colref.any_case);
 		auto entry = columns.find(key);
 		if (entry != columns.end()) {
 			return entry->second;
@@ -133,7 +133,7 @@ struct HoistedInputRefs {
 		// a reference the input itself answers reads the row pattern input, and so every row of the
 		// match; one it does not is the surrounding query's, and the same value on all of them
 		const auto &root = colref.ColumnNames()[0];
-		if (input_columns.contains(root) || input_tables.contains(root)) {
+		if (input_columns.Find(root, colref.CaseOfPart(0)) || input_tables.contains(root)) {
 			universal.emplace(column, colref.ToString());
 		}
 		hoisted->SetAlias(Identifier(column));
@@ -142,7 +142,7 @@ struct HoistedInputRefs {
 	}
 
 	GeneratedNames &names;
-	const identifier_set_t &input_columns;
+	const NameIndex &input_columns;
 	const identifier_set_t &input_tables;
 	//! Keyed by what the reference spells, so that one written twice is computed once
 	irs::containers::NodeHashMap<std::string, std::string> columns;
@@ -156,7 +156,7 @@ struct HoistedInputRefs {
 //! Everything else is computed against the input, which is also what makes an ambiguous reference say
 //! so rather than quietly taking the first of them.
 static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const irs::containers::FlatHashSet<std::string> &symbols,
-                                 const irs::containers::FlatHashSet<std::string> &aliases, HoistedInputRefs &refs,
+                                 const NameIndex &aliases, HoistedInputRefs &refs,
                                  std::vector<identifier_set_t> &lambda_parameters) {
 	if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
 		auto &lambda = expr->Cast<LambdaExpression>();
@@ -172,9 +172,9 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 			return;
 		}
 		// alias.<name> names one of this clause's own measures rather than a column of the input
-		const auto is_alias =
-		    names.size() == 2 && names[0] == "alias" && aliases.count(names[1].GetIdentifierName()) > 0;
-		if (!is_alias && !symbols.count(names[0].GetIdentifierName())) {
+		const idx_t part = names.size() == 2 && names[0] == "alias" ? 1 : 0;
+		const auto measure = aliases.Find(names[part], colref.CaseOfPart(part));
+		if (!measure && !measure.is_ambiguous && !symbols.count(names[0].GetIdentifierName())) {
 			auto alias = expr->GetAlias();
 			expr = std::make_unique<ColumnRefExpression>(Identifier(refs.Hoist(colref)));
 			expr->SetAlias(std::move(alias));
@@ -187,7 +187,7 @@ static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const 
 }
 
 static void HoistInputReferences(std::unique_ptr<ParsedExpression> &expr, const irs::containers::FlatHashSet<std::string> &symbols,
-                                 const irs::containers::FlatHashSet<std::string> &aliases, HoistedInputRefs &refs) {
+                                 const NameIndex &aliases, HoistedInputRefs &refs) {
 	std::vector<identifier_set_t> lambda_parameters;
 	HoistInputReferences(expr, symbols, aliases, refs, lambda_parameters);
 }
@@ -434,7 +434,7 @@ static std::unique_ptr<WindowExpression> BuildWindowTemplate(const MatchRecogniz
 //! Rewrite every reference that means something to the input into one of the projection over it
 static void HoistClauseReferences(MatchRecognizeConfig &config, const MatchRecognizeSymbols &symbols,
                                   HoistedInputRefs &input_refs) {
-	const irs::containers::FlatHashSet<std::string> no_aliases;
+	const NameIndex no_aliases;
 	for (auto &expr : config.partition_expressions) {
 		HoistInputReferences(expr, symbols.qualifying, no_aliases, input_refs);
 	}
@@ -446,16 +446,12 @@ static void HoistClauseReferences(MatchRecognizeConfig &config, const MatchRecog
 	}
 	// a measure may name one written before it, which is not the input's to compute - though a column
 	// of the input by the same name still wins, where the measures are bound
-	irs::containers::FlatHashSet<std::string> measure_aliases;
+	NameIndex measure_aliases;
 	for (auto &expr : config.measures_expression_list) {
-		measure_aliases.insert(expr->GetAlias().GetIdentifierName());
-	}
-	auto measure_names = symbols.qualifying;
-	for (auto &alias : measure_aliases) {
-		measure_names.insert(alias);
+		measure_aliases.Add(expr->GetAlias(), 0);
 	}
 	for (auto &expr : config.measures_expression_list) {
-		HoistInputReferences(expr, measure_names, measure_aliases, input_refs);
+		HoistInputReferences(expr, symbols.qualifying, measure_aliases, input_refs);
 	}
 }
 
@@ -609,22 +605,27 @@ struct MatchRecognizeReportedNames {
 	std::vector<Identifier> leading;
 };
 
-//! Taken before hoisting rewrites where the partitioning is computed, so the names are the ones the
-//! query wrote. Only a plain reference to a column of the input names one - an expression is not a
-//! column of the output to begin with - and a column named twice is still reported once.
+//! Taken before hoisting rewrites where the partitioning is computed. Only a plain reference to a
+//! column of the input names one - an expression is not a column of the output to begin with - and a
+//! column named twice is still reported once.
 static MatchRecognizeReportedNames CollectReportedNames(const MatchRecognizeConfig &config,
-                                                        const identifier_set_t &input_columns) {
+                                                        const NameIndex &input_columns) {
 	MatchRecognizeReportedNames reported;
+	const auto input_column = [&](const ParsedExpression &expr) -> NameMatch {
+		if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
+			return {};
+		}
+		const auto &names = expr.Cast<ColumnRefExpression>().ColumnNames();
+		return input_columns.Find(names.back(), expr.CaseOfPart(names.size() - 1));
+	};
 	for (auto &expr : config.partition_expressions) {
-		reported.partitions.push_back(expr->GetName());
+		const auto column = expr->GetAlias().empty() ? input_column(*expr) : NameMatch {};
+		reported.partitions.push_back(column ? Identifier(column.name) : expr->GetName());
 	}
 	const auto add_leading = [&](const ParsedExpression &expr) {
-		if (expr.GetExpressionType() != ExpressionType::COLUMN_REF) {
-			return;
-		}
-		const auto &column = expr.Cast<ColumnRefExpression>().GetColumnName();
-		if (input_columns.contains(column) && !absl::c_linear_search(reported.leading, column)) {
-			reported.leading.push_back(column);
+		if (const auto column = input_column(expr);
+		    column && !absl::c_linear_search(reported.leading, column.name)) {
+			reported.leading.emplace_back(column.name);
 		}
 	};
 	for (auto &expr : config.partition_expressions) {
@@ -888,7 +889,7 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecogn
 		std::unique_ptr<ParsedExpression> condition;
 		if (config.define_auto) {
 			condition =
-			    std::make_unique<CastExpression>(LogicalType::BOOLEAN, std::make_unique<ColumnRefExpression>(Identifier(symbol)));
+			    std::make_unique<CastExpression>(LogicalType::BOOLEAN, ColumnRefExpression::Listed(Identifier(symbol)));
 		} else {
 			condition = std::make_unique<CastExpression>(LogicalType::BOOLEAN, ConstantExpression::Boolean(true));
 		}
@@ -937,13 +938,13 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	auto bound_input = input_binder->Bind(*ref.input);
 	// what the columns are called is what the bind context says, not what the table ref bind reports
 	irs::containers::FlatHashSet<std::string> taken_names;
-	identifier_set_t input_columns;
+	NameIndex input_columns;
 	identifier_set_t input_tables;
 	for (auto &binding : input_binder->bind_context.GetBindingsList()) {
 		input_binder->NoteStar(*binding);
 		input_tables.insert(binding->GetAlias());
 		for (auto &name : binding->GetColumnNames()) {
-			input_columns.insert(name);
+			input_columns.Add(name, 0);
 			taken_names.insert(name.GetIdentifierName());
 		}
 		for (auto &name : binding->GetColumnDisplayNames()) {
@@ -1117,7 +1118,7 @@ BoundStatement Binder::Bind(MatchRecognizeRef &ref) {
 	// earlier one.
 	for (idx_t i = 0; i < ref.config->measures_expression_list.size(); i++) {
 		auto &expr = ref.config->measures_expression_list[i];
-		measures.bind_state.alias_map[expr->GetAlias()] = i;
+		measures.bind_state.alias_map.Set(expr->GetAlias(), i);
 		measures.bind_state.original_expressions.push_back(expr->Copy());
 	}
 

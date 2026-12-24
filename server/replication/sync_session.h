@@ -46,6 +46,7 @@
 #include "catalog/oid.h"
 #include "catalog/progress.h"
 #include "catalog/session.h"
+#include "network/cancel_registry.h"
 #include "pg/connection_context.h"
 #include "replication/publisher_session.h"
 
@@ -133,7 +134,6 @@ class SyncSession {
   bool Query(std::string_view sql, irs::pg::Result* result = nullptr);
   bool SyncOne(SyncTable& table, uint64_t lsn, bool binary);
   bool SetupApplyConnection();
-  void FinishApply();
   void Fail(const irs::pg::SqlErrorData& error);
   void Fail(int errcode, std::string message);
   void ApplyFailed(irs::pg::SqlErrorData error);
@@ -153,6 +153,7 @@ class SyncSession {
   ReplicationTarget _target;
   irs::pg::Connection _publisher;
   std::optional<duckdb::Connection> _conn;
+  network::CancelToken _token;
   ConnectionContext* _connection_ctx = nullptr;
   std::atomic<bool> _disable_requested{false};
   std::atomic<bool> _transient{false};

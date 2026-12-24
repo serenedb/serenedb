@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -101,6 +102,18 @@ std::unique_ptr<QueryNode> WithResultNames(std::unique_ptr<QueryNode> rows,
   return SelectNode::AllOf(std::move(from));
 }
 
+std::unique_ptr<QueryNode> FieldsOf(std::unique_ptr<QueryNode> rows,
+                                    const LogicalType& type) {
+  const Identifier table{"0_rows"};
+  const Identifier row{"0_row"};
+  auto from = TableOf(std::move(rows), table);
+  from->column_name_alias.push_back(row);
+  auto fields = std::make_unique<StarExpression>();
+  fields->ExpressionMutable() = std::make_unique<CastExpression>(
+    type, std::make_unique<ColumnRefExpression>(row, table));
+  return SelectNode::Of(std::move(fields), std::move(from));
+}
+
 std::unique_ptr<QueryNode> WithOrdinality(std::unique_ptr<QueryNode> rows) {
   auto number = std::make_unique<WindowExpression>(
     QualifiedName{Identifier{RowNumberFun::Name}});
@@ -127,13 +140,13 @@ std::vector<LogicalType> TypesOf(const BoundStatement& query,
 Identifier NameByAlias(const FunctionDefinition& function,
                        const TableFunctionRef& ref,
                        std::vector<Identifier>& names) {
-  if (function.result.size() != 1 || ref.alias.empty() ||
-      !ref.column_name_alias.empty() || names.empty()) {
+  const bool is_named = absl::c_any_of(
+    function.result, [](const auto& column) { return !column.name.empty(); });
+  if (function.type == FunctionDefinition::Type::TableMacro || is_named ||
+      ref.alias.empty() || !ref.column_name_alias.empty() || names.empty()) {
     return {};
   }
-  return function.result.front().name.empty()
-           ? std::exchange(names.front(), ref.alias)
-           : ref.alias;
+  return std::exchange(names.front(), ref.alias);
 }
 
 void PlaceArguments(ExpressionBinder& binder, QueryNode& body,
@@ -169,7 +182,8 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
 }
 
 UnfoldedQuery Binder::UnfoldRoutine(
-  FunctionExpression& call, std::span<const Object* const> overloads) {
+  TableFunctionRef& ref, std::span<const Object* const> overloads) {
+  auto& call = ref.function->Cast<FunctionExpression>();
   const auto location = call.GetQueryLocation().CursorPosition();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
   if (!chosen.error.empty()) {
@@ -199,9 +213,12 @@ UnfoldedQuery Binder::UnfoldRoutine(
   auto& arguments = chosen.arguments;
   const auto parameters = BindParameters(function, arguments);
   ExpressionBinder binder{*this, context};
-  if (&body_scope != scope) {
+  const bool own_scope = &body_scope != scope;
+  const bool own_names = own_scope || !IsMacro(definition);
+  if (own_names) {
     binder.FoldArguments(arguments);
-    if (NeedCaller(binder, body_scope, arguments)) {
+    if (own_scope ? NeedCaller(binder, body_scope, arguments)
+                  : binder.RunsOutside(arguments)) {
       const Identifier name{function.header.name};
       const Identifier values{
         absl::StrCat(DummyBinding::VALUES_NAME,
@@ -215,6 +232,7 @@ UnfoldedQuery Binder::UnfoldRoutine(
       auto rows = std::make_unique<TableFunctionRef>();
       rows->function = std::move(inner);
       rows->alias = name;
+      rows->in_select_list = ref.in_select_list;
       return {
         .function = &function,
         .node = RowsBeside(std::move(lifted), std::move(rows), name),
@@ -236,7 +254,8 @@ UnfoldedQuery Binder::UnfoldRoutine(
     if (body.expression) {
       node = OneRowOf(std::move(node));
     } else {
-      values = binder.BindTableMacroArguments(*node, *parameters, arguments);
+      values = binder.BindTableMacroArguments(body_scope, *node, *parameters,
+                                              arguments);
     }
   } else {
     auto value = body.expression->Copy();
@@ -261,6 +280,9 @@ UnfoldedQuery Binder::UnfoldRoutine(
       return result;
     }
   }
+  if (!IsMacro(definition)) {
+    binder.KeepArguments(arguments);
+  }
   PlaceArguments(binder, *node, caller);
   if (values) {
     const Identifier rows{"0_macro_body"};
@@ -274,11 +296,19 @@ UnfoldedQuery Binder::UnfoldRoutine(
 
 BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
                                    std::span<const Object* const> overloads) {
-  auto unfolded =
-    UnfoldRoutine(ref.function->Cast<FunctionExpression>(), overloads);
+  auto unfolded = UnfoldRoutine(ref, overloads);
   const auto& function = *unfolded.function;
   const auto& definition = function.As<FunctionDefinition>();
-  if (ref.with_ordinality == OrdinalityType::WITH_ORDINALITY) {
+  const bool returns_row = !ref.in_select_list &&
+                           definition.result.size() == 1 &&
+                           IsRowType(definition.result.front().type);
+  if (returns_row && unfolded.scope) {
+    unfolded.node = FieldsOf(std::move(unfolded.node),
+                             definition.result.front().type);
+  }
+  const bool with_ordinality =
+    ref.with_ordinality == OrdinalityType::WITH_ORDINALITY;
+  if (with_ordinality) {
     unfolded.node = WithOrdinality(std::move(unfolded.node));
   }
 
@@ -289,28 +319,41 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
       child->allow_procedure_call = allow_procedure_call;
       return child->BindNode(*unfolded.node);
     }
-    child->cte_barrier = unfolded.scope.get() != scope;
+    child->cte_barrier =
+      unfolded.scope.get() != scope || !IsMacro(definition);
     child->Enter(*unfolded.scope);
-    return InBody(function, [&] { return child->BindNode(*unfolded.node); });
+    auto rows =
+      InBody(function, [&] { return child->BindNode(*unfolded.node); });
+    for (auto& source : rows.sources) {
+      source.key.clear();
+    }
+    return rows;
   }();
   if (unfolded.scope && definition.security_definer &&
       ReadsAsAnother(*unfolded.scope)) {
     query.plan = std::make_unique<LogicalSecureView>(function.header.name,
                                                      std::move(query.plan));
   }
-  auto types = TypesOf(query, definition);
-  query.plan =
-    CastLogicalOperatorToTypes(query.types, types, std::move(query.plan));
-  query.types = std::move(types);
-  const auto column = NameByAlias(definition, ref, query.names);
+  Identifier column;
+  if (!returns_row) {
+    auto types = TypesOf(query, definition);
+    query.plan =
+      CastLogicalOperatorToTypes(query.types, types, std::move(query.plan));
+    query.types = std::move(types);
+    column = NameByAlias(definition, ref, query.names);
+  }
   const auto index = query.plan->GetRootIndex();
-  bind_context.AddSubquery(
+  auto& binding = bind_context.AddSubquery(
     index,
     ref.alias.empty() ? Identifier{absl::StrCat("unnamed_query", index.index)}
                       : ref.alias,
     ref.column_name_alias, query);
+  binding.row_is_value =
+    query.types.size() == 1 && !with_ordinality && !returns_row &&
+    (ref.in_select_list ||
+     definition.type != FunctionDefinition::Type::TableMacro);
   if (!column.empty()) {
-    bind_context.AddColumnAlias(index, column, 0);
+    binding.AddColumnAlias(column, 0);
   }
   MoveCorrelatedExpressions(*child);
   return query;

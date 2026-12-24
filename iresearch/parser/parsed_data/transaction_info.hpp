@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <string>
 
 namespace duckdb {
@@ -55,6 +56,7 @@ struct TransactionInfo {
     TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER;
   TransactionIsolationLevel isolation_level =
     TransactionIsolationLevel::TRANSACTION_DEFAULT_ISOLATION;
+  std::optional<bool> deferrable;
 };
 
 }  // namespace duckdb

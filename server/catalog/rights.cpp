@@ -236,8 +236,14 @@ constexpr StatementRequirement RequirementOf(StatementRule rule) {
 }
 
 std::string_view DeniedNoun(const Object& object) {
-  const auto kind = object.header.kind;
-  return kind == Kind::Server ? RightsOf(kind).noun : NounOf(object);
+  switch (const auto kind = object.header.kind) {
+    case Kind::Server:
+      return RightsOf(kind).noun;
+    case Kind::PragmaFunction:
+      return "function";
+    default:
+      return NounOf(object);
+  }
 }
 
 AclMode OptionsOf(std::span<const Grant> grants, Oid role) {

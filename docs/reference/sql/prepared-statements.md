@@ -72,7 +72,7 @@ Using the CLI client, the statement is executed as follows.
 
 ### Declared Parameter Types
 
-`PREPARE name(type, ...)` declares the types of the positional parameters `$1`, `$2`, and so on. `EXECUTE` converts each argument to the declared type and fails when an argument cannot be converted. A declared type keeps no modifier: `NUMERIC(5, 2)` declares `NUMERIC` and `TIMESTAMP(0)` declares `TIMESTAMP`, so the argument is not rounded to it. Declared parameters count toward the arguments `EXECUTE` expects, even when the query does not use them, and `EXECUTE` with a different number of arguments fails. Parameters without a declared type get their type from the query.
+`PREPARE name(type, ...)` declares the types of the positional parameters `$1`, `$2`, and so on. `EXECUTE` converts each argument to the declared type and fails when an argument cannot be converted. A declared type keeps no modifier: `NUMERIC(5, 2)` declares `NUMERIC` and `TIMESTAMP(0)` declares `TIMESTAMP`, so the argument is not rounded to it. Declared parameters count toward the arguments `EXECUTE` expects, even when the query does not use them, and `EXECUTE` with a different number of arguments fails. Parameters without a declared type get their type from the query, and `EXECUTE` converts text, numbers and times to it, so `1.4` becomes `1` for an `INTEGER` parameter. A `NUMERIC` parameter keeps all digits of its argument. With an argument that cannot be converted, the statement is planned for the argument's own type, and `EXECUTE` fails when that would change the types of the result columns.
 
 <SqlLogicTest id="reference/sql/prepared-statements/example_011" />
 
@@ -89,7 +89,7 @@ An execution of a prepared statement skips parsing, and it runs the plan the sta
 - **Values.** The values the index takes over are read at execution, so one plan serves them all: the query vector, a full-text query, the conditions the index answers, `LIMIT` and `OFFSET`. A parameter in a condition the index cannot answer, one that is itself an operand of `AND` or `OR`, and any parameter of a statement that calls `ts_dict_agg` or `ts_offsets` is planned with its value, on every execution.
 - **Functions.** A statement that calls a function whose value holds for the whole query, such as `now()`, is planned on every execution.
 
-An `EXECUTE` whose values do not have the parameters' types plans the statement again for that execution: `[1, 1]` is an `INTEGER[]` and `2` an `INTEGER`. Declare the parameters with those types or cast the values; client drivers that send typed parameters are not affected.
+An `EXECUTE` with a value that keeps its own type, such as an `INTEGER` for a `NUMERIC` parameter, plans the statement again for that execution. Declare the parameter's type or cast the value; client drivers that send typed parameters are not affected.
 
 <SqlLogicTest id="reference/sql/prepared-statements/example_010" />
 

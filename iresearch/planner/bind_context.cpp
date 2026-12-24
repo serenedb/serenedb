@@ -24,12 +24,14 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <iterator>
 #include <ranges>
 #include <span>
 #include <string_view>
 #include <tuple>
 
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
@@ -37,8 +39,14 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/planner/operator/logical_cross_product.hpp"
+#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "iresearch/planner/operator/logical_join.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -94,16 +102,70 @@ std::string InQuotes(const QualifiedColumnName& column) {
     });
 }
 
+std::vector<SpelledColumn> OtherSpellings(const StarExpression& star,
+                                          std::span<const StarItem> items) {
+  std::vector<SpelledColumn> found;
+  if ((star.ExcludeList().empty() && star.ReplaceList().empty() &&
+       star.RenameList().empty()) ||
+      absl::c_none_of(items, [](const StarItem& item) {
+        return HasCapital(item.column);
+      })) {
+    return found;
+  }
+  irs::containers::FlatHashMap<std::string, std::vector<const StarItem*>>
+    by_letters;
+  by_letters.reserve(items.size());
+  for (const auto& item : items) {
+    by_letters[absl::AsciiStrToLower(item.column)].push_back(&item);
+  }
+  const auto find = [&](const QualifiedColumnName& written) {
+    const auto known = by_letters.find(std::string_view{written.column});
+    if (known == by_letters.end()) {
+      return;
+    }
+    const Identifier* name = nullptr;
+    bool is_ambiguous = false;
+    for (const auto* item : known->second) {
+      if (written.table.empty()
+            ? item->is_merged
+            : !item->table.empty() && !item->table.EndsWith(written.table)) {
+        continue;
+      }
+      if (item->column == written.column) {
+        return;
+      }
+      is_ambiguous |= name && *name != item->column;
+      name = &item->column;
+    }
+    if (is_ambiguous) {
+      ThrowAmbiguousName(written.column, star.GetQueryLocation());
+    }
+    if (name) {
+      found.emplace_back(written, *name);
+    }
+  };
+  absl::c_for_each(star.ExcludeList(), find);
+  for (const auto& [column, _] : star.ReplaceList()) {
+    find(QualifiedColumnName{column});
+  }
+  for (const auto& [column, _] : star.RenameList()) {
+    find(column);
+  }
+  return found;
+}
+
 class StarList final {
  public:
-  explicit StarList(const StarExpression& star) : _star{star} {}
+  StarList(const StarExpression& star, std::span<const StarItem> items)
+    : _star{star}, _items{items} {}
 
-  bool Excludes(const QualifiedName& table, const Identifier& column) {
+  bool Excludes(const StarItem& item) {
     const auto& excluded = _star.ExcludeList();
     if (excluded.empty()) {
       return false;
     }
-    const auto entry = excluded.find(QualifiedColumnName{table, column});
+    const auto entry =
+      excluded.find(QualifiedColumnName{item.table, item.column});
     if (entry == excluded.end()) {
       return false;
     }
@@ -111,13 +173,13 @@ class StarList final {
     return true;
   }
 
-  [[nodiscard]] bool Add(const QualifiedName& table, const Identifier& column,
-                         ColumnSource source,
+  [[nodiscard]] bool Add(const StarItem& item, ColumnSource source,
                          std::unique_ptr<ParsedExpression> expression) {
     bool is_named = false;
     const auto& replaced = _star.ReplaceList();
     if (!replaced.empty()) {
-      if (const auto entry = replaced.find(column); entry != replaced.end()) {
+      if (const auto entry = replaced.find(item.column);
+          entry != replaced.end()) {
         is_named = true;
         if (!_replaced.insert(&entry->first).second) {
           return is_named;
@@ -132,7 +194,8 @@ class StarList final {
     }
     const auto& renamed = _star.RenameList();
     if (!renamed.empty()) {
-      const auto entry = renamed.find(QualifiedColumnName{table, column});
+      const auto entry =
+        renamed.find(QualifiedColumnName{item.table, item.column});
       if (entry != renamed.end()) {
         is_named = true;
         expression->SetAlias(entry->second);
@@ -144,11 +207,16 @@ class StarList final {
     return is_named;
   }
 
-  std::vector<StarColumn> Finish(
-    absl::FunctionRef<std::vector<std::string>()> candidates) && {
+  std::vector<StarColumn> Finish() && {
     const auto missing = [&](std::string_view list, std::string name,
                              const Identifier& column) {
-      auto names = candidates();
+      std::vector<std::string> names;
+      names.reserve(_items.size());
+      for (const auto& item : _items) {
+        names.emplace_back(
+          item.binding ? item.binding->GetColumnDisplayNames()[item.position]
+                       : item.column);
+      }
       absl::c_sort(names);
       names.erase(std::unique(names.begin(), names.end()), names.end());
       THROW_SQL_ERROR(
@@ -181,25 +249,86 @@ class StarList final {
 
  private:
   const StarExpression& _star;
+  std::span<const StarItem> _items;
   std::vector<StarColumn> _columns;
   irs::containers::FlatHashSet<const QualifiedColumnName*> _excluded;
   irs::containers::FlatHashSet<const Identifier*> _replaced;
 };
 
+std::unique_ptr<ParsedExpression> RowIdOf(const Binding& binding) {
+  if (binding.GetBindingType() != BindingType::TABLE) {
+    return nullptr;
+  }
+  const auto& table = binding.Cast<TableBinding>();
+  const auto row_id = table.RowIdColumn();
+  if (!row_id.IsValid()) {
+    return nullptr;
+  }
+  const auto known = table.virtual_columns.find(row_id.GetIndex());
+  if (known == table.virtual_columns.end()) {
+    return nullptr;
+  }
+  const auto& name = known->second.name;
+  column_t position = 0;
+  return binding.TryGetBindingIndex(name, position) &&
+             position == row_id.GetIndex()
+           ? std::make_unique<ColumnRefExpression>(name,
+                                                   binding.GetBindingAlias())
+           : nullptr;
+}
+
+bool Pads(const LogicalOperator& op, idx_t side) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
+      return true;
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
+      const auto type = op.Cast<LogicalJoin>().join_type;
+      return type == JoinType::OUTER ||
+             type == (side == 0 ? JoinType::RIGHT : JoinType::LEFT);
+    }
+    default:
+      return false;
+  }
+}
+
+struct PaddedSide {
+  bool has_table = false;
+  std::unique_ptr<LogicalOperator>* plan = nullptr;
+};
+
+PaddedSide FindPaddedSide(LogicalOperator& op, TableIndex table) {
+  StackDepth::Check();
+  if (absl::c_linear_search(op.GetTableIndex(), table)) {
+    return {.has_table = true};
+  }
+  for (idx_t i = 0; i < op.children.size(); ++i) {
+    auto side = FindPaddedSide(*op.children[i], table);
+    if (side.has_table) {
+      if (!side.plan && Pads(op, i)) {
+        side.plan = &op.children[i];
+      }
+      return side;
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 std::unique_ptr<ParsedExpression> MergedColumn(const UsingColumnSet& set) {
   if (!set.primary.table.empty()) {
-    return std::make_unique<ColumnRefExpression>(set.primary.name,
-                                                 set.primary.table);
+    return ColumnRefExpression::Resolved(set.primary.name, set.primary.table);
   }
   auto coalesce =
     std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_COALESCE);
   auto& children = coalesce->GetChildrenMutable();
   children.reserve(set.columns.size());
   for (const auto& column : set.columns) {
-    children.push_back(
-      std::make_unique<ColumnRefExpression>(column.name, column.table));
+    children.push_back(ColumnRefExpression::Resolved(column.name, column.table));
   }
   return coalesce;
 }
@@ -246,6 +375,64 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
                     CURSOR_POS(location.CursorPosition()));
   }
   return result;
+}
+
+bool BindContext::Knows(const Identifier& column) const {
+  return absl::c_any_of(bindings_list,
+                        [&](const auto& binding) {
+                          return binding->HasMatchingBinding(column);
+                        }) ||
+         (binder.macro_binding &&
+          binder.macro_binding->HasMatchingBinding(column));
+}
+
+Identifier BindContext::OtherSpelling(const SoughtColumn& sought,
+                                      QueryLocation location,
+                                      const QualifiedNameView& table) {
+  Identifier name;
+  if (sought.name_case == NameCase::Exact) {
+    return name;
+  }
+  optional_ptr<UsingColumnSet> set;
+  bool is_ambiguous = false;
+  for (const auto& binding : bindings_list) {
+    const auto& alias = binding->GetBindingAlias();
+    if (!table.name.empty() && !alias.EndsWith(table)) {
+      continue;
+    }
+    const auto match = binding->OtherSpelling(sought);
+    if (match && !HasCapital(match.name)) {
+      return Identifier{match.name};
+    }
+    is_ambiguous |= match.is_ambiguous;
+    if (!match || name == match.name) {
+      continue;
+    }
+    Identifier other{match.name};
+    const auto merged = GetUsingBinding(other, alias);
+    is_ambiguous |= !name.empty() && (!merged || merged != set);
+    if (name.empty()) {
+      name = std::move(other);
+      set = merged;
+    }
+  }
+  if (is_ambiguous) {
+    ThrowAmbiguousName(sought.name, location);
+  }
+  return name;
+}
+
+FoundColumn BindContext::FindColumn(const SoughtColumn& sought,
+                                    QueryLocation location) {
+  if (const auto table = GetMatchingBinding(sought, location)) {
+    return {.table = table, .name = *table->NameOf(sought)};
+  }
+  auto name = OtherSpelling(sought, location);
+  if (name.empty()) {
+    return {};
+  }
+  const auto table = GetMatchingBinding({.name = name}, location);
+  return {.table = table, .name = std::move(name)};
 }
 
 std::vector<std::reference_wrapper<Binding>> BindContext::GetMatchingBindings(
@@ -517,6 +704,35 @@ Identifier BindContext::GetColumnDisplayName(
   return Identifier{binding->NameInTree(binding->GetBindingIndex(name))};
 }
 
+Identifier BindContext::ShownName(const ParsedExpression& item,
+                                  Identifier written) {
+  if (!item.GetAlias().empty()) {
+    return item.GetAlias();
+  }
+  switch (item.GetExpressionType()) {
+    case ExpressionType::COLUMN_REF:
+      return GetColumnDisplayName(item.Cast<ColumnRefExpression>());
+    case ExpressionType::STRUCT_EXTRACT:
+      return Identifier{item.GetColumnName()};
+    default:
+      return written;
+  }
+}
+
+ColumnSource BindContext::SourceOf(const ColumnRefExpression& column) {
+  const std::span<const Identifier> parts{column.ColumnNames()};
+  if (parts.size() < 2) {
+    return {};
+  }
+  const auto& name = parts.back();
+  const auto table = GetBinding(
+    QualifiedNameView{parts.first(parts.size() - 1)}, {.name = name});
+  column_t position = 0;
+  return table && table->TryGetBindingIndex(name, position)
+           ? table->SourceOf(position)
+           : ColumnSource{};
+}
+
 BindResult BindContext::BindColumn(ColumnRefExpression& colref, idx_t depth) {
   const std::span<const Identifier> parts{colref.ColumnNames()};
   const QualifiedNameView table{parts.first(parts.size() - 1)};
@@ -569,30 +785,83 @@ std::unique_ptr<ColumnRefExpression> BindContext::PositionToColumn(
   return column;
 }
 
-std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
-  StarList list{star};
-  const bool is_written = star.node != 0;
+std::vector<StarColumn> BindContext::ApplyLists(
+  const StarExpression& star, std::span<const StarItem> items,
+  std::span<const Identifier> path) {
+  const StarExpression* spelled = &star;
+  std::unique_ptr<ParsedExpression> copy;
+  if (auto others = OtherSpellings(star, items); !others.empty()) {
+    copy = star.Copy();
+    auto& with_names = copy->Cast<StarExpression>();
+    with_names.SetNamesInLists(others);
+    spelled = &with_names;
+    if (auto recorder = binder.GetRecorder(); recorder && star.node != 0) {
+      for (const auto& [written, name] : others) {
+        recorder->NameInList(star.node, written, name);
+      }
+    }
+  }
   const bool tracks = binder.TracksSources();
+  StarList list{*spelled, items};
+  for (const auto& item : items) {
+    const auto note = [&] {
+      if (item.merged) {
+        NoteRead(*item.merged);
+      } else if (item.binding) {
+        binder.NoteRead(*item.binding, item.position);
+      }
+    };
+    if (list.Excludes(item)) {
+      note();
+      continue;
+    }
+    if (item.is_merged) {
+      continue;
+    }
+    ColumnSource source;
+    std::unique_ptr<ParsedExpression> expression;
+    if (!item.binding) {
+      source.name = item.column;
+      std::vector<Identifier> names{path.begin(), path.end()};
+      names.push_back(item.column);
+      expression = std::make_unique<ColumnRefExpression>(std::move(names));
+    } else if (source = item.binding->PassOn(item.position, tracks);
+               !item.merged) {
+      expression = ColumnRefExpression::Resolved(item.column, item.table);
+    } else {
+      source.name = item.merged->name;
+      source.key = item.column == source.name ? Identifier{} : item.column;
+      expression = MergedColumn(*item.merged);
+    }
+    if (list.Add(item, std::move(source), std::move(expression))) {
+      note();
+    }
+  }
+  return std::move(list).Finish();
+}
+
+std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
+  std::vector<StarItem> items;
   const auto add_table = [&](const Binding& table, bool skip_merged) {
-    if (is_written) {
+    if (star.node != 0) {
       binder.NoteStar(table);
     }
     const auto& alias = table.GetBindingAlias();
-    for (idx_t i = 0; i < table.GetColumnCount(); ++i) {
-      if (!table.ShownByStar(i)) {
-        continue;
-      }
-      const auto& column = table.GetColumnNames()[i];
-      if (list.Excludes(alias, column)) {
-        binder.NoteRead(table, i);
-        continue;
-      }
-      if (skip_merged && GetUsingBinding(column, alias)) {
-        continue;
-      }
-      if (list.Add(alias, column, table.PassOn(i, tracks),
-                   std::make_unique<ColumnRefExpression>(column, alias))) {
-        binder.NoteRead(table, i);
+    const auto& names = table.GetColumnNames();
+    const auto* relation =
+      star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
+        ? &table.Cast<TableBinding>()
+        : nullptr;
+    for (idx_t i = 0; i < names.size(); ++i) {
+      if (table.ShownByStar(i) &&
+          !(relation && relation->columns[i].generated)) {
+        items.push_back({
+          .table = alias,
+          .column = names[i],
+          .binding = &table,
+          .position = i,
+          .is_merged = skip_merged && GetUsingBinding(names[i], alias),
+        });
       }
     }
   };
@@ -603,19 +872,15 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       });
     const auto& known =
       listed == set.columns.end() ? set.columns.front() : *listed;
-    if (list.Excludes(known.table, known.name)) {
-      NoteRead(set);
-      return;
-    }
     const auto table = GetBinding(known.table, {.name = known.name});
     SDB_ASSERT(table);
-    auto source = table->PassOn(table->GetBindingIndex(known.name), tracks);
-    source.name = set.name;
-    source.key = known.name == set.name ? Identifier{} : known.name;
-    if (list.Add(known.table, known.name, std::move(source),
-                 MergedColumn(set))) {
-      NoteRead(set);
-    }
+    items.push_back({
+      .table = known.table,
+      .column = known.name,
+      .binding = table.get(),
+      .position = table->GetBindingIndex(known.name),
+      .merged = &set,
+    });
   };
 
   const auto require_from = [&] {
@@ -647,45 +912,37 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
         add_table(*table, true);
       }
     }
-    return std::move(list).Finish([&] {
-      std::vector<std::string> names;
-      for (const auto& table : bindings_list) {
-        absl::c_transform(
-          table->GetColumnDisplayNames(), std::back_inserter(names),
-          [](const Identifier& name) { return name.GetIdentifierName(); });
-      }
-      return names;
-    });
+    return ApplyLists(star, items, {});
   }
 
   const QualifiedName relation{star.RelationName()};
   optional_ptr<Binding> binding = FindNearest(relation).only;
-  bool is_struct = false;
+  FoundColumn column;
   if (!binding) {
     binding = FindInScopes([&](BindContext& scope) {
-      auto found = scope.GetBinding(relation);
-      if (!found) {
-        found = scope.GetMatchingBinding({.name = relation.name},
-                                         star.GetQueryLocation());
-        is_struct = static_cast<bool>(found);
+      auto table = scope.GetBinding(relation);
+      if (!table) {
+        column = scope.FindColumn(
+          {.name = relation.name, .name_case = star.CaseOfPart(0)},
+          star.GetQueryLocation());
+        table = column.table;
       }
-      return found;
+      return table;
     });
   }
   if (!binding) {
     require_from();
     NotFound(relation).Throw();
   }
-  if (!is_struct) {
+  if (!column.table) {
     add_table(*binding, false);
-    return std::move(list).Finish([&] {
-      return IdentifiersToStrings(binding->GetColumnDisplayNames());
-    });
+    return ApplyLists(star, items, {});
   }
-  const auto position = binding->GetBindingIndex(relation.name);
+  const auto position = binding->GetBindingIndex(column.name);
   binder.NoteRead(*binding, position);
-  if (auto recorder = binder.GetRecorder()) {
+  if (auto recorder = binder.GetRecorder(); recorder && star.node != 0) {
     recorder->Star(star.node);
+    recorder->Name(star.node, 0, column.name);
   }
   const auto& type = binding->GetColumnTypes()[position];
   if (type.id() != LogicalTypeId::STRUCT) {
@@ -694,27 +951,13 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
                             star.ToString(), "\" because it is not a struct"),
                     CURSOR_POS(star.GetQueryLocation().CursorPosition()));
   }
-  const auto& fields = StructType::GetChildTypes(type);
-  auto parts = binding->GetBindingAlias().Parts();
-  parts.push_back(relation.name);
-  for (const auto& [field, field_type] : fields) {
-    if (list.Excludes({}, field)) {
-      continue;
-    }
-    auto names = parts;
-    names.push_back(field);
-    std::ignore =
-      list.Add({}, field, {.name = field},
-               std::make_unique<ColumnRefExpression>(std::move(names)));
+  const QualifiedName no_table;
+  for (const auto& [field, _] : StructType::GetChildTypes(type)) {
+    items.push_back({.table = no_table, .column = field});
   }
-  return std::move(list).Finish([&] {
-    std::vector<std::string> names;
-    names.reserve(fields.size());
-    for (const auto& [field, field_type] : fields) {
-      names.push_back(field.GetIdentifierName());
-    }
-    return names;
-  });
+  auto path = binding->GetBindingAlias().Parts();
+  path.push_back(std::move(column.name));
+  return ApplyLists(star, items, path);
 }
 
 void BindContext::GetTypesAndNames(
@@ -776,7 +1019,8 @@ void NameColumns(BoundStatement& statement, const ColumnNames& names) {
 }
 
 ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
-                             std::span<const Identifier> column_aliases) {
+                             std::span<const Identifier> column_aliases,
+                             idx_t more_columns) {
   idx_t used = 0;
   for (idx_t i = 0; i < names.bound.size() && used < column_aliases.size();
        ++i) {
@@ -789,23 +1033,24 @@ ColumnNames AliasColumnNames(std::string_view table, ColumnNames names,
     }
     ++used;
   }
-  if (used != column_aliases.size()) {
+  if (const auto count = used + more_columns; column_aliases.size() > count) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-      ERR_MSG("table ", table, " has ", used, " columns available but ",
+      ERR_MSG("table \"", table, "\" has ", count, " columns available but ",
               column_aliases.size(), " columns specified"));
   }
   return names;
 }
 
-void BindContext::AddSubquery(TableIndex index, const Identifier& alias,
-                              const std::vector<Identifier>& column_aliases,
-                              BoundStatement& subquery) {
+Binding& BindContext::AddSubquery(TableIndex index, const Identifier& alias,
+                                  const std::vector<Identifier>& column_aliases,
+                                  BoundStatement& subquery) {
   auto& binding = AddBinding(std::make_unique<Binding>(
     BindingType::BASE, alias, subquery.types,
     AliasColumnNames(alias, NamesOf(subquery), column_aliases), index));
   binding.sources = std::move(subquery.sources);
   binder.NotePositions(binding, column_aliases.size());
+  return binding;
 }
 
 void BindContext::AddGenericBinding(TableIndex index, const Identifier& alias,
@@ -813,14 +1058,6 @@ void BindContext::AddGenericBinding(TableIndex index, const Identifier& alias,
                                     const std::vector<LogicalType>& types) {
   AddBinding(std::make_unique<Binding>(BindingType::BASE, alias, types,
                                        ColumnNames{.bound = names}, index));
-}
-
-void BindContext::AddColumnAlias(TableIndex index,
-                                 const Identifier& column_alias,
-                                 column_t column_index) {
-  const auto binding = GetBinding(index);
-  SDB_ASSERT(binding);
-  binding.get_mutable()->AddColumnAlias(column_alias, column_index);
 }
 
 optional_ptr<CTEBinding> BindContext::GetCTEBinding(const QualifiedName& name) {
@@ -857,6 +1094,53 @@ void BindContext::AddContext(BindContext other) {
   for (auto& [column, sets] : other.using_columns) {
     using_columns[column].insert(sets.begin(), sets.end());
   }
+  plans.append_range(other.plans);
+  absl::c_move(other.row_marks, std::back_inserter(row_marks));
+}
+
+std::unique_ptr<ParsedExpression> BindContext::PresenceOf(
+  const Binding& table, ExpressionBinder* reader) {
+  const bool reads_rows = !reader || reader->ReadsRows();
+  if (auto row_id = RowIdOf(table)) {
+    return reads_rows || reader->MatchesGroup(*row_id) ? std::move(row_id)
+                                                       : nullptr;
+  }
+  if (!reads_rows) {
+    return nullptr;
+  }
+  static const Identifier kIsThere{absl::StrCat(kHiddenColumn, "is_there")};
+  const auto index = table.GetIndex();
+  auto mark = absl::c_find_if(
+    row_marks, [&](const RowMark& known) { return known.table == index; });
+  if (mark == row_marks.end()) {
+    PaddedSide side;
+    for (auto* plan : plans) {
+      side = FindPaddedSide(*plan, index);
+      if (side.has_table) {
+        break;
+      }
+    }
+    if (!side.plan) {
+      return nullptr;
+    }
+    const auto added = binder.GenerateTableIndex();
+    std::vector<std::unique_ptr<Expression>> values;
+    values.push_back(
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
+    auto row = std::make_unique<LogicalProjection>(added, std::move(values));
+    row->children.push_back(
+      std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
+    *side.plan =
+      LogicalCrossProduct::Create(std::move(*side.plan), std::move(row));
+    Identifier alias{absl::StrCat(kHiddenColumn, "rows", added.index)};
+    AddBinding(std::make_unique<Binding>(
+                 BindingType::BASE, QualifiedName{alias},
+                 std::vector<LogicalType>{LogicalType::BOOLEAN},
+                 ColumnNames{.bound = {kIsThere}}, added))
+      .star_is_list = true;
+    mark = row_marks.insert(row_marks.end(), {index, std::move(alias)});
+  }
+  return ColumnRefExpression::Resolved(kIsThere, QualifiedName{mark->alias});
 }
 
 std::vector<QualifiedName> BindContext::GetBindingAliases() const {

@@ -26,11 +26,11 @@
 #include <iresearch/execution/physical_plan_generator.hpp>
 #include <iresearch/execution/row_id_deduplicator.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/parsed_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/operator/logical_merge_into.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/storage/table_storage_info.hpp>
-#include <iresearch/utils/containers/node_hash_set.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -42,12 +42,21 @@
 #include "catalog/object.h"
 #include "catalog/oid.h"
 #include "catalog/relation.h"
+#include "catalog/view.h"
 #include "connector/relation_column.hpp"
+#include "search/conflict_target.h"
 
 namespace sdb::connector {
 
 struct RelationKey {
+  struct Computed {
+    const duckdb::ParsedExpression* expression = nullptr;
+    const duckdb::LogicalType* type = nullptr;
+  };
+
   std::vector<uint32_t> columns;
+  std::vector<Computed> computed;
+  const duckdb::ParsedExpression* predicate = nullptr;
   catalog::Oid constraint = 0;
   bool primary = false;
   bool deferred = false;
@@ -80,6 +89,9 @@ std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation);
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation);
 std::vector<RelationKey> KeysOf(const catalog::Relation& relation);
+std::vector<RelationKey> ArbitersOf(const catalog::CatalogView& view,
+                                    const catalog::Object& table,
+                                    const search::ConflictTarget& target);
 std::vector<const catalog::Object*> TriggersOf(
   const catalog::Relation& relation);
 std::vector<duckdb::ColumnSegmentInfo> SegmentsOf(
@@ -91,7 +103,7 @@ bool UpdatesInPlace(duckdb::ClientContext& context,
                     std::span<const duckdb::PhysicalIndex> columns);
 ConflictReplace ReplaceOnConflict(
   duckdb::ClientContext& context, const catalog::Relation& relation,
-  const irs::containers::NodeHashSet<duckdb::column_t>& key,
+  std::span<const uint32_t> key,
   std::span<const duckdb::PhysicalIndex> columns);
 std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(
   duckdb::ClientContext& context, catalog::Oid table,

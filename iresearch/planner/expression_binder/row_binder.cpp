@@ -35,6 +35,24 @@
 #include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
+namespace {
+
+std::unique_ptr<Expression> BindWith(Binder& binder,
+                                     const sdb::catalog::Object& relation,
+                                     const ParsedExpression& expression,
+                                     const LogicalType& type,
+                                     RowBinder::Clause clause) {
+  std::vector<ColumnIndex> read;
+  auto value = expression.Copy();
+  binder.AddRows(relation, read).PointToColumns(value);
+  RowBinder row{binder, binder.context, clause};
+  if (type.id() != LogicalTypeId::ANY) {
+    row.target_type = type;
+  }
+  return InBody(relation, [&] { return row.BindOverRow(value); });
+}
+
+}  // namespace
 
 BindResult RowBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expression, idx_t depth,
@@ -90,15 +108,19 @@ std::unique_ptr<Expression> RowBinder::BindOfRow(
   const sdb::catalog::Object& relation, const ParsedExpression& expression,
   const LogicalType& type, Clause clause) {
   const auto binder = BinderToRun(context, scope);
-  binder->Scope().unchecked = true;
-  std::vector<ColumnIndex> read;
-  auto value = expression.Copy();
-  binder->AddRows(relation, read).PointToColumns(value);
-  RowBinder row{*binder, context, clause};
-  if (type.id() != LogicalTypeId::ANY) {
-    row.target_type = type;
+  if (clause.stored) {
+    binder->Enter(RunsIn(*binder, binder->View().PlaceOf(relation)));
   }
-  return InBody(relation, [&] { return row.BindOverRow(value); });
+  return BindWith(*binder, relation, expression, type, clause);
+}
+
+std::unique_ptr<Expression> RowBinder::BindUnchecked(
+  ClientContext& context, const sdb::catalog::Object& relation,
+  const ParsedExpression& expression, const LogicalType& type, Clause clause) {
+  const auto binder = Binder::CreateBinder(context);
+  binder->Enter(RunsIn(*binder, binder->View().PlaceOf(relation)));
+  binder->Scope().unchecked = true;
+  return BindWith(*binder, relation, expression, type, clause);
 }
 
 }  // namespace duckdb

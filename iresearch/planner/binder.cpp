@@ -233,6 +233,7 @@ BoundStatement Binder::Bind(TableRef& ref) {
     result.plan = std::make_unique<LogicalSample>(std::move(ref.sample),
                                                   std::move(result.plan));
   }
+  bind_context.SetPlan(*result.plan);
   return result;
 }
 
@@ -522,11 +523,19 @@ void Binder::NoteText(const ConstantExpression& constant) {
 
 void Binder::NoteCaller(ParsedExpression& argument) const {
   if (argument.scope == 0) {
-    argument.scope = static_cast<uint16_t>(
-      std::min<uint32_t>(scope->number, NamedText::kFarScope));
+    argument.scope = std::min<uint32_t>(scope->number, NamedText::kFarScope);
   }
   ParsedExpressionIterator::EnumerateChildren(
     argument, [&](ParsedExpression& child) { NoteCaller(child); });
+}
+
+std::unique_ptr<ParsedExpression> Binder::KeepBound(
+  std::unique_ptr<Expression> value, optional_ptr<const ExpressionBinder> owner,
+  idx_t depth) {
+  auto& kept = global_binder_state->bound_macro_arguments;
+  Identifier name{absl::StrCat("0_macro_bound_", kept.size())};
+  kept.emplace(name, BoundMacroArgument{std::move(value), owner, depth});
+  return ColumnRefExpression::MacroArgument(std::move(name));
 }
 
 const NamedText* Binder::KnownText(std::string_view text,

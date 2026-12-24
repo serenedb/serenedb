@@ -907,6 +907,9 @@ RemoteKeys IcebergSession::RenewKeys(RemoteCall& call,
   Keep(call, {.path = path, .table = std::move(table)});
   absl::MutexLock lock{&_mutex};
   const auto& keys = absl::c_find_if(_storage, At(path))->keys;
+  for (const auto& given : keys) {
+    given->WaitWithRenewal();
+  }
   const auto* renewed = FindLike(keys, seen);
   return renewed            ? *renewed
          : keys.size() == 1 ? keys.front()
@@ -940,9 +943,10 @@ catalog::CommitResult IcebergSession::Commit(RemoteCall& call) {
   bool sent = false;
   absl::Cleanup partly = [&] {
     if (sent) {
-      call.session.WarnUser(
-        absl::StrCat("server \"", call.server.header.name,
-                     "\" has already made other changes of this transaction"));
+      call.session.WarnUserNoThrow(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG("server \"", call.server.header.name,
+                "\" has already made other changes of this transaction")));
     }
   };
   const auto outcome = Send(call, sent);

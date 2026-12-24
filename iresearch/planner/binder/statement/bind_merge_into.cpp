@@ -108,16 +108,16 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
       if (auto recorder = GetRecorder()) {
         recorder->Star(target.node);
       }
-      if (rows.source.size() != target.listed.size()) {
+      const auto writable = target.Writable();
+      if (rows.source.size() != writable.size()) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("Data provided for UPDATE did not match column count in "
                   "table - expected ",
-                  target.listed.size(), " columns but got ",
-                  rows.source.size()));
+                  writable.size(), " columns but got ", rows.source.size()));
       }
-      set.columns.reserve(target.listed.size());
-      for (const auto column : target.listed) {
+      set.columns.reserve(writable.size());
+      for (const auto column : writable) {
         set.columns.push_back(target.names.bound[column]);
       }
     }
@@ -140,7 +140,7 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
   };
   BindAssignments(*action.update_info, target, rows.get, nullptr, assigned);
   result.update_column_count = result.columns.size();
-  RequireCalls(target, result.columns);
+  RequireIndexCalls(target, result.columns);
   result.update_is_del_and_insert =
     BindUpdatedRow(target, rows.get, rows.returns_rows, assigned);
 }
@@ -148,7 +148,17 @@ void Binder::BindMergeUpdate(MergeIntoAction& action, const MergeRows& rows,
 void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
                              BoundMergeIntoAction& result) {
   const auto& target = rows.target;
-  RequireCalls(target, nullptr);
+  RequireIndexCalls(target, nullptr);
+  if (rows.inserts_checked && !target.source) {
+    SDB_ASSERT(rows.source.size() == target.rows.size());
+    result.expressions.reserve(rows.source.size());
+    for (const auto& column : rows.source) {
+      auto value = column.expression->Copy();
+      result.expressions.push_back(
+        rows.Project(InsertBinder{*this, context}.Bind(value)));
+    }
+    return;
+  }
   if (action.column_order == InsertColumnOrder::INSERT_BY_NAME) {
     SDB_ASSERT(action.insert_columns.empty());
     action.insert_columns.reserve(rows.source.size());
@@ -156,17 +166,41 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
       action.insert_columns.push_back(column.source.name);
     }
   }
-  RowIndexes indexes;
-  const auto columns = BindInsertColumns(target, action.insert_columns,
-                                         action.default_values, indexes);
-  if (action.expressions.empty() && !action.default_values) {
+  const bool whole_source =
+    action.expressions.empty() && !action.default_values;
+  if (whole_source) {
     action.expressions.reserve(rows.source.size());
     for (const auto& column : rows.source) {
       action.expressions.push_back(column.expression->Copy());
     }
   }
-  CheckInsertCount(target, columns.size(), action.expressions.size(),
-                   !action.insert_columns.empty());
+  const auto columns = [&] -> std::vector<uint32_t> {
+    if (!action.insert_columns.empty()) {
+      return BindInsertColumns(target, action.insert_columns);
+    }
+    if (action.default_values) {
+      return {};
+    }
+    if (whole_source && rows.inserts_checked) {
+      if (auto recorder = GetRecorder()) {
+        recorder->Star(target.node);
+      }
+      SDB_ASSERT(rows.source.size() == target.rows.size());
+      return target.rows;
+    }
+    if (const auto given = action.expressions.size(),
+        writable = target.Writable().size();
+        whole_source && given != writable && given != target.listed.size()) {
+      target.RefuseValues(writable, given);
+    }
+    return ColumnsOfValues(
+      target, action.expressions.size(), [&](size_t value) {
+        return action.expressions[value]->GetExpressionType() ==
+               ExpressionType::VALUE_DEFAULT;
+      });
+  }();
+  CheckInsertCount(target, columns.size(), action.expressions.size());
+  auto indexes = IndexesOf(target, columns);
   if (!rows.inserts_checked) {
     RequireColumns(target, AclMode::Insert, columns);
   }
@@ -283,13 +317,10 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     deletes ? AclMode::Delete : AclMode::NoRights);
   const auto target =
     target_binder->TargetOf(scan, *node.target, "merge into");
-  if (!sdb::connector::TriggersOf(target.relation).empty() &&
-      !global_binder_state->trigger_expanded_tables.contains(
-        std::get<sdb::catalog::LocalRelation>(target.relation)
-          .object->header.oid)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("MERGE INTO is not supported on tables with triggers"));
+  if (!inserts_checked) {
+    if (auto expanded = TryExpandTriggers(node, target)) {
+      return std::move(*expanded);
+    }
   }
 
   auto source_binder = CreateBinder(context, this);
@@ -301,6 +332,19 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
     }
     source_columns =
       source_binder->bind_context.ColumnsOfStar(StarExpression{});
+  }
+  if (has_action([](const MergeIntoAction& action) {
+        return action.column_order == InsertColumnOrder::INSERT_BY_NAME;
+      })) {
+    std::vector<Identifier> names;
+    names.reserve(source_columns.size());
+    for (auto& column : source_columns) {
+      names.push_back(std::move(column.source.name));
+    }
+    names = SpellLike(target.names.bound, std::move(names));
+    for (size_t i = 0; i < names.size(); ++i) {
+      source_columns[i].source.name = std::move(names[i]);
+    }
   }
 
   auto merge = std::make_unique<LogicalMergeInto>(
@@ -412,13 +456,11 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   if (node.returning_list.empty()) {
     return CountOf(std::move(merge));
   }
-  virtual_column_map_t virtual_columns;
-  virtual_columns.emplace(VIRTUAL_COLUMN_START,
-                          TableColumn{"merge_action", LogicalType::VARCHAR});
+  const auto index = merge->table_index;
   auto returned = target.RowColumns();
   auto result = BindReturning(std::move(node.returning_list),
-                              WrittenRows(node, target, merge->table_index,
-                                          returned, std::move(virtual_columns)));
+                              WrittenRows(node, target, index, returned));
+  ReturnVirtual(node, target, index, returned, result);
   result.plan->AddChild(std::move(merge));
   return result;
 }

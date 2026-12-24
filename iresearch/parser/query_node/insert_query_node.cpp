@@ -20,14 +20,16 @@ InsertQueryNode::InsertQueryNode()
 namespace {
 
 std::string OnConflictToString(const OnConflictInfo &conflict_info) {
-	const bool has_target = !conflict_info.indexed_columns.empty();
+	const bool has_target = !conflict_info.target.empty();
 	const auto *set_info = conflict_info.set_info.get();
 	D_ASSERT(!set_info || conflict_info.action_type == OnConflictAction::UPDATE);
 	D_ASSERT(!set_info || set_info->columns.size() == set_info->expressions.size());
 	const bool has_set_condition = set_info && set_info->condition;
 	return absl::StrCat(
-	    " ON CONFLICT ", has_target ? "(" : "",
-	    absl::StrJoin(conflict_info.indexed_columns, ", ", SQLIdentifierFormatter()), has_target ? ")" : "",
+	    " ON CONFLICT", has_target ? " (" : "",
+	    absl::StrJoin(conflict_info.target, ", ",
+	                  [](std::string *out, const auto &part) { absl::StrAppend(out, part->ToString()); }),
+	    has_target ? ")" : "",
 	    conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
@@ -45,17 +47,14 @@ std::string InsertQueryNode::ToString() const {
 	const bool or_replace_shorthand_set =
 	    on_conflict_info && on_conflict_info->action_type == OnConflictAction::REPLACE;
 	const bool has_conflict = !or_replace_shorthand_set && on_conflict_info;
-	auto values_list = GetValuesList();
-	D_ASSERT(default_values == (!values_list && !select_statement));
+	D_ASSERT(default_values == !select_statement);
 	return absl::StrCat(cte_map.ToString(), "INSERT", or_replace_shorthand_set ? " OR REPLACE" : "", " INTO ",
 	                    qualified_name.ToString(), alias.empty() ? "" : " AS ",
 	                    alias.empty() ? std::string() : SQLIdentifier::ToString(alias),
 	                    column_order == InsertColumnOrder::INSERT_BY_NAME ? " BY NAME" : "",
 	                    columns.empty() ? "" : " (", absl::StrJoin(columns, ", ", SQLIdentifierFormatter()),
 	                    columns.empty() ? " " : ") ",
-	                    values_list        ? values_list->ValuesToString()
-	                    : select_statement ? select_statement->ToString()
-	                                       : "DEFAULT VALUES",
+	                    select_statement ? select_statement->ToString() : "DEFAULT VALUES",
 	                    has_conflict ? OnConflictToString(*on_conflict_info) : std::string(),
 	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
 }
@@ -89,7 +88,7 @@ bool InsertQueryNode::Equals(const QueryNode *other_p) const {
 		return false;
 	}
 	return OnConflictInfo::Equals(on_conflict_info, other.on_conflict_info) &&
-	       ParsedExpression::ListEquals(returning_list, other.returning_list);
+	       ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
@@ -116,32 +115,11 @@ std::unique_ptr<QueryNode> InsertQueryNode::Copy() const {
 }
 
 optional_ptr<ExpressionListRef> InsertQueryNode::GetValuesList() const {
-	if (!select_statement) {
+	if (!select_statement || select_statement->node->type != QueryNodeType::SELECT_NODE ||
+	    !select_statement->node->cte_map.map.empty()) {
 		return nullptr;
 	}
-	if (select_statement->node->type != QueryNodeType::SELECT_NODE) {
-		return nullptr;
-	}
-	auto &node = select_statement->node->Cast<SelectNode>();
-	if (node.where_clause || node.qualify || node.having) {
-		return nullptr;
-	}
-	if (!node.cte_map.map.empty()) {
-		return nullptr;
-	}
-	if (!node.groups.grouping_sets.empty()) {
-		return nullptr;
-	}
-	if (node.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
-		return nullptr;
-	}
-	if (node.select_list.size() != 1 || node.select_list[0]->GetExpressionType() != ExpressionType::STAR) {
-		return nullptr;
-	}
-	if (!node.from_table || node.from_table->type != TableReferenceType::EXPRESSION_LIST) {
-		return nullptr;
-	}
-	return &node.from_table->Cast<ExpressionListRef>();
+	return select_statement->node->Cast<SelectNode>().GetValuesList();
 }
 
 } // namespace duckdb

@@ -177,7 +177,7 @@ FROM (VALUES (10)) t(x) MATCH_RECOGNIZE (
 # a lambda parameter inside one must not be mistaken for a variable the match could be scoped to
 query
 SELECT s FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
-    ORDER BY x MEASURES sum(list_transform([{'a': x}], lambda A: A.A)[1]) AS s PATTERN (A+)
+    ORDER BY x MEASURES sum(list_transform([{'A': x}], lambda A: A.A)[1]) AS s PATTERN (A+)
  DEFINE A AS true)
 ----
 3

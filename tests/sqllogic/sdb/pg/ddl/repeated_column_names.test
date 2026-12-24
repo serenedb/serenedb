@@ -110,7 +110,7 @@ query
 SELECT pg_get_viewdef('rcn_taken_v'::regclass) AS def, sql FROM sdb_views() WHERE database_name = current_database() AND view_name = 'rcn_taken_v';
 ----
 def	sql
-SELECT 1 AS id, 2 AS id_2, 3 AS id_1;	CREATE VIEW public.rcn_taken_v (id, id_2, id_1) AS SELECT 1 AS id, 2 AS id, 3 AS id_1;
+SELECT 1 AS id, 2 AS id_2, 3 AS id_1;	CREATE VIEW public.rcn_taken_v AS SELECT 1 AS id, 2 AS id_2, 3 AS id_1;
 
 
 # Outputs without a name.

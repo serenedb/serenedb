@@ -8,6 +8,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
+#include <optional>
 
 namespace duckdb {
 
@@ -272,10 +273,10 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiv
 		}
 	};
 
-	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
+	std::optional<AggregateStates> states(std::in_place, aggr.function, aggr.GetFunctionData(), statef, count,
+	                                      allocator);
 	WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count, row_idx, frames, [&](idx_t rid) {
 		data_ptr_t agg_state = fdata[rid];
-		aggr.function.GetStateInitCallback()(state_input, &agg_state, 1);
 
 		//	Reset the DISTINCT hash table
 		row_set.clear();
@@ -306,8 +307,8 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext &context, const WindowNaiv
 	aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result, count, 0);
 
 	//	Destruct the result aggregates
+	states.reset();
 	if (aggr.function.HasStateDestructorCallback()) {
-		aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, count);
 		allocator.Destroy();
 	}
 }

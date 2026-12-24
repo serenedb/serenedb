@@ -129,28 +129,6 @@ std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(ExpressionState
 	return std::move(result);
 }
 
-struct StateVector {
-	StateVector(idx_t count_p, const BoundAggregateExpression &aggr_p)
-	    : count(count_p), aggr(aggr_p), state_vector(Vector(LogicalType::POINTER, count_p)) {
-	}
-
-	~StateVector() { // NOLINT
-		// destroy objects within the aggregate states
-		if (initialized_count != 0 && aggr.Function().HasStateDestructorCallback()) {
-			ArenaAllocator allocator(Allocator::DefaultAllocator());
-			AggregateInputData aggr_input_data(aggr, allocator);
-			aggr.Function().GetStateDestructorCallback()(state_vector, aggr_input_data, initialized_count);
-		}
-	}
-
-	idx_t count;
-	//! The number of states that have been initialized so far. The vector holds uninitialized memory until then,
-	//! so an exception during initialization must not leave the destructor reading it as state pointers.
-	idx_t initialized_count = 0;
-	const BoundAggregateExpression &aggr;
-	Vector state_vector;
-};
-
 struct FinalizeValueFunctor {
 	template <class T>
 	static void HistogramFinalize(T value, Vector &result, idx_t offset) {
@@ -288,18 +266,14 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	auto list_entries = UnifiedVectorFormat::GetData<list_entry_t>(lists_data);
 
 	// state_buffer holds the state for each list of this chunk
-	AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-	idx_t size = aggr.Function().GetStateSizeCallback()(state_input);
+	const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
 	auto state_buffer = std::make_unique_for_overwrite<data_t[]>(size * count);
 
 	// state vector for initialize and finalize
-	StateVector state_vector(count, aggr);
-	auto states = FlatVector::GetDataMutable<data_ptr_t>(state_vector.state_vector);
-	for (idx_t i = 0; i < count; i++) {
-		states[i] = state_buffer.get() + size * i;
-	}
-	aggr.Function().GetStateInitCallback()(state_input, states, count);
-	state_vector.initialized_count = count;
+	Vector state_vector(LogicalType::POINTER, count);
+	SetStateAddresses(state_vector, state_buffer.get(), size, count);
+	const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(), state_vector, count, allocator);
+	auto states = FlatVector::GetData<data_ptr_t>(state_vector);
 
 	// state vector of STANDARD_VECTOR_SIZE holds the pointers to the states
 	Vector state_vector_update = Vector(LogicalType::POINTER);
@@ -374,7 +348,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 
 	if (IS_AGGR) {
 		// finalize all the aggregate states
-		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
+		aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data, result, count, 0);
 		if (!allocator.IsEmpty()) {
 			result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(local_state.arena)));
 		}
@@ -387,56 +361,56 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		switch (key_type.InternalType()) {
 		case PhysicalType::BOOL:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, bool>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::UINT8:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint8_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::UINT16:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint16_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::UINT32:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint32_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::UINT64:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, uint64_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::INT8:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int8_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::INT16:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int16_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::INT32:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int32_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::INT64:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, int64_t>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::FLOAT:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, float>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::DOUBLE:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor, double>(
-			    result, state_vector.state_vector, count, state);
+			    result, state_vector, count, state);
 			break;
 		case PhysicalType::VARCHAR:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeStringValueFunctor, string_t,
-			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
+			                                               OwningStringMap<idx_t>>(result, state_vector,
 			                                                                       count, state);
 			break;
 		default:
 			FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeGenericValueFunctor, string_t,
-			                                               OwningStringMap<idx_t>>(result, state_vector.state_vector,
+			                                               OwningStringMap<idx_t>>(result, state_vector,
 			                                                                       count, state);
 			break;
 		}

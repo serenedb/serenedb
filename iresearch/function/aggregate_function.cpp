@@ -19,6 +19,28 @@ AggregateFunctionUnbindInput::AggregateFunctionUnbindInput(const BoundAggregateE
 AggregateFunctionUnbindInput::~AggregateFunctionUnbindInput() {
 }
 
+void SetStateAddresses(Vector &addresses, data_ptr_t states, idx_t state_size, idx_t count) {
+	auto writer = FlatVector::Writer<data_ptr_t>(addresses, count);
+	for (idx_t i = 0; i < count; i++) {
+		writer.WriteValue(states + i * state_size);
+	}
+}
+
+AggregateStates::AggregateStates(const BoundAggregateFunction &function, optional_ptr<FunctionData> bind_data,
+                                 Vector &addresses, idx_t count, ArenaAllocator &allocator)
+    : function(function), bind_data(bind_data), addresses(addresses), count(count), allocator(allocator) {
+	AggregateStateInput state_input(function, bind_data.get());
+	function.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
+}
+
+AggregateStates::~AggregateStates() {
+	if (count == 0 || !function.HasStateDestructorCallback()) {
+		return;
+	}
+	AggregateInputData aggr_input_data(function, bind_data, allocator);
+	function.GetStateDestructorCallback()(addresses, aggr_input_data, count);
+}
+
 std::unique_ptr<BaseStatistics> AggregateFunction::PropagateInputValueStats(ClientContext &context,
                                                                        BoundAggregateExpression &expr,
                                                                        AggregateStatisticsInput &input) {

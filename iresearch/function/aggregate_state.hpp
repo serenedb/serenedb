@@ -99,6 +99,25 @@ private:
 	std::unique_ptr<FunctionLocalState> owned_state;
 };
 
+void SetStateAddresses(Vector &addresses, data_ptr_t states, idx_t state_size, idx_t count);
+
+class AggregateStates {
+public:
+	AggregateStates(const BoundAggregateFunction &function, optional_ptr<FunctionData> bind_data, Vector &addresses,
+	                idx_t count, ArenaAllocator &allocator);
+	~AggregateStates();
+
+	AggregateStates(const AggregateStates &) = delete;
+	AggregateStates &operator=(const AggregateStates &) = delete;
+
+private:
+	const BoundAggregateFunction &function;
+	const optional_ptr<FunctionData> bind_data;
+	Vector &addresses;
+	const idx_t count;
+	ArenaAllocator &allocator;
+};
+
 struct AggregateUnaryInput {
 	AggregateUnaryInput(AggregateInputData &input_p, const ValidityMask &input_mask_p)
 	    : input(input_p), input_mask(input_mask_p), input_idx(0) {

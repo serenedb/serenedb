@@ -2266,20 +2266,16 @@ SourceResultType RadixPartitionedHashTable::GetData(ExecutionContext &context, D
 			for (idx_t i = 0; i < op.aggregates.size(); i++) {
 				D_ASSERT(op.aggregates[i]->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE);
 				auto &aggr = op.aggregates[i]->Cast<BoundAggregateExpression>();
-				AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-				auto aggr_state =
-				    std::make_unique_for_overwrite<data_t[]>(aggr.Function().GetStateSizeCallback()(state_input));
-				data_ptr_t state_ptr = aggr_state.get();
-				aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
+				const auto state_size = aggr.Function().GetStateSize(aggr.BindInfo().get());
+				auto aggr_state = std::make_unique_for_overwrite<data_t[]>(state_size);
+				Vector state_vector(LogicalType::POINTER, 1);
+				SetStateAddresses(state_vector, aggr_state.get(), state_size, 1);
+				const AggregateStates states(aggr.Function(), aggr.BindInfo().get(), state_vector, 1, allocator);
 
 				AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-				Vector state_vector(Value::POINTER(CastPointerToValue(aggr_state.get())), count_t(1));
 				auto &agg_result = chunk.data[null_groups.size() + i];
 				aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data, agg_result, 1, 0);
 				FlatVector::SetSize(agg_result, count_t(1));
-				if (aggr.Function().HasStateDestructorCallback()) {
-					aggr.Function().GetStateDestructorCallback()(state_vector, aggr_input_data, 1);
-				}
 			}
 			// Place the grouping values (all the groups of the grouping_set condensed into a single value)
 			// Behind the null groups + aggregates

@@ -72,7 +72,7 @@ CREATE TABLE uesf_default (k INT PRIMARY KEY, v INT DEFAULT 2.6, n VARCHAR COLLA
 
 
 statement ok
-INSERT INTO uesf_default VALUES (1);
+INSERT INTO uesf_default (k) VALUES (1);
 
 
 query

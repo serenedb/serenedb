@@ -708,7 +708,7 @@ Every distance has an optional parameter `max` and every similarity an optional 
 - From `min` on a similarity is exact, a smaller one is returned as 0.
 - `NULL`, the default, sets no limit.
 
-A comparison with a bound needs no limit of its own: `WHERE levenshtein_distance(a, b) <= 2` is as fast as with `max := 2`.
+A comparison with one bound needs no limit of its own: `WHERE levenshtein_distance(a, b) <= 2` is as fast as with `max := 2`. A range does: write `levenshtein_distance(a, b, 3) BETWEEN 1 AND 3`.
 
 ### Edit Distance
 
@@ -810,8 +810,8 @@ Queries written for other systems can keep these names. If any argument is `NULL
 | :--- | :--- |
 | `levenshtein(s1, s2)`, `editdist3(s1, s2)` | `levenshtein_distance(s1, s2)` |
 | `levenshtein(s1, s2, ins_cost, del_cost, sub_cost)` | `edit_distance` with these costs |
-| `levenshtein_less_equal(s1, s2, max_d)` | `levenshtein_distance(s1, s2, max_d)`, but a negative `max_d` sets no limit |
-| `levenshtein_less_equal(s1, s2, ins_cost, del_cost, sub_cost, max_d)` | `edit_distance` with these costs and this limit, but a negative `max_d` sets no limit |
+| `levenshtein_less_equal(s1, s2, max_d)` | `levenshtein_distance(s1, s2, max_d)`, but there is no limit when `max_d` is negative or one of the strings is empty |
+| `levenshtein_less_equal(s1, s2, ins_cost, del_cost, sub_cost, max_d)` | `edit_distance` with these costs and this limit, but there is no limit when `max_d` is negative or one of the strings is empty |
 | `damerau_levenshtein(s1, s2)` | `damerau_levenshtein_distance(s1, s2)` |
 | `hamming(s1, s2)`, `mismatches(s1, s2)` | `hamming_distance(s1, s2)`, but an empty string is an error |
 | `jaccard(s1, s2)` | `jaccard_similarity(s1, s2)`, but an empty string is an error |

@@ -181,7 +181,7 @@ const UnifiedVectorFormat* Given(const DataChunk& args,
   return omitted ? nullptr : &arguments[i];
 }
 
-template<bool kNegativeIsUnlimited = false>
+template<bool kPostgres = false>
 const uint64_t* ReadLimits(const irs::DistanceBatch& batch,
                            const UnifiedVectorFormat* max, Limits& limits) {
   if (!max) {
@@ -189,11 +189,13 @@ const uint64_t* ReadLimits(const irs::DistanceBatch& batch,
   }
   ForEachRow(batch, [&](idx_t row) {
     const auto limit = ValueAt<int64_t>(*max, row);
-    if (!kNegativeIsUnlimited && limit && *limit < 0) {
+    if (!kPostgres && limit && *limit < 0) {
       ThrowInvalidInput(kNegativeMax);
     }
-    limits[row] =
-      limit && *limit >= 0 ? static_cast<uint64_t>(*limit) : kNoLimit;
+    const bool is_limited =
+      limit && *limit >= 0 &&
+      !(kPostgres && (batch.a[row].Empty() || batch.b[row].Empty()));
+    limits[row] = is_limited ? static_cast<uint64_t>(*limit) : kNoLimit;
   });
   return limits.data();
 }
@@ -212,9 +214,12 @@ struct Edits {
     if (ReachEverything()) {
       return;
     }
+    const bool only_replaces = costs.insertion == irs::kNotAllowed &&
+                               costs.deletion == irs::kNotAllowed &&
+                               costs.substitution != irs::kNotAllowed;
     ForEachRow(batch, [&](idx_t row) {
       if (distances[row] == irs::kImpossible) {
-        ThrowInvalidInput(kUnreachable);
+        ThrowInvalidInput(only_replaces ? kHammingUnequal : kUnreachable);
       }
     });
   }

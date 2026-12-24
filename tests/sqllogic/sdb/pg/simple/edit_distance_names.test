@@ -45,13 +45,19 @@ characters	bytes	swapped	swapped_bytes	lcs	lcs_bytes	hamming_bytes	jaccard_bytes
 statement error
 SELECT hamming_distance('é', 'ab', 0)
 ----
-db error: ERROR: the allowed edits can't turn one string into the other
+db error: ERROR: Mismatch Function: Strings must be of equal length!
 
 
 statement error
 SELECT hamming_similarity(s, 'ab') FROM (VALUES ('ab'), ('abc')) v(s)
 ----
-db error: ERROR: the allowed edits can't turn one string into the other
+db error: ERROR: Mismatch Function: Strings must be of equal length!
+
+
+statement error
+SELECT edit_distance('ab', 'abc', ins_cost := NULL, del_cost := NULL)
+----
+db error: ERROR: Mismatch Function: Strings must be of equal length!
 
 
 statement error
@@ -88,7 +94,7 @@ rows	levenshtein	damerau	lcs	osa	jaro	winkler	jaccard	own_similarity
 3000	0	0	0	0	0	0	0	0
 
 query
-SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein(s, t) <> levenshtein_distance(s, t)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein(s, t) <> damerau_levenshtein_distance(s, t)) AS damerau, count(*) FILTER (WHERE levenshtein(s, t, 2, 3, 4) <> edit_distance(s, t, NULL, 2, 3, 4)) AS costs, count(*) FILTER (WHERE levenshtein_less_equal(s, t, most) <> levenshtein_distance(s, t, most)) AS limited, count(*) FILTER (WHERE s <> '' AND t <> '' AND jaccard(nullif(s, ''), nullif(t, '')) <> jaccard_similarity(s, t)) AS jaccard, count(*) FILTER (WHERE length(s) = length(t) AND s <> '' AND hamming(CASE WHEN length(s) = length(t) THEN nullif(s, '') END, t) <> hamming_distance(CASE WHEN length(s) = length(t) THEN s END, t)) AS hamming FROM scores
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein(s, t) <> levenshtein_distance(s, t)) AS levenshtein, count(*) FILTER (WHERE damerau_levenshtein(s, t) <> damerau_levenshtein_distance(s, t)) AS damerau, count(*) FILTER (WHERE levenshtein(s, t, 2, 3, 4) <> edit_distance(s, t, NULL, 2, 3, 4)) AS costs, count(*) FILTER (WHERE s <> '' AND t <> '' AND levenshtein_less_equal(s, t, most) <> levenshtein_distance(s, t, most)) AS limited, count(*) FILTER (WHERE s <> '' AND t <> '' AND jaccard(nullif(s, ''), nullif(t, '')) <> jaccard_similarity(s, t)) AS jaccard, count(*) FILTER (WHERE length(s) = length(t) AND s <> '' AND hamming(CASE WHEN length(s) = length(t) THEN nullif(s, '') END, t) <> hamming_distance(CASE WHEN length(s) = length(t) THEN s END, t)) AS hamming FROM scores
 ----
 rows	levenshtein	damerau	costs	limited	jaccard	hamming
 3000	0	0	0	0	0	0

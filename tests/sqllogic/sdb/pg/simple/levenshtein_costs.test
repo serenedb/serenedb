@@ -25,6 +25,12 @@ null_cost	null_text	null_limit	no_limit	no_cost_limit	equal	not_equal
 NULL	NULL	NULL	3	4	0	1
 
 query
+SELECT levenshtein_less_equal('', 'abcdef', 2) AS inserted, levenshtein_less_equal('abcdef', '', 2) AS deleted, levenshtein_less_equal('', '', 0) AS both_empty, levenshtein_less_equal('', 'abcdef', 2, 3, 1, 4) AS insert_costs, levenshtein_less_equal('abcdef', '', 2, 3, 1, 4) AS delete_costs
+----
+inserted	deleted	both_empty	insert_costs	delete_costs
+6	6	0	12	18
+
+query
 SELECT levenshtein_less_equal(s, t, length(s) / 4) AS quarter_of_the_length, levenshtein(s, t, 1, 1, 2147483647) AS never_replaced FROM (VALUES ('kitten', 'sitting'), ('extensive', 'exhaustive')) v(s, t)
 ----
 quarter_of_the_length	never_replaced
@@ -46,14 +52,17 @@ db error: ERROR: edit costs must be between 0 and 2147483647
 statement ok
 CREATE TABLE edits AS SELECT i, s, CASE WHEN i % 4 = 0 THEN 'Bahnhofstrasse 12, 8001 Zürich' WHEN i % 4 = 1 THEN s WHEN i % 4 = 2 THEN replace(s, '1', 'ü') ELSE left(s, i % 50) || 'x' || substr(s, i % 50) END AS t FROM (SELECT i, CASE i % 7 WHEN 0 THEN 'Bahnhofstrasse ' || i WHEN 1 THEN 'Zürich ' || i WHEN 2 THEN repeat('дом и сад ', i % 90) || i WHEN 3 THEN repeat('0123456789 ', i % 130) || i WHEN 4 THEN i::VARCHAR WHEN 5 THEN '' ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(3000) r(i))
 
+statement ok
+CREATE MACRO limited(distance, most, s, t) AS CASE WHEN s = '' OR t = '' THEN distance ELSE least(distance, most + 1) END
+
 query
-SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 0) <> least(levenshtein(s, t), 1)) AS up_to_0, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 2) <> least(levenshtein(s, t), 3)) AS up_to_2, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 20) <> least(levenshtein(s, t), 21)) AS up_to_20, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 90) <> least(levenshtein(s, t), 91)) AS up_to_90, count(*) FILTER (WHERE levenshtein_less_equal(s, t, i % 100) <> least(levenshtein(s, t), i % 100 + 1)) AS by_row, count(*) FILTER (WHERE levenshtein_less_equal(s, 'Zürich 1000', 3) <> least(levenshtein(s, 'Zürich 1000'), 4)) AS constant FROM edits
+SELECT count(*) AS rows, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 0) <> limited(levenshtein(s, t), 0, s, t)) AS up_to_0, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 2) <> limited(levenshtein(s, t), 2, s, t)) AS up_to_2, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 20) <> limited(levenshtein(s, t), 20, s, t)) AS up_to_20, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 90) <> limited(levenshtein(s, t), 90, s, t)) AS up_to_90, count(*) FILTER (WHERE levenshtein_less_equal(s, t, i % 100) <> limited(levenshtein(s, t), i % 100, s, t)) AS by_row, count(*) FILTER (WHERE levenshtein_less_equal(s, 'Zürich 1000', 3) <> limited(levenshtein(s, 'Zürich 1000'), 3, s, 'Zürich 1000')) AS constant FROM edits
 ----
 rows	up_to_0	up_to_2	up_to_20	up_to_90	by_row	constant
 3000	0	0	0	0	0	0
 
 query
-SELECT count(*) FILTER (WHERE levenshtein(s, t, 3, 3, 3) <> 3 * levenshtein(s, t)) AS equal_costs, count(*) FILTER (WHERE levenshtein(s, t, 2, 5, 4) <> levenshtein(t, s, 5, 2, 4)) AS mirrored, count(*) FILTER (WHERE levenshtein(s, t, 2, 5, 7) <> levenshtein(s, t, 2, 5, 700)) AS never_replaced, count(*) FILTER (WHERE levenshtein(s, t, 1, 1, 2) - levenshtein(s, t) NOT BETWEEN 0 AND levenshtein(s, t)) AS bounded, count(*) FILTER (WHERE levenshtein(s, 'Zürich 1000', 2, 1, 1) <> levenshtein('Zürich 1000', s, 1, 2, 1)) AS constant, count(*) FILTER (WHERE levenshtein(s, t, 1 + i % 3, 2, 2) <> CASE i % 3 WHEN 0 THEN levenshtein(s, t, 1, 2, 2) WHEN 1 THEN levenshtein(s, t, 2, 2, 2) ELSE levenshtein(s, t, 3, 2, 2) END) AS costs_by_row, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 2, 3, 4, 30) <> least(levenshtein(s, t, 2, 3, 4), 31)) AS limited FROM edits
+SELECT count(*) FILTER (WHERE levenshtein(s, t, 3, 3, 3) <> 3 * levenshtein(s, t)) AS equal_costs, count(*) FILTER (WHERE levenshtein(s, t, 2, 5, 4) <> levenshtein(t, s, 5, 2, 4)) AS mirrored, count(*) FILTER (WHERE levenshtein(s, t, 2, 5, 7) <> levenshtein(s, t, 2, 5, 700)) AS never_replaced, count(*) FILTER (WHERE levenshtein(s, t, 1, 1, 2) - levenshtein(s, t) NOT BETWEEN 0 AND levenshtein(s, t)) AS bounded, count(*) FILTER (WHERE levenshtein(s, 'Zürich 1000', 2, 1, 1) <> levenshtein('Zürich 1000', s, 1, 2, 1)) AS constant, count(*) FILTER (WHERE levenshtein(s, t, 1 + i % 3, 2, 2) <> CASE i % 3 WHEN 0 THEN levenshtein(s, t, 1, 2, 2) WHEN 1 THEN levenshtein(s, t, 2, 2, 2) ELSE levenshtein(s, t, 3, 2, 2) END) AS costs_by_row, count(*) FILTER (WHERE levenshtein_less_equal(s, t, 2, 3, 4, 30) <> limited(levenshtein(s, t, 2, 3, 4), 30, s, t)) AS limited FROM edits
 ----
 equal_costs	mirrored	never_replaced	bounded	constant	costs_by_row	limited
 0	0	0	0	0	0	0

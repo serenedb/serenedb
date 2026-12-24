@@ -134,16 +134,20 @@ void AppendExplanation(sdb::utils::JsonBuilder& sb, std::string_view text,
 
 // Runs the statement for the index; when that name isn't an index, once more
 // for the one its alias stands for, which the name becomes. The result can be
-// an error. `filters` takes the alias's.
+// an error. An index that lacks the document may be a new one of the same name,
+// so the alias is looked up again. `read` takes what the alias stands for.
 template<typename Sql>
 QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
-                     std::string* filters = nullptr) {
+                     connector::EsReadIndex* read = nullptr) {
   const std::string name = index;
+  duckdb::idx_t oid = 0;
   constexpr int kAttempts = 8;
   for (int attempt = 1;; ++attempt) {
     auto result = co_await ctx.RunQuery(sql(std::string_view{index}), false);
     const auto code = connector::ResultErrcode(*result);
-    if (attempt == kAttempts || !connector::MissesEsIndex(code)) {
+    const bool missed =
+      !result->HasError() && oid != 0 && result->RowCount() == 0;
+    if (attempt == kAttempts || (!missed && !connector::MissesEsIndex(code))) {
       co_return result;
     }
     connector::EsReadIndex target;
@@ -152,12 +156,14 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
     } catch (const std::exception& ex) {
       co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
     }
-    if (target.index == index && code != ERRCODE_UNDEFINED_TABLE) {
+    if (missed ? target.oid == oid
+               : target.index == index && code != ERRCODE_UNDEFINED_TABLE) {
       co_return result;
     }
-    index = std::move(target.index);
-    if (filters) {
-      *filters = std::move(target.filters);
+    index = target.index;
+    oid = target.oid;
+    if (read) {
+      *read = std::move(target);
     }
   }
 }
@@ -166,8 +172,8 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
 template<typename Sql>
 QueryTask RunOnIndex(RequestContext& ctx, std::string& index,
                      http::HttpResponseWriter& writer, Sql sql,
-                     std::string* filters = nullptr) {
-  auto result = co_await QueryIndex(ctx, index, std::move(sql), filters);
+                     connector::EsReadIndex* read = nullptr) {
+  auto result = co_await QueryIndex(ctx, index, std::move(sql), read);
   if (result->HasError()) {
     WriteSqlError(writer, result->GetErrorObject(), index);
     co_return nullptr;
@@ -1221,14 +1227,19 @@ bool ReadFieldTypes(std::string_view mappings, FieldTypes& fields,
 // false = the error response is already written.
 yaclib::Task<bool> FetchFieldTypes(RequestContext& ctx, SearchTarget& target,
                                    http::HttpResponseWriter& writer) {
+  connector::EsReadIndex read;
   auto result = co_await RunOnIndex(
     ctx, target.index, writer,
     [](std::string_view name) {
       return absl::StrCat("CALL sdb_es_field_types(", SqlLiteral(name), ")");
     },
-    &target.filters);
+    &read);
   if (!result) {
     co_return false;
+  }
+  if (read.oid != 0) {
+    target.filters = std::move(read.filters);
+    target.oid = read.oid;
   }
   const ColumnTexts mapping{*result, 0, CellText::kSqlText};
   co_return ReadFieldTypes(mapping[0], target.fields, writer);
@@ -2047,7 +2058,8 @@ class DeleteByQueryHandler final : public HttpHandler {
                          *max_docs, "]"));
     }
     for (const auto& target : targets) {
-      const auto& [index, _, spec, filters] = target;
+      const auto& index = target.index;
+      const auto& spec = target.spec;
       const auto where = spec.where.empty()
                            ? std::string{}
                            : absl::StrCat(" WHERE ", spec.where);
@@ -2112,7 +2124,8 @@ class ExplainHandler final : public HttpHandler {
            {absl::StrCat("\"_id\" = ", key), spec.where, spec.optional}),
       ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await reader.Run(sql, index);
-    if (!result) {
+    if (!result ||
+        (result->RowCount() == 0 && reader.RestartsIfReplaced(target.oid))) {
       co_return {};
     }
     sdb::utils::JsonBuilder sb;

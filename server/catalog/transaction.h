@@ -438,6 +438,8 @@ class TransactionManager final : public duckdb::TransactionManager {
   void PushAttach(duckdb::Transaction& transaction,
                   duckdb::AttachedDatabase& attached_db) final;
   void RefreshStartTime(duckdb::Transaction& transaction) final;
+  // False = the transaction is still open.
+  bool AwaitEnd(duckdb::transaction_t id, absl::Duration timeout);
 
  private:
   void Remove(duckdb::Transaction& transaction);

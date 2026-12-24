@@ -5493,6 +5493,36 @@ def test_alias_added_during_first_writes(fresh_indices):
     control.close()
 
 
+@pytest.mark.parametrize("end", ["COMMIT", "ROLLBACK"])
+def test_first_write_during_an_open_alias(fresh_indices, end):
+    """The alias is made in a transaction that stays open while the write comes in."""
+    real, name = fresh_indices("open_real"), fresh_indices("open_al")
+    control = _connect()
+    assert _request(control, "PUT", f"/{real}")[0] == 200
+    answers = []
+
+    def write():
+        own = _connect()
+        answers.append(_request(own, "PUT", f"/{name}/_doc/1", {"a": 1}))
+        own.close()
+
+    writer = threading.Thread(target=write)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute("BEGIN")
+        pg.execute("SELECT * FROM sdb_es_update_aliases(%s::text)" % (
+            "'" + json.dumps({"actions": [{"add": {"index": real, "alias": name}}]}) + "'"))
+        writer.start()
+        time.sleep(1)
+        assert not answers
+        pg.execute(end)
+    writer.join()
+    (status, body), = answers
+    assert (status, body["_index"]) == (201, real if end == "COMMIT" else name), body
+    if end == "COMMIT":
+        assert _request(control, "DELETE", f"/{real}/_alias/{name}")[0] == 200
+    control.close()
+
+
 # --- URL parameters: applied, or refused ------------------------------------
 
 STRICT = "drv_es_strict"

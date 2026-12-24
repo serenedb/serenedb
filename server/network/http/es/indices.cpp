@@ -388,6 +388,18 @@ bool IndexReader::TakeRestart() {
   return std::exchange(_restarts, false);
 }
 
+bool IndexReader::RestartsIfReplaced(duckdb::idx_t oid) {
+  if (oid == 0 || _left == 0) {
+    return false;
+  }
+  try {
+    _restarts = ResolveReadIndex(_ctx, _name).oid != oid;
+  } catch (const std::exception&) {
+    _restarts = true;
+  }
+  return _restarts;
+}
+
 // match queries plan only against the inverted index relation; the index
 // snapshot also gives them ES refresh visibility. Filter-only queries scan
 // the table.

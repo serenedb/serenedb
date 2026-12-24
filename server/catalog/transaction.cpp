@@ -1099,6 +1099,18 @@ void TransactionManager::Remove(duckdb::Transaction& transaction) {
   _active.erase(it);
 }
 
+bool TransactionManager::AwaitEnd(duckdb::transaction_t id,
+                                  absl::Duration timeout) {
+  const auto ended = [&] {
+    _mutex.AssertReaderHeld();
+    return absl::c_none_of(_active, [&](const auto& active) {
+      return active.second->Session().Id() == id;
+    });
+  };
+  absl::MutexLock lock{&_mutex};
+  return _mutex.AwaitWithTimeout(absl::Condition{&ended}, timeout);
+}
+
 duckdb::ErrorData TransactionManager::CommitTransaction(
   duckdb::ClientContext& context, duckdb::Transaction& transaction) {
   absl::Cleanup remove = [&] { Remove(transaction); };

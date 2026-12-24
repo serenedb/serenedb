@@ -60,6 +60,7 @@
 #include "connector/functions/es_analyzer.h"
 #include "connector/functions/es_common.h"
 #include "connector/functions/es_doc.h"
+#include "pg/connection_context.h"
 #include "server/utils/simdjson_sink.h"
 #include "utils/json_builder.h"
 
@@ -1133,6 +1134,7 @@ void PutEsMapping(duckdb::ClientContext& context, std::string_view expression,
           })) {
         throw;
       }
+      AwaitEsCommits();
     }
   }
 }
@@ -1169,7 +1171,25 @@ void AwaitEsCommits() {
 }
 
 bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
-  constexpr auto kDropTimeout = absl::Seconds(10);
+  constexpr auto kTimeout = absl::Seconds(10);
+  if (const auto winner = ConnectionContext::Get(context).TakeLostTo()) {
+    std::shared_ptr<duckdb::AttachedDatabase> database;
+    context.RunFunctionInTransaction([&] {
+      database =
+        duckdb::Catalog::GetCatalog(
+          context, duckdb::DatabaseManager::GetDefaultDatabase(context))
+          .GetAttached()
+          .shared_from_this();
+    });
+    const duckdb::TaskScheduler::BlockingScope blocking;
+    if (winner >= duckdb::TRANSACTION_ID_START) {
+      return database->GetTransactionManager()
+        .Cast<catalog::TransactionManager>()
+        .AwaitEnd(winner, kTimeout);
+    }
+    catalog::Transactions::Get().AwaitPublished(winner);
+    return true;
+  }
   std::shared_ptr<search::Store> store;
   if (!index.empty()) {
     context.RunFunctionInTransaction([&] {
@@ -1188,7 +1208,7 @@ bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
     return true;
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
-  return store->AwaitDrop(kDropTimeout);
+  return store->AwaitDrop(kTimeout);
 }
 
 bool IsEsMappingRace(int errcode) noexcept {

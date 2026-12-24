@@ -1069,9 +1069,13 @@ EsReadIndex ResolveEsReadIndex(duckdb::CatalogEntryRetriever& retriever,
               "], can't execute a single index op"));
   }
   const auto& member = members->front();
-  return {AliasedTable(retriever, name, member).name.GetIdentifierName(),
-          member.filter.empty() ? std::string{}
-                                : absl::StrCat("[", member.filter, "]")};
+  const auto& table = AliasedTable(retriever, name, member);
+  return {
+    .index = table.name.GetIdentifierName(),
+    .filters = member.filter.empty() ? std::string{}
+                                     : absl::StrCat("[", member.filter, "]"),
+    .oid = table.oid,
+  };
 }
 
 std::string ResolveEsWriteIndex(duckdb::CatalogEntryRetriever& retriever,

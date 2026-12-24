@@ -74,7 +74,7 @@ static std::string ComputeStalenessSignature(PostgresResult &result) {
 //! a backend slot) for the round-trip.
 static std::unique_ptr<PostgresResult> RunStalenessQuery(Catalog &catalog, ClientContext &context,
                                                     const std::string &staleness_query) {
-	auto connection = catalog.Cast<PostgresCatalog>().GetConnectionPool().Acquire(context);
+	auto connection = catalog.Cast<PostgresCatalog>().GetConnectionPool().ForceAcquire();
 	return connection.GetConnection().Query(context, staleness_query);
 }
 

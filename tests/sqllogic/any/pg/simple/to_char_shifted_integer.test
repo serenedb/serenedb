@@ -18,3 +18,13 @@ SELECT to_char(2147483647, 'FM99999999999999V9') AS one, to_char(-1000000000, 'F
 ----
 one	three	twelve
 21474836470	-1000000000000	1000000000000
+
+
+skipif postgres
+query
+SELECT n, to_char(n, 'FM9V9999999999') AS ten, to_char(n, 'FM9V99999999999999999999') AS twenty FROM (VALUES (12), (-12), (0)) v(n) ORDER BY n;
+----
+n	ten	twenty
+-12	-###########	-#####################
+0	0	0
+12	###########	#####################

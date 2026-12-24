@@ -48,8 +48,6 @@ struct CommandTag {
   // CREATE TABLE AS, which completes as "SELECT N"); false for everything else,
   // including TRUNCATE ("TRUNCATE TABLE", no count), DDL, BEGIN, SET, ...
   bool rowcount = false;
-  // The tag of a statement that ran no query and so has no row count.
-  std::string_view without_query;
 };
 
 // PG-compatible CommandComplete verb (e.g. "SELECT", "CREATE TABLE",

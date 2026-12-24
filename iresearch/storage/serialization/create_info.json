@@ -236,6 +236,11 @@
         "id": 16585,
         "name": "sort_keys",
         "type": "std::vector<OrderByNode>"
+      },
+      {
+        "id": 16586,
+        "name": "with_no_data",
+        "type": "bool"
       }
     ],
     "methods": {

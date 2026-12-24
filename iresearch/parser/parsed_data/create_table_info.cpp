@@ -63,7 +63,7 @@ std::string CreateTableInfo::ToString() const {
 	if (query) {
 		return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
 		                    TableCatalogEntry::ColumnNamesToSQL(columns), ExtraOptionsToString(), " AS ",
-		                    query->ToString());
+		                    query->ToString(), with_no_data ? " WITH NO DATA" : "");
 	}
 	return absl::StrCat(GetCreatePrefix("TABLE"), QualifiedNameToString(),
 	                    TableCatalogEntry::ColumnsToSQL(columns, constraints), ExtraOptionsToString(), ";");

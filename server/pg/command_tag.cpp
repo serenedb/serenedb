@@ -284,15 +284,9 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       // CTAS as a duckdb::CreateTableInfo carrying a non-null query; the
       // CHANGED_ROWS count it returns is the rows produced, matching PG's
       // es_processed.
-      if (info.type == duckdb::CatalogType::TABLE_ENTRY) {
-        const auto& table = info.Cast<duckdb::CreateTableInfo>();
-        if (table.query) {
-          constexpr std::string_view kWithoutQuery = "CREATE TABLE AS";
-          if (table.with_no_data) {
-            return make(kWithoutQuery);
-          }
-          return {"SELECT", statement.type, true, kWithoutQuery};
-        }
+      if (info.type == duckdb::CatalogType::TABLE_ENTRY &&
+          info.Cast<duckdb::CreateTableInfo>().query) {
+        return make("SELECT", true);
       }
       const bool procedure =
         (info.type == duckdb::CatalogType::MACRO_ENTRY ||

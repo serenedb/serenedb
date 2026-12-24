@@ -133,11 +133,6 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, std::
 	}
 	result.select_statement = irs::utils::downCast<SelectStatement>(std::move(statement));
 	result.with_no_data = with_data && *with_data;
-	if (result.with_no_data) {
-		auto limit_modifier = std::make_unique<LimitModifier>();
-		limit_modifier->limit = ConstantExpression::Integer(0);
-		result.select_statement->node->modifiers.push_back(std::move(limit_modifier));
-	}
 	return result;
 }
 

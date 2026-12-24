@@ -45,6 +45,12 @@ struct WordRange {
   }
 
   bool Empty() const { return least > most; }
+  uint32_t Bits() const {
+    return Empty() || varying == 0
+             ? 0
+             : static_cast<uint32_t>(std::bit_width(most - least) -
+                                     std::countr_zero(varying));
+  }
 
   void Add(const WordRange& other) {
     if (other.Empty()) {

@@ -103,7 +103,8 @@ void SortPositions(benchmark::State& state, Values values) {
   };
   std::vector<uint32_t> order(n);
   irs::ordering::SortBuffers buffers;
-  irs::ordering::KeySorter sorter{irs::KeyArrays{}, std::span{&key, 1}};
+  irs::ordering::KeySorter sorter{irs::KeyArrays{}, std::span{&key, 1},
+                                  words.size()};
   for (auto _ : state) {
     sorter.Sort(0, n, order.data(), buffers);
     benchmark::DoNotOptimize(order.data());

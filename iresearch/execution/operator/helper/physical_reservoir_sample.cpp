@@ -29,8 +29,12 @@ public:
 		}
 	}
 
+	bool TakesAnyChunk() const {
+		return sample->type == SampleType::RESERVOIR_SAMPLE &&
+		       sample->Cast<ReservoirSample>().GetSamplingState() == SamplingState::RESERVOIR;
+	}
 	void AddFullVectors(Allocator &allocator, DataChunk &chunk) {
-		if (rest.size() == 0 && chunk.size() == STANDARD_VECTOR_SIZE) {
+		if (rest.size() == 0 && (chunk.size() == STANDARD_VECTOR_SIZE || TakesAnyChunk())) {
 			sample->AddToReservoir(chunk);
 			return;
 		}
@@ -43,6 +47,11 @@ public:
 			begin += count;
 			if (rest.size() == STANDARD_VECTOR_SIZE) {
 				AddRest();
+				if (begin < chunk.size() && TakesAnyChunk()) {
+					chunk.Slice(SelectionVector(begin, chunk.size() - begin), chunk.size() - begin);
+					sample->AddToReservoir(chunk);
+					return;
+				}
 			}
 		}
 	}

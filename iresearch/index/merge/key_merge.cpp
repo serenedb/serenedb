@@ -55,6 +55,12 @@
 namespace irs {
 namespace {
 
+uint64_t RunSortBytes(const KeyFootprint& keys, uint64_t rows) {
+  return keys.ArrayBytes(rows) +
+         keys.SortBytes(
+           std::min<uint64_t>(rows, kMergeStepRows + STANDARD_VECTOR_SIZE));
+}
+
 class SegmentKeyReader final : public PresortedMergeReader {
  public:
   SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
@@ -503,16 +509,19 @@ void KeyOrder::Begin(size_t partitions) {
   for (const auto& input : _doc_map) {
     _rows += input.reader->LiveDocs();
     docs += input.reader->Docs();
-    for (const auto& key : _keys) {
-      _key_bytes += DecodedEstimate(*input.reader, key.id);
-    }
   }
+  uint64_t key_bytes = 0;
   for (const auto& key : _keys) {
-    _sort_row_bytes += KeyColumns::ColumnBytes(key.type);
+    uint64_t bytes = 0;
+    for (const auto& input : _doc_map) {
+      bytes += DecodedEstimate(*input.reader, key.id);
+    }
+    _footprint.AddColumn(key.type, bytes);
+    key_bytes += bytes;
   }
-  _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
+  _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(key_bytes, docs);
   _cursor_row_bytes =
-    KeyColumns::kMostSortingBytes + 2 * (_sort_row_bytes + _key_row_bytes);
+    KeyColumns::kMostSortingBytes + 2 * (_footprint.row_bytes + _key_row_bytes);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{
     .kind = PhaseKind::Init,
@@ -627,8 +636,7 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
     case PhaseKind::SortRuns: {
       const auto permutation = _rows * sizeof(uint32_t);
       return {
-        .open = _rows * (KeyColumns::kMostSortingBytes + _sort_row_bytes) +
-                _key_bytes + 3 * permutation,
+        .open = RunSortBytes(_footprint, _rows) + 3 * permutation,
         .held = permutation,
       };
     }
@@ -719,8 +727,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
     if (!column) {
       continue;
     }
-    footprint.key_row_bytes += KeyColumns::ColumnBytes(column->Type());
-    footprint.key_bytes += columns.DecodedBytes(key.column);
+    footprint.keys.AddColumn(column->Type(), columns.DecodedBytes(key.column));
   }
   footprint.widest_term = InputTermBuffer(input);
   return footprint;
@@ -743,21 +750,19 @@ void AddSortFootprint(SortFootprint& total,
   total.rows += input.rows;
   total.widest_column += input.widest_column;
   total.widest_term += input.widest_term;
-  total.key_bytes += input.key_bytes;
-  total.key_row_bytes = std::max(total.key_row_bytes, input.key_row_bytes);
+  total.keys.AddRows(input.keys);
 }
 
 uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
-  constexpr uint64_t kOrderRowBytes = KeyColumns::kMostSortingBytes +
-                                      3 * sizeof(uint32_t) + sizeof(doc_id_t) +
-                                      sizeof(uint16_t);
+  constexpr uint64_t kOrderRowBytes =
+    3 * sizeof(uint32_t) + sizeof(doc_id_t) + sizeof(uint16_t);
   constexpr uint64_t kKeptRowBytes =
     sizeof(uint32_t) + 2 * sizeof(doc_id_t) + sizeof(uint16_t);
-  if (total.key_row_bytes == 0) {
+  if (total.keys.row_bytes == 0) {
     return 0;
   }
   const auto order =
-    total.rows * (total.key_row_bytes + kOrderRowBytes) + total.key_bytes;
+    RunSortBytes(total.keys, total.rows) + total.rows * kOrderRowBytes;
   const auto kept = total.rows * kKeptRowBytes +
                     std::max(total.widest_column, total.widest_term);
   return std::max(order, kept);

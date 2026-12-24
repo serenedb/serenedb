@@ -61,7 +61,12 @@ class KeyArrays {
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    use([words = source.words](uint64_t row) { return words[row]; });
+    if (source.words) {
+      use([words = source.words](uint64_t row) { return words[row]; });
+    } else {
+      use(
+        [ranks = source.nulls](uint64_t row) { return uint64_t{ranks[row]}; });
+    }
   }
 
   const duckdb::string_t* Text(const Source& source, uint64_t row) const {
@@ -121,6 +126,17 @@ struct KeyRange {
                      const duckdb::BaseStatistics* statistics = nullptr);
 
   void Add(const KeyRange& other);
+};
+
+struct KeyFootprint {
+  uint64_t row_bytes = 0;
+  uint64_t text_bytes = 0;
+  bool has_text = false;
+
+  void AddColumn(const duckdb::LogicalType& type, uint64_t bytes);
+  void AddRows(const KeyFootprint& other);
+  uint64_t ArrayBytes(uint64_t rows) const;
+  uint64_t SortBytes(uint64_t rows) const;
 };
 
 inline constexpr uint32_t kNullRank = 2;
@@ -197,7 +213,8 @@ class KeyColumns {
   class Sorter {
    public:
     explicit Sorter(KeyColumns& keys)
-      : _buffers{keys._buffers}, _sorter{KeyArrays{}, keys.KeyParts()} {}
+      : _buffers{keys._buffers},
+        _sorter{KeyArrays{}, keys.KeyParts(), keys.Rows()} {}
 
     Sorter(const Sorter&) = delete;
     Sorter& operator=(const Sorter&) = delete;
@@ -205,6 +222,10 @@ class KeyColumns {
     template<typename Position>
     bool Sort(size_t begin, size_t end, Position* order) {
       return _sorter.Sort(begin, end, order, _buffers);
+    }
+    template<typename Row>
+    IRS_FORCE_INLINE bool SortFew(size_t begin, size_t n, Row* rows) {
+      return _sorter.SortFew(begin, n, rows);
     }
 
    private:
@@ -229,7 +250,7 @@ class KeyColumns {
     KeyRange expected;
     std::array<ScratchVector<uint64_t>, 2> words;
     std::array<uint64_t, 2> null_words{};
-    ScratchVector<uint64_t> null_ranks;
+    ScratchVector<uint8_t> null_ranks;
     ScratchVector<duckdb::string_t> texts;
     ScratchVector<uint8_t> nulls;
     size_t shared_rows = 0;

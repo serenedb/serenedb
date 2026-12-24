@@ -81,7 +81,8 @@ public:
 	std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(QueryContext context,
 	                                                  std::vector<std::shared_ptr<BlockHandle>> &handles) final;
 	void Unpin(BlockMemory &memory) final;
-	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(MemoryTag tag, idx_t block_size,
+	                                               DestroyBufferUpon destroy_buffer_upon,
 	                                               const BlockCopyName &copy_name = BlockCopyName()) final;
 	BufferHandle LoadClaimed(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) final;
 	BlockLoad PrepareLoad(BlockMemory &memory, idx_t block_size) final;

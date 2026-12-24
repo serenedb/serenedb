@@ -29,8 +29,8 @@ public:
 	//! Add the given data to the HT
 	void AddChunk(DataChunk &groups, DataChunk &payload);
 	//! The groups that the last added chunk brought into the HT
-	std::span<const idx_t> NewGroups() const {
-		return {new_groups.get(), new_group_count};
+	std::span<const sel_t> NewGroups() const {
+		return {new_groups.data(), new_group_count};
 	}
 
 	//! Combines the target perfect aggregate HT into this one
@@ -46,8 +46,6 @@ public:
 protected:
 	Vector addresses;
 	Vector new_state_addresses;
-	std::unique_ptr<idx_t[]> new_groups;
-	idx_t new_group_count = 0;
 	//! The required bits per group
 	std::vector<idx_t> required_bits;
 	//! The total required bits for the HT (this determines the max capacity)
@@ -69,8 +67,8 @@ protected:
 	//! The minimum values for each of the group columns
 	std::vector<Value> group_minima;
 
-	//! Reused selection vector
-	SelectionVector sel;
+	SelectionVector new_groups;
+	idx_t new_group_count = 0;
 
 	//! The active arena allocator used by the aggregates for their internal state
 	std::unique_ptr<ArenaAllocator> aggregate_allocator;
@@ -85,7 +83,7 @@ private:
 	data_ptr_t SetGroup(idx_t group, idx_t &new_count) {
 		if (!group_is_set[group]) {
 			group_is_set[group] = true;
-			new_groups[new_count++] = group;
+			new_groups.set_index(new_count++, group);
 		}
 		return data + group * tuple_size;
 	}

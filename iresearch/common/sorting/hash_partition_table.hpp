@@ -35,7 +35,16 @@ struct HashPartition {
 };
 
 class HashPartitionTable {
+	static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
+
+	struct Slot {
+		hash_t hash = 0;
+		uint32_t partition = EMPTY;
+	};
+
 public:
+	static constexpr idx_t BYTES_PER_PARTITION = sizeof(HashPartition) + 4 * sizeof(Slot);
+
 	HashPartitionTable() : slots(INITIAL_SLOTS) {
 	}
 
@@ -52,12 +61,6 @@ public:
 
 private:
 	static constexpr idx_t INITIAL_SLOTS = 256;
-	static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
-
-	struct Slot {
-		hash_t hash = 0;
-		uint32_t partition = EMPTY;
-	};
 
 	idx_t SlotOf(const hash_t hash) const {
 		const auto mask = slots.size() - 1;

@@ -245,7 +245,7 @@ uint64_t ReorderedPostings::BufferBytes(uint64_t docs, uint64_t positions,
       position += 2 * sizeof(uint32_t);
     }
   }
-  return 2 * docs * sizeof(Entry) + positions * position;
+  return ordering::SortBuffer<Entry>::BytesFor(docs) + positions * position;
 }
 
 void ReorderedPostings::Load(uint64_t term_docs, uint64_t term_freq) {

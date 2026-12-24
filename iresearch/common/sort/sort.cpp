@@ -229,6 +229,7 @@ static bool NextRows(SortGlobalSourceState &gstate, SortLocalSourceState &lstate
 		if (lstate.scan->Next(lstate.gatherer, chunk, gstate.merging.chunk_rows) != 0) {
 			return true;
 		}
+		lstate.scan->Finish();
 		lstate.scan.reset();
 		gstate.FinishPart();
 	}

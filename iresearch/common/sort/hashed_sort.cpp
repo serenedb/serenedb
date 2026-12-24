@@ -673,6 +673,8 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 	DataChunk chunk;
 	DataChunk placed;
 	const auto chunks = partition.ChunkCount();
+	idx_t next = 0;
+	idx_t row = 0;
 	while (true) {
 		const auto begin = hash_group.next_chunk.fetch_add(SCAN_CHUNKS);
 		if (begin >= chunks) {
@@ -691,8 +693,10 @@ void HashedSort::SortColumnData(ExecutionContext &context, hash_t hash_bin, Oper
 			}
 		}
 		OperatorSinkInput sink {sort_global, *sort_local, finalize.interrupt_state};
-		auto row = partition.Seek(scan, begin);
-		for (idx_t i = begin; i < std::min(begin + SCAN_CHUNKS, chunks); ++i) {
+		for (; next < begin; ++next) {
+			row += partition.NextChunk(scan);
+		}
+		for (; next < std::min(begin + SCAN_CHUNKS, chunks); ++next) {
 			partition.Scan(scan, chunk);
 			if (in_scan_order) {
 				placed.Reset();
@@ -776,9 +780,9 @@ HashedSort::Orders HashedSort::GenerateOrderings(const std::vector<std::unique_p
 HashedSort::HashedSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                        const std::vector<BoundOrderByNode> &order_bys, const Types &input_types,
                        const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats, idx_t estimated_cardinality,
-                       bool group_partitions)
+                       bool group_partitions, bool reads_row_order)
     : SortStrategy(input_types), estimated_cardinality(estimated_cardinality), group_partitions(group_partitions),
-      in_scan_order(group_partitions && order_bys.empty()),
+      in_scan_order(reads_row_order && order_bys.empty()),
       orders(GenerateOrderings(partition_bys, order_bys, partition_stats)), partition_key_count(partition_bys.size()) {
 	can_bypass_single_key_sort = partition_key_count > 0 && order_bys.empty() && !group_partitions;
 	partition_key_types.reserve(partition_key_count);

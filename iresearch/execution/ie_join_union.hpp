@@ -16,10 +16,17 @@ namespace duckdb {
 
 class IEJoinColumn {
 public:
+	static bool IsWide(const idx_t largest) {
+		return largest > idx_t(NumericLimits<int32_t>::Maximum());
+	}
+	static idx_t BytesFor(const idx_t count, const idx_t largest) {
+		return count * (IsWide(largest) ? sizeof(int64_t) : sizeof(int32_t));
+	}
+
 	void Initialize(Allocator &allocator, const idx_t count, const idx_t largest) {
-		is_wide = largest > idx_t(NumericLimits<int32_t>::Maximum());
+		is_wide = IsWide(largest);
 		if (count != 0) {
-			data = allocator.Allocate(count * (is_wide ? sizeof(int64_t) : sizeof(int32_t)));
+			data = allocator.Allocate(BytesFor(count, largest));
 		}
 	}
 
@@ -100,6 +107,10 @@ struct IEJoinUnion {
 		return NextRow();
 	}
 
+	idx_t LeftRow() const {
+		return UnsafeNumericCast<idx_t>(li[pos] - 1);
+	}
+
 	//! Inverted loop
 	idx_t JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel);
 	idx_t MatchedRows(std::vector<idx_t> &lsel);
@@ -116,7 +127,7 @@ struct IEJoinUnion {
 	const bool strict;
 	UnionIterator op2;
 	UnionIterator off2;
-	int64_t lrid = std::numeric_limits<int64_t>::max();
+	idx_t pos = 0;
 
 	//! ANTI JOIN bookmark
 	idx_t anti_i;

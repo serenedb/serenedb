@@ -1291,7 +1291,8 @@ TEST_F(BufferPoolTest, AbandoningAPreparedLoadReturnsItsReservation) {
   auto db = Open("db");
   auto& buffers = Buffers(db);
   auto handle =
-    buffers.RegisterUnloadedMemory(kMiB, duckdb::DestroyBufferUpon::EVICTION);
+    buffers.RegisterUnloadedMemory(duckdb::MemoryTag::EXTERNAL_FILE_CACHE, kMiB,
+                                   duckdb::DestroyBufferUpon::EVICTION);
   auto& memory = handle->GetMemory();
   const auto before = buffers.GetUsedMemory();
   {
@@ -1419,7 +1420,8 @@ TEST_F(BufferPoolTest, DatabasesCloseWhileAnotherEvictsTheirBlocks) {
           continue;
         }
         auto block = buffers.RegisterUnloadedMemory(
-          kMiB / 2, duckdb::DestroyBufferUpon::KEEP_COPY);
+          duckdb::MemoryTag::EXTERNAL_FILE_CACHE, kMiB / 2,
+          duckdb::DestroyBufferUpon::KEEP_COPY);
         auto& memory = block->GetMemory();
         const auto pin =
           buffers.CompleteLoad(memory, buffers.PrepareLoad(memory, kMiB / 2));

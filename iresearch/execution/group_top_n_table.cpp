@@ -9,6 +9,7 @@
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -22,6 +23,11 @@ namespace duckdb {
 
 namespace {
 
+idx_t MemoryPerGroup(const idx_t row_width) {
+	static constexpr idx_t ROWS_PER_GROUP = 4;
+	return ROWS_PER_GROUP * (row_width + sizeof(ht_entry_t));
+}
+
 struct KeptGroups {
 	~KeptGroups() {
 		if (data) {
@@ -33,7 +39,7 @@ struct KeptGroups {
 		return *data->GetPartitions()[0];
 	}
 	void Partition(idx_t hash_offset, idx_t radix_bits);
-	std::span<const data_ptr_t> RowsOf(idx_t first_partition, idx_t end_partition) const;
+	std::span<const data_ptr_t> RowsOf(idx_t part, idx_t parts) const;
 
 	std::shared_ptr<ArenaAllocator> allocator;
 	std::unique_ptr<PartitionedTupleData> data;
@@ -59,9 +65,14 @@ void KeptGroups::Partition(const idx_t hash_offset, const idx_t radix_bits) {
 	rows = std::move(partitioned);
 }
 
-std::span<const data_ptr_t> KeptGroups::RowsOf(const idx_t first_partition, const idx_t end_partition) const {
-	const auto begin = first_partition == 0 ? 0 : partition_ends[first_partition - 1];
-	return std::span(rows).subspan(begin, partition_ends[end_partition - 1] - begin);
+std::span<const data_ptr_t> KeptGroups::RowsOf(const idx_t part, const idx_t parts) const {
+	const bool is_partitioned = !partition_ends.empty();
+	const auto row_at = [&](const idx_t position) {
+		const auto cut = position * (is_partitioned ? partition_ends.size() : rows.size()) / parts;
+		return !is_partitioned || cut == 0 ? cut : partition_ends[cut - 1];
+	};
+	const auto begin = row_at(part);
+	return std::span(rows).subspan(begin, row_at(part + 1) - begin);
 }
 
 class GroupTopNRun {
@@ -84,7 +95,7 @@ private:
 
 GroupTopNRun::GroupTopNRun(ClientContext &context_p, const GroupTopNTable &top_n_p, irs::GroupBound &bound_p)
     : context(context_p), top_n(top_n_p), bound(bound_p),
-      bounded(BufferAllocator::Get(context), bound_p, top_n.group_types, TaskScheduler::QueryThreads(context)),
+      bounded(BufferAllocator::Get(context), bound_p, TaskScheduler::QueryThreads(context)),
       table(CreateTable()) {
 }
 
@@ -95,13 +106,18 @@ std::unique_ptr<GroupedAggregateHashTable> GroupTopNRun::CreateTable() const {
 }
 
 void GroupTopNRun::Sink(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter) {
-	if (bounded.AddTo(*table, groups, payload, filter) &&
-	    table->Count() + STANDARD_VECTOR_SIZE > table->ResizeThreshold()) {
+	const auto count = bounded.Select(groups);
+	if (count == 0) {
+		return;
+	}
+	if (bound.boundary.Key().Newest() && table->Count() + count > table->ResizeThreshold()) {
 		MakeRoom();
 	}
+	bounded.AddTo(*table, groups, payload, filter, count);
 }
 
 void GroupTopNRun::MakeRoom() {
+	bounded.ReadNewGroups(*table);
 	auto &filter = bounded.Filter();
 	if (filter.KeepsMost(*table)) {
 		table->Resize(2 * table->Capacity());
@@ -121,14 +137,14 @@ void GroupTopNRun::MakeRoom() {
 }
 
 std::unique_ptr<KeptGroups> GroupTopNRun::Finish() {
-	auto first_key = bounded.Finish();
+	auto first_key = bounded.Finish(*table);
 	if (table->Count() == 0 || !bound.Contains(first_key)) {
 		return nullptr;
 	}
 	auto kept = std::make_unique<KeptGroups>();
 	kept->first_key = std::move(first_key);
 	kept->bound.Refresh(bound.boundary.Key());
-	kept->rows = bounded.Filter().RowsOf(*table);
+	kept->rows = bounded.RowsOf(*table);
 	kept->allocator = table->GetAggregateAllocator();
 	kept->data = table->TakePinnedData();
 	return kept;
@@ -144,13 +160,21 @@ public:
 	GroupTopNGlobalSinkState(ClientContext &context, const GroupTopNTable &top_n)
 	    : bound(BufferAllocator::Get(context), top_n.group_types, top_n.op.group_stats, top_n.op.group_limit),
 	      radix_bits(RadixBitsFor(TaskScheduler::QueryThreads(context))) {
+		if (bound.limit > STANDARD_VECTOR_SIZE) {
+			temporary_memory_state = TemporaryMemoryManager::Get(context).Register(context);
+			temporary_memory_state->SetRemainingSizeAndUpdateReservation(
+			    context, TaskScheduler::QueryThreads(context) * bound.limit *
+			                 MemoryPerGroup(top_n.GetLayout().GetRowWidth()));
+		}
 	}
 
 	void Clear(idx_t threads);
+	void Add(std::unique_ptr<KeptGroups> run, idx_t hash_offset);
 	void Collect(ClientContext &context, const GroupTopNTable &top_n, std::unique_ptr<KeptGroups> run);
 	void Sort(ClientContext &context, const GroupTopNTable &top_n);
 	void Split();
 
+	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
 	irs::GroupBound bound;
 	idx_t radix_bits;
 	std::vector<std::shared_ptr<ArenaAllocator>> allocators;
@@ -158,6 +182,7 @@ public:
 	std::vector<data_ptr_t> waiting ABSL_GUARDED_BY(lock);
 	std::vector<TopGroups> parts;
 	idx_t row_count = 0;
+	bool is_first_partitioned ABSL_GUARDED_BY(lock) = false;
 	bool may_exceed_bound = false;
 
 private:
@@ -205,11 +230,32 @@ void GroupTopNGlobalSinkState::Clear(const idx_t threads) {
 	{
 		const absl::MutexLock guard {lock};
 		waiting.clear();
+		is_first_partitioned = false;
 	}
 	row_count = 0;
 	may_exceed_bound = false;
 	radix_bits = RadixBitsFor(threads);
 	bound.Reset();
+}
+
+void GroupTopNGlobalSinkState::Add(std::unique_ptr<KeptGroups> run, const idx_t hash_offset) {
+	optional_ptr<KeptGroups> first;
+	{
+		const absl::MutexLock guard {lock};
+		if (runs.empty()) {
+			runs.push_back(std::move(run));
+			return;
+		}
+		if (!std::exchange(is_first_partitioned, true)) {
+			first = runs[0].get();
+		}
+	}
+	if (first) {
+		first->Partition(hash_offset, radix_bits);
+	}
+	run->Partition(hash_offset, radix_bits);
+	const absl::MutexLock guard {lock};
+	runs.push_back(std::move(run));
 }
 
 void GroupTopNGlobalSinkState::Collect(ClientContext &context, const GroupTopNTable &top_n,
@@ -312,13 +358,10 @@ public:
 
 idx_t GroupTopNLocalSourceState::Merge(ClientContext &context, const GroupTopNTable &top_n,
                                        GroupTopNGlobalSinkState &sink, const idx_t part) {
-	const auto partitions = RadixPartitioning::NumberOfPartitions(sink.radix_bits);
-	const auto first_partition = part * partitions / sink.parts.size();
-	const auto end_partition = (part + 1) * partitions / sink.parts.size();
 	auto &merged = sink.parts[part].rows;
 	idx_t run_count = 0;
 	for (const auto &run : sink.runs) {
-		const auto added = run->RowsOf(first_partition, end_partition);
+		const auto added = run->RowsOf(part, sink.parts.size());
 		merged.insert(merged.end(), added.begin(), added.end());
 		run_count += !added.empty();
 	}
@@ -345,12 +388,10 @@ GroupTopNTable::GroupTopNTable(GroupingSet &grouping_set_p, const GroupedAggrega
 }
 
 bool GroupTopNTable::Fits(ClientContext &context, const idx_t limit, const idx_t row_width) {
-	static constexpr idx_t ROWS_PER_GROUP = 4;
 	static constexpr idx_t MEMORY_DIVISOR = 4;
 	const auto thread_memory = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit() /
 	                           (MEMORY_DIVISOR * TaskScheduler::QueryThreads(context));
-	return limit <= STANDARD_VECTOR_SIZE ||
-	       limit <= thread_memory / (ROWS_PER_GROUP * (row_width + sizeof(ht_entry_t)));
+	return limit <= STANDARD_VECTOR_SIZE || limit <= thread_memory / MemoryPerGroup(row_width);
 }
 
 bool GroupTopNTable::Sorts(ClientContext &context, const idx_t limit) {
@@ -416,9 +457,7 @@ void GroupTopNTable::Combine(ExecutionContext &context, GlobalSinkState &gstate_
 		gstate.Collect(context.client, *this, std::move(kept));
 		return;
 	}
-	kept->Partition(GetLayout().GetOffsets()[group_types.size()], gstate.radix_bits);
-	const absl::MutexLock guard {gstate.lock};
-	gstate.runs.push_back(std::move(kept));
+	gstate.Add(std::move(kept), GetLayout().GetOffsets()[group_types.size()]);
 }
 
 void GroupTopNTable::Finalize(ClientContext &context, GlobalSinkState &gstate_p) const {

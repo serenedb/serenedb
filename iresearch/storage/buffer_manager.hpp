@@ -78,10 +78,11 @@ public:
 	                                                          std::vector<std::shared_ptr<BlockHandle>> &handles);
 	//! Unpin a pin of block memory.
 	virtual void Unpin(BlockMemory &memory) = 0;
-	//! Registers an unloaded external file cache block of [block_size] bytes, without a header. A block that keeps a
+	//! Registers an unloaded block of [block_size] bytes, without a header, which its owner loads. A block that keeps a
 	//! copy and whose bytes have the name [copy_name] keeps it under that name, and starts with the copy an earlier
 	//! block of the same name left
-	virtual std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+	virtual std::shared_ptr<BlockHandle> RegisterUnloadedMemory(MemoryTag tag, idx_t block_size,
+	                                                       DestroyBufferUpon destroy_buffer_upon,
 	                                                       const BlockCopyName &copy_name = BlockCopyName()) = 0;
 	virtual BufferHandle LoadClaimed(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) = 0;
 	virtual BlockLoad PrepareLoad(BlockMemory &memory, idx_t block_size) = 0;

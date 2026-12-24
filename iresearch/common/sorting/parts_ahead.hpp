@@ -42,7 +42,7 @@ namespace irs {
 class PartsAhead {
  public:
   PartsAhead(duckdb::ClientContext& context,
-             duckdb::StateWithBlockableTasks& reader, const RowMerge& merge,
+             duckdb::StateWithBlockableTasks& reader, RowMerge& merge,
              const RowFormat& format, size_t window);
 
   PartsAhead(const PartsAhead&) = delete;
@@ -81,7 +81,7 @@ class PartsAhead {
 
   duckdb::ClientContext& _context;
   duckdb::StateWithBlockableTasks& _reader;
-  const RowMerge& _merge;
+  RowMerge& _merge;
   const RowFormat& _format;
   Merger _merger;
   std::optional<RowMerge::Scan> _own;

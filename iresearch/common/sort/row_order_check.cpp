@@ -31,6 +31,17 @@ RowOrderCheck::RowOrderCheck(std::span<const LogicalType> types, std::span<const
 	key_values.InitializeEmpty(types);
 }
 
+template <typename WordOf>
+void RowOrderCheck::AddSteps(WordOf word_of, const int8_t step) {
+	const auto count = pairs;
+	auto *IRS_RESTRICT const known = steps.data();
+	for (idx_t i = 0; i < count; ++i) {
+		const auto found =
+		    static_cast<int8_t>(((word_of(i) > word_of(i + 1)) - (word_of(i) < word_of(i + 1))) * step);
+		known[i] = known[i] ? known[i] : found;
+	}
+}
+
 void RowOrderCheck::Compare(const DataChunk &rows) {
 	for (idx_t i = 0; i < columns.size(); ++i) {
 		key_values.data[i].Reference(rows.data[columns[i]]);
@@ -47,9 +58,9 @@ void RowOrderCheck::Compare(const DataChunk &rows) {
 		}
 		const auto step = column < partition_keys ? PARTITION_STEP : ORDER_STEP;
 		if (part.is_text) {
-			AddSteps(part, step);
+			AddTextSteps(part, step);
 		} else {
-			AddSteps(part.source.words, step);
+			irs::KeyArrays {}.With(part.source, [&](auto word_of) { AddSteps(word_of, step); });
 		}
 	});
 
@@ -72,16 +83,7 @@ bool RowOrderCheck::HasPeers() const {
 	return has_peers != 0;
 }
 
-void RowOrderCheck::AddSteps(const uint64_t *words, const int8_t step) {
-	const auto count = pairs;
-	auto *IRS_RESTRICT const known = steps.data();
-	for (idx_t i = 0; i < count; ++i) {
-		const auto found = static_cast<int8_t>(((words[i] > words[i + 1]) - (words[i] < words[i + 1])) * step);
-		known[i] = known[i] ? known[i] : found;
-	}
-}
-
-void RowOrderCheck::AddSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, const int8_t step) {
+void RowOrderCheck::AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, const int8_t step) {
 	const auto texts = text.source.texts;
 	const auto nulls = text.source.nulls;
 	for (idx_t i = 0; i < pairs; ++i) {

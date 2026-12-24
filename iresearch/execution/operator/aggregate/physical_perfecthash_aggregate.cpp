@@ -109,7 +109,7 @@ public:
 	bool HasEnoughGroups() const {
 		return group_limit.IsValid() && found_groups.load(std::memory_order_relaxed) >= group_limit.GetIndex();
 	}
-	void AddFound(const std::span<const idx_t> groups) {
+	void AddFound(const std::span<const sel_t> groups) {
 		idx_t added = 0;
 		for (const auto group : groups) {
 			added += !is_found[group].exchange(true, std::memory_order_relaxed);

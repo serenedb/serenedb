@@ -31,9 +31,8 @@
 namespace irs {
 
 PartsAhead::PartsAhead(duckdb::ClientContext& context,
-                       duckdb::StateWithBlockableTasks& reader,
-                       const RowMerge& merge, const RowFormat& format,
-                       size_t window)
+                       duckdb::StateWithBlockableTasks& reader, RowMerge& merge,
+                       const RowFormat& format, size_t window)
   : _context{context},
     _reader{reader},
     _merge{merge},
@@ -50,6 +49,7 @@ duckdb::SourceResultType PartsAhead::Next(
       if (_own->Next(_merger.gatherer, to) != 0) {
         return duckdb::SourceResultType::HAVE_MORE_OUTPUT;
       }
+      _own->Finish();
       _own.reset();
       Advance();
       continue;
@@ -165,7 +165,10 @@ void PartsAhead::Fill(size_t part, Merger& merger) {
 
 void PartsAhead::Advance() {
   Slot& slot = SlotOf(_part);
-  slot.scan.reset();
+  if (slot.scan) {
+    slot.scan->Finish();
+    slot.scan.reset();
+  }
   _given = 0;
   const absl::MutexLock lock{&_reader.lock};
   slot.is_filled = false;

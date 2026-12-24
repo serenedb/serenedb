@@ -42,8 +42,9 @@ class RunArrays {
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
-    use([words = source.words, order = _order](uint64_t at) {
-      return words[order[at]];
+    KeyArrays{}.With(source, [&](auto word_of) {
+      use(
+        [word_of, order = _order](uint64_t at) { return word_of(order[at]); });
     });
   }
 

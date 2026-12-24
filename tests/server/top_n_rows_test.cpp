@@ -40,6 +40,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -246,16 +247,23 @@ std::string BoundKey(size_t i) {
   return absl::StrCat(absl::Dec(i, absl::kZeroPad8));
 }
 
-TEST(SortKeyBoundaryTest, PublishesFewOfManyTighterBounds) {
-  auto boundary = AscendingBoundary();
-  BoundReader newest;
-  size_t seen = 0;
-  for (size_t i = kBounds; i != 0; --i) {
-    boundary.Update(duckdb::string_t{BoundKey(i)});
-    seen += newest.Refresh(boundary.Key());
+TEST(SortKeyBoundaryTest, ShortBoundsArePublishedAndLongOnesHeldBack) {
+  constexpr size_t kMostBytes = size_t{1} << 23;
+  for (const auto& [bounds, longer, lag] :
+       {std::tuple{kBounds, size_t{0}, kBounds / 200},
+        std::tuple{size_t{2000}, size_t{100'000}, size_t{1000}}}) {
+    SCOPED_TRACE(longer);
+    auto boundary = AscendingBoundary();
+    BoundReader newest;
+    size_t bytes = 0;
+    for (size_t i = bounds; i != 0; --i) {
+      const std::string key = BoundKey(i) + std::string(longer, 'x');
+      boundary.Update(duckdb::string_t{key});
+      bytes += newest.Refresh(boundary.Key()) ? key.size() : 0;
+    }
+    EXPECT_LT(bytes, kMostBytes);
+    EXPECT_LE(*newest, BoundKey(lag + 1));
   }
-  EXPECT_LT(seen, 1000);
-  EXPECT_LT(*newest, BoundKey(kBounds / 32));
 }
 
 TEST(SortKeyBoundaryTest, ThreadsSeeTighterBounds) {

@@ -308,6 +308,6 @@ class RowCopier {
 };
 
 void PointHeaps(const RowFormat& format, duckdb::data_ptr_t rows, size_t count,
-                duckdb::data_ptr_t heap);
+                duckdb::data_ptr_t from, duckdb::data_ptr_t to);
 
 }  // namespace irs

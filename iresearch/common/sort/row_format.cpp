@@ -344,7 +344,7 @@ size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
 }
 
 void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,
-                data_ptr_t heap) {
+                data_ptr_t from, data_ptr_t to) {
   if (format.Layout().AllConstant()) {
     return;
   }
@@ -353,8 +353,8 @@ void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,
       duckdb::Value::POINTER(reinterpret_cast<uintptr_t>(value)),
       duckdb::count_t{STANDARD_VECTOR_SIZE}};
   };
-  auto written = pointer(nullptr);
-  auto read = pointer(heap);
+  auto written = pointer(from);
+  auto read = pointer(to);
   std::array<data_ptr_t, STANDARD_VECTOR_SIZE> locations;
   for (size_t begin = 0; begin < count; begin += locations.size()) {
     const size_t size = std::min(count - begin, locations.size());

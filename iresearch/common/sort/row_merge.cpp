@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <array>
@@ -30,6 +31,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/parallel/parallel_destroy_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -85,7 +87,8 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _ranges{RangesOf(format.Columns().Keys().size(), _pieces, _runs)},
     _plan{format.PlanFor(_ranges)},
     _exact_rows{parts.exact_rows},
-    _range{parts.range} {
+    _range{parts.range},
+    _finished{FreesFinishedRows() ? std::make_unique<Finished>() : nullptr} {
   for (const SortedPiece& piece : _pieces) {
     _rows += piece.size;
   }
@@ -97,16 +100,25 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
   _range.end = std::min(_range.end, _rows);
   SDB_ASSERT(_range.begin < _range.end);
   if (_range.begin != 0) {
-    _first = std::make_shared<const Edge>(ExactEdge(_range.begin));
+    _first = std::make_shared<const Edge>(ExactEdge(_range.begin, nullptr));
   }
   if (_range.end != _rows) {
-    _last = std::make_shared<const Edge>(ExactEdge(_range.end));
+    _last = std::make_shared<const Edge>(ExactEdge(_range.end, _first.get()));
   }
   if (_exact_rows != 0) {
     _parts = math::DivCeil64(Rows(), _exact_rows);
     _edges = std::make_unique<SharedEdge[]>(_parts - 1);
   } else {
     SplitInto(parts.count);
+  }
+}
+
+RowMerge::~RowMerge() {
+  constexpr size_t kFewPieces = 64;
+  if (_pieces.size() > kFewPieces) {
+    duckdb::ParallelDestroyTask<SortedPieces>::Schedule(
+      duckdb::TaskScheduler::GetScheduler(_context), _pieces.begin(),
+      _pieces.end(), _threads);
   }
 }
 
@@ -239,23 +251,48 @@ std::shared_ptr<const RowMerge::Edge> RowMerge::EdgeBefore(
   if (shared.edge) {
     return std::move(shared.edge);
   }
-  if (_exact_rows != 0) {
-    shared.edge = std::make_shared<const Edge>(
-      ExactEdge(_range.begin + part * _exact_rows));
-  } else {
-    const Border& border = _borders[part - 1];
-    shared.edge =
-      std::make_shared<const Edge>(Edge{border, RowsBefore(border, from), {}});
-  }
+  shared.edge =
+    std::make_shared<const Edge>(from ? FindEdge(part, from) : FindEdge(part));
   return shared.edge;
 }
 
-RowMerge::Edge RowMerge::ExactEdge(size_t rank) const {
+RowMerge::Edge RowMerge::FindEdge(size_t part, const Edge* from) const {
+  if (_exact_rows != 0) {
+    return ExactEdge(_range.begin + part * _exact_rows, from);
+  }
+  const Border& border = _borders[part - 1];
+  return {border, RowsBefore(border, from), {}};
+}
+
+RowMerge::Edge RowMerge::FindEdge(size_t part) const {
+  if (!_finished) {
+    return FindEdge(part, nullptr);
+  }
+  std::shared_ptr<const Edge> from;
+  {
+    const absl::MutexLock lock{&_finished->mutex};
+    ++_finished->searches;
+    from = _finished->parts == 0 ? _first : _finished->edge;
+  }
+  const absl::Cleanup done = [&] {
+    const absl::MutexLock lock{&_finished->mutex};
+    --_finished->searches;
+  };
+  return FindEdge(part, from.get());
+}
+
+RowMerge::Edge RowMerge::ExactEdge(size_t rank, const Edge* from) const {
   constexpr size_t kFewRows = size_t{1} << 14;
   constexpr size_t kFirstSamples = size_t{1} << 11;
   HeldPages pages{_context, _allocator, _format};
+  const size_t after =
+    rank - (from ? absl::c_accumulate(from->rows, size_t{0}) : 0);
   Slices around = AllRows();
-  size_t left = _rows;
+  for (Slice& slice : around) {
+    slice.begin = from ? from->rows[slice.input] : 0;
+    slice.end = std::min(slice.end, slice.begin + after + 1);
+  }
+  size_t left = CountRows(around);
   for (size_t samples = kFirstSamples; left > kFewRows; samples *= 2) {
     NarrowTo(rank, samples, around, pages);
     const size_t before = std::exchange(left, CountRows(around));
@@ -475,8 +512,72 @@ size_t RowMerge::PagesBefore(const SpilledRun& run, size_t input,
   });
 }
 
-RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
+size_t RowMerge::FirstPage(const SpilledRun& run, size_t input,
+                           const Edge* from) const {
+  const size_t before = from ? PagesBefore(run, input, from->border) : 0;
+  return before == 0 ? 0 : before - 1;
+}
+
+void RowMerge::FinishPart(size_t part, std::shared_ptr<const Edge> until) {
+  if (!_finished) {
+    return;
+  }
+  Unneeded unneeded;
+  {
+    Finished& finished = *_finished;
+    const absl::MutexLock lock{&finished.mutex};
+    const size_t known = finished.parts;
+    auto& later = finished.later;
+    later.emplace(part, std::move(until));
+    for (auto next = later.begin();
+         next != later.end() && next->first == finished.parts;
+         next = later.erase(next)) {
+      finished.edge = std::move(next->second);
+      ++finished.parts;
+    }
+    if (finished.parts != known && finished.searches == 0) {
+      unneeded = TakeUnneeded(finished);
+    }
+  }
+  for (const auto pages : unneeded.pages) {
+    FreePages(pages);
+  }
+  for (auto& block : unneeded.blocks) {
+    const size_t bytes = block.GetSize();
+    block.Reset();
+    _freed_bytes.fetch_add(bytes, std::memory_order_relaxed);
+  }
+}
+
+RowMerge::Unneeded RowMerge::TakeUnneeded(Finished& finished) {
+  constexpr size_t kLeastShare = 16;
+  const bool are_all = finished.parts == _parts;
+  Unneeded unneeded;
+  for (size_t i = 0; i < _pieces.size() && !are_all; ++i) {
+    for (auto& block : _pieces[i].BlocksBefore(finished.edge->rows[i])) {
+      if (block.IsSet()) {
+        unneeded.blocks.push_back(std::exchange(block, {}));
+      }
+    }
+  }
+  finished.freed_pages.resize(_runs.size());
+  for (size_t i = 0; i < _runs.size(); ++i) {
+    const std::span pages{_runs[i].pages};
+    const size_t end =
+      are_all ? pages.size()
+              : FirstPage(_runs[i], _pieces.size() + i, finished.edge.get());
+    size_t& freed = finished.freed_pages[i];
+    if (end > freed && (are_all || end - freed >= pages.size() / kLeastShare)) {
+      unneeded.pages.push_back(pages.subspan(freed, end - freed));
+      freed = end;
+    }
+  }
+  return unneeded;
+}
+
+RowMerge::PartSource::PartSource(RowMerge& merge, size_t part)
   : _merge{merge},
+    _part{part},
     _from{merge.EdgeBefore(part, nullptr)},
     _until{merge.EdgeBefore(part + 1, _from.get())} {
   SDB_ASSERT(part < merge.Parts());
@@ -484,26 +585,25 @@ RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
   _inputs.reserve(pieces + merge._runs.size());
   for (size_t i = 0; i < pieces; ++i) {
     const SortedPiece& piece = merge._pieces[i];
-    const size_t begin = _from ? _from->rows[i] : 0;
     const size_t end = _until ? _until->rows[i] : piece.size;
-    if (begin < end) {
+    for (size_t begin = _from ? _from->rows[i] : 0; begin < end;) {
+      const size_t block_end = std::min(end, piece.BlockEnd(begin));
       _inputs.push_back({
         .first_row = piece.Row(begin),
         .addresses = piece.addresses ? piece.addresses.get() + begin : nullptr,
         .words = merge._holds_words ? piece.words.get() + begin : nullptr,
-        .size = end - begin,
+        .size = block_end - begin,
         .piece = &piece,
         .number = i,
         .begin = begin,
       });
+      begin = block_end;
     }
   }
   for (size_t i = 0; i < merge._runs.size(); ++i) {
     const SpilledRun& run = merge._runs[i];
     const size_t input = pieces + i;
-    const size_t before =
-      _from ? merge.PagesBefore(run, input, _from->border) : 0;
-    const size_t first = before == 0 ? 0 : before - 1;
+    const size_t first = merge.FirstPage(run, input, _from.get());
     const size_t end =
       _until ? merge.PagesBefore(run, input, _until->border) : run.pages.size();
     if (first < end) {
@@ -679,7 +779,7 @@ void RowMerge::PartSource::LoadLocated(
   }
 }
 
-RowMerge::Scan::Scan(const RowMerge& merge, size_t part, Buffers& buffers)
+RowMerge::Scan::Scan(RowMerge& merge, size_t part, Buffers& buffers)
   : _source{merge, part}, _merge{std::in_place, _source, buffers} {}
 
 size_t RowMerge::Scan::Next(std::span<ordering::WordRow> rows) {
@@ -759,22 +859,15 @@ size_t RowMerge::Scan::Next(RowGatherer& gatherer, duckdb::DataChunk& to,
   return count;
 }
 
-std::vector<SpilledPage> RowMerge::Scan::WritePages(
-  size_t page_bytes, std::shared_ptr<duckdb::TemporaryRunFile>& file) {
+void RowMerge::Scan::WritePages(PageWriter& writer) {
   auto& context = _source.Merge()._context;
-  if (!file) {
-    file =
-      duckdb::BufferManager::GetBufferManager(context).CreateTemporaryRunFile(
-        duckdb::MemoryTag::ORDER_BY);
-  }
-  PageWriter writer{context, _source.Merge()._format, file, page_bytes};
   std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
   while (const size_t count = Next(rows)) {
     context.InterruptCheck();
     writer.Add(std::span{rows}.first(count));
     Forget();
   }
-  return writer.Finish();
+  writer.Finish();
 }
 
 SortedPiece RowMerge::Scan::WritePiece() {

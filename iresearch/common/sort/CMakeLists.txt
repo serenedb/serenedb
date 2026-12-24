@@ -20,6 +20,7 @@ add_library_unity(
   row_format.cpp
   row_merge.cpp
   row_order_check.cpp
+  row_pages.cpp
   row_pieces.cpp
   row_sorter.cpp
   sort.cpp

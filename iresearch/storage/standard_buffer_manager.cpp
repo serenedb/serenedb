@@ -186,10 +186,9 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(MemoryTag tag
 	return result;
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t block_size,
+std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(MemoryTag tag, idx_t block_size,
                                                                       DestroyBufferUpon destroy_buffer_upon,
                                                                       const BlockCopyName &copy_name) {
-	constexpr auto tag = MemoryTag::EXTERNAL_FILE_CACHE;
 	auto result = std::make_shared<BlockHandle>(*temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
 	                                           destroy_buffer_upon, GetAllocSize(block_size));
 	auto &memory = result->GetMemory();

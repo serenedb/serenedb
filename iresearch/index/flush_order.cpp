@@ -80,19 +80,16 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
   if (rows < 2) {
     return 0;
   }
-  uint64_t row_bytes = 0;
-  uint64_t key_bytes = 0;
+  KeyFootprint keys;
   for (const auto& key : spec) {
     if (const auto* column = columns.StagedColumn(key.column)) {
-      row_bytes += KeyColumns::ColumnBytes(column->Type());
-      key_bytes += column->StagedBytes();
+      keys.AddColumn(column->Type(), column->StagedBytes());
     }
   }
-  if (row_bytes == 0) {
+  if (keys.row_bytes == 0) {
     return 0;
   }
-  return rows * (sizeof(uint32_t) + KeyColumns::kMostSortingBytes + row_bytes) +
-         key_bytes;
+  return keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * sizeof(uint32_t);
 }
 
 void DocOrder::MaskRows(DocumentMaskBuilder& mask, uint32_t from,

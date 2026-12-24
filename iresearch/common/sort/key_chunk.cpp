@@ -37,7 +37,8 @@ KeyLayout::Plan MakePlan(std::span<const duckdb::LogicalType> types,
   std::vector<ordering::KeyPart<ChunkValues::Source>> parts;
   for (const auto& part : columns.KeyParts()) {
     parts.push_back({
-      .source = {.part = static_cast<uint32_t>(parts.size())},
+      .source = {.part = static_cast<uint32_t>(parts.size()),
+                 .is_null_rank = !part.is_text && !part.source.words},
       .range = part.range,
       .flip = part.flip,
       .is_text = part.is_text,

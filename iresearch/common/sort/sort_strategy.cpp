@@ -141,8 +141,9 @@ SortStrategy::Factory(ClientContext &client, const std::vector<std::unique_ptr<E
 	}
 	if (!partition_bys.empty()) {
 		const bool group_partitions = false;
+		const bool reads_row_order = false;
 		return std::make_unique<HashedSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                                    estimated_cardinality, group_partitions);
+		                                    estimated_cardinality, group_partitions, reads_row_order);
 	}
 	if (!order_bys.empty()) {
 		const bool may_be_ordered = false;
@@ -155,7 +156,8 @@ std::unique_ptr<SortStrategy>
 SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                         const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
                         const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality) {
+                        const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality,
+                        const bool reads_row_order) {
 	const bool may_be_ordered = partition_info.RequiresBatchIndex() || TaskScheduler::QueryThreads(client) == 1;
 	if (partition_info.RequiresPartitionColumns() || (partition_bys.empty() && order_bys.empty())) {
 		return Factory(client, partition_bys, order_bys, payload_types, partitions_stats, partition_info,
@@ -166,11 +168,11 @@ SortStrategy::ForWindow(ClientContext &client, const std::vector<std::unique_ptr
 	}
 	if (may_be_ordered) {
 		return std::make_unique<ClusteredSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                                       estimated_cardinality);
+		                                       estimated_cardinality, reads_row_order);
 	}
 	const bool group_partitions = true;
 	return std::make_unique<HashedSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-	                                    estimated_cardinality, group_partitions);
+	                                    estimated_cardinality, group_partitions, reads_row_order);
 }
 
 //===--------------------------------------------------------------------===//

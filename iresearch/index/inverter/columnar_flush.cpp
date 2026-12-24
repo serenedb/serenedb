@@ -173,11 +173,12 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
   const auto occurrences = field.Log().Size();
   switch (field.Layout()) {
     case TokenLayout::Terms:
-      return 2 * occurrences * sizeof(uint32_t);
+      return ordering::SortBuffer<uint32_t>::BytesFor(occurrences);
     case TokenLayout::TermsPos:
-      return 2 * occurrences * sizeof(uint64_t);
+      return ordering::SortBuffer<uint64_t>::BytesFor(occurrences);
     case TokenLayout::TermsPosOffs:
-      return 2 * occurrences * sizeof(ScatterScratch::Occurrence);
+      return ordering::SortBuffer<ScatterScratch::Occurrence>::BytesFor(
+        occurrences);
   }
   SDB_UNREACHABLE();
 }

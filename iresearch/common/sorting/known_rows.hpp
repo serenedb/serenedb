@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/common/sorting/key_vectors.hpp"
@@ -71,10 +72,10 @@ struct SortedBatch {
     size_t row;
   };
 
-  void AddPoints(std::vector<KnownRows::Point>& points) const {
+  void MovePoints(std::vector<KnownRows::Point>& points) {
     size_t begin = 0;
-    for (const auto& [key, row] : quantiles) {
-      points.push_back({key, row + 1 - begin});
+    for (auto& [key, row] : quantiles) {
+      points.push_back({std::move(key), row + 1 - begin});
       begin = row + 1;
     }
   }
@@ -96,7 +97,8 @@ class BatchSorter {
 
   SortedBatch Sort(const duckdb::DataChunk& rows, size_t begin,
                    size_t quantiles);
-  std::string BoundOfGroups(const duckdb::DataChunk& rows);
+  std::span<const ordering::WordRow> RowsOfFirstGroups(
+    const duckdb::DataChunk& rows);
 
  private:
   std::span<ordering::WordRow> Load(const duckdb::DataChunk& rows,

@@ -868,7 +868,7 @@ BlockMemory &ExternalFileCache::MemoryOf(const InputFile &file, ExternalFileCach
 	                                 : file.Info().on_disk ? DestroyBufferUpon::EVICTION
 	                                                       : DestroyBufferUpon::KEEP_COPY;
 	auto handle = buffer_manager.RegisterUnloadedMemory(
-	    size, destroy_buffer_upon,
+	    MemoryTag::EXTERNAL_FILE_CACHE, size, destroy_buffer_upon,
 	    destroy_buffer_upon == DestroyBufferUpon::KEEP_COPY
 	        ? CopyNameOf(file.path, file.Info().validation, file.BlockSize(), block)
 	        : BlockCopyName());
@@ -1011,7 +1011,8 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 		absl::MutexLock guard(blocks.lock);
 		auto entry = blocks.copies.find(offset);
 		if (entry == blocks.copies.end()) {
-			auto created = buffer_manager.RegisterUnloadedMemory(size, DestroyBufferUpon::EVICTION);
+			auto created = buffer_manager.RegisterUnloadedMemory(MemoryTag::EXTERNAL_FILE_CACHE, size,
+			                                                     DestroyBufferUpon::EVICTION);
 			entry = blocks.copies.emplace(offset, ExternalFileCacheBlocks::Copy {size, std::move(created)}).first;
 			blocks.copy_count.fetch_add(1, std::memory_order_relaxed);
 		}
@@ -1036,7 +1037,8 @@ FilePin ExternalFileCache::PinCopy(InputFile &file, idx_t offset, idx_t size) {
 			read(load.buffer->GetDataMutable());
 			if (file.ReuseForbidden()) {
 				// a response that brought the bytes forbade keeping them
-				auto unshared = buffer_manager.RegisterUnloadedMemory(size, DestroyBufferUpon::UNPIN);
+				auto unshared = buffer_manager.RegisterUnloadedMemory(MemoryTag::EXTERNAL_FILE_CACHE, size,
+				                                                      DestroyBufferUpon::UNPIN);
 				return FilePin(buffer_manager.CompleteLoad(unshared->GetMemory(), std::move(load)), size);
 			}
 			buffer = buffer_manager.CompleteLoad(memory, std::move(load));
@@ -1112,7 +1114,8 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 			std::shared_ptr<BlockHandle> unshared;
 			if (!shareable) {
 				unshared =
-				    buffer_manager.RegisterUnloadedMemory(claimed[i]->GetMemoryUsage(), DestroyBufferUpon::UNPIN);
+				    buffer_manager.RegisterUnloadedMemory(MemoryTag::EXTERNAL_FILE_CACHE, claimed[i]->GetMemoryUsage(),
+				                                          DestroyBufferUpon::UNPIN);
 			}
 			auto buffer =
 			    buffer_manager.CompleteLoad(unshared ? unshared->GetMemory() : *claimed[i], std::move(*loads[i]));

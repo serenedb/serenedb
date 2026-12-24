@@ -295,11 +295,6 @@ bool WindowConstantAggregator::CanAggregate(const BoundWindowExpression &wexpr) 
 		return false;
 	}
 
-	// window exclusion cannot be handled by constant aggregates
-	if (wexpr.WindowExclude() != WindowExcludeMode::NO_OTHER) {
-		return false;
-	}
-
 	// 	DISTINCT aggregation cannot be handled by constant aggregation
 	if (wexpr.Distinct()) {
 		return false;
@@ -310,48 +305,7 @@ bool WindowConstantAggregator::CanAggregate(const BoundWindowExpression &wexpr) 
 		return false;
 	}
 
-	/*
-	    The default framing option is RANGE UNBOUNDED PRECEDING, which
-	    is the same as RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT
-	    ROW; it sets the frame to be all rows from the partition start
-	    up through the current row's last peer (a row that the window's
-	    ORDER BY clause considers equivalent to the current row; all
-	    rows are peers if there is no ORDER BY). In general, UNBOUNDED
-	    PRECEDING means that the frame starts with the first row of the
-	    partition, and similarly UNBOUNDED FOLLOWING means that the
-	    frame ends with the last row of the partition, regardless of
-	    RANGE, ROWS or GROUPS mode. In ROWS mode, CURRENT ROW means that
-	    the frame starts or ends with the current row; but in RANGE or
-	    GROUPS mode it means that the frame starts or ends with the
-	    current row's first or last peer in the ORDER BY ordering. The
-	    offset PRECEDING and offset FOLLOWING options vary in meaning
-	    depending on the frame mode.
-	*/
-	switch (wexpr.WindowStart()) {
-	case WindowBoundary::UNBOUNDED_PRECEDING:
-		break;
-	case WindowBoundary::CURRENT_ROW_RANGE:
-		if (!wexpr.OrderBy().empty()) {
-			return false;
-		}
-		break;
-	default:
-		return false;
-	}
-
-	switch (wexpr.WindowEnd()) {
-	case WindowBoundary::UNBOUNDED_FOLLOWING:
-		break;
-	case WindowBoundary::CURRENT_ROW_RANGE:
-		if (!wexpr.OrderBy().empty()) {
-			return false;
-		}
-		break;
-	default:
-		return false;
-	}
-
-	return true;
+	return wexpr.FramesArePartitions();
 }
 
 BoundWindowExpression &WindowConstantAggregator::RebindAggregate(ClientContext &context, BoundWindowExpression &wexpr) {

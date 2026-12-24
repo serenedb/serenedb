@@ -26,6 +26,7 @@
 #include <iresearch/search/queries/vector_similarity_query.hpp>
 #include <iresearch/utils/ordering/select.hpp>
 #include <iterator>
+#include <span>
 
 #include "connector/scan/scan_plan.h"
 #include "connector/scan/scan_state.h"
@@ -236,7 +237,9 @@ void Merge(ScanGlobalState& g, AnnLocalState& l) {
   if (!g.has_lookup_filter) {
     {
       absl::MutexLock lock{&a.best_mutex};
-      t.answer = a.best ? a.best->TakeSorted() : std::vector<irs::ScoreDoc>{};
+      const auto best =
+        a.best ? a.best->Values() : std::span<const irs::ScoreDoc>{};
+      t.answer.assign(best.begin(), best.end());
     }
     PlanFetch(g, l);
     return;

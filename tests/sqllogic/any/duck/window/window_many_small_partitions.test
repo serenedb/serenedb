@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+# description: Windows over so many partitions of a few rows that the caches of a thread don't hold them, by keys of every kind
+
+statement ok
+CREATE TABLE t AS
+SELECT i, place, 'user ' || (place + 10000000) AS name, place * 0.125::DOUBLE AS number
+FROM (SELECT i, i * 7919 % 1000000 AS place FROM range(1000000) r(i));
+
+foreach threads 1 16
+
+statement ok
+SET threads = ${threads};
+
+foreach rows 2 64
+
+query
+SELECT count(*), count(*) FILTER (WHERE n <> place % ${rows} + 1)
+FROM (SELECT place, row_number() OVER (PARTITION BY place // ${rows} ORDER BY number) AS n FROM t);
+----
+1000000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE n <> ${rows} - place % ${rows})
+FROM (SELECT place, row_number() OVER (PARTITION BY place // ${rows} ORDER BY name DESC) AS n FROM t);
+----
+1000000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE n <> place % ${rows} + 1)
+FROM (SELECT place, row_number() OVER (PARTITION BY place // ${rows} ORDER BY place // 2, name) AS n FROM t);
+----
+1000000	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE previous >= i), count(*) - count(previous) = 1000000 // ${rows}
+FROM (SELECT i, lag(i) OVER (PARTITION BY place // ${rows} ORDER BY i) AS previous FROM t);
+----
+1000000	0	true
+
+query
+SELECT count(*), min(rows), max(rows), min(last), max(last)
+FROM (SELECT part, count(*) AS rows, max(n) AS last
+	FROM (SELECT place // ${rows} AS part, row_number() OVER (PARTITION BY place // ${rows}) AS n FROM t) GROUP BY part)
+WHERE rows = ${rows} AND last = ${rows}
+HAVING count(*) <> 1000000 // ${rows};
+----
+
+endloop
+
+endloop

@@ -56,16 +56,24 @@ struct ApproxTopKValue {
 	idx_t index = 0;
 	ArenaValue<string_t> key;
 	hash_t hash = 0;
-	ArenaValue<string_t> value;
+	ArenaValue<string_t> *value = nullptr;
 
 	ApproxTopKString Key() const {
 		return ApproxTopKString(key.value, hash);
+	}
+	string_t Value() const {
+		return value ? value->value : string_t(UINT32_C(0));
 	}
 
 	void Assign(const ApproxTopKString &new_key, const string_t &new_value, ArenaAllocator &allocator) {
 		key.Assign(allocator, new_key.str);
 		hash = new_key.hash;
-		value.Assign(allocator, new_value);
+		if (!value && new_value.GetSize() != 0) {
+			value = allocator.Make<ArenaValue<string_t>>();
+		}
+		if (value) {
+			value->Assign(allocator, new_value);
+		}
 	}
 };
 
@@ -291,7 +299,7 @@ struct ApproxTopKOperation {
 				// just add this entry with the full count
 				increment = new_count;
 			}
-			target.InsertOrReplaceEntry(source_val.Key(), source_val.value.value, aggr_input, increment);
+			target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(), aggr_input, increment);
 		}
 		// copy over the filter
 		D_ASSERT(source.filter.size() == target.filter.size());
@@ -358,7 +366,7 @@ void ApproxTopKUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 
 template <typename OP, bool HAS_KEY>
 void WriteApproxTopKValue(const ApproxTopKValue &value, Vector &result, idx_t offset) {
-	OP::template HistogramFinalize<string_t>(HAS_KEY ? value.value.value : value.key.value, result, offset);
+	OP::template HistogramFinalize<string_t>(HAS_KEY ? value.Value() : value.key.value, result, offset);
 }
 
 template <typename OP, bool HAS_KEY>

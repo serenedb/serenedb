@@ -115,8 +115,7 @@ bool IEJoinUnion::NextRow() {
 		if (p[i] < 0) {
 			continue;
 		}
-		const auto pos = UnsafeNumericCast<idx_t>(p[i]);
-		lrid = li[pos];
+		pos = UnsafeNumericCast<idx_t>(p[i]);
 
 		// 16. B[pos] ← 1
 		op2.index = i;
@@ -154,8 +153,9 @@ idx_t IEJoinUnion::MatchedRows(std::vector<idx_t> &lsel) {
 	idx_t result_count = 0;
 	lsel.resize(STANDARD_VECTOR_SIZE);
 	for (auto has_row = i < n; has_row && result_count < STANDARD_VECTOR_SIZE; has_row = FinishRow()) {
-		lsel[result_count] = static_cast<idx_t>(lrid - 1);
-		result_count += b.Next(j) < n_j;
+		if (b.Next(j) < n_j) {
+			lsel[result_count++] = LeftRow();
+		}
 	}
 	lsel.resize(result_count);
 	return result_count;
@@ -185,9 +185,9 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 			const auto rrid = li[j];
 			++j;
 
-			D_ASSERT(lrid > 0 && rrid < 0);
+			D_ASSERT(li[pos] > 0 && rrid < 0);
 			// 15. add tuples w.r.t. (L1[j], L1[i]) to join result
-			lsel[result_count] = static_cast<idx_t>(+lrid - 1);
+			lsel[result_count] = LeftRow();
 			rsel[result_count] = static_cast<idx_t>(-rrid - 1);
 			++result_count;
 			if (result_count == STANDARD_VECTOR_SIZE) {

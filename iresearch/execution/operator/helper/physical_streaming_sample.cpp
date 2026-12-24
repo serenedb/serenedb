@@ -61,15 +61,23 @@ void PhysicalStreamingSample::SystemSamplePercent(DataChunk &input, DataChunk &r
 		return;
 	}
 	idx_t result_count = 0;
-	SelectionVector sel(input.size());
-	for (idx_t i = 0; i < input.size(); i++) {
+	SelectionVector sel;
+	for (idx_t begin = 0; begin < input.size();) {
 		if (state.left_in_vector == 0) {
 			state.takes_vector = state.random.NextRandom() <= percentage;
 			state.left_in_vector = STANDARD_VECTOR_SIZE;
 		}
-		state.left_in_vector--;
-		sel.set_index(result_count, i);
-		result_count += state.takes_vector;
+		const auto count = std::min(state.left_in_vector, input.size() - begin);
+		if (state.takes_vector) {
+			if (!sel.IsSet()) {
+				sel.Initialize(input.size());
+			}
+			for (idx_t row = begin; row < begin + count; row++) {
+				sel.set_index(result_count++, row);
+			}
+		}
+		state.left_in_vector -= count;
+		begin += count;
 	}
 	if (result_count == input.size()) {
 		result.Reference(input);

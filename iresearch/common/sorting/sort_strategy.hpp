@@ -43,7 +43,7 @@ public:
 	ForWindow(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	          const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	          const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
-	          const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality);
+	          const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality, bool reads_row_order);
 
 	static Types KeyTypes(std::span<const BoundOrderByNode> orders);
 	static std::vector<OrderModifiers> KeyModifiers(std::span<const BoundOrderByNode> orders);

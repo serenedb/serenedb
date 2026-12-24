@@ -561,10 +561,8 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr uint32_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
-  const auto key_bytes =
-    irs::KeyColumns::kMostSortingBytes +
-    irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT) +
-    sizeof(uint32_t);
+  irs::KeyFootprint keys;
+  keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
     auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns,
@@ -588,7 +586,10 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
     }
     EXPECT_LT(1, segments.size());
     for (const auto* segment : segments) {
-      EXPECT_LE(segment->Docs() * key_bytes, kLimit);
+      const uint64_t rows = segment->Docs();
+      EXPECT_LE(
+        keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * sizeof(uint32_t),
+        kLimit);
       ExpectSorted(*segment, spec);
     }
   }
@@ -599,13 +600,12 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
   constexpr uint32_t kDocs = 20000;
   constexpr irs::field_id kKeys = 3;
   std::vector<irs::SortKey> spec;
+  irs::KeyFootprint keys;
   for (irs::field_id k = 0; k != kKeys; ++k) {
     spec.push_back({.column = kTypedColumn + k});
+    keys.AddColumn(duckdb::LogicalType::BIGINT, 0);
   }
-  const auto row_bytes =
-    kKeys * (sizeof(int64_t) +
-             irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT)) +
-    irs::KeyColumns::kMostSortingBytes + sizeof(uint32_t);
+  constexpr auto kRowBytes = kKeys * sizeof(int64_t) + sizeof(uint32_t);
   auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
   options.limits.memory = kLimit;
   const auto dir = MemoryDir();
@@ -625,7 +625,9 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
   EXPECT_EQ(kDocs, reader.Docs());
   EXPECT_LT(1, segments.size());
   for (const auto* segment : segments) {
-    EXPECT_LE(segment->Docs() * row_bytes, kLimit + row_bytes);
+    const uint64_t rows = segment->Docs() - 1;
+    EXPECT_LE(keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * kRowBytes,
+              kLimit);
     ExpectSorted(*segment, spec);
   }
 }

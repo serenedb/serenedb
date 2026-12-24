@@ -16,7 +16,7 @@ SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers f
 }
 
 void SortKeyBoundary::Update(string_t new_key) {
-	constexpr idx_t UPDATES_PER_HELD_BACK = 64;
+	constexpr idx_t FREE_BYTES = idx_t(1) << 22;
 	const auto known = key.Newest();
 	if (known && !(new_key < string_t(*known))) {
 		return;
@@ -28,10 +28,11 @@ void SortKeyBoundary::Update(string_t new_key) {
 	tightest.assign(new_key.GetData(), new_key.GetSize());
 	++updates;
 	++held_back;
-	if (held_back < updates / UPDATES_PER_HELD_BACK) {
+	if (kept_bytes > FREE_BYTES + updates && held_back < updates / 2) {
 		return;
 	}
 	held_back = 0;
+	kept_bytes += sizeof(std::string) + sizeof(Value) + 2 * tightest.size();
 	key.Add(tightest);
 	if (dynamic_filter) {
 		UpdateFilter();
@@ -54,6 +55,7 @@ void SortKeyBoundary::Reset() {
 	key.Reset();
 	updates = 0;
 	held_back = 0;
+	kept_bytes = 0;
 	dynamic_value = Value();
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
@@ -162,13 +164,12 @@ idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary &boundary, DataChunk &
 		return selected + tied;
 	};
 	for (idx_t col = 0; col < modifiers.size() && tied != 0; col++) {
-		auto &input = compare_chunk.data[col];
 		if (all_tied) {
-			input.Reference(keys.data[col]);
+			Orders(keys.data[col], col, tied);
 		} else {
-			input.Slice(keys.data[col], ties, tied);
+			compare_chunk.data[col].Slice(keys.data[col], ties, tied);
+			Orders(compare_chunk.data[col], col, tied);
 		}
-		Orders(input, col, tied);
 		const auto before = modifiers[col].order_type == OrderType::DESCENDING ? int8_t(1) : int8_t(-1);
 		if (comparison.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			const auto order = *ConstantVector::GetData<int8_t>(comparison);

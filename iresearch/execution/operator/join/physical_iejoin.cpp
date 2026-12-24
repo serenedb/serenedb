@@ -15,6 +15,8 @@
 
 #include <utility>
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/math_utils.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -310,6 +312,7 @@ public:
 	}
 
 	bool TryPrepareNextStage();
+	void ReserveMemory(ClientContext &client);
 	//! Finish the current task (if any), advance the stage if that was its last task, and try to get the next task.
 	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
 	bool TryNextTaskLocked(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -343,6 +346,7 @@ public:
 	//! The progress of the tasks
 	TaskProgress task_progress;
 
+	std::unique_ptr<TemporaryMemoryState> memory;
 	//! L1
 	std::unique_ptr<SortedTable> l1;
 	//! L2
@@ -397,6 +401,18 @@ IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, Clien
 	per_thread = BinValue<idx_t>(l2_blocks, threads);
 
 	Initialize();
+}
+
+void IEJoinGlobalSourceState::ReserveMemory(ClientContext &client) {
+	const auto count = l1->Count();
+	const auto bits = GetStageCount(IEJoinSourceStage::INNER) * irs::math::DivCeil64(count, 8);
+	const auto size = 2 * IEJoinColumn::BytesFor(count, count) + bits;
+	if (size == 0) {
+		return;
+	}
+	memory = TemporaryMemoryManager::Get(client).Register(client);
+	memory->SetMinimumReservation(size);
+	memory->SetRemainingSizeAndUpdateReservation(client, size);
 }
 
 class IEJoinLocalSourceState : public LocalSourceState {
@@ -719,6 +735,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 
 void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext &context, InterruptState &interrupt) {
 	const auto count = gsource.l1->Count();
+	gsource.ReserveMemory(context.client);
 	gsource.l1->Finalize(context.client);
 	gsource.li.Initialize(BufferAllocator::Get(context.client), count, count);
 }
@@ -750,6 +767,7 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, Interr
 }
 
 void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext &context, InterruptState &interrupt) {
+	gsource.l1.reset();
 	const auto count = gsource.l2->Count();
 	gsource.l2->Finalize(context.client);
 	gsource.p.Initialize(BufferAllocator::Get(context.client), count, count);
@@ -1025,9 +1043,8 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 		}
 
 		//	Handle chunk boundaries: If we found a match for the last value
-		//	then move to the next rid (which might be negative).
-		//	Note that the saved rid is offset by 1.
-		if (joiner->lrid > 0 && lsel[result_count - 1] == UnsafeNumericCast<idx_t>(joiner->lrid - 1)) {
+		//	then move to the next row.
+		if (lsel[result_count - 1] == joiner->LeftRow()) {
 			joiner->FinishRow();
 		}
 	} while (lpayload.size() == 0);

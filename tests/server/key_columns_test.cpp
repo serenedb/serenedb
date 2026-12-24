@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -334,6 +335,28 @@ TEST(SortedRunsTest, MergedRunsOrderRowsByEveryKindOfKey) {
     std::vector<uint32_t> rest(kMergeRows);
     EXPECT_EQ(0, runs.Merge(rest));
     ExpectOrdered(order, rows, shape);
+  }
+}
+
+TEST(SortTextsTest, TextsAreSortedInPlace) {
+  std::mt19937_64 rng{44};
+  constexpr size_t kAtOnce = size_t{1} << 20;
+  for (const size_t n : {size_t{0}, size_t{1}, size_t{2}, size_t{5000},
+                         kAtOnce + 1, 2 * kAtOnce + 7}) {
+    SCOPED_TRACE(n);
+    const std::string_view start = n == 5000 ? "a start of all texts, " : "";
+    std::vector<std::string> bytes(n);
+    for (auto& text : bytes) {
+      text = absl::StrCat(start, rng() % (2 * n));
+    }
+    std::vector<duckdb::string_t> texts(bytes.begin(), bytes.end());
+    irs::SortTextsInPlace(texts);
+    absl::c_sort(bytes);
+    ASSERT_TRUE(absl::c_equal(
+      texts, bytes,
+      [](const auto& lhs, const auto& rhs) { return lhs.AsView() == rhs; }));
+    irs::SortTextsInPlace(texts);
+    ASSERT_TRUE(absl::c_is_sorted(texts));
   }
 }
 

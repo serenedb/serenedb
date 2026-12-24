@@ -25,14 +25,17 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/stream_copy.hpp"
 
 namespace irs {
@@ -75,6 +78,33 @@ ordering::WordRange RangeOf(const duckdb::UnifiedVectorFormat& format,
   return {one, other, OrderedWord<0>(varying) ^ OrderedWord<0>(T{0})};
 }
 
+class TextSorter {
+ public:
+  void Sort(std::span<duckdb::string_t> texts) {
+    constexpr size_t kMostAtOnce = size_t{1} << 20;
+    const size_t n = texts.size();
+    if (n > kMostAtOnce) {
+      ordering::Select(texts.data(), n, n / 2, std::less<>{});
+      Sort(texts.first(n / 2));
+      Sort(texts.subspan(n / 2));
+      return;
+    }
+    ordering::WordRow* const items = _rows.Start(n);
+    for (size_t i = 0; i < n; ++i) {
+      items[i].row = i;
+    }
+    const auto sorted = SortTexts(texts.data(), _rows, n);
+    _unsorted.assign(texts.begin(), texts.end());
+    for (size_t i = 0; i < n; ++i) {
+      texts[i] = _unsorted[sorted[i].row];
+    }
+  }
+
+ private:
+  ordering::SortBuffer<ordering::WordRow> _rows;
+  std::vector<duckdb::string_t> _unsorted;
+};
+
 }  // namespace
 
 template class ordering::KeySorter<KeyArrays>;
@@ -90,19 +120,8 @@ std::span<const ordering::WordRow> SortTexts(
 }
 
 void SortTextsInPlace(std::span<duckdb::string_t> texts) {
-  const size_t n = texts.size();
-  if (n < 2) {
-    return;
-  }
-  ordering::SortBuffer<ordering::WordRow> rows;
-  ordering::WordRow* const items = rows.Start(n);
-  for (size_t i = 0; i < n; ++i) {
-    items[i].row = i;
-  }
-  const auto sorted = SortTexts(texts.data(), rows, n);
-  const std::vector<duckdb::string_t> unsorted{texts.begin(), texts.end()};
-  for (size_t i = 0; i < n; ++i) {
-    texts[i] = unsorted[sorted[i].row];
+  if (!absl::c_is_sorted(texts)) {
+    TextSorter{}.Sort(texts);
   }
 }
 
@@ -120,7 +139,10 @@ KeyArrays::Source KeyColumns::Column::SourceOf(uint32_t part) const {
     return {.texts = texts.data(),
             .nulls = range.has_null ? nulls.data() : nullptr};
   }
-  return {.words = part == kNullRank ? null_ranks.data() : words[part].data()};
+  if (part == kNullRank) {
+    return {.nulls = null_ranks.data()};
+  }
+  return {.words = words[part].data()};
 }
 
 KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
@@ -146,8 +168,31 @@ KeyColumns::KeyColumns(std::span<const duckdb::LogicalType> types,
 
 uint64_t KeyColumns::ColumnBytes(const duckdb::LogicalType& type) {
   const size_t words = OrderedWordsOf(type.InternalType());
-  return words == 0 ? sizeof(duckdb::string_t) + sizeof(uint8_t)
-                    : (words + 1) * sizeof(uint64_t);
+  return sizeof(uint8_t) +
+         (words == 0 ? sizeof(duckdb::string_t) : words * sizeof(uint64_t));
+}
+
+void KeyFootprint::AddColumn(const duckdb::LogicalType& type, uint64_t bytes) {
+  row_bytes += KeyColumns::ColumnBytes(type);
+  if (OrderedWordsOf(type.InternalType()) == 0) {
+    has_text = true;
+    text_bytes += bytes;
+  }
+}
+
+void KeyFootprint::AddRows(const KeyFootprint& other) {
+  row_bytes = std::max(row_bytes, other.row_bytes);
+  text_bytes += other.text_bytes;
+  has_text |= other.has_text;
+}
+
+uint64_t KeyFootprint::ArrayBytes(uint64_t rows) const {
+  return rows * row_bytes + text_bytes;
+}
+
+uint64_t KeyFootprint::SortBytes(uint64_t rows) const {
+  return has_text ? ordering::SortBuffer<ordering::WordRow>::BytesFor(rows)
+                  : ordering::SortBuffer<uint64_t>::BytesFor(rows);
 }
 
 void KeyColumns::Reserve(size_t rows) {
@@ -225,15 +270,15 @@ void KeyColumns::AppendFixed(Column& column, const duckdb::Vector& values,
   }
   if (valid != count) {
     column.null_ranks.resize(_capacity);
-    uint64_t* const ranks = column.null_ranks.data();
+    uint8_t* const ranks = column.null_ranks.data();
     if (!std::exchange(column.range.has_null, true)) {
-      std::fill_n(ranks, _rows, uint64_t{nulls_first});
+      std::fill_n(ranks, _rows, uint8_t{nulls_first});
     }
     for (size_t i = 0; i < count; ++i) {
       ranks[_rows + i] = is_valid(i) == nulls_first;
     }
   } else if (column.range.has_null) {
-    std::fill_n(column.null_ranks.data() + _rows, count, uint64_t{nulls_first});
+    std::fill_n(column.null_ranks.data() + _rows, count, uint8_t{nulls_first});
   }
   const bool starts = valid != 0 && column.range.words[0].Empty();
   duckdb::VisitPhysicalType(column.type, [&]<typename T>() {

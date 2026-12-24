@@ -20,12 +20,14 @@
 
 #pragma once
 
+#include <absl/container/flat_hash_map.h>
+#include <absl/synchronization/mutex.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
 #include <span>
 #include <vector>
 
@@ -33,9 +35,13 @@
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/sorting/row_format.hpp"
 #include "iresearch/common/sorting/row_merge.hpp"
+#include "iresearch/common/sorting/row_pages.hpp"
 #include "iresearch/common/sorting/row_sorter.hpp"
 #include "iresearch/common/sorting/spilled_run.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/storage/buffer/buffer_handle.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
@@ -64,12 +70,24 @@ class SortedRows {
   class Reader;
 
  private:
+  struct Page : SpilledPage {
+    std::shared_ptr<duckdb::BlockHandle> block;
+  };
+
+  class Block;
+  class Writer;
+
   void MergePart(size_t part, RowMerge::Scan::Buffers& buffers,
                  std::shared_ptr<duckdb::TemporaryRunFile>& file);
-  Item FirstOf(size_t page) const;
+  void JoinPages();
+  Item FirstOf(size_t page) const {
+    return _plan.SortKeys().ItemOf(_pages[page].FirstRow());
+  }
+  bool TakeRoom(size_t bytes);
+  duckdb::BufferHandle Pin(size_t number, duckdb::AllocatedData& compressed);
 
   duckdb::ClientContext& _context;
-  duckdb::Allocator& _allocator;
+  duckdb::BufferManager& _buffers;
   const RowFormat& _format;
   const Plan _plan;
   const size_t _size;
@@ -77,15 +95,20 @@ class SortedRows {
   const size_t _parts;
   std::atomic<size_t> _next_part{0};
   std::atomic<size_t> _parts_left;
-  const bool _on_disk;
+  const bool _in_pages;
   duckdb::AllocatedData _items;
-  std::vector<std::vector<SpilledPage>> _pages;
-  SpilledRun _run;
+
+  size_t _room = 0;
+  size_t _most_held = 0;
+  std::atomic<size_t> _held_bytes{0};
+  std::vector<std::vector<Page>> _part_pages;
+  std::vector<Page> _pages;
+  std::unique_ptr<absl::Mutex[]> _page_locks;
 };
 
 class SortedRows::Reader {
  public:
-  explicit Reader(const SortedRows& rows);
+  explicit Reader(SortedRows& rows);
 
   Reader(const Reader&) = delete;
   Reader& operator=(const Reader&) = delete;
@@ -113,10 +136,11 @@ class SortedRows::Reader {
     At(from);
     size_t known = std::min(_begin + _size, end);
     if (known != end && before(_items[known - 1 - _begin])) {
+      const auto& pages = _rows._pages;
       const size_t page = PartitionIndex(
-        _rows._run.PageOf(from) + 1, _rows._run.PageOf(end - 1) + 1,
+        PageOf(pages, from) + 1, PageOf(pages, end - 1) + 1,
         [&](size_t page) { return before(_rows.FirstOf(page)); });
-      from = std::max(from, _rows._run.pages[page - 1].first);
+      from = std::max(from, pages[page - 1].first);
       At(from);
       known = std::min(_begin + _size, end);
     }
@@ -131,22 +155,15 @@ class SortedRows::Reader {
   void Forget();
 
  private:
-  struct Page {
-    size_t number;
-    duckdb::AllocatedData rows;
-    duckdb::AllocatedData items;
-  };
-
   void Load(size_t row);
-  Page Read(size_t number);
 
-  const SortedRows& _rows;
+  SortedRows& _rows;
   const Item* _items = nullptr;
   size_t _begin = 0;
   size_t _size = 0;
-  PageReader _reader;
-  std::vector<Page> _held;
-  std::vector<Page> _free;
+  size_t _page = 0;
+  absl::flat_hash_map<size_t, duckdb::BufferHandle> _held;
+  duckdb::AllocatedData _compressed;
 };
 
 }  // namespace irs

@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <cstring>
 #include <iterator>
 #include <utility>
 
@@ -49,13 +48,6 @@ void SpilledRun::CutPages(size_t count, std::vector<SpilledPage>& cut) {
   pages.resize(count);
 }
 
-size_t SpilledRun::PageOf(size_t row) const {
-  const auto after = absl::c_upper_bound(
-    pages, row,
-    [](size_t row, const SpilledPage& page) { return row < page.first; });
-  return static_cast<size_t>(after - pages.begin()) - 1;
-}
-
 void FreePages(std::span<const SpilledPage> pages) {
   for (auto page = pages.begin(); page != pages.end();) {
     const SpilledPage& first = *page;
@@ -70,90 +62,9 @@ void FreePages(std::span<const SpilledPage> pages) {
   }
 }
 
-PageWriter::PageWriter(duckdb::ClientContext& context, const RowFormat& format,
-                       std::shared_ptr<duckdb::TemporaryRunFile> file,
-                       size_t page_bytes)
-  : _context{context},
-    _format{format},
-    _file{std::move(file)},
-    _page_bytes{std::max(page_bytes, format.Width())},
-    _copier{format},
-    _page(_page_bytes) {}
-
-void PageWriter::Add(std::span<const ordering::WordRow> rows) {
-  const size_t width = _format.Width();
-  const auto heap_of = [&](size_t count) {
-    return _format.HeapBytes(count, [&](size_t i) { return rows[i].row; });
-  };
-  while (!rows.empty()) {
-    size_t room = (_page_bytes - std::min(_page_bytes, _heap_bytes)) / width;
-    room -= std::min(room, _rows);
-    if (room == 0) {
-      Flush();
-      continue;
-    }
-    size_t count = std::min<size_t>({room, rows.size(), STANDARD_VECTOR_SIZE});
-    size_t heap = heap_of(count);
-    while (count > 1 &&
-           (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
-      count /= 2;
-      heap = heap_of(count);
-    }
-    if (_rows != 0 &&
-        (_rows + count) * width + _heap_bytes + heap > _page_bytes) {
-      Flush();
-      continue;
-    }
-    if (const size_t needed = _heap_bytes + heap + duckdb::STRING_COPY_SLACK;
-        heap != 0 && needed > _heap.size()) {
-      _heap.resize(std::max(needed, 2 * _heap.size()));
-    }
-    _copier.Copy(rows.first(count), _page.data() + _rows * width,
-                 _heap.data() + _heap_bytes, _heap_bytes);
-    _rows += count;
-    _heap_bytes += heap;
-    rows = rows.subspan(count);
-  }
-}
-
-std::vector<SpilledPage> PageWriter::Finish() {
-  if (_rows != 0) {
-    Flush();
-  }
-  return std::move(_pages);
-}
-
-void PageWriter::Flush() {
-  const size_t row_bytes = _rows * _format.Width();
-  const size_t bytes = row_bytes + _heap_bytes;
-  auto first_row = KeepFirstRow();
-  _page.resize(std::max(bytes, _page.size()));
-  auto* const page = _page.data();
-  if (_heap_bytes != 0) {
-    std::memcpy(page + row_bytes, _heap.data(), _heap_bytes);
-  }
-  _pages.push_back({
-    .file = _file,
-    .range = _file->Append(_context, page, bytes),
-    .rows = _rows,
-    .first = 0,
-    .first_row = std::move(first_row),
-  });
-  _rows = 0;
-  _heap_bytes = 0;
-}
-
-std::unique_ptr<duckdb::data_t[]> PageWriter::KeepFirstRow() {
-  const size_t width = _format.Width();
-  const size_t heap = _format.HeapBytes(
-    1, [&](size_t) { return reinterpret_cast<uintptr_t>(_page.data()); });
-  auto kept = std::make_unique_for_overwrite<duckdb::data_t[]>(width + heap);
-  std::memcpy(kept.get(), _page.data(), width);
-  if (heap != 0) {
-    std::memcpy(kept.get() + width, _heap.data(), heap);
-    PointHeaps(_format, kept.get(), 1, kept.get() + width);
-  }
-  return kept;
+void RunWriter::Store(RowPage page, std::span<duckdb::data_t> bytes) {
+  _pages.push_back({std::move(page), _file,
+                    _file->Append(_context, bytes.data(), bytes.size())});
 }
 
 void PageReader::Read(const SpilledPage& page, duckdb::AllocatedData& memory) {
@@ -162,7 +73,7 @@ void PageReader::Read(const SpilledPage& page, duckdb::AllocatedData& memory) {
     memory = _allocator.Allocate(page.range.size);
   }
   page.file->Read(_context, page.range, memory.get(), _compressed);
-  PointHeaps(_format, memory.get(), page.rows,
+  PointHeaps(_format, memory.get(), page.rows, nullptr,
              memory.get() + page.rows * _format.Width());
 }
 

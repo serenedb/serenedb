@@ -117,6 +117,19 @@ class Matrix {
 };
 
 class Model final : public duckdb::ObjectCacheEntry {
+  struct Scored {
+    float score;
+    int32_t id;
+  };
+
+  struct BetterScored {
+    bool operator()(const Scored& lhs, const Scored& rhs) const noexcept {
+      return lhs.score != rhs.score ? lhs.score > rhs.score : lhs.id < rhs.id;
+    }
+  };
+
+  using Best = ordering::TopValues<Scored, BetterScored>;
+
  public:
   struct Scratch {
     std::vector<int32_t> ids;
@@ -124,6 +137,7 @@ class Model final : public duckdb::ObjectCacheEntry {
     std::string word;
     std::vector<float> hidden;
     std::vector<float> output;
+    Best best{1};
   };
 
   explicit Model(const std::string& location);
@@ -163,19 +177,6 @@ class Model final : public duckdb::ObjectCacheEntry {
     int32_t left;
     int32_t right;
   };
-
-  struct Scored {
-    float score;
-    int32_t id;
-  };
-
-  struct BetterScored {
-    bool operator()(const Scored& lhs, const Scored& rhs) const noexcept {
-      return lhs.score != rhs.score ? lhs.score > rhs.score : lhs.id < rhs.id;
-    }
-  };
-
-  using Best = ordering::TopValues<Scored, BetterScored>;
 
   void LoadDictionary(std::istream& in);
   void BuildTree();

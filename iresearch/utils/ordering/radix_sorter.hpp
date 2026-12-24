@@ -20,11 +20,14 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <utility>
 
@@ -37,8 +40,9 @@ class RadixSorter {
  public:
   explicit RadixSorter(Keys keys) : _keys{keys} {}
 
-  T* Sort(T* items, T* spare, size_t n) {
-    return SortRange(items, spare, n, nullptr, 0, kMostLevels);
+  T* Sort(T* items, std::span<T> spare, size_t n) {
+    _spare_size = spare.size();
+    return SortRange(items, spare.data(), n, nullptr, 0, kMostLevels);
   }
 
  private:
@@ -50,6 +54,8 @@ class RadixSorter {
   static constexpr uint32_t kSplitBits = 8;
   static constexpr size_t kUnsplitItems = size_t{1} << 19;
   static constexpr uint32_t kMostLevels = 32;
+
+  using Ends = std::array<size_t, size_t{1} << kSplitBits>;
 
   struct Digit {
     uint32_t shift;
@@ -91,6 +97,10 @@ class RadixSorter {
       varying = Varying(items, n, depth);
     }
     if (varying == 0) {
+      return Deliver(items, wanted, n);
+    }
+    if (n > _spare_size) {
+      SortBucketsInPlace(items, spare, n, depth, Bits{varying}, levels);
       return Deliver(items, wanted, n);
     }
     if (n > kUnsplitItems) {
@@ -173,20 +183,62 @@ class RadixSorter {
                  Bits varying, uint32_t levels) {
     const uint32_t bits = std::min(varying.width, kSplitBits);
     const Digit digit{varying.top - bits, bits};
-    std::array<size_t, size_t{1} << kSplitBits> ends{};
+    Ends ends{};
     for (size_t i = 0; i < n; ++i) {
       ++ends[digit(_keys.Word(items[i], depth))];
     }
     Scatter(items, spare, n, depth, digit, ends.data());
+    VisitBuckets(std::span{ends}.first(digit.Buckets()),
+                 [&](size_t begin, size_t size) {
+                   SortGroup(spare + begin, items + begin, size, wanted + begin,
+                             depth, bits < varying.width, levels);
+                 });
+    return wanted;
+  }
+
+  void SortBucketsInPlace(T* items, T* spare, size_t n, size_t depth,
+                          Bits varying, uint32_t levels) {
+    constexpr size_t kAhead = 2 * ABSL_CACHELINE_SIZE / sizeof(T);
+    const uint32_t bits = std::min(varying.width, kSplitBits);
+    const Digit digit{varying.top - bits, bits};
+    const auto bucket_of = [&](const T& item) {
+      return digit(_keys.Word(item, depth));
+    };
+    Ends ends{};
+    for (size_t i = 0; i < n; ++i) {
+      ++ends[bucket_of(items[i])];
+    }
+    Ends next;
+    std::exclusive_scan(ends.begin(), ends.end(), next.begin(), size_t{0});
+    std::partial_sum(ends.begin(), ends.end(), ends.begin());
+    for (size_t bucket = 0; bucket < digit.Buckets(); ++bucket) {
+      while (next[bucket] != ends[bucket]) {
+        T item = items[next[bucket]];
+        for (size_t home = bucket_of(item); home != bucket;
+             home = bucket_of(item)) {
+          T* const place = items + next[home]++;
+          __builtin_prefetch(place + kAhead, 1);
+          std::swap(item, *place);
+        }
+        items[next[bucket]++] = item;
+      }
+    }
+    VisitBuckets(std::span{ends}.first(digit.Buckets()),
+                 [&](size_t begin, size_t size) {
+                   SortGroup(items + begin, spare, size, items + begin, depth,
+                             bits < varying.width, levels);
+                 });
+  }
+
+  template<typename Visit>
+  static void VisitBuckets(std::span<const size_t> ends, Visit visit) {
     size_t begin = 0;
-    for (const size_t end : std::span{ends}.first(digit.Buckets())) {
+    for (const size_t end : ends) {
       if (begin != end) {
-        SortGroup(spare + begin, items + begin, end - begin, wanted + begin,
-                  depth, bits < varying.width, levels);
+        visit(begin, end - begin);
       }
       begin = end;
     }
-    return wanted;
   }
 
   void SortGroups(T* items, T* spare, size_t n, size_t depth, uint32_t shift,
@@ -238,6 +290,7 @@ class RadixSorter {
   }
 
   [[no_unique_address]] Keys _keys;
+  size_t _spare_size = 0;
   std::array<uint32_t, 2 * kBuckets> _counts;
 };
 

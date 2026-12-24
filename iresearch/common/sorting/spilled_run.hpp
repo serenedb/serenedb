@@ -30,23 +30,15 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/sorting/row_format.hpp"
+#include "iresearch/common/sorting/row_pages.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
 
-struct SpilledPage {
+struct SpilledPage : RowPage {
   std::shared_ptr<duckdb::TemporaryRunFile> file;
   duckdb::TemporaryRunFile::Range range;
-  size_t rows = 0;
-  size_t first = 0;
-  std::unique_ptr<duckdb::data_t[]> first_row;
-
-  uint64_t FirstRow() const {
-    return reinterpret_cast<uintptr_t>(first_row.get());
-  }
 };
 
 struct SpilledRun {
@@ -57,32 +49,26 @@ struct SpilledRun {
 
   void Add(std::vector<SpilledPage> more);
   void CutPages(size_t count, std::vector<SpilledPage>& cut);
-  size_t PageOf(size_t row) const;
+  size_t PageOf(size_t row) const { return irs::PageOf(pages, row); }
 };
 
 void FreePages(std::span<const SpilledPage> pages);
 
-class PageWriter {
+class RunWriter final : public PageWriter {
  public:
-  PageWriter(duckdb::ClientContext& context, const RowFormat& format,
-             std::shared_ptr<duckdb::TemporaryRunFile> file, size_t page_bytes);
+  RunWriter(duckdb::ClientContext& context, const RowFormat& format,
+            std::shared_ptr<duckdb::TemporaryRunFile> file, size_t page_bytes)
+    : PageWriter{format, page_bytes, 0},
+      _context{context},
+      _file{std::move(file)} {}
 
-  void Add(std::span<const ordering::WordRow> rows);
-  std::vector<SpilledPage> Finish();
+  std::vector<SpilledPage> TakePages() { return std::move(_pages); }
 
  private:
-  void Flush();
-  std::unique_ptr<duckdb::data_t[]> KeepFirstRow();
+  void Store(RowPage page, std::span<duckdb::data_t> bytes) final;
 
   duckdb::ClientContext& _context;
-  const RowFormat& _format;
-  std::shared_ptr<duckdb::TemporaryRunFile> _file;
-  const size_t _page_bytes;
-  RowCopier _copier;
-  std::vector<duckdb::data_t> _page;
-  ScratchVector<duckdb::data_t> _heap;
-  size_t _rows = 0;
-  size_t _heap_bytes = 0;
+  const std::shared_ptr<duckdb::TemporaryRunFile> _file;
   std::vector<SpilledPage> _pages;
 };
 

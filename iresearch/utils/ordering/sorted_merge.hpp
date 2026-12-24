@@ -345,7 +345,8 @@ class SortedMerge {
   }
 
   Limit LimitAt(const Cursor& cursor) const {
-    return {&cursor.head, Number(cursor.input), 0};
+    return {&cursor.head, Number(cursor.input),
+            Place(cursor.input, cursor.row)};
   }
 
   bool GoesBefore(const Cursor& cursor, const Item& item, size_t row,
@@ -474,8 +475,8 @@ class SortedMerge {
         _in_rounds = !StretchesAreCheaper(size, most_stretches);
         _has_tree = false;
         _watch = {};
-        return {RadixSorter<Item, Keys>{_keys}.Sort(
-                  _taken.data(), RoomFor(_spare, size), size),
+        const std::span spare{RoomFor(_spare, size), size};
+        return {RadixSorter<Item, Keys>{_keys}.Sort(_taken.data(), spare, size),
                 size};
       }
     }

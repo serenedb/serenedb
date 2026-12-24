@@ -84,7 +84,9 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
     _can_spill{
       duckdb::BufferManager::GetBufferManager(context).HasTemporaryDirectory()},
     _always_spills{_can_spill && SDB_FAILURE_ARMED("force_external")},
-    _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)} {}
+    _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
+    _memory_limit{
+      duckdb::TemporaryMemoryManager::Get(context).GetMemoryLimit(context)} {}
 
 RowSorter::UnitSize RowSorter::NextUnit() const {
   constexpr size_t kLeast = size_t{1} << 16;
@@ -243,8 +245,8 @@ void RowSorter::SortUnit(Local& local) {
   if (rows == 0) {
     unit.Clear();
   } else {
-    const auto& piece =
-      local.pieces.emplace_back(unit.TakeFirst(rows, LeavesCache()));
+    const auto& piece = local.pieces.emplace_back(
+      unit.TakeFirst(rows, LeavesCache(), TakesBlocks()));
     _sorted_rows.fetch_add(rows, std::memory_order_relaxed);
     _sorted_bytes.fetch_add(piece.Bytes(), std::memory_order_relaxed);
   }
@@ -456,6 +458,7 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
   }));
   _spilling += bytes;
   _spilled += bytes;
+  _has_spilled.store(true, std::memory_order_relaxed);
 }
 
 std::optional<RowSorter::SpillPart> RowSorter::TakePart() {
@@ -486,8 +489,16 @@ void RowSorter::WritePart(Local& local, const SpillPart& part) {
     const absl::MutexLock lock{&_mutex};
     _failed = true;
   };
+  if (!local.file) {
+    local.file =
+      duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
+        duckdb::MemoryTag::ORDER_BY);
+  }
+  RunWriter writer{_context, _format, local.file, part.job->page_bytes};
   RowMerge::Scan scan{*part.job->merge, part.part, local.buffers};
-  auto pages = scan.WritePages(part.job->page_bytes, local.file);
+  scan.WritePages(writer);
+  scan.Finish();
+  auto pages = writer.TakePages();
   size_t stored = 0;
   for (const auto& page : pages) {
     stored += page.range.stored_size;
@@ -510,11 +521,8 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   for (auto& pages : job->pages) {
     run.Add(std::move(pages));
   }
-  std::vector<SpilledPage> unneeded;
-  for (SpilledRun& joined : job->merge->TakeRuns()) {
-    joined.CutPages(0, unneeded);
-  }
   job->merge.reset();
+  std::vector<SpilledPage> unneeded;
   {
     const absl::MutexLock lock{&_mutex};
     _spilling -= job->bytes;
@@ -580,6 +588,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
     .memory = std::move(_memory),
     .needed_bytes = _used + threads * merging_bytes,
     .chunk_rows = CachedRows(output_bytes, _threads),
+    .row_bytes = RowBytes(),
     .output_row_bytes = output_bytes + (holds_rows ? RowBytes() : 0),
     .output_page_bytes = runs * page_bytes,
     .page_bytes = page_bytes,

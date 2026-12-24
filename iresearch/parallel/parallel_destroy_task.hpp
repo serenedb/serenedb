@@ -23,7 +23,7 @@ public:
 
 	void ExecuteTask() override {
 		for (auto entry = begin; entry != end; ++entry) {
-			entry->reset();
+			*entry = {};
 		}
 	}
 

@@ -200,8 +200,21 @@ public:
 	optional_idx TryAddDictionaryCombinationGroups(DataChunk &groups, DataChunk &payload,
 	                                               const std::vector<idx_t> &filter);
 	optional_idx TryAddConstantGroups(DataChunk &groups, DataChunk &payload, const std::vector<idx_t> &filter);
-	void SliceNewGroups(DataChunk &result, idx_t new_group_count);
-	void CopyNewGroupHashes(std::span<hash_t> result) const;
+	void KeepNewRows(const bool keep) {
+		keeps_new_rows = keep;
+	}
+	std::span<data_ptr_t> NewRows() {
+		return new_rows;
+	}
+	void ForgetNewRows() {
+		new_rows.clear();
+	}
+	void RenewRows() {
+		new_rows = AllRows();
+	}
+	hash_t HashOf(const const_data_ptr_t row) const {
+		return Load<hash_t>(row + hash_offset);
+	}
 
 	//! Fetch the aggregates for specific groups from the HT and place them in the result
 	void FetchAggregates(DataChunk &groups, DataChunk &result);
@@ -350,10 +363,12 @@ private:
 	//! If true, we just append, skipping HT lookups
 	bool skip_lookups;
 	bool adopted_rows;
+	bool keeps_new_rows = false;
 	//! Whether to enable HLL counting the hashes
 	bool enable_hll;
 	//! The associated HLL
 	HyperLogLog hll;
+	std::vector<data_ptr_t> new_rows;
 
 	//! The active arena allocator used by the aggregates for their internal state
 	std::shared_ptr<ArenaAllocator> aggregate_allocator;
@@ -365,8 +380,6 @@ private:
 		explicit AggregateHTAppendState(ArenaAllocator &allocator);
 
 		SelectionVector new_groups;
-		optional_ptr<DataChunk> created_from;
-		optional_ptr<const SelectionVector> created;
 		AggregateDictionaryState dict_state;
 
 		validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];

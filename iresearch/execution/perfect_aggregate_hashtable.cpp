@@ -16,7 +16,7 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
     : BaseAggregateHashTable(context, allocator, aggregate_objects_p, std::move(payload_types_p)),
       addresses(LogicalType::POINTER), new_state_addresses(LogicalType::POINTER),
       required_bits(std::move(required_bits_p)), total_required_bits(0), group_minima(std::move(group_minima_p)),
-      sel(STANDARD_VECTOR_SIZE), aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
+      new_groups(STANDARD_VECTOR_SIZE), aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
 	for (auto &group_bits : required_bits) {
 		total_required_bits += group_bits;
 	}
@@ -38,7 +38,6 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(ClientContext &context, All
 
 	group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
 	memset(group_is_set.get(), 0, total_groups * sizeof(bool));
-	new_groups = std::make_unique_for_overwrite<idx_t[]>(STANDARD_VECTOR_SIZE);
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
@@ -48,7 +47,7 @@ void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
 	}
 	const auto new_states = FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
 	for (idx_t i = 0; i < new_count; i++) {
-		new_states[i] = data + new_groups[i] * tuple_size;
+		new_states[i] = data + new_groups.get_index_unsafe(i) * tuple_size;
 	}
 	FlatVector::SetSize(new_state_addresses, new_count);
 	RowOperations::InitializeStates(*layout_ptr, new_state_addresses, *FlatVector::IncrementalSelectionVector(),

@@ -48,6 +48,7 @@ class TopNRows {
   TopNRows(const TopNRows&) = delete;
   TopNRows& operator=(const TopNRows&) = delete;
 
+  void Expect(size_t rows);
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders,
            size_t offered);
   void Cut();

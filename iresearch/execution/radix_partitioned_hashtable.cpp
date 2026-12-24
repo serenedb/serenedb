@@ -668,7 +668,7 @@ void RadixHTLocalSinkState::DestroyData() {
 void RadixHTLocalSinkState::AbandonTable() {
 	table_count++;
 	if (bounded_groups) {
-		bounded_groups->ForgetTable();
+		bounded_groups->ForgetTable(*ht);
 	}
 	ht->Abandon();
 }
@@ -993,6 +993,9 @@ void MaybeRepartition(ClientContext &context, RadixHTGlobalSinkState &gstate, Ra
                       const bool combine) {
 	auto &config = gstate.config;
 	auto &ht = *lstate.ht;
+	if (lstate.bounded_groups) {
+		lstate.bounded_groups->ReadNewGroups(ht);
+	}
 
 	// Check if we're approaching the memory limit
 	idx_t generation_size = 0;
@@ -1113,11 +1116,13 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 	} else if (gstate.group_bound) {
 		if (!lstate.bounded_groups) {
 			lstate.bounded_groups = std::make_unique<irs::BoundedGroups>(
-			    BufferAllocator::Get(context.client), *gstate.group_bound, group_types, gstate.number_of_threads);
+			    BufferAllocator::Get(context.client), *gstate.group_bound, gstate.number_of_threads);
 		}
-		if (!lstate.bounded_groups->AddTo(ht, group_chunk, payload_input, filter)) {
+		const auto count = lstate.bounded_groups->Select(group_chunk);
+		if (count == 0) {
 			return SinkResultType::NEED_MORE_INPUT;
 		}
+		lstate.bounded_groups->AddTo(ht, group_chunk, payload_input, filter, count);
 	} else {
 		ht.AddChunk(group_chunk, payload_input, filter);
 	}
@@ -1711,9 +1716,9 @@ idx_t RadixHTLocalSourceState::DropBeyondBound(RadixHTGlobalSinkState &sink,
 	if (kept == count) {
 		return count;
 	}
-	validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT] = {};
-	for (idx_t row = 0; row < count; row++) {
-		dropped[row / BITS] |= validity_t(1) << (row % BITS);
+	validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT];
+	for (idx_t entry = 0; entry * BITS < count; entry++) {
+		dropped[entry] = ValidityMask::EntryWithValidBits(std::min(count - entry * BITS, BITS));
 	}
 	for (idx_t i = 0; i < kept; i++) {
 		const auto row = bound_sel.get_index(i);

@@ -101,6 +101,7 @@ public:
 	WindowExcludeMode &WindowExcludeMutable() {
 		return exclude_clause;
 	}
+	bool FramesArePartitions() const;
 	const std::unique_ptr<Expression> &StartExpr() const {
 		return start_expr;
 	}

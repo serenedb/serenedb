@@ -93,14 +93,13 @@ public:
 
 	template <typename OP>
 	void VisitSorted(OP &&operation) {
-		irs::ordering::UnstableSort(std::span(entries, size), [](const Entry &lhs, const Entry &rhs) {
-			return Better()(rhs, lhs);
-		});
-		for (auto i = size; i-- > 0;) {
+		const std::span sorted(entries, size);
+		irs::ordering::UnstableSort(sorted, Better());
+		for (const auto &entry : sorted) {
 			if constexpr (HAS_VALUES) {
-				operation(entries[i].value.value);
+				operation(entry.value.value);
 			} else {
-				operation(entries[i].key.value);
+				operation(entry.key.value);
 			}
 		}
 	}

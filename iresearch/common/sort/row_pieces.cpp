@@ -24,6 +24,7 @@
 #include <absl/base/optimization.h>
 
 #include <algorithm>
+#include <bit>
 #include <iterator>
 #include <span>
 #include <utility>
@@ -212,21 +213,24 @@ void RowUnit::Sort() {
   uint32_t* const order = RoomFor(_order, _size);
   if (_format.KeysInRows()) {
     ordering::KeySorter<BlockValues> sorter{
-      BlockValues{Row(0), _format.Width()}, _format.PartsFor(_keys.Ranges())};
+      BlockValues{Row(0), _format.Width()}, _format.PartsFor(_keys.Ranges()),
+      _size};
     sorter.Sort(0, _size, order, _buffers);
   } else {
     KeyColumns::Sorter{_keys}.Sort(0, _size, order);
   }
 }
 
-SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
+SortedPiece RowUnit::TakeFirst(size_t count, bool streams, bool in_blocks) {
   constexpr size_t kMostMoved = 512;
+  constexpr size_t kBlocks = 8;
   const auto row_of = [&](size_t at) { return SortedRow(at); };
-  const bool stay = _format.RowsStay() && 2 * count > _size;
+  const bool stay = _format.RowsStay() && 2 * count > _size && !in_blocks;
   const size_t texts =
     stay || count == _size ? _heap.Used() : _format.HeapBytes(count, row_of);
   const bool moves_texts =
-    !stay && texts <= std::max(count * kMostMoved, _heap.Used() / 2);
+    in_blocks ||
+    (!stay && texts <= std::max(count * kMostMoved, _heap.Used() / 2));
   const bool holds_words =
     count * _format.Width() + texts > count * ABSL_CACHELINE_SIZE;
   SortedPiece piece;
@@ -235,6 +239,15 @@ SortedPiece RowUnit::TakeFirst(size_t count, bool streams) {
     piece.addresses = std::make_unique_for_overwrite<uint64_t[]>(count);
     for (size_t i = 0; i < count; ++i) {
       piece.addresses[i] = row_of(i);
+    }
+  } else if (in_blocks) {
+    piece.block_bits = static_cast<uint32_t>(
+      std::bit_width(std::max(count / kBlocks, size_t{1})));
+    for (size_t begin = 0; begin < count; begin += piece.BlockRows()) {
+      const auto block_row = [&](size_t at) { return SortedRow(begin + at); };
+      const size_t rows = std::min(piece.BlockRows(), count - begin);
+      piece.rows.push_back(
+        CopyRows(rows, _format.HeapBytes(rows, block_row), streams, block_row));
     }
   } else {
     piece.rows.push_back(
@@ -270,6 +283,7 @@ void RowUnit::Shorten(SortedPiece& piece, size_t count) {
   auto rows = CopyRows(count, _format.HeapBytes(count, row_of), false, row_of);
   piece.rows.clear();
   piece.rows.push_back(std::move(rows));
+  piece.block_bits = SortedPiece::kOneBlock;
   piece.addresses.reset();
   piece.texts = {};
   if (piece.words) {

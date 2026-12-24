@@ -116,6 +116,7 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
 	D_ASSERT(GetLayout().GetRowWidth() == layout_ptr->GetRowWidth());
 
 	partitioned_data->InitializeAppendState(partitioned_append, TupleDataPinProperties::KEEP_EVERYTHING_PINNED);
+	new_rows.clear();
 }
 
 void GroupedAggregateHashTable::AppendGroups(const SelectionVector &sel, const idx_t count) {
@@ -861,23 +862,6 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(DataChunk &groups, 
 	return new_group_count;
 }
 
-void GroupedAggregateHashTable::SliceNewGroups(DataChunk &result, idx_t new_group_count) {
-	D_ASSERT(state.created_from && state.created);
-	if (skip_lookups) {
-		D_ASSERT(new_group_count == state.created_from->size());
-		result.Reference(*state.created_from);
-		return;
-	}
-	result.Slice(*state.created_from, *state.created, new_group_count);
-}
-
-void GroupedAggregateHashTable::CopyNewGroupHashes(std::span<hash_t> result) const {
-	const auto hashes = state.group_chunk.data.back().Values<hash_t>();
-	for (idx_t i = 0; i < result.size(); i++) {
-		result[i] = hashes[skip_lookups ? i : state.created->get_index(i)].GetValue();
-	}
-}
-
 optional_idx GroupedAggregateHashTable::TryAddCompressedGroups(DataChunk &groups, DataChunk &payload,
                                                                const std::vector<idx_t> &filter) {
 	// all groups must be compressed
@@ -1250,8 +1234,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 	D_ASSERT(state.initialized && state.owner.get() == this);
 	D_ASSERT(groups.ColumnCount() + 1 == layout_ptr->ColumnCount());
 	D_ASSERT(group_hashes_v.GetType() == LogicalType::HASH);
-	state.created_from = &groups;
-	state.created = &new_groups_out;
 	D_ASSERT(state.ht_offsets.GetVectorType() == VectorType::FLAT_VECTOR);
 	D_ASSERT(state.ht_offsets.GetType() == LogicalType::UBIGINT);
 	D_ASSERT(addresses_v.GetType() == LogicalType::POINTER);
@@ -1299,6 +1281,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 			chunk_state.row_locations.Reference(own_row_locations);
 		};
 		AppendGroups(*FlatVector::IncrementalSelectionVector(), chunk_size);
+		if (keeps_new_rows) {
+			new_rows.insert(new_rows.end(), addresses, addresses + chunk_size);
+		}
 		count += chunk_size;
 		FlatVector::SetSize(addresses_v, chunk_size);
 		return chunk_size;
@@ -1364,6 +1349,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 
 			// Set the entry pointers in the 1st part of the HT now that the data has been appended
 			const auto row_locations = FlatVector::GetData<data_ptr_t>(partitioned_append.chunk_state.row_locations);
+			if (keeps_new_rows) {
+				new_rows.insert(new_rows.end(), row_locations, row_locations + new_entry_count);
+			}
 			for (idx_t new_entry_idx = 0; new_entry_idx < new_entry_count; new_entry_idx++) {
 				const auto index = empty_vector.get_index_unsafe(new_entry_idx);
 				const auto row_location = row_locations[new_entry_idx];
@@ -2094,6 +2082,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
 	sink_count = 0;
 	lookup_count = 0;
 	skip_lookups = false;
+	keeps_new_rows = false;
 	enable_hll = false;
 	hll = HyperLogLog();
 	state.dict_state.dictionary_id.clear();

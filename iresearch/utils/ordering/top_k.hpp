@@ -56,6 +56,12 @@ class TopValues {
     SDB_ASSERT(k != 0);
   }
 
+  void Restart(size_t k) {
+    SDB_ASSERT(k != 0);
+    _k = k;
+    _values.clear();
+  }
+
   bool Full() const { return _values.size() == _k; }
   size_t Size() const { return _values.size(); }
   const T& Worst() const {
@@ -86,9 +92,11 @@ class TopValues {
     return true;
   }
 
-  std::vector<T> TakeSorted() {
+  std::span<const T> Values() const { return _values; }
+
+  std::span<const T> Finish() {
     UnstableSort(std::span{_values}, _better);
-    return std::exchange(_values, {});
+    return _values;
   }
 
  private:

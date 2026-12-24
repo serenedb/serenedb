@@ -218,15 +218,18 @@ void CheckSorts(const std::vector<T>& items, Keys keys, Less less) {
   CheckSort(items, less, [&](T* data, size_t n) {
     irs::ordering::UnstableSort(std::span{data, n}, less);
   });
-  CheckSort(items, less, [&](T* data, size_t n) {
-    Guarded<T> spare{items};
-    const T* const sorted =
-      irs::ordering::RadixSort(data, spare.Data(), n, keys);
-    ASSERT_TRUE(spare.IsIntact());
-    if (sorted != data) {
-      std::copy_n(sorted, n, data);
-    }
-  });
+  for (const size_t spare_size : {items.size(), items.size() / 3, size_t{0}}) {
+    SCOPED_TRACE(spare_size);
+    CheckSort(items, less, [&](T* data, size_t n) {
+      Guarded<T> spare{{items.begin(), items.begin() + spare_size}};
+      const T* const sorted =
+        irs::ordering::RadixSort(data, spare.Items(), n, keys);
+      ASSERT_TRUE(spare.IsIntact());
+      if (sorted != data) {
+        std::copy_n(sorted, n, data);
+      }
+    });
+  }
   CheckSort(items, less, [&](T* data, size_t n) {
     irs::ordering::RadixSortInPlace(std::span{data, n}, keys);
   });
@@ -350,10 +353,17 @@ TEST(OrderingTest, ManyNeighbouringWordsAreSorted) {
 
 TEST(OrderingTest, ManyWordsOfAnyValueAreSorted) {
   Rng rng{29};
-  std::vector<uint64_t> words(kSplitRows);
-  absl::c_generate(words, std::ref(rng));
-  ASSERT_NO_FATAL_FAILURE(
-    CheckSorts(words, irs::ordering::OneWord{std::identity{}}, std::less<>{}));
+  for (const size_t rows :
+       {kSplitRows, irs::ordering::kMostSpareItems + kSplitRows}) {
+    for (const uint64_t varying :
+         {~uint64_t{0}, uint64_t{0b101}, uint64_t{0x3F} << 40}) {
+      SCOPED_TRACE(absl::StrCat(rows, " rows, bits ", varying));
+      std::vector<uint64_t> words(rows);
+      absl::c_generate(words, [&] { return rng() & varying; });
+      ASSERT_NO_FATAL_FAILURE(CheckSorts(
+        words, irs::ordering::OneWord{std::identity{}}, std::less<>{}));
+    }
+  }
 }
 
 TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
@@ -380,7 +390,7 @@ TEST(OrderingTest, ABufferSortsWhatItWasFilledWith) {
       seen[sorted[i].place] = true;
     }
     most = std::max(most, n);
-    ASSERT_EQ(buffer.Bytes(), 2 * most * sizeof(KeyAndPlace));
+    ASSERT_EQ(buffer.Bytes(), buffer.BytesFor(most));
   }
 }
 
@@ -596,11 +606,29 @@ TEST(OrderingTest, PositionsOfAnyPartOfTheRowsAreSorted) {
     SCOPED_TRACE(round);
     const size_t n = 1 + RandomSize(rng, round);
     const KeyTable table{rng, n};
-    KeySorter sorter{KeyValues{}, table.KeyPartsOfAll()};
-    for (size_t part = 0; part != 4; ++part) {
+    KeySorter sorter{KeyValues{}, table.KeyPartsOfAll(), n};
+    for (size_t part = 0; part != 12; ++part) {
       const size_t begin = part == 0 ? 0 : rng() % n;
-      const size_t end = part == 0 ? n : begin + rng() % (n - begin + 1);
+      const size_t most = part < 4 ? n - begin : std::min(n - begin, part);
+      const size_t end = part == 0 ? n : begin + rng() % (most + 1);
       ASSERT_NO_FATAL_FAILURE(CheckPositions(table, begin, end, sorter));
+    }
+  }
+}
+
+TEST(OrderingTest, PositionsOfManyShortPartsInARowAreSorted) {
+  Rng rng{31};
+  constexpr size_t kRows = 5000;
+  for (size_t round = 0; round != 200; ++round) {
+    SCOPED_TRACE(round);
+    const KeyTable table{rng, kRows};
+    KeySorter sorter{KeyValues{}, table.KeyPartsOfAll(), kRows};
+    const size_t most = 1 + rng() % 10;
+    for (size_t begin = 0; begin != kRows;) {
+      const size_t rows = rng() % 100 == 0 ? 1 + rng() % 700 : 1 + rng() % most;
+      const size_t end = std::min(begin + rows, kRows);
+      ASSERT_NO_FATAL_FAILURE(CheckPositions(table, begin, end, sorter));
+      begin = end;
     }
   }
 }
@@ -623,7 +651,7 @@ TEST(OrderingTest, PositionsOfManyRowsAreSorted) {
         }
       }
       const KeyTable table{keys};
-      KeySorter sorter{KeyValues{}, table.KeyPartsOfAll()};
+      KeySorter sorter{KeyValues{}, table.KeyPartsOfAll(), kRows};
       ASSERT_NO_FATAL_FAILURE(CheckPositions(table, 0, kRows, sorter));
     }
   }
@@ -637,7 +665,7 @@ TEST(OrderingTest, PositionsOfEqualRowsStayAsTheyAre) {
         parts, std::vector<uint64_t>(n, 7));
       std::vector<uint32_t> order(n);
       irs::ordering::SortBuffers buffers;
-      ASSERT_TRUE(KeySorter(KeyValues{}, PartsOf(columns))
+      ASSERT_TRUE(KeySorter(KeyValues{}, PartsOf(columns), n)
                     .Sort(0, n, order.data(), buffers));
       for (size_t i = 0; i < n; ++i) {
         ASSERT_EQ(order[i], i);
@@ -684,7 +712,8 @@ TEST(OrderingTest, PositionsOfRowsWithFewValuesAreSorted) {
     }
     std::vector<uint16_t> order(n);
     irs::ordering::SortBuffers buffers;
-    KeySorter{KeyValues{}, PartsOf(columns)}.Sort(0, n, order.data(), buffers);
+    KeySorter{KeyValues{}, PartsOf(columns), n}.Sort(0, n, order.data(),
+                                                     buffers);
     const auto key_at = [&](uint16_t at) {
       return std::pair{columns[0][at], parts == 1 ? 0 : columns[1][at]};
     };
@@ -710,8 +739,8 @@ TEST(OrderingTest, PositionsOfSortedRunsWithEqualKeysAreSorted) {
       }
       std::vector<uint32_t> order(kRows);
       irs::ordering::SortBuffers buffers;
-      KeySorter{KeyValues{}, PartsOf({&words, 1})}.Sort(0, kRows, order.data(),
-                                                        buffers);
+      KeySorter{KeyValues{}, PartsOf({&words, 1}), kRows}.Sort(
+        0, kRows, order.data(), buffers);
       ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
         return words[lhs] < words[rhs];
       }));
@@ -790,7 +819,9 @@ TEST(OrderingTest, TopValuesKnowTheWorstKeptValueAfterEveryValue) {
         ASSERT_EQ(top.Worst(), best.back());
       }
     }
-    ASSERT_EQ(top.TakeSorted(), best);
+    ASSERT_TRUE(absl::c_is_permutation(top.Values(), best));
+    ASSERT_TRUE(absl::c_equal(top.Finish(), best));
+    top.Restart(1);
     ASSERT_EQ(top.Size(), 0);
   }
 }
@@ -1261,22 +1292,25 @@ TEST(OrderingTest, PackedTextsKeepTheirOrderAndTheirBytes) {
 void CheckTextSort(const TextTable& table, size_t shared) {
   const size_t n = table.Size();
   const auto plan = table.MakePlan(shared);
-  std::vector<WordRow> items(2 * n);
-  for (size_t row = 0; row < n; ++row) {
-    items[row].row = row;
-  }
-  plan.SortKeys().Load(items.data(), n, 0);
-  const WordRow* const sorted = irs::ordering::RadixSort(
-    items.data(), items.data() + n, n, plan.SortKeys());
-  std::vector<size_t> order;
-  for (size_t i = 0; i < n; ++i) {
-    order.push_back(sorted[i].row);
-  }
-  ASSERT_TRUE(absl::c_is_sorted(
-    order, [&](size_t lhs, size_t rhs) { return table.Less(lhs, rhs); }));
-  absl::c_sort(order);
-  for (size_t i = 0; i < n; ++i) {
-    ASSERT_EQ(order[i], i);
+  for (const size_t spare : {n, n / 8}) {
+    SCOPED_TRACE(spare);
+    std::vector<WordRow> items(n + spare);
+    for (size_t row = 0; row < n; ++row) {
+      items[row].row = row;
+    }
+    plan.SortKeys().Load(items.data(), n, 0);
+    const WordRow* const sorted = irs::ordering::RadixSort(
+      items.data(), std::span{items}.subspan(n), n, plan.SortKeys());
+    std::vector<size_t> order;
+    for (size_t i = 0; i < n; ++i) {
+      order.push_back(sorted[i].row);
+    }
+    ASSERT_TRUE(absl::c_is_sorted(
+      order, [&](size_t lhs, size_t rhs) { return table.Less(lhs, rhs); }));
+    absl::c_sort(order);
+    for (size_t i = 0; i < n; ++i) {
+      ASSERT_EQ(order[i], i);
+    }
   }
 }
 

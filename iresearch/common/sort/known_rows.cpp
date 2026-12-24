@@ -30,6 +30,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -90,25 +91,26 @@ std::span<ordering::WordRow> BatchSorter::Load(const duckdb::DataChunk& rows,
   return items;
 }
 
-std::string BatchSorter::BoundOfGroups(const duckdb::DataChunk& rows) {
-  constexpr size_t kSpareParts = 8;
-  const size_t count = _limit + _limit / kSpareParts;
-  if (rows.size() <= count) {
-    return {};
-  }
+std::span<const ordering::WordRow> BatchSorter::RowsOfFirstGroups(
+  const duckdb::DataChunk& rows) {
   const auto items = Load(rows, 0);
   const auto keys = _keys.SortKeys();
-  ordering::SelectRows(items.data(), items.size(), count - 1, keys);
-  const auto sorted = _items.Sort(count, keys);
   const auto is_less = keys.LessFrom(0);
-  size_t groups = 1;
-  for (size_t i = 1; i < count; ++i) {
-    groups += is_less(sorted[i - 1], sorted[i]);
-    if (groups == _limit) {
-      return _columns.SortKeyOf(rows, sorted[i].row);
+  size_t groups = 0;
+  size_t sorted = 0;
+  for (size_t window = _limit + 1; sorted != items.size(); window *= 2) {
+    const auto rest = items.subspan(sorted);
+    const auto next = rest.first(std::min(window, items.size()) - sorted);
+    ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
+    ordering::UnstableSort(next, is_less);
+    for (const size_t end = sorted + next.size(); sorted != end; ++sorted) {
+      groups += sorted == 0 || is_less(items[sorted - 1], items[sorted]);
+      if (groups > _limit) {
+        return items.first(sorted);
+      }
     }
   }
-  return {};
+  return items;
 }
 
 SortedBatch BatchSorter::Sort(const duckdb::DataChunk& rows, size_t begin,

@@ -200,9 +200,10 @@ public:
 		return buffer_manager.GetTemporaryMemoryManager();
 	}
 
-	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+	std::shared_ptr<BlockHandle> RegisterUnloadedMemory(MemoryTag tag, idx_t block_size,
+	                                               DestroyBufferUpon destroy_buffer_upon,
 	                                               const BlockCopyName &copy_name) override {
-		return buffer_manager.RegisterUnloadedMemory(block_size, destroy_buffer_upon, copy_name);
+		return buffer_manager.RegisterUnloadedMemory(tag, block_size, destroy_buffer_upon, copy_name);
 	}
 	BufferHandle LoadClaimed(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.LoadClaimed(context, handle);

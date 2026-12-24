@@ -82,6 +82,7 @@ class RowSorter {
     std::unique_ptr<duckdb::TemporaryMemoryState> memory;
     size_t needed_bytes = 0;
     size_t chunk_rows = 0;
+    size_t row_bytes = 0;
     size_t output_row_bytes = 0;
     size_t output_page_bytes = 0;
     size_t page_bytes = 0;
@@ -113,7 +114,16 @@ class RowSorter {
   bool LeavesCache() const {
     return _sorted_bytes.load(std::memory_order_relaxed) >= kSharedCache;
   }
-  size_t HeldCopies() const { return _format.RowsStay() ? 1 : 2; }
+  bool TakesBlocks() const {
+    constexpr size_t kFewOfLimit = 4;
+    return _has_spilled.load(std::memory_order_relaxed) ||
+           (_can_spill && !_format.RowsStay() &&
+            _sorted_bytes.load(std::memory_order_relaxed) >
+              _memory_limit / kFewOfLimit);
+  }
+  size_t HeldCopies() const {
+    return _format.RowsStay() && !TakesBlocks() ? 1 : 2;
+  }
   size_t CollectedRowBytes() const {
     return std::max(RowBytes(), _format.Width());
   }
@@ -168,6 +178,8 @@ class RowSorter {
   const bool _can_spill;
   const bool _always_spills;
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
+  const size_t _memory_limit;
+  std::atomic<bool> _has_spilled{false};
   std::atomic<size_t> _sorted_rows{0};
   std::atomic<size_t> _sorted_bytes{0};
   std::atomic<size_t> _collecting{0};

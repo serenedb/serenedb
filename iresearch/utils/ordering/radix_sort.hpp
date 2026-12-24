@@ -32,13 +32,20 @@
 
 namespace irs::ordering {
 
+inline constexpr size_t kMostSpareItems = size_t{1} << 20;
+
 template<typename T, typename Keys>
-T* RadixSort(T* items, T* spare, size_t n, Keys keys) {
+T* RadixSort(T* items, std::span<T> spare, size_t n, Keys keys) {
   if (n <= detail::kSmallSort) {
     detail::SmallSort(items, n, keys.LessFrom(0));
     return items;
   }
-  if (T* const joined = JoinOrderedPieces(items, spare, n, keys)) {
+  if (n > spare.size()) {
+    if (detail::FinishIfOrdered(items, n, keys.LessFrom(0))) {
+      return items;
+    }
+  } else if (T* const joined =
+               JoinOrderedPieces(items, spare.data(), n, keys)) {
     return joined;
   }
   return RadixSorter<T, Keys>{keys}.Sort(items, spare, n);
@@ -47,17 +54,25 @@ T* RadixSort(T* items, T* spare, size_t n, Keys keys) {
 template<typename T>
 class SortBuffer {
  public:
-  T* Start(size_t most) { return RoomFor(_items, 2 * most); }
+  static constexpr size_t BytesFor(size_t most) {
+    return ItemsFor(most) * sizeof(T);
+  }
+
+  T* Start(size_t most) { return RoomFor(_items, ItemsFor(most)); }
   T* Items() { return _items.data(); }
   size_t Bytes() const { return _items.capacity() * sizeof(T); }
 
   template<typename Keys>
   std::span<T> Sort(size_t n, Keys keys) {
-    T* const items = _items.data();
-    return {RadixSort(items, items + n, n, keys), n};
+    const std::span items{_items};
+    return {RadixSort(items.data(), items.subspan(n), n, keys), n};
   }
 
  private:
+  static constexpr size_t ItemsFor(size_t most) {
+    return most + std::min(most, kMostSpareItems);
+  }
+
   ScratchVector<T> _items;
 };
 
@@ -68,8 +83,10 @@ void RadixSortInPlace(std::span<T> items, Keys keys) {
     detail::SmallSort(items.data(), n, keys.LessFrom(0));
     return;
   }
-  const auto spare = std::make_unique_for_overwrite<T[]>(n);
-  const T* const sorted = RadixSort(items.data(), spare.get(), n, keys);
+  const size_t spare_size = std::min(n, kMostSpareItems);
+  const auto spare = std::make_unique_for_overwrite<T[]>(spare_size);
+  const T* const sorted =
+    RadixSort(items.data(), std::span{spare.get(), spare_size}, n, keys);
   if (sorted != items.data()) {
     std::copy_n(sorted, n, items.data());
   }

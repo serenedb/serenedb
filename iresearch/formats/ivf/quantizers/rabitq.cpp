@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <functional>
@@ -136,14 +137,18 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
   std::vector<int> cur_o_bar(d);
   float sqr_denominator = static_cast<float>(d) * 0.25f;
   float numerator = 0.0f;
+  size_t most_steps = 0;
   for (size_t i = 0; i < d; ++i) {
     const int cur = static_cast<int>((t_start * o_abs[i]) + kExEps);
+    const int last = std::min(static_cast<int>(t_end * o_abs[i]) + 1, max_code);
+    most_steps += static_cast<size_t>(std::max(last - cur, 1));
     cur_o_bar[i] = cur;
     sqr_denominator += static_cast<float>(cur * cur + cur);
     numerator += (cur + 0.5f) * o_abs[i];
   }
   float inv_sqrt_denom = 1.0f / std::sqrt(sqr_denominator);
   std::vector<uint64_t> steps;
+  steps.reserve(most_steps);
   for (size_t i = 0; i < d; ++i) {
     const float inv_o_abs = 1.0f / o_abs[i];
     int code = cur_o_bar[i];

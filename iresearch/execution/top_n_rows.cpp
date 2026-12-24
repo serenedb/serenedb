@@ -24,6 +24,7 @@
 #include <string>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
@@ -64,6 +65,15 @@ size_t TopNRows::RowsPerCut(size_t kept, size_t offered) const {
   return 4 * kept <= 3 * offered ? rows : std::max(rows, kLeastWithoutDrops);
 }
 
+void TopNRows::Expect(size_t rows) {
+  containers::ReserveMore(_best, rows);
+  if (_rows.ColumnCount() == 0) {
+    _rows.Initialize(
+      _allocator, _columns.Types(),
+      duckdb::NextPowerOfTwo(std::max<size_t>(rows, STANDARD_VECTOR_SIZE)));
+  }
+}
+
 void TopNRows::Add(const duckdb::DataChunk& input,
                    const duckdb::DataChunk& orders, size_t offered) {
   _columns.Fill(input, orders, _input);
@@ -92,9 +102,7 @@ void TopNRows::Add(const duckdb::DataChunk& input,
 
 void TopNRows::Append(const duckdb::DataChunk& source,
                       std::span<const WordRow> added) {
-  if (_rows.ColumnCount() == 0) {
-    _rows.Initialize(_allocator, _columns.Types());
-  }
+  Expect(added.size());
   const size_t first = _rows.size();
   for (size_t i = 0; i < added.size(); ++i) {
     _added_sel.set_index(i, added[i].row);
@@ -106,8 +114,8 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 }
 
 void TopNRows::Share() {
-  const auto batch = _sorter.Sort(_rows, _shared, BatchSorter::kQuantiles);
-  batch.AddPoints(_points);
+  auto batch = _sorter.Sort(_rows, _shared, BatchSorter::kQuantiles);
+  batch.MovePoints(_points);
   _known.Add(_points);
   _shared = _rows.size();
 }

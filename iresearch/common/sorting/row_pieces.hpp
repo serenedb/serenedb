@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -57,11 +58,14 @@ class RowHeap {
 };
 
 struct SortedPiece {
+  static constexpr uint32_t kOneBlock = 63;
+
   std::vector<duckdb::AllocatedData> rows;
   std::unique_ptr<uint64_t[]> addresses;
   std::unique_ptr<uint64_t[]> words;
   size_t size = 0;
   size_t width = 0;
+  uint32_t block_bits = kOneBlock;
   std::vector<ordering::KeyBits::Field> fields;
   std::vector<KeyRange> ranges;
   RowHeap texts;
@@ -69,7 +73,18 @@ struct SortedPiece {
   uint64_t Row(size_t at) const {
     return addresses
              ? addresses[at]
-             : reinterpret_cast<uintptr_t>(rows.front().get()) + at * width;
+             : reinterpret_cast<uintptr_t>(rows[at >> block_bits].get()) +
+                 (at & (BlockRows() - 1)) * width;
+  }
+
+  bool IsInBlocks() const { return size > BlockRows(); }
+  size_t BlockRows() const { return size_t{1} << block_bits; }
+  size_t BlockEnd(size_t at) const {
+    return std::min(size, ((at >> block_bits) + 1) << block_bits);
+  }
+  std::span<duckdb::AllocatedData> BlocksBefore(size_t row) {
+    return IsInBlocks() ? std::span{rows}.first(row >> block_bits)
+                        : std::span<duckdb::AllocatedData>{};
   }
 
   void Prefetch(size_t at) const {
@@ -128,7 +143,7 @@ class RowUnit {
   void Append(duckdb::DataChunk& rows, size_t expected_rows, bool streams);
   void Sort();
   uint64_t SortedRow(size_t at) const { return Row(_order[at]); }
-  SortedPiece TakeFirst(size_t count, bool streams);
+  SortedPiece TakeFirst(size_t count, bool streams, bool in_blocks);
   void Clear();
 
   void Shorten(SortedPiece& piece, size_t count);

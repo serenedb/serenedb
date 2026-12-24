@@ -63,8 +63,9 @@ private:
 	static constexpr int8_t PARTITION_STEP = 2;
 
 	bool HasPeers() const;
-	void AddSteps(const uint64_t *words, int8_t step);
-	void AddSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, int8_t step);
+	template <typename WordOf>
+	void AddSteps(WordOf word_of, int8_t step);
+	void AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, int8_t step);
 
 	const std::vector<column_t> columns;
 	const idx_t partition_keys;

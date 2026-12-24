@@ -95,9 +95,9 @@ public:
 ClusteredSort::ClusteredSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                              const Orders &order_bys, const Types &input_types,
                              const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats,
-                             const idx_t estimated_cardinality)
-    : SortStrategy(input_types),
-      hashed(client, partition_bys, order_bys, input_types, partition_stats, estimated_cardinality, true),
+                             const idx_t estimated_cardinality, const bool reads_row_order)
+    : SortStrategy(input_types), hashed(client, partition_bys, order_bys, input_types, partition_stats,
+                                        estimated_cardinality, true, reads_row_order),
       ordered(client, HashedSort::GenerateOrderings(partition_bys, order_bys, partition_stats), input_types, true,
               partition_bys.size(), estimated_cardinality) {
 	D_ASSERT(ordered.payload_types == hashed.payload_types);

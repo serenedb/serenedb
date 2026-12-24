@@ -601,7 +601,8 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
   }
   scratch.hidden.resize(static_cast<size_t>(_dim));
   Average(scratch.ids.data(), scratch.ids.size(), scratch.hidden.data());
-  Best best{static_cast<size_t>(k)};
+  auto& best = scratch.best;
+  best.Restart(static_cast<size_t>(k));
   if (_loss == Loss::kHs) {
     Dfs(threshold, 2 * _nlabels - 2, 0.0f, scratch.hidden.data(), best);
   } else {
@@ -637,7 +638,7 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
     }
   }
   predictions.reserve(best.Size());
-  for (const auto& [score, label] : best.TakeSorted()) {
+  for (const auto& [score, label] : best.Finish()) {
     predictions.push_back({.probability = std::exp(score), .label = label});
   }
 }
@@ -670,7 +671,8 @@ void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
   similarities.resize(static_cast<size_t>(_nwords));
   InnerProducts(query, _word_vectors.data(), static_cast<size_t>(_dim),
                 static_cast<size_t>(_nwords), similarities.data());
-  Best best{static_cast<size_t>(k)};
+  auto& best = scratch.best;
+  best.Restart(static_cast<size_t>(k));
   for (int32_t i = 0; i < _nwords; ++i) {
     const float similarity = similarities[static_cast<size_t>(i)] / query_norm;
     if (i != id && !std::isnan(similarity)) {
@@ -678,7 +680,7 @@ void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
     }
   }
   neighbors.reserve(best.Size());
-  for (const auto& [similarity, neighbor] : best.TakeSorted()) {
+  for (const auto& [similarity, neighbor] : best.Finish()) {
     neighbors.push_back({.similarity = similarity, .word = neighbor});
   }
 }

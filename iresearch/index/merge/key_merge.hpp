@@ -130,8 +130,7 @@ class KeyOrder {
   bool _presorted;
   bool _permuted = false;
   uint64_t _rows = 0;
-  uint64_t _key_bytes = 0;
-  uint64_t _sort_row_bytes = 0;
+  KeyFootprint _footprint;
   uint64_t _key_row_bytes = 0;
   uint64_t _cursor_row_bytes = 0;
   uint64_t _expand_bytes = 0;
@@ -150,8 +149,7 @@ struct SortFootprint {
   uint64_t rows = 0;
   uint64_t widest_column = 0;
   uint64_t widest_term = 0;
-  uint64_t key_bytes = 0;
-  uint64_t key_row_bytes = 0;
+  KeyFootprint keys;
 };
 
 SortFootprint InputSortFootprint(const SegmentView& input,

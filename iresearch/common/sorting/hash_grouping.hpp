@@ -32,6 +32,7 @@
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
@@ -71,8 +72,6 @@ public:
 	std::vector<idx_t> partition_begins;
 
 private:
-	static constexpr idx_t SINGLE_UNIT_ROWS = 60 * STANDARD_VECTOR_SIZE;
-	static constexpr idx_t SHARED_UNIT_ROWS = 15 * STANDARD_VECTOR_SIZE;
 	static constexpr idx_t PREFETCH_ROWS = 32;
 	static constexpr idx_t SAMPLE_ROWS = 256;
 
@@ -80,6 +79,7 @@ private:
 		SAMPLE,
 		ALLOCATE,
 		LOCATE,
+		CHOOSE,
 		ORDER_BATCHES,
 		GROUP,
 		MERGE,
@@ -115,6 +115,7 @@ private:
 	bool TryGroup();
 	void Allocate();
 	void Locate(idx_t unit);
+	bool SortsFaster() const;
 	void OrderBatches();
 	void Sample();
 	void Group(idx_t unit);
@@ -161,7 +162,7 @@ private:
 	data_ptr_t *ordered = nullptr;
 
 	std::vector<HashPartitionTable> tables;
-	std::vector<std::vector<idx_t>> positions;
+	std::vector<irs::ScratchVector<idx_t>> positions;
 	std::vector<HashPartition> partitions;
 	std::vector<idx_t> sort_units;
 	idx_t largest = 0;

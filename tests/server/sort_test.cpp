@@ -38,6 +38,7 @@
 #include <iresearch/common/sorting/row_format.hpp>
 #include <iresearch/common/sorting/row_pieces.hpp>
 #include <iresearch/common/sorting/sort.hpp>
+#include <iresearch/common/sorting/sorted_rows.hpp>
 #include <iresearch/common/sorting/spilled_run.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -57,6 +58,7 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
@@ -495,6 +497,15 @@ class SortTest : public ::testing::Test {
                    const std::vector<duckdb::idx_t>& projection, size_t threads,
                    duckdb::optional_idx batch_size = {},
                    std::optional<duckdb::SortTop> top = {}) {
+    auto sorted = SinkTable(table, orders, projection, threads, std::move(top));
+    sorted.source =
+      sorted.sort->GetBatchedSourceState(*sorted.sink, batch_size);
+    return sorted;
+  }
+
+  Sorted SinkTable(const Table& table, const std::vector<Order>& orders,
+                   const std::vector<duckdb::idx_t>& projection, size_t threads,
+                   std::optional<duckdb::SortTop> top = {}) {
     auto& context = *_connection.context;
     const auto nodes = NodesOf(table, orders);
     Sorted sorted;
@@ -521,8 +532,74 @@ class SortTest : public ::testing::Test {
     duckdb::InterruptState interrupt;
     duckdb::OperatorSinkFinalizeInput finalize{*sorted.sink, interrupt};
     sort.Finalize(context, finalize);
-    sorted.source = sort.GetBatchedSourceState(*sorted.sink, batch_size);
     return sorted;
+  }
+
+  std::unique_ptr<irs::SortedRows> MergeRows(const Sorted& sorted,
+                                             size_t threads) {
+    auto rows =
+      sorted.sort->GetSortedRows(*_connection.context, *sorted.sink,
+                                 sorted.sort->GetKeyRanges(*sorted.sink));
+    OnThreads(threads,
+              [&](size_t, duckdb::ExecutionContext&) { rows->Merge(); });
+    return rows;
+  }
+
+  static Table RowsAndTheirPlaces() {
+    constexpr size_t kRows = 60 * STANDARD_VECTOR_SIZE;
+    std::mt19937_64 rng{24};
+    std::vector<int64_t> places(kRows);
+    absl::c_iota(places, int64_t{0});
+    absl::c_shuffle(places, rng);
+    const std::vector<LogicalType> types{
+      LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR,
+      LogicalType::LIST(LogicalType::VARCHAR)};
+    return TableOf(types, kRows, [&](size_t row, size_t i) {
+      return i == 1   ? Value::BIGINT(places[row])
+             : i == 2 ? Value{std::string(100 + rng() % 300,
+                                          static_cast<char>('a' + rng() % 26))}
+                      : RandomValue(types[i], rng, 100000);
+    });
+  }
+
+  void CheckPlaces(irs::SortedRows& rows, const Table& table, size_t threads) {
+    ASSERT_EQ(table.rows, rows.Size());
+    OnThreads(threads, [&](size_t worker, duckdb::ExecutionContext&) {
+      constexpr size_t kCount = 50;
+      std::mt19937_64 random{worker};
+      irs::SortedRows::Reader reader{rows};
+      irs::RowGatherer gatherer{rows.Format()};
+      duckdb::DataChunk chunk;
+      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), table.types);
+      for (size_t i = 0; i != 100; ++i) {
+        reader.Forget();
+        std::vector<size_t> wanted(kCount, random() % (table.rows - kCount));
+        for (size_t at = 0; at != kCount; ++at) {
+          wanted[at] = i % 2 == 0 ? wanted[0] + at : random() % table.rows;
+          gatherer.Rows()[at] = reader.Row(wanted[at]);
+        }
+        chunk.Reset();
+        gatherer.Gather(kCount, chunk);
+        for (size_t at = 0; at != kCount; ++at) {
+          ASSERT_EQ(wanted[at], chunk.GetValue(1, at).GetValue<int64_t>());
+          const auto row = chunk.GetValue(0, at).GetValue<uint64_t>();
+          for (const size_t column : {2, 3}) {
+            ASSERT_EQ(table.At(row, column).ToString(),
+                      chunk.GetValue(column, at).ToString());
+          }
+        }
+      }
+    });
+  }
+
+  size_t StoredBytes() {
+    const auto files =
+      duckdb::BufferManager::GetBufferManager(*_connection.context)
+        .GetTemporaryFiles();
+    return absl::c_accumulate(
+      files, size_t{0}, [](size_t bytes, const auto& file) {
+        return bytes + (file.path.contains("sort_") ? file.size : 0);
+      });
   }
 
   std::vector<size_t> PartSizes(const Sorted& sorted, const Table& table,
@@ -953,11 +1030,101 @@ TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
   EXPECT_EQ(5 * kPageBytes, stored());
 }
 
+TEST_F(SortTest, ReadRowsGiveTheirDiskSpaceBack) {
+  std::mt19937_64 rng{23};
+  Run("SET memory_limit = '100MB'");
+  AlwaysSpill(true);
+  const auto table =
+    TableOf({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::HUGEINT,
+             LogicalType::HUGEINT},
+            250 * STANDARD_VECTOR_SIZE, [&](size_t, size_t i) {
+              return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
+                            : Value::HUGEINT(duckdb::hugeint_t{
+                                static_cast<int64_t>(rng() >> 1), rng()});
+            });
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const duckdb::optional_idx batch_size :
+       {duckdb::optional_idx{}, duckdb::optional_idx{STANDARD_VECTOR_SIZE}}) {
+    SCOPED_TRACE(batch_size.IsValid());
+    const auto sorted = SortTable(table, orders, {0, 1}, 4, batch_size);
+    const size_t all = StoredBytes();
+    if (all == 0) {
+      GTEST_SKIP() << "needs fault points";
+    }
+    std::atomic<size_t> read{0};
+    absl::Mutex mutex;
+    std::vector<std::pair<size_t, size_t>> stored;
+    OnThreads(2, [&](size_t, duckdb::ExecutionContext& execution) {
+      const auto& sort = *sorted.sort;
+      duckdb::InterruptState interrupt;
+      auto local = sort.GetLocalSourceState(execution, *sorted.source);
+      duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+      duckdb::DataChunk chunk;
+      chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                       {LogicalType::UBIGINT, LogicalType::BIGINT});
+      while (sort.GetData(execution, chunk, input) !=
+             duckdb::SourceResultType::FINISHED) {
+        const size_t rows = read += chunk.size();
+        const absl::MutexLock lock{&mutex};
+        stored.emplace_back(rows, StoredBytes());
+        chunk.Reset();
+      }
+    });
+    ASSERT_EQ(table.rows, read);
+    EXPECT_EQ(0, StoredBytes());
+    size_t checked = 0;
+    for (const auto& [rows, bytes] : stored) {
+      ASSERT_LE(bytes, all);
+      if (rows >= table.rows / 2) {
+        ASSERT_LE(bytes, all - all / 5) << rows;
+        ++checked;
+      }
+      if (rows >= table.rows / 10 * 9) {
+        ASSERT_LE(bytes, all / 2) << rows;
+      }
+    }
+    EXPECT_NE(0, checked);
+  }
+}
+
+const std::vector<Order> kByPlace{
+  {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+
+TEST_F(SortTest, ThreadsReadSortedRowsAtAnyPlace) {
+  const auto table = RowsAndTheirPlaces();
+  for (const char* const limit : {"1GB", "50MB"}) {
+    SCOPED_TRACE(limit);
+    Run(absl::StrCat("SET memory_limit = '", limit, "'"));
+    InMemoryAndThroughFiles([&] {
+      const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+      const auto rows = MergeRows(sorted, 4);
+      ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
+      EXPECT_EQ(limit == std::string_view{"50MB"}, StoredBytes() != 0);
+    });
+  }
+}
+
+TEST_F(SortTest, SortedRowsGiveTheirMemoryToOthers) {
+  const auto table = RowsAndTheirPlaces();
+  Run("SET memory_limit = '1GB'");
+  AlwaysSpill(true);
+  const auto sorted = SinkTable(table, kByPlace, {0, 1, 2, 3}, 4);
+  if (StoredBytes() == 0) {
+    GTEST_SKIP() << "needs fault points";
+  }
+  const auto rows = MergeRows(sorted, 4);
+  EXPECT_EQ(0, StoredBytes());
+  Run("SET memory_limit = '20MB'");
+  EXPECT_NE(0, StoredBytes());
+  ASSERT_NO_FATAL_FAILURE(CheckPlaces(*rows, table, 4));
+}
+
 TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
   auto& allocator = duckdb::Allocator::DefaultAllocator();
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
-  const auto check = [&](const Table& table, bool streams) {
+  const auto check = [&](const Table& table, bool streams, bool in_blocks) {
     const auto nodes = NodesOf(table, {{1, duckdb::OrderType::ASCENDING,
                                         duckdb::OrderByNullType::NULLS_LAST}});
     std::vector<duckdb::idx_t> projection(table.types.size());
@@ -978,32 +1145,77 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
       unit.Append(rows, table.rows, streams);
     }
     unit.Sort();
-    const auto piece = unit.TakeFirst(unit.Size(), streams);
+    const auto piece = unit.TakeFirst(unit.Size(), streams, in_blocks);
     std::vector<irs::ordering::WordRow> sorted(piece.size);
     for (size_t row = 0; row != sorted.size(); ++row) {
       sorted[row].row = piece.Row(row);
     }
     const std::shared_ptr<duckdb::TemporaryRunFile> file =
       manager.CreateTemporaryRunFile(duckdb::MemoryTag::ORDER_BY);
-    irs::PageWriter writer{context, format, file, size_t{1} << 18};
+    irs::RunWriter writer{context, format, file, size_t{1} << 18};
     writer.Add(sorted);
+    writer.Finish();
     size_t written = 0;
-    for (const auto& page : writer.Finish()) {
+    for (const auto& page : writer.TakePages()) {
       written += page.rows;
     }
     ASSERT_EQ(table.rows, written);
   };
   std::mt19937_64 rng{12};
   constexpr size_t kRows = 2 * STANDARD_VECTOR_SIZE + 100;
-  for (const bool streams : {false, true}) {
+  for (const auto& [streams, in_blocks] : std::vector<std::pair<bool, bool>>{
+         {false, false}, {true, false}, {false, true}, {true, true}}) {
     std::vector<LogicalType> all{LogicalType::UBIGINT};
     for (const auto& type : AllTypes()) {
       SCOPED_TRACE(type.ToString());
       ASSERT_NO_FATAL_FAILURE(
-        check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), streams));
+        check(MakeTable({LogicalType::UBIGINT, type}, kRows, rng), streams,
+              in_blocks));
       all.push_back(type);
     }
-    ASSERT_NO_FATAL_FAILURE(check(MakeTable(all, kRows, rng), streams));
+    ASSERT_NO_FATAL_FAILURE(
+      check(MakeTable(all, kRows, rng), streams, in_blocks));
+  }
+}
+
+TEST_F(SortTest, PiecesInBlocksGiveTheirMemoryBack) {
+  std::mt19937_64 rng{25};
+  const auto table =
+    TableOf({LogicalType::UBIGINT, LogicalType::BIGINT, LogicalType::VARCHAR},
+            200 * STANDARD_VECTOR_SIZE, [&](size_t, size_t i) {
+              return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
+                            : Value{std::string(40 + rng() % 60, 'x')};
+            });
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  for (const char* const limit : {"100MB", "60MB"}) {
+    SCOPED_TRACE(limit);
+    Run(absl::StrCat("SET memory_limit = '", limit, "'"));
+    CheckOnce(table, orders, {0, 1, 2}, 4);
+    CheckOnce(table, orders, {0, 1, 2}, 4, STANDARD_VECTOR_SIZE);
+    const auto sorted = SortTable(table, orders, {0, 1, 2}, 4);
+    const auto used = [&] { return duckdb::BufferPool::Get().GetUsedMemory(); };
+    const auto held = used();
+    size_t read = 0;
+    size_t in_the_middle = held;
+    OnThreads(1, [&](size_t, duckdb::ExecutionContext& execution) {
+      const auto& sort = *sorted.sort;
+      duckdb::InterruptState interrupt;
+      auto local = sort.GetLocalSourceState(execution, *sorted.source);
+      duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
+      duckdb::DataChunk chunk;
+      chunk.Initialize(duckdb::Allocator::DefaultAllocator(), table.types);
+      while (sort.GetData(execution, chunk, input) !=
+             duckdb::SourceResultType::FINISHED) {
+        read += chunk.size();
+        if (read < table.rows / 4 * 3) {
+          in_the_middle = used();
+        }
+        chunk.Reset();
+      }
+    });
+    EXPECT_EQ(table.rows, read);
+    EXPECT_LT(in_the_middle + (size_t{4} << 20), held);
   }
 }
 
@@ -1038,7 +1250,7 @@ TEST_F(SortTest, VectorsAndRowsPackAKeyTheSameWay) {
     irs::RowUnit unit{format, allocator};
     unit.Append(rows, kRows, false);
     unit.Sort();
-    const auto piece = unit.TakeFirst(kRows, false);
+    const auto piece = unit.TakeFirst(kRows, false, false);
     const auto plan = format.PlanFor(piece.ranges);
     irs::KeyVectors vectors{columns.KeyTypes(), columns.KeyModifiers(),
                             piece.ranges};

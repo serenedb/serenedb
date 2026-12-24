@@ -77,10 +77,18 @@ class ChunkValues {
  public:
   struct Source {
     uint32_t part = 0;
+    bool is_null_rank = false;
   };
 
   template<typename Use>
   void With(const Source& source, Use&& use) const {
+    if (source.is_null_rank) {
+      use([part = source.part](uint64_t handle) {
+        const KeyChunk& chunk = KeyChunk::Of(handle);
+        return uint64_t{chunk.Source(part).nulls[KeyChunk::At(handle)]};
+      });
+      return;
+    }
     use([part = source.part](uint64_t handle) {
       return KeyChunk::Of(handle).Source(part).words[KeyChunk::At(handle)];
     });

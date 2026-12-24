@@ -333,11 +333,11 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
   ...
   "hits": {
     "total": {"value": 2, "relation": "eq"},
-    "max_score": 0.2268983,
+    "max_score": 0.49917632,
     "hits": [
-      {"_index": "articles", "_id": "2", "_score": 0.2268983,
+      {"_index": "articles", "_id": "2", "_score": 0.49917632,
        "_source": {"title": "Search with BM25 ranking", "tag": "search", "views": 300, "posted": "2026-09-02T11:00:00Z"}},
-      {"_index": "articles", "_id": "3", "_score": 0.19128051,
+      {"_index": "articles", "_id": "3", "_score": 0.42081714,
        "_source": {"title": "Hybrid search in one SQL query", "tag": "search", "views": 80, "posted": "2026-09-10T09:30:00Z", "draft": true}}
     ]
   }
@@ -423,12 +423,12 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ```
 
 ```json
-{...,"hits":{"total":{"value":1,"relation":"eq"},"max_score":0.22689829766750336,"hits":[{"_index":"articles","_id":"2","_score":0.22689829766750336}]}}
+{...,"hits":{"total":{"value":1,"relation":"eq"},"max_score":0.49917632,"hits":[{"_index":"articles","_id":"2","_score":0.49917632}]}}
 ```
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
 - `terms`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
 - Without a full-text clause, every hit scores `1.0`.
 - With a `sort`, `_score` and `max_score` are `null`.

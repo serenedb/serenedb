@@ -284,6 +284,9 @@ struct Scope {
 
 constexpr std::string_view kMatchNone = "FALSE";
 
+// Elasticsearch's BM25 keeps the factor k1 + 1 that Lucene and we leave out.
+constexpr std::string_view kScoreFactor = "2.2";
+
 Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
                    bool uses_match) {
   if (field.kind == FieldKind::Unmapped) {
@@ -300,7 +303,9 @@ Clause EqualityClause(const Scope& scope, const Field& field,
   const auto name = SqlIdentifier(field.name);
   if (field.kind == FieldKind::Text) {
     return FieldClause(
-      scope, field, absl::StrCat(name, " @@ ", ts_query, "(", value.first, ")"),
+      scope, field,
+      absl::StrCat("(", name, " @@ ", ts_query, "(", value.first, "))::boost(",
+                   kScoreFactor, ")"),
       /*uses_match=*/true);
   }
   return FieldClause(

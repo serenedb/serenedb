@@ -439,3 +439,17 @@ jobs:
                 target_url: runUrl,
               });
             }
+
+  rerun-lost:
+    name: Rerun the jobs that lost their AWS VM
+    needs: report
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Hand the run to rerun-lost.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run rerun-lost.yml --repo "$GITHUB_REPOSITORY" -f run="$GITHUB_RUN_ID" -f attempt="$GITHUB_RUN_ATTEMPT"

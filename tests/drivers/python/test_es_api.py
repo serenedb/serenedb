@@ -2654,3 +2654,190 @@ def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
             pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {target}")
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
+
+
+# --- clauses -----------------------------------------------------------------
+
+
+CLAUSE_DOCS = {
+    "1": {"title": "Quick brown Fox", "author": "Abc", "year": 5,
+          "in_print": True, "published": "2026-09-01T10:00:00Z"},
+    "2": {"title": "", "author": "", "in_print": False},
+    "3": {"title": "lazy dog, fox and foxes", "author": "a*c", "year": 50},
+    "4": {"title": "...", "author": "a\\c", "rating": 1.5},
+    "5": {"author": "\u00e9\na", "year": 5},
+}
+
+
+@pytest.fixture()
+def clauses(conn, index):
+    payload = "".join(
+        json.dumps({"index": {"_id": key}}) + "\n" + json.dumps(doc) + "\n"
+        for key, doc in CLAUSE_DOCS.items())
+    status, body = _bulk(conn, index, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    return index
+
+
+def _found(conn, index, query):
+    status, body = _search(conn, index, {"query": query})
+    assert status == 200, (query, body)
+    return "".join(sorted(hit["_id"] for hit in body["hits"]["hits"]))
+
+
+CLAUSES = [
+    ({"terms": {"author": ["Abc", "", "zz"]}}, "12"),
+    ({"terms": {"author": []}}, ""),
+    ({"terms": {"year": [5, "50", 5.5]}}, "135"),
+    ({"terms": {"in_print": [True, "false"]}}, "12"),
+    ({"terms": {"published": ["2026-09-01"]}}, "1"),
+    ({"terms": {"title": ["fox", "lazy"]}}, "13"),
+    ({"terms": {"title": ["Fox"]}}, ""),
+    ({"terms": {"_id": ["1", 5]}}, "15"),
+    ({"terms": {"unmapped": ["x"]}}, ""),
+    ({"exists": {"field": "title"}}, "1234"),
+    ({"exists": {"field": "year"}}, "135"),
+    ({"exists": {"field": "_id"}}, "12345"),
+    ({"exists": {"field": "unmapped"}}, ""),
+    ({"ids": {"values": ["1", 3, "nope"]}}, "13"),
+    ({"ids": {"values": "2"}}, "2"),
+    ({"ids": {"values": []}}, ""),
+    ({"prefix": {"author": "a"}}, "34"),
+    ({"prefix": {"author": {"value": "a", "case_insensitive": True}}}, "134"),
+    ({"prefix": {"author": ""}}, "12345"),
+    ({"prefix": {"title": "fox"}}, "13"),
+    ({"prefix": {"title": "Fox"}}, ""),
+    ({"prefix": {"title": {"value": "Fox", "case_insensitive": True}}}, "13"),
+    ({"prefix": {"unmapped": "a"}}, ""),
+    ({"wildcard": {"author": "?*c"}}, "134"),
+    ({"wildcard": {"author": {"wildcard": "a\\*c"}}}, "3"),
+    ({"wildcard": {"author": {"value": "\u00c9?A",
+                              "case_insensitive": True}}}, "5"),
+    ({"wildcard": {"author": {"value": "\\ABC", "case_insensitive": True}}}, "1"),
+    ({"wildcard": {"author": {"value": "\\abc", "case_insensitive": True}}}, ""),
+    ({"wildcard": {"author": ""}}, ""),
+    ({"wildcard": {"title": "fox?*"}}, "3"),
+    ({"wildcard": {"title": {"value": "*UIC*", "case_insensitive": True}}}, "1"),
+    ({"multi_match": {"query": "fox abc", "fields": ["title"]}}, "13"),
+    ({"multi_match": {"query": "fox lazy", "fields": "title",
+                      "operator": "and"}}, "3"),
+    ({"multi_match": {"query": "Abc", "fields": ["author", "unmapped"]}}, "1"),
+    ({"multi_match": {"query": "x", "fields": ["unmapped"]}}, ""),
+]
+
+
+@pytest.mark.parametrize("query, expected", CLAUSES)
+def test_clauses(conn, clauses, query, expected):
+    everything = "".join(CLAUSE_DOCS)
+    rest = "".join(key for key in everything if key not in expected)
+    assert _found(conn, clauses, query) == expected
+    for occur in ("must", "filter", "should"):
+        assert _found(conn, clauses, {"bool": {occur: [query]}}) == expected
+    assert _found(conn, clauses, {"bool": {"must_not": query}}) == rest
+    nested = {"bool": {"must_not": {"bool": {"must_not": query}}}}
+    assert _found(conn, clauses, nested) == expected
+
+
+@pytest.mark.parametrize("query", [
+    {"terms": {"author": "Abc"}},
+    {"terms": {"author": [None]}},
+    {"terms": {"author": [["a"]]}},
+    {"terms": {"author": ["a"], "year": [1]}},
+    {"terms": {"author": ["a"], "boost": 2}},
+    {"terms": {"author": {"index": "x", "id": "1", "path": "y"}}},
+    {"terms": {}},
+    {"terms": {"year": ["x"]}},
+    {"exists": {}},
+    {"exists": {"field": ""}},
+    {"exists": {"field": "ti*"}},
+    {"exists": {"field": "_source"}},
+    {"exists": {"field": "title", "boost": 2}},
+    {"ids": {"values": [""]}},
+    {"ids": {"values": [None]}},
+    {"ids": {"values": 1}},
+    {"ids": {"type": "x"}},
+    {"prefix": {"year": "5"}},
+    {"prefix": {"_id": "5"}},
+    {"prefix": {"author": {"value": None}}},
+    {"prefix": {"author": {}}},
+    {"prefix": {"author": "a", "title": "b"}},
+    {"prefix": {"author": {"value": "a", "rewrite": "constant_score"}}},
+    {"wildcard": {"published": "2026*"}},
+    {"wildcard": {"author": {"value": "a", "case_insensitive": "yes"}}},
+    {"multi_match": {"query": "x"}},
+    {"multi_match": {"fields": ["title"]}},
+    {"multi_match": {"query": "x", "fields": ["*"]}},
+    {"multi_match": {"query": "x", "fields": ["title^x"]}},
+    {"multi_match": {"query": "x", "fields": ["author^2"]}},
+    {"multi_match": {"query": "x", "fields": ["title", "author"]}},
+    {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
+    {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
+    {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
+    {"bool": {"must_not": {"bool": {"should": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
+    {"bool": {"must_not": {"bool": {"must": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
+    {"bool": {"should": [{"term": {"year": 5}}, {"bool": {"must": [
+        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}]}},
+])
+def test_clauses_refuse(conn, clauses, query):
+    status, body = _search(conn, clauses, {"query": query})
+    assert status == 400, body
+
+
+def test_term_level_clauses_fold_accents(conn, index):
+    _request(conn, "PUT", f"/{index}/_doc/1?refresh=true", {"title": "Caf\u00e9"})
+    for query in ({"terms": {"title": ["caf\u00e9"]}},
+                  {"prefix": {"title": "caf\u00e9"}},
+                  {"wildcard": {"title": {"value": "?AF\u00c9",
+                                          "case_insensitive": True}}}):
+        assert _found(conn, index, query) == "1"
+    assert _found(conn, index, {"terms": {"title": ["Caf\u00e9"]}}) == ""
+
+
+def test_too_many_terms(conn, clauses):
+    query = {"terms": {"year": list(range(65537))}}
+    status, body = _search(conn, clauses, {"query": query})
+    assert status == 400, body
+    assert "[65536]" in body["error"]["reason"]
+
+
+def test_multi_match_scores(conn):
+    name = "drv_es_multi_match"
+    _request(conn, "DELETE", f"/{name}")
+    status, body = _request(conn, "PUT", f"/{name}", {"mappings": {
+        "properties": {"t": {"type": "text"}, "u": {"type": "text"}}}})
+    assert status == 200, body
+    try:
+        docs = [{"t": "Quick brown Fox"}, {"t": ""},
+                {"t": "lazy dog *star fox", "u": "quick quick"}, {"t": "..."},
+                {}, {"t": "caf\u00e9 dog", "u": "fox fox"}]
+        payload = "".join(
+            json.dumps({"index": {"_id": str(key)}}) + "\n" + json.dumps(doc)
+            + "\n" for key, doc in enumerate(docs, 1))
+        _bulk(conn, name, payload, refresh=True)
+
+        def scores(query):
+            status, body = _search(conn, name, {"query": query})
+            assert status == 200, body
+            return {h["_id"]: h["_score"] for h in body["hits"]["hits"]}
+
+        def multi(*fields, **options):
+            return scores({"multi_match": {"query": "fox quick",
+                                           "fields": fields, **options}})
+
+        # what Elasticsearch 9.6.0 answers
+        assert scores({"match": {"t": "fox quick"}}) == pytest.approx(
+            {"1": 1.4508327, "3": 0.41360325}, rel=1e-5)
+        assert multi("t", "u") == pytest.approx(
+            {"1": 1.4508327, "3": 0.9530773, "6": 0.9530773}, rel=1e-5)
+        assert multi("t", "u", type="most_fields") == pytest.approx(
+            {"1": 1.4508327, "3": 1.3666806, "6": 0.9530773}, rel=1e-5)
+        assert multi("t^2", "u") == pytest.approx(
+            {"1": 2.9016654, "3": 0.9530773, "6": 0.9530773}, rel=1e-5)
+        assert multi("t^2.5", "u", type="most_fields", operator="and") \
+            == pytest.approx({"1": 3.6270819}, rel=1e-5)
+        assert scores({"prefix": {"t": "f"}}) == {"1": 1.0, "3": 1.0}
+        assert scores({"terms": {"t": ["fox", "quick"]}}) == {"1": 1.0, "3": 1.0}
+    finally:
+        _request(conn, "DELETE", f"/{name}")

@@ -371,17 +371,33 @@ In the URL, `size` and `from` apply unless the body sets them, `explain=true` ex
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
+| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given, so `"Quick"` finds nothing and `"quick"` does |
+| `exists` | `{"field": "<field>"}` | documents with a value in the field |
+| `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
+| `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
+| `wildcard` | `{"<field>": "t?s*"}` or `{"<field>": {"value": "t?s*", "case_insensitive": true}}` | the same for a whole value or term, where `?` stands for one character, `*` for any number of them and `\` takes the next character literally |
+| `multi_match` | `{"query": "text", "fields": ["<field>", "<field>^2"]}`, with `type` and `operator` | what `match` finds in any of the fields; see [Several fields](#several-fields) |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
-A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The rest of this page uses that name.
+A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- A clause names one field. A field that is not in the mapping matches nothing.
+- Every clause but `multi_match` names one field. A field that is not in the mapping matches nothing.
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
 - A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Other clause types fail with `400` and `query type [...] is not supported yet`, for example `terms`, `prefix`, `wildcard`, `fuzzy`, `exists`, `ids`, `multi_match`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
+- Other clause types fail with `400` and `query type [...] is not supported yet`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
+- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. Accents are folded, as in the index.
+- `exists` finds an empty string, but not `null`.
+
+### Several fields
+
+`multi_match` looks for the same text in several fields. A number after `^` multiplies the field's score.
+
+- With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
+- `"operator": "and"` requires all terms in one field.
+- `fields` is required and takes names, without wildcards. The fields are either all `text` or none of them is, and only `text` fields take a `^` factor.
 
 ### Bool queries
 
@@ -390,7 +406,7 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 - Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
 - With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
 - `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored.
+- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored. The same goes for a `bool` with several clauses inside `must_not`.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -412,7 +428,8 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md): hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one.
+- `terms`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
 - Without a full-text clause, every hit scores `1.0`.
 - With a `sort`, `_score` and `max_score` are `null`.
 

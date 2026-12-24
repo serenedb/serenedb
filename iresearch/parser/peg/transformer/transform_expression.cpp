@@ -1537,6 +1537,9 @@ static std::unique_ptr<ParsedExpression> TransformBinaryOperator(PEGTransformer 
 	if (const auto comparison = OperatorToExpressionType(op); comparison != ExpressionType::INVALID) {
 		return std::make_unique<ComparisonExpression>(comparison, std::move(children[0]), std::move(children[1]));
 	}
+	if (op == "/" && transformer.options.integer_division) {
+		return TransformOperatorFunction("//", std::move(children));
+	}
 	return TransformOperatorFunction(operator_name, std::move(children));
 }
 
@@ -1776,9 +1779,9 @@ std::string PEGTransformerFactory::TransformQualifiedOperatorContents(PEGTransfo
 }
 
 std::pair<std::string, bool> PEGTransformerFactory::TransformAnyAllOperator(PEGTransformer &transformer,
-                                                                  const std::string &any_operator_literal,
+                                                                  const std::string &any_all_operator_name,
                                                                   const bool &any_or_all) {
-	return std::make_pair(any_operator_literal, any_or_all);
+	return std::make_pair(any_all_operator_name, any_or_all);
 }
 
 bool PEGTransformerFactory::TransformSubqueryAny(PEGTransformer &transformer) {
@@ -2030,8 +2033,7 @@ static std::unique_ptr<ParsedExpression> FinalizePrefixOperators(PEGTransformer 
 		}
 		std::vector<std::unique_ptr<ParsedExpression>> children;
 		children.push_back(std::move(expr));
-		auto func_expr = std::make_unique<FunctionExpression>(Identifier(prefix), std::move(children));
-		func_expr->IsOperatorMutable() = true;
+		auto func_expr = TransformOperatorFunction(prefix, std::move(children));
 		if (locate_operators) {
 			const auto start = prefix_children[i - 1].get().GetLocation().Start();
 			func_expr->SetQueryLocation(QueryLocation(start, rule_location.End() - start));

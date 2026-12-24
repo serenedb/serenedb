@@ -58,6 +58,10 @@ enum class Endpoint : uint8_t {
   Search,
   Scroll,
   ClearScroll,
+  GetAlias,
+  PutAlias,
+  DeleteAlias,
+  UpdateAliases,
 };
 
 std::unique_ptr<HttpHandler> Make(Endpoint endpoint);

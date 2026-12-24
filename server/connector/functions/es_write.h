@@ -26,6 +26,7 @@
 #include <iresearch/parser/sql_statement.hpp>
 #include <iresearch/planner/expression/bound_parameter_data.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/task.hpp>
@@ -113,6 +114,9 @@ struct EsBulkResult {
 
 int ResultErrcode(duckdb::QueryResult& result);
 
+// Whether a statement failed because a name it uses is not an index.
+bool MissesEsIndex(int errcode);
+
 class EsWriter {
  public:
   using Query = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
@@ -121,14 +125,20 @@ class EsWriter {
     : _context{context}, _insert_first{insert_first} {}
   virtual ~EsWriter() = default;
 
-  yaclib::Task<> ApplyBulk(std::string_view index,
+  // The items name the index an alias stands for afterwards; the writer owns
+  // that name.
+  yaclib::Task<> ApplyBulk(std::string_view index, bool require_alias,
                            const std::shared_ptr<const std::string>& padded,
                            EsBulkResult& output);
   yaclib::Task<> ApplyDocument(EsWriteItem& item, const char* limit);
-  yaclib::Task<> ApplyBatch(std::span<EsWriteItem> items, const char* limit);
+  yaclib::Task<> ApplyBatch(EsBatch& batch, const char* limit);
 
  private:
   virtual Query Execute(EsStatement statement, const EsBulkInput& input) = 0;
+  virtual std::string Resolve(std::string_view name, bool require_alias) = 0;
+  Query Run(EsStatement statement, const EsBulkInput& input);
+  void ResolveItems(std::span<EsWriteItem> items);
+  void NameTarget(EsWriteItem& item) const;
   yaclib::Task<> Apply(EsBulkInput input);
   yaclib::Task<> ApplyInserts(const EsBulkInput& input);
   yaclib::Task<> ApplyDeletes(const EsBulkInput& input);
@@ -136,11 +146,12 @@ class EsWriter {
 
   duckdb::ClientContext& _context;
   std::shared_ptr<const std::string> _body;
+  irs::containers::NodeHashMap<std::string, std::string> _targets;
   bool _insert_first;
 };
 
 void ApplyEsWrites(duckdb::ClientContext& context,
-                   const duckdb::RoleAccess& role, std::span<EsWriteItem> items,
+                   const duckdb::RoleAccess& role, EsBatch& batch,
                    const char* limit);
 
 }  // namespace sdb::connector

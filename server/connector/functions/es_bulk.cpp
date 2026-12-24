@@ -169,6 +169,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   const char* limit = nullptr;
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
   const EsBulkInput* grouped = nullptr;
+  std::string_view alias;
   size_t chunks = 0;
   std::atomic<size_t> next{0};
   std::vector<size_t> starts;
@@ -213,6 +214,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
       }
       state->require_index = request.require_index;
       state->storage = request.body;
+      state->alias = request.alias;
       state->body = {state->storage->data(), request.bytes};
       state->limit = request.limit;
       state->items = request.items;
@@ -501,6 +503,10 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
                                  item.index, "]"));
         }
         item.index = index;
+      } else if (mutations && name == "require_alias") {
+        if (value.get_bool().get(item.require_alias) != simdjson::SUCCESS) {
+          ThrowMalformedAction(before, "require_alias must be a boolean");
+        }
       } else if (mutations &&
                  (name == "if_seq_no" || name == "if_primary_term")) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
@@ -584,7 +590,8 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
                              body.substr(0, action_pos), !!state.items);
       if (state.items &&
           (item.error || item.action == EsAction::Delete ||
-           item.action == EsAction::Update || item.index != data.index)) {
+           item.action == EsAction::Update || item.require_alias ||
+           (item.index != data.index && item.index != state.alias))) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("bulk request requires multiple write groups"));
       }
@@ -719,7 +726,8 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 }  // namespace
 
 void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
-                    std::string_view body, size_t capacity) {
+                    std::string_view body, size_t capacity,
+                    bool require_alias) {
   if (!body.empty() && body.back() != '\n') {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -732,6 +740,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
   struct Entry {
     CachedBulkAction action;
     std::string_view index;
+    bool require_alias;
   };
   std::array<Entry, magic_enum::enum_count<EsAction>()> cached;
   BulkIds generated;
@@ -752,16 +761,22 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
     if (found != cached.end()) {
       item.action = found->action.kind;
       item.index = found->index;
+      item.require_alias = found->require_alias;
     } else {
       if (json.Parse(action, capacity - start) != simdjson::SUCCESS) {
         ThrowMalformedAction(line, "expected a JSON object");
       }
       item.index = index;
+      item.require_alias = require_alias;
       const auto token =
         ParseAction(&arena, item, json, body.substr(0, start), true);
+      item.require_alias &= item.action != EsAction::Delete;
+      needs_resolving |=
+        item.require_alias || item.index != items.front().index;
       auto& entry = cached[std::to_underlying(item.action)];
       entry.action.Remember(action, item, token, body.data() + capacity);
       entry.index = item.index;
+      entry.require_alias = item.require_alias;
     }
     if (item.id.empty() && !item.error) {
       if (item.action == EsAction::Delete || item.action == EsAction::Update) {

@@ -157,8 +157,6 @@ std::string_view FieldType(const FieldTypes& fields, std::string_view name) {
   return it->second;
 }
 
-constexpr std::string_view kMatchNone = "FALSE";
-
 Clause TranslateQuery(JsonValue value, const FieldTypes& fields);
 
 // {"match": {"field": "text"}} or {"field": {"query": "...", "operator":
@@ -378,6 +376,11 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
     min_should = must.empty() ? 1 : 0;
   }
 
+  if (absl::c_any_of(
+        must, [](const Clause& clause) { return clause.sql == kMatchNone; })) {
+    return {std::string{kMatchNone}, false};
+  }
+
   Clause out;
   std::vector<std::string> parts;
   parts.reserve(must.size() + must_not.size() + (should.empty() ? 0 : 1));
@@ -397,12 +400,18 @@ Clause TranslateBool(JsonValue value, const FieldTypes& fields) {
     std::vector<std::string> options;
     options.reserve(should.size());
     for (auto& clause : should) {
+      if (clause.sql == kMatchNone) {
+        continue;
+      }
       (clause.uses_match ? any_match : any_filter) = true;
       out.uses_match |= clause.uses_match;
       options.push_back(absl::StrCat("(", clause.sql, ")"));
     }
     if (any_match && any_filter) {
       Fail("[should] mixing full-text and filter clauses is not supported yet");
+    }
+    if (options.empty()) {
+      return {std::string{kMatchNone}, false};
     }
     parts.push_back(absl::StrCat("(", absl::StrJoin(options, " OR "), ")"));
   }

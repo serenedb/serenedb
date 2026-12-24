@@ -20,6 +20,7 @@
 
 #include "network/http/es/common.h"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
@@ -56,8 +57,9 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
   switch (data.errcode) {
     case ERRCODE_UNDEFINED_TABLE:
       return {HttpStatus::NotFound, "index_not_found_exception",
-              index.empty() ? std::move(data.errmsg)
-                            : absl::StrCat("no such index [", index, "]")};
+              index.empty() || absl::StartsWith(data.errmsg, "no such index [")
+                ? std::move(data.errmsg)
+                : absl::StrCat("no such index [", index, "]")};
     case ERRCODE_NO_DATA_FOUND:
       return {HttpStatus::NotFound, "document_missing_exception",
               std::move(data.errmsg)};
@@ -66,6 +68,12 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
               std::move(data.errmsg)};
     case ERRCODE_INVALID_NAME:
       return {HttpStatus::BadRequest, "invalid_index_name_exception",
+              std::move(data.errmsg)};
+    case ERRCODE_RESERVED_NAME:
+      return {HttpStatus::BadRequest, "invalid_alias_name_exception",
+              std::move(data.errmsg)};
+    case ERRCODE_INVALID_JSON_TEXT:
+      return {HttpStatus::BadRequest, "x_content_parse_exception",
               std::move(data.errmsg)};
     case ERRCODE_INVALID_PARAMETER_VALUE:
       return {HttpStatus::BadRequest, "illegal_argument_exception",

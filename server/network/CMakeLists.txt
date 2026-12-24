@@ -15,9 +15,11 @@ target_sources(
         http/response_writer.cpp
         http/copy_response.cpp
         http/result_texts.cpp
+        http/es/aliases.cpp
         http/es/common.cpp
         http/es/dsl.cpp
         http/es/handlers.cpp
+        http/es/indices.cpp
         http/mcp/handlers.cpp
         http/compression.cpp
         http/codecs/codec.cpp

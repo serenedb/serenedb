@@ -27,6 +27,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -63,14 +64,19 @@ struct EsWriteItem {
   EsResult result = EsResult::Created;
   bool generated = false;
   bool returned = false;
+  bool require_alias = false;
 };
 
 struct EsBatch {
   std::vector<EsWriteItem> items;
   std::optional<duckdb::ArenaAllocator> storage;
+  // Items that name different indices, or that require an alias.
+  bool needs_resolving = false;
+  // The indices behind the aliases the items name.
+  irs::containers::NodeHashMap<std::string, std::string> targets;
 
   void Parse(duckdb::ClientContext& context, std::string_view index,
-             std::string_view body, size_t capacity);
+             std::string_view body, size_t capacity, bool require_alias);
 };
 
 struct EsBulkItem {
@@ -88,6 +94,7 @@ struct EsBulkInput {
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
   std::span<EsWriteItem*> group;
   const EsItemsById* ids = nullptr;
+  std::string_view alias;
   size_t bytes = 0;
   bool require_index = false;
 };

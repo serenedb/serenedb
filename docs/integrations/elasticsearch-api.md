@@ -91,8 +91,9 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
 | `DELETE /<index>` | ownership of the index's table |
+| adding, changing or removing an alias | ownership of the index's table, plus `CREATE` on the `es` schema for a new alias or ownership of an existing one |
 
-Every request on an existing index also needs `USAGE` on the `es` schema. The role that creates an index owns its table, and the `es` schema when the request creates it; the role's `ALTER DEFAULT PRIVILEGES` apply to both, as they do to `CREATE TABLE` and `CREATE SCHEMA`.
+Every request on an existing index also needs `USAGE` on the `es` schema. A request through an [alias](#aliases) needs the same privileges on the tables behind it and none on the alias. A pattern such as `logs-*` or `_all` covers only the indices the role can read, while a list or an alias with an index it cannot read fails. The role that creates an index owns its table, and the `es` schema when the request creates it; the role's `ALTER DEFAULT PRIVILEGES` apply to both, as they do to `CREATE TABLE` and `CREATE SCHEMA`.
 
 ## Indices and mappings
 
@@ -149,11 +150,50 @@ SELECT ts_lexize('es.standard', 'The Café RUNNING runs');
 
 | Request | Answer |
 |---|---|
-| `GET /<index>` | the mapping, empty `aliases` and fixed `settings` |
+| `GET /<index>` | the aliases, the mapping and fixed `settings` |
 | `GET /<index>/_mapping` | the mapping, with properties in alphabetical order |
 | `HEAD /<index>` | `200` if the index exists, `404` if not |
 | `DELETE /<index>` | drops the index with all its documents |
 | `GET /_cat/indices` | one line per index (JSON with `?format=json`) |
+
+`GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping` and `POST /<index>/_refresh` also take [several indices](#searching-several-indices) and aliases. `PUT` and `DELETE` take the name of one index.
+
+## Aliases
+
+An alias is a second name for one or more indices. Readers and writers that use the alias move to a rebuilt index in one step:
+
+```bash
+curl -s -u postgres: -X POST http://127.0.0.1:9200/_aliases \
+  -H 'Content-Type: application/json' -d '{
+  "actions": [
+    {"remove": {"index": "articles-1", "alias": "articles"}},
+    {"add":    {"index": "articles-2", "alias": "articles"}}
+  ]
+}'
+```
+
+```json
+{"acknowledged":true,"errors":false}
+```
+
+| Request | Answer |
+|---|---|
+| `PUT /<index>/_alias/<alias>` | adds the alias to the index, or changes its `is_write_index`. `POST` works too |
+| `DELETE /<index>/_alias/<alias>` | removes the alias from the index |
+| `POST /_aliases` | applies the `add`, `remove` and `remove_index` actions together: all of them or, after an error, none |
+| `GET /_alias`, `GET /_alias/<alias>`, `GET /<index>/_alias`, `GET /<index>/_alias/<alias>` | the aliases of each index; `HEAD` answers `200` or `404` |
+
+`PUT /<index>` accepts `aliases` next to `mappings`, as in `"aliases": {"articles": {"is_write_index": true}}`.
+
+- Searches, counts, writes, bulk requests and single-document requests take an alias where they take an index. Answers name the index behind the alias in `_index`.
+- A switch takes effect for every request that starts after it, on open connections too.
+- A write needs one index to go to: the only index of the alias, unless that index has `"is_write_index": false`, or the one with `"is_write_index": true`. Reading a single document needs an alias of exactly one index. Other cases answer `400`.
+- `require_alias=true` on a write, or `"require_alias": true` in a bulk action, answers `404` when the name is not an alias.
+- An alias and an index cannot share a name. To replace an index by an alias of the same name, send `remove_index` and `add` in one `POST /_aliases`.
+- Aliases with `filter`, `routing`, `index_routing` or `search_routing` answer `400`.
+- Dropping an index removes it from its aliases, and an alias disappears with its last index.
+
+In SQL an alias is a view in the `es` schema with the columns `id` and `source`, the ID and the JSON of every document behind it. It reads with the privileges of the role that queries it. Dropping or renaming an index's table with SQL updates its aliases.
 
 ## Writing documents
 
@@ -320,7 +360,7 @@ Quote index names that contain `-`, `.` or `+`, as in `es."app-logs.v1"`. A row 
 
 ## Searching
 
-`GET` or `POST` on `/<index>/_search` searches one index, and `/<index>/_count` counts its matches. A request names exactly one index: a comma-separated list, `_all` or a path without an index answers `404`, and a name with `*` answers an empty result.
+`GET` or `POST` on `/<index>/_search` searches an index, and `/<index>/_count` counts its matches. Both also take an [alias](#aliases) or [several indices](#searching-several-indices).
 
 ```bash
 curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
@@ -343,6 +383,28 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
   }
 }
 ```
+
+### Searching several indices
+
+The path can name several indices, as in `/articles,notes/_search`:
+
+| Path | Indices |
+|---|---|
+| `articles,notes` | each index or alias in the list |
+| `logs-*` | every index whose name, or the name of one of its aliases, matches |
+| `logs-*,-logs-2025*` | the same without the ones that match after `-` |
+| `_all`, `*` or no index at all, as in `/_search` | every index |
+
+| URL parameter | Default | Meaning |
+|---|---|---|
+| `ignore_unavailable` | `false` | skip names that do not exist instead of answering `404` |
+| `allow_no_indices` | `true` | `false` answers `404` when a pattern matches nothing |
+| `expand_wildcards` | `open` | `none` turns patterns off; the other Elasticsearch values work like `open` |
+
+- Every index computes scores from its own statistics, as each Elasticsearch shard does, and `_shards.total` is the number of indices.
+- A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400`; an aggregation skips that index.
+- A `sort` or aggregation over a field combines different numeric types, except `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
+- `scroll` takes one index.
 
 ### Request body
 
@@ -564,7 +626,7 @@ None of them reflects the real state of the server.
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
-- Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
+- Aliases with a filter or routing, scrolls over several indices, index templates, `_msearch` and `_analyze`.
 - The `q` URL parameter and query clauses or parameters beyond the ones listed above.
 - `highlight`, `search_after`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.
@@ -584,11 +646,14 @@ Errors use the Elasticsearch envelope:
 | 400 | `mapper_parsing_exception` | an invalid mapping |
 | 400 | `document_parsing_exception` | a document or value that does not parse |
 | 400 | `action_request_validation_exception` | a delete action without an ID; a conditional write |
-| 400 | `invalid_index_name_exception` | an index name outside the naming rules |
+| 400 | `invalid_index_name_exception` | an index name outside the naming rules, or the name of an alias |
+| 400 | `invalid_alias_name_exception` | an alias name outside the naming rules, or the name of an index |
+| 400 | `x_content_parse_exception` | a malformed alias request |
 | 400 | `resource_already_exists_exception` | the index already exists |
 | 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
-| 404 | `index_not_found_exception` | the index does not exist |
+| 404 | `index_not_found_exception` | the index does not exist, or it is not an alias and the write has `require_alias` |
+| 404 | `aliases_not_found_exception` | an alias to remove does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |

@@ -58,7 +58,7 @@ struct EsActionsState final : duckdb::GlobalTableFunctionState {
     state->batch.Parse(
       context, data.index,
       padded.substr(0, padded.size() - simdjson::SIMDJSON_PADDING),
-      padded.size());
+      padded.size(), false);
     if constexpr (Apply) {
       state->role = input.bound_role;
       return state;
@@ -128,7 +128,7 @@ void EsActionsExecute(duckdb::ClientContext& context,
   auto& state = input.global_state->Cast<EsActionsState>();
   if (Apply && state.position == 0) {
     const auto& data = input.bind_data->Cast<EsIndexBindData>();
-    ApplyEsWrites(context, duckdb::Role(context, state.role), state.batch.items,
+    ApplyEsWrites(context, duckdb::Role(context, state.role), state.batch,
                   data.body.data() + data.body.size());
   }
   const auto& items = state.batch.items;

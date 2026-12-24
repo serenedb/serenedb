@@ -29,6 +29,9 @@
 
 namespace sdb::network::http::es {
 
+// What a query on an unmapped field translates to.
+inline constexpr std::string_view kMatchNone = "FALSE";
+
 // Field name -> ES type, from the index mapping. Translation is type-aware:
 // text fields query through the inverted index, everything else through
 // plain predicates, unmapped fields match nothing (like ES). "_id" is

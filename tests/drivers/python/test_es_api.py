@@ -2081,7 +2081,7 @@ def test_metric_values_render_per_type(conn, typed):
         "aggs": {"sum_i": {"sum": {"field": "i"}},
                  "min_t": {"min": {"field": "t"}}}})
     assert status == 200, raw
-    assert '"sum_i":{"value":null}' in raw
+    assert '"sum_i":{"value":0.0}' in raw
     assert '"min_t":{"value":null}' in raw
 
 
@@ -2447,3 +2447,473 @@ def test_run_as_on_a_cached_bulk_statement_after_revoke_is_403(index):
             pg.execute(f"REVOKE USAGE ON SCHEMA es FROM {target}")
             pg.execute(f"DROP ROLE {login}")
             pg.execute(f"DROP ROLE {target}")
+
+
+def _hits(body):
+    return [(hit["_index"], hit["_id"]) for hit in body["hits"]["hits"]]
+
+
+def _aliases(conn, *actions):
+    return _request(conn, "POST", "/_aliases", {"actions": list(actions)})
+
+
+@pytest.fixture()
+def pair(conn):
+    """Two indices with different field types; dropped afterwards."""
+    names = ("drv_es_pair_a", "drv_es_pair_b")
+    types = ({"title": "text", "tag": "keyword", "views": "long", "n": "integer"},
+             {"title": "text", "tag": "keyword", "views": "integer", "n": "float"})
+    docs = ([("1", {"title": "quick brown fox", "tag": "a", "views": 5, "n": 1}),
+             ("2", {"title": "lazy dog", "tag": "b", "views": 50, "n": 2}),
+             ("3", {"title": "quick quick dog", "tag": "a", "views": 500})],
+            [("1", {"title": "the quick fox jumps", "tag": "c", "views": 7, "n": 1.5}),
+             ("4", {"title": "a very slow turtle", "tag": "a", "views": 50, "n": 2}),
+             ("5", {"title": "fox", "tag": "b", "views": 1})])
+    for name, fields, rows in zip(names, types, docs):
+        _request(conn, "DELETE", f"/{name}")
+        status, body = _request(conn, "PUT", f"/{name}", {"mappings": {
+            "properties": {k: {"type": v} for k, v in fields.items()}}})
+        assert status == 200, body
+        for key, row in rows:
+            assert _request(conn, "PUT", f"/{name}/_doc/{key}", row)[0] == 201
+    yield names
+    for name in names:
+        _request(conn, "DELETE", f"/{name}")
+
+
+def test_alias_lifecycle(conn, pair):
+    a, b = pair
+    done = {"acknowledged": True, "errors": False}
+    assert _request(conn, "PUT", f"/{a}/_alias/drv_al") == (200, done)
+    assert _request(conn, "POST", f"/{b}/_alias/drv_al",
+                    {"is_write_index": True}) == (200, done)
+    both = {a: {"aliases": {"drv_al": {}}},
+            b: {"aliases": {"drv_al": {"is_write_index": True}}}}
+    assert _request(conn, "GET", "/_alias/drv_al") == (200, both)
+    assert _request(conn, "GET", "/drv_al/_alias") == (200, both)
+    assert _request(conn, "GET", f"/{b}")[1][b]["aliases"] == both[b]["aliases"]
+    assert _request(conn, "HEAD", "/_alias/drv_al")[0] == 200
+    assert _request(conn, "HEAD", "/_alias/drv_nope")[0] == 404
+    assert _request(conn, "GET", "/_alias/drv_nope") == (
+        404, {"error": "alias [drv_nope] missing", "status": 404})
+    assert _request(conn, "GET", "/_alias/drv_nope*") == (200, {})
+    assert _request(conn, "DELETE", f"/{a}/_alias/drv_al") == (200, done)
+    status, body = _request(conn, "DELETE", f"/{a}/_alias/drv_al")
+    assert (status, body["error"]["type"]) == (404, "aliases_not_found_exception")
+    assert _request(conn, "DELETE", f"/{b}")[0] == 200
+    assert _request(conn, "GET", "/_alias/drv_al")[0] == 404
+    assert _request(conn, "PUT", f"/{b}", {"aliases": {
+        "drv_al": {}, "drv_al2": {"is_write_index": False}}})[0] == 200
+    assert _request(conn, "GET", f"/{b}/_alias") == (200, {b: {"aliases": {
+        "drv_al": {}, "drv_al2": {"is_write_index": False}}}})
+
+
+def test_alias_refusals(conn, pair):
+    a, b = pair
+    assert _request(conn, "PUT", f"/{a}/_alias/drv_al")[0] == 200
+    for method, path, body, status, kind in [
+        ("PUT", f"/{a}/_alias/{b}", None, 400, "invalid_alias_name_exception"),
+        ("PUT", f"/{a}/_alias/_x", None, 400, "invalid_alias_name_exception"),
+        ("PUT", f"/{a}/_alias/x%20y", None, 400, "invalid_alias_name_exception"),
+        ("PUT", "/drv_nope/_alias/x", None, 404, "index_not_found_exception"),
+        ("PUT", "/drv_al/_alias/x", None, 400, "illegal_argument_exception"),
+        ("PUT", "/drv_al", None, 400, "invalid_index_name_exception"),
+        ("DELETE", "/drv_al", None, 400, "illegal_argument_exception"),
+        ("PUT", f"/{a}/_alias/x", {"filter": {"term": {"tag": "a"}}}, 400,
+         "illegal_argument_exception"),
+        ("PUT", f"/{a}/_alias/x", {"routing": "1"}, 400,
+         "illegal_argument_exception"),
+        ("PUT", f"/{a}/_alias/x", {"bogus": 1}, 400, "x_content_parse_exception"),
+        ("POST", "/_aliases", {"actions": []}, 400,
+         "illegal_argument_exception"),
+        ("PUT", "/drv_es_never", {"aliases": {b: {}}}, 400,
+         "invalid_alias_name_exception"),
+        ("PUT", "/drv_es_never", {"aliases": {"drv_es_never": {}}}, 400,
+         "illegal_argument_exception"),
+    ]:
+        got, answer = _request(conn, method, path, body)
+        assert (got, answer["error"]["type"]) == (status, kind), (path, answer)
+    assert _request(conn, "HEAD", "/drv_es_never")[0] == 404
+    assert _request(conn, "GET", f"/{a}/_alias")[1] == {
+        a: {"aliases": {"drv_al": {}}}}
+
+
+def test_alias_actions_are_atomic(conn, pair):
+    a, b = pair
+    add = lambda index, **more: {"add": {"index": index, "alias": "drv_al", **more}}
+    remove = lambda index, **more: {
+        "remove": {"index": index, "alias": "drv_al", **more}}
+    assert _aliases(conn, add(a), add("drv_nope"))[0] == 404
+    assert _aliases(conn, add(a), remove(b, must_exist=True))[0] == 404
+    assert _aliases(conn, add(a, is_write_index=True),
+                    add(b, is_write_index=True))[0] == 400
+    assert _aliases(conn, add("drv_zz*"))[0] == 404
+    assert _request(conn, "GET", "/_alias/drv_al")[0] == 404
+    status, body = _aliases(conn, add(a), remove(b))
+    assert (status, body["errors"]) == (200, True), body
+    assert [r["status"] for r in body["action_results"]] == [200, 404], body
+    assert _aliases(conn, {"remove_index": {"index": a}},
+                    {"add": {"index": b, "alias": a}})[0] == 200
+    assert _request(conn, "GET", f"/{a}/_doc/5")[1]["_index"] == b
+    assert _request(conn, "GET", "/_alias/drv_al")[0] == 404
+    assert _request(conn, "DELETE", f"/{b}/_alias/{a}")[0] == 200
+
+
+def test_alias_reads_and_writes(conn, client, pair):
+    a, b = pair
+    assert _request(conn, "PUT", f"/{a}/_alias/drv_al")[0] == 200
+    status, body = _request(conn, "PUT", "/drv_al/_doc/9", {"tag": "z"})
+    assert (status, body["_index"]) == (201, a), body
+    status, body = _request(conn, "POST", "/drv_al/_update/9", {"doc": {"views": 1}})
+    assert (status, body["_index"], body["result"]) == (200, a, "updated"), body
+    assert _request(conn, "PUT", "/drv_al/_create/9", {})[0] == 409
+    status, body = _request(conn, "GET", "/drv_al/_doc/9")
+    assert (body["_index"], body["_source"]) == (a, {"tag": "z", "views": 1})
+    assert _request(conn, "GET", "/drv_al/_source/9")[1] == {"tag": "z", "views": 1}
+    assert _request(conn, "HEAD", "/drv_al/_doc/9")[0] == 200
+    docs = _request(conn, "POST", "/drv_al/_mget", {"ids": ["9", "none"]})[1]["docs"]
+    assert [(d["_index"], d["found"]) for d in docs] == [(a, True), (a, False)]
+    body = _request(conn, "POST", "/drv_al/_explain/9",
+                    {"query": {"term": {"tag": "z"}}})[1]
+    assert (body["_index"], body["matched"]) == (a, True), body
+    status, body = _request(conn, "DELETE", "/drv_al/_doc/9")
+    assert (status, body["_index"], body["result"]) == (200, a, "deleted"), body
+
+    # Every line names the alias, as the bulk helper sends it, and mixed with
+    # the index itself: both are the same documents.
+    assert helpers.bulk(client, ({"_index": "drv_al", "_id": f"h{i}", "tag": "h"}
+                                 for i in range(5))) == (5, [])
+    items = client.bulk(operations=[
+        {"index": {"_index": "drv_al", "_id": "m"}}, {"tag": "one"},
+        {"index": {"_index": a, "_id": "m"}}, {"tag": "two"},
+        {"delete": {"_index": "drv_al", "_id": "h0"}},
+        {"index": {"_index": b, "_id": "m"}}, {"tag": "other"},
+        {"index": {"_index": "drv_al", "_id": "r", "require_alias": True}}, {},
+        {"index": {"_index": a, "_id": "r", "require_alias": True}}, {},
+    ])["items"]
+    items = [next(iter(item.values())) for item in items]
+    assert [item["status"] for item in items] == [201, 200, 200, 201, 201, 404]
+    assert [item["_index"] for item in items] == [a, a, a, b, a, a]
+    assert _request(conn, "GET", f"/{a}/_doc/m")[1]["_source"] == {"tag": "two"}
+
+    status, body = _request(conn, "PUT", f"/{a}/_doc/1?require_alias=true", {})
+    assert status == 404 and "is not an alias" in body["error"]["reason"], body
+    assert _request(conn, "PUT", "/drv_al/_doc/1?require_alias=true", {})[0] == 200
+
+    # Two indices: no single document reads, and writes need a write index.
+    assert _request(conn, "PUT", f"/{b}/_alias/drv_al")[0] == 200
+    for method, path, body in [("GET", "/drv_al/_doc/1", None),
+                               ("PUT", "/drv_al/_doc/1", {}),
+                               ("DELETE", "/drv_al/_doc/1", None)]:
+        status, answer = _request(conn, method, path, body)
+        assert status == 400, answer
+        assert answer["error"]["type"] == "illegal_argument_exception", answer
+    assert _request(conn, "PUT", f"/{b}/_alias/drv_al",
+                    {"is_write_index": True})[0] == 200
+    assert _request(conn, "PUT", "/drv_al/_doc/w", {})[1]["_index"] == b
+
+
+def test_switched_alias_reaches_open_connections(pair):
+    """The next request on each connection sees the switch, also where the
+    connection holds statements prepared for the name."""
+    import http.client
+
+    a, b = pair
+    connections = [_authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+                   for _ in range(3)]
+    admin = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+    bulk = "".join('{"index":{"_index":"drv_sw","_id":"b%d"}}\n{"tag":"s"}\n' % i
+                   for i in range(3))
+
+    def targets(conn):
+        seen = set()
+        for method, path, body in [
+            ("PUT", "/drv_sw/_doc/s", {"tag": "s"}),
+            ("POST", "/drv_sw/_update/s", {"doc": {"tag": "t"}}),
+            ("GET", "/drv_sw/_doc/s", None),
+            ("DELETE", "/drv_sw/_doc/s", None),
+        ]:
+            status, answer = _request(conn, method, path, body)
+            assert status in (200, 201), answer
+            seen.add(answer["_index"])
+        conn.request("POST", "/_bulk", body=bulk,
+                     headers={"Content-Type": "application/x-ndjson"})
+        answer = json.loads(conn.getresponse().read())
+        assert not answer["errors"], answer
+        seen |= {item["index"]["_index"] for item in answer["items"]}
+        for query in ({"match": {"title": "fox"}}, {"term": {"tag": "s"}}):
+            status, answer = _request(conn, "POST", "/drv_sw/_search",
+                                      {"query": query})
+            assert status == 200, answer
+            seen |= {hit["_index"] for hit in answer["hits"]["hits"]}
+        return seen
+
+    try:
+        assert _request(admin, "PUT", f"/{a}/_alias/drv_sw")[0] == 200
+        for old, new in ((a, b), (b, a)) * 2:
+            for conn in connections * 2:
+                assert targets(conn) == {old}
+            assert _aliases(
+                admin, {"remove": {"index": old, "alias": "drv_sw"}},
+                {"add": {"index": new, "alias": "drv_sw"}})[0] == 200
+            for conn in connections:
+                assert targets(conn) == {new}
+        assert _request(admin, "DELETE", f"/{a}/_alias/drv_sw")[0] == 200
+
+        # An index that an alias of the same name replaces, and back.
+        assert _request(admin, "PUT", "/drv_sw", {"mappings": {"properties": {
+            "title": {"type": "text"}, "tag": {"type": "keyword"}}}})[0] == 200
+        for conn in connections * 2:
+            assert targets(conn) == {"drv_sw"}
+        assert _aliases(admin, {"remove_index": {"index": "drv_sw"}},
+                        {"add": {"index": b, "alias": "drv_sw"}})[0] == 200
+        for conn in connections:
+            assert targets(conn) == {b}
+        assert _request(admin, "DELETE", f"/{b}/_alias/drv_sw")[0] == 200
+        for conn in connections:
+            assert _request(conn, "PUT", "/drv_sw/_doc/1", {})[0] == 404
+            assert _request(conn, "GET", "/drv_sw/_doc/1")[0] == 404
+    finally:
+        for conn in [admin, *connections]:
+            conn.close()
+
+
+def test_switching_an_alias_fails_no_request(conn, pair):
+    """Readers and writers run while an alias moves between rebuilt indices and
+    the old index goes away with the switch."""
+    import http.client
+    import threading
+
+    names = ("drv_es_gen_a", "drv_es_gen_b")
+    stop = threading.Event()
+    failures = []
+
+    def build(name):
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+            "title": {"type": "text"}}}})[0] == 200
+        assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
+
+    def work(method, path, body):
+        own = _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+        try:
+            while not stop.is_set():
+                status, answer = _request(own, method, path, body)
+                if status not in (200, 201):
+                    failures.append((method, path, status, answer))
+        finally:
+            own.close()
+
+    for name in names:
+        _request(conn, "DELETE", f"/{name}")
+    build(names[0])
+    assert _request(conn, "PUT", f"/{names[0]}/_alias/drv_gen")[0] == 200
+    threads = [threading.Thread(target=work, args=args) for args in [
+        ("GET", "/drv_gen/_doc/1", None),
+        ("POST", "/drv_gen/_search", {"query": {"match": {"title": "fox"}}}),
+        ("POST", "/drv_gen/_count", {"query": {"match": {"title": "fox"}}}),
+        ("PUT", "/drv_gen/_doc/2", {"title": "dog"}),
+    ]]
+    try:
+        for thread in threads:
+            thread.start()
+        for turn in range(12):
+            old, new = names[turn % 2], names[1 - turn % 2]
+            build(new)
+            status, body = _aliases(
+                conn, {"add": {"index": new, "alias": "drv_gen"}},
+                {"remove_index": {"index": old}})
+            assert status == 200, body
+    finally:
+        stop.set()
+        for thread in threads:
+            thread.join()
+        for name in names:
+            _request(conn, "DELETE", f"/{name}")
+    assert not failures, failures[:3]
+
+
+def test_alias_privileges(conn, pair):
+    import http.client
+
+    a, b = pair
+    role = "drv_es_alias_role"
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {role}")
+        pg.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'drv_es_pw'")
+        pg.execute(f"GRANT USAGE ON SCHEMA es TO {role}")
+        pg.execute(f'GRANT SELECT ON es."{a}" TO {role}')
+    assert _aliases(conn, {"add": {"indices": [a, b], "alias": "drv_al"}},
+                    {"add": {"index": a, "alias": "drv_a"}},
+                    {"add": {"index": b, "alias": "drv_b"}})[0] == 200
+    other = http.client.HTTPConnection(HOST, PORT, timeout=600)
+    credentials = base64.b64encode(f"{role}:drv_es_pw".encode()).decode()
+
+    def request(method, path, body=None):
+        other.request(method, path, body=json.dumps(body) if body else None,
+                      headers={"Authorization": f"Basic {credentials}",
+                               "Content-Type": "application/json"})
+        response = other.getresponse()
+        return response.status, json.loads(response.read())
+
+    try:
+        for method, path, body in [
+            ("GET", "/drv_b/_doc/1", None), ("POST", "/drv_b/_search", None),
+            ("POST", "/drv_al/_search", None), ("GET", "/drv_b/_count", None),
+            ("PUT", "/drv_b/_doc/1", {"tag": "x"}),
+            ("DELETE", "/drv_b/_doc/1", None),
+            ("PUT", "/drv_a/_doc/1", {"tag": "x"}),
+            ("DELETE", "/drv_a/_doc/1", None),
+            ("PUT", f"/{a}/_alias/drv_mine", None),
+            ("DELETE", f"/{a}/_alias/drv_al", None),
+        ]:
+            status, answer = request(method, path, body)
+            assert status == 403, (method, path, answer)
+        # The rights on the index are enough, none on the alias are needed.
+        for method, path in [("GET", "/drv_a/_doc/1"), ("GET", "/drv_a/_search"),
+                             ("GET", "/drv_a/_count"), ("GET", "/drv_a")]:
+            status, answer = request(method, path)
+            assert status == 200, (method, path, answer)
+        status, body = request("POST", "/drv_es_pair_*/_search")
+        assert status == 200 and {i for i, _ in _hits(body)} == {a}, body
+        status, body = request("GET", "/_alias/drv_*")
+        assert (status, body) == (200, {a: {"aliases": {"drv_a": {}, "drv_al": {}}}})
+        # Rights on the alias's view give none on the tables behind it.
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"GRANT SELECT ON es.drv_b TO {role}")
+        with psycopg.connect(**{**conn_kwargs(), "user": role,
+                                "password": "drv_es_pw"},
+                             autocommit=True) as pg:
+            with pytest.raises((psycopg.errors.InsufficientPrivilege,
+                                psycopg.errors.UndefinedTable)):
+                pg.execute("SELECT * FROM es.drv_b")
+    finally:
+        other.close()
+        with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+            pg.execute(f"DROP OWNED BY {role}")
+            pg.execute(f"DROP ROLE {role}")
+
+
+def test_several_indices_expressions(conn, pair):
+    a, b = pair
+    assert _request(conn, "PUT", f"/{b}/_alias/drv_al")[0] == 200
+    for path, found in [
+        (f"/{a},{b}", [a, b]), (f"/{b},{a},{a}", [a, b]), (f"/{a},drv_al", [a, b]),
+        ("/drv_es_pair_*", [a, b]), (f"/drv_es_pair_*,-{a}", [b]),
+        ("/drv_es_pair_*,-drv_al*", [a]), ("/drv_a*", [b]), ("/drv_zz*", []),
+        (f"/{a},drv_nope?ignore_unavailable=true", [a]),
+        ("/drv_nope?ignore_unavailable=true", []),
+        (f"/{a},{b}?expand_wildcards=none", [a, b]),
+    ]:
+        path, _, options = path.partition("?")
+        status, body = _request(conn, "GET", f"{path}/_search?size=100&{options}")
+        assert status == 200, (path, body)
+        assert sorted({i for i, _ in _hits(body)}) == found, (path, body)
+        assert body["hits"]["total"]["value"] == 3 * len(found), (path, body)
+        assert body["_shards"]["total"] == len(found), (path, body)
+        status, body = _request(conn, "GET", f"{path}/_count?{options}")
+        assert (status, body["count"]) == (200, 3 * len(found)), (path, body)
+    for path, status, kind in [
+        (f"/{a},drv_nope", 404, "index_not_found_exception"),
+        ("/drv_zz*?allow_no_indices=false", 404, "index_not_found_exception"),
+        ("/drv_es*?expand_wildcards=none", 404, "index_not_found_exception"),
+        (f"/{a}?expand_wildcards=bad", 400, "illegal_argument_exception"),
+        (f"/{a}?ignore_unavailable=bad", 400, "illegal_argument_exception"),
+        (f"/,{a}", 400, "invalid_index_name_exception"),
+        (f"/{a},_all", 400, "invalid_index_name_exception"),
+    ]:
+        path, _, options = path.partition("?")
+        for endpoint in ("_search", "_count"):
+            got, body = _request(conn, "GET", f"{path}/{endpoint}?{options}")
+            assert (got, body["error"]["type"]) == (status, kind), (path, body)
+    for path in ("", "/_all", "/*"):
+        body = _request(conn, "GET", f"{path}/_search?size=1000")[1]
+        assert {a, b} <= {i for i, _ in _hits(body)}, (path, body)
+        assert _request(conn, "GET", f"{path}/_count")[1]["count"] >= 6
+
+
+def test_search_over_several_indices(conn, pair):
+    a, b = pair
+
+    def search(**body):
+        status, answer = _request(conn, "POST", f"/{a},{b}/_search", body)
+        assert status == 200, answer
+        return answer
+
+    fox = {"match": {"title": "fox"}}
+    # Each index scores with its own statistics.
+    body = search(query=fox)
+    alone = {(name, i): score for name in pair for i, score in [
+        (hit["_id"], hit["_score"]) for hit in _request(
+            conn, "POST", f"/{name}/_search", {"query": fox})[1]["hits"]["hits"]]}
+    ranked = [((hit["_index"], hit["_id"]), hit["_score"])
+              for hit in body["hits"]["hits"]]
+    assert dict(ranked) == alone
+    assert [score for _, score in ranked] == sorted(alone.values(), reverse=True)
+    assert body["hits"]["max_score"] == ranked[0][1]
+    pages = [_hits(search(query=fox, size=1, **{"from": i})) for i in range(4)]
+    assert pages == [[hit] for hit, _ in ranked] + [[]]
+    for page in (1, 3):
+        assert search(query=fox, size=1, **{"from": page})["hits"][
+            "max_score"] == ranked[0][1]
+    body = search(query=fox, size=1)
+    assert body["hits"]["total"]["value"] == 3
+
+    body = search(sort=[{"views": "desc"}, {"tag": "asc"}], size=4)
+    assert _hits(body) == [(a, "3"), (b, "4"), (a, "2"), (b, "1")]
+    assert [hit["sort"] for hit in body["hits"]["hits"]] == [
+        [500, "a"], [50, "a"], [50, "b"], [7, "c"]]
+    assert body["hits"]["hits"][3]["_source"]["title"] == "the quick fox jumps"
+    body = search(sort=[{"n": "asc"}, {"views": "asc"}], query=fox)
+    assert [hit["sort"][0] for hit in body["hits"]["hits"]] == [1.0, 1.5, None]
+
+    body = search(size=0, aggs={
+        "tags": {"terms": {"field": "tag"}}, "top": {"max": {"field": "views"}},
+        "n": {"terms": {"field": "n"}}, "avg": {"avg": {"field": "views"}},
+        "count": {"value_count": {"field": "n"}},
+        "none": {"terms": {"field": "unmapped"}},
+        "kinds": {"cardinality": {"field": "views"}}})["aggregations"]
+    buckets = lambda name: [(x["key"], x["doc_count"]) for x in body[name]["buckets"]]
+    assert buckets("tags") == [("a", 3), ("b", 2), ("c", 1)]
+    assert buckets("n") == [(2.0, 2), (1.0, 1), (1.5, 1)]
+    assert buckets("none") == []
+    assert [body[k]["value"] for k in ("top", "count", "kinds")] == [500, 4, 5]
+    assert body["avg"]["value"] == pytest.approx(613 / 6)
+
+
+def test_search_over_different_mappings(conn, pair):
+    a, b = pair
+    other = "drv_es_pair_c"
+    _request(conn, "DELETE", f"/{other}")
+    assert _request(conn, "PUT", f"/{other}", {"mappings": {"properties": {
+        "title": {"type": "keyword"}, "tag": {"type": "long"},
+        "only": {"type": "keyword"}}}})[0] == 200
+    try:
+        assert _request(conn, "PUT", f"/{other}/_doc/9",
+                        {"title": "fox", "tag": 1, "only": "x"})[0] == 201
+        search = lambda **body: _request(
+            conn, "POST", f"/{a},{b},{other}/_search", body)
+        status, body = search(query={"term": {"only": "x"}})
+        assert (status, _hits(body)) == (200, [(other, "9")]), body
+        status, body = search(query={"bool": {
+            "must": [{"match": {"title": "fox"}}],
+            "filter": [{"range": {"views": {"gte": 1}}}]}})
+        assert (status, body["hits"]["total"]["value"]) == (200, 3), body
+        status, body = search(size=0, aggs={"o": {"terms": {"field": "only"}},
+                                            "v": {"value_count": {"field": "tag"}}})
+        assert status == 200, body
+        assert body["aggregations"]["v"]["value"] == 7
+        assert body["aggregations"]["o"]["buckets"] == [{"key": "x", "doc_count": 1}]
+        status, body = search(size=0, query={"match": {"title": "fox"}},
+                              aggs={"s": {"sum": {"field": "unmapped"}}})
+        assert (status, body["hits"]["total"]["value"]) == (200, 4), body
+        assert body["aggregations"]["s"]["value"] == 0.0
+        for refused in (
+            {"query": {"match": {"title": "fox"}}},
+            {"sort": [{"views": "asc"}]}, {"sort": [{"tag": "asc"}]},
+            {"aggs": {"t": {"terms": {"field": "tag"}}}},
+            {"aggs": {"t": {"max": {"field": "tag"}}}},
+        ):
+            assert search(**refused)[0] == 400, refused
+        assert _request(conn, "GET", f"/{a},{b}/_search?scroll=1m")[0] == 400
+    finally:
+        _request(conn, "DELETE", f"/{other}")

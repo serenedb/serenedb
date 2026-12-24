@@ -55,7 +55,6 @@ public:
 
 private:
 	static constexpr idx_t INITIAL_FRAME_CAPACITY = 64;
-	static constexpr idx_t MAX_CHAIN_LEVELS = 32;
 
 	[[gnu::always_inline]] MatcherResult MatchChild(const Matcher &matcher, MatchState &state);
 	[[gnu::always_inline]] MatcherResult MatchStartedChild(const Matcher &matcher, MatchState &state);

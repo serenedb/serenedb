@@ -894,3 +894,19 @@ def test_cpu_without_the_build_baseline(tmp_path: Path, cpu: str,
     assert result.stderr == (
         f"serened cannot run on this CPU: it lacks {missing}\n"), result.stderr
     assert not datadir.exists()
+
+
+@pytest.mark.parametrize("flags, error", [
+    (["--log_storage=file", "--log_path=s3://bucket/log.csv"],
+     "Cannot log to 's3://bucket/log.csv': log files must be on a local disk"),
+    (["--log_storage=file"], "The 'file' log storage needs a path"),
+    (["--log_storage=nowhere"], "Log storage 'nowhere' is not yet registered"),
+])
+def test_a_log_that_cannot_be_set_up_stops_the_start(
+        tmp_path: Path, flags: list[str], error: str) -> None:
+    result = subprocess.run(
+        [SERENED_BIN, str(tmp_path / "data"), *flags,
+         "--listen=postgres://127.0.0.1:1"],
+        capture_output=True, text=True, timeout=60)
+    assert result.returncode == 1, result
+    assert error in result.stderr, result

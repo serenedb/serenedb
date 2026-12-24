@@ -135,7 +135,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 	D_ASSERT(count != 0);
 	auto &chunks = segment.chunks;
 	if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
-		chunks.push_back(stl_allocator->MakeUnsafePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
+		chunks.push_back(stl_allocator->MakePtr<TupleDataChunk>(*stl_allocator->Make<absl::Mutex>()));
 	}
 	auto &chunk = *chunks.back();
 	D_ASSERT(chunk.count + count <= STANDARD_VECTOR_SIZE);
@@ -161,7 +161,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 				chunks.pop_back();
 			}
 		};
-		auto part_ptr = stl_allocator->MakeUnsafePtr<TupleDataChunkPart>(chunk.lock.get());
+		auto part_ptr = stl_allocator->MakePtr<TupleDataChunkPart>(chunk.lock.get());
 		part_ptr->row_block_index = row_block_index;
 		part_ptr->row_block_offset = NumericCast<uint32_t>(row_block.size);
 		part_ptr->count = 0;
@@ -179,10 +179,12 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment &segment, TupleDataCurso
 		}
 		part->total_heap_size += heap_size;
 		heap_block.size += heap_size;
+		heap_block.handle->GetMemory().SetUsedSize(heap_block.size);
 	}
 	part->count += NumericCast<uint32_t>(count);
 	chunk.count += count;
 	row_block.size += count * row_width;
+	row_block.handle->GetMemory().SetUsedSize(row_block.size);
 	segment.count += count;
 	segment.data_size += count * row_width + heap_size;
 	cursor.rows.committed_end = cursor.rows.next;

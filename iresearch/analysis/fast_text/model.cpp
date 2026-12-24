@@ -687,8 +687,7 @@ std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,
                                              const std::string& location) {
   try {
     return cache.GetOrBuild<Model>(
-      absl::StrCat(Model::ObjectType(), ":", location),
-      [&] { return std::make_unique<Model>(location); });
+      location, [&] { return std::make_unique<Model>(location); });
   } catch (const std::exception& e) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,
@@ -699,7 +698,7 @@ std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,
   }
 }
 
-duckdb::optional_idx Model::GetEstimatedCacheMemory() const {
+duckdb::idx_t Model::GetEstimatedCacheMemory() const {
   return _input.Bytes() + _output.Bytes() +
          _word_vectors.size() * sizeof(float) + _strings.size() +
          (_offsets.size() + _subword_offsets.size() + _subwords.size() +

@@ -1195,7 +1195,7 @@ SinkResultType RadixPartitionedHashTable::Sink(ExecutionContext &context, DataCh
 		}
 		AbandonHTData(context.client, ht, *lstate.abandoned_data);
 		ExportAbandonedData(context.client, gstate, lstate);
-		ht.GetAggregateAllocator()->FreeAll();
+		ht.GetAggregateAllocator()->Destroy();
 	}
 
 	// TODO: combine early and often
@@ -1260,7 +1260,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext &context, GlobalSinkSta
 	if (gstate.spill_plan && (must_export || ShouldExportStates(gstate, lstate, ht))) {
 		// Everything this thread produced is in abandoned_data now, export it and free the arena
 		ExportAbandonedData(context.client, gstate, lstate);
-		ht.GetAggregateAllocator()->FreeAll();
+		ht.GetAggregateAllocator()->Destroy();
 	}
 
 	auto aggregate_allocator = ht.GetAggregateAllocator();

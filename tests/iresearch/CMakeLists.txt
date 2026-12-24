@@ -121,7 +121,6 @@ add_library(
     duckdb/local_path_tests.cpp
     duckdb/logical_type_tests.cpp
     duckdb/lru_cache_tests.cpp
-    duckdb/memory_limit_tests.cpp
     duckdb/memory_stream_tests.cpp
     duckdb/numeric_cast_tests.cpp
     duckdb/parquet_decoder_tests.cpp
@@ -283,6 +282,8 @@ add_library(
     search/verified_batch_test.cpp
     search/wildcard_filter_test.cpp
     search/wildcard_ngram_filter_test.cpp
+    storage/block_copy_store_test.cpp
+    storage/buffer_pool_test.cpp
     store/directory_tests.cpp
     store/index_input_tests.cpp
     store/simulated_object_store_tests.cpp

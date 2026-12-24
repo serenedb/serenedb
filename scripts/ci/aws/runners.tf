@@ -113,6 +113,8 @@ module "runners" {
           runners_maximum_count       = var.bench_runners_maximum_count
           runner_boot_time_in_minutes = var.bench_runner_boot_minutes
           userdata_post_install       = "mount -o remount,noinit_itable /"
+
+          enable_on_demand_failover_for_errors = ["InsufficientInstanceCapacity", "UnfulfillableCapacity"]
           block_device_mappings = [{
             device_name = "/dev/sda1"
             volume_size = machine.disk_gb

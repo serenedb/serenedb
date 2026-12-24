@@ -142,10 +142,6 @@ public:
 		auxiliary_data.reset();
 	}
 
-	virtual optional_ptr<Allocator> GetAllocator() const {
-		return nullptr;
-	}
-
 	static buffer_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,
 	                                                     capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
 	static buffer_ptr<VectorBuffer> CreateStandardVector(const LogicalType &logical_type,

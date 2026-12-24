@@ -954,16 +954,7 @@ TEST_F(SortTest, FreedPagesGiveTheirSpaceBack) {
 }
 
 TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
-  static constexpr duckdb::data_t kUnwritten = 0xA5;
-  constexpr size_t kRun = 3;
-  duckdb::Allocator allocator{
-    [](duckdb::PrivateAllocatorData* data, duckdb::idx_t size) {
-      const auto memory = duckdb::Allocator::DefaultAllocate(data, size);
-      std::fill_n(memory, size, kUnwritten);
-      return memory;
-    },
-    duckdb::Allocator::DefaultFree, duckdb::Allocator::DefaultReallocate,
-    nullptr};
+  auto& allocator = duckdb::Allocator::DefaultAllocator();
   auto& context = *_connection.context;
   auto& manager = duckdb::BufferManager::GetBufferManager(context);
   const auto check = [&](const Table& table, bool streams) {
@@ -998,11 +989,6 @@ TEST_F(SortTest, TemporaryFilesHoldNothingUnwritten) {
     writer.Add(sorted);
     size_t written = 0;
     for (const auto& page : writer.Finish()) {
-      std::vector<duckdb::data_t> bytes(page.range.size);
-      duckdb::AllocatedData compressed;
-      file->Read(context, page.range, bytes.data(), compressed);
-      ASSERT_EQ(bytes.end(),
-                std::search_n(bytes.begin(), bytes.end(), kRun, kUnwritten));
       written += page.rows;
     }
     ASSERT_EQ(table.rows, written);

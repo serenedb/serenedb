@@ -406,7 +406,7 @@ struct SortedAggregateFunction {
 
 		constexpr auto ROWS_AT_ONCE = SortedAggregateFinalizeState::ROWS_AT_ONCE;
 		const auto parts = irs::math::DivCeil64(group.total_capacity, ROWS_AT_ONCE);
-		std::vector<std::unique_ptr<ArenaAllocator>> arenas;
+		std::vector<ArenaAllocator> arenas;
 		arenas.reserve(parts);
 		std::vector<data_t> states(parts * finalize_state.state_size);
 		Vector sources(LogicalType::POINTER, parts);
@@ -414,7 +414,7 @@ struct SortedAggregateFunction {
 		auto *const source = FlatVector::GetDataMutable<data_ptr_t>(sources);
 		auto *const target = FlatVector::GetDataMutable<data_ptr_t>(targets);
 		for (idx_t part = 0; part < parts; ++part) {
-			arenas.push_back(std::make_unique<ArenaAllocator>(finalize_state.allocator));
+			arenas.emplace_back(inner_input.allocator.GetAllocator());
 			source[part] = states.data() + part * finalize_state.state_size;
 			target[part] = state;
 		}
@@ -431,12 +431,12 @@ struct SortedAggregateFunction {
 		};
 		sort.Read(ROWS_AT_ONCE, [&](const idx_t row, DataChunk &rows) {
 			const auto part = row / ROWS_AT_ONCE;
-			AggregateInputData part_input(inner, order_bind.bind_info.get(), *arenas[part]);
+			AggregateInputData part_input(inner, order_bind.bind_info.get(), arenas[part]);
 			AggregateRuns::Update(inner, rows, part_input, source[part]);
 		});
 		callbacks.GetStateCombineCallback()(sources, targets, combine_input, parts);
-		for (const auto &arena : arenas) {
-			arena->Move(inner_input.allocator);
+		for (auto &arena : arenas) {
+			arena.Move(inner_input.allocator);
 		}
 	}
 

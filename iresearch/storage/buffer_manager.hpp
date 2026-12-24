@@ -29,7 +29,7 @@ class DatabaseInstance;
 
 struct BlockLoad {
 	std::unique_ptr<FileBuffer> buffer;
-	TempBufferPoolReservation reservation;
+	BufferPoolReservation reservation;
 };
 
 class BufferManager {
@@ -114,10 +114,6 @@ public:
 
 	//! Get the buffer allocator.
 	virtual DUCKDB_API Allocator &GetBufferAllocator();
-	//! Reserve memory.
-	virtual DUCKDB_API void ReserveMemory(idx_t size);
-	//! Free reserved memory.
-	virtual DUCKDB_API void FreeReservedMemory(idx_t size);
 	//! GetMemoryUsageInfo returns MemoryInformation for each memory tag.
 	virtual std::vector<MemoryInformation> GetMemoryUsageInfo() const = 0;
 	//! Set a new memory limit.
@@ -131,7 +127,7 @@ public:
 	//! Get the temporary file information of each temporary file.
 	virtual std::vector<TemporaryFileInformation> GetTemporaryFiles();
 	//! Get the path to the temporary file directory.
-	virtual const std::string &GetTemporaryDirectory() const;
+	virtual std::string GetTemporaryDirectory() const = 0;
 	//! Set the path to the temporary file directory.
 	virtual void SetTemporaryDirectory(const std::string &new_dir);
 	//! Returns true, if the path to the temporary file directory is not empty.

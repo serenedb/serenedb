@@ -35,6 +35,7 @@
 #include <utility>
 
 #include "connector/functions/es.h"
+#include "connector/functions/es_mapping.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
@@ -342,12 +343,31 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
   return index;
 }
 
+bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
+                     int attempt, std::string_view index) {
+  constexpr int kAttempts = 256;
+  constexpr int kAttemptsPerWait = 32;
+  if (!result.HasError() || attempt == kAttempts) {
+    return false;
+  }
+  const auto code = connector::ResultErrcode(result);
+  if (code != ERRCODE_T_R_SERIALIZATION_FAILURE &&
+      code != ERRCODE_OBJECT_IN_USE) {
+    return false;
+  }
+  auto& context = *ctx.Connection().context;
+  connector::AwaitEsMapping(context, index);
+  // A commit on a slow disk outlasts any number of attempts.
+  if (attempt % kAttemptsPerWait == 0) {
+    connector::AwaitEsCommits();
+  }
+  return attempt == 1 || connector::AwaitEsConflict(context, index);
+}
+
 QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
                            bool writes) {
   auto result = co_await _ctx.RunQuery(sql, writes);
-  for (int attempt = 1;
-       attempt < kWriteAttempts &&
-       connector::ResultErrcode(*result) == ERRCODE_T_R_SERIALIZATION_FAILURE;
+  for (int attempt = 1; RetriesConflict(_ctx, *result, attempt, index);
        ++attempt) {
     result = co_await _ctx.RunQuery(sql, writes);
   }

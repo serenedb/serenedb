@@ -143,6 +143,12 @@ void ChangeEsMapping(duckdb::ClientContext& context,
 
 // Waits for a mapping change of the index that is under way.
 void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index);
+// Waits until the commits under way are visible.
+void AwaitEsCommits();
+// Waits for a transaction that drops the index, or for the ones that change
+// what the name stands for if it is no index, so that the next statement sees
+// what they did. False = the drop is still open.
+bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index);
 
 bool IsEsMappingRace(int errcode) noexcept;
 

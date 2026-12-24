@@ -1000,7 +1000,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
 | 404 | `search_context_missing_exception` | a scroll ID that does not decode |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
-| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping |
+| 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping; an SQL transaction that drops the index stayed open for 10 seconds |
 | 500 | `exception` | any other failure |
 
 A few answers have no envelope:

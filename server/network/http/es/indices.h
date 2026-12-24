@@ -44,8 +44,10 @@ using QueryTask = yaclib::Task<std::unique_ptr<duckdb::QueryResult>>;
 QueryTask RunSql(RequestContext& ctx, std::string_view sql,
                  HttpResponseWriter& writer, std::string_view index = {});
 
-// How often a write that collided with another one runs.
-inline constexpr int kWriteAttempts = 256;
+// Whether to run a statement again that lost to another transaction, which left
+// nothing of it.
+bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
+                     int attempt, std::string_view index);
 
 struct FoundIndex {
   std::string index;

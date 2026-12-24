@@ -229,6 +229,8 @@ class Transactions final {
                      absl::FunctionRef<std::optional<RecordBuffer>()> build,
                      absl::FunctionRef<void(duckdb::transaction_t)> apply);
   void AwaitPublished(duckdb::transaction_t commit) const;
+  // After it a new snapshot sees every commit this thread has met a trace of.
+  void AwaitApplied() ABSL_LOCKS_EXCLUDED(_sequence_mutex);
 
   static constexpr uint64_t kDefaultMaxLogBytes = 1'000'000'000;
 

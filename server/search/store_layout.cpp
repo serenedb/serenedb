@@ -268,6 +268,16 @@ StoreLayout::Exclusive StoreLayout::ExclusiveClaim() const {
   return _layout.owner == kNoLayoutOwner ? Exclusive::None : _layout.exclusive;
 }
 
+bool StoreLayout::AwaitDrop(absl::Duration timeout) const {
+  const auto settled = [this] {
+    _layout_mutex.AssertReaderHeld();
+    return _layout.owner == kNoLayoutOwner ||
+           _layout.exclusive != Exclusive::Drop;
+  };
+  absl::ReaderMutexLock lock{&_layout_mutex};
+  return _layout_mutex.AwaitWithTimeout(absl::Condition{&settled}, timeout);
+}
+
 bool StoreLayout::AcquireLayout(duckdb::transaction_t owner,
                                 std::string_view name, TableChange change) {
   SDB_ASSERT(owner != kNoLayoutOwner);

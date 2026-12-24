@@ -972,6 +972,14 @@ void Transactions::AwaitPublished(duckdb::transaction_t commit) const {
   }
 }
 
+void Transactions::AwaitApplied() {
+  const auto applied = [&] {
+    absl::MutexLock lock{&_sequence_mutex};
+    return _reserved_commit;
+  }();
+  AwaitPublished(applied);
+}
+
 void SessionTransaction::ClaimSearchLayout(std::shared_ptr<search::Store> table,
                                            std::string_view name,
                                            search::TableChange change) {

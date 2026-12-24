@@ -505,11 +505,11 @@ Searches, `_doc`, `_source` and `_mget` can return a part of the document. The v
 
 A search returns the values of single fields under `fields`, each in an array:
 
-- `"fields": ["title", "t*", {"field": "posted", "format": "epoch_millis"}]` takes names, patterns and the format of a date, `epoch_millis` or ISO 8601. A value that `ignore_above` leaves out of a subfield is returned under `ignored_field_values`.
+- `"fields": ["title", "t*", {"field": "posted", "format": "epoch_millis"}]` takes names and patterns. A date comes in the `format` of the entry, or else of the field. A value that `ignore_above` leaves out of a subfield is returned under `ignored_field_values`.
 - `docvalue_fields` takes the same entries, but no `text` fields, and returns a `float` with the digits of a `double`.
 - `stored_fields` leaves the document out unless it names `_source` or the request has a `_source` of its own, since no other field is stored. `"_none_"` leaves out the `_id` as well. `_doc` and `_mget` accept it too.
 
-Fields that are not in the mapping are left out. Of the metadata fields, only `_id` works, in `fields`. A scroll search cannot have `fields`, `docvalue_fields` or `"stored_fields": "_none_"`.
+Fields that are not in the mapping are left out. A name or pattern that reaches into an object fails with `400`. Of the metadata fields, only `_id` works, in `fields`. A scroll search cannot have `fields`, `docvalue_fields` or `"stored_fields": "_none_"`.
 
 ## Indices in SQL
 
@@ -816,7 +816,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
 - `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
 - Documents without a value sort last in both directions.
-- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for other types the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
+- Each hit carries its `sort` values, with dates as epoch milliseconds and booleans as `1` and `0`. A missing value is `null` for a `keyword` or `text` field, and for a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.

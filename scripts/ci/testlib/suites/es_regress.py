@@ -33,11 +33,19 @@ def start_reference(docker, password):
 
 
 def es_regress_units(ctx, args, skips):
-    uid = "es-regress:bulk"
-    if skip := skipped(skips, uid):
-        ctx.skips.append((uid, skip))
-        return []
+    units = []
+    for manifest in sorted((ctx.root / "tests" / "es_regress").glob("*.sha256")):
+        uid = f"es-regress:{manifest.stem}"
+        if skip := skipped(skips, uid):
+            ctx.skips.append((uid, skip))
+            continue
+        cost, timeout = plan(ctx, uid, 45.0)
+        units.append(Unit(uid, "es-regress", _run(ctx, args, manifest.stem), cpus=4, mem_gb=3.0, cost=cost,
+                          timeout=timeout))
+    return units
 
+
+def _run(ctx, args, name):
     def run(r):
         out = r.dir / "es-regress"
         docker = services.ServiceSet(log_dir=r.dir / "services", prefix="esregress")
@@ -48,7 +56,7 @@ def es_regress_units(ctx, args, skips):
                             profile_dir=r.profile_dir, cwd=r.tmp).start()
             r.stack_pids = lambda: (server.pid(),)
             try:
-                argv = [sys.executable, str(ctx.root / "tests" / "es_regress" / "bulk.py"),
+                argv = [sys.executable, str(ctx.root / "tests" / "es_regress" / "compare.py"), name,
                         "--reference", url, "--version", VERSION, "--out", str(out),
                         "--serened", f"http://{server.host}:{server.http_port('es')}"]
                 if args.override:
@@ -60,16 +68,14 @@ def es_regress_units(ctx, args, skips):
             docker.stop()
         result = private_outcome(r.outcome(res, san_dirs=(server.san_dir,)), stop, server)
         if (out / "summary.txt").is_file():
-            shutil.copytree(out, ctx.out_dir / "es-regress", dirs_exist_ok=True)
+            shutil.copytree(out, ctx.out_dir / "es-regress" / name, dirs_exist_ok=True)
             if args.override and result.status == PASSED:
-                shutil.copyfile(out / "failing.txt", ctx.root / "tests" / "es_regress" / "failing.txt")
+                shutil.copyfile(out / "failing.txt", ctx.root / "tests" / "es_regress" / "failing" / f"{name}.txt")
         return result
 
-    cost, timeout = plan(ctx, uid, 45.0)
-    return [Unit(uid, "es-regress", run, cpus=4, mem_gb=3.0, cost=cost, timeout=timeout)]
+    return run
 
 
 def summarize(ctx):
-    summary = ctx.out_dir / "es-regress" / "summary.txt"
-    if summary.is_file():
-        print(f"es-regress: {summary.read_text().splitlines()[0]} (per request: {summary})")
+    for summary in sorted((ctx.out_dir / "es-regress").glob("*/summary.txt")):
+        print(f"es-regress:{summary.parent.name}: {summary.read_text().splitlines()[0]} (per request: {summary})")

@@ -583,14 +583,14 @@ TEST_F(EngineMergeExecutorTest,
   search::MergeRegistry registry;
   std::optional<search::MergeRegistry::Entry> first;
   std::optional<search::MergeRegistry::Entry> second;
-  first.emplace(registry,
-                search::MergeInfo{
-                  .merge_id = 1, .database = kDatabase, .relation = 10},
-                *merge);
-  second.emplace(registry,
-                 search::MergeInfo{
-                   .merge_id = 2, .database = kDatabase, .relation = 20},
-                 *merge);
+  first.emplace(
+    registry,
+    search::MergeInfo{.merge_id = 1, .database = kDatabase, .relation = 10},
+    *merge);
+  second.emplace(
+    registry,
+    search::MergeInfo{.merge_id = 2, .database = kDatabase, .relation = 20},
+    *merge);
   ASSERT_EQ(size_t{2}, registry.Running(kDatabase).size());
   first.reset();
   const auto rows = registry.Running(kDatabase);

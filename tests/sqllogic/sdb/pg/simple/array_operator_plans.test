@@ -132,20 +132,20 @@ SELECT 1 === ANY (ARRAY[1]);
 
 
 statement ok
-CREATE VIEW aop_view AS SELECT id, id = ANY (nums) AS self, title ~~ ANY (tags) AS odd, title NOT LIKE ALL ('{a%,b%}') AS rare, id <> ALL (ARRAY[1, 2]) AS others FROM aop_items;
+CREATE VIEW aop_view AS SELECT id, id = ANY (nums) AS self, title ~~ ANY (tags) AS odd, title NOT LIKE ALL ('{a%,b%}') AS rare, id <> ALL (ARRAY[1, 2]) AS outside FROM aop_items;
 
 
 query
 SELECT pg_get_viewdef('aop_view'::regclass) AS definition;
 ----
 definition
-SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS others FROM public.aop_items;
+SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS outside FROM public.aop_items;
 
 
 query
 SELECT * FROM aop_view WHERE id < 4 ORDER BY id;
 ----
-id	self	odd	rare	others
+id	self	odd	rare	outside
 1	t	f	t	f
 2	t	f	t	f
 3	t	f	t	t

@@ -177,7 +177,7 @@ std::string FieldSql(const FieldTypes& fields, std::string_view name) {
   if (it == fields.end() || it->second.column.empty()) {
     return SqlIdentifier(name);
   }
-  const auto& [_, column, ignore_above] = it->second;
+  const auto& [_, column, ignore_above, format] = it->second;
   return ignore_above.empty()
            ? SqlIdentifier(column)
            : absl::StrCat("sdb_es_keyword(", SqlIdentifier(column), ", ",
@@ -190,13 +190,61 @@ std::string EqualitySql(const FieldTypes& fields, std::string_view name,
   if (it == fields.end() || it->second.column.empty()) {
     return absl::StrCat(SqlIdentifier(name), " = ", literal);
   }
-  const auto& [_, column, ignore_above] = it->second;
+  const auto& [_, column, ignore_above, format] = it->second;
   auto sql = absl::StrCat(SqlIdentifier(column), " = ", literal);
   if (!ignore_above.empty()) {
     absl::StrAppend(&sql, " AND sdb_es_keyword(", literal, ", ", ignore_above,
                     ") IS NOT NULL");
   }
   return sql;
+}
+
+connector::EsDateFormat ParseFormat(std::string_view format) {
+  try {
+    return connector::EsDateFormat{format};
+  } catch (const irs::SqlException& error) {
+    Fail(error.error().errmsg);
+  }
+}
+
+// A bound of a range or the value of a term on a date field, as SQL literals.
+struct DateLiterals {
+  std::string first;
+  std::string last;
+};
+
+DateLiterals DateOf(JsonValue value, const FieldType& field,
+                    std::string_view format, bool in_range) {
+  simdjson::ondemand::json_type type;
+  if (value.type().get(type) != simdjson::SUCCESS) {
+    Fail("malformed date");
+  }
+  std::string text;
+  std::optional<connector::EsDate> date;
+  if (type == simdjson::ondemand::json_type::string) {
+    text = String(value, "date");
+  } else if (type == simdjson::ondemand::json_type::number) {
+    text = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  } else {
+    Fail("a date must be a string or a number");
+  }
+  if (in_range && format.empty() &&
+      type == simdjson::ondemand::json_type::number) {
+    format = "epoch_millis";
+  } else if (format.empty()) {
+    format = field.format;
+  }
+  date = ParseFormat(format).ReadQuery(text);
+  if (!date) {
+    Fail(absl::StrCat("failed to parse date field [", text, "] with format [",
+                      format.empty() ? connector::kEsDateFormat : format, "]"),
+         "parse_exception");
+  }
+  const auto literal = [](duckdb::timestamp_t instant) {
+    return absl::StrCat("TIMESTAMP ",
+                        SqlLiteral(duckdb::Timestamp::ToString(instant)));
+  };
+  return {literal(date->first), literal(date->last)};
 }
 
 constexpr std::string_view kMatchNone = "FALSE";
@@ -284,6 +332,13 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
       Fail("malformed [term]");
     }
     std::string literal;
+    const auto read = [&](JsonValue term) {
+      if (field_type != "date") {
+        return Scalar(term, field, as_text);
+      }
+      const auto date = DateOf(term, fields.find(field)->second, {}, false);
+      return absl::StrCat(date.first, " AND ", date.last);
+    };
     if (type == simdjson::ondemand::json_type::object) {
       for (auto param : Object(body, "term")) {
         const auto key = Key(param);
@@ -291,16 +346,19 @@ Clause TranslateTerm(JsonValue value, const FieldTypes& fields) {
           Fail(
             absl::StrCat("[term] parameter [", key, "] is not supported yet"));
         }
-        literal = Scalar(Value(param), field, as_text);
+        literal = read(Value(param));
       }
       if (literal.empty()) {
         Fail("[term] requires a value");
       }
     } else {
-      literal = Scalar(body, field, as_text);
+      literal = read(body);
     }
     if (field_type.data() == nullptr) {
       out.sql = kMatchNone;
+    } else if (field_type == "date") {
+      out.sql =
+        absl::StrCat("(", SqlIdentifier(field), " BETWEEN ", literal, ")");
     } else if (field_type == "text") {
       out.sql =
         absl::StrCat(SqlIdentifier(field), " @@ ts_tokenize(", literal, ")");
@@ -330,8 +388,22 @@ Clause TranslateRange(JsonValue value, const FieldTypes& fields) {
     const bool as_text = field_type == "text" || field_type == "keyword";
     const auto ident = FieldSql(fields, field);
     std::vector<std::string> parts;
-    for (auto param : Object(Value(entry), "range")) {
+    const bool is_date = field_type == "date";
+    auto params = Object(Value(entry), "range");
+    std::string format;
+    for (auto param : params) {
+      if (Key(param) == "format") {
+        format = String(Value(param), "format");
+      }
+    }
+    if (params.reset().error() != simdjson::SUCCESS) {
+      Fail("malformed [range]");
+    }
+    for (auto param : params) {
       const auto key = Key(param);
+      if (key == "format") {
+        continue;
+      }
       std::string_view op;
       if (key == "gt") {
         op = " > ";
@@ -344,6 +416,13 @@ Clause TranslateRange(JsonValue value, const FieldTypes& fields) {
       } else {
         Fail(
           absl::StrCat("[range] parameter [", key, "] is not supported yet"));
+      }
+      if (is_date) {
+        const auto date =
+          DateOf(Value(param), fields.find(field)->second, format, true);
+        parts.push_back(absl::StrCat(
+          ident, op, key == "gt" || key == "lte" ? date.last : date.first));
+        continue;
       }
       parts.push_back(
         absl::StrCat(ident, op, Scalar(Value(param), field, as_text)));
@@ -494,7 +573,8 @@ std::string SortableSql(const FieldTypes& fields, std::string_view name) {
 }
 
 void AddSort(std::string_view field, std::string_view order,
-             const FieldTypes& fields, SearchRequest& out) {
+             const FieldTypes& fields, SearchRequest& out,
+             std::string_view format = {}) {
   if (order != "asc" && order != "desc") {
     Fail(absl::StrCat("unknown sort order [", order, "]"));
   }
@@ -505,6 +585,12 @@ void AddSort(std::string_view field, std::string_view order,
     out.sorts_by_score = true;
     out.worst_first |= order == "asc";
     return;
+  }
+  if (!format.empty()) {
+    if (TypeOf(fields, field) != "date") {
+      Fail(absl::StrCat("Field [", field, "] does not support custom formats"));
+    }
+    out.sort_formats.emplace(out.sort_fields.size(), ParseFormat(format));
   }
   const auto& sql = out.sort_fields.emplace_back(SortableSql(fields, field));
   absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ", sql,
@@ -540,15 +626,20 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
         continue;
       }
       std::string order{DefaultOrder(name)};
+      std::string format;
       for (auto param : Object(body, "sort")) {
         const auto key = Key(param);
+        if (key == "format") {
+          format = String(Value(param), "sort.format");
+          continue;
+        }
         if (key != "order") {
           Fail(
             absl::StrCat("[sort] parameter [", key, "] is not supported yet"));
         }
         order = String(Value(param), "sort.order");
       }
-      AddSort(name, order, fields, out);
+      AddSort(name, order, fields, out, format);
     }
   };
 
@@ -641,6 +732,9 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
           agg.field = SortableSql(fields, field);
           const auto it = fields.find(field);
           subfield = it != fields.end() && !it->second.column.empty();
+          if (it != fields.end()) {
+            agg.format = it->second.format;
+          }
         }
       } else if (param_key == "calendar_interval" &&
                  agg.kind == Aggregation::Kind::kDateHistogram) {
@@ -815,6 +909,8 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
               return false;
             }
             out[name].type = type;
+          } else if (key == "format") {
+            out[name].format = std::string_view{param.value().get_string()};
           } else if (key == "ignore_above") {
             auto& field = out[name];
             field.column = name;

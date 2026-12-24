@@ -760,6 +760,13 @@ std::string ScrollPageSql(const std::string& relation,
   return sql;
 }
 
+void AppendDate(sdb::utils::JsonBuilder& sb,
+                const connector::EsDateFormat& format, int64_t ms) {
+  const auto date = connector::EsDateFromEpochMs(ms);
+  sb.AppendQuoted(std::string_view{
+    format.Write(date ? date->first : duckdb::timestamp_t{0})});
+}
+
 // Appends `"name":{...}` to the aggregations fragment; each aggregation is
 // one GROUP-BY/aggregate statement over the query's relation and WHERE.
 // false = the error response is already written.
@@ -786,11 +793,9 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
     case Aggregation::Kind::kDateHistogram:
       // agg.interval comes from the calendar_interval whitelist.
       sql = absl::StrCat(
-        "SELECT epoch_ms(b) AS k, strftime(b, '%Y-%m-%dT%H:%M:%S.000Z') AS "
-        "ks, c FROM (SELECT date_trunc('",
-        agg.interval, "', ", field, ") AS b, count(*) AS c FROM ", relation,
-        " WHERE (", filter, ") AND ", field,
-        " IS NOT NULL GROUP BY 1) ORDER BY 1");
+        "SELECT epoch_ms(b) AS k, c FROM (SELECT date_trunc('", agg.interval,
+        "', ", field, ") AS b, count(*) AS c FROM ", relation, " WHERE (",
+        filter, ") AND ", field, " IS NOT NULL GROUP BY 1) ORDER BY 1");
       break;
     default: {
       std::string_view fn;
@@ -857,15 +862,15 @@ yaclib::Task<bool> RunAggregation(RequestContext& ctx, const Aggregation& agg,
     }
     case Aggregation::Kind::kDateHistogram: {
       const auto keys = ColumnValues<int64_t>(*result, 0);
-      const ColumnTexts key_texts{*result, 1, CellText::kEsJson};
-      const auto counts = ColumnValues<int64_t>(*result, 2);
+      const auto counts = ColumnValues<int64_t>(*result, 1);
+      const connector::EsDateFormat format{agg.format};
       sb.AppendRaw(R"({"buckets":[)");
       for (size_t row = 0; row < keys.size(); ++row) {
         if (row > 0) {
           sb.AppendRaw(",");
         }
         sb.AppendRaw(R"({"key_as_string":)");
-        sb.AppendRaw(key_texts[row]);
+        AppendDate(sb, format, keys[row]);
         sb.AppendRaw(R"(,"key":)");
         sb.Append(keys[row]);
         sb.AppendRaw(R"(,"doc_count":)");
@@ -1110,7 +1115,14 @@ class SearchHandler final : public HttpHandler {
           if (i > 0) {
             sb.AppendRaw(",");
           }
-          sb.AppendRaw(sorts[i][row]);
+          const auto format = spec.sort_formats.find(i);
+          int64_t ms = 0;
+          if (format != spec.sort_formats.end() &&
+              absl::SimpleAtoi(sorts[i][row], &ms)) {
+            AppendDate(sb, format->second, ms);
+          } else {
+            sb.AppendRaw(sorts[i][row]);
+          }
         }
         sb.AppendRaw("]");
       }

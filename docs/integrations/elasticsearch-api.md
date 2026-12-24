@@ -136,7 +136,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type, one under a field of another type and any parameter of a subfield other than `ignore_above` fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `date_detection`, `numeric_detection`, `dynamic_templates` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
-- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`, and a date `format` with `epoch_second`. The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
+- Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: `copy_to`, `normalizer`, `null_value`, an `analyzer` or `search_analyzer` other than `standard`. The others that Elasticsearch has for the type, such as `index` or `norms`, are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
 - `_routing` with `required`, `_source` with `enabled: false`, `includes` or `excludes`, and `runtime` fields fail with `400 mapper_parsing_exception`. `_meta` is kept and returned.
 - `settings` are accepted and ignored if they don't change what is stored, found or allowed. A setting that does, such as `index.blocks.write` or a `default` analyzer, fails with `400 illegal_argument_exception`, and so do an unknown setting and a malformed value.
 - A field that appears twice in a document fails the document with `400 document_parsing_exception`. Inside objects, in fields that are not mapped, and where the first value is `null`, the second one is not noticed.
@@ -158,7 +158,7 @@ An index does not have to be declared. The first write creates a missing index, 
 
 - `null`, `[]` and arrays of `null` add nothing.
 - An object or an array of values is kept in `_source` alone, see [Objects and arrays](#objects-and-arrays).
-- The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts both the ISO and the slash form, whatever its `format`.
+- The type never changes once the field exists. Later values have to fit it, or the document fails. A `date` field accepts only values in its [`format`](#date-formats).
 - A document that fails adds no fields.
 - `index` and `create` create a missing index, and so does an update, with or without an upsert. A `delete` does not.
 - An index has at most 1000 fields. A `keyword` subfield counts as one.
@@ -172,6 +172,18 @@ An index does not have to be declared. The first write creates a missing index, 
 | `"strict"` | fails the document with `400 strict_dynamic_mapping_exception` |
 
 A table that was created with SQL, or by a version without dynamic mapping, behaves as with `false`.
+
+### Date formats
+
+`format` on a `date` field says what its values look like. Separate several formats with `||`; they are tried in order. The default is `strict_date_optional_time||epoch_millis`. A value in another format fails the document.
+
+- `strict_date_optional_time` and `iso8601` are ISO 8601 with at least a year: `2026`, `2026-09-01`, `2026-09-01T10:00:00.123+02:00`. The date and the time are separated by a `T`.
+- `epoch_millis` and `epoch_second` are numbers, as JSON numbers or as strings.
+- These names work with and without `strict_` in front: `date`, `date_hour`, `date_hour_minute`, `date_hour_minute_second`, `date_hour_minute_second_fraction`, `date_hour_minute_second_millis`, `date_time`, `date_time_no_millis`, `hour`, `hour_minute`, `hour_minute_second`, `hour_minute_second_millis`, `year`, `year_month`, `year_month_day`. So do `date_optional_time`, `strict_date_optional_time_nanos`, `basic_date`, `basic_date_time` and `basic_date_time_no_millis`.
+- A pattern such as `dd/MMM/yyyy:HH:mm:ss Z` can use `yyyy`, `yy`, `y`, `uuuu`, `MMM` for English month names, `MM`, `M`, `dd`, `d`, `HH`, `H`, `mm`, `m`, `ss`, `s`, `S` to `SSSSSSSSS`, `X` to `XXX`, `x` to `xxx`, `Z`, text in single quotes and optional parts in `[` and `]`.
+- Any other format, such as `week_date`, fails with `400 mapper_parsing_exception`. So does the field type `date_nanos`, because a date is stored with microseconds.
+
+`format` in a `range` query applies to its bounds, and in a `sort` to the `sort` values of the hits.
 
 ### Objects and arrays
 
@@ -276,9 +288,9 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"` and `"false"` |
-| `date` | ISO 8601 strings (an offset is converted to UTC), `2026/09/01 10:00:00` and epoch milliseconds as a JSON number |
+| `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |
 
-`null` leaves the column NULL, and so does an empty string for any type other than `text` and `keyword`.
+`null` leaves the column NULL, and so does an empty string for a number or a boolean.
 
 ### Partial updates
 
@@ -470,7 +482,7 @@ A `match`, `match_phrase` or `term` on a `text` field is a full-text clause. The
 - `match` and `match_phrase` take a string. Use `term` or `range` for numbers.
 - On a `text` or `keyword` field, a number or boolean in `term` or `range` is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - Malformed numeric values in `term` or `range` fail with `400 parsing_exception` for both `_search` and `_count`.
-- `range` bounds on a `date` field are ISO 8601 strings in UTC, like `"2026-09-02"` or `"2026-09-02T10:30:00Z"`. Epoch milliseconds and date math such as `now-30d` fail with `400`.
+- `range` bounds on a `date` field are strings in the `format` of the query or else of the field, like `"2026-09-02"` or `"2026-09-02T10:30:00Z"`, or epoch milliseconds as a JSON number. A bound without a time stands for the whole day, one without seconds for the whole minute. Date math such as `now-30d` fails with `400`.
 - Other clause types fail with `400` and `query type [...] is not supported yet`, for example `terms`, `prefix`, `wildcard`, `fuzzy`, `exists`, `ids`, `multi_match`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
 
 ### Bool queries

@@ -212,6 +212,15 @@ std::string_view Unquoted(std::string_view token) {
            : token;
 }
 
+void CheckFormat(std::string_view field, std::string_view format) {
+  try {
+    EsDateFormat{format};
+  } catch (const irs::SqlException& error) {
+    RefuseEsMapping(absl::StrCat("Error parsing [format] on field [", field,
+                                 "]: ", error.error().errmsg));
+  }
+}
+
 EsFieldMapping ParseField(std::string_view name,
                           simdjson::ondemand::value value) {
   if (value.type() != JsonType::object) {
@@ -233,12 +242,6 @@ EsFieldMapping ParseField(std::string_view name,
       field.type = std::string_view{param.value().get_string()};
     } else if (key == "format") {
       format = std::string_view{param.value().get_string()};
-      if (absl::StrContains(format, "epoch_second")) {
-        refuse(key);
-      }
-      if (format == kEsSlashDateFormat) {
-        field.format = format;
-      }
     } else if (key == "ignore_above") {
       field.ignore_above = ParseIgnoreAbove(name, param.value());
     } else if (key == "fields") {
@@ -325,6 +328,10 @@ EsFieldMapping ParseField(std::string_view name,
   }
   if (!format.empty()) {
     check("format", format);
+    if (format != kEsDateFormat) {
+      CheckFormat(name, format);
+      field.format = format;
+    }
   }
   if (object && field.type != kEsDisabledType) {
     check("enabled", disabled ? "false" : "true");
@@ -419,15 +426,10 @@ EsFieldMapping InferField(simdjson::ondemand::value value,
     case JsonType::number:
       return {.type = IsJsonFloat(value.raw_json_token()) ? "float" : "long"};
     case JsonType::string:
-      switch (DetectEsDate(read.text)) {
-        case EsDateForm::Iso:
-          return {.type = "date"};
-        case EsDateForm::Slash:
-          return {.type = "date", .format = std::string{kEsSlashDateFormat}};
-        case EsDateForm::None:
-          return {.type = "text", .fields = {{"keyword", "256"}}};
+      if (const auto format = DetectEsDate(read.text)) {
+        return {.type = "date", .format = std::string{*format}};
       }
-      SDB_UNREACHABLE();
+      return {.type = "text", .fields = {{"keyword", "256"}}};
     default:
       return {.type = std::string{kEsDisabledType}};
   }
@@ -444,7 +446,7 @@ class FieldDiscovery {
     for (const auto& column : table->GetColumns().Logical()) {
       const auto name = column.Name().GetIdentifierName();
       if (name != kEsIdColumn && name != kEsSourceColumn) {
-        _known.try_emplace(name, column.Type(), 1);
+        _known.try_emplace(name, column.Type(), EsTag(column, kEsFormatTag));
         _count += 1 + absl::c_count_if(column.Tags(), [](const auto& tag) {
                     return absl::StartsWith(tag.first, kEsFieldsTag);
                   });
@@ -510,12 +512,16 @@ class FieldDiscovery {
           continue;
         }
         known =
-          _known.try_emplace(name, EsTypeToLogical(name, field.type), 1).first;
+          _known
+            .try_emplace(name, EsTypeToLogical(name, field.type), field.format)
+            .first;
         added.try_emplace(std::string{name}, std::move(field));
       }
-      if (known->second.GetType().id() != duckdb::LogicalTypeId::VARCHAR ||
+      if (known->second.value.GetType().id() !=
+            duckdb::LogicalTypeId::VARCHAR ||
           read.type == JsonType::array || read.type == JsonType::object) {
-        WriteEsField(known->second, 0, value, read, _index, name);
+        WriteEsField(known->second.value, 0, value, read, _index, name,
+                     known->second.format ? &*known->second.format : nullptr);
       }
     }
     if (!_json.Document().at_end()) {
@@ -538,6 +544,18 @@ class FieldDiscovery {
   const EsTypeMapping& Mapping() const { return _mapping; }
 
  private:
+  struct Known {
+    Known(const duckdb::LogicalType& type, std::string_view date_format)
+      : value{type, 1} {
+      if (!date_format.empty()) {
+        format.emplace(date_format);
+      }
+    }
+
+    duckdb::Vector value;
+    std::optional<EsDateFormat> format;
+  };
+
   [[noreturn]] void ThrowMalformed() const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("failed to parse document for index [", _index,
@@ -546,7 +564,7 @@ class FieldDiscovery {
 
   std::string_view _index;
   utils::JsonParser _json;
-  irs::containers::NodeHashMap<std::string, duckdb::Vector> _known;
+  irs::containers::NodeHashMap<std::string, Known> _known;
   irs::containers::FlatHashSet<std::string> _disabled;
   irs::containers::FlatHashSet<std::string> _seen;
   EsTypeMapping _mapping;

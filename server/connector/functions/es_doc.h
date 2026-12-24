@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "connector/functions/es_bulk.h"
+#include "connector/functions/es_date.h"
 #include "connector/functions/es_mapping.h"
 #include "server/utils/simdjson_sink.h"
 
@@ -54,6 +55,8 @@ struct EsWriteBindData final : duckdb::TableFunctionData {
   EsDynamic dynamic = EsDynamic::False;
   const EsBulkInput* group = nullptr;
   EsFieldColumns field_columns;
+  // By column, for the dates whose format isn't the default one.
+  irs::containers::FlatHashMap<size_t, EsDateFormat> date_formats;
   irs::containers::FlatHashSet<std::string> disabled_fields;
   size_t id_column = 0;
   size_t source_column = 0;
@@ -87,14 +90,6 @@ inline bool IsJsonNull(simdjson::ondemand::value& value) {
 
 [[noreturn]] IRS_NO_INLINE void ThrowDuplicateField(std::string_view field);
 
-enum class EsDateForm : uint8_t {
-  None,
-  Iso,
-  Slash,
-};
-
-EsDateForm DetectEsDate(std::string_view text);
-
 // A document field, read exactly once. An ondemand value cannot be re-read:
 // every get_string() unescapes into the parser's string buffer again, so
 // asking twice walks it off the end.
@@ -111,7 +106,8 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
 // every non-string field type).
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
-                  std::string_view index, std::string_view field);
+                  std::string_view index, std::string_view field,
+                  const EsDateFormat* format);
 
 std::string_view EsUpsertSource(std::string_view index, std::string_view source,
                                 const char* limit);

@@ -106,130 +106,6 @@ int64_t CoerceInt64(simdjson::ondemand::value& value, const EsFieldValue& read,
   return static_cast<int64_t>(d);
 }
 
-struct EsDate {
-  EsDateForm form = EsDateForm::None;
-  duckdb::timestamp_t value;
-};
-
-EsDate ParseEsDate(std::string_view text) {
-  const auto digits = [&](size_t count, int32_t& out) {
-    if (text.size() < count ||
-        !absl::c_all_of(text.substr(0, count), absl::ascii_isdigit)) {
-      return false;
-    }
-    out = 0;
-    for (const char c : text.substr(0, count)) {
-      out = out * 10 + (c - '0');
-    }
-    text.remove_prefix(count);
-    return true;
-  };
-  const bool negative = absl::ConsumePrefix(&text, "-");
-  int32_t year = 0;
-  int32_t month = 0;
-  int32_t day = 1;
-  if (!digits(4, year) || text.empty()) {
-    return {};
-  }
-  const bool slash = text.front() == '/';
-  const std::string_view separator = slash ? "/" : "-";
-  if ((slash && negative) || !absl::ConsumePrefix(&text, separator) ||
-      !digits(2, month)) {
-    return {};
-  }
-  const bool has_day = absl::ConsumePrefix(&text, separator);
-  if ((slash && !has_day) || (has_day && !digits(2, day))) {
-    return {};
-  }
-  year = negative ? -year : year;
-  if (!duckdb::Date::IsValid(year, month, day)) {
-    return {};
-  }
-  int32_t hour = 0;
-  int32_t minute = 0;
-  int32_t second = 0;
-  int32_t micros = 0;
-  int32_t offset = 0;
-  if (!text.empty()) {
-    if (!has_day || !absl::ConsumePrefix(&text, slash ? " " : "T")) {
-      return {};
-    }
-    if (slash || !text.empty()) {
-      if (!digits(2, hour)) {
-        return {};
-      }
-      const bool has_minute = absl::ConsumePrefix(&text, ":");
-      if (has_minute && !digits(2, minute)) {
-        return {};
-      }
-      const bool has_second = has_minute && absl::ConsumePrefix(&text, ":");
-      if ((slash && !has_second) || (has_second && !digits(2, second))) {
-        return {};
-      }
-      if (has_second && !slash &&
-          (absl::ConsumePrefix(&text, ".") ||
-           absl::ConsumePrefix(&text, ","))) {
-        constexpr size_t kMaxFraction = 9;
-        size_t given = 0;
-        for (int32_t digit = 0; given < kMaxFraction && digits(1, digit);
-             ++given) {
-          if (given < 6) {
-            micros = micros * 10 + digit;
-          }
-        }
-        if (given == 0) {
-          return {};
-        }
-        for (; given < 6; ++given) {
-          micros *= 10;
-        }
-      }
-      if (!slash && !absl::ConsumePrefix(&text, "Z") && !text.empty()) {
-        const bool west = text.front() == '-';
-        int32_t hours = 0;
-        int32_t minutes = 0;
-        if ((!west && text.front() != '+') ||
-            (text.remove_prefix(1), !digits(2, hours))) {
-          return {};
-        }
-        if (!text.empty()) {
-          absl::ConsumePrefix(&text, ":");
-          if (!digits(2, minutes)) {
-            return {};
-          }
-        }
-        offset = hours * 60 + minutes;
-        if (minutes > 59 || offset > 18 * 60) {
-          return {};
-        }
-        offset = west ? -offset : offset;
-      }
-    }
-  }
-  if (!text.empty() || hour > 23 || minute > 59 || second > 59) {
-    return {};
-  }
-  const auto local = duckdb::Timestamp::FromDatetime(
-    duckdb::Date::FromDate(year, month, day),
-    duckdb::Time::FromTime(hour, minute, second, micros));
-  return {.form = slash ? EsDateForm::Slash : EsDateForm::Iso,
-          .value = duckdb::timestamp_t{
-            local.value - offset * duckdb::Interval::MICROS_PER_MINUTE}};
-}
-
-bool ReadDocDate(std::string_view text, duckdb::timestamp_t& out) {
-  bool has_offset = false;
-  duckdb::string_t zone{nullptr, 0};
-  if (duckdb::Timestamp::TryConvertTimestampTZ(
-        text.data(), text.size(), out, /*use_offset=*/true, has_offset, zone) ==
-      duckdb::TimestampCastResult::SUCCESS) [[likely]] {
-    return zone.GetSize() == 0;
-  }
-  const auto date = ParseEsDate(text);
-  out = date.value;
-  return date.form != EsDateForm::None;
-}
-
 double CoerceDouble(simdjson::ondemand::value& value, const EsFieldValue& read,
                     std::string_view index, std::string_view field) {
   if (read.type == simdjson::ondemand::json_type::number) {
@@ -276,17 +152,23 @@ IRS_FORCE_INLINE EsFieldValue ReadField(simdjson::ondemand::value& value,
   return out;
 }
 
+// Elasticsearch reads a JSON number of four digits as a year.
+constexpr int64_t kFirstDateYear = 1000;
+constexpr int64_t kLastDateYear = 9999;
+
+// `format` returns the EsDateFormat of a date field, null = the default one.
+template<typename Format>
 IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
                                  simdjson::ondemand::value value,
                                  const EsFieldValue& read,
-                                 std::string_view index,
-                                 std::string_view field) {
+                                 std::string_view index, std::string_view field,
+                                 Format&& format) {
   using JsonType = simdjson::ondemand::json_type;
   const auto id = vec.GetType().id();
 
-  // ES treats an empty string as null for every non-string field type.
+  // ES treats an empty string as null for every type but strings and dates.
   if (id != duckdb::LogicalTypeId::VARCHAR && read.type == JsonType::string &&
-      read.text.empty()) {
+      read.text.empty() && id != duckdb::LogicalTypeId::TIMESTAMP) {
     return false;
   }
 
@@ -347,19 +229,25 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
       ThrowFieldParseError(index, field, "a boolean");
     }
     case duckdb::LogicalTypeId::TIMESTAMP: {
-      // ES default date leniency: ISO-8601 (offsets applied, named zones
-      // rejected) or epoch milliseconds.
       duckdb::timestamp_t ts;
-      if (read.type == JsonType::number) {
-        int64_t ms = 0;
-        if (value.get_int64().get(ms) != simdjson::SUCCESS ||
-            !duckdb::Timestamp::TryFromEpochUnits(
+      const EsDateFormat* const custom = format();
+      if (int64_t ms = 0; read.type == JsonType::number && !custom &&
+                          value.get_int64().get(ms) == simdjson::SUCCESS &&
+                          (ms < kFirstDateYear || ms > kLastDateYear))
+        [[likely]] {
+        if (!duckdb::Timestamp::TryFromEpochUnits(
               ms, duckdb::Interval::MICROS_PER_MSEC, ts.value)) {
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
-      } else if (read.type != JsonType::string || !ReadDocDate(read.text, ts)) {
-        ThrowFieldParseError(index, field,
-                             "an ISO-8601 date or epoch milliseconds");
+      } else {
+        const auto text =
+          read.type == JsonType::string ? read.text
+          : read.type == JsonType::number
+            ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
+            : std::string_view{};
+        if (!(custom ? custom->Read(text, ts) : ReadEsDate(text, ts))) {
+          ThrowFieldParseError(index, field, "a date in its [format]");
+        }
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
       return true;
@@ -437,10 +325,6 @@ void ThrowDuplicateField(std::string_view field) {
                   ERR_MSG("failed to parse: Duplicate field '", field, "'"));
 }
 
-EsDateForm DetectEsDate(std::string_view text) {
-  return ParseEsDate(text).form;
-}
-
 EsFieldValue ReadEsField(simdjson::ondemand::value& value,
                          std::string_view index, std::string_view field) {
   return ReadField(value, index, field);
@@ -448,8 +332,10 @@ EsFieldValue ReadEsField(simdjson::ondemand::value& value,
 
 bool WriteEsField(duckdb::Vector& vec, duckdb::idx_t row,
                   simdjson::ondemand::value value, const EsFieldValue& read,
-                  std::string_view index, std::string_view field) {
-  return WriteField(vec, row, value, read, index, field);
+                  std::string_view index, std::string_view field,
+                  const EsDateFormat* format) {
+  return WriteField(vec, row, value, read, index, field,
+                    [&] { return format; });
 }
 
 std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
@@ -484,6 +370,9 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
       source = i;
     } else {
       data->field_columns.emplace(name, i);
+      if (const auto format = EsTag(column, kEsFormatTag); !format.empty()) {
+        data->date_formats.emplace(i, EsDateFormat{format});
+      }
     }
     ++i;
   }
@@ -605,7 +494,11 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       continue;
     }
     if (WriteField(vec, row, value, ReadField(value, bind.index, column->first),
-                   bind.index, column->first)) {
+                   bind.index, column->first, [&] -> const EsDateFormat* {
+                     const auto custom = bind.date_formats.find(column->second);
+                     return custom == bind.date_formats.end() ? nullptr
+                                                              : &custom->second;
+                   })) {
       auto& validity = duckdb::FlatVector::ValidityMutable(vec);
       if (validity.RowIsValid(row)) [[unlikely]] {
         ThrowDuplicateField(column->first);

@@ -21,11 +21,13 @@
 #pragma once
 
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "connector/functions/es_date.h"
 #include "network/http/request.h"
 #include "network/http/response_writer.h"
 
@@ -41,6 +43,7 @@ struct FieldType {
   // whose column is the parent's, or a field with an ignore_above.
   std::string column;
   std::string ignore_above;
+  std::string format;
 };
 
 using FieldTypes = irs::containers::NodeHashMap<std::string, FieldType>;
@@ -66,6 +69,8 @@ struct Aggregation {
   std::string field;
   // date_histogram: the date_trunc unit resolved from calendar_interval.
   std::string interval;
+  // date_histogram: the `format` of the field.
+  std::string format;
   // terms only.
   int64_t size = 10;
 };
@@ -90,6 +95,8 @@ struct SearchRequest {
   // Sort expressions, in order; also appended to the SELECT list so the handler
   // can emit per-hit "sort" arrays.
   std::vector<std::string> sort_fields;
+  // By position in sort_fields, for the dates whose sort has a `format`.
+  std::map<size_t, connector::EsDateFormat> sort_formats;
   std::vector<Aggregation> aggs;
   int64_t size = 10;
   int64_t from = 0;

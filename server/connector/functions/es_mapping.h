@@ -67,8 +67,6 @@ inline constexpr std::string_view kEsFieldsTag = "es.fields.";
 inline constexpr std::string_view kEsIgnoreAboveTag = "es.ignore_above";
 inline constexpr std::string_view kEsMetaTag = "es.meta";
 inline constexpr std::string_view kEsFormatTag = "es.format";
-inline constexpr std::string_view kEsSlashDateFormat =
-  "yyyy/MM/dd HH:mm:ss||yyyy/MM/dd||epoch_millis";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const duckdb::TableCatalogEntry& table);

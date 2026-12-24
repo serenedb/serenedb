@@ -2633,14 +2633,14 @@ def test_search_errors(conn, corpus):
 
 def test_bulk_coercion(conn, index):
     """ES default coercion: numeric strings parse, floats truncate for
-    integer fields, and an empty string is null for non-string fields."""
+    integer fields, and an empty string is null for numbers and booleans."""
     payload = (
         '{"index":{"_id":"c1"}}\n'
         '{"year":"1992","rating":"4.5","in_print":"true"}\n'
         '{"index":{"_id":"c2"}}\n'
         '{"year":1993.7,"rating":2}\n'
         '{"index":{"_id":"c3"}}\n'
-        '{"year":"","published":"","rating":"","in_print":""}\n'
+        '{"year":"","rating":"","in_print":""}\n'
     )
     status, body = _bulk(conn, index, payload)
     assert status == 200, body
@@ -3437,7 +3437,6 @@ def test_cat_columns(conn, strict):
     ({"type": "keyword", "normalizer": "lower"}, "[normalizer]"),
     ({"type": "keyword", "null_value": "none"}, "[null_value]"),
     ({"type": "keyword", "copy_to": "all"}, "[copy_to]"),
-    ({"type": "date", "format": "epoch_second"}, "[format]"),
 ])
 def test_mapping_parameter_refused(conn, field, what):
     name = STRICT + "_m"
@@ -3539,6 +3538,115 @@ def test_duplicate_fields_refused(conn, client, fresh_indices, document):
     status, body = send("POST", "_update/1", '{"doc":%s}' % document)
     assert (status, "Duplicate field" in body["error"]["reason"]) == (400, True), body
     assert client.count(index=name, query={"term": {"n": 1}})["count"] == 2
+
+
+NOON = 1774519872000  # 2026-03-26T10:11:12Z
+DAY = 1774483200000
+
+
+@pytest.mark.parametrize("format, accepted, refused", [
+    (None, {"2026-03-26T10:11:12Z": NOON, "2026-03-26T10:11:12.5+02:00": NOON - 7199500, "2026-03-26T": DAY,
+            "2026-03-26T10-01": DAY + 39600000, "2026": 1767225600000, str(NOON): NOON, NOON: NOON, 2026: 1767225600000,
+            "-1.5": -2, 1.5: 1, "20260326": 20260326, 5: 5},
+     ["2026-03-26 10:11:12", "2026-3-6", "2026/03/26", "2026-02-30", "2026-03-26T24:00:00", "", " ", "2026-03-26 ",
+      "26/03/2026", "now", "2026-03-26T10:11:12 UTC", True]),
+    ("yyyy-MM-dd", {"2026-03-26": DAY}, ["2026-03-26T10", "2026-3-26", "2026", NOON, str(NOON), 2026]),
+    ("dd/MM/yyyy||epoch_second", {"26/03/2026": DAY, NOON // 1000: NOON, "1774519872.123456": NOON + 123},
+     ["03/26/2026", "2026-03-26"]),
+    ("yyyy-MM-dd HH:mm:ss.SSS", {"2026-03-26 10:11:12.001": NOON + 1}, ["2026-03-26 10:11:12", "2026-03-26 10:11:12.1"]),
+    ("dd/MMM/yyyy:HH:mm:ss Z", {"26/Mar/2026:10:11:12 +0200": NOON - 7200000},
+     ["26/mar/2026:10:11:12 +0200", "26/Mar/2026:10:11:12 +02:00", "26/Mar/2026:10:11:12 Z"]),
+    ("yyyy-MM-dd'T'HH:mm:ss[.SSS][XXX]", {
+        "2026-03-26T10:11:12": NOON, "2026-03-26T10:11:12.001Z": NOON + 1, "2026-03-26T10:11:12-01:00": NOON + 3600000},
+     ["2026-03-26T10:11:12.1", "2026-03-26T10:11:12+0100"]),
+    ("yyyyMMddHHmmss", {"20260326101112": NOON}, ["2026032610111", "20261326101112"]),
+    ("d.M.yy", {"26.3.26": DAY, "26.03.26": DAY}, ["26.3.2026"]),
+    ("HH 'o''clock'", {"10 o'clock": 36000000}, ["10 oclock"]),
+    ("date", {"2026-3-26": DAY, "2026": 1767225600000}, ["2026-03-26T10"]),
+    ("strict_date", {"2026-03-26": DAY}, ["2026-3-26", "2026"]),
+    ("basic_date_time", {"20260326T101112.000Z": NOON}, ["20260326T101112Z"]),
+    ("strict_date_time_no_millis", {"2026-03-26T10:11:12Z": NOON}, ["2026-03-26T10:11:12", "2026-03-26T10:11:12.1Z"]),
+])
+def test_es9_date_formats(client, fresh_indices, format, accepted, refused):
+    name = fresh_indices("dates")
+    field = {"type": "date", **({"format": format} if format else {})}
+    client.indices.create(index=name, mappings={"properties": {"d": field}})
+    assert _fields(client, name) == {"d": field}
+    values = [*accepted, *refused]
+    reply = client.bulk(index=name, refresh=True, operations=[
+        line for key, value in enumerate(values) for line in ({"index": {"_id": str(key)}}, {"d": value})])
+    assert [item["index"]["status"] for item in reply["items"]] == [201] * len(accepted) + [400] * len(refused)
+    hits = client.search(index=name, sort=["d"], size=50)["hits"]["hits"]
+    assert {values[int(hit["_id"])]: hit["sort"][0] for hit in hits} == accepted
+
+
+@pytest.mark.parametrize("format, reason", [
+    ("bogus", "Invalid format: [bogus]"), ("yyyy-MM-dd||", "Cannot have empty element"),
+    ("yyyy-MM-dd'T", "incomplete string literal"), ("yyyy]", "contains ] without previous ["),
+    ("yyyy#MM", "reserved character: '#'"), ("YYYY-MM-dd", "not supported yet"), ("week_date", "not supported yet"),
+    ("yyyyMd", "not supported yet"), ("yyyy-MM-dd hh:mm a", "not supported yet")])
+def test_date_format_refused(conn, format, reason):
+    body = {"mappings": {"properties": {"d": {"type": "date", "format": format}}}}
+    _refused(_request(conn, "PUT", f"/{STRICT}_m", body), reason, kind="mapper_parsing_exception")
+
+
+def test_es9_date_format_changes(conn, client, fresh_indices):
+    name = fresh_indices("date_change")
+    client.indices.create(index=name, mappings={"properties": {
+        "d": {"type": "date", "format": "strict_date_optional_time||epoch_millis"}, "e": {"type": "date", "format": "yyyy"}}})
+    assert _fields(client, name) == {"d": {"type": "date"}, "e": {"type": "date", "format": "yyyy"}}
+    _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"d": {"type": "date", "format": "yyyy"}}}),
+             "Cannot update parameter [format]")
+
+
+@pytest.fixture
+def two_dates(client, fresh_indices):
+    name = fresh_indices("two_dates")
+    client.indices.create(index=name, mappings={"properties": {
+        "d": {"type": "date"}, "e": {"type": "date", "format": "dd/MM/yyyy"}, "n": {"type": "long"}}})
+    client.index(index=name, id="1", document={"d": "2026-03-26T10:11:12.123Z", "e": "26/03/2026"})
+    client.index(index=name, id="2", document={"e": "01/01/2027"}, refresh=True)
+    return name
+
+
+@pytest.mark.parametrize("field, bounds, ids", [
+    ("d", {"gte": "26/03/2026", "format": "dd/MM/yyyy"}, "1"),
+    ("d", {"gt": "26/03/2026", "format": "dd/MM/yyyy"}, ""),
+    ("d", {"lte": "26/03/2026", "format": "dd/MM/yyyy"}, "1"),
+    ("d", {"format": "yyyy", "lte": "2026"}, ""),
+    ("d", {"gt": "2026", "format": "yyyy"}, "1"),
+    ("d", {"gt": "2026-03-26T10:11"}, ""),
+    ("d", {"lte": "2026-03-26T10:11"}, "1"),
+    ("d", {"lt": "2026-03-26T10:11:12.123"}, ""),
+    ("d", {"lte": NOON // 1000, "format": "epoch_second"}, "1"),
+    ("d", {"gte": NOON, "lte": NOON + 123}, "1"),
+    ("e", {"gt": "26/03/2026"}, "2"),
+    ("e", {"gte": DAY, "lt": "2027-01-01", "format": "epoch_millis||yyyy-MM-dd"}, "1"),
+])
+def test_es9_date_ranges(client, two_dates, field, bounds, ids):
+    hits = client.search(index=two_dates, query={"range": {field: bounds}})["hits"]["hits"]
+    assert sorted(hit["_id"] for hit in hits) == list(ids)
+
+
+def test_es9_date_terms(conn, client, two_dates):
+    for field, value in (("d", "2026-03-26"), ("e", "26/03/2026"), ("d", NOON + 123)):
+        hits = client.search(index=two_dates, query={"term": {field: value}})["hits"]["hits"]
+        assert [hit["_id"] for hit in hits] == ["1"]
+    for query in ({"range": {"d": {"gte": "26/03/2026"}}}, {"range": {"e": {"gte": "2026-03-26"}}}, {"term": {"e": "x"}}):
+        _refused(_request(conn, "POST", f"/{two_dates}/_search", {"query": query}), "failed to parse date field",
+                 kind="parse_exception")
+
+
+def test_es9_date_output(conn, client, two_dates):
+    for format, first in (("dd/MM/yyyy", "26/03/2026"), ("epoch_second", "1774519872.123"), ("MMM d yy H:m:s.SS X", "Mar 26 26 10:11:12.12 Z"),
+                          ("strict_date_optional_time", "2026-03-26T10:11:12.123Z"), ("yyyy||epoch_millis", "2026")):
+        hits = client.search(index=two_dates, sort=[{"d": {"order": "asc", "format": format}}])["hits"]["hits"]
+        assert [hit["sort"] for hit in hits] == [[first], [None]]
+    _refused(_request(conn, "POST", f"/{two_dates}/_search", {"sort": [{"n": {"format": "yyyy"}}]}), "custom formats")
+    _refused(_request(conn, "POST", f"/{two_dates}/_search", {"sort": [{"d": {"format": "nope"}}]}), "Invalid format")
+    buckets = client.search(index=two_dates, size=0, aggs={"y": {"date_histogram": {
+        "field": "e", "calendar_interval": "year"}}})["aggregations"]["y"]["buckets"]
+    assert [bucket["key_as_string"] for bucket in buckets] == ["01/01/2026", "01/01/2027"]
 
 
 DOCUMENT = {"n": 1, "k": "a", "o": {"p": 1, "q": 2}}

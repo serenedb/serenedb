@@ -106,6 +106,9 @@ inline constexpr std::string_view kEsAnalyzerTag = "es.analyzer";
 // subfield or a field with an ignore_above. Predicates have to use the same
 // expression.
 inline constexpr std::string_view kEsKeywordFunction = "sdb_es_keyword";
+// The text of a `text` subfield: its value, told from that of the others by the
+// name of the subfield.
+inline constexpr std::string_view kEsTextFunction = "sdb_es_text";
 inline constexpr std::string_view kEsNoIgnoreAbove = "2147483647";
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(

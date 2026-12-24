@@ -407,10 +407,10 @@ void ParseSubfields(std::string_view name, simdjson::ondemand::value value,
                                    "differs only in case"));
     }
     auto field = ParseField(path, sub.value(), {}, sub_name);
-    if (field.type != "keyword") {
+    if (field.type != "keyword" && field.type != "text") {
       RefuseEsMapping(absl::StrCat("type [", field.type, "] on field [", path,
                                    "] is not supported yet: a subfield can "
-                                   "only be a [keyword]"));
+                                   "only be a [keyword] or a [text]"));
     }
     out.fields.insert_or_assign(sub_name, std::move(field));
   }
@@ -1077,6 +1077,11 @@ void EsKeywordFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
+void EsTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                    duckdb::Vector& result) {
+  result.Reference(args.data[0]);
+}
+
 absl::Mutex& MappingLock(duckdb::ClientContext& context,
                          std::string_view index) {
   static std::array<absl::Mutex, 64> locks;
@@ -1122,6 +1127,11 @@ void RegisterEsKeyword(duckdb::BuiltinFunctions& loader) {
     {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT},
     duckdb::LogicalType::VARCHAR,
     EsKeywordFunction});
+  loader.AddFunction(duckdb::ScalarFunction{
+    duckdb::Identifier{kEsTextFunction},
+    {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR},
+    duckdb::LogicalType::VARCHAR,
+    EsTextFunction});
 }
 
 std::string_view EsParameterValue(std::string_view parameter,

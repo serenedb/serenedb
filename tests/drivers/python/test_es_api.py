@@ -1533,12 +1533,11 @@ def test_es9_change_subfields(client, fresh_indices):
 
 
 @pytest.mark.parametrize("mapping, reason", [
-    ({"type": "keyword", "fields": {"words": {"type": "text"}}}, "type [text] on field [t.words]"),
     ({"type": "text", "fields": {"n": {"type": "long"}}}, "type [long] on field [t.n]"),
     ({"type": "text", "fields": {"n": {}}}, "No type specified for field [t.n]"),
     ({"type": "text", "fields": {"n": "keyword"}}, "Failed to parse mapping"),
     ({"type": "text", "fields": {"n.m": {"type": "keyword"}}}, "cannot contain '.'"),
-    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "type [text] on field [t.en]"),
+    ({"type": "text", "fields": {"en": {"type": "text", "analyzer": "english"}}}, "[analyzer] on field [t.en]"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "normalizer": "nope"}}}, "normalizer [nope] not found for field"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "null_value": "x"}}}, "[null_value] on field [t.n]"),
     ({"type": "text", "fields": {"n": {"type": "keyword", "fields": {}}}}, "Encountered a multi-field [n] which itself contains a multi-field"),
@@ -8012,3 +8011,37 @@ def test_max_result_window(conn, fresh_indices):
     assert len(_search(conn, name, {"size": 20000})[1]["hits"]["hits"]) == 7
     assert _request(conn, "PUT", f"/{name}/_settings", {"max_result_window": None})[0] == 200
     _refused(_search(conn, name, {"size": 10001}), "[10000] but was [10001]")
+
+
+@pytest.mark.parametrize("parent", ["keyword", "text"])
+def test_text_subfields(conn, fresh_indices, parent):
+    name = fresh_indices("text_subfields")
+    fields = {"f": {"type": parent, "fields": {
+        "w": {"type": "text", "analyzer": "fold"}, "raw": {"type": "keyword"},
+        "ws": {"type": "text", "analyzer": "whitespace", "norms": False, "similarity": "boolean"},
+        "off": {"type": "text", "index": False}}}}
+    settings = {"analysis": {"analyzer": {"fold": {"tokenizer": "standard", "filter": ["lowercase", "asciifolding"]}}}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": settings, "mappings": {"properties": fields}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == fields
+    inside = _field_types(name)["f"]["fields"]
+    assert {sub: inside[sub].get("indexed", False) for sub in inside} == {"w": True, "raw": True, "ws": True, "off": False}
+    assert inside["ws"]["scorer"] == "constant(1)"
+    _write(conn, name, [{"f": "Caf\u00e9 Fox"}, {"f": "cafe"}, {"f": None}])
+    for query, ids in (({"match": {"f.w": "cafe"}}, ["0", "1"]), ({"match": {"f.ws": "Fox"}}, ["0"]),
+                       ({"match": {"f.ws": "fox"}}, []), ({"match_phrase": {"f.w": "cafe fox"}}, ["0"]),
+                       ({"term": {"f.raw": "cafe"}}, ["1"]), ({"exists": {"field": "f.w"}}, ["0", "1"]),
+                       ({"bool": {"must": [{"match": {"f.w": "fox"}}, {"match": {"f.ws": "Fox"}}]}}, ["0"])):
+        _assert_finds(conn, name, query, ids)
+    hits = _search(conn, name, {"query": {"match": {"f.w": "fox"}}, "fields": ["f.w", "f.ws"]})[1]["hits"]["hits"]
+    assert hits[0]["fields"] == {"f.w": ["Caf\u00e9 Fox"], "f.ws": ["Caf\u00e9 Fox"]}
+    for sub, reason in (({"w": {"type": "text"}}, "Cannot update parameter [analyzer] from [fold] to [default]"),
+                        ({"raw": {"type": "text"}}, "mapper [f.raw] cannot be changed from type [keyword] to [text]")):
+        _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"f": {"type": parent, "fields": sub}}}), reason)
+    late = {"f": {"type": parent, "fields": {"late": {"type": "text", "search_analyzer": "whitespace"}}}}
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": late}) == (200, {"acknowledged": True})
+    _assert_finds(conn, name, {"match": {"f.late": "cafe"}}, [])
+    _write(conn, name, [{"f": "a cafe"}], status=200)
+    _assert_finds(conn, name, {"match": {"f.late": "cafe"}}, ["0"])
+    assert _request(conn, "POST", f"/{name}/_forcemerge")[0] == 200
+    _assert_finds(conn, name, {"match": {"f.late": "cafe"}}, ["0"])
+    _assert_finds(conn, name, {"match": {"f.w": "cafe"}}, ["0", "1"])

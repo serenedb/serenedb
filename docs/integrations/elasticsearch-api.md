@@ -134,7 +134,7 @@ curl -s -u postgres: -X PUT http://127.0.0.1:9200/articles \
 - Any other type fails with `400 mapper_parsing_exception` and `No handler for type [...]`. That includes `nested`.
 - An `object` can only be declared with `"enabled": false`, see [Objects and arrays](#objects-and-arrays). A field with `properties` of its own is rejected.
 - A field name cannot contain `.` and cannot be the name of a metadata field, such as `_id` or `_index`.
-- A `text` or `keyword` field can have subfields of the type `keyword`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
+- A `text` or `keyword` field can have subfields of the types `keyword` and `text`, see [Subfields](#subfields). A subfield of another type and one under a field of another type fail with `400 mapper_parsing_exception`.
 - `ignore_above` on a `keyword` field makes longer values count as missing in queries, sorts and aggregations.
 - `numeric_detection` and `dynamic_date_formats` fail with `400 mapper_parsing_exception`, unless they ask for the default behavior.
 - Parameters that would change what a search finds fail with `400 mapper_parsing_exception`: an analyzer that is not [supported](#text-analysis), and `null_value` on a subfield. The others that Elasticsearch has for the type are accepted and ignored. A parameter Elasticsearch doesn't have for the type fails too.
@@ -298,7 +298,7 @@ Objects and arrays cannot be searched yet. A document that has one in a new fiel
 
 ### Subfields
 
-A `keyword` subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
+A subfield reads the same value under another name. Dynamic mapping adds one named `keyword` to each `text` field, and a mapping can declare any number of them under `fields`:
 
 ```json
 {"mappings": {"properties": {"title": {"type": "text", "fields": {"raw": {"type": "keyword", "ignore_above": 256}}}}}}
@@ -310,6 +310,14 @@ Use `match` on `title` to search for words, and `term`, `range`, `sort` or an ag
 curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
   -H 'Content-Type: application/json' -d '{"query": {"term": {"author.keyword": "Jane Doe"}}}'
 ```
+
+A `text` subfield splits the value with its own `analyzer`, and has its own `norms`, `index_options`, `similarity` and `search_analyzer`:
+
+```json
+{"mappings": {"properties": {"tag": {"type": "keyword", "fields": {"words": {"type": "text", "analyzer": "whitespace"}}}}}}
+```
+
+One that is added to a field later finds only the documents written after that, as in Elasticsearch.
 
 ### Changing a mapping
 

@@ -245,6 +245,7 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     RefuseDisabled(name, *top);
   }
   Field field{.name = name, .column = SqlIdentifier(name)};
+  std::string_view subfield;
   if (name == "_id") {
     field.type = "keyword";
   } else if (const auto it = fields.find(name); it != fields.end()) {
@@ -254,6 +255,7 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     field.dictionary = it->second.dictionary;
     field.indexed = it->second.indexed && field.kind != FieldKind::Boolean &&
                     (it->second.column.empty() || !field.ignore_above.empty());
+    subfield = it->second.subfield;
     if (!it->second.column.empty()) {
       field.column = SqlIdentifier(it->second.column);
     }
@@ -261,7 +263,9 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
   if (!field.type.empty()) {
     field.kind = KindOf(field.type);
   }
-  field.sql = field.ignore_above.empty()
+  field.sql = !subfield.empty() ? absl::StrCat("sdb_es_text(", field.column,
+                                               ", ", SqlLiteral(subfield), ")")
+              : field.ignore_above.empty()
                 ? field.column
                 : absl::StrCat("sdb_es_keyword(", field.column, ", ",
                                field.ignore_above, ")");
@@ -4147,11 +4151,19 @@ bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
           } else if (key == "fields") {
             for (auto sub : param.value().get_object()) {
               FieldType alias{.type = "keyword", .column = std::string{name}};
-              const auto path =
-                absl::StrCat(name, ".", std::string_view{sub.unescaped_key()});
+              const std::string subfield{std::string_view{sub.unescaped_key()}};
+              const auto path = absl::StrCat(name, ".", subfield);
               for (auto option : sub.value().get_object()) {
                 const std::string_view parameter{option.unescaped_key()};
-                if (parameter == "ignore_above") {
+                if (parameter == "type") {
+                  alias.type = std::string_view{option.value().get_string()};
+                  if (alias.type == "text") {
+                    alias.subfield = subfield;
+                  }
+                } else if (parameter == "dictionary") {
+                  alias.dictionary =
+                    std::string_view{option.value().get_string()};
+                } else if (parameter == "ignore_above") {
                   alias.ignore_above =
                     absl::StrCat(int64_t{option.value().get_int64()});
                 } else if (parameter == "indexed") {

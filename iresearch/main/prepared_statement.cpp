@@ -5,6 +5,17 @@
 #include "iresearch/parser/statement/execute_statement.hpp"
 
 namespace duckdb {
+namespace {
+
+identifier_map_t<BoundParameterData> NamedValues(const std::vector<Value> &values) {
+	identifier_map_t<BoundParameterData> result;
+	for (idx_t i = 0; i < values.size(); i++) {
+		result[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
+	}
+	return result;
+}
+
+} // namespace
 
 PreparedStatement::PreparedStatement(const std::shared_ptr<ClientContext> &context_p, std::string name_p, std::string query_p,
                                      PreparedStatementInfo info_p)
@@ -80,14 +91,6 @@ bool PreparedStatement::TryGetParameterType(std::string_view identifier, Logical
 	}
 	result = entry->second;
 	return true;
-}
-
-static identifier_map_t<BoundParameterData> NamedValues(const std::vector<Value> &values) {
-	identifier_map_t<BoundParameterData> result;
-	for (idx_t i = 0; i < values.size(); i++) {
-		result[Identifier(absl::StrCat(i + 1))] = BoundParameterData(values[i]);
-	}
-	return result;
 }
 
 StatementSignature PreparedStatement::Describe(const std::vector<Value> &values) const {

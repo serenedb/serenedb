@@ -983,7 +983,9 @@ void FunctionBinder::CastToFunctionArguments(BoundSimpleFunction &function, std:
 	}
 }
 
-static LogicalType DeclaredType(ClientContext &context, const LogicalType &type) {
+namespace {
+
+LogicalType DeclaredType(ClientContext &context, const LogicalType &type) {
 	if (type.id() != LogicalTypeId::DECIMAL && type.IsComplete()) {
 		return type;
 	}
@@ -991,7 +993,22 @@ static LogicalType DeclaredType(ClientContext &context, const LogicalType &type)
 	return generic.IsComplete() ? generic : LogicalType(LogicalTypeId::UNKNOWN);
 }
 
-static bool TryAssumeResultType(optional_ptr<Binder> binder) {
+void ApplyDeclaredTypes(ClientContext &context, const BoundSimpleFunction &function,
+                        std::vector<std::unique_ptr<Expression>> &arguments) {
+	for (idx_t i = 0; i < arguments.size(); i++) {
+		auto &argument = arguments[i];
+		if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
+		    !argument->GetReturnType().IsUnknown()) {
+			continue;
+		}
+		const auto declared = DeclaredType(context, function.GetArguments()[i]);
+		if (!declared.IsUnknown()) {
+			argument = BoundCastExpression::AddCastToType(context, std::move(argument), declared);
+		}
+	}
+}
+
+bool TryAssumeResultType(optional_ptr<Binder> binder) {
 	if (!binder || binder->GetBindingMode() != BindingMode::PREPARE || !binder->GetParameters()) {
 		return false;
 	}
@@ -999,12 +1016,14 @@ static bool TryAssumeResultType(optional_ptr<Binder> binder) {
 	return true;
 }
 
-static std::unique_ptr<Expression> ResultParameter(const Identifier &function, const LogicalType &type) {
+std::unique_ptr<Expression> ResultParameter(const Identifier &function, const LogicalType &type) {
 	auto result = std::make_unique<BoundParameterExpression>(function);
 	result->ParameterDataMutable() = std::make_shared<BoundParameterData>(Value(), type);
 	result->SetReturnType(type);
 	return result;
 }
+
+} // namespace
 
 static bool FoldConstantInputs(ClientContext &context, Expression &expr, bool foldable) {
 	bool folded = true;
@@ -1701,21 +1720,6 @@ static std::vector<LogicalType> CaptureLogicalArguments(const BoundSimpleFunctio
 		result.push_back(target_type.IsComplete() ? target_type : arguments[argument_index]->GetReturnType());
 	}
 	return result;
-}
-
-static void ApplyDeclaredTypes(ClientContext &context, const BoundSimpleFunction &function,
-                               std::vector<std::unique_ptr<Expression>> &arguments) {
-	for (idx_t i = 0; i < arguments.size(); i++) {
-		auto &argument = arguments[i];
-		if (argument->GetExpressionClass() != ExpressionClass::BOUND_PARAMETER ||
-		    !argument->GetReturnType().IsUnknown()) {
-			continue;
-		}
-		const auto declared = DeclaredType(context, function.GetArguments()[i]);
-		if (!declared.IsUnknown()) {
-			argument = BoundCastExpression::AddCastToType(context, std::move(argument), declared);
-		}
-	}
 }
 
 std::pair<BoundScalarFunction, std::unique_ptr<FunctionData>>

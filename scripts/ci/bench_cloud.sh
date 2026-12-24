@@ -9,22 +9,39 @@ benchmark="$2"
 scale="$3"
 storage="$4"
 machine="$5"
+store=false
+[[ "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]] && store=true
+day=$(date -u +%F)
 
 case "$benchmark" in
 tpch | tpcds)
-	SDB_STORE_RESULTS=false SDB_BENCH_PREFIX="bench/cloud/$benchmark" SDB_RUN_ID="${SDB_RUN_ID:-manual}-$scale-$machine" \
-		exec ./scripts/ci/bench.sh "$digest" "" "" --test "bench:$benchmark" --bench-scale "$benchmark=$scale" \
+	run="${SDB_RUN_ID:-manual}-$scale-$machine"
+	SDB_STORE_RESULTS=false SDB_BENCH_PREFIX="bench/cloud/$benchmark" SDB_RUN_ID="$run" \
+		./scripts/ci/bench.sh "$digest" "" "" --test "bench:$benchmark" --bench-scale "$benchmark=$scale" \
 		--no-bench-pin --no-bench-tune --bench-loads 1
+	rc=$?
+	cases="out/test-bench-1of1/bench/$benchmark/cases.jsonl"
+	dir="out/bench-cloud/bench/$benchmark"
+	if ((rc == 0)) && [[ -f "$cases" ]] && $store; then
+		work=$(mktemp -d)
+		python3 scripts/ci/bench_report.py history --benchmark "$benchmark" --cases "$cases" --run "$run" \
+			--machine "$machine" --label "$scale" --work "$work" --out "$dir" || rc=$?
+		rm -rf "$work"
+		if ((rc == 0)); then
+			python3 scripts/ci/ci.py upload "$dir/comparison.json" "bench/cloud/$benchmark/$day/$run-comparison.json" ||
+				echo "warning: the comparison did not reach the store" >&2
+		fi
+	fi
+	exit $rc
 	;;
-clickbench) key="$storage-$machine" ;;
-search-benchmark-game) key="$machine" ;;
-*) key="$scale-$machine" ;;
+clickbench) label="$storage" ;;
+*) label="$scale" ;;
 esac
 
 bundle=$(python3 scripts/ci/ci.py fetch --config bench --arch "$(uname -m)" --digest "$digest") || exit 1
 sudo apt-get -o Acquire::Retries=5 -qq update &&
 	sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -qq install -y \
-		postgresql-client wget jq python3-venv make bzip2 >/dev/null ||
+		postgresql-client wget jq python3-venv python3-yaml make bzip2 >/dev/null ||
 	exit 1
 if [[ "$benchmark" == clickbench ]]; then
 	sudo fallocate -l 16G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null &&
@@ -38,9 +55,19 @@ python3 scripts/ci/test.py --build-dir "$bundle" --config bench --suite bench --
 	--bench-published --bench-scale "$benchmark=$scale" --bench-entry "$storage" --bench-ref "${SDB_BENCH_REF:-}" \
 	--bench-machine "$machine" --out "$out"
 rc=$?
-result="$out/bench/$benchmark/result.json"
-if ((rc == 0)) && [[ -f "$result" && "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]]; then
-	python3 scripts/ci/ci.py upload "$result" "bench/cloud/$benchmark/$(date -u +%F)/${SDB_RUN_ID:-manual}-$key.json" ||
-		echo "warning: the result did not reach the store" >&2
+dir="$out/bench/$benchmark"
+name="bench/cloud/$benchmark/$day/${SDB_RUN_ID:-manual}-$label-$machine"
+if ((rc == 0)) && [[ -f "$dir/result.json" ]]; then
+	if $store; then
+		python3 scripts/ci/ci.py upload "$dir/result.json" "$name.json" || echo "warning: the result did not reach the store" >&2
+	fi
+	work=$(mktemp -d)
+	python3 scripts/ci/bench_report.py compare --benchmark "$benchmark" --result "$dir/result.json" --machine "$machine" \
+		--label "$label" --work "$work" --out "$dir" || rc=$?
+	rm -rf "$work"
+	if ((rc == 0)) && $store; then
+		python3 scripts/ci/ci.py upload "$dir/comparison.json" "$name-comparison.json" ||
+			echo "warning: the comparison did not reach the store" >&2
+	fi
 fi
 exit $rc

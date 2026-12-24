@@ -1,8 +1,17 @@
+import importlib
 import json
+import math
+import sys
 
 from testlib.bench import api
+from testlib.bench.compare import OURS, standing
 
 BIGANN = "https://dl.fbaipublicfiles.com/billion-scale-ann-benchmarks/bigann"
+REPO = "serenedb/vectorbench"
+PUBLISHED_ON = "c7i.24xlarge"
+VIEW = "throughput"
+METRIC = "qps"
+READABLE = ("point", "interpolated", "above")
 DIMS = 128
 HEADER = 8
 TRUTH = 100
@@ -21,6 +30,44 @@ def write_vectors(raw, csv_path, count):
 
 def literal(vector):
     return f"'[{vector}]'::FLOAT[{DIMS}]"
+
+
+def comparison(docs, ours, rows, cell, machine):
+    if not docs:
+        return None
+    entries = {**{doc.get("name") or pid: doc for pid, doc in docs.items()}, OURS: ours}
+
+    def value(doc, row):
+        group = next((g for g in doc.get("groups") or [] if g.get("key") == row.group_key and g.get("view") == VIEW),
+                     None)
+        found = cell(group, METRIC, row.recall)
+        return found["value"] if found["status"] in READABLE else None
+
+    parts, queries = [], []
+    for section in dict.fromkeys(r.section for r in rows):
+        mine = [r for r in rows if r.section == section]
+        values = {name: {r.id: value(doc, r) for r in mine} for name, doc in entries.items()}
+        best = {r.id: max((v[r.id] for v in values.values() if v[r.id] is not None), default=None) for r in mine}
+        scores, first = [], {}
+        for name, v in values.items():
+            ok = [r.id for r in mine if v[r.id] is not None]
+            scores.append((name, math.exp(sum(math.log(best[q] / v[q]) for q in ok) / len(ok)) if ok else None))
+            first[name] = (-len(ok),)
+        if dict(scores)[OURS] is None or all(s is None for n, s in scores if n != OURS):
+            continue
+        parts.append(standing(scores, section, "x", first))
+        for r in mine:
+            others = [(v[r.id], name) for name, v in values.items() if name != OURS and v[r.id] is not None]
+            if values[OURS][r.id] is not None and others:
+                top = max(others)
+                queries.append({"query": f"{r.id} {r.filter} k={r.k} recall {r.recall}", "part": section, "unit": "qps",
+                                "ours": values[OURS][r.id], "best": top[0], "best_system": top[1],
+                                "ratio": top[0] / values[OURS][r.id]})
+    if not parts:
+        return None
+    note = {} if machine == PUBLISHED_ON else {"note": f"The published results are from {PUBLISHED_ON}."}
+    return {"score": f"vectorbench throughput at the recall targets ({ours['dataset']})", **parts[0], "parts": parts,
+            "queries": queries, **note}
 
 
 class VectorInstance(api.SqlInstance):
@@ -107,3 +154,17 @@ class VectorBench(api.SqlBenchmark):
         run.sh(["./benchmark.sh", "--index"], participant,
                {**data, "VB_BINARY": run.binary(), "VECTORBENCH_DATASET": dataset})
         return run.load(participant / "results" / f"serenedb-hnsw-quant_{dataset}.json")
+
+    def compare(self, result, machine, checkout):
+        repo = checkout(REPO, "/lib/vectorbench/", "/datasets/", "/*/results/*.json")
+        sys.path.insert(0, str(repo.path / "lib"))
+        try:
+            families, frontier, targets = (importlib.import_module(f"vectorbench.{m}")
+                                           for m in ("families", "frontier", "targets"))
+        finally:
+            sys.path.remove(str(repo.path / "lib"))
+        family, size = families.split_dataset_id(result["dataset"])
+        docs = targets.load_dataset_results(result["dataset"], root=repo.path, include_partial=False)
+        rows = families.load_family(family, repo.path / "datasets").queries_for(size)
+        found = comparison(docs, result, rows, frontier.cell, machine)
+        return found and {"source": f"{REPO}@{repo.revision}", **found}

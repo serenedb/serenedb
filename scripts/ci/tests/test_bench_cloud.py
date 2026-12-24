@@ -109,6 +109,18 @@ def test_the_plan_job_checks_out_every_file_the_plan_reads(tmp_path):
     assert json.loads(res.stdout) == [r for b in reg["benchmarks"] for r in bench_cloud.plan(reg, b, "all", "large")]
 
 
+def test_the_report_job_checks_out_every_file_the_table_reads(tmp_path):
+    checkout = job_checkout("bench-cloud.yml", "report", tmp_path / "checkout")
+    found = tmp_path / "results" / "bench-cloud-tpch-10-c6a.metal"
+    found.mkdir(parents=True)
+    (found / "comparison.json").write_text(json.dumps({"benchmark": "tpch", "label": "10", "machine": "c6a.metal",
+                                                       "note": "No earlier run."}))
+    res = subprocess.run([sys.executable, "-I", "scripts/ci/bench_report.py", "table", "--dir", str(tmp_path / "results")],
+                         cwd=checkout, capture_output=True, text=True, timeout=60)
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.splitlines()[-1] == "| tpch 10 | c6a.metal | | | No earlier run. |"
+
+
 def test_the_trigger_job_checks_out_every_file_the_form_reads(tmp_path):
     checkout = job_checkout("pr-build-trigger.yml", "handle", tmp_path)
     res = subprocess.run([sys.executable, "-I", "scripts/ci/bench_trigger.py", "form"], cwd=checkout,

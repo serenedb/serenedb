@@ -6,7 +6,10 @@ import time
 from pathlib import Path
 
 from testlib.bench import api
+from testlib.bench.compare import OURS, query, standing
 
+GAME = "serenedb/search-benchmark-game"
+PUBLISHED_ON = "c7i.2xlarge"
 CACHED_CORPUS = Path("/mnt/data/searchbench/wiki_small/corpus.json")
 QUERIES = "resources/tests/iresearch/iresearch-load/wiki_small/queries.json"
 REFERENCE = "resources/tests/iresearch/iresearch-load/wiki_small/reference.json"
@@ -15,6 +18,32 @@ EXACT = ("count", "top_100_count")
 BUILD = "search-benchmark-game-build"
 QUERY = "search-benchmark-game-query"
 COMPACTING = "Compacting all segments"
+
+
+def average(queries):
+    mins = [min(q["duration"]) for q in queries if q["duration"]]
+    return sum(mins) / len(queries) / 1e6 if queries and len(mins) == len(queries) else None
+
+
+def comparison(published, ours, machine):
+    parts, rows = [], []
+    for mode, engines in published.items():
+        mine = list(ours.get(mode, {}).values())
+        others = {e: average(q) for e, q in engines.items()}
+        if len(mine) != 1 or average(mine[0]) is None or not any(v is not None for v in others.values()):
+            continue
+        parts.append(standing([*others.items(), (OURS, average(mine[0]))], mode, "s"))
+        best = {}
+        for engine, queries in engines.items():
+            for q in queries:
+                if q["duration"] and (q["query"] not in best or min(q["duration"]) / 1e6 < best[q["query"]][0]):
+                    best[q["query"]] = (min(q["duration"]) / 1e6, engine)
+        rows += [query(q["query"], mode, min(q["duration"]) / 1e6, best[q["query"]])
+                 for q in mine[0] if q["duration"] and q["query"] in best]
+    if not parts:
+        return None
+    note = {} if machine == PUBLISHED_ON else {"note": f"The published results are from {PUBLISHED_ON}."}
+    return {"score": f"average {parts[0]['part']} latency", **parts[0], "parts": parts, "queries": rows, **note}
 
 
 def corpus(env):
@@ -191,3 +220,8 @@ class SearchBenchmarkGame(api.Benchmark):
         if replaced:
             raise RuntimeError(f"the game's driver replaced {', '.join(replaced)}, so it did not measure this build")
         return run.load(checkout / "results.json")
+
+    def compare(self, result, machine, checkout):
+        repo = checkout(GAME, "/results.json")
+        found = comparison(json.loads((repo.path / "results.json").read_text())["results"], result["results"], machine)
+        return found and {"source": f"{GAME}@{repo.revision}", **found}

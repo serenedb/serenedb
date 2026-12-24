@@ -1,0 +1,263 @@
+import json
+import math
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
+
+import bench_cloud  # noqa: E402
+import bench_report  # noqa: E402
+
+BENCHES = bench_cloud.benchmarks()
+
+
+def module(name):
+    return SimpleNamespace(**type(BENCHES[name]).compare.__globals__)
+
+
+def checkout_of(root, files):
+    def checkout(repo, *patterns):
+        path = Path(root) / repo
+        for name, text in files.items():
+            (path / name).parent.mkdir(parents=True, exist_ok=True)
+            (path / name).write_text(text)
+        return bench_report.Checkout(path, "abc1234 (2026-12-24)")
+    return checkout
+
+
+def entry(system, result, load=100, size=2e9, machine="m.large", **extra):
+    return {"system": system, "machine": machine, "tuned": "no", "category": "production", "tags": [],
+            "load_time": load, "data_size": size, "result": result, **extra}
+
+
+CLICKBENCH = [entry("Fast", [[1.0, 0.5, 0.5], [2.0, 1.0, 1.0]]),
+              entry("Slow", [[4.0, 2.0, 2.0], [8.0, 4.0, 4.0]], load=400, size=8e9),
+              entry("Memory", [[0.1, 0.1, 0.1], [0.1, 0.1, 0.1]], tags=["in-memory"]),
+              entry("Elsewhere", [[0.1, 0.1, 0.1], [0.1, 0.1, 0.1]], machine="m.small"),
+              entry("Tuned", [[0.1, 0.1, 0.1], [0.1, 0.1, 0.1]], tuned="yes"),
+              entry("Joke", [[0.1, 0.1, 0.1], [0.1, 0.1, 0.1]], category="joke")]
+OURS_CLICKBENCH = entry("SereneDB", [[1.9, 1.0, 1.2], [4.0, 2.0, 2.5]], load=200, size=4e9, startup_time=0.1)
+
+
+def smoothed(*pairs):
+    return math.exp(sum(math.log((0.01 + a) / (0.01 + b)) for a, b in pairs) / len(pairs))
+
+
+def test_clickbench_ranks_by_its_site_rules_among_the_systems_of_the_same_machine():
+    c = module("clickbench").comparison(CLICKBENCH, OURS_CLICKBENCH, "m.large")
+    parts = {p["part"]: p for p in c["parts"]}
+    assert (c["place"], c["systems"], c["leader"]) == (2, 3, "Fast")
+    assert parts["hot"]["ours"] == pytest.approx(smoothed((1.0, 0.5), (2.0, 1.0)))
+    assert parts["cold"]["ours"] == pytest.approx(smoothed((2.0, 1.0), (4.1, 2.0)))
+    assert (parts["load"]["ours"], parts["load"]["leader_score"], parts["size"]["place"]) == (200, 100, 2)
+    hot = {q["query"]: q for q in c["queries"] if q["part"] == "hot"}
+    assert list(hot) == ["Q0", "Q1"] and {q["best_system"] for q in hot.values()} == {"Fast"}
+    assert c["ours"] == pytest.approx(math.exp(0.6 * math.log(parts["hot"]["ours"]) + 0.2 * math.log(
+        parts["cold"]["ours"]) + 0.1 * math.log(2) + 0.1 * math.log(2)))
+    assert module("clickbench").comparison(CLICKBENCH, OURS_CLICKBENCH, "m.xlarge") is None
+    missing = module("clickbench").comparison(CLICKBENCH, {**OURS_CLICKBENCH, "result": [[1.9, 1.0, 1.2],
+                                                                                         [4.0, 2.0, None]]}, "m.large")
+    assert missing["parts"][0]["ours"] == pytest.approx(smoothed((1.0, 0.5), (600.0, 1.0)))
+    assert missing["parts"][0]["place"] == 3
+
+
+def test_clickbench_compares_with_the_results_upstream_publishes(tmp_path):
+    published = "const data = " + json.dumps(CLICKBENCH) + ";\n"
+    c = BENCHES["clickbench"].compare(OURS_CLICKBENCH, "m.large",
+                                      checkout_of(tmp_path, {"data.generated.js": published}))
+    assert (c["source"], c["score"], c["place"]) == ("ClickHouse/ClickBench@abc1234 (2026-12-24)",
+                                                     "ClickBench combined", 2)
+
+
+def search(system, hot, timeout=None, dataset="otel_logs_100m"):
+    return {"system": system, "dataset": dataset, "query_timeout": timeout, "result": [[t, t, t] for t in hot],
+            "query_tags": [{"id": f"Q{i}"} for i in range(len(hot))]}
+
+
+def test_searchbench_ranks_coverage_first_like_its_page():
+    published = [search("All", [1.0, 1.0]), search("Partial", [0.1, None]), search("Timeout", [0.5, 5.0], timeout=5),
+                 search("Bigger", [0.1, 0.1], dataset="otel_logs_1b")]
+    c = module("searchbench").comparison(published, search("SereneDB", [0.5, 1.5]), "m7i.8xlarge")
+    hot = c["parts"][0]
+    assert (hot["part"], hot["place"], hot["systems"], hot["leader"]) == ("hot", 1, 4, "All")
+    assert hot["ours"] == pytest.approx(smoothed((0.5, 0.1), (1.5, 1.0)))
+    assert c["note"] == "The published results are from GCP n2-standard-32, not m7i.8xlarge."
+    assert {q["query"]: q["best_system"] for q in c["queries"] if q["part"] == "hot"} == {"Q0": "Partial",
+                                                                                         "Q1": "All"}
+
+
+def test_searchbench_compares_with_the_results_of_its_repository(tmp_path):
+    files = {"elastic/results/elastic_otel_logs_100m.json": json.dumps(search("Elastic", [1.0, 1.0]))}
+    c = BENCHES["searchbench"].compare(search("SereneDB", [0.5, 0.5]), "m7i.8xlarge", checkout_of(tmp_path, files))
+    assert (c["source"], c["place"], c["leader"]) == ("serenedb/searchbench@abc1234 (2026-12-24)", 1, "Elastic")
+    assert BENCHES["searchbench"].compare(search("SereneDB", [0.5], dataset="otel_logs_1b"), "m7i.8xlarge",
+                                          checkout_of(tmp_path, files)) is None
+
+
+def game(*durations):
+    return [{"query": f"q{i}", "count": 1, "duration": d} for i, d in enumerate(durations)]
+
+
+def test_the_search_game_ranks_each_mode_by_its_average_of_the_fastest_tries(tmp_path):
+    published = {"COUNT": {"lucene": game([10, 12], [20]), "broken": game([1], [])},
+                 "TOP_100": {"lucene": game([10], [10])}}
+    files = {"results.json": json.dumps({"results": published})}
+    c = BENCHES["search-benchmark-game"].compare({"results": {"COUNT": {"iresearch": game([5, 6], [30])}}},
+                                                 "c7i.4xlarge", checkout_of(tmp_path, files))
+    assert [p["part"] for p in c["parts"]] == ["COUNT"]
+    assert (c["place"], c["systems"], c["leader"]) == (2, 2, "lucene")
+    assert (c["ours"], c["leader_score"]) == (pytest.approx(17.5e-6), pytest.approx(15e-6))
+    assert [(q["best_system"], round(q["ratio"], 2)) for q in c["queries"]] == [("broken", 5.0), ("lucene", 1.5)]
+    assert c["note"] == "The published results are from c7i.2xlarge."
+    assert "note" not in module("search-benchmark-game").comparison(published, {"COUNT": {"i": game([5], [5])}},
+                                                                    "c7i.2xlarge")
+
+
+def row(rid, section, key):
+    return SimpleNamespace(id=rid, section=section, group_key=key, filter=key.split("/")[0], k=10, recall=0.9)
+
+
+def doc(name, **qps):
+    return {"name": name, "dataset": "wiki-1m", "groups": [{"key": k.replace("_", "/"), "view": "throughput",
+                                                            "qps": v} for k, v in qps.items()]}
+
+
+def cell(group, metric, recall):
+    return {"status": "point", "value": group["qps"]} if group else {"status": "unsupported"}
+
+
+def test_vectorbench_scores_throughput_at_the_recall_targets_coverage_first():
+    rows = [row("V1", "unfiltered", "none/10"), row("V2", "unfiltered", "none/100"), row("V3", "filtered", "eq/10")]
+    docs = {"q": doc("Qdrant", none_10=100, none_100=50), "e": doc("Elastic", none_10=400)}
+    c = module("vectorbench").comparison(docs, doc("SereneDB", none_10=200, none_100=100, eq_10=10), rows, cell,
+                                         "c7i.24xlarge")
+    assert [p["part"] for p in c["parts"]] == ["unfiltered"]
+    assert (c["place"], c["systems"], c["leader"]) == (1, 3, "Qdrant")
+    assert c["ours"] == pytest.approx(math.sqrt(2.0))
+    assert [(q["query"], q["best_system"], q["ratio"], q["unit"]) for q in c["queries"]] == [
+        ("V1 none k=10 recall 0.9", "Elastic", 2.0, "qps"), ("V2 none k=10 recall 0.9", "Qdrant", 0.5, "qps")]
+    assert module("vectorbench").comparison({}, doc("SereneDB"), rows, cell, "c7i.24xlarge") is None
+
+
+def test_vectorbench_reads_its_rows_and_curves_with_its_own_code(tmp_path):
+    lib = {"lib/vectorbench/__init__.py": "",
+           "lib/vectorbench/families.py": (
+               "from types import SimpleNamespace\n"
+               "def split_dataset_id(d):\n    return d.rsplit('-', 1)\n"
+               "def load_family(name, root):\n"
+               "    return SimpleNamespace(queries_for=lambda size: [SimpleNamespace(id='V1', section='unfiltered', "
+               "group_key='none/10', filter='none', k=10, recall=0.9)])\n"),
+           "lib/vectorbench/frontier.py": ("def cell(group, metric, recall):\n"
+                                           "    return {'status': 'point', 'value': group['qps']}\n"),
+           "lib/vectorbench/targets.py": ("import json\n"
+                                          "def load_dataset_results(dataset, root, include_partial):\n"
+                                          "    return {p.parent.parent.name: json.loads(p.read_text()) "
+                                          "for p in root.glob('*/results/*.json')}\n"),
+           "qdrant/results/qdrant_wiki-1m.json": json.dumps(doc("Qdrant", none_10=100))}
+    c = BENCHES["vectorbench"].compare(doc("SereneDB", none_10=200), "c7i.24xlarge", checkout_of(tmp_path, lib))
+    assert (c["source"], c["place"], c["leader"]) == ("serenedb/vectorbench@abc1234 (2026-12-24)", 1, "Qdrant")
+    assert str(tmp_path) not in " ".join(sys.path)
+
+
+def test_the_page_of_a_comparison_names_the_place_the_parts_and_the_worst_queries_of_each_part():
+    c = {"benchmark": "clickbench", "label": "serenedb", "machine": "m.large",
+         **module("clickbench").comparison(CLICKBENCH, OURS_CLICKBENCH, "m.large"),
+         "source": "ClickHouse/ClickBench@abc", "score": "ClickBench combined"}
+    page = bench_report.markdown(c)
+    assert page.startswith("#### clickbench serenedb on m.large\n\n**2 of 3** by ClickBench combined: this run x")
+    assert ", leader Fast x1.00. Published results: ClickHouse/ClickBench@abc." in page
+    assert "| hot | 2 of 3 | x" in page and "| load | 2 of 3 | 200 s | Fast 100 s |" in page
+    assert "| size | 2 of 3 | 4.0 GB | Fast 2.0 GB |" in page
+    assert "| Q0 | hot | 1 s | Fast 500 ms | x1.98 |" in page and "| Q1 | cold | 4.1 s | Fast 2 s | x2.04 |" in page
+    first = bench_report.markdown({**c, "place": 1, "leader": "Slow"})
+    assert ", next Slow x" in first
+    assert bench_report.markdown({"benchmark": "tpch", "label": "ci", "machine": "m", "note": "Nothing."}) == (
+        "#### tpch ci on m\n\nNothing.\n")
+
+
+@pytest.mark.parametrize("value, unit, text", [(0.0000004, "s", "<1 µs"), (0.000342, "s", "342 µs"),
+                                               (0.0108, "s", "10.8 ms"), (2.5, "s", "2.5 s"), (997.0, "s", "997 s"),
+                                               (12.3456, "x", "x12"), (1.5349, "x", "x1.53"),
+                                               (10942258169, "B", "10.9 GB"), (812.6, "qps", "813 q/s"),
+                                               (31415.9, "qps", "31,416 q/s")])
+def test_numbers_read_in_their_units(value, unit, text):
+    assert bench_report.number(value, unit) == text
+
+
+def test_the_compare_command_writes_the_comparison_of_a_result(tmp_path, monkeypatch, capsys):
+    published = "var data = " + json.dumps(CLICKBENCH) + ";"
+    monkeypatch.setattr(bench_report, "checkouts", lambda work: checkout_of(work, {"data.generated.js": published}))
+    (tmp_path / "result.json").write_text(json.dumps(OURS_CLICKBENCH))
+    for name, machine in (("clickbench", "m.large"), ("clickbench", "m.xlarge"), ("tpch", "m.large")):
+        out = tmp_path / f"{name}-{machine}"
+        assert bench_report.main(["compare", "--benchmark", name, "--result", str(tmp_path / "result.json"),
+                                  "--machine", machine, "--label", "serenedb", "--work", str(tmp_path / "work"),
+                                  "--out", str(out)]) == 0
+    first = json.loads((tmp_path / "clickbench-m.large" / "comparison.json").read_text())
+    assert (first["benchmark"], first["label"], first["machine"], first["place"]) == ("clickbench", "serenedb",
+                                                                                      "m.large", 2)
+    assert (tmp_path / "clickbench-m.large" / "comparison.md").read_text() == bench_report.markdown(first)
+    assert json.loads((tmp_path / "clickbench-m.xlarge" / "comparison.json").read_text())["note"] == (
+        "No published results of other systems to compare serenedb on m.xlarge with.")
+    assert json.loads((tmp_path / "tpch-m.large" / "comparison.json").read_text())["note"] == (
+        "tpch publishes no results of other systems to compare with.")
+    assert "**2 of 3**" in capsys.readouterr().out
+
+
+def cases(*times):
+    return "".join(json.dumps({"case": c, "metric": "time", "kind": "time", "head": t}) + "\n" for c, t in times) + (
+        json.dumps({"case": "size", "metric": "size", "kind": "size", "head": 9e9}) + "\n")
+
+
+def test_tpc_runs_compare_with_the_previous_run_of_main_on_the_same_machine_and_scale(tmp_path, monkeypatch):
+    keys = ["bench/cloud/tpch/2026-12-24/9-1-10-c6a.metal-main-x86_64-cases.parquet",
+            "bench/cloud/tpch/2026-12-23/8-1-10-c6a.metal-main-x86_64-cases.parquet",
+            "bench/cloud/tpch/2026-12-22/7-1-10-c6a.metal-main-x86_64-cases.parquet",
+            "bench/cloud/tpch/2026-12-24/5-1-10-c6a.metal-pr12-x86_64-cases.parquet",
+            "bench/cloud/tpch/2026-12-24/6-1-10-c6a.4xlarge-main-x86_64-cases.parquet",
+            "bench/cloud/tpch/2026-12-24/6-1-10-c6a.metal-main-x86_64-samples.parquet"]
+    fetched = []
+    monkeypatch.setattr(bench_report.store, "recent", lambda prefix, days: iter(keys) if prefix == (
+        "bench/cloud/tpch") else iter(()))
+    monkeypatch.setattr(bench_report.store, "fetch_all", lambda found, work: fetched.extend(found) or ["a.parquet"])
+    monkeypatch.setattr(bench_report.store, "shell", lambda sql, work: [
+        {"case": "Q01", "metric": "time", "kind": "time", "head": 2.0, "sha": "0123456789abcdef"},
+        {"case": "Q02", "metric": "time", "kind": "time", "head": 1.0, "sha": "0123456789abcdef"}])
+    (tmp_path / "cases.jsonl").write_text(cases(("Q01", 1.0), ("Q02", 2.0), ("Q03", 1.0)))
+    args = ["history", "--benchmark", "tpch", "--cases", str(tmp_path / "cases.jsonl"), "--run", "9-1-10-c6a.metal",
+            "--machine", "c6a.metal", "--label", "10", "--work", str(tmp_path / "work"), "--out", str(tmp_path)]
+    assert bench_report.main(args) == 0
+    c = json.loads((tmp_path / "comparison.json").read_text())
+    assert fetched == ["bench/cloud/tpch/2026-12-23/8-1-10-c6a.metal-main-x86_64-cases.parquet"]
+    assert (c["previous"], c["ours"]) == ("0123456789 of 2026-12-23", pytest.approx(1.0))
+    assert [(q["query"], q["ratio"]) for q in c["queries"]] == [("Q01", 0.5), ("Q02", 2.0)]
+    assert "**x1.00** of the time of the previous run of main on this machine and scale, 0123456789 of " in (
+        tmp_path / "comparison.md").read_text()
+    assert "| Q02 | time | 2 s | previous 1 s | x2.00 |" in (tmp_path / "comparison.md").read_text()
+    monkeypatch.setattr(bench_report.store, "recent", lambda prefix, days: iter(()))
+    assert bench_report.main(args) == 0
+    assert json.loads((tmp_path / "comparison.json").read_text())["note"] == (
+        "No earlier run of main on this machine and scale in the store to compare with.")
+
+
+def test_the_table_of_a_run_has_a_row_per_comparison(tmp_path, capsys):
+    rows = [{"benchmark": "tpch", "label": "10", "machine": "c6a.metal", "previous": "0123 of 2026-12-23",
+             "ours": 0.97, "unit": "x"},
+            {"benchmark": "clickbench", "label": "serenedb", "machine": "m.large", "place": 2, "systems": 3,
+             "ours": 1.5, "unit": "x", "leader": "Fast", "leader_score": 1.0},
+            {"benchmark": "vectorbench", "label": "ci", "machine": "c7i.24xlarge", "note": "No published results."}]
+    for i, c in enumerate(rows):
+        (tmp_path / str(i)).mkdir()
+        (tmp_path / str(i) / "comparison.json").write_text(json.dumps(c))
+    assert bench_report.main(["table", "--dir", str(tmp_path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "| benchmark | on | place | this run | best other |", "| --- | --- | ---: | ---: | --- |",
+        "| clickbench serenedb | m.large | 2 of 3 | x1.50 | Fast x1.00 |",
+        "| tpch 10 | c6a.metal | | x0.97 | previous run 0123 of 2026-12-23 |",
+        "| vectorbench ci | c7i.24xlarge | | | No published results. |"]
+    assert bench_report.main(["table", "--dir", str(tmp_path / "none")]) == 0
+    assert capsys.readouterr().out == ""

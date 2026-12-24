@@ -1,14 +1,23 @@
 import json
+import math
 import re
 import time
 
 from testlib.bench import api
+from testlib.bench.compare import OURS, query, standing
 
 URL = "https://datasets.clickhouse.com/hits_compatible/athena_partitioned/hits_{}.parquet"
 TRIES = re.compile(r"^\[((?:null|[0-9.]+)(?:,(?:null|[0-9.]+))*)\],$")
 LINES = {"Load time": "load_time", "Data size": "data_size", "Startup time": "startup_time",
          "Concurrent QPS": "concurrent_qps", "Concurrent error ratio": "concurrent_error_ratio"}
 REQUIRED = ("load_time", "data_size")
+UPSTREAM = "ClickHouse/ClickBench"
+PUBLISHED = "data.generated.js"
+TIME_ADD = 0.01
+MISSING_PENALTY = 2
+MISSING_TIME = 300
+SHARES = {"hot": 0.6, "cold": 0.2, "load": 0.1, "size": 0.1}
+CATEGORIES = {"elite", "production", "challenger", "retired"}
 
 
 def value(text):
@@ -42,6 +51,100 @@ def result(log, template, date, queries):
             "startup_time": found.get("startup_time"), "result": tries}
 
 
+def excluded(entry, part):
+    tags = entry.get("tags") or []
+    if part == "size":
+        return not (entry.get("data_size") or 0) >= 1e9
+    if part == "load":
+        return not (entry.get("load_time") or 0) >= 5 or "stateless" in tags or "in-memory" in tags
+    if part == "cold":
+        return "in-memory" in tags or "no-cold" in tags
+    return part == "combined" and "in-memory" in tags
+
+
+def runs(entry, q):
+    t = entry["result"][q]
+    start = entry.get("startup_time") or 0
+    if (t is None or t[0] is None or start <= 0 or excluded(entry, "cold")
+            or entry.get("query_time_includes_startup") == "yes"):
+        return t
+    return [t[0] + start, t[1], t[2]]
+
+
+def timing(t, part):
+    if t is None:
+        return None
+    if part == "cold":
+        return t[0]
+    return min(t[1], t[2]) if t[1] is not None and t[2] is not None else None
+
+
+def baseline(entries, queries):
+    cold = [e for e in entries if not excluded(e, "cold")]
+    rows = []
+    for q in range(queries):
+        row = []
+        for i in range(3):
+            got = [t[i] for e in (cold if i == 0 else entries) if (t := runs(e, q)) is not None and t[i] is not None]
+            row.append(min(got) if got else None)
+        rows.append(row)
+    return rows
+
+
+def relative(entry, base, part):
+    times = [timing(runs(entry, q), part) for q in range(len(entry["result"]))]
+    penalty = MISSING_PENALTY * max([MISSING_TIME] + [t for t in times if t is not None])
+    logs = [math.log((TIME_ADD + (t if t is not None else penalty)) / (TIME_ADD + b))
+            for t, b in zip(times, (timing(row, part) for row in base)) if b is not None]
+    return math.exp(sum(logs) / len(logs)) if logs else None
+
+
+def ratio(entry, base, least, part):
+    if part in ("hot", "cold"):
+        return relative(entry, base, part)
+    return entry["load_time" if part == "load" else "data_size"] / least[part]
+
+
+def combined(entry, base, least):
+    shares = dict(SHARES)
+    if excluded(entry, "cold"):
+        shares["hot"] += shares.pop("cold")
+    for part in ("load", "size"):
+        if excluded(entry, part):
+            shares.pop(part)
+    logs = sum(share * math.log(ratio(entry, base, least, part)) for part, share in shares.items())
+    return math.exp(logs / sum(shares.values()))
+
+
+def comparison(published, ours, machine):
+    ours = {**ours, "system": OURS, "machine": machine}
+    queries = len(ours["result"])
+    entries = [e for e in published if e["machine"] == machine and e.get("tuned", "no") == "no"
+               and (e.get("hardware") or "cpu") == "cpu" and e.get("category") in CATEGORIES
+               and not excluded(e, "combined") and len(e["result"]) == queries] + [ours]
+    if len(entries) == 1:
+        return None
+    base = baseline(entries, queries)
+    least = {"load": min(e["load_time"] for e in entries if not excluded(e, "load")),
+             "size": min(e["data_size"] for e in entries if not excluded(e, "size"))}
+    parts = [standing([(e["system"], combined(e, base, least)) for e in entries], "combined", "x"),
+             standing([(e["system"], relative(e, base, "hot")) for e in entries], "hot", "x"),
+             standing([(e["system"], relative(e, base, "cold")) for e in entries if not excluded(e, "cold")],
+                      "cold", "x"),
+             standing([(e["system"], e["load_time"]) for e in entries if not excluded(e, "load")], "load", "s"),
+             standing([(e["system"], e["data_size"]) for e in entries if not excluded(e, "size")], "size", "B")]
+    rows = []
+    for part in ("hot", "cold"):
+        rivals = [e for e in entries if e["system"] != OURS and (part == "hot" or not excluded(e, "cold"))]
+        for q in range(queries):
+            mine = timing(runs(ours, q), part)
+            best = min(((timing(runs(e, q), part), e["system"]) for e in rivals
+                        if timing(runs(e, q), part) is not None), default=None)
+            if mine is not None and best is not None:
+                rows.append(query(f"Q{q}", part, mine, best, TIME_ADD))
+    return {**parts[0], "parts": parts[1:], "queries": rows}
+
+
 class ClickBench(api.SqlBenchmark):
     name = "clickbench"
     scales = {"smoke": (0,), "ci": tuple(range(0, 100, 10)), "full": tuple(range(100))}
@@ -68,3 +171,9 @@ class ClickBench(api.SqlBenchmark):
         queries = sum(1 for line in (entry / "queries.sql").read_text().split("\n") if line)
         return result(run.output(), json.loads((entry / "template.json").read_text()),
                       time.strftime("%Y-%m-%d", time.gmtime()), queries)
+
+    def compare(self, result, machine, checkout):
+        repo = checkout(UPSTREAM, PUBLISHED)
+        text = (repo.path / PUBLISHED).read_text()
+        found = comparison(json.loads(text[text.index("["):text.rindex("]") + 1]), result, machine)
+        return found and {"source": f"{UPSTREAM}@{repo.revision}", "score": "ClickBench combined", **found}

@@ -338,6 +338,7 @@ class Benchmark:
     disk_gb = {}
     published = None
     published_rows = False
+    compare = None
 
     def __init__(self, directory, root):
         self.dir = Path(directory)

@@ -983,10 +983,11 @@ void FunctionBinder::CastToFunctionArguments(BoundSimpleFunction &function, std:
 }
 
 static LogicalType DeclaredType(ClientContext &context, const LogicalType &type) {
-	if (type.id() == LogicalTypeId::DECIMAL) {
-		return MacroFunction::WithoutTypmod(type, context);
+	if (type.id() != LogicalTypeId::DECIMAL && type.IsComplete()) {
+		return type;
 	}
-	return type.IsComplete() ? type : LogicalType(LogicalTypeId::UNKNOWN);
+	auto generic = MacroFunction::WithoutTypmod(type, context);
+	return generic.IsComplete() ? generic : LogicalType(LogicalTypeId::UNKNOWN);
 }
 
 static bool TryAssumeResultType(optional_ptr<Binder> binder) {

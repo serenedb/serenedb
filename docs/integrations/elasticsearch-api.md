@@ -515,6 +515,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `sort` takes a field name (ascending), `{"<field>": "desc"}`, `{"<field>": {"order": "desc"}}` or an array of these. `_doc` entries are accepted and skipped. In a full-text query, `_score` works on its own and in descending order; together with a field, or ascending, it fails with `400`.
 - Documents without a value sort last in both directions.
 - Each hit carries its `sort` values, with dates as epoch milliseconds.
+- Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
 - Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
 - `from` and `size` reach at most 10000 hits deep. Use a [scroll](#scroll) to read further.
 
@@ -561,6 +562,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - Sub-aggregations fail with `400`, and so do other aggregation types and parameters, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
+- An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
 - An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`.
 
 ### Scroll

@@ -468,6 +468,17 @@ Clause TranslateQuery(JsonValue value, const FieldTypes& fields) {
   return out;
 }
 
+std::string SortableSql(const FieldTypes& fields, std::string_view name) {
+  if (const auto it = fields.find(name);
+      it != fields.end() && it->second.type == "text") {
+    Fail(absl::StrCat("Fielddata is disabled on [", name,
+                      "]. Text fields are not optimised for operations that "
+                      "require per-document field data like aggregations and "
+                      "sorting. Please use a keyword field instead."));
+  }
+  return FieldSql(fields, name);
+}
+
 void AddSort(std::string_view field, std::string_view order,
              const FieldTypes& fields, SearchRequest& out) {
   if (order != "asc" && order != "desc") {
@@ -481,7 +492,7 @@ void AddSort(std::string_view field, std::string_view order,
     out.worst_first |= order == "asc";
     return;
   }
-  const auto& sql = out.sort_fields.emplace_back(FieldSql(fields, field));
+  const auto& sql = out.sort_fields.emplace_back(SortableSql(fields, field));
   absl::StrAppend(&out.order_by, out.order_by.empty() ? "" : ", ", sql,
                   order == "desc" ? " DESC" : " ASC", " NULLS LAST");
 }
@@ -613,7 +624,7 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       if (param_key == "field") {
         const auto field = String(Value(param), "field");
         if (!field.empty()) {
-          agg.field = FieldSql(fields, field);
+          agg.field = SortableSql(fields, field);
           const auto it = fields.find(field);
           subfield = it != fields.end() && !it->second.column.empty();
         }

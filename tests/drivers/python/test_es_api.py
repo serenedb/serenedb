@@ -3407,3 +3407,21 @@ def test_mapping_parameters_without_effect(conn):
                       "strict_date_optional_time||epoch_millis"}}}})[0] == 200
     finally:
         _request(conn, "DELETE", f"/{name}")
+
+
+@pytest.mark.parametrize("body", [
+    {"sort": ["title"]}, {"sort": ["tag", {"title": "desc"}]},
+    {"query": {"match": {"title": "zzz"}}, "sort": ["title"]},
+    *({"size": 0, "aggs": {"x": {kind: {"field": "title"}}}}
+      for kind in ("terms", "cardinality", "value_count", "min", "max", "sum",
+                   "avg")),
+    {"size": 0, "aggs": {"x": {"date_histogram": {
+        "field": "title", "calendar_interval": "day"}}}},
+])
+def test_text_field_refuses_sort_and_aggregation(conn, strict, body):
+    _refused(_search(conn, strict, body), "Fielddata is disabled on [title]")
+
+
+def test_text_field_refuses_url_sort(conn, strict):
+    _refused(_request(conn, "GET", f"/{strict}/_search?sort=title:desc"),
+             "Fielddata is disabled on [title]")

@@ -1,5 +1,3 @@
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -22,7 +20,7 @@ query
 SELECT id, s.a AS a, s.u AS u, s.v::VARCHAR AS v, s.renamed AS renamed, s.c AS c FROM whole_fields ORDER BY id;
 ----
 id	a	u	v	renamed	c
-1	[1, 2]	7	x	3	9
+1	{1,2}	7	x	3	9
 2	NULL	seven	[1]	NULL	9
 3	NULL	NULL	NULL	NULL	NULL
 
@@ -43,7 +41,7 @@ query
 SELECT id, s.pair AS pair, s.v::VARCHAR AS v, s.c AS c, typeof(s) AS type FROM whole_fields ORDER BY id;
 ----
 id	pair	v	c	type
-1	[1, 2]	x	9	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
+1	{1,2}	x	9	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
 2	NULL	[1]	9	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
 3	NULL	NULL	NULL	STRUCT(pair INTEGER[2], v VARIANT, c INTEGER)
 
@@ -51,7 +49,7 @@ id	pair	v	c	type
 statement error
 ALTER TABLE whole_fields ADD COLUMN s.pair.x INTEGER;
 ----
-<REGEX>:.*Column pair is not a nested type.*
+<REGEX>:.*Column "pair" is not a nested type.*
 
 
 statement ok
@@ -74,7 +72,7 @@ query
 SELECT l, m FROM whole_nested;
 ----
 l	m
-[{'e': [1, 2], 'k': 3, 'z': NULL}, NULL]	{x={'e': [4, 5]}}
+{"(\"{1,2}\",3,)",NULL}	{"(x,\"(\"\"{4,5}\"\")\")"}
 
 
 statement ok
@@ -101,8 +99,8 @@ query
 SELECT * FROM whole_target ORDER BY id;
 ----
 id	s
-1	{'a': [1, 2], 'u': 7, 'b': 3}
-2	{'a': NULL, 'u': NULL, 'b': NULL}
+1	("{1,2}",7,3)
+2	(,,)
 3	NULL
 
 

@@ -804,7 +804,14 @@ class LaneRun {
     const auto window = [&](std::string_view text,
                             size_t units) IRS_FORCE_INLINE {
       const size_t most = head + units - shorter;
-      return TakeWindow(_batch.unit, text, text.size() * most / units + kBlock);
+      const size_t usual = most * (text.size() > 3 * units   ? 4
+                                   : text.size() > 2 * units ? 3
+                                                             : 2);
+      return TakeWindow(
+        _batch.unit, text,
+        head <= kWordBits
+          ? usual
+          : std::min(usual, text.size() * most / units + kBlock));
     };
     const auto a_window = _shared ? std::string_view{} : window(a, a_units);
     const auto b_window = window(b, b_units);

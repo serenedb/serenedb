@@ -970,6 +970,29 @@ ORDER BY id;
 id	amount
 2	5.00
 
+# DOCS_TEST: literal_places
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    TIMESTAMP '2024-03-16 08:00' - '2024-03-15' AS since,
+    TIME '08:30' + '1 hour' AS later;
+----
+since	later
+1 day 08:00:00	09:30:00
+
+query
+SELECT paid_on FROM payments
+UNION
+SELECT '2024-3-9'
+ORDER BY paid_on;
+----
+paid_on
+2024-03-09
+2024-03-15
+2024-03-16
+
 # DOCS_TEST: literal_overloads
 
 # DOCS_TEST_BODY

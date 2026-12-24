@@ -64,7 +64,7 @@ std::shared_ptr<CSVBuffer> CSVBuffer::Next(CSVFileHandle &file_handle, idx_t buf
 
 BufferHandle CSVBuffer::AllocateBuffer(idx_t buffer_size) {
 	auto &buffer_manager = BufferManager::GetBufferManager(context);
-	return buffer_manager.Allocate(MemoryTag::CSV_READER, MaxValue<idx_t>(buffer_manager.GetBlockSize(), buffer_size),
+	return buffer_manager.Allocate(MemoryTag::CSV_READER, std::max<idx_t>(buffer_manager.GetBlockSize(), buffer_size),
 	                               random_access);
 }
 
@@ -82,7 +82,7 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle &file_handle, bool parallel) {
 	auto loaded = AllocateBuffer(actual_buffer_size);
 	const auto data = loaded.GetDataMutable();
 	const idx_t pieces =
-	    parallel ? MinValue<idx_t>(TaskScheduler::QueryThreads(context), actual_buffer_size / LOAD_PIECE) : 1;
+	    parallel ? std::min<idx_t>(TaskScheduler::QueryThreads(context), actual_buffer_size / LOAD_PIECE) : 1;
 	if (pieces <= 1) {
 		if (actual_buffer_size > 0) {
 			file_handle.ReadAt(data, actual_buffer_size, global_csv_start);
@@ -92,7 +92,7 @@ void CSVBuffer::LoadRandomAccess(CSVFileHandle &file_handle, bool parallel) {
 		std::vector<FileRead> reads;
 		for (idx_t begin = 0; begin < actual_buffer_size; begin += piece) {
 			reads.push_back(
-			    FileRead {data + begin, MinValue(piece, actual_buffer_size - begin), global_csv_start + begin});
+			    FileRead {data + begin, std::min(piece, actual_buffer_size - begin), global_csv_start + begin});
 		}
 		ReadConcurrently(TaskScheduler::GetScheduler(context), file_handle.Handle(), reads, context);
 	}

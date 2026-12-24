@@ -1,4 +1,5 @@
 #include "iresearch/common/algorithm.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
@@ -9,6 +10,7 @@
 #include "iresearch/common/types/variant_visitor.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/variant/variant_normalize.hpp"
+#include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
@@ -702,6 +704,64 @@ void DuckDBVariantShredding::WriteVariantValues(UnifiedVariantVectorData &varian
 			FlatVector::SetNull(result, row, true);
 		}
 	}
+}
+
+LogicalType VariantShredding::ForcedShreddingType(const std::string &type_name) {
+	auto logical_type = UnboundType::TryParseAndDefaultBind(type_name);
+	if (logical_type.id() == LogicalTypeId::INVALID) {
+		return logical_type;
+	}
+
+	TypeVisitor::Contains(logical_type, [](const LogicalType &type) {
+		if (type.IsNested()) {
+			if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::LIST) {
+				throw InvalidInputException("Shredding can consist of the nested types LIST (for ARRAY Variant values) "
+				                            "or STRUCT (for OBJECT Variant values), not %s",
+				                            type.ToString());
+			}
+			return false;
+		}
+		switch (type.id()) {
+		case LogicalTypeId::BOOLEAN:
+		case LogicalTypeId::TINYINT:
+		case LogicalTypeId::SMALLINT:
+		case LogicalTypeId::INTEGER:
+		case LogicalTypeId::BIGINT:
+		case LogicalTypeId::HUGEINT:
+		case LogicalTypeId::UTINYINT:
+		case LogicalTypeId::USMALLINT:
+		case LogicalTypeId::UINTEGER:
+		case LogicalTypeId::UBIGINT:
+		case LogicalTypeId::UHUGEINT:
+		case LogicalTypeId::FLOAT:
+		case LogicalTypeId::DOUBLE:
+		case LogicalTypeId::DECIMAL:
+		case LogicalTypeId::DATE:
+		case LogicalTypeId::TIME:
+		case LogicalTypeId::TIME_TZ:
+		case LogicalTypeId::TIMESTAMP_TZ:
+		case LogicalTypeId::TIMESTAMP_TZ_NS:
+		case LogicalTypeId::TIMESTAMP:
+		case LogicalTypeId::TIMESTAMP_SEC:
+		case LogicalTypeId::TIMESTAMP_MS:
+		case LogicalTypeId::TIMESTAMP_NS:
+		case LogicalTypeId::BLOB:
+		case LogicalTypeId::VARCHAR:
+		case LogicalTypeId::UUID:
+		case LogicalTypeId::BIGNUM:
+		case LogicalTypeId::TIME_NS:
+		case LogicalTypeId::INTERVAL:
+		case LogicalTypeId::BIT:
+		case LogicalTypeId::GEOMETRY:
+			break;
+		default:
+			throw InvalidInputException("Variants can not be shredded on type: %s", type.ToString());
+		}
+		return false;
+	});
+
+	return LogicalType::STRUCT(
+	    {{"unshredded", GetUnshreddedType()}, {"shredded", VariantStats::GetShreddingType(logical_type)}});
 }
 
 void VariantShredding::ShredVariantData(const Vector &input, Vector &output, idx_t count) {

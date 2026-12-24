@@ -9,8 +9,7 @@ namespace duckdb {
 template <class T>
 struct TransformResultTypeIdentifier {
 	static const char *GetName() {
-		static_assert(AlwaysFalse<T>::VALUE,
-		              "Transform result types must be registered with DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE");
+		static_assert(false, "Transform result types must be registered with DUCKDB_REGISTER_TRANSFORM_RESULT_TYPE");
 		return nullptr;
 	}
 };

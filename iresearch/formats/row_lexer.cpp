@@ -246,14 +246,14 @@ RowDialect RowDialect::Postgres(const CopyFormatOptions &options, NewLineIdentif
 bool RowFields::Fits(idx_t rows_used, idx_t ends_used, idx_t more) const {
 	const idx_t row_head = NumericCast<idx_t>(rows - row_store.get());
 	const idx_t end_head = NumericCast<idx_t>(ends - end_store.get());
-	return MaxValue(row_head + rows_used, end_head + ends_used) + more + FIELD_SLACK <= capacity;
+	return std::max(row_head + rows_used, end_head + ends_used) + more + FIELD_SLACK <= capacity;
 }
 
 void RowFields::Reserve(idx_t more) {
 	if (Fits(row_count, end_count, more)) {
 		return;
 	}
-	const idx_t needed = MaxValue(row_count, end_count) + more + FIELD_SLACK;
+	const idx_t needed = std::max(row_count, end_count) + more + FIELD_SLACK;
 	if (needed <= capacity) {
 		memmove(row_store.get(), rows, row_count * sizeof(uint32_t));
 		memmove(end_store.get(), ends, end_count * sizeof(uint32_t));
@@ -261,7 +261,7 @@ void RowFields::Reserve(idx_t more) {
 		ends = end_store.get();
 		return;
 	}
-	const idx_t grown = MaxValue(needed, capacity * 2);
+	const idx_t grown = std::max(needed, capacity * 2);
 	auto new_rows = std::make_unique_for_overwrite<uint32_t[]>(grown);
 	auto new_ends = std::make_unique_for_overwrite<uint32_t[]>(grown);
 	if (row_count) {
@@ -862,7 +862,7 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 				break;
 			}
 		}
-		const idx_t size = MinValue<idx_t>(CSV_BLOCK_BYTES, end - c.pos);
+		const idx_t size = std::min<idx_t>(CSV_BLOCK_BYTES, end - c.pos);
 		if (size < CSV_BLOCK_BYTES && !last) {
 			break;
 		}
@@ -907,7 +907,7 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 			memset(lookahead, 0, sizeof(lookahead));
 			idx_t ahead = 0;
 			if (size == CSV_BLOCK_BYTES) {
-				ahead = MinValue<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES));
+				ahead = std::min<idx_t>(delimiter_size - 1, end - (c.pos + CSV_BLOCK_BYTES));
 				memcpy(lookahead, block + CSV_BLOCK_BYTES, ahead);
 			}
 			const CsvVector next(lookahead);
@@ -1362,7 +1362,7 @@ bool RowLexer::FeedBlocks(RowCursor &cursor, const char *data, idx_t base, idx_t
 					dropped |= below;
 					if (EXTRACT) {
 						rows_out--;
-						ends_out -= MinValue(c.phase, columns);
+						ends_out -= std::min(c.phase, columns);
 						fields->extras.resize(fields->extras.size() - fields->open_extras);
 						fields->open_extras = 0;
 						c.open_rows--;
@@ -1801,7 +1801,7 @@ bool RowSkip::Feed(const char *data, idx_t base, idx_t end, bool last) {
 	if (!direct) {
 		const idx_t window_end = window_start + window.size();
 		if (end > window_end) {
-			const idx_t from = MaxValue(base, window_end);
+			const idx_t from = std::max(base, window_end);
 			window.insert(window.end(), data + (from - base), data + (end - base));
 		}
 		view = window.data();

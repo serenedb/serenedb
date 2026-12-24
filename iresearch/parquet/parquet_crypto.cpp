@@ -23,40 +23,31 @@
 #include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/function/function.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
-
-namespace duckdb {
-class ClientContext;
-} // namespace duckdb
+#include "iresearch/storage/object_cache.hpp"
 
 using duckdb_parquet::ColumnChunk;
 
 namespace duckdb {
 
-ParquetKeys &ParquetKeys::Get(ClientContext &context) {
-	auto &cache = ObjectCache::GetObjectCache(context);
-	return *cache.GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
+std::shared_ptr<ParquetKeys> ParquetKeys::Get(ClientContext &context) {
+	return GlobalObjectCache::Get().GetOrCreate<ParquetKeys>(GlobalObjectCache::Handle {*context.db});
 }
 
 void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
+	const absl::MutexLock guard(mutex);
 	keys[key_name] = key;
 }
 
-bool ParquetKeys::HasKey(const std::string &key_name) const {
-	return keys.find(key_name) != keys.end();
-}
-
-const std::string &ParquetKeys::GetKey(const std::string &key_name) const {
-	D_ASSERT(HasKey(key_name));
-	return keys.at(key_name);
-}
-
-std::string ParquetKeys::ObjectType() {
-	return "parquet_keys";
-}
-
-std::string ParquetKeys::GetObjectType() {
-	return ObjectType();
+std::string ParquetKeys::GetKey(const std::string &key_name) const {
+	const absl::ReaderMutexLock guard(mutex);
+	const auto it = keys.find(key_name);
+	if (it == keys.end()) {
+		throw BinderException(
+		    "No key with name \"%s\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');", key_name);
+	}
+	return it->second;
 }
 
 ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(Allocator &allocator)
@@ -148,19 +139,12 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 	}
 	const auto &child_types = StructType::GetChildTypes(arg.type());
 	auto &children = StructValue::GetChildren(arg);
-	const auto &keys = ParquetKeys::Get(context);
+	const auto keys = ParquetKeys::Get(context);
 	for (idx_t i = 0; i < StructType::GetChildCount(arg.type()); i++) {
 		auto &struct_key = child_types[i].first;
 		if (struct_key == "footer_key") {
 			const auto footer_key_name = StringValue::Get(children[i].DefaultCastAs(LogicalType::VARCHAR));
-			if (!keys.HasKey(footer_key_name)) {
-				throw BinderException(
-				    "No key with name \"%s\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');",
-				    footer_key_name);
-			}
-			// footer key name provided - read the key from the config
-			const auto &keys = ParquetKeys::Get(context);
-			footer_key = keys.GetKey(footer_key_name);
+			footer_key = keys->GetKey(footer_key_name);
 		} else if (struct_key == "footer_key_value") {
 			footer_key = StringValue::Get(children[i].DefaultCastAs(LogicalType::BLOB));
 		} else if (struct_key == "column_keys") {
@@ -312,7 +296,7 @@ uint32_t ParquetCrypto::WriteData(WriteStream &out, const const_data_ptr_t buffe
 
 	data_t aes_buffer[CRYPTO_BLOCK_SIZE];
 	for (idx_t pos = 0; pos < buffer_size; pos += CRYPTO_BLOCK_SIZE) {
-		const auto next = MinValue<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
+		const auto next = std::min<idx_t>(buffer_size - pos, CRYPTO_BLOCK_SIZE);
 		aes.Process(buffer + pos, next, aes_buffer);
 		out.WriteData(aes_buffer, next);
 	}
@@ -423,9 +407,9 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 	const auto &key_name = StringValue::Get(parameters.values[0]);
 	const auto &key = StringValue::Get(parameters.values[1]);
 
-	auto &keys = ParquetKeys::Get(context);
+	auto keys = ParquetKeys::Get(context);
 	if (ValidKey(key)) {
-		keys.AddKey(key_name, key);
+		keys->AddKey(key_name, key);
 	} else {
 		std::string decoded_key;
 		try {
@@ -437,7 +421,7 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 			throw InvalidInputException(
 			    "Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)");
 		}
-		keys.AddKey(key_name, decoded_key);
+		keys->AddKey(key_name, decoded_key);
 	}
 }
 

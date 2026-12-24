@@ -25,6 +25,9 @@ public:
 	std::string ToString() const override {
 		return absl::StrCat(matcher.GetName(), "?");
 	}
+	Matcher &GetChildMatcher() {
+		return matcher;
+	}
 	const Matcher &GetChildMatcher() const {
 		return matcher;
 	}

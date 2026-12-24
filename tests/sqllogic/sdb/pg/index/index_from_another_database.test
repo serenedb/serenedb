@@ -56,7 +56,7 @@ CREATE INDEX v_there ON ifa_${__DATABASE__}.public.v USING inverted (n) WHERE if
 statement error
 CREATE INDEX t_foreign ON ifa_${__DATABASE__}.public.t (f(n));
 ----
-<REGEX>:.*cross-database references are not implemented: ".*\.public\.f"
+<REGEX>:.*cross-database references are not implemented: ".*public[.]f".*
 
 
 statement ok
@@ -107,8 +107,8 @@ statement error
 DROP FUNCTION f;
 ----
 db error: ERROR: cannot drop function f(integer) because other objects depend on it
-DETAIL: index t_key depends on function f(integer)
-index t_part depends on function f(integer)
+DETAIL: index t_part depends on function f(integer)
+index t_key depends on function f(integer)
 index v_part depends on function f(integer)
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 

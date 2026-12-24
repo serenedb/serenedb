@@ -1474,12 +1474,19 @@ static void DecodeSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 //===--------------------------------------------------------------------===//
 // Get Functions
 //===--------------------------------------------------------------------===//
+static std::unique_ptr<BaseStatistics> SortKeyIsNeverNull(ClientContext &context, FunctionStatisticsInput &input) {
+	auto result = BaseStatistics::CreateUnknown(input.expr.GetReturnType());
+	result.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+	return result.ToUnique();
+}
+
 ScalarFunction CreateSortKeyFun::GetFunction() {
 	ScalarFunction sort_key_function("create_sort_key", {LogicalType::ANY}, LogicalType::BLOB, CreateSortKeyFunction,
 	                                 CreateSortKeyBind);
 	sort_key_function.GetSignature().GetParameter(0).SetName("key1");
 	sort_key_function.GetSignature().AddArgs("args", LogicalType::ANY);
 	sort_key_function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+	sort_key_function.SetStatisticsCallback(SortKeyIsNeverNull);
 	return sort_key_function;
 }
 

@@ -1,3 +1,4 @@
+#include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
@@ -175,6 +176,11 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate &aggr, idx_t group_idx) 
 		}
 	}
 	return false;
+}
+
+bool ReturnsInputValue(const BoundAggregateExpression &aggregate) {
+	return aggregate.Function().GetStatisticsCallback() == AggregateFunction::PropagateInputValueStats &&
+	       !aggregate.GetFilter();
 }
 
 } // namespace
@@ -507,12 +513,29 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	}
 
 	// propagate statistics in the aggregates
+	const bool groups_have_rows =
+	    !aggr.groups.empty() && absl::c_none_of(aggr.grouping_sets, [](const GroupingSet &set) { return set.empty(); });
 	for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size(); aggregate_idx++) {
 		auto &expr = aggr.expressions[aggregate_idx];
 
 		auto stats = PropagateExpression(expr);
 		if (!stats) {
 			continue;
+		}
+		if (groups_have_rows && expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
+			auto &aggregate = expr->Cast<BoundAggregateExpression>();
+			bool is_never_null = ReturnsInputValue(aggregate);
+			auto &children = aggregate.GetChildrenMutable();
+			const auto &name = aggregate.Function().GetName();
+			const auto value_count =
+			    name == ArgMinNullsLastFun::Name || name == ArgMaxNullsLastFun::Name ? 1 : children.size();
+			for (idx_t child_idx = 0; is_never_null && child_idx < value_count; child_idx++) {
+				const auto child_stats = PropagateExpression(children[child_idx]);
+				is_never_null = child_stats && !child_stats->CanHaveNull();
+			}
+			if (is_never_null) {
+				stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+			}
 		}
 		ColumnBinding aggregate_binding(aggr.aggregate_index, ProjectionIndex(aggregate_idx));
 		statistics_map[aggregate_binding] = std::move(stats);

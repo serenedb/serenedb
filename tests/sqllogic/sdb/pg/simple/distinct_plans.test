@@ -196,6 +196,10 @@ STREAMING_LIMIT (est=0) Limit: 3
 query
 EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev LIMIT 7;
 ----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 7
+  LIMITED_DISTINCT Groups: #0; Limit: 7
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
 
 # An estimate of few input rows doesn't say that there are few groups, so the LIMIT still stops the scan.
@@ -207,6 +211,42 @@ QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 7
   LIMITED_DISTINCT Groups: #0; Limit: 7
     IRESEARCH_SCAN (est=1000) Table: ev; Projections: kind; Column Filter: (day = 5)
+
+
+# The kept row of a group has no NULL where its input has none, so a filter that is always true goes, and the values that
+# only it reads. A narrow DECIMAL is compared through its sort key.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT ON (kind) kind, day, cat FROM (SELECT kind, day, day + 1 AS cat, (day / 7)::DECIMAL(9,2) AS price FROM ev) e ORDER BY kind, price) q WHERE day >= 0 AND cat > 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: 42
+    ORDER_BY (est=1) Order By: kind ASC
+      PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+        IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT ON (kind) kind, day FROM ev ORDER BY kind, day DESC) q WHERE day >= 0;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  ORDER_BY (est=1) Order By: kind ASC
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(day) FROM (SELECT DISTINCT ON (kind) kind, day, (day / 7)::DECIMAL(9,2) AS price FROM ev ORDER BY kind, price) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: max(#0)
+  ORDER_BY (est=7) Order By: kind ASC
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Aggregates: arg_min_null(#1, #2)
+      PROJECTION (est=500000) Projections: kind, #1, create_sort_key(price, 'ASC NULLS LAST')
+        PROJECTION (est=500000) Projections: kind, day, price
+          IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
 
 
 # A grouping set that is written twice is computed from the rows of the first one, not from the larger set again.

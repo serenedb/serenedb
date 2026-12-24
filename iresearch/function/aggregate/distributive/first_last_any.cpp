@@ -32,6 +32,7 @@ LogicalType DirectKeyType(const LogicalType &type) {
 	case LogicalTypeId::DOUBLE:
 		return LogicalType::DOUBLE;
 	case LogicalTypeId::DECIMAL:
+		return GetTypeIdSize(type.InternalType()) <= sizeof(int32_t) ? LogicalType::INVALID : type;
 	case LogicalTypeId::DATE:
 	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_TZ:

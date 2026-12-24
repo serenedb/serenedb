@@ -207,7 +207,7 @@ WITH RECURSIVE t(k, v) USING KEY (k, max(v)) AS (SELECT i, 1::DOUBLE FROM range(
 SELECT count(*), min(v), max(v) FROM t;
 ----
 count	min	max
-5000	5.0	5.0
+5000	5	5
 
 
 # Recursion without a key: a step that reads the state, groups, numbers or joins its rows.

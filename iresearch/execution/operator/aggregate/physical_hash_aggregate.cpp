@@ -332,13 +332,6 @@ public:
 	}
 };
 
-void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
-	auto &gstate = state.Cast<HashAggregateGlobalSinkState>();
-	for (auto &grouping_state : gstate.grouping_states) {
-		RadixPartitionedHashTable::SetMultiScan(*grouping_state.table_state);
-	}
-}
-
 void PhysicalHashAggregate::FuseTopN(idx_t offset) {
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;

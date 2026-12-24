@@ -16,8 +16,8 @@ query
 SELECT DISTINCT a FROM (SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE [i % 2, 1]::INT[2] END AS a FROM range(100) r(i)) s ORDER BY a::TEXT;
 ----
 a
-[0, 1]
-[1, 1]
+{0,1}
+{1,1}
 NULL
 
 
@@ -172,9 +172,9 @@ query
 SELECT o.s, (SELECT count(*) FROM range(5) r(i) WHERE i < o.s.a) AS c, (WITH x AS (SELECT o.s.b AS b) SELECT max(b) FROM x) AS d FROM (SELECT {'a': i, 'b': i * 2} AS s FROM range(3) q(i)) o ORDER BY 1;
 ----
 s	c	d
-('0', '0')	0	0
-('1', '2')	1	2
-('2', '4')	2	4
+(0,0)	0	0
+(1,2)	1	2
+(2,4)	2	4
 
 
 query

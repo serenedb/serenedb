@@ -36,7 +36,6 @@ public:
 	          const std::vector<idx_t> &filter) const;
 	void Combine(ExecutionContext &context, GlobalSinkState &gstate, LocalSinkState &lstate) const;
 	void Finalize(ClientContext &context, GlobalSinkState &gstate) const;
-	static void SetMultiScan(GlobalSinkState &sink);
 
 public:
 	//! Source interface

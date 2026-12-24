@@ -17,7 +17,8 @@ CreateIndexInfo::CreateIndexInfo() : CreateInfo(CatalogType::INDEX_ENTRY, Identi
 CreateIndexInfo::CreateIndexInfo(const duckdb::CreateIndexInfo &info)
     : CreateInfo(CatalogType::INDEX_ENTRY), table(info.table), options(info.options), index_type(info.index_type),
       constraint_type(info.constraint_type), column_ids(info.column_ids), column_opclasses(info.column_opclasses),
-      column_opclass_options(info.column_opclass_options), scan_types(info.scan_types), names(info.names) {
+      column_opclass_options(info.column_opclass_options), key_orders(info.key_orders), scan_types(info.scan_types),
+      names(info.names) {
 	SetQualifiedName(info.GetQualifiedName());
 }
 
@@ -38,6 +39,17 @@ static std::unique_ptr<ParsedExpression> UnqualifiedExpression(const ParsedExpre
 	// We need to remove them to reproduce the original query.
 	RemoveTableQualificationRecursive(copy, table_name);
 	return copy;
+}
+
+static void AppendOrder(std::string *out, IndexKeyOrder order) {
+	if (order.type == OrderType::DESCENDING) {
+		out->append(" DESC");
+	}
+	if (order.null_order == OrderByNullType::NULLS_FIRST) {
+		out->append(" NULLS FIRST");
+	} else if (order.null_order == OrderByNullType::NULLS_LAST) {
+		out->append(" NULLS LAST");
+	}
 }
 
 static void ExpressionToSQL(std::string *out, const CreateIndexInfo &info, idx_t i) {
@@ -74,6 +86,9 @@ static void ExpressionToSQL(std::string *out, const CreateIndexInfo &info, idx_t
 	absl::StrAppend(out, add_parenthesis ? "(" : "", copy->ToString(), add_parenthesis ? ")" : "",
 	                opclass.empty() ? "" : " ", opclass, has_opclass_options ? " (" : "", opclass_options,
 	                has_opclass_options ? ")" : "");
+	if (i < info.key_orders.size()) {
+		AppendOrder(out, info.key_orders[i]);
+	}
 }
 
 std::vector<std::string> CreateIndexInfo::ExpressionsToList() const {
@@ -87,6 +102,29 @@ std::vector<std::string> CreateIndexInfo::ExpressionsToList() const {
 std::string CreateIndexInfo::ExpressionsToString() const {
 	return absl::StrJoin(std::views::iota(size_t{0}, parsed_expressions.size()), ", ",
 	                     [this](std::string *out, size_t i) { ExpressionToSQL(out, *this, i); });
+}
+
+std::string CreateIndexInfo::OptionsToString() const {
+	std::vector<std::string> rendered_options;
+	rendered_options.reserve(options.size());
+	for (auto &opt : options) {
+		if (opt.second.type().id() == LogicalTypeId::BLOB) {
+			continue;
+		}
+		if (opt.second.IsNull()) {
+			rendered_options.push_back(SQLIdentifier::ToString(opt.first));
+		} else {
+			rendered_options.push_back(
+			    absl::StrCat(SQLIdentifier::ToString(opt.first), " = ", opt.second.ToSQLString()));
+		}
+	}
+	absl::c_sort(rendered_options);
+	return absl::StrJoin(rendered_options, ", ");
+}
+
+bool CreateIndexInfo::IsIncludedColumn(idx_t i) const {
+	return column_opclasses[i] == kIncludedOpclass && column_opclass_options[i] && column_opclass_options[i]->empty() &&
+	       parsed_expressions[i]->GetExpressionType() == ExpressionType::COLUMN_REF;
 }
 
 std::vector<std::string> CreateIndexInfo::GetOpclassesForSerialization() const {
@@ -123,20 +161,7 @@ std::string CreateIndexInfo::ToString() const {
 	if (temporary) {
 		table_name.StripCatalog();
 	}
-	std::vector<std::string> rendered_options;
-	rendered_options.reserve(options.size());
-	for (auto &opt : options) {
-		if (opt.second.type().id() == LogicalTypeId::BLOB) {
-			continue;
-		}
-		if (opt.second.IsNull()) {
-			rendered_options.push_back(SQLIdentifier::ToString(opt.first));
-		} else {
-			rendered_options.push_back(
-			    absl::StrCat(SQLIdentifier::ToString(opt.first), " = ", opt.second.ToSQLString()));
-		}
-	}
-	absl::c_sort(rendered_options);
+	const auto rendered_options = OptionsToString();
 	const bool using_index_type = index_type != "ART";
 	const bool with_options = !rendered_options.empty();
 	return absl::StrCat("CREATE", constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
@@ -145,8 +170,8 @@ std::string CreateIndexInfo::ToString() const {
 	                    table_name.ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    using_index_type ? " USING " : "",
 	                    using_index_type ? SQLIdentifier::ToString(index_type) : std::string(), using_index_type ? " " : "",
-	                    "(", ExpressionsToString(), ")", with_options ? " WITH (" : "",
-	                    absl::StrJoin(rendered_options, ", "), with_options ? " )" : "", where_clause ? " WHERE " : "",
+	                    "(", ExpressionsToString(), ")", with_options ? " WITH (" : "", rendered_options,
+	                    with_options ? " )" : "", where_clause ? " WHERE " : "",
 	                    where_clause ? where_clause->ToString() : std::string(), ";");
 }
 

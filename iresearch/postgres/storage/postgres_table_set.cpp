@@ -309,68 +309,71 @@ optional_ptr<CatalogEntry> PostgresTableSet::ReloadEntry(PostgresTransaction &tr
 	return result;
 }
 
+static std::string CollatedTypeToSQL(const LogicalType &type) {
+	const auto collation = type.id() == LogicalTypeId::VARCHAR ? StringType::GetCollation(type) : std::string_view();
+	const bool is_shared = collation == "C" || collation == "POSIX";
+	return absl::StrCat(PostgresUtils::TypeToString(type), is_shared ? " COLLATE " : "",
+	                    is_shared ? PostgresUtils::WriteIdentifier(collation) : std::string());
+}
+
+static std::string ConstraintToSQL(const Constraint &constraint, std::string_view definition) {
+	const auto &name = constraint.constraint_name;
+	return absl::StrCat(name.empty() ? "" : "CONSTRAINT ", name.empty() ? std::string() : PostgresUtils::WriteIdentifier(name),
+	                    name.empty() ? "" : " ", definition);
+}
+
+static std::string UniqueToSQL(const UniqueConstraint &unique, std::string_view columns) {
+	return ConstraintToSQL(unique, absl::StrCat(unique.is_primary_key ? "PRIMARY KEY" : "UNIQUE", columns,
+	                                            unique.IsDeferred() ? " DEFERRABLE INITIALLY DEFERRED" : ""));
+}
+
 // FIXME - this is almost entirely copied from TableCatalogEntry::ColumnsToSQL - should be unified
 std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints) {
-	// find all columns that have NOT NULL specified, but are NOT primary key
-	// columns
-	logical_index_set_t not_null_columns;
-	logical_index_set_t unique_columns;
+	logical_index_map_t<std::string> column_constraints;
 	logical_index_set_t pk_columns;
-	irs::containers::NodeHashSet<std::string> multi_key_pks;
 	std::vector<std::string> extra_constraints;
 	for (auto &constraint : constraints) {
+		if (constraint->type != ConstraintType::UNIQUE) {
+			continue;
+		}
+		auto &unique = constraint->Cast<UniqueConstraint>();
+		if (unique.is_primary_key) {
+			for (const auto &column : unique.GetLogicalIndexes(columns)) {
+				pk_columns.insert(column);
+			}
+		}
+	}
+	for (auto &constraint : constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL) {
-			auto &not_null = constraint->Cast<NotNullConstraint>();
-			not_null_columns.insert(not_null.index);
+			const auto column = constraint->Cast<NotNullConstraint>().index;
+			if (!pk_columns.contains(column) || !constraint->constraint_name.empty()) {
+				absl::StrAppend(&column_constraints[column], " ", ConstraintToSQL(*constraint, "NOT NULL"));
+			}
 		} else if (constraint->type == ConstraintType::UNIQUE) {
-			auto &pk = constraint->Cast<UniqueConstraint>();
-			if (pk.index.index != DConstants::INVALID_INDEX) {
-				// no columns specified: single column constraint
-				if (pk.is_primary_key) {
-					pk_columns.insert(pk.index);
-				} else {
-					unique_columns.insert(pk.index);
-				}
+			auto &unique = constraint->Cast<UniqueConstraint>();
+			if (unique.HasIndex()) {
+				absl::StrAppend(&column_constraints[unique.GetIndex()], " ", UniqueToSQL(unique, ""));
 			} else {
-				// multi-column constraint, this constraint needs to go at the end after
-				// all columns
-				if (pk.is_primary_key) {
-					// multi key pk column: insert set of columns into multi_key_pks
-					for (auto &col : pk.columns) {
-						multi_key_pks.insert(col.GetIdentifierName());
-					}
-				}
-				extra_constraints.push_back(
-				    absl::StrCat(pk.is_primary_key ? "PRIMARY KEY(" : "UNIQUE(",
-				                 absl::StrJoin(pk.columns, ", ",
-				                               [](std::string *out, const Identifier &column) {
-					                               absl::StrAppend(
-					                                   out, PostgresUtils::WriteIdentifier(column.GetIdentifierName()));
-				                               }),
-				                 ")"));
+				extra_constraints.push_back(UniqueToSQL(
+				    unique, absl::StrCat("(",
+				                         absl::StrJoin(unique.columns, ", ",
+				                                       [](std::string *out, const Identifier &column) {
+					                                       absl::StrAppend(out, PostgresUtils::WriteIdentifier(
+					                                                                column.GetIdentifierName()));
+				                                       }),
+				                         ")")));
 			}
-		} else if (constraint->type == ConstraintType::FOREIGN_KEY) {
-			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE ||
-			    fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				extra_constraints.push_back(constraint->ToString());
-			}
-		} else {
-			extra_constraints.push_back(constraint->ToString());
+		} else if (constraint->type != ConstraintType::FOREIGN_KEY ||
+		           constraint->Cast<ForeignKeyConstraint>().info.IsAppendConstraint()) {
+			extra_constraints.push_back(ConstraintToSQL(*constraint, constraint->ToString()));
 		}
 	}
 
 	const auto column_definitions = absl::StrJoin(
 	    std::views::iota(idx_t {0}, columns.LogicalColumnCount()), ", ", [&](std::string *out, idx_t i) {
 		    auto &column = columns.GetColumn(LogicalIndex(i));
-		    const bool not_null = not_null_columns.contains(column.Logical());
-		    const bool is_single_key_pk = pk_columns.contains(column.Logical());
-		    const bool is_multi_key_pk = multi_key_pks.contains(column.Name().GetIdentifierName());
-		    const bool is_unique = unique_columns.contains(column.Logical());
 		    absl::StrAppend(out, PostgresUtils::WriteIdentifier(column.Name().GetIdentifierName()), " ",
-		                    PostgresUtils::TypeToString(column.Type()),
-		                    not_null && !is_single_key_pk && !is_multi_key_pk ? " NOT NULL" : "",
-		                    is_single_key_pk ? " PRIMARY KEY" : "", is_unique ? " UNIQUE" : "");
+		                    CollatedTypeToSQL(column.Type()), column_constraints[column.Logical()]);
 		    if (column.Generated()) {
 			    absl::StrAppend(out, " GENERATED ALWAYS AS(", column.GeneratedExpression().ToString(), ")",
 			                    column.Category() == TableColumnType::GENERATED_STORED ? " STORED" : "");
@@ -463,7 +466,7 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 
 	transaction.Query(absl::StrCat(prefix, " ADD COLUMN  ", info.if_column_not_exists ? "IF NOT EXISTS " : "",
 	                               PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName()), " ",
-	                               PostgresUtils::TypeToString(PostgresUtils::ToPostgresType(info.new_column.Type())),
+	                               CollatedTypeToSQL(PostgresUtils::ToPostgresType(info.new_column.Type())),
 	                               has_default ? " DEFAULT " : "", default_value));
 }
 
@@ -472,7 +475,8 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 	const auto prefix = GetAlterTablePrefix(info.GetQualifiedName().Name().GetIdentifierName(), entry);
 	transaction.Query(absl::StrCat(
 	    prefix, " DROP COLUMN  ", info.if_column_exists ? "IF EXISTS " : "",
-	    PostgresUtils::WriteIdentifier(GetAlterTableColumnName(info.removed_column.GetIdentifierName(), entry))));
+	    PostgresUtils::WriteIdentifier(GetAlterTableColumnName(info.removed_column.GetIdentifierName(), entry)),
+	    info.cascade ? " CASCADE" : ""));
 }
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, AlterTableInfo &alter) {

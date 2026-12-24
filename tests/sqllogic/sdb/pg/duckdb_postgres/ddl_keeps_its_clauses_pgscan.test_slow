@@ -1,0 +1,123 @@
+control substitution on
+
+
+statement ok
+CREATE SERVER dkc_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host '${PGHOST}', port '${PGPORT}', dbname 'postgres', user '${PGUSER}');
+
+
+statement ok
+CREATE SCHEMA dkc_${__DATABASE__}.dkc_shop;
+
+
+statement ok
+CALL postgres_execute('dkc_${__DATABASE__}', 'CREATE TYPE dkc_shop.size AS (tag text, width int)');
+
+
+statement ok
+CALL postgres_execute('dkc_${__DATABASE__}', 'CREATE TABLE dkc_shop.item (id int, email text, tag text, active boolean, doc jsonb, v dkc_shop.size)');
+
+
+statement ok
+CALL pg_clear_cache();
+
+
+statement ok
+CREATE UNIQUE INDEX item_active ON dkc_${__DATABASE__}.dkc_shop.item (email) WHERE active AND id > 0;
+
+
+statement ok
+CREATE UNIQUE INDEX item_included ON dkc_${__DATABASE__}.dkc_shop.item (id) INCLUDE (tag, email);
+
+
+statement ok
+CREATE INDEX item_ordered ON dkc_${__DATABASE__}.dkc_shop.item (tag DESC, email ASC NULLS FIRST, id DESC NULLS LAST);
+
+
+statement ok
+CREATE INDEX item_method ON dkc_${__DATABASE__}.dkc_shop.item USING hash (tag) WITH (fillfactor = 70);
+
+
+statement ok
+CREATE INDEX item_opclass ON dkc_${__DATABASE__}.dkc_shop.item USING btree (tag text_pattern_ops, lower(email), (id + 1));
+
+
+statement ok
+CREATE INDEX item_field ON dkc_${__DATABASE__}.dkc_shop.item (((v).tag));
+
+
+query
+SELECT replace(indexdef, 'dkc_shop.', '') AS def FROM postgres_query('dkc_${__DATABASE__}', 'SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = ''dkc_shop''') ORDER BY indexname;
+----
+def
+CREATE UNIQUE INDEX item_active ON item USING btree (email) WHERE (active AND (id > 0))
+CREATE INDEX item_field ON item USING btree (((v).tag))
+CREATE UNIQUE INDEX item_included ON item USING btree (id) INCLUDE (tag, email)
+CREATE INDEX item_method ON item USING hash (tag) WITH (fillfactor='70')
+CREATE INDEX item_opclass ON item USING btree (tag text_pattern_ops, lower(email), ((id + 1)))
+CREATE INDEX item_ordered ON item USING btree (tag DESC, email NULLS FIRST, id DESC NULLS LAST)
+
+
+statement count 2
+INSERT INTO dkc_${__DATABASE__}.dkc_shop.item (id, email, active) VALUES (1, 'a', false), (2, 'a', false);
+
+
+statement error item_included
+INSERT INTO dkc_${__DATABASE__}.dkc_shop.item (id, email, active) VALUES (1, 'b', false);
+
+
+statement ok
+CREATE TABLE dkc_${__DATABASE__}.dkc_shop.named (id int CONSTRAINT named_key PRIMARY KEY, a int CONSTRAINT a_given NOT NULL CONSTRAINT a_once UNIQUE, c int CONSTRAINT c_positive CHECK (c > 0),
+  t text COLLATE "C", late int UNIQUE DEFERRED, part int CONSTRAINT part_of REFERENCES dkc_${__DATABASE__}.dkc_shop.named (id), CONSTRAINT pair UNIQUE (a, c));
+
+
+statement ok
+ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named ADD COLUMN u text COLLATE "C";
+
+
+query
+SELECT conname, def FROM postgres_query('dkc_${__DATABASE__}', 'SELECT conname::text, replace(pg_get_constraintdef(oid), ''dkc_shop.'', '''') AS def FROM pg_constraint WHERE conrelid = ''dkc_shop.named''::regclass') ORDER BY conname;
+----
+conname	def
+a_given	NOT NULL a
+a_once	UNIQUE (a)
+c_positive	CHECK ((c > 0))
+named_id_not_null	NOT NULL id
+named_key	PRIMARY KEY (id)
+named_late_key	UNIQUE (late) DEFERRABLE INITIALLY DEFERRED
+pair	UNIQUE (a, c)
+part_of	FOREIGN KEY (part) REFERENCES named(id)
+
+
+query
+SELECT attname FROM postgres_query('dkc_${__DATABASE__}', 'SELECT attname::text FROM pg_attribute WHERE attrelid = ''dkc_shop.named''::regclass AND attcollation = ''"C"''::regcollation') ORDER BY attname;
+----
+attname
+t
+u
+
+
+statement ok
+CREATE VIEW dkc_${__DATABASE__}.dkc_shop.named_c AS SELECT c FROM dkc_${__DATABASE__}.dkc_shop.named;
+
+
+statement error other objects depend on it
+ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named DROP COLUMN c;
+
+
+statement ok
+ALTER TABLE dkc_${__DATABASE__}.dkc_shop.named DROP COLUMN c CASCADE;
+
+
+query
+SELECT count(*) AS views FROM postgres_query('dkc_${__DATABASE__}', 'SELECT 1 FROM pg_views WHERE schemaname = ''dkc_shop''');
+----
+views
+0
+
+
+statement ok
+DROP SCHEMA dkc_${__DATABASE__}.dkc_shop CASCADE;
+
+
+statement ok
+DROP SERVER dkc_${__DATABASE__};

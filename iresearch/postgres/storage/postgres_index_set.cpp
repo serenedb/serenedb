@@ -1,8 +1,11 @@
 #include "iresearch/postgres/storage/postgres_index_set.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
+
+#include <span>
 
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/catalog/catalog.hpp"
@@ -97,15 +100,37 @@ void PGUnqualifyColumnReferences(ParsedExpression &expr) {
 	ParsedExpressionIterator::EnumerateChildren(expr, PGUnqualifyColumnReferences);
 }
 
+static std::string PGIndexKeysToSQL(const CreateIndexInfo &info) {
+	auto keys = info.ExpressionsToList();
+	auto key_count = keys.size();
+	while (key_count > 0 && info.IsIncludedColumn(key_count - 1)) {
+		key_count--;
+	}
+	keys.resize(key_count);
+	const auto included = std::span(info.parsed_expressions).subspan(key_count);
+	return absl::StrCat("(", absl::StrJoin(keys, ", "), ")", included.empty() ? "" : " INCLUDE (",
+	                    absl::StrJoin(included, ", ", ToStringFormatter()), included.empty() ? "" : ")");
+}
+
 std::string PGGetCreateIndexSQL(CreateIndexInfo &info, TableCatalogEntry &tbl) {
 	for (auto &expression : info.parsed_expressions) {
 		PGUnqualifyColumnReferences(*expression);
 	}
-	return absl::StrCat("CREATE", info.constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
-	                    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",
-	                    PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()), ".",
-	                    PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName()), "(",
-	                    absl::StrJoin(info.parsed_expressions, ", ", ToStringFormatter()), ")");
+	if (info.where_clause) {
+		PGUnqualifyColumnReferences(*info.where_clause);
+	}
+	const bool has_method = !absl::EqualsIgnoreCase(info.index_type, "art");
+	const auto options = info.OptionsToString();
+	const auto &tablespace = info.tablespace;
+	return absl::StrCat(
+	    "CREATE", info.constraint_type == IndexConstraintType::UNIQUE ? " UNIQUE" : "", " INDEX ",
+	    PostgresUtils::QuotePostgresIdentifier(info.GetIndexName().GetIdentifierName()), " ON ",
+	    PostgresUtils::QuotePostgresIdentifier(tbl.ParentSchemaName().GetIdentifierName()), ".",
+	    PostgresUtils::QuotePostgresIdentifier(tbl.name.GetIdentifierName()), has_method ? " USING " : " ",
+	    has_method ? PostgresUtils::QuotePostgresIdentifier(info.index_type) : std::string(), PGIndexKeysToSQL(info),
+	    options.empty() ? "" : " WITH (", options, options.empty() ? "" : ")", tablespace.empty() ? "" : " TABLESPACE ",
+	    tablespace.empty() ? std::string() : PostgresUtils::QuotePostgresIdentifier(tablespace.GetIdentifierName()),
+	    info.where_clause ? " WHERE " : "", info.where_clause ? info.where_clause->ToString() : std::string());
 }
 
 optional_ptr<CatalogEntry> PostgresIndexSet::CreateIndex(PostgresTransaction &transaction, CreateIndexInfo &info,

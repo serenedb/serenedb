@@ -43,6 +43,7 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt
 		}
 		index_info->column_opclasses.push_back(element.opclass);
 		index_info->column_opclass_options.push_back(element.opclass_options);
+		index_info->key_orders.push_back(element.order);
 		index_info->expressions.push_back(expr->Copy());
 		index_info->parsed_expressions.push_back(std::move(expr));
 	}
@@ -94,13 +95,14 @@ PEGTransformerFactory::TransformIndexElement(PEGTransformer &transformer, std::u
                                              std::optional<IndexOpclassDefinition> index_opclass,
                                              const std::optional<OrderType> &desc_or_asc,
                                              const std::optional<OrderByNullType> &nulls_first_or_last) {
-	// TODO(Dtenwolde): We currently ignore desc_or_asc and nulls_first_or_last
 	IndexElementDefinition result;
 	result.expr = std::move(expression);
 	if (index_opclass) {
 		result.opclass = std::move(index_opclass->name);
 		result.opclass_options = std::move(index_opclass->options);
 	}
+	result.order.type = desc_or_asc.value_or(OrderType::ORDER_DEFAULT);
+	result.order.null_order = nulls_first_or_last.value_or(OrderByNullType::ORDER_DEFAULT);
 	return result;
 }
 
@@ -135,7 +137,7 @@ PEGTransformerFactory::TransformIncludedColumn(PEGTransformer &transformer, cons
 		result.opclass = std::move(index_opclass->name);
 		result.opclass_options = std::move(index_opclass->options);
 	} else {
-		result.opclass = "included";
+		result.opclass = CreateIndexInfo::kIncludedOpclass;
 		result.opclass_options = case_insensitive_map_t<Value>();
 	}
 	return result;

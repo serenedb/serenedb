@@ -97,6 +97,13 @@ std::unique_ptr<LogicalOperator> PostgresCatalog::BindCreateIndex(Binder &binder
 		expressions.push_back(index_binder.Bind(expr));
 	}
 
+	for (auto &expr : create_index_info->parsed_expressions) {
+		ExpressionBinder::QualifyColumnNames(binder, expr);
+	}
+	if (create_index_info->where_clause) {
+		ExpressionBinder::QualifyColumnNames(binder, create_index_info->where_clause);
+	}
+
 	auto &get = plan->Cast<LogicalGet>();
 	index_binder.InitCreateIndexInfo(get, *create_index_info);
 

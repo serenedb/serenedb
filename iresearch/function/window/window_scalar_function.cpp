@@ -134,6 +134,9 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	//	Finalize the states
 	auto finalize = aggr.function.GetCallbacks().GetStateFinalizeCallback();
 	finalize(statev, aggr_bind_info, result, count, 0);
+	if (!arena_allocator.IsEmpty()) {
+		result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(arena_allocator)));
+	}
 }
 
 void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {

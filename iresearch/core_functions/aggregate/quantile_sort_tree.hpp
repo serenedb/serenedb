@@ -225,7 +225,7 @@ struct QuantileInterpolator<true> {
 			}
 		}();
 
-		return MaxValue<idx_t>(1, n - floored) - 1;
+		return std::max<idx_t>(1, n - floored) - 1;
 	}
 
 	QuantileInterpolator(const QuantileValue &q, const idx_t n_p, bool desc_p)
@@ -303,8 +303,8 @@ public:
 		if (filtered) {
 			included = irs::RankBitVector(rows);
 		}
-		const auto threads = MaxValue<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
-		const auto sinks = MinValue(threads, MaxValue<idx_t>(inputs.ChunkCount() / kSinkChunks, 1));
+		const auto threads = std::max<idx_t>(TaskScheduler::QueryThreads(partition.context.client), 1);
+		const auto sinks = std::min(threads, std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1));
 		for (idx_t sink = 0; sink < sinks; ++sink) {
 			slots.push_back(GetLocalState(partition.context));
 		}
@@ -463,7 +463,7 @@ private:
 	                  std::unique_ptr<E[]> &scratch) {
 		const auto count = wavelet.Size();
 		const auto begin = task.chunk * kBuildChunk;
-		const auto end = MinValue<idx_t>(begin + kBuildChunk, count);
+		const auto end = std::min<idx_t>(begin + kBuildChunk, count);
 		auto current = task.level % 2 ? scratch.get() : ranks.get();
 		switch (task.stage) {
 		case BuildStage::SCATTER:

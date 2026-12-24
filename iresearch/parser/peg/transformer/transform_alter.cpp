@@ -365,7 +365,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(PEGTra
 		auto &set_info = alter_index_alter->Cast<SetTableOptionsInfo>();
 		case_insensitive_map_t<Value> options;
 		for (auto &option : set_info.table_options) {
-			options.emplace(option.first, option.second->Cast<ConstantExpression>().GetLiteral().ToValue());
+			options.emplace(option.first, ConstantOptionValue(*option.second, "Alter index"));
 		}
 		return std::make_unique<SetIndexOptionsInfo>(data, std::move(options));
 	}

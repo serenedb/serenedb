@@ -54,7 +54,7 @@ ParsedGrammarRule ParsedGrammar::ParseSingleRule(const std::string &rule_definit
 }
 
 static void RegisterText(StringHeap &string_heap, PEGExpression &expression) {
-	expression.text = string_heap.AddString(expression.text);
+	expression.text = string_heap.CopyString(expression.text);
 	for (auto &child : expression.children) {
 		RegisterText(string_heap, child);
 	}
@@ -63,7 +63,7 @@ static void RegisterText(StringHeap &string_heap, PEGExpression &expression) {
 void ParsedGrammar::RegisterStrings(PEGRule &rule) {
 	string_map_t<idx_t> parameters;
 	for (auto &entry : rule.parameters) {
-		parameters.emplace(string_heap.AddString(entry.first), entry.second);
+		parameters.emplace(string_heap.CopyString(entry.first), entry.second);
 	}
 	rule.parameters = std::move(parameters);
 	RegisterText(string_heap, rule.expression);

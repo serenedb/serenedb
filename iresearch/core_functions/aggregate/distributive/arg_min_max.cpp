@@ -56,7 +56,7 @@ inline void ArgMinMaxReadValue(Vector &result, T &arg, T &target) {
 
 template <>
 inline void ArgMinMaxReadValue(Vector &result, string_t &arg, string_t &target) {
-	target = StringVector::AddStringOrBlob(result, arg);
+	target = StringVector::CopyBlob(result, arg);
 }
 
 //! The aggregate state of arg_min/arg_max is nullable on two levels: the state itself is NULL when no row has been

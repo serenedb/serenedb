@@ -422,7 +422,7 @@ public:
 		if (approved_tuple_count == 0) {
 			return 0;
 		}
-		const auto capacity = MaxValue<idx_t>(approved_tuple_count, STANDARD_VECTOR_SIZE);
+		const auto capacity = std::max<idx_t>(approved_tuple_count, STANDARD_VECTOR_SIZE);
 		if (result_sel.Capacity() < approved_tuple_count) {
 			result_sel.Initialize(capacity);
 			merge_sel.Initialize(capacity);
@@ -457,7 +457,7 @@ public:
 			while (left < result_count || right < child_count) {
 				auto left_index = left < result_count ? result_sel.get_index(left) : scan_count;
 				auto right_index = right < child_count ? child_sel.get_index(right) : scan_count;
-				auto index = MinValue(left_index, right_index);
+				auto index = std::min(left_index, right_index);
 				merge_sel.set_index(merged_count++, index);
 				left += left_index == index;
 				right += right_index == index;
@@ -560,7 +560,7 @@ private:
 		const auto validity = FlatVector::Validity(vector).GetData();
 		const auto predicate = constant.GetValueUnsafe<T>();
 		for (idx_t first = 0; first < count; first += 64) {
-			const auto rows = MinValue<idx_t>(64, count - first);
+			const auto rows = std::min<idx_t>(64, count - first);
 			const auto in_rows = rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
 			const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
@@ -767,7 +767,7 @@ private:
 		const auto data = FlatVector::GetData<STORED>(vector);
 		const auto validity = FlatVector::Validity(vector).GetData();
 		for (idx_t first = 0; first < count; first += 64) {
-			const auto rows = MinValue<idx_t>(64, count - first);
+			const auto rows = std::min<idx_t>(64, count - first);
 			const auto in_rows = rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
 			const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
 			const auto dense = rows == 64 && (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);

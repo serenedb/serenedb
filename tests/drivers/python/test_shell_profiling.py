@@ -10,7 +10,7 @@ from shell_harness import ShellTest, shell  # noqa: F401
 def test_profiling_json(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=json;")
+        .statement("SET enable_profiling=json;")
         .statement('CREATE TABLE "foo"("hello world" INT);')
         .statement("""SELECT "hello world", '\r\t\n\b\f\\' FROM "foo";""")
     )

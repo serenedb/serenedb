@@ -21,8 +21,6 @@ Each group of a `bool` query maps onto a condition on the inverted index. In SQL
 | `must_not` | no clause matches | `AND NOT condition`, or [`!!`](../../../reference/sql/functions/search/full-text.md#-a-not) inside one `@@` |
 | `should` | at least `minimum_should_match` clauses match | `(a OR b)`, with [`::min_match(K)`](../../../reference/sql/functions/search/full-text.md#min-match) for a count above one |
 
-SereneDB's Elasticsearch API differs from Elasticsearch on `filter`: a full-text clause there adds to `_score` as it does in `must`. In SQL, `::score(NULL)` keeps it out of the score.
-
 On one column, [`ts_compound(must, must_not, should[, min_should_match])`](../../../reference/sql/functions/search/full-text.md#ts_compound) packs the `must`, `must_not` and `should` groups into a single `@@` match.
 
 ## Sample data
@@ -59,7 +57,7 @@ curl -s -u postgres: -X POST http://127.0.0.1:9200/articles/_bulk \
 EOF
 ```
 
-The SQL examples use a table with the same rows. Its inverted index covers every column, and the `title` dictionary analyzes text as the Elasticsearch API does, so a query scores the same in both:
+The SQL examples use a table with the same rows. Its inverted index covers every column, and the `title` dictionary analyzes text as the Elasticsearch API does, so a query ranks the same in both:
 
 <details>
 <summary>Schema and sample data for SQL</summary>
@@ -87,10 +85,10 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ```
 
 ```json
-{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":0.11318076,"hits":[{"_index":"articles","_id":"2","_score":0.11318076},{"_index":"articles","_id":"5","_score":0.11318076}]}}
+{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":0.24899766,"hits":[{"_index":"articles","_id":"2","_score":0.24899766},{"_index":"articles","_id":"5","_score":0.24899766}]}}
 ```
 
-In SQL, `must` is the `@@` match, `filter` is the tag condition under `::score(NULL)` and `must_not` is `NOT`. `NOT` leaves out the rows whose column is NULL, which `must_not` keeps: `(NOT title @@ 'hybrid' OR title IS NULL)` keeps them too. The scores are the `_score` values of the response above, rounded:
+In SQL, `must` is the `@@` match, `filter` is the tag condition under `::score(NULL)` and `must_not` is `NOT`. `NOT` leaves out the rows whose column is NULL, which `must_not` keeps: `(NOT title @@ 'hybrid' OR title IS NULL)` keeps them too. Its scores are the `_score` values of the response above, divided by 2.2 and rounded, since Elasticsearch multiplies every BM25 score by 2.2:
 
 <SqlLogicTest id="get-started/migration/elasticsearch/bool-query/must_filter_must_not" />
 
@@ -121,7 +119,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ```
 
 ```json
-{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":0.72295254,"hits":[{"_index":"articles","_id":"2","_score":0.72295254},{"_index":"articles","_id":"3","_score":0.4043823}]}}
+{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":1.5904956,"hits":[{"_index":"articles","_id":"2","_score":1.5904956},{"_index":"articles","_id":"3","_score":0.88964105}]}}
 ```
 
 In SQL, the `should` group is an `OR`, and the date range is a `filter` under `::score(NULL)`:
@@ -131,9 +129,8 @@ In SQL, the `should` group is an `OR`, and the date range is a `filter` under `:
 On the Elasticsearch API, `should` clauses follow these rules:
 
 - Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
-- With `must` or `filter`, `should` clauses are ignored unless `minimum_should_match` is `1`.
-- `minimum_should_match` takes the integers `0` and `1`.
-- A `should` group holds either full-text clauses or other clauses, not both, unless it is ignored.
+- With `must` or `filter`, `should` clauses only add to the score unless `minimum_should_match` is above `0`. In SQL, `AND (condition OR TRUE)` does the same.
+- `minimum_should_match` takes a number, a percentage or conditions, as in Elasticsearch.
 
 A `bool` query with only `should` clauses, such as `tag` is `vector` or `views` is at least 200, is a plain `OR` in SQL:
 
@@ -157,16 +154,16 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 ```
 
 ```json
-{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":1.0,"hits":[{"_index":"articles","_id":"1","_score":1.0},{"_index":"articles","_id":"6","_score":1.0}]}}
+{...,"hits":{"total":{"value":2,"relation":"eq"},"max_score":1.0296195,"hits":[{"_index":"articles","_id":"1","_score":1.0296195},{"_index":"articles","_id":"6","_score":1.0296195}]}}
 ```
 
 In SQL, a nested `bool` query is a parenthesized condition:
 
 <SqlLogicTest id="get-started/migration/elasticsearch/bool-query/nested" />
 
-## Options that need SQL
+<a id="options-that-need-sql"></a>
 
-The Elasticsearch API answers `400` to the `bool` options below. SQL expresses each of them:
+## Other options in SQL
 
 | `bool` option | SQL |
 |---|---|
@@ -189,7 +186,7 @@ A full-text match or a `db` tag. The tag branch is under `::score(NULL)`, so the
 
 ## Querying an index the API created
 
-An index the Elasticsearch API created is the table `es.<index>`, and its `text` fields are in the inverted index `es."<index>$text"` ([Indices in SQL](../../../integrations/elasticsearch-api.md#indices-in-sql)). The first query of this page runs against it directly and returns the `_score` values of the `_search` response:
+An index the Elasticsearch API created is the table `es.<index>`, and its `text` fields are in the inverted index `es."<index>$text"` ([Indices in SQL](../../../integrations/elasticsearch-api.md#indices-in-sql)). The first query of this page runs against it directly and returns the `_score` values of the `_search` response divided by 2.2:
 
 ```sql
 SELECT

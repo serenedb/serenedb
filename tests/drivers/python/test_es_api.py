@@ -1745,6 +1745,14 @@ def test_search_bool(conn, corpus):
     ({"should": FOX, "filter": SINCE_1950}, ["2", "3"]),
     ({"should": DOG, "filter": SINCE_1950, "minimum_should_match": 1}, ["2"]),
     ({"should": [], "minimum_should_match": 0}, ["1", "2", "3"]),
+    ({"should": [FOX, VERNE], "minimum_should_match": 0}, ["1", "3"]),
+    ({"should": [FOX, DOG], "minimum_should_match": 2}, []),
+    ({"should": [FOX, DOG, SINCE_1950], "minimum_should_match": "75%"}, ["2"]),
+    ({"should": [FOX, DOG, SINCE_1950], "minimum_should_match": None},
+     ["1", "2", "3"]),
+    ({"must": SINCE_1950, "minimum_should_match": 1}, []),
+    ({"must_not": {"bool": {"should": [FOX, DOG, SINCE_1950],
+                            "minimum_should_match": 2}}}, ["1", "3"]),
     ({"should": [FOX, UNMAPPED]}, ["1"]),
     ({"should": [UNMAPPED, VERNE]}, ["3"]),
     ({"should": UNMAPPED}, []),
@@ -2024,12 +2032,6 @@ def test_search_sees_a_written_document_at_once(conn, corpus):
 def test_search_errors(conn, corpus):
     cases = [
         ({"query": {"fuzzy": {"title": "x"}}}, "illegal_argument_exception"),
-        ({"query": {"bool": {"should": [{"match": {"title": "fox"}},
-                                        {"term": {"author": "aesop"}}]}}},
-         "illegal_argument_exception"),
-        ({"query": {"bool": {"should": [FOX, VERNE],
-                             "minimum_should_match": 0}}},
-         "illegal_argument_exception"),
         ({"size": 20000}, "illegal_argument_exception"),
         ({"highlight": {}}, "illegal_argument_exception"),
     ]
@@ -2715,7 +2717,9 @@ CLAUSES = [
     ({"wildcard": {"author": {"value": "\u00c9?A",
                               "case_insensitive": True}}}, "5"),
     ({"wildcard": {"author": {"value": "\\ABC", "case_insensitive": True}}}, "1"),
-    ({"wildcard": {"author": {"value": "\\abc", "case_insensitive": True}}}, ""),
+    ({"wildcard": {"author": {"value": "\\abc", "case_insensitive": True}}}, "1"),
+    ({"wildcard": {"title": {"value": "\\fox", "case_insensitive": True}}}, "13"),
+    ({"wildcard": {"title": {"value": "\\Fox", "case_insensitive": True}}}, ""),
     ({"wildcard": {"author": ""}}, ""),
     ({"wildcard": {"title": "fox?*"}}, "3"),
     ({"wildcard": {"title": {"value": "*UIC*", "case_insensitive": True}}}, "1"),
@@ -2724,6 +2728,15 @@ CLAUSES = [
                       "operator": "and"}}, "3"),
     ({"multi_match": {"query": "Abc", "fields": ["author", "unmapped"]}}, "1"),
     ({"multi_match": {"query": "x", "fields": ["unmapped"]}}, ""),
+    ({"multi_match": {"query": "Abc fox", "fields": ["title", "author"]}}, "13"),
+    ({"bool": {"should": [FOX, {"term": {"year": 5}}]}}, "135"),
+    ({"bool": {"must": [FOX, {"term": {"year": 5}}]}}, "1"),
+    ({"bool": {"should": [{"term": {"year": 50}}, {"bool": {"must": [
+        FOX, {"term": {"year": 5}}]}}]}}, "13"),
+    ({"term": {"title": "fox"}}, "13"),
+    ({"term": {"title": "Fox"}}, ""),
+    ({"term": {"title": "brown fox"}}, ""),
+    ({"match_phrase": {"title": "..."}}, ""),
 ]
 
 
@@ -2770,16 +2783,11 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"query": "x", "fields": ["*"]}},
     {"multi_match": {"query": "x", "fields": ["title^x"]}},
     {"multi_match": {"query": "x", "fields": ["author^2"]}},
-    {"multi_match": {"query": "x", "fields": ["title", "author"]}},
     {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
     {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
-    {"bool": {"must_not": {"bool": {"should": [
-        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
-    {"bool": {"must_not": {"bool": {"must": [
-        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}}},
-    {"bool": {"should": [{"term": {"year": 5}}, {"bool": {"must": [
-        {"match": {"title": "fox"}}, {"term": {"year": 5}}]}}]}},
+    {"bool": {"should": [FOX], "minimum_should_match": "x"}},
+    {"bool": {"should": [FOX], "minimum_should_match": 1.5}},
 ])
 def test_clauses_refuse(conn, clauses, query):
     status, body = _search(conn, clauses, {"query": query})
@@ -2842,6 +2850,194 @@ def test_multi_match_scores(conn):
         assert scores({"terms": {"t": ["fox", "quick"]}}) == {"1": 1.0, "3": 1.0}
     finally:
         _request(conn, "DELETE", f"/{name}")
+
+
+SCORE_DOCS = [
+    {"t": "quick brown fox", "u": "red", "k": "a", "n": 1, "b": True},
+    {"t": "quick quick dog", "k": "b", "n": 2, "b": False},
+    {"t": "lazy brown dog", "u": "red fox", "k": "a", "n": 3},
+    {"u": "only", "k": "c", "n": 4},
+    {"t": "fox"},
+]
+
+# what Elasticsearch 9.6.0 answers
+SCORES = [
+    ({"bool": {"must": {"match": {"t": "fox"}},
+               "should": [{"match": {"t": "dog"}},
+                          {"match": {"u": "red"}},
+                          {"range": {"n": {"gte": 2}}}]}},
+     {"1": 1.1642727, "5": 0.9186288}),
+    ({"bool": {"filter": {"range": {"n": {"gte": 2}}},
+               "should": [{"match": {"t": "dog"}},
+                          {"match": {"u": "red"}}]}},
+     {"2": 0.6407243, "3": 1.030916, "4": 0.0}),
+    ({"bool": {"must": [{"match": {"t": "brown"}}],
+               "should": [{"term": {"k": "a"}}]}},
+     {"1": 1.3338714, "3": 1.3338714}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "dog"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": 2}},
+     {"1": 1.2814486, "3": 1.2814486}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "dog"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": "-1"}},
+     {"1": 1.2814486, "3": 1.2814486}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "dog"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": "67%"}},
+     {"1": 1.2814486, "3": 1.2814486}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "dog"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": "2<75%"}},
+     {"1": 1.2814486, "3": 1.2814486}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "dog"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": "-30%"}},
+     {}),
+    ({"bool": {"must": {"match": {"t": "fox"}},
+               "should": [{"match": {"t": "dog"}}],
+               "minimum_should_match": 2}},
+     {}),
+    ({"bool": {"must": {"match": {"t": "fox"}}, "minimum_should_match": 1}},
+     {}),
+    ({"bool": {"should": [{"match": {"t": "quick dog"}},
+                          {"match": {"u": "red"}},
+                          {"match": {"t": "brown"}}],
+               "minimum_should_match": 2}},
+     {"1": 1.804997, "3": 1.6716403}),
+    ({"bool": {"must": [{"match": {"t": "brown"}}],
+               "should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "fox"}}]}},
+     {"1": 1.9221729, "3": 0.6407243}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"match": {"t": "fox"}}]}},
+     {"1": 1.2814486, "5": 1.8372576}),
+    ({"bool": {"should": [{"range": {"n": {"gte": 2}}},
+                          {"exists": {"field": "u"}}]}},
+     {"1": 1.0, "2": 1.0, "3": 2.0, "4": 2.0}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"range": {"n": {"gte": 2}}},
+                          {"term": {"k": "a"}}]}},
+     {"1": 1.3338714, "2": 1.0, "3": 1.6931472, "4": 1.0, "5": 0.9186288}),
+    ({"bool": {"should": [{"match": {"t": "fox"}},
+                          {"bool": {"must": [{"match": {"t": "brown"}}],
+                                    "filter": [{"term": {"k": "a"}}]}}]}},
+     {"1": 1.2814486, "3": 0.6407243, "5": 0.9186288}),
+    ({"bool": {"filter": {"match": {"t": "fox"}}}},
+     {"1": 0.0, "5": 0.0}),
+    ({"bool": {"filter": {"match": {"t": "fox"}},
+               "must": {"match": {"t": "brown"}}}},
+     {"1": 0.6407243}),
+    ({"bool": {"filter": [{"bool": {"must": [{"match": {"t": "fox"}},
+                                             {"range": {"n": {"gte": 2}}}],
+                                    "should": [{"match": {"t": "dog"}}]}}],
+               "must": {"range": {"n": {"gte": 2}}}}},
+     {}),
+    ({"bool": {"must": {"match": {"t": "brown"}},
+               "must_not": [{"match": {"t": "dog"}}]}},
+     {"1": 0.6407243}),
+    ({"bool": {"must_not": [{"match": {"t": "dog"}}]}},
+     {"1": 0.0, "4": 0.0, "5": 0.0}),
+    ({"bool": {"must_not": [{"bool": {"must_not": [{"match": {"t": "fox"}}]}}]}},
+     {"1": 0.0, "5": 0.0}),
+    ({"bool": {"must": [{"match": {"t": "brown"}}],
+               "must_not": [{"bool": {"must_not": [{"match": {"t": "fox"}}]}}]}},
+     {"1": 0.6407243}),
+    ({"bool": {"must": [{"match": {"u": "red"}}],
+               "must_not": [{"exists": {"field": "t"}}]}},
+     {}),
+    ({"bool": {"should": [{"match": {"u": "only"}},
+                          {"range": {"n": {"gte": 2}}}],
+               "must_not": [{"exists": {"field": "t"}}]}},
+     {"4": 2.0925694}),
+    ({"bool": {"must": [{"bool": {"should": [{"match": {"t": "fox"}},
+                                             {"match": {"t": "dog"}}]}},
+                        {"match_all": {}}],
+               "must_not": [{"bool": {"should": [{"match": {"t": "fox"}},
+                                                 {"term": {"k": "a"}},
+                                                 {"range": {"n": {"gte": 2}}}],
+                                      "minimum_should_match": 2}}]}},
+     {"2": 1.6407243, "5": 1.9186288}),
+    ({"match": {"t": "fox fox"}},
+     {"1": 1.2814486, "5": 1.8372576}),
+    ({"match": {"t": "quick dog quick Quick"}},
+     {"1": 1.9221733, "2": 3.34769, "3": 0.6407243}),
+    ({"match": {"t": {"query": "dog quick dog", "operator": "and"}}},
+     {"2": 2.1837704}),
+    ({"multi_match": {"query": "fox a", "fields": ["t", "k"]}},
+     {"1": 0.6407243, "5": 0.9186288}),
+    ({"multi_match": {"query": "red red fox", "fields": ["t", "u^3"]}},
+     {"1": 3.1412902, "3": 4.78397, "5": 0.9186288}),
+    ({"match_phrase": {"t": "quick quick"}},
+     {"2": 1.2814486}),
+    ({"match_phrase": {"t": "..."}},
+     {}),
+    ({"match": {"t": "..."}},
+     {}),
+    ({"term": {"t": "quick"}},
+     {"1": 0.6407243, "2": 0.9023218}),
+    ({"term": {"t": "Quick"}},
+     {}),
+    ({"term": {"t": "quick brown"}},
+     {}),
+    ({"term": {"t": ""}},
+     {}),
+    ({"bool": {"must": [{"match": {"t": "fox"}},
+                        {"range": {"n": {"gte": 2}}}]}},
+     {}),
+    ({"bool": {"must": [{"match_all": {}}, {"range": {"n": {"gte": 2}}}]}},
+     {"2": 2.0, "3": 2.0, "4": 2.0}),
+    ({"bool": {}},
+     {"1": 1.0, "2": 1.0, "3": 1.0, "4": 1.0, "5": 1.0}),
+]
+
+
+@pytest.fixture(scope="module")
+def score_index():
+    import http.client
+
+    conn = http.client.HTTPConnection(HOST, PORT, timeout=30)
+    _authorize(conn)
+    name = "drv_es_scores"
+    _request(conn, "DELETE", f"/{name}")
+    status, body = _request(conn, "PUT", f"/{name}", {"mappings": {
+        "properties": {"t": {"type": "text"}, "u": {"type": "text"},
+                       "k": {"type": "keyword"}, "n": {"type": "long"},
+                       "b": {"type": "boolean"}}}})
+    assert status == 200, body
+    payload = "".join(
+        json.dumps({"index": {"_id": str(key)}}) + "\n" + json.dumps(doc) + "\n"
+        for key, doc in enumerate(SCORE_DOCS, 1))
+    status, body = _bulk(conn, name, payload, refresh=True)
+    assert status == 200 and not body["errors"], body
+    yield name
+    _request(conn, "DELETE", f"/{name}")
+
+
+@pytest.mark.parametrize("query, expected", SCORES)
+def test_scores(conn, score_index, query, expected):
+    status, body = _search(conn, score_index, {"query": query, "explain": True})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    assert {h["_id"]: h["_score"] for h in hits} == pytest.approx(
+        expected, rel=2e-5)
+    assert [h["_score"] for h in hits] == sorted(
+        (h["_score"] for h in hits), reverse=True)
+    for hit in hits:
+        assert hit["_explanation"]["value"] == pytest.approx(hit["_score"])
+        status, body = _request(
+            conn, "POST", f"/{score_index}/_explain/{hit['_id']}",
+            {"query": query})
+        assert status == 200, body
+        assert body["explanation"]["value"] == pytest.approx(hit["_score"])
+    status, body = _request(conn, "POST", f"/{score_index}/_count",
+                            {"query": query})
+    assert body["count"] == len(expected)
 
 
 # --- _source filtering -------------------------------------------------------

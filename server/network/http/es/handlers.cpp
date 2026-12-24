@@ -100,12 +100,39 @@ void AppendScore(sdb::utils::JsonBuilder& sb, float score) {
   char buffer[irs::pg::kNumberStrMaxLen];
   const auto* end =
     duckdb::NumberText::WriteFloat<duckdb::NumberText::Postgres>(score, buffer);
-  sb.AppendRaw(std::string_view{buffer, static_cast<size_t>(end - buffer)});
+  const std::string_view text{buffer, static_cast<size_t>(end - buffer)};
+  sb.AppendRaw(text);
+  if (absl::c_all_of(text, absl::ascii_isdigit)) {
+    sb.AppendRaw(".0");
+  }
 }
 
-constexpr std::string_view kConstantExplanation =
-  R"({"value":1.0,"description":"constant score, the query has no )"
-  R"(full-text clause","details":[]})";
+void AppendConstantExplanation(sdb::utils::JsonBuilder& sb, float score) {
+  sb.AppendRaw(R"({"value":)");
+  AppendScore(sb, score);
+  sb.AppendRaw(
+    R"(,"description":"score of the clauses without full text","details":[]})");
+}
+
+// text explains the full-text clauses; empty = there are none.
+void AppendExplanation(sdb::utils::JsonBuilder& sb, std::string_view text,
+                       float score, float constant) {
+  if (text.empty()) {
+    AppendConstantExplanation(sb, constant);
+    return;
+  }
+  if (constant == 0) {
+    sb.AppendRaw(text);
+    return;
+  }
+  sb.AppendRaw(R"({"value":)");
+  AppendScore(sb, score);
+  sb.AppendRaw(R"(,"description":"sum of:","details":[)");
+  sb.AppendRaw(text);
+  sb.AppendRaw(",");
+  AppendConstantExplanation(sb, constant);
+  sb.AppendRaw("]}");
+}
 
 using connector::EsAction;
 using connector::EsBulkInput;
@@ -565,6 +592,27 @@ std::string SearchRelation(std::string_view index, const SearchRequest& spec) {
            : absl::StrCat("\"es\".", SqlIdentifier(index));
 }
 
+// The score of a row of the relation, called t, without spec.score.
+std::string ScoreSql(const SearchRequest& spec) {
+  if (spec.score_sql.empty()) {
+    return "BM25(t.tableoid)";
+  }
+  return absl::StrCat("(", spec.ranks ? "BM25(t.tableoid) + " : "",
+                      spec.score_sql, ")::FLOAT");
+}
+
+// Conditions joined with AND; empty ones are left out.
+std::string WhereSql(std::initializer_list<std::string_view> conditions) {
+  std::string sql;
+  for (const auto condition : conditions) {
+    if (!condition.empty()) {
+      absl::StrAppend(&sql, sql.empty() ? " WHERE " : " AND ", "(", condition,
+                      ")");
+    }
+  }
+  return sql;
+}
+
 // A wildcard index pattern resolves against nothing here (no pattern
 // support yet); like ES with allow_no_indices, that is an empty 200 without
 // executing the query (rally telemetry searches .ml-anomalies-* this way).
@@ -924,10 +972,8 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
   }
 
   const auto relation = SearchRelation(index, spec);
-  std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
-  if (!spec.where.empty()) {
-    absl::StrAppend(&count_sql, " WHERE ", spec.where);
-  }
+  const auto count_sql =
+    absl::StrCat("SELECT count(*) FROM ", relation, WhereSql({spec.where}));
   auto count_result = co_await RunSql(ctx, count_sql, writer, index);
   if (!count_result) {
     co_return {};
@@ -968,6 +1014,7 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
   if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
     co_return {};
   }
+  spec.index = index;
   // The body overrides URL params; no body = match_all.
   if (!ParseSearchBody(body, fields, spec, writer)) {
     co_return {};
@@ -981,33 +1028,36 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
 
   const auto relation = SearchRelation(index, spec);
   // Relevance order: real BM25 over the index scan (pushes TopK down);
-  // explicit field sorts render null scores like ES.
-  const bool relevance = spec.uses_match && spec.order_by.empty();
+  // explicit field sorts render null scores like ES. A score all hits share
+  // needs no order.
+  const bool varies = spec.ranks || !spec.score_sql.empty();
+  const bool relevance = varies && spec.order_by.empty();
   // Query-then-fetch, like ES: rank by score/sort WITHOUT projecting
   // _source (TOP_N sits above the scan, so projecting _source here would
   // materialize the stored doc for EVERY match before the limit prunes --
   // seconds for a common term). _source is fetched for the final page only.
-  const bool explains = spec.explain && spec.uses_match;
+  const bool explains = spec.explain && varies;
   std::string sql = "SELECT \"_id\"";
   const duckdb::idx_t sort_base = 1;
   for (const auto& field : spec.sort_fields) {
     absl::StrAppend(&sql, ", ", field.column);
   }
-  if (relevance) {
-    absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_score\"");
-  } else if (explains) {
-    absl::StrAppend(&sql, ", BM25(t.tableoid) AS \"_explained_score\"");
+  if (relevance || explains) {
+    absl::StrAppend(&sql, ", ", ScoreSql(spec),
+                    relevance ? " AS \"_score\"" : " AS \"_explained_score\"");
   }
   if (explains) {
     absl::StrAppend(
-      &sql, ", ts_explain_json(ts_explain(t.tableoid)) AS \"_explanation\"");
+      &sql, ", ", spec.ranks ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
+      " AS \"_explanation\", (",
+      spec.score_sql.empty() ? "0" : std::string_view{spec.score_sql},
+      ")::FLOAT AS \"_constant\"");
   }
-  absl::StrAppend(&sql, " FROM ", relation, " AS t");
-  if (!spec.where.empty() || !spec.after.empty()) {
-    absl::StrAppend(&sql, " WHERE ", spec.where,
-                    spec.where.empty() || spec.after.empty() ? "" : " AND ",
-                    spec.after);
-  }
+  absl::StrAppend(
+    &sql, " FROM ", relation, " AS t",
+    WhereSql({spec.where,
+              relevance || explains ? std::string_view{spec.optional} : "",
+              spec.after}));
   if (relevance) {
     absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
   } else if (!spec.order_by.empty()) {
@@ -1040,10 +1090,8 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
   int64_t total = spec.from + static_cast<int64_t>(rows);
   if (!spec.after.empty() || static_cast<int64_t>(rows) == spec.size ||
       (rows == 0 && spec.from > 0)) {
-    std::string count_sql = absl::StrCat("SELECT count(*) FROM ", relation);
-    if (!spec.where.empty()) {
-      absl::StrAppend(&count_sql, " WHERE ", spec.where);
-    }
+    const auto count_sql = absl::StrCat("SELECT count(*) FROM ", relation,
+                                        " AS t", WhereSql({spec.where}));
     auto count_result = co_await RunSql(ctx, count_sql, writer, index);
     if (!count_result) {
       co_return {};
@@ -1051,16 +1099,21 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
     total = ColumnValues<int64_t>(*count_result, 0).front();
   }
 
-  // Filter-only queries score a constant 1.0; field sorts render null
-  // scores like ES.
   const bool scored = spec.order_by.empty();
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
-  const auto scores = relevance ? ColumnValues<float>(*result, score_column)
-                                : std::vector<float>{};
+  auto scores = relevance || explains
+                  ? ColumnValues<float>(*result, score_column)
+                  : std::vector<float>(rows);
   std::optional<ColumnTexts> explanations;
+  std::vector<float> constants(rows);
   if (explains) {
     explanations.emplace(*result, explanation_column, CellText::kSqlText);
+    constants = ColumnValues<float>(*result, explanation_column + 1);
+  }
+  for (size_t i = 0; i < rows; ++i) {
+    scores[i] = static_cast<float>(scores[i] + spec.score);
+    constants[i] = static_cast<float>(constants[i] + spec.score);
   }
   std::vector<ColumnTexts> sorts;
   sorts.reserve(spec.sort_fields.size());
@@ -1085,10 +1138,8 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
   sb.AppendRaw(",\"max_score\":");
   if (rows == 0 || !scored) {
     sb.AppendRaw("null");
-  } else if (relevance) {
-    AppendScore(sb, scores[0]);
   } else {
-    sb.AppendRaw("1.0");
+    AppendScore(sb, scores[0]);
   }
   sb.AppendRaw(",\"hits\":[");
   for (duckdb::idx_t row = 0; row < rows; ++row) {
@@ -1102,18 +1153,14 @@ yaclib::Task<> RunSearch(RequestContext& ctx, const HttpRequest& request,
     sb.AppendRaw(",\"_score\":");
     if (!scored) {
       sb.AppendRaw("null");
-    } else if (relevance) {
-      AppendScore(sb, scores[row]);
     } else {
-      sb.AppendRaw("1.0");
+      AppendScore(sb, scores[row]);
     }
     if (spec.explain) {
       sb.AppendRaw(",\"_explanation\":");
-      if (explanations) {
-        sb.AppendRaw((*explanations)[row]);
-      } else {
-        sb.AppendRaw(kConstantExplanation);
-      }
+      AppendExplanation(
+        sb, explanations ? (*explanations)[row] : std::string_view{},
+        scores[row], constants[row]);
     }
     if (spec.source.fetch) {
       sb.AppendRaw(",\"_source\":");
@@ -1337,15 +1384,13 @@ class CountHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec;
+    SearchRequest spec{.index = std::string{index}};
     if (!ParseCountBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
-    auto sql =
-      absl::StrCat("SELECT count(*) FROM ", SearchRelation(index, spec));
-    if (!spec.where.empty()) {
-      absl::StrAppend(&sql, " WHERE ", spec.where);
-    }
+    const auto sql =
+      absl::StrCat("SELECT count(*) FROM ", SearchRelation(index, spec),
+                   WhereSql({spec.where}));
     auto result = co_await RunSql(ctx, sql, writer, index);
     if (!result) {
       co_return {};
@@ -1416,7 +1461,7 @@ class DeleteByQueryHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec;
+    SearchRequest spec{.index = std::string{index}};
     std::optional<int64_t> body_max_docs;
     if (!ParseDeleteBody(FlattenBody(request.body), fields, spec, body_max_docs,
                          writer)) {
@@ -1437,8 +1482,7 @@ class DeleteByQueryHandler final : public HttpHandler {
       co_return {};
     }
 
-    const auto where =
-      spec.where.empty() ? std::string{} : absl::StrCat(" WHERE ", spec.where);
+    const auto where = WhereSql({spec.where});
     auto sql = absl::StrCat("DELETE FROM \"es\".", SqlIdentifier(index));
     if (spec.uses_match || max_docs) {
       absl::StrAppend(&sql, " WHERE \"_id\" IN (SELECT \"_id\" FROM ",
@@ -1492,23 +1536,22 @@ class ExplainHandler final : public HttpHandler {
     if (!co_await FetchFieldTypes(ctx, index, fields, writer)) {
       co_return {};
     }
-    SearchRequest spec;
+    SearchRequest spec{.index = std::string{index}};
     if (!ParseExplainBody(FlattenBody(request.body), fields, spec, writer)) {
       co_return {};
     }
     const auto key = SqlLiteral(id);
-    auto sql = absl::StrCat(
-      "SELECT m.hit FROM \"es\".", SqlIdentifier(index),
+    const bool varies = spec.ranks || !spec.score_sql.empty();
+    const auto sql = absl::StrCat(
+      "SELECT m.* FROM \"es\".", SqlIdentifier(index),
       " AS d LEFT JOIN (SELECT ",
-      spec.uses_match
-        ? "BM25(t.tableoid), ts_explain_json(ts_explain(t.tableoid))"
-        : "TRUE",
-      " AS hit FROM ", SearchRelation(index, spec),
-      " AS t WHERE \"_id\" = ", key);
-    if (!spec.where.empty()) {
-      absl::StrAppend(&sql, " AND (", spec.where, ")");
-    }
-    absl::StrAppend(&sql, ") AS m ON TRUE WHERE d.\"_id\" = ", key);
+      spec.ranks ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
+      " AS \"_explanation\", ", varies ? ScoreSql(spec) : "0::FLOAT",
+      " AS \"_score\", (",
+      spec.score_sql.empty() ? "0" : std::string_view{spec.score_sql},
+      ")::FLOAT AS \"_constant\" FROM ", SearchRelation(index, spec), " AS t",
+      WhereSql({absl::StrCat("\"_id\" = ", key), spec.where, spec.optional}),
+      ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await RunSql(ctx, sql, writer, index);
     if (!result) {
       co_return {};
@@ -1530,7 +1573,11 @@ class ExplainHandler final : public HttpHandler {
                    R"("details":[]}})");
     } else {
       sb.AppendRaw(R"(,"matched":true,"explanation":)");
-      sb.AppendRaw(spec.uses_match ? hit[0] : kConstantExplanation);
+      const auto add = [&](size_t column) {
+        return static_cast<float>(ColumnValues<float>(*result, column).front() +
+                                  spec.score);
+      };
+      AppendExplanation(sb, hit[0], add(1), add(2));
       sb.AppendRaw("}");
     }
     WriteJson(writer, HttpStatus::Ok, std::string_view{sb.View()});

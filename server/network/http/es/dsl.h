@@ -70,19 +70,18 @@ struct SortField {
   duckdb::LogicalTypeId as;
 };
 
-// A parsed _search/_count request body, translated to SQL fragments. The
-// query subset: match_all, match (operator and/or), match_phrase, term,
-// range, bool (must/filter/should/must_not, minimum_should_match 0/1); plus
-// size, from, sort, _source and flat aggs (terms, date_histogram,
-// min/max/avg/sum/value_count/cardinality).
-//
-// match clauses become @@ ts_tokenize/plainto_tsquery predicates, which only
-// plan on a relation with the inverted index -- the caller must target
-// "<index>$text" when uses_match is set. A should group mixing match and
-// filter clauses is rejected: the planner claims OR groups all-or-nothing,
-// and an unclaimed @@ throws at runtime.
+// A parsed _search/_count request body, translated to SQL fragments. Full-text
+// clauses become @@ predicates, which only plan on a relation with the inverted
+// index: the caller must target "<index>$text" when uses_match is set.
 struct SearchRequest {
-  std::string where;     // translated query, empty = match_all
+  std::string index;  // set by the caller, before it parses a body
+  std::string where;  // translated query, empty = match_all
+  // A condition every row passes, for the scores of optional clauses.
+  std::string optional;
+  // The score of a hit is BM25 where ranks is set, plus score, plus the SQL.
+  std::string score_sql;
+  double score = 1;
+  bool ranks = false;
   std::string order_by;  // full ORDER BY clause, empty = none
   std::string after;     // search_after as a predicate, empty = none
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page

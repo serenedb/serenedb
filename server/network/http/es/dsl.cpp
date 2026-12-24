@@ -24,19 +24,27 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <simdjson.h>
 
 #include <cmath>
+#include <iresearch/analysis/text_tokenizer.hpp>
+#include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 
+#include "connector/functions/es.h"
 #include "connector/functions/es_doc.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"
@@ -192,6 +200,10 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
   return {name, it == fields.end() ? FieldKind::Unmapped : KindOf(it->second)};
 }
 
+std::string FieldSql(const FieldTypes& /*fields*/, std::string_view name) {
+  return SqlIdentifier(name);
+}
+
 struct Operand {
   std::string first;
   std::string last;
@@ -269,23 +281,111 @@ Operand ReadOperand(JsonValue value, const Field& field) {
   }
 }
 
+// What the clauses over columns add to the score of a hit; the full-text ones
+// score in the index.
+struct Score {
+  double constant = 0;
+  // Differs between hits, as SQL.
+  std::string varying;
+  // The rarity of the keyword terms every hit has, as SQL. Reading it takes a
+  // scan, so where it cannot change the order of the hits `flat` stands for it.
+  std::string rarity;
+  double flat = 0;
+
+  bool Empty() const {
+    return constant == 0 && varying.empty() && rarity.empty();
+  }
+};
+
 struct Clause {
   std::string sql;
   bool uses_match = false;
   bool uses_filter = false;
+  // Always true and adds the scores of optional full-text clauses.
+  std::string optional = {};
+  Score score = {};
+  // The index scores the clause.
+  bool ranks = false;
+  // An OR whose branches an OR around it would take for its own.
+  bool open_or = false;
+};
+
+enum class Scoring : uint8_t {
+  Scored,
+  // A filter of a query that scores: the index has to be told not to.
+  Hidden,
+  // Nobody asks for the score.
+  None,
 };
 
 struct Scope {
   const FieldTypes& fields;
+  std::string_view index;
+  Scoring scoring = Scoring::Scored;
   bool negated = false;
-  // An odd number of must_not around the clause: there AND works like OR.
-  bool inverted = false;
+
+  bool Scored() const { return scoring == Scoring::Scored; }
 };
 
 constexpr std::string_view kMatchNone = "FALSE";
 
 // Elasticsearch's BM25 keeps the factor k1 + 1 that Lucene and we leave out.
-constexpr std::string_view kScoreFactor = "2.2";
+constexpr double kScoreFactor = 2.2;
+
+std::string NumberSql(double value) { return absl::StrFormat("%.9g", value); }
+
+std::string TextRelation(std::string_view index) {
+  return absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
+                                   index, connector::kEsTextIndexSuffix)));
+}
+
+void AddTerm(std::string& sum, std::string_view term) {
+  absl::StrAppend(&sum, sum.empty() ? "" : " + ", term);
+}
+
+void AddScore(Score& sum, Score score) {
+  sum.constant += score.constant;
+  sum.flat += score.flat;
+  if (!score.varying.empty()) {
+    AddTerm(sum.varying, score.varying);
+  }
+  if (!score.rarity.empty()) {
+    AddTerm(sum.rarity, score.rarity);
+  }
+}
+
+std::string ScoreSql(const Score& score) {
+  std::string sum;
+  if (score.constant != 0) {
+    sum = NumberSql(score.constant);
+  }
+  for (const std::string_view part : {score.varying, score.rarity}) {
+    if (!part.empty()) {
+      AddTerm(sum, part);
+    }
+  }
+  return sum.empty() ? "0" : sum;
+}
+
+// Only a query that the index scores needs the clauses that must not score kept
+// out of that, and it is known last: these comments mark the places. Their
+// quotes make them comments that no value and no name can contain.
+constexpr std::string_view kUnscored = "/*'\"unscored*/";
+// The index scores a missing field, so a null check has to stay out of it.
+constexpr std::string_view kNullCheck = "/*'\"null*/";
+
+std::string RankedSql(std::string_view sql) {
+  return absl::StrReplaceAll(
+    sql, {{kUnscored, "::score(NULL)"}, {kNullCheck, " IS TRUE"}});
+}
+
+Clause ColumnClause(const Scope& scope, std::string sql) {
+  Clause out{std::move(sql)};
+  if (scope.Scored()) {
+    out.score.constant = 1;
+  }
+  return out;
+}
 
 Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
                    bool uses_match) {
@@ -293,27 +393,122 @@ Clause FieldClause(const Scope& scope, const Field& field, std::string sql,
     return {std::string{kMatchNone}, false};
   }
   if (scope.negated) {
-    absl::StrAppend(&sql, " AND ", SqlIdentifier(field.name), " IS NOT NULL");
+    absl::StrAppend(&sql, " AND ", FieldSql(scope.fields, field.name),
+                    " IS NOT NULL");
   }
-  return {std::move(sql), uses_match};
+  if (!uses_match) {
+    return ColumnClause(scope, std::move(sql));
+  }
+  return {.sql = std::move(sql), .uses_match = true, .ranks = scope.Scored()};
 }
 
-Clause EqualityClause(const Scope& scope, const Field& field,
-                      const Operand& value, std::string_view ts_query) {
-  const auto name = SqlIdentifier(field.name);
-  if (field.kind == FieldKind::Text) {
-    return FieldClause(
-      scope, field,
-      absl::StrCat("(", name, " @@ ", ts_query, "(", value.first, "))::boost(",
-                   kScoreFactor, ")"),
-      /*uses_match=*/true);
+// The one place that knows how a text field is analyzed.
+bool FoldsAccents(const Field& /*field*/) { return true; }
+
+std::vector<std::string> Analyze(const Field& /*field*/,
+                                 std::string_view text) {
+  const auto tokenizer = irs::analysis::TextTokenizer::Make(
+    {}, {.input = duckdb::LogicalTypeId::VARCHAR,
+         .cache = irs::Runtime::Get().Db().GetSharedObjectCache()});
+  irs::ValueAnalyzer analyzer;
+  irs::ValueTokens<> tokens;
+  analyzer.Analyze(*tokenizer, duckdb::string_t::Unsafe(text), tokens);
+  return tokens.terms() | std::views::transform(&duckdb::string_t::GetString) |
+         std::ranges::to<std::vector>();
+}
+
+// A term as the index has it, for clauses that do not analyze it.
+std::string TermLiteral(const Field& field, std::string_view term) {
+  if (field.kind != FieldKind::Text || !FoldsAccents(field) ||
+      absl::c_all_of(term, absl::ascii_isascii)) {
+    return SqlLiteral(term);
+  }
+  using duckdb::text::Normalizer;
+  std::string folded;
+  folded.resize_and_overwrite(
+    Normalizer::StripMarksBound(term.size()),
+    [&](char* out, size_t) { return Normalizer::StripMarks(term, out); });
+  return SqlLiteral(folded);
+}
+
+enum class TextMatch : uint8_t {
+  Any,
+  All,
+  Phrase,
+};
+
+// The engine counts a word once however often the query repeats it, so the
+// repeated ones follow in queries of their own.
+std::string TextQuery(const Field& field, std::string_view text,
+                      TextMatch match, bool scored) {
+  const std::string_view query = match == TextMatch::Phrase ? "ts_phrase("
+                                 : match == TextMatch::All  ? "plainto_tsquery("
+                                                            : "ts_tokenize(";
+  auto sql = absl::StrCat(query, SqlLiteral(text), ")");
+  if (!scored || match == TextMatch::Phrase) {
+    return sql;
+  }
+  auto words = Analyze(field, text);
+  absl::c_sort(words);
+  std::vector<std::string> repeats;
+  size_t seen = 0;
+  for (size_t i = 1; i < words.size(); ++i) {
+    seen = words[i] == words[i - 1] ? seen + 1 : 0;
+    if (seen > repeats.size()) {
+      repeats.emplace_back();
+    }
+    if (seen > 0) {
+      absl::StrAppend(&repeats[seen - 1], repeats[seen - 1].empty() ? "" : " ",
+                      words[i]);
+    }
+  }
+  if (repeats.empty()) {
+    return sql;
+  }
+  for (const auto& repeat : repeats) {
+    absl::StrAppend(&sql, ", ", query, SqlLiteral(repeat), ")");
+  }
+  return absl::StrCat(match == TextMatch::All ? "ts_all([" : "ts_any([", sql,
+                      "])");
+}
+
+std::string BoostSql(const Scope& scope, double boost) {
+  return scope.Scored() || scope.negated
+           ? absl::StrCat("::boost(", NumberSql(boost), ")")
+           : "";
+}
+
+Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
+                  TextMatch match) {
+  if (match == TextMatch::Phrase && Analyze(field, text).empty()) {
+    return {std::string{kMatchNone}};
   }
   return FieldClause(
     scope, field,
+    absl::StrCat("(", FieldSql(scope.fields, field.name), " @@ ",
+                 TextQuery(field, text, match, scope.Scored()), ")",
+                 BoostSql(scope, kScoreFactor)),
+    /*uses_match=*/true);
+}
+
+Clause EqualityClause(const Scope& scope, const Field& field,
+                      const Operand& value) {
+  const auto name = FieldSql(scope.fields, field.name);
+  const auto sql =
     value.first == value.last
       ? absl::StrCat(name, " = ", value.first)
-      : absl::StrCat(name, " BETWEEN ", value.first, " AND ", value.last),
-    /*uses_match=*/false);
+      : absl::StrCat(name, " BETWEEN ", value.first, " AND ", value.last);
+  auto out = FieldClause(scope, field, sql, /*uses_match=*/false);
+  const bool rarity = field.kind == FieldKind::Boolean ||
+                      (field.kind == FieldKind::Keyword && field.name != "_id");
+  if (rarity && scope.Scored()) {
+    out.score = {.rarity = absl::StrCat(
+                   "(SELECT ln(1 + (count(", name, ") - count_if(", sql,
+                   ") + 0.5) / (count_if(", sql, ") + 0.5)) FROM \"es\".",
+                   SqlIdentifier(scope.index), ")"),
+                 .flat = 1};
+  }
+  return out;
 }
 
 Clause TranslateQuery(JsonValue value, const Scope& scope);
@@ -355,19 +550,32 @@ bool IsConjunction(JsonValue value) {
   return op == "and";
 }
 
+// What a clause looks for: a text field takes the text, the others a value.
+struct Needle {
+  Operand operand;
+  std::string text;
+};
+
+Needle ReadNeedle(JsonValue value, const Field& field) {
+  if (field.kind == FieldKind::Text) {
+    return {.text = Text(value, field.name)};
+  }
+  return {.operand = ReadOperand(value, field)};
+}
+
 // {"match": {"field": "text"}} or {"field": {"query": "...", "operator":
 // "and"|"or"}}. operator=or tokenizes with ANY semantics (ts_tokenize),
 // operator=and requires every token (plainto_tsquery); match_phrase is the
 // positional ts_phrase.
 Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   const std::string_view what = phrase ? "match_phrase" : "match";
-  std::optional<Operand> query;
+  std::optional<Needle> query;
   bool conjunction = false;
   const auto field = ReadFieldClause(
     value, what, "query", scope,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key == "query") {
-        query = ReadOperand(param, field);
+        query = ReadNeedle(param, field);
       } else if (key == "operator" && !phrase) {
         conjunction = IsConjunction(param);
       } else {
@@ -378,50 +586,42 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   if (!query) {
     Fail(absl::StrCat("[", what, "] requires a query"));
   }
-  return EqualityClause(scope, field, *query,
-                        phrase        ? "ts_phrase"
-                        : conjunction ? "plainto_tsquery"
-                                      : "ts_tokenize");
+  return field.kind == FieldKind::Text
+           ? TextClause(scope, field, query->text,
+                        phrase        ? TextMatch::Phrase
+                        : conjunction ? TextMatch::All
+                                      : TextMatch::Any)
+           : EqualityClause(scope, field, query->operand);
 }
 
-// {"term": {"field": v}} or {"field": {"value": v}}. A term against a text
-// field is a single-token lookup in the inverted index (the needle passes
-// through the column analyzer, slightly more lenient than ES's unanalyzed
-// term); equality scans of multi-KB text bodies are not an option.
 Clause TranslateTerm(JsonValue value, const Scope& scope) {
-  std::optional<Operand> term;
+  std::optional<Needle> term;
   const auto field = ReadFieldClause(
     value, "term", "value", scope,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key != "value") {
         return false;
       }
-      term = ReadOperand(param, field);
+      term = ReadNeedle(param, field);
       return true;
     });
   if (!term) {
     Fail("[term] requires a value");
   }
-  return EqualityClause(scope, field, *term, "ts_tokenize");
+  if (field.kind != FieldKind::Text) {
+    return EqualityClause(scope, field, term->operand);
+  }
+  return FieldClause(
+    scope, field,
+    absl::StrCat("(", FieldSql(scope.fields, field.name),
+                 " @@ ts_any(ts_tokenize([", TermLiteral(field, term->text),
+                 "], 'keyword')))", BoostSql(scope, kScoreFactor)),
+    /*uses_match=*/true);
 }
 
 constexpr size_t kMaxTerms = 65536;
 
-// A term as the index has it, for clauses that do not analyze it: the analyzer
-// of text fields folds accents.
-std::string TermLiteral(std::string_view term) {
-  if (absl::c_all_of(term, absl::ascii_isascii)) {
-    return SqlLiteral(term);
-  }
-  using duckdb::text::Normalizer;
-  std::string folded;
-  folded.resize_and_overwrite(
-    Normalizer::StripMarksBound(term.size()),
-    [&](char* out, size_t) { return Normalizer::StripMarks(term, out); });
-  return SqlLiteral(folded);
-}
-
-std::string AnyOf(std::string_view name, std::span<const Operand> values) {
+std::string AnyValue(std::string_view name, std::span<const Operand> values) {
   std::vector<std::string_view> exact;
   std::vector<std::string> options;
   for (const auto& value : values) {
@@ -460,7 +660,7 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
     field = FindField(scope.fields, key);
     ForEachElement(body, "terms", [&](JsonValue term) {
       terms.push_back(field->kind == FieldKind::Text
-                        ? ExactOperand(TermLiteral(Text(term, "terms")))
+                        ? ExactOperand(TermLiteral(*field, Text(term, "terms")))
                         : ReadOperand(term, *field));
     });
   }
@@ -484,9 +684,10 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
                             return a.first == b.first && a.last == b.last;
                           }),
               terms.end());
-  const auto name = SqlIdentifier(field->name);
+  const auto name = FieldSql(scope.fields, field->name);
   if (field->kind != FieldKind::Text) {
-    return FieldClause(scope, *field, AnyOf(name, terms), /*uses_match=*/false);
+    return FieldClause(scope, *field, AnyValue(name, terms),
+                       /*uses_match=*/false);
   }
   const auto list =
     absl::StrJoin(terms, ", ", [](std::string* out, const Operand& term) {
@@ -495,8 +696,8 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
   return FieldClause(
     scope, *field,
     absl::StrCat("(", name, " @@ ts_any(ts_tokenize([", list, "], 'keyword')))",
-                 scope.negated || terms.size() == 1 ? "" : "::merge('max')",
-                 scope.negated ? "" : "::score('constant(1)')"),
+                 !scope.Scored() || terms.size() == 1 ? "" : "::merge('max')",
+                 scope.Scored() ? "::score('constant(1)')" : ""),
     /*uses_match=*/true);
 }
 
@@ -514,18 +715,22 @@ Clause TranslateExists(JsonValue value, const Scope& scope) {
     Fail("[exists] must be provided with a [field]", "parsing_exception");
   }
   if (name == "_id") {
-    return {"TRUE"};
+    return ColumnClause(scope, "TRUE");
   }
   if (name.front() == '_' || absl::StrContains(name, '*')) {
     Fail(absl::StrCat("[exists] on [", name, "] is not supported yet"));
   }
-  if (FindField(scope.fields, name).kind == FieldKind::Unmapped) {
+  const auto kind = FindField(scope.fields, name).kind;
+  if (kind == FieldKind::Unmapped) {
     return {std::string{kMatchNone}};
   }
-  return {absl::StrCat(SqlIdentifier(name), " IS NOT NULL")};
+  const bool scores = kind == FieldKind::Text && scope.negated;
+  return ColumnClause(
+    scope, absl::StrCat("(", FieldSql(scope.fields, name), " IS NOT NULL)",
+                        scores ? kNullCheck : ""));
 }
 
-Clause TranslateIds(JsonValue value) {
+Clause TranslateIds(JsonValue value, const Scope& scope) {
   std::vector<std::string> ids;
   const auto add = [&](JsonValue id) {
     const auto text = Text(id, "ids.values");
@@ -550,15 +755,15 @@ Clause TranslateIds(JsonValue value) {
   if (ids.empty()) {
     return {std::string{kMatchNone}};
   }
-  return {absl::StrCat("\"_id\" IN (", absl::StrJoin(ids, ", "), ")")};
+  return ColumnClause(
+    scope, absl::StrCat("\"_id\" IN (", absl::StrJoin(ids, ", "), ")"));
 }
 
 struct PatternSyntax {
   std::string_view any_run;
   std::string_view any_one;
   std::string (*literal)(char c);
-  // Around an escaped character, whose case counts in any case, as in
-  // Elasticsearch.
+  // Around an escaped character: Elasticsearch keeps its case on text fields.
   std::string_view escaped_begin;
   std::string_view escaped_end;
 };
@@ -574,7 +779,8 @@ std::string EscapeRegexp(char c) {
 }
 
 constexpr PatternSyntax kLike{"%", "_", EscapeLike, "", ""};
-constexpr PatternSyntax kRegexp{".*", ".", EscapeRegexp, "(?-i:", ")"};
+constexpr PatternSyntax kTextRegexp{".*", ".", EscapeRegexp, "(?-i:", ")"};
+constexpr PatternSyntax kKeywordRegexp{".*", ".", EscapeRegexp, "", ""};
 
 std::string ConvertPattern(std::string_view pattern, bool wildcard,
                            const PatternSyntax& syntax) {
@@ -639,12 +845,14 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
                    "]"),
       "query_shard_exception");
   }
-  const auto name = SqlIdentifier(field.name);
-  const auto literal = (text ? TermLiteral : SqlLiteral)(
-    any_case
-      ? absl::StrCat("(?is)", ConvertPattern(*pattern, wildcard, kRegexp))
-    : wildcard ? ConvertPattern(*pattern, wildcard, kLike)
-               : *pattern);
+  const auto name = FieldSql(scope.fields, field.name);
+  const auto literal = TermLiteral(
+    field, any_case
+             ? absl::StrCat("(?is)",
+                            ConvertPattern(*pattern, wildcard,
+                                           text ? kTextRegexp : kKeywordRegexp))
+           : wildcard ? ConvertPattern(*pattern, wildcard, kLike)
+                      : *pattern);
   if (text) {
     return FieldClause(scope, field,
                        absl::StrCat(name, " @@ ",
@@ -660,6 +868,195 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
     : wildcard ? absl::StrCat(name, " LIKE ", literal)
                : absl::StrCat("starts_with(", name, ", ", literal, ")"),
     /*uses_match=*/false);
+}
+
+// The planner takes an OR over the index as a whole or not at all, so its
+// branches have to be full-text throughout.
+bool IsText(const Clause& clause) {
+  return clause.uses_match && !clause.uses_filter;
+}
+
+std::string SqlWithScores(const Clause& clause) {
+  return clause.optional.empty()
+           ? clause.sql
+           : absl::StrCat("(", clause.sql, ") AND ", clause.optional);
+}
+
+std::string JoinSql(std::span<const Clause> clauses, std::string_view op) {
+  return absl::StrJoin(clauses, op, [](std::string* out, const Clause& clause) {
+    absl::StrAppend(out, "(", clause.sql, ")");
+  });
+}
+
+// An OR of full-text clauses that the index answers and scores.
+std::string JoinText(const Scope& scope, std::span<const Clause> clauses,
+                     int64_t min_match, bool best) {
+  std::vector<std::string> parts;
+  for (const auto& clause : clauses) {
+    parts.push_back(absl::StrCat(
+      "(", SqlWithScores(clause), ")",
+      min_match > 1 && clause.open_or ? "::merge('default')" : ""));
+  }
+  // The planner drops a branch that repeats another one, and its score.
+  auto sorted = parts;
+  absl::c_sort(sorted);
+  const bool repeats =
+    scope.Scored() && absl::c_adjacent_find(sorted) != sorted.end();
+  return absl::StrCat("(", absl::StrJoin(parts, " OR "), ")",
+                      best && scope.Scored() ? "::merge('max')"
+                      : min_match > 1 || repeats
+                        ? absl::StrCat("::min_match(", min_match, ")")
+                        : "");
+}
+
+std::string InText(const Scope& scope, std::string_view sql) {
+  return absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM ",
+                      TextRelation(scope.index), " WHERE ", sql, ")");
+}
+
+std::string ColumnSql(const Scope& scope, const Clause& clause) {
+  return clause.uses_match ? InText(scope, clause.sql) : clause.sql;
+}
+
+// The score of the clause on its own, 0 for a document it does not match.
+std::string OwnScore(const Scope& scope, const Clause& clause) {
+  const auto score = ScoreSql(clause.score);
+  if (!clause.ranks) {
+    return clause.sql == "TRUE"
+             ? score
+             : absl::StrCat("CASE WHEN ", ColumnSql(scope, clause), " THEN ",
+                            score, " ELSE 0 END");
+  }
+  return absl::StrCat(
+    "coalesce((SELECT \"s\" FROM (SELECT \"_id\" AS \"i\", "
+    "BM25(t.tableoid) + ",
+    score, " AS \"s\" FROM ", TextRelation(scope.index), " AS t WHERE ",
+    RankedSql(SqlWithScores(clause)), ") WHERE \"i\" = \"_id\"), 0)");
+}
+
+// Adds what the clauses score where they match, without requiring any of them.
+void AddOptional(const Scope& scope, std::span<const Clause> clauses,
+                 Clause& out) {
+  std::vector<Clause> texts;
+  for (const auto& clause : clauses) {
+    if (clause.ranks && IsText(clause) && clause.score.Empty()) {
+      texts.push_back(clause);
+    } else if (clause.ranks || !clause.score.Empty()) {
+      AddTerm(out.score.varying, OwnScore(scope, clause));
+    }
+  }
+  if (!texts.empty()) {
+    out.optional =
+      absl::StrCat("(", JoinText(scope, texts, 1, false), " OR TRUE)");
+    out.uses_match = true;
+    out.ranks = true;
+  }
+}
+
+void HideScore(Clause& clause) {
+  if (IsText(clause)) {
+    clause.sql = absl::StrCat("(", clause.sql, ")", kUnscored);
+  }
+}
+
+Clause AllOf(const Scope& scope, std::vector<Clause> clauses) {
+  if (clauses.size() == 1) {
+    return std::move(clauses.front());
+  }
+  Clause out;
+  std::vector<std::string_view> optional;
+  for (auto& clause : clauses) {
+    if (clause.sql == kMatchNone) {
+      return {std::string{kMatchNone}};
+    }
+    out.uses_match |= clause.uses_match;
+    out.uses_filter |=
+      clause.uses_filter || (!clause.uses_match && clause.sql != "TRUE");
+    out.ranks |= clause.ranks;
+    AddScore(out.score, clause.score);
+    if (!clause.optional.empty()) {
+      optional.push_back(clause.optional);
+    }
+  }
+  if (scope.scoring == Scoring::Hidden && out.uses_match && out.uses_filter) {
+    absl::c_for_each(clauses, HideScore);
+  }
+  out.optional = absl::StrJoin(optional, " AND ");
+  std::erase_if(clauses,
+                [](const Clause& clause) { return clause.sql == "TRUE"; });
+  out.sql = clauses.empty() ? "TRUE" : JoinSql(clauses, " AND ");
+  return out;
+}
+
+// At least min_match of the clauses. best = the score is that of the best one,
+// otherwise the sum.
+Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
+             bool best) {
+  std::erase_if(clauses,
+                [](const Clause& clause) { return clause.sql == kMatchNone; });
+  const auto count = static_cast<int64_t>(clauses.size());
+  if (min_match > count) {
+    return {std::string{kMatchNone}};
+  }
+  if (min_match == count && (!best || count == 1)) {
+    return AllOf(scope, std::move(clauses));
+  }
+  Clause out;
+  if (absl::c_all_of(clauses, IsText) &&
+      absl::c_all_of(clauses,
+                     [](const Clause& c) { return c.score.Empty(); })) {
+    out.sql = JoinText(scope, clauses, min_match, best);
+    // The index has no NOT of such a group.
+    if (scope.negated && min_match > 1) {
+      return {InText(scope, out.sql)};
+    }
+    out.uses_match = true;
+    out.ranks = scope.Scored();
+    out.open_or = min_match == 1;
+    return out;
+  }
+  out.uses_filter = true;
+  if (min_match == 1 && absl::c_any_of(clauses, [](const Clause& clause) {
+        return clause.sql == "TRUE";
+      })) {
+    out.sql = "TRUE";
+    out.uses_filter = false;
+  } else if (min_match == 1) {
+    std::vector<Clause> texts;
+    std::vector<Clause> columns;
+    for (const auto& clause : clauses) {
+      (IsText(clause) ? texts : columns).push_back(clause);
+    }
+    std::vector<std::string> options;
+    if (!texts.empty()) {
+      options.push_back(InText(scope, JoinSql(texts, " OR ")));
+    }
+    for (const auto& clause : columns) {
+      options.push_back(absl::StrCat("(", ColumnSql(scope, clause), ")"));
+    }
+    out.sql = absl::StrCat("(", absl::StrJoin(options, " OR "), ")");
+  } else {
+    for (const auto& clause : clauses) {
+      AddTerm(out.sql, absl::StrCat("coalesce((", ColumnSql(scope, clause),
+                                    ")::INT, 0)"));
+    }
+    out.sql = absl::StrCat("(", out.sql, ") >= ", min_match);
+  }
+  if (!scope.Scored()) {
+    return out;
+  }
+  if (!best) {
+    AddOptional(scope, clauses, out);
+    return out;
+  }
+  out.score.varying =
+    absl::StrCat("greatest(",
+                 absl::StrJoin(clauses, ", ",
+                               [&](std::string* sql, const Clause& clause) {
+                                 absl::StrAppend(sql, OwnScore(scope, clause));
+                               }),
+                 ")");
+  return out;
 }
 
 struct MatchField {
@@ -734,38 +1131,25 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
   if (fields.empty()) {
     Fail("[multi_match] requires fields");
   }
-  std::vector<std::string> options;
-  size_t matches = 0;
-  bool boosted = false;
+  std::vector<Clause> options;
   for (const auto& [name, boost] : fields) {
     const auto field = FindField(scope.fields, name);
     if (field.kind == FieldKind::Unmapped) {
       continue;
     }
-    auto clause =
-      EqualityClause(scope, field, TextOperand(*query, field),
-                     conjunction ? "plainto_tsquery" : "ts_tokenize");
-    boosted |= !boost.empty();
-    matches += clause.uses_match;
-    options.push_back(
-      boost.empty() || !clause.uses_match || scope.negated
-        ? absl::StrCat("(", clause.sql, ")")
-        : absl::StrCat("(", clause.sql, ")::boost(", boost, ")"));
+    if (!boost.empty() && field.kind != FieldKind::Text) {
+      Fail("[multi_match] boosts only [text] fields");
+    }
+    auto& option = options.emplace_back(
+      field.kind == FieldKind::Text
+        ? TextClause(scope, field, *query,
+                     conjunction ? TextMatch::All : TextMatch::Any)
+        : EqualityClause(scope, field, TextOperand(*query, field)));
+    if (!boost.empty() && scope.Scored()) {
+      option.sql = absl::StrCat("(", option.sql, ")::boost(", boost, ")");
+    }
   }
-  if (options.empty()) {
-    return {std::string{kMatchNone}};
-  }
-  if (matches != 0 && matches != options.size()) {
-    Fail(
-      "[multi_match] on text and other fields together is not supported yet");
-  }
-  if (boosted && matches == 0) {
-    Fail("[multi_match] boosts only [text] fields");
-  }
-  const bool keeps_best = best && matches > 1 && !scope.negated;
-  return {absl::StrCat("(", absl::StrJoin(options, " OR "), ")",
-                       keeps_best ? "::merge('max')" : ""),
-          matches != 0};
+  return AnyOf(scope, std::move(options), 1, best);
 }
 
 // {"range": {"field": {"gte": x, "lt": y, ...}}}
@@ -777,7 +1161,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
       Fail("[range] supports exactly one field");
     }
     field = FindField(scope.fields, Key(entry));
-    const auto name = SqlIdentifier(field.name);
+    const auto name = FieldSql(scope.fields, field.name);
     for (auto param : Object(Value(entry), "range")) {
       const auto key = Key(param);
       std::string_view op;
@@ -823,86 +1207,112 @@ std::vector<Clause> TranslateGroup(JsonValue value, const Scope& scope,
   return out;
 }
 
-// The planner takes an OR over the index as a whole or not at all, so each of
-// its clauses has to be full-text or none.
-void JoinClauses(std::span<const Clause> clauses, bool ored,
-                 std::string_view what, Clause& out) {
-  bool any_match = false;
-  bool any_filter = false;
-  for (const auto& clause : clauses) {
-    any_match |= clause.uses_match;
-    any_filter |=
-      clause.uses_filter ||
-      (!clause.uses_match && clause.sql != "TRUE" && clause.sql != kMatchNone);
+// "2", "-1", "75%", "-25%" or conditions "3<90% 9<-3": above that many clauses
+// the rule after the sign holds, up to the first one all of them are required.
+int64_t MinShouldMatch(std::string_view text, int64_t count) {
+  const auto number = [&](std::string_view digits) {
+    int32_t value = 0;
+    absl::ConsumePrefix(&digits, "+");
+    const auto* const end = digits.data() + digits.size();
+    const auto [ptr, ec] = fast_float::from_chars(digits.data(), end, value);
+    if (ec != std::errc{} || ptr != end) {
+      Fail(absl::StrCat("failed to create query: For input string: \"", digits,
+                        "\""),
+           "query_shard_exception");
+    }
+    return int64_t{value};
+  };
+  if (absl::StrContains(text, '<')) {
+    int64_t result = count;
+    const auto conditions =
+      absl::StrReplaceAll(text, {{" <", "<"}, {"< ", "<"}});
+    for (const std::string_view condition :
+         absl::StrSplit(conditions, ' ', absl::SkipWhitespace())) {
+      const std::pair<std::string_view, std::string_view> parts =
+        absl::StrSplit(condition, absl::MaxSplits('<', 1));
+      if (count <= number(parts.first)) {
+        return result;
+      }
+      result = MinShouldMatch(parts.second, count);
+    }
+    return result;
   }
-  if (ored && any_match && any_filter && clauses.size() > 1) {
-    Fail(absl::StrCat(
-      "[", what, "] mixing full-text and filter clauses is not supported yet"));
-  }
-  out.uses_match |= any_match;
-  out.uses_filter |= any_filter;
-}
-
-std::string JoinSql(std::span<const Clause> clauses, std::string_view op) {
-  return absl::StrJoin(clauses, op, [](std::string* out, const Clause& clause) {
-    absl::StrAppend(out, "(", clause.sql, ")");
-  });
+  const bool percent = absl::ConsumeSuffix(&text, "%");
+  const auto value = number(text);
+  const auto result =
+    percent ? static_cast<int64_t>(static_cast<float>(count * value) / 100)
+            : value;
+  return std::max<int64_t>(value < 0 ? count + result : result, 0);
 }
 
 Clause TranslateBool(JsonValue value, const Scope& scope) {
-  std::vector<Clause> must;
-  std::vector<Clause> must_not;
+  std::vector<Clause> required;
   std::vector<Clause> should;
-  int64_t min_should = 0;
+  std::optional<std::string> min_match;
+  bool requires_match = false;
   for (auto entry : Object(value, "bool")) {
     const auto key = Key(entry);
     if (key == "must" || key == "filter") {
-      auto group = TranslateGroup(Value(entry), scope, key);
-      must.insert(must.end(), std::make_move_iterator(group.begin()),
-                  std::make_move_iterator(group.end()));
-    } else if (key == "must_not") {
-      auto group = TranslateGroup(
-        Value(entry),
-        Scope{
-          .fields = scope.fields, .negated = true, .inverted = !scope.inverted},
-        key);
-      for (auto& clause : group) {
-        clause.sql = clause.sql == "TRUE" ? std::string{kMatchNone}
-                     : clause.sql == kMatchNone
-                       ? "TRUE"
-                       : absl::StrCat("NOT (", clause.sql, ")");
+      auto within = scope;
+      const bool hides = key == "filter" && scope.Scored();
+      if (hides) {
+        within.scoring = Scoring::Hidden;
       }
-      must_not.insert(must_not.end(), std::make_move_iterator(group.begin()),
-                      std::make_move_iterator(group.end()));
+      auto group = TranslateGroup(Value(entry), within, key);
+      requires_match |= !group.empty();
+      if (hides) {
+        absl::c_for_each(group, HideScore);
+      }
+      absl::c_move(group, std::back_inserter(required));
+    } else if (key == "must_not") {
+      auto within = scope;
+      within.scoring = Scoring::None;
+      within.negated = true;
+      for (auto& clause : TranslateGroup(Value(entry), within, key)) {
+        Clause negation{.uses_match = IsText(clause)};
+        if (clause.sql == "TRUE" || clause.sql == kMatchNone) {
+          negation.sql = clause.sql == "TRUE" ? kMatchNone : "TRUE";
+        } else {
+          negation.sql = absl::StrCat(
+            "NOT (",
+            negation.uses_match ? clause.sql : ColumnSql(scope, clause), ")");
+        }
+        if (scope.scoring != Scoring::None) {
+          HideScore(negation);
+        }
+        required.push_back(std::move(negation));
+      }
     } else if (key == "should") {
-      should = TranslateGroup(Value(entry), scope, key);
+      absl::c_move(TranslateGroup(Value(entry), scope, key),
+                   std::back_inserter(should));
     } else if (key == "minimum_should_match") {
-      min_should = Int(Value(entry), "minimum_should_match");
-      if (min_should != 0 && min_should != 1) {
-        Fail("only minimum_should_match 0 or 1 is supported yet");
+      auto param = Value(entry);
+      if (Type(param, key) != simdjson::ondemand::json_type::null) {
+        min_match = Text(param, key);
       }
     } else {
       Fail(absl::StrCat("[bool] parameter [", key, "] is not supported yet"));
     }
   }
-  if (must.empty()) {
-    min_should = 1;
+  if (required.empty() && should.empty()) {
+    return ColumnClause(scope, "TRUE");
   }
-
-  auto parts = std::move(must);
-  absl::c_move(must_not, std::back_inserter(parts));
-  if (!should.empty() && min_should == 1) {
-    std::erase_if(
-      should, [](const Clause& clause) { return clause.sql == kMatchNone; });
-    auto& any = parts.emplace_back();
-    JoinClauses(should, true, "should", any);
-    any.sql =
-      should.empty() ? std::string{kMatchNone} : JoinSql(should, " OR ");
+  auto min_should =
+    min_match ? MinShouldMatch(*min_match, static_cast<int64_t>(should.size()))
+              : 0;
+  if (!requires_match && !should.empty()) {
+    min_should = std::max<int64_t>(min_should, 1);
   }
-  Clause out;
-  JoinClauses(parts, scope.inverted, "must_not", out);
-  out.sql = parts.empty() ? "TRUE" : JoinSql(parts, " AND ");
-  return out;
+  Clause optional{"TRUE"};
+  if (min_should > 0) {
+    required.push_back(AnyOf(scope, std::move(should), min_should, false));
+  } else if (scope.Scored()) {
+    AddOptional(scope, should, optional);
+    if (optional.ranks || !optional.score.Empty()) {
+      required.push_back(std::move(optional));
+    }
+  }
+  return AllOf(scope, std::move(required));
 }
 
 Clause TranslateQuery(JsonValue value, const Scope& scope) {
@@ -914,7 +1324,7 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
     const auto key = Key(entry);
     if (key == "match_all") {
       Object(Value(entry), "match_all");
-      out = {"TRUE", false};
+      out = ColumnClause(scope, "TRUE");
     } else if (key == "match") {
       out = TranslateMatch(Value(entry), scope, /*phrase=*/false);
     } else if (key == "match_phrase") {
@@ -928,7 +1338,7 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
     } else if (key == "exists") {
       out = TranslateExists(Value(entry), scope);
     } else if (key == "ids") {
-      out = TranslateIds(Value(entry));
+      out = TranslateIds(Value(entry), scope);
     } else if (key == "prefix" || key == "wildcard") {
       out = TranslatePattern(Value(entry), scope, key == "wildcard");
     } else if (key == "multi_match") {
@@ -1283,10 +1693,29 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
   }
 }
 
+void TakeQuery(JsonValue query, const FieldTypes& fields, Scoring scoring,
+               SearchRequest& out) {
+  auto clause = TranslateQuery(
+    query, {.fields = fields, .index = out.index, .scoring = scoring});
+  if (clause.ranks) {
+    clause.sql = RankedSql(clause.sql);
+    clause.optional = RankedSql(clause.optional);
+  }
+  out.where = clause.sql == "TRUE" ? "" : std::move(clause.sql);
+  out.optional = std::move(clause.optional);
+  out.uses_match = clause.uses_match;
+  out.ranks = clause.ranks;
+  const auto& score = clause.score;
+  out.score = score.varying.empty() ? score.constant + score.flat : 0;
+  if (!score.varying.empty()) {
+    out.score_sql = ScoreSql(score);
+  }
+}
+
 template<typename F>
 bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer,
-                    bool required, F&& read) {
+                    Scoring scoring, bool required, F&& read) {
   bool given = false;
   const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
     for (auto entry : object) {
@@ -1298,9 +1727,7 @@ bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
         Fail(absl::StrCat("request does not support [", key, "]"),
              "parsing_exception");
       }
-      auto clause = TranslateQuery(Value(entry), Scope{fields});
-      out.where = std::move(clause.sql);
-      out.uses_match = clause.uses_match;
+      TakeQuery(Value(entry), fields, scoring, out);
       given = true;
     }
   });
@@ -1312,9 +1739,6 @@ bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
                "action_request_validation_exception",
                "Validation Failed: 1: query is missing;");
     return false;
-  }
-  if (out.where == "TRUE") {
-    out.where.clear();
   }
   return true;
 }
@@ -1563,9 +1987,7 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
             json.Document().get_value().get(query) != simdjson::SUCCESS) {
           Fail("malformed query");
         }
-        auto clause = TranslateQuery(query, Scope{fields});
-        out.where = std::move(clause.sql);
-        out.uses_match = clause.uses_match;
+        TakeQuery(query, fields, Scoring::Scored, out);
       } else if (key == "aggs" || key == "aggregations") {
         for (auto agg : Object(Value(entry), key)) {
           out.aggs.push_back(TranslateAggregation(Key(agg), Value(agg)));
@@ -1631,9 +2053,6 @@ bool ParseSearchBody(std::string_view body, const FieldTypes& fields,
                    kMaxResultWindow, "] but was [", out.from + out.size, "]"));
     return false;
   }
-  if (out.where == "TRUE") {
-    out.where.clear();
-  }
   return true;
 }
 
@@ -1649,11 +2068,7 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
         json.Document().get_value().get(query) != simdjson::SUCCESS) {
       Fail("malformed scroll id", "search_context_missing_exception");
     }
-    auto clause = TranslateQuery(query, Scope{fields});
-    if (clause.sql != "TRUE") {
-      out.where = std::move(clause.sql);
-    }
-    out.uses_match = clause.uses_match;
+    TakeQuery(query, fields, Scoring::None, out);
     return true;
   } catch (const DslError& e) {
     WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
@@ -1666,7 +2081,7 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer) {
-  return ParseQueryBody(body, fields, out, writer, false,
+  return ParseQueryBody(body, fields, out, writer, Scoring::None, false,
                         [](std::string_view, JsonValue) { return false; });
 }
 
@@ -1683,7 +2098,7 @@ bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
                      SearchRequest& out, std::optional<int64_t>& max_docs,
                      HttpResponseWriter& writer) {
   return ParseQueryBody(
-    body, fields, out, writer, true,
+    body, fields, out, writer, Scoring::None, true,
     [&](std::string_view key, JsonValue value) {
       if (key == "max_docs") {
         max_docs = Int(value, key);
@@ -1701,7 +2116,7 @@ bool ParseDeleteBody(std::string_view body, const FieldTypes& fields,
 
 bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
                       SearchRequest& out, HttpResponseWriter& writer) {
-  return ParseQueryBody(body, fields, out, writer, true,
+  return ParseQueryBody(body, fields, out, writer, Scoring::Scored, true,
                         [](std::string_view, JsonValue) { return false; });
 }
 

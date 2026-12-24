@@ -400,9 +400,9 @@ In the URL, `size` and `from` apply unless the body sets them, `_source`, `_sour
 | `match_all` | `{}` | every document |
 | `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}` | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
-| `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field the value is analyzed first, so `"Quick"` finds `quick` |
+| `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds |
-| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given, so `"Quick"` finds nothing and `"quick"` does |
+| `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
 | `exists` | `{"field": "<field>"}` | documents with a value in the field |
 | `ids` | `{"values": ["1", "2"]}` | the documents with these IDs |
 | `prefix` | `{"<field>": "te"}` or `{"<field>": {"value": "te", "case_insensitive": true}}` | on a `keyword` field, values that start with the text; on a `text` field, documents with a term that does |
@@ -419,7 +419,9 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A value for a `date` field is an ISO 8601 string, in UTC unless it has an offset, or epoch milliseconds. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Other clause types fail with `400` and `query type [...] is not supported yet`, for example `fuzzy`, `regexp`, `query_string` and `nested`. Parameters beyond the ones in the table fail the same way, for example `boost`, `fuzziness`, `slop` and `format`.
-- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. Accents are folded, as in the index.
+- A text without a single word, such as `"..."`, matches nothing in a full-text clause.
+- `prefix` and `wildcard` on a field other than `text` and `keyword` fail with `400 query_shard_exception`, and so does either of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
+- Accents are folded in every clause on a `text` field, as in the index, also where the text is not analyzed: `{"term": {"title": "café"}}` finds `Café`, and so does `cafe`.
 - `exists` finds an empty string, but not `null`.
 
 ### Several fields
@@ -428,16 +430,14 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 
 - With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
 - `"operator": "and"` requires all terms in one field.
-- `fields` is required and takes names, without wildcards. The fields are either all `text` or none of them is, and only `text` fields take a `^` factor.
+- `fields` is required and takes names, without wildcards. Only `text` fields take a `^` factor.
 
 ### Bool queries
 
-- `must` and `filter` both require all their clauses, and a full-text clause scores in either of them.
+- `must` and `filter` both require all their clauses. The clauses of `must` add to the score, those of `filter` and `must_not` don't.
 - `must_not` excludes the documents that match any of its clauses. A document without the field doesn't match a clause on it, so it stays.
-- Without `must` or `filter`, at least one `should` clause has to match, even when `minimum_should_match` is `0`.
-- With `must` or `filter`, `should` clauses are ignored: they neither filter nor add to the score. Set `minimum_should_match` to `1` to require one of them.
-- `minimum_should_match` accepts only the integers `0` and `1`.
-- A `should` group cannot mix full-text clauses with other clauses, unless it is ignored. The same goes for a `bool` with several clauses inside `must_not`.
+- `should` clauses add to the score of the documents they match. Next to a `must` or `filter` clause they are optional. Without one, at least one `should` clause has to match.
+- `minimum_should_match` sets how many `should` clauses have to match, as in Elasticsearch: a number such as `2`, a number that may be missing such as `-1`, a percentage such as `"75%"` or `"-25%"`, or conditions such as `"2<-25% 9<-3"`. With `0`, at least one still has to match unless there is a `must` or `filter` clause.
 - Each group takes one clause or an array of clauses.
 
 ```bash
@@ -459,14 +459,16 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 ### Scores
 
-- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard, except that a word repeated in the query counts once: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
-- `terms`, `prefix` and `wildcard` add `1.0` to the score of a document they match.
-- Without a full-text clause, every hit scores `1.0`.
+- A query with a full-text clause and no `sort` is ranked by [BM25](../search/relevance.md), with the scores Elasticsearch computes on one shard: hits come in score order, `_score` is the BM25 score and `max_score` the highest one. As in Elasticsearch, it is 2.2 times what `BM25` returns in SQL.
+- `terms`, `prefix`, `wildcard`, `range`, `exists`, `ids` and `match_all`, and `term` and `match` on numbers, dates and `_id`, add `1.0` to the score of a document they match.
+- `term` and `match` on a `keyword` or `boolean` field add the rarity of the value, as in Elasticsearch, where they can change the order of the hits, such as in `should`. Where every hit matches the clause, it adds `1.0` instead, so `_score` differs from Elasticsearch by the same amount in every hit.
+- A query with nothing but `filter` and `must_not` clauses scores `0.0`.
+- In a `should` with clauses on fields other than `text`, hits come in score order too, which takes reading all matching documents. In `filter`, the same clauses don't.
 - With a `sort`, `_score` and `max_score` are `null`.
 
 ### Explaining scores
 
-With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. A query without a full-text clause explains the constant `1.0`, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
+With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. What clauses on fields other than `text` add is one constant, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
 
 `GET` or `POST` on `/<index>/_explain/<id>` explains one document for the `query` in the body, the only key it accepts:
 

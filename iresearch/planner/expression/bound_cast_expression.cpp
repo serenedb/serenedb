@@ -156,27 +156,27 @@ CastFidelity ExactNumericCastFidelity(const LogicalType &source_type, const Logi
 		                                                                : std::numeric_limits<float>::digits;
 		const bool is_exact =
 		    source_type.IsIntegral() && GetTypeIdSize(source_type.InternalType()) * 8 <= idx_t(mantissa);
-		return is_exact ? CastFidelity::VALUE : CastFidelity::ORDER;
+		return is_exact ? CastFidelity::Value : CastFidelity::Order;
 	}
 	if (target_type.id() == LogicalTypeId::BIGNUM) {
-		return source_type.IsIntegral() ? CastFidelity::VALUE : CastFidelity::NOTHING;
+		return source_type.IsIntegral() ? CastFidelity::Value : CastFidelity::Nothing;
 	}
 	if (target_type.id() == LogicalTypeId::UUID) {
-		return source_type.id() == LogicalTypeId::UHUGEINT ? CastFidelity::VALUE : CastFidelity::NOTHING;
+		return source_type.id() == LogicalTypeId::UHUGEINT ? CastFidelity::Value : CastFidelity::Nothing;
 	}
 	if (!target_type.IsNumeric()) {
-		return CastFidelity::NOTHING;
+		return CastFidelity::Nothing;
 	}
 	if (source_type.IsIntegral() && target_type.IsIntegral()) {
-		return HoldsEveryInteger(source_type, target_type) ? CastFidelity::VALUE : CastFidelity::VALUE_OR_ERROR;
+		return HoldsEveryInteger(source_type, target_type) ? CastFidelity::Value : CastFidelity::ValueOrError;
 	}
 	uint8_t width, source_scale, target_scale;
 	source_type.GetDecimalProperties(width, source_scale);
 	target_type.GetDecimalProperties(width, target_scale);
 	if (target_scale < source_scale) {
-		return CastFidelity::ORDER;
+		return CastFidelity::Order;
 	}
-	return HoldsEveryDecimal(source_type, target_type) ? CastFidelity::VALUE : CastFidelity::VALUE_OR_ERROR;
+	return HoldsEveryDecimal(source_type, target_type) ? CastFidelity::Value : CastFidelity::ValueOrError;
 }
 
 struct TimestampPrecision {
@@ -206,26 +206,26 @@ std::optional<TimestampPrecision> GetTimestampPrecision(LogicalTypeId type) {
 CastFidelity TimestampCastFidelity(LogicalTypeId source, LogicalTypeId target) {
 	const auto from = *GetTimestampPrecision(source);
 	if (target == LogicalTypeId::VARCHAR) {
-		return CastFidelity::DISTINCTNESS;
+		return CastFidelity::Distinctness;
 	}
 	if (target == LogicalTypeId::DATE) {
-		return from.has_zone ? CastFidelity::NOTHING : CastFidelity::ORDER;
+		return from.has_zone ? CastFidelity::Nothing : CastFidelity::Order;
 	}
 	const auto to = GetTimestampPrecision(target);
 	if (!to || to->has_zone != from.has_zone) {
-		return CastFidelity::NOTHING;
+		return CastFidelity::Nothing;
 	}
-	return to->digits >= from.digits ? CastFidelity::VALUE : CastFidelity::ORDER;
+	return to->digits >= from.digits ? CastFidelity::Value : CastFidelity::Order;
 }
 
 CastFidelity ElementCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
 	const auto kept = BoundCastExpression::GetCastFidelity(source_type, target_type);
-	return kept == CastFidelity::ORDER ? CastFidelity::NOTHING : kept;
+	return kept == CastFidelity::Order ? CastFidelity::Nothing : kept;
 }
 
 CastFidelity NestedCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
 	if (source_type.id() != target_type.id()) {
-		return CastFidelity::NOTHING;
+		return CastFidelity::Nothing;
 	}
 	switch (source_type.id()) {
 	case LogicalTypeId::LIST:
@@ -233,7 +233,7 @@ CastFidelity NestedCastFidelity(const LogicalType &source_type, const LogicalTyp
 	case LogicalTypeId::ARRAY:
 		if (ArrayType::IsAnySize(source_type) || ArrayType::IsAnySize(target_type) ||
 		    ArrayType::GetSize(source_type) != ArrayType::GetSize(target_type)) {
-			return CastFidelity::NOTHING;
+			return CastFidelity::Nothing;
 		}
 		return ElementCastFidelity(ArrayType::GetChildType(source_type), ArrayType::GetChildType(target_type));
 	case LogicalTypeId::MAP:
@@ -243,12 +243,12 @@ CastFidelity NestedCastFidelity(const LogicalType &source_type, const LogicalTyp
 		auto &source_children = StructType::GetChildTypes(source_type);
 		auto &target_children = StructType::GetChildTypes(target_type);
 		if (source_type.GetAlias() != target_type.GetAlias() || source_children.size() != target_children.size()) {
-			return CastFidelity::NOTHING;
+			return CastFidelity::Nothing;
 		}
-		auto kept = CastFidelity::VALUE;
+		auto kept = CastFidelity::Value;
 		for (idx_t i = 0; i < source_children.size(); i++) {
 			if (source_children[i].first != target_children[i].first) {
-				return CastFidelity::NOTHING;
+				return CastFidelity::Nothing;
 			}
 			kept = std::min(kept, ElementCastFidelity(source_children[i].second, target_children[i].second));
 		}
@@ -262,10 +262,10 @@ CastFidelity NestedCastFidelity(const LogicalType &source_type, const LogicalTyp
 CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type, const LogicalType &target_type) {
 	D_ASSERT(source_type.IsValid() && target_type.IsValid());
 	if (TypeCatalogEntry::IsDomain(source_type) || TypeCatalogEntry::IsDomain(target_type)) {
-		return CastFidelity::NOTHING;
+		return CastFidelity::Nothing;
 	}
 	if (source_type == target_type) {
-		return CastFidelity::VALUE;
+		return CastFidelity::Value;
 	}
 	const auto target = target_type.id();
 	switch (source_type.id()) {
@@ -283,30 +283,30 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 		return ExactNumericCastFidelity(source_type, target_type);
 	case LogicalTypeId::FLOAT:
 		if (target == LogicalTypeId::DOUBLE) {
-			return CastFidelity::VALUE;
+			return CastFidelity::Value;
 		}
 		[[fallthrough]];
 	case LogicalTypeId::DOUBLE:
-		return target_type.IsNumeric() ? CastFidelity::ORDER : CastFidelity::NOTHING;
+		return target_type.IsNumeric() ? CastFidelity::Order : CastFidelity::Nothing;
 	case LogicalTypeId::BIGNUM:
-		return target_type.IsIntegral() ? CastFidelity::VALUE : CastFidelity::NOTHING;
+		return target_type.IsIntegral() ? CastFidelity::Value : CastFidelity::Nothing;
 	case LogicalTypeId::DATE: {
 		const auto to = GetTimestampPrecision(target);
 		if (to && !to->has_zone) {
-			return CastFidelity::VALUE;
+			return CastFidelity::Value;
 		}
-		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::Distinctness : CastFidelity::Nothing;
 	}
 	case LogicalTypeId::TIME:
 		if (target == LogicalTypeId::TIME_NS || target == LogicalTypeId::INTERVAL) {
-			return CastFidelity::VALUE;
+			return CastFidelity::Value;
 		}
-		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::Distinctness : CastFidelity::Nothing;
 	case LogicalTypeId::TIME_NS:
 		if (target == LogicalTypeId::TIME) {
-			return CastFidelity::ORDER;
+			return CastFidelity::Order;
 		}
-		return target == LogicalTypeId::VARCHAR ? CastFidelity::DISTINCTNESS : CastFidelity::NOTHING;
+		return target == LogicalTypeId::VARCHAR ? CastFidelity::Distinctness : CastFidelity::Nothing;
 	case LogicalTypeId::TIMESTAMP_SEC:
 	case LogicalTypeId::TIMESTAMP_MS:
 	case LogicalTypeId::TIMESTAMP:
@@ -315,12 +315,12 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return TimestampCastFidelity(source_type.id(), target);
 	case LogicalTypeId::UUID:
-		return target == LogicalTypeId::UHUGEINT || target == LogicalTypeId::BLOB ? CastFidelity::VALUE
-		                                                                         : CastFidelity::NOTHING;
+		return target == LogicalTypeId::UHUGEINT || target == LogicalTypeId::BLOB ? CastFidelity::Value
+		                                                                         : CastFidelity::Nothing;
 	case LogicalTypeId::BLOB:
-		return target == LogicalTypeId::UUID ? CastFidelity::VALUE : CastFidelity::NOTHING;
+		return target == LogicalTypeId::UUID ? CastFidelity::Value : CastFidelity::Nothing;
 	case LogicalTypeId::GEOMETRY:
-		return target == LogicalTypeId::GEOMETRY ? CastFidelity::VALUE : CastFidelity::NOTHING;
+		return target == LogicalTypeId::GEOMETRY ? CastFidelity::Value : CastFidelity::Nothing;
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::ARRAY:
 	case LogicalTypeId::MAP:
@@ -328,7 +328,7 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	case LogicalTypeId::TUPLE:
 		return NestedCastFidelity(source_type, target_type);
 	case LogicalTypeId::ENUM:
-		return target == LogicalTypeId::ENUM ? CastFidelity::UNORDERED_VALUE : CastFidelity::NOTHING;
+		return target == LogicalTypeId::ENUM ? CastFidelity::UnorderedValue : CastFidelity::Nothing;
 	case LogicalTypeId::INVALID:
 	case LogicalTypeId::SQLNULL:
 	case LogicalTypeId::UNKNOWN:
@@ -350,19 +350,19 @@ CastFidelity BoundCastExpression::GetCastFidelity(const LogicalType &source_type
 	case LogicalTypeId::VALIDITY:
 	case LogicalTypeId::TABLE:
 	case LogicalTypeId::LAMBDA:
-		return CastFidelity::NOTHING;
+		return CastFidelity::Nothing;
 	}
-	return CastFidelity::NOTHING;
+	return CastFidelity::Nothing;
 }
 
 bool BoundCastExpression::CastIsInvertible(const LogicalType &source_type, const LogicalType &target_type) {
 	const auto kept = GetCastFidelity(source_type, target_type);
-	return kept == CastFidelity::DISTINCTNESS || kept == CastFidelity::UNORDERED_VALUE || kept == CastFidelity::VALUE;
+	return kept == CastFidelity::Distinctness || kept == CastFidelity::UnorderedValue || kept == CastFidelity::Value;
 }
 
 bool BoundCastExpression::CastKeepsOrder(const LogicalType &source_type, const LogicalType &target_type) {
 	const auto kept = GetCastFidelity(source_type, target_type);
-	return kept == CastFidelity::ORDER || kept == CastFidelity::VALUE_OR_ERROR || kept == CastFidelity::VALUE;
+	return kept == CastFidelity::Order || kept == CastFidelity::ValueOrError || kept == CastFidelity::Value;
 }
 
 bool BoundCastExpression::CanCompareSource(const BoundFunctionExpression &cast_expr, ExpressionType comparison) {
@@ -371,7 +371,7 @@ bool BoundCastExpression::CanCompareSource(const BoundFunctionExpression &cast_e
 	const auto kept = GetCastFidelity(source_type, target_type);
 	const bool by_order =
 	    !IsEqualityComparison(comparison) && !IsEqualityComparison(NegateComparisonExpression(comparison));
-	return (kept == CastFidelity::VALUE || (kept == CastFidelity::UNORDERED_VALUE && !by_order)) &&
+	return (kept == CastFidelity::Value || (kept == CastFidelity::UnorderedValue && !by_order)) &&
 	       (!IsTryCast(cast_expr) || !CastCanThrow(source_type, target_type, false));
 }
 

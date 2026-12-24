@@ -919,7 +919,7 @@ static std::unique_ptr<Expression> CreateStructExtractExpression(std::unique_ptr
 
 static bool TryCastConstant(Value &constant, const LogicalType &local_type) {
 	const auto kept = BoundCastExpression::GetCastFidelity(local_type, constant.type());
-	if (kept != CastFidelity::VALUE && kept != CastFidelity::VALUE_OR_ERROR) {
+	if (kept != CastFidelity::Value && kept != CastFidelity::ValueOrError) {
 		return false;
 	}
 	auto local_constant = BoundCastExpression::TryInvertConstant(local_type, constant);

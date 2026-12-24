@@ -15,12 +15,12 @@
 namespace duckdb {
 
 enum class CastFidelity : uint8_t {
-	NOTHING,
-	ORDER,
-	DISTINCTNESS,
-	UNORDERED_VALUE,
-	VALUE_OR_ERROR,
-	VALUE,
+	Nothing,
+	Order,
+	Distinctness,
+	UnorderedValue,
+	ValueOrError,
+	Value,
 };
 
 //! The BoundCastExpression has been moved to a function expression (the __cast scalar function).

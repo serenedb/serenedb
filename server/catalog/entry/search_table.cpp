@@ -132,15 +132,23 @@ void RefreshTypeNames(duckdb::CatalogTransaction transaction,
   dependencies = std::move(current);
 }
 
+const duckdb::ConstantExpression& RequireConstant(
+  std::string_view name,
+  const std::unique_ptr<duckdb::ParsedExpression>& value) {
+  if (value->GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("option \"", name, "\" expects a constant value"));
+  }
+  return value->Cast<duckdb::ConstantExpression>();
+}
+
 duckdb::optional_ptr<const duckdb::ConstantExpression> FindConstant(
   const WithOptions& options, std::string_view key) {
   const auto it = options.find(key);
-  if (it == options.end() || !it->second ||
-      it->second->GetExpressionType() !=
-        duckdb::ExpressionType::VALUE_CONSTANT) {
+  if (it == options.end()) {
     return nullptr;
   }
-  return &it->second->Cast<duckdb::ConstantExpression>();
+  return &RequireConstant(key, it->second);
 }
 
 template<typename T>
@@ -234,16 +242,10 @@ void SetOptions(duckdb::ClientContext& context, WithOptions& options,
   const auto names = connector::SortedOptionNames(info.table_options);
   absl::c_for_each(names, RequireAlterableOption);
   for (const auto name : names) {
-    const auto& expr = info.table_options.find(name)->second;
-    if (!expr ||
-        expr->GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("option \"", name, "\" expects a constant value"));
-    }
+    const auto& constant =
+      RequireConstant(name, info.table_options.find(name)->second);
     options[name] = OptionConstant(connector::ValidateSetting(
-      context, name,
-      expr->Cast<duckdb::ConstantExpression>().GetLiteral().ToValue()));
+      context, name, constant.GetLiteral().ToValue()));
   }
 }
 
@@ -679,7 +681,7 @@ void SearchTableEntry::BindUpdateConstraints(duckdb::Binder&,
   update.update_column_count = update.columns.size();
   update.update_is_del_and_insert =
     update.capture_old_rows ||
-    duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(context) ||
+    SDB_FAILURE_ARMED("force_update_to_del_and_insert") ||
     !PatchesColumns(update.columns);
   if (update.update_is_del_and_insert || update.return_chunk) {
     duckdb::LogicalUpdate::BindAllColumns(*this, get, proj, update);

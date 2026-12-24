@@ -560,14 +560,14 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t
 	framing.null_text = JSONStringWriter::NULL_TEXT;
 	framing.zone = ctx.zone;
 	const auto column = BindJSONText(value_text, value_v.GetType(), value_data, framing, ctx.arena);
-	auto sizes = reinterpret_cast<uint32_t *>(ctx.arena.AllocateAligned(sizeof(uint32_t) * MaxValue<idx_t>(count, 1)));
+	auto sizes = reinterpret_cast<uint32_t *>(ctx.arena.AllocateAligned(sizeof(uint32_t) * std::max<idx_t>(count, 1)));
 	column.size(column, 0, count, sizes);
 	idx_t total = 0;
 	for (idx_t i = 0; i < count; i++) {
 		total += sizes[i];
 	}
 	JSONTextsWriter texts(ctx.arena, text_arena, count, total);
-	auto cursors = reinterpret_cast<char **>(ctx.arena.AllocateAligned(sizeof(char *) * MaxValue<idx_t>(count, 1)));
+	auto cursors = reinterpret_cast<char **>(ctx.arena.AllocateAligned(sizeof(char *) * std::max<idx_t>(count, 1)));
 	char *out = texts.Reserve(total);
 	for (idx_t i = 0; i < count; i++) {
 		cursors[i] = out;
@@ -1209,7 +1209,7 @@ static void ArrayFunction(DataChunk &args, ExpressionState &state, Vector &resul
 static void ToJSONFunctionInternal(Vector &input, const idx_t count, Vector &result, JSONFunctionLocalState &lstate,
                                    const JSONCopyFormatOptions &options) {
 	const bool constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const auto rows = constant ? MinValue<idx_t>(count, 1) : count;
+	const auto rows = constant ? std::min<idx_t>(count, 1) : count;
 	JSONEncodeContext ctx(lstate, options);
 	const auto texts = EncodeValues(ctx, input, rows, StringVector::GetStringAllocator(result));
 
@@ -1668,7 +1668,7 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions &loader) {
 			}
 		}();
 		// We prefer going to JSON over going to VARCHAR if a function can do either
-		const auto source_to_json_cost = MaxValue<int64_t>(
+		const auto source_to_json_cost = std::max<int64_t>(
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);
 		loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
 	}

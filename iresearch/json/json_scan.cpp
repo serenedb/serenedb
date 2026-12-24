@@ -138,7 +138,7 @@ bool JSONScan::ParseOption(ClientContext &context, const Identifier &key, const 
 		return true;
 	}
 	if (key == "maximum_object_size") {
-		options.maximum_object_size = MaxValue<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
+		options.maximum_object_size = std::max<idx_t>(UIntegerValue::Get(value), options.maximum_object_size);
 		return true;
 	}
 	if (key == "format") {

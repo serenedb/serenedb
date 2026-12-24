@@ -69,7 +69,7 @@ static std::string_view ReplaceUnicodeSpaces(std::string_view query, std::vector
 	idx_t prev = 0;
 	for (auto &usp : unicode_spaces) {
 		new_query.append_range(query.substr(prev, usp.pos - prev));
-		new_query.push_back(' ');
+		new_query.insert(new_query.end(), usp.bytes, ' ');
 		prev = usp.pos + usp.bytes;
 	}
 	new_query.append_range(query.substr(prev, query.size() - prev));
@@ -102,6 +102,30 @@ irs::utf8_utils::UnicodeType ValidateUTF8Query(std::string_view query) {
 	throw ParserException::SyntaxError(query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
 	                                   optional_idx(NumericCast<idx_t>(invalid_pos)));
 }
+
+class CompletenessTokenizerBehavior final : public TokenizerBehavior {
+public:
+	using TokenizerBehavior::TokenizerBehavior;
+
+	void PushToken(idx_t start, idx_t end, TokenType type, bool token_unterminated) final {
+		unterminated |= token_unterminated;
+		invalid |= ParserTokenizerBehavior::IsEmptyQuotedIdentifier(sql, start, end, type);
+		TokenizerBehavior::PushToken(start, end, type, token_unterminated);
+	}
+	void OnStatementEnd(idx_t pos) final {
+		tokens.emplace_back(";", pos, TokenType::TERMINATOR);
+	}
+	void OnLastToken(const Tokenizer &tokenizer, TokenizeState state, std::string_view last_word, idx_t last_pos) final {
+		unterminated |= Tokenizer::IsUnterminatedState(state);
+		TokenizerBehavior::OnLastToken(tokenizer, state, last_word, last_pos);
+	}
+	void OnInvalidPrefixedInteger(idx_t start, idx_t end) final {
+		invalid = true;
+	}
+
+	bool unterminated = false;
+	bool invalid = false;
+};
 
 } // namespace
 
@@ -385,6 +409,46 @@ std::unique_ptr<SQLStatement> Parser::ParseTopLevelStatement(TokenIterator &toke
 	return statement;
 }
 
+QueryCompleteness Parser::CheckCompleteness(std::string_view query) {
+	std::vector<char> stripped;
+	std::vector<MatcherToken> tokens;
+	try {
+		CompletenessTokenizerBehavior behavior(NormalizeSQLString(query, stripped), tokens);
+		auto &grammar = GetGrammar();
+		grammar.GetTokenizer().TokenizeInput(behavior);
+		if (behavior.unterminated) {
+			return QueryCompleteness::Unterminated;
+		}
+		if (behavior.invalid) {
+			return QueryCompleteness::Complete;
+		}
+		if (tokens.size() < 2 || tokens[tokens.size() - 2].type != TokenType::TERMINATOR) {
+			return QueryCompleteness::Incomplete;
+		}
+		auto token_iterator = TokenIterator::FromTokenizer(tokens);
+		std::vector<MatcherSuggestion> suggestions;
+		while (!token_iterator.AtEnd()) {
+			parse_results.Reset();
+			ParserPackratCache packrat_cache(parse_results.GetArena(), token_iterator.Position(),
+			                                 grammar.PackratSlotCount());
+			idx_t max_token_index = token_iterator.Position();
+			MatchContext match_context(suggestions, parse_results, max_token_index, MatchMode::RECOGNIZE_ONLY,
+			                           options.identifier_case_mode, &packrat_cache);
+			MatchState state(token_iterator, match_context);
+			const bool matched = grammar.TopLevelStatementMatcher().MatchParseResult(state).IsSuccess();
+			match_context.processes.FreeAll();
+			if (!matched) {
+				return max_token_index + 1 < token_iterator.Size() ? QueryCompleteness::Complete
+				                                                   : QueryCompleteness::Incomplete;
+			}
+			token_iterator.SetPosition(state.token_iterator);
+		}
+	} catch (const std::exception &) {
+		return QueryCompleteness::Complete;
+	}
+	return QueryCompleteness::Complete;
+}
+
 std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 	auto &keyword_helper = DuckDBKeywordHelper::Instance();
 	std::vector<MatcherToken> tokens;
@@ -403,6 +467,10 @@ std::vector<SimplifiedToken> Parser::Tokenize(std::string_view query) {
 		switch (token.type) {
 		case TokenType::KEYWORD:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD;
+			break;
+		case TokenType::IDENTIFIER:
+			simplified.type = keyword_helper.IsGrammarWord(token.text) ? SimplifiedTokenType::SIMPLIFIED_TOKEN_KEYWORD
+			                                                           : SimplifiedTokenType::SIMPLIFIED_TOKEN_IDENTIFIER;
 			break;
 		case TokenType::STRING_LITERAL:
 			simplified.type = SimplifiedTokenType::SIMPLIFIED_TOKEN_STRING_CONSTANT;

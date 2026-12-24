@@ -13,6 +13,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <cctype>
+#include <cstdlib>
 
 namespace duckdb {
 
@@ -152,7 +153,7 @@ idx_t StrfTimeFormat::GetSpecifierLength(StrTimeSpecifier specifier, date_t date
 		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(Date::ExtractDayOfTheYear(date))));
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY:
 		return UnsafeNumericCast<idx_t>(
-		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100)));
+		    NumericHelper::UnsignedLength<uint32_t>(UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100)));
 	default:
 		throw InternalException("Unimplemented specifier for GetSpecifierLength");
 	}
@@ -325,7 +326,7 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(data[1]));
 		break;
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY_PADDED:
-		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(AbsValue(data[0]) % 100));
+		target = WritePadded2(target, UnsafeNumericCast<uint32_t>(std::abs(data[0]) % 100));
 		break;
 	case StrTimeSpecifier::YEAR_DECIMAL:
 		if (data[0] >= 0 && data[0] <= 9999) {
@@ -406,7 +407,7 @@ char *StrfTimeFormat::WriteStandardSpecifier(StrTimeSpecifier specifier, int32_t
 		break;
 	}
 	case StrTimeSpecifier::YEAR_WITHOUT_CENTURY: {
-		target = Write2(target, UnsafeNumericCast<uint8_t>(AbsValue(data[0]) % 100));
+		target = Write2(target, UnsafeNumericCast<uint8_t>(std::abs(data[0]) % 100));
 		break;
 	}
 	case StrTimeSpecifier::HOUR_24_DECIMAL: {

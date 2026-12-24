@@ -1,0 +1,50 @@
+control substitution on
+
+# DuckDB files require a DuckDB reader. The reference build uses vectors of 2048,
+# so the upstream 512 and 2048 fixtures swap roles for the compatibility check.
+system ok
+gzip -dc "$TEST_RESOURCES/duckdb/data/storage/vector_size_512.db.gz" >"$__TEST_DIR__/vector_size_512.db"
+
+system ok
+gzip -dc "$TEST_RESOURCES/duckdb/data/storage/index_0-9-1.db.gz" >"$__TEST_DIR__/index_0-9-1.db"
+
+statement error
+ATTACH '${__TEST_DIR__}/vector_size_512.db' AS v512 (TYPE DUCKDB, READONLY);
+----
+IO Error: Cannot read database file: DuckDB's compiled vector size is 2048 bytes, but the file has a vector size of 512 bytes.
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/index_0-9-1.db' AS v2048 (TYPE DUCKDB, READONLY);
+
+# The compatible legacy file contains indexed data rather than the one-row table.
+query
+SELECT count(*), min(i), max(i) FROM v2048.idx_tbl
+----
+count_star()	min(i)	max(i)
+3	10	110
+
+statement ok
+DETACH v2048;
+
+# Keep the original value check across a read-only reopen at the matching vector size.
+statement ok
+ATTACH '${__TEST_DIR__}/matching.db' AS matching;
+
+statement ok
+CREATE TABLE matching.tbl AS SELECT 42 AS i;
+
+statement ok
+DETACH matching;
+
+statement ok
+ATTACH '${__TEST_DIR__}/matching.db' AS matching (TYPE DUCKDB, READONLY);
+
+query
+SELECT * FROM matching.tbl;
+----
+i
+42
+
+statement ok
+DETACH matching;

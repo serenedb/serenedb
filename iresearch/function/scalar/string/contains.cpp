@@ -70,7 +70,7 @@ static idx_t Contains(const unsigned char *haystack, idx_t haystack_size, const 
 
 struct ContainsOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA left, TB right) {
+	static inline TR Operation(const TA &left, const TB &right) {
 		return FindStrInStr(left, right) != DConstants::INVALID_INDEX;
 	}
 };
@@ -127,7 +127,7 @@ void ContainsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		if (needle_size > 1) {
 			const absl::string_view literal(needle_s.GetData(), needle_size);
 			const duckdb_re2::LiteralFinder finder(literal);
-			UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(), [&](string_t haystack_s) {
+			UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(), [&](const string_t &haystack_s) {
 				const auto haystack = const_uchar_ptr_cast(haystack_s.GetData());
 				const auto haystack_size = haystack_s.GetSize();
 				const auto found = UseFinder(haystack_size, needle_size)

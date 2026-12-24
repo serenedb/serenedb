@@ -31,12 +31,8 @@ namespace irs::pg {
 
 std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy);
 
-std::string DefinitionText(const duckdb::ParsedExpression& expression);
-
 std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy);
 
-std::string DefinitionText(const duckdb::QueryNode& query);
-
-std::string DefinitionText(const duckdb::Constraint& constraint);
+std::string DefinitionText(std::unique_ptr<duckdb::Constraint> copy);
 
 }  // namespace irs::pg

@@ -172,7 +172,7 @@ duckdb::ViewCatalogEntry* UserView(const Session& session, int64_t oid) {
 
 std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
   if (view.aliases.empty()) {
-    return DefinitionText(*view.query->node);
+    return DefinitionText(view.query->node->Copy());
   }
   auto query = view.query->node->Copy();
   auto* node = query.get();
@@ -208,7 +208,7 @@ std::string ViewQuery(const Session& session, duckdb::ViewCatalogEntry& view) {
 
 Definition ViewDefinition(const Session& session, int64_t oid) {
   if (const auto* system = FindSystemView(oid)) {
-    return absl::StrCat(DefinitionText(*system->info->query->node), ";");
+    return absl::StrCat(DefinitionText(system->info->query->node->Copy()), ";");
   }
   auto* view = UserView(session, oid);
   if (!view) {
@@ -227,7 +227,7 @@ Definition RuleDefinition(const Session& session, int64_t rule_oid,
   std::string query;
   if (const auto* system = FindSystemView(oid)) {
     relation = RelationName(session, system->schema, system->name, !pretty);
-    query = DefinitionText(*system->info->query->node);
+    query = DefinitionText(system->info->query->node->Copy());
   } else if (auto* view = UserView(session, oid)) {
     relation = RelationName(session, *view, !pretty);
     query = ViewQuery(session, *view);
@@ -517,7 +517,7 @@ Definition TriggerDefinition(const Session& session, int64_t oid, bool pretty) {
   absl::StrAppend(
     &definition, " FOR EACH ",
     trigger.for_each == duckdb::TriggerForEach::ROW ? "ROW" : "STATEMENT", " ",
-    DefinitionText(*trigger.trigger_action));
+    DefinitionText(trigger.trigger_action->Copy()));
   return definition;
 }
 
@@ -569,7 +569,8 @@ std::string Arguments(const Session& session,
     }
     if (const auto* value =
           defaults ? ParameterDefault(macro, name) : nullptr) {
-      parts.emplace_back(absl::StrCat("DEFAULT ", DefinitionText(*value)));
+      parts.emplace_back(
+        absl::StrCat("DEFAULT ", DefinitionText(value->Copy())));
     }
     arguments.emplace_back(absl::StrJoin(parts, " "));
     ++i;
@@ -722,7 +723,7 @@ Definition FunctionArgDefault(const Session& session, int64_t oid,
   if (!value) {
     return std::nullopt;
   }
-  return DefinitionText(*value);
+  return DefinitionText(value->Copy());
 }
 
 template<typename Builder>

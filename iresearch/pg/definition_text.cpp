@@ -97,25 +97,15 @@ std::string DefinitionText(std::unique_ptr<duckdb::ParsedExpression> copy) {
   return copy->ToString();
 }
 
-std::string DefinitionText(const duckdb::ParsedExpression& expression) {
-  return DefinitionText(expression.Copy());
-}
-
 std::string DefinitionText(std::unique_ptr<duckdb::QueryNode> copy) {
   WriteAsPostgres(*copy);
   return copy->ToString();
 }
 
-std::string DefinitionText(const duckdb::QueryNode& query) {
-  return DefinitionText(query.Copy());
-}
-
-std::string DefinitionText(const duckdb::Constraint& constraint) {
-  if (constraint.type != duckdb::ConstraintType::CHECK) {
-    return constraint.ToString();
+std::string DefinitionText(std::unique_ptr<duckdb::Constraint> copy) {
+  if (copy->type == duckdb::ConstraintType::CHECK) {
+    WriteAsPostgres(*copy->Cast<duckdb::CheckConstraint>().expression);
   }
-  const auto copy = constraint.Copy();
-  WriteAsPostgres(*copy->Cast<duckdb::CheckConstraint>().expression);
   return copy->ToString();
 }
 

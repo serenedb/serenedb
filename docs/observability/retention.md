@@ -1,5 +1,6 @@
 ---
-title: Retention
+title: "Telemetry retention: delete expired data"
+sidebar_label: Retention
 description: "Delete expired telemetry on a schedule: jobs for the OpenTelemetry tables and a cold table on S3, and an S3 lifecycle rule for Parquet files."
 split: headings
 sidebar_position: 4

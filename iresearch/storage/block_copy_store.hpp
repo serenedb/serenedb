@@ -27,6 +27,7 @@ class TemporaryFileManager;
 //! A copy stays while a block holds it; the copies no block holds make room for new ones, least recently used first
 class BlockCopyStore {
 public:
+	~BlockCopyStore();
 	//! The directory of the copies in the temporary directory
 	static constexpr const char *DIRECTORY = "external_file_cache";
 

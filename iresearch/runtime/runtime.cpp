@@ -25,7 +25,9 @@
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
+#include <exception>
 #include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/error_data.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/logging/log_manager.hpp>
 #include <iresearch/logging/logger.hpp>
@@ -76,16 +78,6 @@ void ConfigureDefaults(duckdb::DBConfig& config) {
                          duckdb::Value{"lowercase"});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
-  // Dependency edges are built from what the binder resolved
-  // (CreateInfo::dependencies), so the collection must be on for every bind.
-  config.SetOptionByName("enable_view_dependencies",
-                         duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("enable_macro_dependencies",
-                         duckdb::Value::BOOLEAN(true));
-  // PostgreSQL's COPY ... TO writes no CSV header unless HEADER is given;
-  // DuckDB's writer defaults it on.
-  config.SetOptionByName("copy_csv_header_default",
-                         duckdb::Value::BOOLEAN(false));
   // `/` between two integers truncates in PostgreSQL, where DuckDB produces a
   // DOUBLE. A client that wants DuckDB's reading can still SET this back per
   // session.
@@ -119,12 +111,16 @@ std::shared_ptr<duckdb::DatabaseInstance> CreateDb(
   cfg.enabled = true;
   cfg.storage = absl::AsciiStrToLower(absl::GetFlag(FLAGS_log_storage));
   cfg.level = ParseLogLevel(absl::GetFlag(FLAGS_log_level));
-  manager.SetConfig(*db, cfg);
-
-  if (cfg.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
-    duckdb::case_insensitive_map_t<duckdb::Value> storage_config;
-    storage_config["path"] = duckdb::Value(absl::GetFlag(FLAGS_log_path));
-    manager.UpdateLogStorageConfig(*db, storage_config);
+  try {
+    manager.SetConfig(*db, cfg);
+    if (cfg.storage == duckdb::LogConfig::FILE_STORAGE_NAME) {
+      duckdb::case_insensitive_map_t<duckdb::Value> storage_config;
+      storage_config["path"] = duckdb::Value(absl::GetFlag(FLAGS_log_path));
+      manager.UpdateLogStorageConfig(*db, storage_config);
+    }
+  } catch (const std::exception& ex) {
+    SDB_FATAL(STARTUP,
+              "cannot set up the log: ", duckdb::ErrorData{ex}.RawMessage());
   }
 
   log::SetLogger(&manager.GlobalLogger());

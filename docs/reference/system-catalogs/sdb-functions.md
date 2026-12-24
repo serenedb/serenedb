@@ -24,7 +24,7 @@ Table functions are still functions, and you should write parentheses after the 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_001" />
 
 
-Alternatively, you may execute table functions also using the `CALL`-syntax:
+Alternatively, you may execute table functions also using the [`CALL`](../sql/statements/call.md) syntax:
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_002" />
 
@@ -355,7 +355,7 @@ The `sdb_logs()` function returns a table of SereneDB log entries.
 
 ## `sdb_memory`
 
-The `sdb_memory()` function provides metadata about SereneDB's buffer manager.
+The `sdb_memory()` function reports memory and temporary storage usage by tag across all databases in the process.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_016" />
 

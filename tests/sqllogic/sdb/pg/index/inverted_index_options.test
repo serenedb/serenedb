@@ -103,6 +103,12 @@ ALTER INDEX opt_default SET (segment_memory_max = 1 + 1);
 db error: ERROR: syntax error at or near "+"
 
 
+statement error
+ALTER INDEX opt_default SET (segment_memory_max = big);
+----
+db error: ERROR: Alter index option must be a constant value
+
+
 # Unknown WITH options are rejected at CREATE, not silently ignored.
 statement error
 CREATE INDEX opt_typo ON opt_t USING inverted(label) WITH (segment_memory_maxx = 1);

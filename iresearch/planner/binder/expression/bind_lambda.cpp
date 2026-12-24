@@ -1,5 +1,3 @@
-#include "iresearch/parser/expression/comparison_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
@@ -68,117 +66,6 @@ static void ExtractParameters(LambdaExpression &expr, std::vector<Identifier> &c
 	D_ASSERT(!column_names.empty());
 }
 
-static bool IsDoubleArrowRHS(const ParsedExpression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::FUNCTION) {
-		return false;
-	}
-	auto &func = expr.Cast<FunctionExpression>();
-	return func.IsOperator() && func.FunctionName() == "->>" && func.GetArguments().size() == 2;
-}
-
-static std::unique_ptr<ParsedExpression> RestructureArrowChain(LambdaExpression &expr) {
-	auto &rhs_func = expr.RightMutable()->Cast<FunctionExpression>();
-	auto inner_lambda = std::make_unique<LambdaExpression>(
-	    std::move(expr.LeftMutable()), std::move(rhs_func.GetArgumentsMutable()[0].GetExpressionMutable()));
-	inner_lambda->GetLambdaSyntaxTypeMutable() = expr.GetLambdaSyntaxType();
-	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(std::move(inner_lambda));
-	children.push_back(std::move(rhs_func.GetArgumentsMutable()[1].GetExpressionMutable()));
-	auto restructured = std::make_unique<FunctionExpression>("->>", std::move(children));
-	restructured->IsOperatorMutable() = true;
-	return std::move(restructured);
-}
-
-// Returns true if there is a `->>` (json-string) operator on the leftmost
-// descendant chain of `expr`. The PEG grammar puts `->` at LambdaArrow
-// precedence (very low) while `->>` is at OtherOperator (high). For PG
-// semantics, both should be at the same level (left-associative). If a `->>`
-// appears nested as the LEFT operand of higher-precedence operators (e.g.
-// comparisons, AND/OR), the surrounding LambdaExpression is actually a JSON
-// `->` op that needs to be pushed down to wrap around the `->>` chain.
-static bool LeftmostChainHasDoubleArrow(const ParsedExpression &expr) {
-	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::FUNCTION: {
-		auto &f = expr.Cast<FunctionExpression>();
-		if (f.IsOperator() && f.FunctionName() == "->>" && f.GetArguments().size() == 2) {
-			return true;
-		}
-		if (f.IsOperator() && f.GetArguments().size() >= 1) {
-			return LeftmostChainHasDoubleArrow(f.GetArguments()[0].GetExpression());
-		}
-		return false;
-	}
-	case ExpressionClass::COMPARISON: {
-		auto &c = expr.Cast<ComparisonExpression>();
-		return LeftmostChainHasDoubleArrow(c.Left());
-	}
-	case ExpressionClass::CONJUNCTION: {
-		auto &c = expr.Cast<ConjunctionExpression>();
-		if (!c.GetChildren().empty() && c.GetChildren()[0]) {
-			return LeftmostChainHasDoubleArrow(*c.GetChildren()[0]);
-		}
-		return false;
-	}
-	case ExpressionClass::OPERATOR: {
-		auto &o = expr.Cast<OperatorExpression>();
-		if (!o.GetChildren().empty() && o.GetChildren()[0]) {
-			return LeftmostChainHasDoubleArrow(*o.GetChildren()[0]);
-		}
-		return false;
-	}
-	default:
-		return false;
-	}
-}
-
-// Push a LambdaExpression(lhs, ...) down into the leftmost descendant of
-// `node` until we either reach a `->>` Function (where the lambda wraps the
-// `->>`'s LHS) or run out of leftmost children (where the lambda wraps the
-// node itself). Caller must have verified `LeftmostChainHasDoubleArrow(node)`.
-static std::unique_ptr<ParsedExpression> PushArrowDown(std::unique_ptr<ParsedExpression> lhs, std::unique_ptr<ParsedExpression> node,
-                                                  LambdaSyntaxType syntax) {
-	switch (node->GetExpressionClass()) {
-	case ExpressionClass::FUNCTION: {
-		auto &f = node->Cast<FunctionExpression>();
-		if (f.IsOperator() && f.FunctionName() == "->>" && f.GetArguments().size() == 2) {
-			// Wrap the LHS of `->>` with the lambda, mirroring RestructureArrowChain.
-			auto inner_lambda = std::make_unique<LambdaExpression>(
-			    std::move(lhs), std::move(f.GetArgumentsMutable()[0].GetExpressionMutable()));
-			inner_lambda->GetLambdaSyntaxTypeMutable() = syntax;
-			f.GetArgumentsMutable()[0].GetExpressionMutable() = std::move(inner_lambda);
-			return node;
-		}
-		if (f.IsOperator() && f.GetArguments().size() >= 1) {
-			f.GetArgumentsMutable()[0].GetExpressionMutable() =
-			    PushArrowDown(std::move(lhs), std::move(f.GetArgumentsMutable()[0].GetExpressionMutable()), syntax);
-			return node;
-		}
-		break;
-	}
-	case ExpressionClass::COMPARISON: {
-		auto &c = node->Cast<ComparisonExpression>();
-		c.LeftMutable() = PushArrowDown(std::move(lhs), std::move(c.LeftMutable()), syntax);
-		return node;
-	}
-	case ExpressionClass::CONJUNCTION: {
-		auto &c = node->Cast<ConjunctionExpression>();
-		c.GetChildrenMutable()[0] = PushArrowDown(std::move(lhs), std::move(c.GetChildrenMutable()[0]), syntax);
-		return node;
-	}
-	case ExpressionClass::OPERATOR: {
-		auto &o = node->Cast<OperatorExpression>();
-		o.GetChildrenMutable()[0] = PushArrowDown(std::move(lhs), std::move(o.GetChildrenMutable()[0]), syntax);
-		return node;
-	}
-	default:
-		break;
-	}
-	// Unreachable when caller checked LeftmostChainHasDoubleArrow.
-	auto fallback = std::make_unique<LambdaExpression>(std::move(lhs), std::move(node));
-	fallback->GetLambdaSyntaxTypeMutable() = syntax;
-	return std::move(fallback);
-}
-
 BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
                                             const std::vector<LogicalType> &function_child_types,
                                             optional_ptr<bind_lambda_function_t> bind_lambda_function,
@@ -188,21 +75,6 @@ BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
 	}
 
 	if (!bind_lambda_function) {
-		// The PEG parser produces A -> (B ->> C) where the standard parser left-associates to (A -> B) ->> C.
-		// Restructure to match standard behavior before binding.
-		if (IsDoubleArrowRHS(expr.Right())) {
-			std::unique_ptr<ParsedExpression> restructured = RestructureArrowChain(expr);
-			return BindExpression(restructured, depth);
-		}
-		// Generalised case: `col -> 'a' ->> 'b' = 'x'` parses as
-		// `LambdaExpression(col, Comparison(F('->>', ['a', 'b']), '=', 'x'))`.
-		// Push the lambda down so PG-style `(col -> 'a' ->> 'b') = 'x'` binding succeeds.
-		if (LeftmostChainHasDoubleArrow(expr.Right())) {
-			std::unique_ptr<ParsedExpression> restructured = PushArrowDown(
-			    std::move(expr.LeftMutable()), std::move(expr.RightMutable()), expr.GetLambdaSyntaxType());
-			return BindExpression(restructured, depth);
-		}
-
 		// This is not a lambda expression, but the JSON arrow operator.
 		// Remember the original expression in case of a binding error.
 		if (!expr.CopiedExprMutable()) {

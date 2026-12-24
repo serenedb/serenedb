@@ -948,7 +948,8 @@ class ColumnMerger::PartItem final : public MergeItem {
 
 ColumnMerger::ColumnMerger(std::span<const MergeSource> sources,
                            const IndexFieldOptions* field_options,
-                           const MergeOrder* order, duckdb::ObjectCache& cache)
+                           const MergeOrder* order,
+                           const duckdb::GlobalObjectCache::Scope& cache)
   : _sources{sources},
     _field_options{field_options},
     _order{order},

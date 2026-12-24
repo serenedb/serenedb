@@ -610,8 +610,9 @@ TEST_F(ColumnReaderTest, KeptRowsOfASourceWithDeletesGrowWithItsLiveRows) {
                      .alive_count = kLive},
   };
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  auto merger = std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr,
-                                                    Db().GetObjectCache());
+  const duckdb::GlobalObjectCache::Scope cache;
+  auto merger =
+    std::make_unique<irs::ColumnMerger>(sources, nullptr, nullptr, cache);
   merger->Open(kA, out);
   ASSERT_TRUE(
     tests::merge::RunSteps(*merger->MergeColumn(kA, out), [] { return true; }));
@@ -8967,7 +8968,8 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     }
     {
       irs::ColWriter out{Db(), dir.Tracker("merged")};
-      irs::ColumnMerger merger{sources, nullptr, &order, Db().GetObjectCache()};
+      const duckdb::GlobalObjectCache::Scope cache;
+      irs::ColumnMerger merger{sources, nullptr, &order, cache};
       for (const auto id : merger.Columns()) {
         merger.Open(id, out);
         ASSERT_TRUE(tests::merge::RunSteps(*merger.MergeColumn(id, out),
@@ -9071,8 +9073,8 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
     size_t pads = 0;
     {
       irs::ColWriter out{Db(), dir.Tracker(std::string{c.name})};
-      irs::ColumnMerger merger{sources, nullptr, c.order,
-                               Db().GetObjectCache()};
+      const duckdb::GlobalObjectCache::Scope cache;
+      irs::ColumnMerger merger{sources, nullptr, c.order, cache};
       merger.Open(kId, out);
       const auto item = merger.MergeColumn(kId, out);
       auto& cw = out.OpenedColumn(kId);
@@ -9149,7 +9151,8 @@ TEST_F(ColumnReaderTest, ARefusedStagingGrowthSealsShorterRowGroups) {
   const auto merge = [&](std::string_view name, irs::MergeMemory& memory) {
     std::atomic_uint64_t row_bytes{0};
     irs::ColWriter out{Db(), dir.Tracker(name)};
-    irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+    const duckdb::GlobalObjectCache::Scope cache;
+    irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
     merger.Open(kId, out);
     const auto item =
       merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});
@@ -9209,7 +9212,8 @@ TEST_F(ColumnReaderTest, MergedListElementsCountInTheStagingBudget) {
   std::atomic_uint64_t row_bytes{0};
   irs::MergeMemory memory;
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+  const duckdb::GlobalObjectCache::Scope cache;
+  irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
   merger.Open(kId, out);
   const auto item =
     merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});
@@ -9251,7 +9255,8 @@ TEST_F(ColumnReaderTest, ARowGroupShorterThanAChunkLeavesTheRowEstimate) {
   std::atomic_uint64_t row_bytes{kEstimate};
   irs::MergeMemory memory;
   irs::ColWriter out{Db(), dir.Tracker("merged")};
-  irs::ColumnMerger merger{sources, nullptr, nullptr, Db().GetObjectCache()};
+  const duckdb::GlobalObjectCache::Scope cache;
+  irs::ColumnMerger merger{sources, nullptr, nullptr, cache};
   merger.Open(kId, out);
   const auto item =
     merger.MergeColumn(kId, out, irs::StagingBudget{memory, row_bytes, 0});

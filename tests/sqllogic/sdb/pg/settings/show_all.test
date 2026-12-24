@@ -274,7 +274,7 @@ sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB call
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
 sdb_merges_history_size	256	Number of recent merges, across all tables and inverted indexes over views, that sdb_merges_history returns; the oldest merge is dropped first. 0 keeps none. Default 256. Server-global.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
@@ -307,7 +307,7 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.
 
 
@@ -591,7 +591,7 @@ sdb_job_max_depth	16	Maximum number of job runs in one chain of EXECUTE JOB call
 sdb_levenshtein_max_terms	50	The maximum number of dictionary terms a fuzzy predicate (`ts_levenshtein`) expands to per index segment. Terms closest to the query survive; the rest neither match nor contribute to scoring. Higher values improve recall on wide expansions at the cost of per-query work. 0 removes the cap, so every term within the edit distance matches. Default 50.
 sdb_lookup_join_source_hop	off	When true, a LOOKUP_JOIN over an inverted index that returns only source columns reads the row keys from the index in one LOOKUP_JOIN and the source columns in a second one. Default: false.
 sdb_merges_history_size	256	Number of recent merges, across all tables and inverted indexes over views, that sdb_merges_history returns; the oldest merge is dropped first. 0 keeps none. Default 256. Server-global.
-sdb_object_cache_size	0	Bytes the database's object cache may hold: decoded columnstore dictionaries, idle tokenizers and other reusable objects, evicted least recently used. 0 = an eighth of memory_limit, at least 256MB. Default 0. Server-global; only a superuser may change it.
+sdb_object_cache_size	0	Bytes all databases share for cached objects such as decoded columnstore dictionaries and idle tokenizers. Each database evicts its least recently used objects first. The default 0 uses an eighth of memory_limit, at least 256 MB. Only a superuser may change it.
 sdb_pattern_cache_size	0	Bytes of compiled search patterns (`ts_regexp`, `ts_like`, LIKE and fused alternations over an inverted index) kept across queries, so a pattern is compiled once per server rather than once per query. The least recently used patterns are dropped first; a pattern in use by a running query stays alive until it finishes. 0, the default, keeps nothing: each query compiles its own patterns. Server-global.
 sdb_reindex_history_size	1024	Number of recent REINDEX passes, across all indexes, that sdb_reindex_runs() returns; the oldest pass is dropped first. 0 keeps none. Default 1024. Server-global.
 sdb_rendering	postgres	The text form of the values in query results sent as text: 'postgres' writes them as PostgreSQL does (arrays as {1,2}, booleans as t and f), 'duckdb' as DuckDB's casts to VARCHAR do ([1, 2], true and false). COPY takes its RENDERING option instead. Default 'postgres'.
@@ -624,5 +624,5 @@ variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
-warnings_as_errors	off	Escalate all warnings to errors.
+warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.

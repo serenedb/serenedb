@@ -48,19 +48,7 @@ public:
 	bool properties_removed = false;
 };
 
-static bool CheckTableIsIcebergTable(optional_ptr<CatalogEntry> entry) {
-	auto &catalog_entry = entry->Cast<InCatalogEntry>();
-	auto &catalog = catalog_entry.catalog;
-	if (catalog.GetCatalogType() != "iceberg") {
-		return false;
-	}
-	if (entry->type != CatalogType::TABLE_ENTRY) {
-		return false;
-	}
-	return true;
-}
-
-static void VerifyInputIsNotAFile(ClientContext &context, std::string &input_string, std::string function_name) {
+static void VerifyInputIsNotAFile(ClientContext &context, const std::string& input_string, const std::string& function_name) {
 	auto qualified_name = QualifiedName::ParseComponents(input_string);
 	if (qualified_name.size() == 1) {
 		auto &fs = FileSystem::GetFileSystem(context);
@@ -98,14 +86,11 @@ static std::unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext
 	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "set_iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -120,7 +105,7 @@ static std::unique_ptr<FunctionData> SetIcebergTablePropertiesBind(ClientContext
 		auto &struct_children = StructValue::GetChildren(map_children[col_idx]);
 		auto &key = StringValue::Get(struct_children[0]);
 		auto &val = StringValue::Get(struct_children[1]);
-		VerifyNotReservedProperty(key, "set_iceberg_table_properties");
+		VerifyNotReservedProperty(key, input.table_function.GetName().GetIdentifierName());
 		ret->properties.emplace(key, val);
 	}
 
@@ -135,14 +120,11 @@ static std::unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientCont
 	// return a TableRef that contains the scans for the
 	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "remove_iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
 	// is rejected against a read-only transaction, and so catalog-version tracking observes the change).
 	if (input.binder) {
@@ -156,7 +138,7 @@ static std::unique_ptr<FunctionData> RemoveIcebergTablePropertiesBind(ClientCont
 	irs::containers::ReserveMore(ret->remove_properties, list_children.size());
 	for (idx_t col_idx = 0; col_idx < list_children.size(); col_idx++) {
 		auto &remove_property = StringValue::Get(list_children[col_idx]);
-		VerifyNotReservedProperty(remove_property, "remove_iceberg_table_properties");
+		VerifyNotReservedProperty(remove_property, input.table_function.GetName().GetIdentifierName());
 		ret->remove_properties.push_back(remove_property);
 	}
 
@@ -171,14 +153,11 @@ static std::unique_ptr<FunctionData> GetIcebergTablePropertiesBind(ClientContext
 	// return a TableRef that contains the scans for the
 	auto ret = std::make_unique<SetIcebergTablePropertiesBindData>();
 	auto input_string = input.inputs[0].ToString();
-	VerifyInputIsNotAFile(context, input_string, "iceberg_table_properties");
+	VerifyInputIsNotAFile(context, input_string, input.table_function.GetName().GetIdentifierName());
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string);
-	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call set_iceberg_table_properties on non-iceberg table");
-	}
-	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
+	ret->iceberg_table = IcebergUtils::RequireIcebergTable(*iceberg_table, input);
 
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);
 	return_types.insert(return_types.end(), LogicalType::VARCHAR);

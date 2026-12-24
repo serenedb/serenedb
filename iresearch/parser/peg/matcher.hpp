@@ -26,6 +26,7 @@
 namespace duckdb {
 class ClientContext;
 class PEGTransformerFactory;
+class ListMatcher;
 class ParseResultAllocator;
 class Matcher;
 class MatcherAllocator;
@@ -45,7 +46,8 @@ enum class SuggestionState : uint8_t {
 	SUGGEST_TABLE_FUNCTION_NAME,
 	SUGGEST_PRAGMA_NAME,
 	SUGGEST_SETTING_NAME,
-	SUGGEST_RESERVED_VARIABLE
+	SUGGEST_RESERVED_VARIABLE,
+	SUGGEST_BARE_LABEL
 };
 
 enum class CandidateType { KEYWORD, IDENTIFIER, LITERAL };
@@ -318,31 +320,16 @@ struct MatcherFirstSet {
 		auto word = literal_id / 64;
 		return word < literals.size() && (literals[word] >> (literal_id % 64)) & 1;
 	}
-	bool MergeChanged(const MatcherFirstSet &other) {
-		bool changed = false;
-		if (other.any_token && !any_token) {
-			any_token = true;
-			changed = true;
-		}
-		if ((token_classes | other.token_classes) != token_classes) {
-			token_classes |= other.token_classes;
-			changed = true;
-		}
-		if ((word_categories | other.word_categories) != word_categories) {
-			word_categories |= other.word_categories;
-			changed = true;
-		}
+	void Merge(const MatcherFirstSet &other) {
+		any_token |= other.any_token;
+		token_classes |= other.token_classes;
+		word_categories |= other.word_categories;
 		if (other.literals.size() > literals.size()) {
 			literals.resize(other.literals.size(), 0);
 		}
 		for (idx_t i = 0; i < other.literals.size(); i++) {
-			auto merged = literals[i] | other.literals[i];
-			if (merged != literals[i]) {
-				literals[i] = merged;
-				changed = true;
-			}
+			literals[i] |= other.literals[i];
 		}
-		return changed;
 	}
 };
 
@@ -378,6 +365,7 @@ struct ChainEdgeSet {
 struct ChainEdges {
 	ChainEdgeSet prefixes;
 	ChainEdgeSet suffixes;
+	std::vector<std::reference_wrapper<const ListMatcher>> levels;
 };
 
 enum class MatcherType {
@@ -540,8 +528,11 @@ public:
 	}
 
 private:
-	void ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents);
-	optional_ptr<const ChainEdges> ComputeChainEdges(Matcher &matcher, const GrammarLiteralTable &table);
+	void ComputeFirstSet(Matcher &matcher, std::vector<bool> &visited,
+	                     std::vector<std::reference_wrapper<Matcher>> &children_first);
+	static void ComputeAfterWordSet(Matcher &matcher);
+	static optional_ptr<ListMatcher> NestedChainLevel(Matcher &core, ChainEdgeSet &other_alternatives);
+	optional_ptr<const ChainEdges> ComputeChainEdges(ListMatcher &list, const GrammarLiteralTable &table);
 
 private:
 	std::vector<std::unique_ptr<Matcher>> matchers;
@@ -575,6 +566,7 @@ public:
 	std::string_view Lower(std::string_view text);
 	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
+	std::string_view Unescape(std::string_view body);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(arena.Allocate(capacity));
 	}

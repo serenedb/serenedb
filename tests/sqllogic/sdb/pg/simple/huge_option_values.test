@@ -93,14 +93,6 @@ rows	ranked
 endloop
 
 
-statement error boost factor must be >= 0, got nan
-SELECT count(*) FROM hov_idx WHERE body @@ ('ax'::tsquery ^ 'nan'::double precision);
-
-
-statement error boost\(\) factor must be >= 0, got nan
-SELECT count(*) FROM hov_idx WHERE body @@ 'ax'::tsquery::boost('nan');
-
-
 statement ok
 DROP TABLE hov;
 

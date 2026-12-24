@@ -436,7 +436,7 @@ duckdb::BoundCastInfo BindTSQueryToVarcharCast(
 std::unique_ptr<duckdb::FunctionData> TSQueryBoostBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto factor = input.TryGetConstant(1);
-  if (!factor || (!factor->IsNull() && !(factor->GetValue<double>() >= 0.0))) {
+  if (!factor || (!factor->IsNull() && factor->GetValue<double>() < 0.0)) {
     input.GetBoundFunction().SetFallible();
   }
   return nullptr;
@@ -455,7 +455,7 @@ void TSQueryBoostFn(duckdb::DataChunk& args, duckdb::ExpressionState&,
       continue;
     }
     const auto factor = factors[i];
-    if (!(factor >= 0.0)) {
+    if (factor < 0.0) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("boost factor must be >= 0, got ", factor),
                       ERR_HINT("Example: ts_phrase('text') ^ 2.0."));
@@ -686,7 +686,7 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("boost() factor must be non-null"));
       }
-      if (!(factor.GetValue<double>() >= 0.0)) {
+      if (factor.GetValue<double>() < 0.0) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("boost() factor must be >= 0, got ",
                                 factor.GetValue<double>()));

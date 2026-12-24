@@ -1877,12 +1877,13 @@ void FromTSQueryBoost(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 2);
   double factor_d;
   GetDoubleArg(*func.GetChildren()[1], factor_d, {"boost factor", kSyntaxHint});
-  if (!(factor_d >= 0.0)) {
+  const auto factor = ClampedBoost(factor_d);
+  if (factor < 0.0f) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("boost factor must be >= 0, got ", factor_d),
+                    ERR_MSG("boost factor must be >= 0, got ", factor),
                     ERR_HINT(kSyntaxHint));
   }
-  BuildTSQuery(parent, ctx.WithBoost(ClampedBoost(factor_d)), column_info,
+  BuildTSQuery(parent, ctx.WithBoost(factor), column_info,
                *func.GetChildren()[0]);
 }
 

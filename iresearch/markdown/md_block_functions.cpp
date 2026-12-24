@@ -584,7 +584,9 @@ void MdBlockFunctions::ParsePandocTable(const JSONNode *root, std::vector<std::s
 // worse for the bytes: prose containing an ordinary `*` would grow a backslash
 // that was never in the source.
 
-static std::string_view OwnTextToMarkdown(const MdBlockView &block, bool line_start, std::string &escaped) {
+namespace {
+
+std::string_view OwnTextToMarkdown(const MdBlockView &block, bool line_start, std::string &escaped) {
 	const bool is_text = block.element_type == Vocab::INLINE_TEXT;
 	const bool is_plain = is_text || block.element_type == Vocab::INLINE_IMAGE ||
 	                      block.element_type == Vocab::TYPE_HEADING;
@@ -595,14 +597,14 @@ static std::string_view OwnTextToMarkdown(const MdBlockView &block, bool line_st
 	return escaped;
 }
 
-static idx_t EmphasisWidth(std::string_view element_type) {
+idx_t EmphasisWidth(std::string_view element_type) {
 	if (element_type == Vocab::INLINE_BOLD || element_type == "strong") {
 		return 2;
 	}
 	return element_type == Vocab::INLINE_ITALIC || element_type == "emphasis" || element_type == "em" ? 1 : 0;
 }
 
-static bool HasItalicEdge(std::string_view content) {
+bool HasItalicEdge(std::string_view content) {
 	const auto text_begin = content.find_first_not_of('*');
 	if (text_begin == std::string_view::npos) {
 		return false;
@@ -612,7 +614,7 @@ static bool HasItalicEdge(std::string_view content) {
 	return text_begin % 2 == 1 || (text_end + 1 < content.size() && after_text % 2 == 1);
 }
 
-static bool CanUseUnderscores(std::string_view before, MdBlockSpan after) {
+bool CanUseUnderscores(std::string_view before, MdBlockSpan after) {
 	const auto is_word_byte = [](char c) { return absl::ascii_isalnum(c) || !absl::ascii_isascii(c); };
 	if (!before.empty() && is_word_byte(before.back())) {
 		return false;
@@ -623,10 +625,12 @@ static bool CanUseUnderscores(std::string_view before, MdBlockSpan after) {
 	return !is_word_byte(after.front().content.front());
 }
 
-static void UseUnderscores(std::string &emphasis, idx_t width) {
+void UseUnderscores(std::string &emphasis, idx_t width) {
 	emphasis.replace(0, width, width, '_');
 	emphasis.replace(emphasis.size() - width, width, width, '_');
 }
+
+} // namespace
 
 std::string MdBlockFunctions::RenderInlineElementToMarkdown(std::string_view element_type, std::string_view content,
                                                        const MdBlockAttributes &attributes) {
@@ -1132,7 +1136,9 @@ static std::string FormatListMarker(int number, std::string_view style, char del
 	return absl::StrCat(std::max(number, 0), suffix);
 }
 
-static bool NeedsBlankLine(std::string_view previous_type, const MdBlockView &block) {
+namespace {
+
+bool NeedsBlankLine(std::string_view previous_type, const MdBlockView &block) {
 	const auto type = block.element_type;
 	if (previous_type == "html" || previous_type == Vocab::TYPE_RAW) {
 		return true;
@@ -1147,6 +1153,8 @@ static bool NeedsBlankLine(std::string_view previous_type, const MdBlockView &bl
 	}
 	return previous_type == type && (type == Vocab::TYPE_BLOCKQUOTE || type == Vocab::TYPE_TABLE);
 }
+
+} // namespace
 
 // Prefix the first line with `marker` and indent the rest to line up under it.
 // Blank lines stay genuinely blank rather than becoming trailing whitespace.

@@ -282,7 +282,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindElementOperator(
       OnEntryNotFound::THROW_EXCEPTION);
     auto call = FunctionBinder{binder}.BindScalarFunction(
       function->Cast<ScalarFunctionCatalogEntry>(), std::move(operands), error,
-      true, &binder);
+      !regex, &binder);
     if (!call || !regex || !regex->negated) {
       return call;
     }

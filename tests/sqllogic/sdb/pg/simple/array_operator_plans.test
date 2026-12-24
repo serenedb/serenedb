@@ -1,5 +1,5 @@
 statement ok
-CREATE TABLE aop_items (id int PRIMARY KEY, name text, tags text[], nums int[]);
+CREATE TABLE aop_items (id int PRIMARY KEY, title text, tags text[], nums int[]);
 
 
 statement ok
@@ -7,29 +7,33 @@ INSERT INTO aop_items SELECT i, 'item' || i, ARRAY['tag' || (i % 3), 'all'], ARR
 
 
 query
-EXPLAIN (FORMAT compact) SELECT name FROM aop_items WHERE id = ANY ('{3,5,50}');
+EXPLAIN (FORMAT compact) SELECT title FROM aop_items WHERE id = ANY ('{3,5,50}');
 ----
 QUERY PLAN
-IRESEARCH_SCAN
+IRESEARCH_SCAN (est=3) Table: aop_items; Projections: title
+  Index Filter:
+    Or
+      Terms {Field: id(numeric); Values: 3, 5, 50}
 
 
 query
-SELECT name FROM aop_items WHERE id = ANY ('{3,5,50}') ORDER BY id;
+SELECT title FROM aop_items WHERE id = ANY ('{3,5,50}') ORDER BY id;
 ----
-name
+title
 item3
 item5
 
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM aop_items WHERE name LIKE ANY (ARRAY['item1%', '%5']);
+EXPLAIN (FORMAT compact) SELECT count(*) FROM aop_items WHERE title LIKE ANY (ARRAY['item1%', '%5']);
 ----
 QUERY PLAN
-IRESEARCH_SCAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: aop_items; Output: row-count only; Column Filter: (prefix(title, 'item1') OR suffix(title, '5'))
 
 
 query
-SELECT count(*) AS n FROM aop_items WHERE name LIKE ANY (ARRAY['item1%', '%5']);
+SELECT count(*) AS n FROM aop_items WHERE title LIKE ANY (ARRAY['item1%', '%5']);
 ----
 n
 12
@@ -39,7 +43,8 @@ query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM aop_items WHERE 3 = ANY (nums);
 ----
 QUERY PLAN
-IRESEARCH_SCAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=4) Table: aop_items; Output: row-count only; Column Filter: (3 = ANY (nums))
 
 
 query
@@ -55,10 +60,12 @@ id
 
 
 query
-EXPLAIN (FORMAT compact) SELECT id FROM aop_items WHERE name ~ ANY (tags);
+EXPLAIN (FORMAT compact) SELECT id FROM aop_items WHERE title ~ ANY (tags);
 ----
 QUERY PLAN
-IRESEARCH_SCAN
+PROJECTION (est=4) Projections: #2
+  FILTER (est=4) Expression: regexp_matches(title, ANY (tags))
+    IRESEARCH_SCAN (est=20) Table: aop_items; Projections: title, tags, id
 
 
 statement ok
@@ -69,7 +76,13 @@ query
 EXPLAIN (FORMAT compact) EXECUTE aop_ids('{3,5,50}');
 ----
 QUERY PLAN
-HASH_JOIN
+EXECUTE
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=4) Join Type: SEMI; Conditions: id = #0
+      IRESEARCH_SCAN (est=20) Table: aop_items; Projections: id
+      PROJECTION (est=1) Projections: UNNEST(COALESCE($1, CAST(list_value(NULL) AS INTEGER[])))
+        UNNEST
+          DUMMY_SCAN
 
 
 query
@@ -91,12 +104,16 @@ DEALLOCATE aop_ids;
 
 
 query
-SELECT id, list_filter(tags, lambda t: t = ANY (ARRAY['tag1', 'x'])) AS found, list_filter(nums, lambda n: n < ANY (nums)) AS below FROM aop_items WHERE id < 4 ORDER BY id;
+SELECT id, list_filter(tags, lambda t: t = ANY (ARRAY['tag1', 'x'])) AS found, list_filter(nums, lambda n: n < ANY (nums)) AS below FROM aop_items WHERE id < 8 ORDER BY id;
 ----
 id	found	below
 1	{tag1}	{}
 2	{}	{}
 3	{}	{}
+4	{tag1}	{}
+5	{}	{0}
+6	{}	{1}
+7	{tag1}	{0}
 
 
 query
@@ -111,24 +128,24 @@ id	guarded
 statement error
 SELECT 1 === ANY (ARRAY[1]);
 ----
-db error: ERROR: operator does not exist
+<REGEX>:.*Scalar Function with name === does not exist.*
 
 
 statement ok
-CREATE VIEW aop_view AS SELECT id, id = ANY (nums) AS self, name ~~ ANY (tags) AS odd, name NOT LIKE ALL ('{a%,b%}') AS none, id <> ALL (ARRAY[1, 2]) AS rest FROM aop_items;
+CREATE VIEW aop_view AS SELECT id, id = ANY (nums) AS self, title ~~ ANY (tags) AS odd, title NOT LIKE ALL ('{a%,b%}') AS rare, id <> ALL (ARRAY[1, 2]) AS others FROM aop_items;
 
 
 query
 SELECT pg_get_viewdef('aop_view'::regclass) AS definition;
 ----
 definition
-SELECT id, (id = ANY (nums)) AS self, (name ~~ ANY (tags)) AS odd, (name !~~ ALL ('{a%,b%}')) AS none, (id <> ALL ((ARRAY[1, 2]))) AS rest FROM public.aop_items;
+SELECT id, (id = ANY (nums)) AS self, (title ~~ ANY (tags)) AS odd, (title !~~ ALL ('{a%,b%}')) AS rare, (id <> ALL ((ARRAY[1, 2]))) AS others FROM public.aop_items;
 
 
 query
 SELECT * FROM aop_view WHERE id < 4 ORDER BY id;
 ----
-id	self	odd	none	rest
+id	self	odd	rare	others
 1	t	f	t	f
 2	t	f	t	f
 3	t	f	t	t

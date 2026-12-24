@@ -21,11 +21,11 @@ id	is_open
 3	NULL
 
 
-statement error check
+statement error (?i)check constraint
 INSERT INTO aoc_orders (id, status) VALUES (4, 'lost');
 
 
-statement error check
+statement error (?i)check constraint
 UPDATE aoc_orders SET level = 13 WHERE id = 1;
 
 
@@ -55,7 +55,7 @@ side
 left
 
 
-statement error check
+statement error (?i)check constraint
 SELECT 'up'::aoc_side;
 
 

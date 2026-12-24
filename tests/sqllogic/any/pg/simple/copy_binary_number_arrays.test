@@ -24,7 +24,7 @@ COPY cbna TO '${__TEST_DIR__}/cbna.bin' (FORMAT binary);
 
 
 statement ok
-CREATE TABLE cbna_back (LIKE cbna);
+CREATE TABLE cbna_back AS SELECT * FROM cbna WITH NO DATA;
 
 
 statement count 70

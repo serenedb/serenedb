@@ -1567,7 +1567,7 @@ bool DecodeBinaryDim(DeserializeContext& ctx, std::string_view dims,
   }
   dims.remove_prefix(kArrayDimBytes);
   if (dims.empty()) {
-    if (!decode(ctx, data, slots->child, slots->first, count)) {
+    if (count != 0 && !decode(ctx, data, slots->child, slots->first, count)) {
       return false;
     }
   } else {

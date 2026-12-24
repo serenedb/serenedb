@@ -37,5 +37,18 @@ SELECT ${name}(TRY_CAST(u AS FLOAT[3])) FROM array_null_cast;
 endloop
 
 
+foreach name l1_normalize l2_normalize
+
+
+query
+SELECT ${name}(NULL::FLOAT[3]) AS alone, coalesce(${name}(NULL::FLOAT[3]), [0, 0, 1]::FLOAT[3]) AS replaced;
+----
+alone	replaced
+NULL	{0,0,1}
+
+
+endloop
+
+
 statement ok
 DROP TABLE array_null_cast;

@@ -783,6 +783,8 @@ bool LogicalType::IsComplete() const {
 			                      DecimalType::GetScale(type) <= DecimalType::GetWidth(type);
 			return !is_well_formed;
 		}
+		case LogicalTypeInfoType::ARRAY_TYPE_INFO:
+			return ArrayType::IsAnySize(type);
 		default:
 			return false; // Nested types are checked by TypeVisitor recursion
 		}

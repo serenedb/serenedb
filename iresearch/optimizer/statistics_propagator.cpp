@@ -83,7 +83,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 		result = PropagateStatistics(node.Cast<LogicalJoin>(), node_ptr);
 		break;
 	case LogicalOperatorType::LOGICAL_LIMIT:

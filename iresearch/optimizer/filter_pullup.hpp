@@ -46,10 +46,9 @@ private:
 	std::unique_ptr<LogicalOperator> PullupFromLeft(std::unique_ptr<LogicalOperator> op);
 	//! Pullup filter in an inner join
 	std::unique_ptr<LogicalOperator> PullupInnerJoin(std::unique_ptr<LogicalOperator> op);
-	//! Pullup filter through a distinct
-	std::unique_ptr<LogicalOperator> PullupDistinct(std::unique_ptr<LogicalOperator> op);
 	//! Pullup filter in LogicalIntersect or LogicalExcept op
 	std::unique_ptr<LogicalOperator> PullupSetOperation(std::unique_ptr<LogicalOperator> op);
+	std::unique_ptr<LogicalOperator> PullupAggregate(std::unique_ptr<LogicalOperator> op);
 	//! Pullup filter in both sides of a join
 	std::unique_ptr<LogicalOperator> PullupBothSide(std::unique_ptr<LogicalOperator> op);
 

@@ -38,8 +38,6 @@ class ClickHouseTableEntry final : public TableCatalogEntry {
                        CreateTableInfo& info, ClickHouseColumns columns);
 
   const ColumnList& GetColumns() const final { return _columns; }
-  std::unique_ptr<BaseStatistics> GetStatistics(ClientContext& context,
-                                                column_t column) final;
   TableFunction GetScanFunction(ClientContext& context,
                                 std::unique_ptr<FunctionData>& bind_data) final;
   TableStorageInfo GetStorageInfo(ClientContext& context) final;

@@ -129,18 +129,6 @@ static bool ContainsAggregateInput(const LogicalOperator &op) {
 	return false;
 }
 
-static bool JoinContainsDelimGet(const LogicalOperator &op) {
-	if (op.type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-		return true;
-	}
-	for (auto &child : op.children) {
-		if (JoinContainsDelimGet(*child)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 static bool IsPushdownJoinType(JoinType join_type) {
 	return join_type == JoinType::INNER || join_type == JoinType::LEFT || join_type == JoinType::RIGHT;
 }
@@ -158,9 +146,6 @@ static bool GetPushdownOperators(LogicalOperator &op, LogicalAggregate *&aggr, L
 		return false;
 	}
 	join = &child.Cast<LogicalComparisonJoin>();
-	if (JoinContainsDelimGet(*join)) {
-		return false;
-	}
 	return IsPushdownJoinType(join->join_type) && !join->HasProjectionMap() && join->children.size() == 2 &&
 	       !join->conditions.empty();
 }

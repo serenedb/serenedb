@@ -88,24 +88,223 @@ calls
 6
 
 
+statement ok
+CREATE TABLE vcs_o(id INT, a INT);
+
+
+statement ok
+INSERT INTO vcs_o VALUES (1, 0), (2, 0), (3, 0);
+
+
+statement ok
+CREATE TABLE vcs_l(a INT);
+
+
+statement ok
+INSERT INTO vcs_l VALUES (1), (2), (4);
+
+
+statement ok
+CREATE TABLE vcs_r(b INT);
+
+
+statement ok
+INSERT INTO vcs_r VALUES (1), (2), (3);
+
+
+statement ok
+CREATE TABLE vcs_x(a INT, b INT);
+
+
+statement ok
+INSERT INTO vcs_x VALUES (1, 1), (1, 2), (2, 2), (2, 3);
+
+
+statement ok
+CREATE SEQUENCE vcs_nested;
+
+
+query
+SELECT count(DISTINCT v) AS distinct_values, count(v) AS outer_rows FROM (
+  SELECT (SELECT (SELECT t.r) + o.a FROM (SELECT nextval('vcs_nested') AS r) t) AS v FROM vcs_o o
+) q;
+----
+distinct_values	outer_rows
+3	3
+
+
+query
+SELECT currval('vcs_nested') AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE SEQUENCE vcs_lateral;
+
+
+query
+SELECT count(DISTINCT v) AS distinct_values, count(v) AS outer_rows FROM (
+  SELECT (SELECT l.x + o.a FROM (SELECT nextval('vcs_lateral') AS r) t, LATERAL (SELECT t.r AS x) l) AS v FROM vcs_o o
+) q;
+----
+distinct_values	outer_rows
+3	3
+
+
+query
+SELECT currval('vcs_lateral') AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE SEQUENCE vcs_count;
+
+
+query
+SELECT count(DISTINCT v) AS distinct_values, count(v) AS outer_rows, sum(v % 100) AS matches FROM (
+  SELECT (SELECT t.r * 100 + (SELECT count(*) FROM vcs_x x WHERE x.a = t.r) + o.a
+          FROM (SELECT nextval('vcs_count') AS r) t) AS v
+  FROM vcs_o o
+) q;
+----
+distinct_values	outer_rows	matches
+3	3	4
+
+
+query
+SELECT currval('vcs_count') AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE SEQUENCE vcs_first;
+
+
+statement ok
+CREATE SEQUENCE vcs_second;
+
+
+query
+SELECT count(DISTINCT v) AS distinct_values, count(v) AS outer_rows FROM (
+  SELECT (SELECT t.v + u.w * 100 + (SELECT count(*) FROM vcs_r r WHERE r.b = t.v) + o.a
+          FROM (SELECT nextval('vcs_first') AS v) t, (SELECT nextval('vcs_second') AS w) u) AS v
+  FROM vcs_o o
+) q;
+----
+distinct_values	outer_rows
+3	3
+
+
+query
+SELECT currval('vcs_first') AS first_calls, currval('vcs_second') AS second_calls;
+----
+first_calls	second_calls
+3	3
+
+
+query
+SELECT count(*) AS outer_rows FROM vcs_o o
+WHERE (SELECT (SELECT t.r) = t.r AND o.a = 0 FROM (SELECT random() AS r) t);
+----
+outer_rows
+3
+
+
+statement ok
+CREATE SEQUENCE vcs_left;
+
+
+query
+SELECT count(*) AS joined, count(v) AS matched, count(DISTINCT v) AS distinct_values, max(v) <= 3 AS once FROM (
+  SELECT l.a, r.v FROM vcs_l l LEFT JOIN (SELECT b, nextval('vcs_left') AS v FROM vcs_r) r
+    ON EXISTS (SELECT 1 FROM vcs_x x WHERE x.a = l.a AND x.b = r.b)
+) q;
+----
+joined	matched	distinct_values	once
+5	4	3	t
+
+
+statement ok
+CREATE SEQUENCE vcs_right;
+
+
+query
+SELECT a, b, v IS NULL AS unmatched, c, v <= 3 AS once FROM (
+  SELECT l.a, r.b, r.v, r.c FROM (SELECT b, nextval('vcs_right') AS v, b * 10 AS c FROM vcs_r) r RIGHT JOIN vcs_l l
+    ON EXISTS (SELECT 1 FROM vcs_x x WHERE x.a = l.a AND x.b = r.b)
+) q ORDER BY a, b;
+----
+a	b	unmatched	c	once
+1	1	f	10	t
+1	2	f	20	t
+2	2	f	20	t
+2	3	f	30	t
+4	NULL	t	NULL	NULL
+
+
+query
+SELECT count(*) AS joined, count(DISTINCT v) AS distinct_values FROM (
+  SELECT l.a, r.v FROM vcs_l l LEFT JOIN (SELECT b, random() AS v FROM vcs_r) r
+    ON l.a > 0 AND EXISTS (SELECT 1 FROM vcs_x x WHERE x.a = l.a AND x.b = r.b AND r.v < 2)
+) q;
+----
+joined	distinct_values
+5	3
+
+
+query
+SELECT o.id, (SELECT count(r.v) FROM vcs_l l LEFT JOIN (SELECT b, random() AS v FROM vcs_r) r
+                ON EXISTS (SELECT 1 FROM vcs_x x WHERE x.a = l.a AND x.b = r.b AND x.a <> o.id)) AS matched
+FROM vcs_o o ORDER BY o.id;
+----
+id	matched
+1	2
+2	2
+3	4
+
+
+query
+SELECT o.id, count(*) AS n, count(q.b) AS matched, count(q.v) AS drawn
+FROM vcs_o o, LATERAL (
+  SELECT l.a, r.b, c.v FROM vcs_l l
+  LEFT JOIN (SELECT random() AS v) c INNER JOIN vcs_r r ON EXISTS (SELECT o.id FROM vcs_x x WHERE x.a = r.b)
+    ON EXISTS (SELECT 1 FROM vcs_x x WHERE x.a = l.a AND x.b = r.b)
+) q
+GROUP BY o.id ORDER BY o.id;
+----
+id	n	matched	drawn
+1	4	3	3
+2	4	3	3
+3	4	3	3
+
+
+
 skipif postgres
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (VALUES (1), (1), (1)) AS t (x) JOIN LATERAL (SELECT t.x + i AS y FROM generate_series(1, 2) AS g (i)) AS l ON l.y < nextval('vcs_on') + 100;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=2) CTE Name: __duckdb_delim_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+  CTE (est=2) CTE Name: __correlated_rows_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
     STREAMING_WINDOW (est=3) Projections: limit_rownum
       COLUMN_DATA_SCAN (est=3)
-    HASH_JOIN (est=2) Join Type: INNER; Conditions: delim_index IS NOT DISTINCT FROM delim_index
-      CTE_SCAN (est=3) CTE Index: 25
-      FILTER (est=2) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
-        PROJECTION (est=2) Projections: y, delim_index
-          CROSS_PRODUCT
-            GENERATE_SERIES (est=2) Function: GENERATE_SERIES
-            HASH_GROUP_BY (est=1) Groups: #0, #1
-              PROJECTION (est=3) Projections: #[15.0], #[2.0]
-                CTE_SCAN (est=3) CTE Index: 25
+    PROJECTION (est=2) Projections: 42
+      HASH_JOIN (est=2) Join Type: INNER; Conditions: row_number IS NOT DISTINCT FROM row_number
+        CTE_SCAN (est=3) CTE Index: 25
+        PROJECTION (est=2) Projections: #1
+          FILTER (est=2) Expression: (CAST(y AS BIGINT) < (nextval('vcs_on') + 100))
+            PROJECTION (est=2) Projections: y, row_number
+              CROSS_PRODUCT
+                GENERATE_SERIES (est=2) Function: GENERATE_SERIES
+                HASH_GROUP_BY (est=1) Groups: #0, #1
+                  PROJECTION (est=3) Projections: #[15.0], #[2.0]
+                    CTE_SCAN (est=3) CTE Index: 25
 
 
 skipif postgres
@@ -143,3 +342,47 @@ DROP SEQUENCE vcs_outer_on;
 
 statement ok
 DROP SEQUENCE vcs_both_on;
+
+
+statement ok
+DROP SEQUENCE vcs_nested;
+
+
+statement ok
+DROP SEQUENCE vcs_lateral;
+
+
+statement ok
+DROP SEQUENCE vcs_count;
+
+
+statement ok
+DROP SEQUENCE vcs_first;
+
+
+statement ok
+DROP SEQUENCE vcs_second;
+
+
+statement ok
+DROP SEQUENCE vcs_left;
+
+
+statement ok
+DROP SEQUENCE vcs_right;
+
+
+statement ok
+DROP TABLE vcs_o;
+
+
+statement ok
+DROP TABLE vcs_l;
+
+
+statement ok
+DROP TABLE vcs_r;
+
+
+statement ok
+DROP TABLE vcs_x;

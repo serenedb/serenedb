@@ -524,7 +524,7 @@ ORDER BY
     p_partkey
 LIMIT 100;
 ----
-logical_opt	<REGEX>:.*__common_subplan_.*__duckdb_delim_.*
+logical_opt	<REGEX>:.*__common_subplan_.*__correlated_.*
 
 statement ok
 RESET disabled_optimizers

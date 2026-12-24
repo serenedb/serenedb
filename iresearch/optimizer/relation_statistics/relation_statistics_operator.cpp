@@ -166,8 +166,6 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		}
 		return child_stats.size() == 1 ? ExtractGetWithChildStats(op.Cast<LogicalGet>(), context, child_stats[0].get())
 		                               : std::optional<RelationStats>();
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-		return ExtractDelimGetStats(op.Cast<LogicalDelimGet>(), context);
 	case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
 		return ExtractDummyScanStats(op.Cast<LogicalDummyScan>(), context);
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
@@ -180,8 +178,6 @@ RelationStatisticsHelper::ExtractOperatorStats(LogicalOperator &op, ClientContex
 		return ExtractAggregationStats(op.Cast<LogicalAggregate>(), child_stats[0].get());
 	case LogicalOperatorType::LOGICAL_WINDOW:
 		return ExtractWindowStats(op.Cast<LogicalWindow>(), child_stats[0].get());
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return ExtractDistinctStats(op.Cast<LogicalDistinct>(), child_stats[0].get());
 	case LogicalOperatorType::LOGICAL_FILTER: {
 		if (child_stats.size() != 1) {
 			return {};

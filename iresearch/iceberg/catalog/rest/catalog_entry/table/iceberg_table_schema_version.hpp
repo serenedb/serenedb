@@ -21,7 +21,6 @@ public:
 public:
 	const ColumnList &GetColumns() const override;
 
-	std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) override;
 	void PrepareIcebergScanFromEntry(ClientContext &context) const;
 	TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) override;
 	TableFunction GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data,

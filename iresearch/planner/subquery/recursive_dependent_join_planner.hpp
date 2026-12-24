@@ -41,15 +41,16 @@ private:
 	                                                                JoinType join_type);
 	BindingReplacementGraph PlanOperator(std::unique_ptr<LogicalOperator> &op);
 	BindingReplacementGraph PlanAnyJoinCondition(std::unique_ptr<LogicalOperator> &op);
+	BindingReplacementGraph NormalizeJoinConditionOperands(std::unique_ptr<LogicalOperator> &op);
 	void PlanJoinChildFilters(LogicalOperator &op);
 	void PlanJoinExpressions(LogicalOperator &op);
 	void PlanJoinSubqueries(LogicalJoin &join, std::unique_ptr<Expression> &expr, JoinSide uncorrelated_side);
-	bool HasUnplannedSubqueries(LogicalOperator &op);
+	bool NeedsPlanning(LogicalOperator &op);
 	void RegisterCTEs(LogicalOperator &op);
 	std::unique_ptr<Expression> VisitReplace(BoundSubqueryExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
 	std::unique_ptr<LogicalOperator> root;
 	Binder &binder;
-	reference_map_t<LogicalOperator, bool> unplanned_subqueries;
+	reference_map_t<LogicalOperator, bool> needs_planning;
 };
 } // namespace duckdb

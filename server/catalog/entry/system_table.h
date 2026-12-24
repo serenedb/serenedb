@@ -42,11 +42,6 @@ class SystemTableEntry final : public duckdb::TableCatalogEntry {
 
   const duckdb::ColumnList& GetColumns() const final;
 
-  std::unique_ptr<duckdb::BaseStatistics> GetStatistics(
-    duckdb::ClientContext&, duckdb::column_t) final {
-    return nullptr;
-  }
-
   duckdb::TableFunction GetScanFunction(
     duckdb::ClientContext& context,
     std::unique_ptr<duckdb::FunctionData>& bind_data) final;

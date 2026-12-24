@@ -38,20 +38,8 @@ bool FilterStatisticsOptimizer::HasMultiBindingFilter(const LogicalOperator &op)
 	return false;
 }
 
-bool FilterStatisticsOptimizer::ContainsDelimJoin(const LogicalOperator &op) const {
-	if (op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		return true;
-	}
-	for (auto &child : op.children) {
-		if (ContainsDelimJoin(*child)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 void FilterStatisticsOptimizer::Optimize(std::unique_ptr<LogicalOperator> &plan) {
-	if (ContainsDelimJoin(*plan) || !HasMultiBindingFilter(*plan)) {
+	if (!HasMultiBindingFilter(*plan)) {
 		return;
 	}
 

@@ -102,10 +102,6 @@ ExportJoinCondition(LogicalJoin &op, LogicalPlanSQLExportContext &context,
 		predicate = std::move(exported.GetValue());
 	} else {
 		auto &comparison = op.Cast<LogicalComparisonJoin>();
-		if (!comparison.duplicate_eliminated_columns.empty()) {
-			return Result::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
-			    path, "join_delim_state", "The join requires a duplicate-eliminated input scope")});
-		}
 		if (comparison.join_type == JoinType::MARK && !CanReconstructMarkGroups(comparison)) {
 			auto reason = MarkConditionUnsupportedReason(comparison);
 			if (!reason.empty()) {

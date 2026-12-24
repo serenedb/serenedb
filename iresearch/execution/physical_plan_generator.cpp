@@ -82,7 +82,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalOperator &op) {
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_FILTER:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 		LogicalOperatorVisitor::EnumerateExpressions(
@@ -130,7 +129,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 		return CreatePlan(op.Cast<LogicalAnyJoin>());
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 		return CreatePlan(op.Cast<LogicalComparisonJoin>());
 	case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
@@ -149,8 +147,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalDelete>());
 	case LogicalOperatorType::LOGICAL_CHUNK_GET:
 		return CreatePlan(op.Cast<LogicalColumnDataGet>());
-	case LogicalOperatorType::LOGICAL_DELIM_GET:
-		return CreatePlan(op.Cast<LogicalDelimGet>());
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
 		return CreatePlan(op.Cast<LogicalExpressionGet>());
 	case LogicalOperatorType::LOGICAL_UPDATE:
@@ -167,8 +163,6 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalCreateSecret>());
 	case LogicalOperatorType::LOGICAL_EXPLAIN:
 		return CreatePlan(op.Cast<LogicalExplain>());
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		return CreatePlan(op.Cast<LogicalDistinct>());
 	case LogicalOperatorType::LOGICAL_PREPARE:
 		return CreatePlan(op.Cast<LogicalPrepare>());
 	case LogicalOperatorType::LOGICAL_EXECUTE:

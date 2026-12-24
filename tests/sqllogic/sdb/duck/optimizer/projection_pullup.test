@@ -101,7 +101,7 @@ logical_opt	<!REGEX>:.*AGGREGATION.*JOIN.*PROJECTION.*
 query
 EXPLAIN SELECT DISTINCT a FROM (SELECT a, b FROM (SELECT i AS a, i AS b FROM range(10) t(i)) t1) t2;
 ----
-logical_opt	<REGEX>:.*DISTINCT.*PROJECTION.*
+logical_opt	<REGEX>:.*AGGREGATE.*Groups: a .*PROJECTION.*
 
 query
 EXPLAIN SELECT * FROM range(5) INTERSECT SELECT * FROM range(5);

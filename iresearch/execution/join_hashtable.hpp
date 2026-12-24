@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include "iresearch/common/vector/dictionary_vector.hpp"
+#include "iresearch/execution/join_chain_rule.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -501,6 +502,7 @@ public:
 	bool has_null;
 	//! Whether or not to perform deduplication based on join_keys when building ht
 	bool insert_duplicate_keys = true;
+	std::optional<JoinChainRule> chain_rule;
 	//! Bitmask for getting relevant bits from the hashes to determine the position
 	uint64_t bitmask = DConstants::INVALID_INDEX;
 	//! Residual predicate to evaluate during probing

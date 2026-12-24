@@ -115,10 +115,8 @@ public:
 private:
 	//! Compress materializing operators
 	void BucketDateTruncGroups(std::unique_ptr<LogicalOperator> &op);
-	bool BucketDistinct(std::unique_ptr<LogicalOperator> &op);
 	void CompressAggregate(std::unique_ptr<LogicalOperator> &op);
 	void CompressComparisonJoin(std::unique_ptr<LogicalOperator> &op);
-	void CompressDistinct(std::unique_ptr<LogicalOperator> &op);
 	void CompressOrder(std::unique_ptr<LogicalOperator> &op);
 
 	//! Update statistics after compressing

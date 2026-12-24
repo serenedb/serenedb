@@ -192,51 +192,6 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractWindowStats(Logica
 	return result;
 }
 
-static std::optional<DistinctCount> GetDistinctTargetCount(Expression &target, const RelationStats &child_stats) {
-	switch (target.GetExpressionClass()) {
-	case ExpressionClass::BOUND_COLUMN_REF: {
-		auto column = child_stats.GetColumnStats(target.Cast<BoundColumnRefExpression>().Binding());
-		return column ? std::optional<DistinctCount>(column->distinct_count) : std::optional<DistinctCount>();
-	}
-	case ExpressionClass::BOUND_REF: {
-		auto index = target.Cast<BoundReferenceExpression>().Index();
-		return index < child_stats.columns.size() ? std::optional<DistinctCount>(child_stats.columns[index].distinct_count)
-		                                          : std::optional<DistinctCount>();
-	}
-	case ExpressionClass::BOUND_CONSTANT:
-		return DistinctCount(std::min<idx_t>(child_stats.cardinality, 1), DistinctCountSource::EXACT);
-	default:
-		return {};
-	}
-}
-
-std::optional<RelationStats> RelationStatisticsHelper::ExtractDistinctStats(LogicalDistinct &distinct,
-                                                                       const RelationStats &child_stats) {
-	auto result = ProjectOutputStats(child_stats, distinct);
-	if (!result) {
-		return {};
-	}
-	std::vector<DistinctCount> distinct_counts;
-	if (distinct.distinct_targets.empty()) {
-		for (auto &column : child_stats.columns) {
-			distinct_counts.push_back(column.distinct_count);
-		}
-	} else {
-		for (auto &target : distinct.distinct_targets) {
-			auto count = GetDistinctTargetCount(*target, child_stats);
-			if (!count) {
-				return result;
-			}
-			distinct_counts.push_back(*count);
-		}
-	}
-	result->cardinality = EstimateDistinctCardinality(distinct_counts, child_stats.cardinality);
-	for (auto &column : result->columns) {
-		column.distinct_count.distinct_count = std::min(column.distinct_count.distinct_count, result->cardinality);
-	}
-	return result;
-}
-
 RelationStats RelationStatisticsHelper::ExtractEmptyResultStats(LogicalEmptyResult &empty) {
 	RelationStats result;
 	result.cardinality = 0;

@@ -23,13 +23,13 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
@@ -155,7 +155,6 @@ static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &o
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 		if (order_required || op.Cast<LogicalJoin>().join_type == JoinType::SINGLE) {
 			return true;
 		}
@@ -177,8 +176,14 @@ static bool HasChunkSensitiveConsumer(ClientContext &context, LogicalOperator &o
 			order_required = false;
 		}
 		break;
-	case LogicalOperatorType::LOGICAL_DISTINCT:
-		order_required |= op.Cast<LogicalDistinct>().distinct_type == DistinctType::DISTINCT_ON;
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+		for (auto &expression : op.expressions) {
+			auto &aggregate = expression->Cast<BoundAggregateExpression>();
+			if (aggregate.Function().GetName() != FirstFun::Name) {
+				return true;
+			}
+			order_required = true;
+		}
 		break;
 	case LogicalOperatorType::LOGICAL_GET:
 		if (!op.children.empty()) {

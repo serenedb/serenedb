@@ -1,8 +1,12 @@
 #include "iresearch/planner/logical_operator_deep_copy.hpp"
 
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/operator/list.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -10,8 +14,72 @@ LogicalOperatorDeepCopy::LogicalOperatorDeepCopy(Binder &binder, optional_ptr<bo
     : binder(binder), parameter_data(parameter_data) {
 }
 
-std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::DeepCopy(std::unique_ptr<duckdb::LogicalOperator> &op) {
-	auto copy = op->Copy(binder.context);
+namespace {
+
+enum class RowsOfCopy : uint8_t { None, Same, MayDiffer };
+
+RowsOfCopy ClassifyCopy(LogicalOperator &op) {
+	StackDepth::Check();
+	bool no_input = !op.children.empty();
+	for (auto &child : op.children) {
+		const auto rows = ClassifyCopy(*child);
+		if (rows == RowsOfCopy::MayDiffer) {
+			return rows;
+		}
+		no_input = no_input && rows == RowsOfCopy::None;
+	}
+	switch (op.type) {
+	case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
+		return RowsOfCopy::None;
+	case LogicalOperatorType::LOGICAL_PROJECTION:
+	case LogicalOperatorType::LOGICAL_FILTER:
+	case LogicalOperatorType::LOGICAL_ORDER_BY:
+	case LogicalOperatorType::LOGICAL_LIMIT:
+	case LogicalOperatorType::LOGICAL_TOP_N:
+		if (no_input) {
+			return RowsOfCopy::None;
+		}
+		break;
+	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+		auto &aggregate = op.Cast<LogicalAggregate>();
+		if (no_input) {
+			return aggregate.groups.empty() || absl::c_any_of(aggregate.grouping_sets, &GroupingSet::empty)
+			           ? RowsOfCopy::Same
+			           : RowsOfCopy::None;
+		}
+		if (!aggregate.expressions.empty()) {
+			return RowsOfCopy::MayDiffer;
+		}
+		break;
+	}
+	case LogicalOperatorType::LOGICAL_WINDOW:
+		return no_input ? RowsOfCopy::None : RowsOfCopy::MayDiffer;
+	case LogicalOperatorType::LOGICAL_GET: {
+		auto &get = op.Cast<LogicalGet>();
+		if (!get.function.HasSerializationCallbacks() && !get.extra_info.file_filters.empty()) {
+			return RowsOfCopy::MayDiffer;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return ClassifyLogicalOperatorRepeatability(op) == LogicalOperatorRepeatability::REPEATABLE ? RowsOfCopy::Same
+	                                                                                            : RowsOfCopy::MayDiffer;
+}
+
+} // namespace
+
+std::unique_ptr<LogicalOperator> LogicalOperatorDeepCopy::TryDeepCopy(LogicalOperator &op, PlanCopyRows rows) {
+	if (rows == PlanCopyRows::MUST_MATCH && ClassifyCopy(op) == RowsOfCopy::MayDiffer) {
+		return nullptr;
+	}
+	std::unique_ptr<LogicalOperator> copy;
+	try {
+		copy = op.Copy(binder.context);
+	} catch (const NotImplementedException &) {
+		return nullptr;
+	}
 	VisitOperator(*copy);
 	TableBindingReplacer replacer(table_idx_replacements, parameter_data);
 	replacer.VisitOperator(*copy);
@@ -123,10 +191,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 		ReplaceTableIndex<LogicalColumnDataGet>(op);
 		break;
 	}
-	case LogicalOperatorType::LOGICAL_DELIM_GET: {
-		ReplaceTableIndex<LogicalDelimGet>(op);
-		break;
-	}
 	case LogicalOperatorType::LOGICAL_EXPRESSION_GET: {
 		ReplaceTableIndex<LogicalExpressionGet>(op);
 		break;
@@ -151,7 +215,6 @@ void LogicalOperatorDeepCopy::VisitOperator(LogicalOperator &op) {
 	// -----------------------------
 	// Joins
 	// -----------------------------
-	case LogicalOperatorType::LOGICAL_DELIM_JOIN:
 	case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
 	case LogicalOperatorType::LOGICAL_ANY_JOIN:
 	case LogicalOperatorType::LOGICAL_ASOF_JOIN:

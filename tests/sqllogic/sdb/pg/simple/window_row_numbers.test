@@ -364,7 +364,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT id % 10 FROM (SELECT row_number() OVER () AS id FROM numbered);
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=381428) Groups: #0
+HASH_GROUP_BY (est=241108) Groups: #0
   PROJECTION (est=381428) Projections: (id % 10)
     IRESEARCH_SCAN (est=381428) Table: numbered; Projections: row_number
 

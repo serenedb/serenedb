@@ -13,8 +13,6 @@ std::string_view PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "CHUNK_SCAN";
 	case PhysicalOperatorType::COLUMN_DATA_SCAN:
 		return "COLUMN_DATA_SCAN";
-	case PhysicalOperatorType::DELIM_SCAN:
-		return "DELIM_SCAN";
 	case PhysicalOperatorType::ORDER_BY:
 		return "ORDER_BY";
 	case PhysicalOperatorType::LIMIT:
@@ -53,10 +51,6 @@ std::string_view PhysicalOperatorToString(PhysicalOperatorType type) {
 		return "COPY_TO_FILE";
 	case PhysicalOperatorType::BATCH_COPY_TO_FILE:
 		return "BATCH_COPY_TO_FILE";
-	case PhysicalOperatorType::LEFT_DELIM_JOIN:
-		return "LEFT_DELIM_JOIN";
-	case PhysicalOperatorType::RIGHT_DELIM_JOIN:
-		return "RIGHT_DELIM_JOIN";
 	case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
 		return "BLOCKWISE_NL_JOIN";
 	case PhysicalOperatorType::NESTED_LOOP_JOIN:

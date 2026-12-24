@@ -1,0 +1,220 @@
+# An operand that fails for some rows is evaluated only for the rows that the query asks for.
+
+statement ok
+CREATE TABLE oe_outer AS SELECT i AS id, i % 6 AS k, CASE WHEN i % 7 = 3 THEN 'bad' ELSE (i % 5)::text END AS s FROM generate_series(0, 29) r(i);
+
+
+statement ok
+CREATE TABLE oe_inner AS SELECT i AS id, i % 8 AS k, i AS v, CASE WHEN i % 8 = 7 THEN 'bad' ELSE (i % 9)::text END AS s FROM generate_series(0, 39) r(i);
+
+
+statement ok
+CREATE TABLE oe_empty AS SELECT * FROM oe_inner WHERE false;
+
+
+# No inner row matches a bad outer row.
+
+query
+SELECT count(*) AS n FROM oe_outer o WHERE NOT EXISTS (SELECT 1 FROM oe_empty i WHERE i.v > o.s::int);
+----
+n
+30
+
+
+query
+SELECT count(*) AS n FROM oe_outer o WHERE EXISTS (SELECT 1 FROM oe_empty i WHERE i.k = o.k AND i.v <> o.s::int);
+----
+n
+0
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS n FROM (SELECT EXISTS (SELECT 1 FROM oe_empty i WHERE i.k = o.k AND i.v < o.s::int) AS found FROM oe_outer o) q;
+----
+n
+0
+
+
+# No outer row asks for a bad inner row.
+
+query
+SELECT o.id, (SELECT max(i.s::int) FROM oe_inner i WHERE i.k = o.k) AS last FROM oe_outer o WHERE o.id < 6 ORDER BY o.id;
+----
+id	last
+0	8
+1	8
+2	8
+3	8
+4	4
+5	5
+
+
+query
+SELECT o.id, (SELECT i.s::int + o.k FROM oe_inner i WHERE i.id = o.k AND i.v >= o.k) AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	0
+1	2
+2	4
+3	6
+4	8
+5	10
+6	0
+7	2
+8	4
+9	6
+10	8
+11	10
+12	0
+13	2
+14	4
+15	6
+16	8
+17	10
+18	0
+19	2
+20	4
+21	6
+22	8
+23	10
+24	0
+25	2
+26	4
+27	6
+28	8
+29	10
+
+
+query
+SELECT o.id, (SELECT i.s::int FROM oe_inner i WHERE i.id = o.id AND i.v < 20 AND i.k <> 7) AS x FROM oe_outer o WHERE o.id < 7 ORDER BY o.id;
+----
+id	x
+0	0
+1	1
+2	2
+3	3
+4	4
+5	5
+6	6
+
+
+query
+SELECT o.id, (SELECT 100 / (i.v - 6) FROM oe_inner i WHERE i.id = o.k AND i.v <> 6) AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	-16
+1	-20
+2	-25
+3	-33
+4	-50
+5	-100
+6	-16
+7	-20
+8	-25
+9	-33
+10	-50
+11	-100
+12	-16
+13	-20
+14	-25
+15	-33
+16	-50
+17	-100
+18	-16
+19	-20
+20	-25
+21	-33
+22	-50
+23	-100
+24	-16
+25	-20
+26	-25
+27	-33
+28	-50
+29	-100
+
+
+# COALESCE and CASE skip the subquery.
+
+query
+SELECT o.id, CASE WHEN o.k < 3 THEN (SELECT 12 / (i.v - 3) FROM oe_inner i WHERE i.id = o.k) END AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	-4
+1	-6
+2	-12
+3	NULL
+4	NULL
+5	NULL
+6	-4
+7	-6
+8	-12
+9	NULL
+10	NULL
+11	NULL
+12	-4
+13	-6
+14	-12
+15	NULL
+16	NULL
+17	NULL
+18	-4
+19	-6
+20	-12
+21	NULL
+22	NULL
+23	NULL
+24	-4
+25	-6
+26	-12
+27	NULL
+28	NULL
+29	NULL
+
+
+query
+SELECT o.id, coalesce(nullif(o.k, 5), (SELECT 12 / (i.v - 3) FROM oe_inner i WHERE i.id = o.k)) AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	0
+1	1
+2	2
+3	3
+4	4
+5	6
+6	0
+7	1
+8	2
+9	3
+10	4
+11	6
+12	0
+13	1
+14	2
+15	3
+16	4
+17	6
+18	0
+19	1
+20	2
+21	3
+22	4
+23	6
+24	0
+25	1
+26	2
+27	3
+28	4
+29	6
+
+
+statement ok
+DROP TABLE oe_outer;
+
+
+statement ok
+DROP TABLE oe_inner;
+
+
+statement ok
+DROP TABLE oe_empty;

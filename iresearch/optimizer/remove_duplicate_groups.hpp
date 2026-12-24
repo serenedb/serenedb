@@ -18,7 +18,7 @@ class LogicalAggregate;
 class LogicalProjection;
 class Optimizer;
 
-//! Removes same-binding duplicate groups (e.g. from Deliminator / RemoveUnusedColumns) and
+//! Removes same-binding duplicate groups (e.g. from RemoveUnusedColumns) and
 //! groups that are deterministic functions of a sibling column-ref group (e.g.
 //! `GROUP BY x, x-1, cast(x AS BIGINT)`). The latter are recomputed in a projection above.
 class RemoveDuplicateGroups : public BaseColumnPruner {

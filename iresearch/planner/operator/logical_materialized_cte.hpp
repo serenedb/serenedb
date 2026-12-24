@@ -47,6 +47,7 @@ public:
 	}
 
 	CTEMaterialize materialize = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
+	bool unordered = false;
 	//! Valid only for the original generated consumers, until CTE filter pushdown. Deliberately not serialized.
 	std::unique_ptr<CTEFilterDependency> filter_dependency;
 

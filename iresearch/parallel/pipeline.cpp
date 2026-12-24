@@ -1099,6 +1099,50 @@ void PipelineBuildState::AddBufferedConsumer(Pipeline &pipeline, PhysicalOperato
 	data->buffered_consumers.emplace_back(pipeline, materialized_source, std::move(cte_dependency), cte, consumer_idx);
 }
 
+static optional_ptr<PipelineBufferedConsumerRecord>
+FindBufferedConsumerBehindProducer(PipelineBuildStateData &data, const PipelineSchedule &schedule) {
+	auto starts_after_producer = [&](const PipelineBufferedConsumerRecord &record, idx_t execute_stage) {
+		std::vector<bool> visited(schedule.stages.size(), false);
+		std::vector<idx_t> pending {execute_stage};
+		visited[execute_stage] = true;
+		while (!pending.empty()) {
+			auto &stage = schedule.stages[pending.back()];
+			pending.pop_back();
+			for (auto dependency : stage.dependencies) {
+				auto &target = schedule.stages[dependency];
+				const bool waits_for_rows = target.type == PipelineScheduleStageType::EXECUTE;
+				if (waits_for_rows && stage.type == PipelineScheduleStageType::EXECUTE &&
+				    !stage.pipeline->IsExternalInput()) {
+					continue;
+				}
+				const auto sink = target.pipeline->GetSink();
+				if (waits_for_rows && sink && RefersToSameObject(*sink, record.cte.get())) {
+					return true;
+				}
+				if (!visited[dependency]) {
+					visited[dependency] = true;
+					pending.push_back(dependency);
+				}
+			}
+		}
+		return false;
+	};
+	for (auto &record : data.buffered_consumers) {
+		if (record.demoted) {
+			continue;
+		}
+		for (idx_t stage_idx = 0; stage_idx < schedule.stages.size(); stage_idx++) {
+			auto &stage = schedule.stages[stage_idx];
+			if (stage.type == PipelineScheduleStageType::EXECUTE &&
+			    RefersToSameObject(*stage.pipeline, record.pipeline.get()) &&
+			    starts_after_producer(record, stage_idx)) {
+				return &record;
+			}
+		}
+	}
+	return nullptr;
+}
+
 static optional_ptr<PipelineBufferedConsumerRecord> FindExchangeStarvedBufferedConsumer(
     PipelineBuildStateData &data, const PipelineSchedule &schedule,
     std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>> &optional_candidates) {
@@ -1467,6 +1511,11 @@ void PipelineBuildState::ResolveExternalInputs(const std::vector<std::shared_ptr
 		auto schedule = build_schedule();
 		auto cycle = schedule->GetCycle();
 		if (cycle.empty()) {
+			auto behind_producer = FindBufferedConsumerBehindProducer(*data, *schedule);
+			if (behind_producer) {
+				demote_buffered_consumer(*behind_producer);
+				continue;
+			}
 			std::vector<std::pair<std::reference_wrapper<Pipeline>, std::reference_wrapper<Pipeline>>>
 			    optional_candidates;
 			auto starved = FindExchangeStarvedBufferedConsumer(*data, *schedule, optional_candidates);

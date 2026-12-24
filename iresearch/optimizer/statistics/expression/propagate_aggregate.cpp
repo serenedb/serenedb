@@ -18,6 +18,12 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(BoundA
 	if (!aggr.Function().GetCallbacks().HasStatisticsCallback()) {
 		return nullptr;
 	}
+	if (mode == StatisticsPropagationMode::FILTER_SIMPLIFICATION) {
+		auto copy = aggr.Copy();
+		auto &copied = copy->Cast<BoundAggregateExpression>();
+		AggregateStatisticsInput input(copied.BindInfo(), stats, node_stats.get());
+		return copied.Function().GetCallbacks().GetStatisticsCallback()(context, copied, input);
+	}
 	AggregateStatisticsInput input(aggr.BindInfo(), stats, node_stats.get());
 	const idx_t child_count = aggr.GetChildren().size();
 	auto result = aggr.Function().GetCallbacks().GetStatisticsCallback()(context, aggr, input);

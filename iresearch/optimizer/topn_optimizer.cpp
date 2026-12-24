@@ -5,7 +5,6 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/optimizer/row_group_pruner.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -177,6 +176,11 @@ static std::shared_ptr<DynamicFilterData> PushGroupFilter(LogicalAggregate &aggr
 	                       aggregate.groups[group]->GetReturnType(), comparison_type, nulls_first);
 }
 
+static bool FiltersMostGroups(ClientContext &context, LogicalAggregate &aggregate, idx_t limit) {
+	static constexpr idx_t MIN_GROUPS_PER_KEPT_GROUP = 4;
+	return aggregate.group_limit.filter && limit <= aggregate.EstimateCardinality(context) / MIN_GROUPS_PER_KEPT_GROUP;
+}
+
 void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
 	    (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE && limit.offset_val.Type() != LimitNodeType::UNSET)) {
@@ -198,52 +202,16 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	const auto end = RowGroupPruner::GroupLimitEnd(context, *aggregate, key);
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
 	group_limit.filter = PushGroupFilter(*aggregate, 0, BoundComparison(end), false);
+	group_limit.filters_most_groups = FiltersMostGroups(context, *aggregate, total);
 	if (group_limit.filter) {
 		RowGroupPruner::OrderScan(context, *aggregate, key, end, OrderByNullType::NULLS_LAST);
 	}
 }
 
-bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
-	if (op.children[0]->type != LogicalOperatorType::LOGICAL_DISTINCT) {
-		return false;
-	}
-	auto &distinct = op.children[0]->Cast<LogicalDistinct>();
-	if (distinct.distinct_type != DistinctType::DISTINCT ||
-	    !GroupedAggregateData::SortKeysMatchValues(distinct.distinct_targets)) {
-		return false;
-	}
-	auto &targets = distinct.distinct_targets;
-	optional_idx leading;
-	for (auto &node : op.orders) {
-		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-			return false;
-		}
-		const auto binding = node.expression->Cast<BoundColumnRefExpression>().Binding();
-		const auto target = absl::c_find_if(targets, [&](const std::unique_ptr<Expression> &expr) {
-			return expr->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
-			       expr->Cast<BoundColumnRefExpression>().Binding() == binding;
-		});
-		if (target == targets.end()) {
-			return false;
-		}
-		if (!leading.IsValid()) {
-			leading = NumericCast<idx_t>(target - targets.begin());
-		}
-	}
-	auto &first = op.orders[0];
-	auto &group_limit = distinct.group_limit;
-	group_limit.filter_column = leading.GetIndex();
-	group_limit.filter =
-	    PushGroupFilter(distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
-	                    first.expression->GetReturnType(), BoundComparison(first.type),
-	                    first.null_order == OrderByNullType::NULLS_FIRST);
-	return true;
-}
-
 bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	auto aggregate = GroupLimitAggregate(op);
 	if (!aggregate) {
-		return PushdownDistinctOrderBound(op);
+		return false;
 	}
 	optional_idx leading;
 	for (auto &node : op.orders) {
@@ -262,6 +230,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		group_limit.filter_column = group;
 		group_limit.filter = PushGroupFilter(*aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
+		group_limit.filters_most_groups = FiltersMostGroups(context, *aggregate, op.limit + op.offset);
 	}
 	return true;
 }

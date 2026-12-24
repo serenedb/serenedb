@@ -102,8 +102,6 @@ public:
 		bool contains_recursive_cte;
 	};
 	irs::containers::NodeHashMap<TableIndex, MaterializedCTEShape> materialized_cte_shapes;
-	//! The index for duplicate eliminated joins.
-	idx_t delim_index = 0;
 	//! Tracks whether we are planning the recursive member of a recursive CTE.
 	idx_t planning_recursive_cte_depth = 0;
 
@@ -144,8 +142,6 @@ protected:
 	PhysicalOperator &CreatePlan(LogicalCreateSecret &op);
 	PhysicalOperator &CreatePlan(LogicalCrossProduct &op);
 	PhysicalOperator &CreatePlan(LogicalDelete &op);
-	PhysicalOperator &CreatePlan(LogicalDelimGet &op);
-	PhysicalOperator &CreatePlan(LogicalDistinct &op);
 	PhysicalOperator &CreatePlan(LogicalDummyScan &expr);
 	PhysicalOperator &CreatePlan(LogicalEmptyResult &op);
 	PhysicalOperator &CreatePlan(LogicalExpressionGet &op);
@@ -206,7 +202,6 @@ protected:
 	                                                 const PhysicalOperator &right, bool expand_left,
 	                                                 bool expand_right);
 	PhysicalOperator &RestorePrunedJoinProjection(LogicalJoin &op, PhysicalOperator &join, PrunedJoinProjection info);
-	PhysicalOperator &PlanDelimJoin(LogicalComparisonJoin &op);
 	PhysicalOperator &ExtractAggregateExpressions(PhysicalOperator &child, std::vector<std::unique_ptr<Expression>> &expressions,
 	                                              std::vector<std::unique_ptr<Expression>> &groups,
 	                                              optional_ptr<std::vector<GroupingSet>> grouping_sets);

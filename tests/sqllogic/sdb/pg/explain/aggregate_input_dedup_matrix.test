@@ -1192,9 +1192,8 @@ query
 EXPLAIN (FORMAT compact) SELECT list(x ORDER BY o1) AS a1, first(x ORDER BY o1) AS a2 FROM mx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0, #1), arg_min_null(#0, #2)
-  PROJECTION (est=7) Projections: x, o1, create_sort_key(o1, 'ASC NULLS LAST')
-    IRESEARCH_SCAN (est=7) Table: mx; Projections: x, o1
+UNGROUPED_AGGREGATE (est=1) Aggregates: list(#0, #1), arg_min_nulls_last(#0, #1)
+  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, o1
 
 
 # P list/first sameinput plain nofilter difforder -- one input slot, an order slot each
@@ -1241,12 +1240,11 @@ PROJECTION (est=1) Projections: list_sort(#0, 'ASCENDING', 'NULLS LAST'), a2
               PROJECTION (est=7) Projections: CAST(x AS TINYINT)
                 CTE_SCAN (est=7) CTE Index: 7
         CROSS_PRODUCT
-          UNGROUPED_AGGREGATE (est=1) Aggregates: arg_min_null(#0, #1)
-            PROJECTION (est=3) Projections: #0, create_sort_key(x, 'ASC NULLS LAST')
-              PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
-                PERFECT_HASH_GROUP_BY (est=3) Groups: #0
-                  PROJECTION (est=7) Projections: CAST(x AS TINYINT)
-                    CTE_SCAN (est=7) CTE Index: 7
+          UNGROUPED_AGGREGATE (est=1) Aggregates: arg_min_nulls_last(#0, #0)
+            PROJECTION (est=3) Projections: CAST(#0 AS INTEGER)
+              PERFECT_HASH_GROUP_BY (est=3) Groups: #0
+                PROJECTION (est=7) Projections: CAST(x AS TINYINT)
+                  CTE_SCAN (est=7) CTE Index: 7
           PROJECTION (est=1) Projections: 42
             UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
               CTE_SCAN (est=7) CTE Index: 7

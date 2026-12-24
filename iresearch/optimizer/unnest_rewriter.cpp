@@ -5,13 +5,13 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/column_binding.hpp"
+#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_delim_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -95,150 +95,11 @@ void UnnestRewriterPlanUpdater::VisitExpression(std::unique_ptr<Expression> *exp
 
 std::unique_ptr<LogicalOperator> UnnestRewriter::Optimize(std::unique_ptr<LogicalOperator> op) {
 	UnnestRewriterPlanUpdater updater;
-	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> candidates;
-	FindCandidates(op, op, candidates);
-
-	// rewrite the plan and update the bindings
-	for (auto &candidate : candidates) {
-		// rearrange the logical operators
-		if (RewriteCandidate(candidate)) {
-			updater.overwritten_tbl_idx = overwritten_tbl_idx;
-			// update the bindings of the BOUND_UNNEST expression
-			UpdateBoundUnnestBindings(updater, candidate);
-			// update the sequence of LOGICAL_PROJECTION(s)
-			UpdateRHSBindings(op, candidate, updater);
-			// reset
-			delim_columns.clear();
-			lhs_bindings.clear();
-		}
-	}
-
-	RewriteCTECandidates(op, op, updater);
+	RewriteCandidates(op, op, updater);
 	return op;
 }
 
-void UnnestRewriter::FindCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
-                                    std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> &candidates) {
-	// search children before adding, so that we add candidates bottom-up
-	for (auto &child : op->children) {
-		FindCandidates(root, child, candidates);
-	}
-
-	// search for operator that has a LOGICAL_DELIM_JOIN as its child
-	if (op->children.size() != 1) {
-		return;
-	}
-	if (op->children[0]->type != LogicalOperatorType::LOGICAL_DELIM_JOIN) {
-		return;
-	}
-
-	// found a delim join
-	auto &delim_join = op->children[0]->Cast<LogicalComparisonJoin>();
-	// only support INNER delim joins
-	if (delim_join.join_type != JoinType::INNER) {
-		return;
-	}
-	// INNER delim join must have exactly one condition
-	if (delim_join.conditions.size() != 1) {
-		return;
-	}
-
-	// LHS child is a window
-	idx_t delim_idx = delim_join.delim_flipped ? 1 : 0;
-	idx_t other_idx = 1 - delim_idx;
-	if (delim_join.children[delim_idx]->type != LogicalOperatorType::LOGICAL_WINDOW) {
-		return;
-	}
-
-	// RHS child must be projection(s) followed by an UNNEST
-	auto curr_op = &delim_join.children[other_idx];
-	while (curr_op->get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		if (curr_op->get()->children.size() != 1) {
-			break;
-		}
-		curr_op = &curr_op->get()->children[0];
-	}
-
-	// pattern1: delim_get -> unnest-> projection
-	if (curr_op->get()->type == LogicalOperatorType::LOGICAL_UNNEST &&
-	    curr_op->get()->children[0]->type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-		candidates.push_back(op);
-		return;
-	}
-
-	curr_op = &delim_join.children[other_idx];
-	if (curr_op->get()->type == LogicalOperatorType::LOGICAL_GET) {
-		auto &get = curr_op->get()->Cast<LogicalGet>();
-		if (!ExpressionBinder::IsUnnestFunction(get.function.GetName())) {
-			return;
-		}
-		// pattern2: delim_get -> projection -> table_in_out(unnest)
-		auto &unnest_get_ref = curr_op->get()->Cast<LogicalGet>();
-		if (unnest_get_ref.ordinality_idx.IsValid()) {
-			// we also unnest delim_index so cannot rewrite it
-			return;
-		}
-		curr_op = &curr_op->get()->children[0];
-
-		// find pattern2 and convert to pattern1
-		if (curr_op->get()->type == LogicalOperatorType::LOGICAL_PROJECTION &&
-		    curr_op->get()->children[0]->type == LogicalOperatorType::LOGICAL_DELIM_GET) {
-			// verify we can do the unnest rewrite optimization prior to making any changes
-			auto &unnest_get_child = *delim_join.children[other_idx];
-			auto unnest_get_column = unnest_get_child.GetColumnBindings();
-			auto unnest_get_index = unnest_get_child.GetTableIndex()[0];
-			unnest_get_child.ResolveOperatorTypes();
-
-			auto &proj = curr_op->get()->Cast<LogicalProjection>();
-			for (idx_t i = 0; i < unnest_get_column.size(); i++) {
-				auto &col_bind = unnest_get_column[i];
-				if (col_bind.table_index != unnest_get_index) {
-					// not part of the unnest
-					continue;
-				}
-				auto &expr = proj.GetExpression(col_bind.column_index);
-				if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-					// unnest reference is not a projection reference - bail
-					return;
-				}
-			}
-			// perform the actual rewrite
-			auto unnest_get = std::move(delim_join.children[other_idx]);
-			ColumnBindingReplacer replacer;
-			auto delim_get = std::move(proj.children[0]);
-			auto unnest = std::make_unique<LogicalUnnest>(unnest_get_index);
-			unnest->children.push_back(std::move(delim_get));
-			delim_join.children[other_idx] = std::move(*curr_op);
-			for (idx_t i = 0; i < unnest_get_column.size(); i++) {
-				auto &col_bind = unnest_get_column[i];
-				D_ASSERT(col_bind.table_index == unnest_get_index || col_bind.table_index == proj.table_index);
-				if (col_bind.table_index != unnest_get_index) {
-					// not part of the unnest
-					continue;
-				}
-				auto &bind_col = proj.expressions[col_bind.column_index]->Cast<BoundColumnRefExpression>();
-				auto unnest_expr = std::make_unique<BoundUnnestExpression>(unnest_get->types[i]);
-				unnest_expr->ChildMutable() = proj.expressions[col_bind.column_index]->Copy();
-				bind_col.BindingMutable() = ColumnBinding(unnest_get_index, bind_col.Binding().column_index);
-				auto unnest_proj_idx = ColumnBinding::PushExpression(unnest->expressions, std::move(unnest_expr));
-				ColumnBinding new_column_ref(bind_col.Binding().table_index, unnest_proj_idx);
-				auto unnest_ref = std::make_unique<BoundColumnRefExpression>(bind_col.GetAlias(), unnest_get->types[i],
-				                                                      new_column_ref, bind_col.Depth());
-				proj.expressions[col_bind.column_index] = std::move(unnest_ref);
-				proj.types[col_bind.column_index] = unnest_get->types[i];
-				replacer.replacement_bindings.push_back(ReplacementBinding(
-				    col_bind, ColumnBinding(proj.table_index, col_bind.column_index), unnest_get->types[i]));
-			}
-			proj.children[0] = std::move(unnest);
-			replacer.stop_operator = proj;
-			replacer.VisitOperator(*root);
-			candidates.push_back(op);
-		}
-	}
-}
-
-static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
-                                       TableIndex input_cte_index, bool require_input_cte_ref = true) {
+static bool ConvertTableInOutUnnest(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op) {
 	if (op->type != LogicalOperatorType::LOGICAL_GET) {
 		return false;
 	}
@@ -251,9 +112,6 @@ static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator> &root, s
 	}
 	auto &proj = op->children[0]->Cast<LogicalProjection>();
 	if (proj.children.size() != 1) {
-		return false;
-	}
-	if (require_input_cte_ref && !IsCTERef(*proj.children[0], input_cte_index)) {
 		return false;
 	}
 
@@ -305,7 +163,7 @@ static bool ConvertCTETableInOutUnnest(std::unique_ptr<LogicalOperator> &root, s
 static bool GetInlineDedupColumns(LogicalMaterializedCTE &domain_cte, LogicalOperator &dedup_op,
                                   std::vector<ColumnBinding> &dedup_columns) {
 	// An earlier CTE inlining pass can remove the explicit dedup CTE. Trace the bindings emitted below UNNEST back
-	// through projections and the aggregate groups to recover the original delimiter columns from the domain producer.
+	// through projections and the aggregate groups to recover the original columns from the domain producer.
 	domain_cte.children[0]->ResolveOperatorTypes();
 	auto source_bindings = domain_cte.children[0]->GetColumnBindings();
 	std::vector<ColumnBinding> traced_bindings = dedup_op.GetColumnBindings();
@@ -374,20 +232,22 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE &domain_cte, LogicalOpe
 	return !dedup_columns.empty();
 }
 
-bool UnnestRewriter::RewriteCTECandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
-                                          UnnestRewriterPlanUpdater &updater) {
-	bool changed = false;
+void UnnestRewriter::RewriteCandidates(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &op,
+                                       UnnestRewriterPlanUpdater &updater) {
 	for (auto &child : op->children) {
-		changed = RewriteCTECandidates(root, child, updater) || changed;
+		RewriteCandidates(root, child, updater);
 	}
-	return RewriteCTECandidate(root, op, updater) || changed;
+	RewriteCandidate(root, op, updater);
 }
 
-bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOperator> &root,
-                                                    std::unique_ptr<LogicalOperator> &candidate,
-                                                    UnnestRewriterPlanUpdater &updater) {
+bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &root,
+                                      std::unique_ptr<LogicalOperator> &candidate, UnnestRewriterPlanUpdater &updater) {
+	if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+		return false;
+	}
 	auto &domain_cte = candidate->Cast<LogicalMaterializedCTE>();
-	if (CountCTERefs(*candidate, domain_cte.table_index) != 2) {
+	if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
+	    CountCTERefs(*candidate, domain_cte.table_index) != 2) {
 		return false;
 	}
 
@@ -417,7 +277,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOpera
 	idx_t other_side = 1 - domain_side.GetIndex();
 	auto domain_ref_bindings = join.children[domain_side.GetIndex()]->GetColumnBindings();
 	if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
-	    !ConvertCTETableInOutUnnest(root, join.children[other_side], domain_cte.table_index, false)) {
+	    !ConvertTableInOutUnnest(root, join.children[other_side])) {
 		return false;
 	}
 
@@ -438,19 +298,19 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOpera
 		return false;
 	}
 
-	std::vector<ColumnBinding> candidate_delim_columns;
-	if (!GetInlineDedupColumns(domain_cte, *unnest.children[0], candidate_delim_columns)) {
+	std::vector<ColumnBinding> candidate_domain_columns;
+	if (!GetInlineDedupColumns(domain_cte, *unnest.children[0], candidate_domain_columns)) {
 		return false;
 	}
 	auto dedup_bindings = unnest.children[0]->GetColumnBindings();
-	if (dedup_bindings.size() != candidate_delim_columns.size()) {
+	if (dedup_bindings.size() != candidate_domain_columns.size()) {
 		return false;
 	}
 
-	delim_columns = std::move(candidate_delim_columns);
+	domain_columns = std::move(candidate_domain_columns);
 	GetLHSExpressions(*domain_cte.children[0]);
 	if (domain_ref_bindings.size() != lhs_bindings.size()) {
-		delim_columns.clear();
+		domain_columns.clear();
 		lhs_bindings.clear();
 		return false;
 	}
@@ -458,27 +318,27 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOpera
 	// After replacing the CTE refs by the shared domain producer, expressions in the continuation must
 	// read directly from the producer bindings. Projection pullup can leave projections above a pushed
 	// filter/join; those still reference the domain CTE scan and must be rewritten with the join subtree.
-	// The dedup bindings are retargeted to their original delimiter columns.
+	// The dedup bindings are retargeted to their original columns.
 	ColumnBindingReplacer domain_ref_replacer;
 	for (idx_t binding_idx = 0; binding_idx < lhs_bindings.size(); binding_idx++) {
 		domain_ref_replacer.replacement_bindings.emplace_back(
 		    domain_ref_bindings[binding_idx], lhs_bindings[binding_idx].binding, lhs_bindings[binding_idx].type);
 	}
 	for (idx_t binding_idx = 0; binding_idx < dedup_bindings.size(); binding_idx++) {
-		domain_ref_replacer.replacement_bindings.emplace_back(dedup_bindings[binding_idx], delim_columns[binding_idx]);
+		domain_ref_replacer.replacement_bindings.emplace_back(dedup_bindings[binding_idx], domain_columns[binding_idx]);
 	}
 	domain_ref_replacer.VisitOperator(*domain_cte.children[1]);
 	overwritten_tbl_idx = dedup_bindings[0].table_index;
-	// Inline CTE dedup inputs can contain repeated source columns, e.g. table-in-out UNNEST can project an input
-	// column and carry it again as a delimiter column. The RHS projection path only has the unique delimiter
+	// The deduplicated input can contain repeated source columns, e.g. table-in-out UNNEST can project an input
+	// column and carry it again as a domain column. The RHS projection path only has the unique domain
 	// columns at its tail.
-	distinct_unnest_count = CountUniqueBindings(delim_columns);
+	distinct_unnest_count = CountUniqueBindings(domain_columns);
 
 	unnest.children[0] = std::move(domain_cte.children[0]);
 	if (path_to_unnest.empty()) {
 		updater.replace_bindings.clear();
 		for (idx_t binding_idx = 0; binding_idx < dedup_bindings.size(); binding_idx++) {
-			updater.replace_bindings.emplace_back(dedup_bindings[binding_idx], delim_columns[binding_idx]);
+			updater.replace_bindings.emplace_back(dedup_bindings[binding_idx], domain_columns[binding_idx]);
 		}
 		for (auto &unnest_expr : unnest.expressions) {
 			updater.VisitExpression(&unnest_expr);
@@ -486,7 +346,7 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOpera
 		updater.replace_bindings.clear();
 		topmost_op.children[0] = std::move(current_op.get());
 		candidate = std::move(domain_cte.children[1]);
-		delim_columns.clear();
+		domain_columns.clear();
 		lhs_bindings.clear();
 		return true;
 	}
@@ -502,178 +362,8 @@ bool UnnestRewriter::RewriteInlineCTEDedupCandidate(std::unique_ptr<LogicalOpera
 	UpdateBoundUnnestBindings(updater, rewritten_topmost_ptr.get());
 	UpdateRHSBindings(root, rewritten_topmost_ptr.get(), updater);
 
-	delim_columns.clear();
+	domain_columns.clear();
 	lhs_bindings.clear();
-	return true;
-}
-
-bool UnnestRewriter::RewriteCTECandidate(std::unique_ptr<LogicalOperator> &root, std::unique_ptr<LogicalOperator> &candidate,
-                                         UnnestRewriterPlanUpdater &updater) {
-	if (candidate->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-		return false;
-	}
-	auto &domain_cte = candidate->Cast<LogicalMaterializedCTE>();
-	if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT || domain_cte.children.size() != 2) {
-		return false;
-	}
-	if (RewriteInlineCTEDedupCandidate(root, candidate, updater)) {
-		return true;
-	}
-	if (domain_cte.children[1]->type != LogicalOperatorType::LOGICAL_PROJECTION ||
-	    domain_cte.children[1]->children.size() != 1 ||
-	    domain_cte.children[1]->children[0]->type != LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-		return false;
-	}
-
-	auto &outer_projection = domain_cte.children[1]->Cast<LogicalProjection>();
-	auto &dedup_cte = outer_projection.children[0]->Cast<LogicalMaterializedCTE>();
-	if (dedup_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT || dedup_cte.children.size() != 2) {
-		return false;
-	}
-	if (dedup_cte.children[0]->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-		return false;
-	}
-	auto &dedup = dedup_cte.children[0]->Cast<LogicalAggregate>();
-	if (dedup.children.size() != 1 || !IsCTERef(*dedup.children[0], domain_cte.table_index)) {
-		return false;
-	}
-
-	domain_cte.children[0]->ResolveOperatorTypes();
-	auto source_bindings = domain_cte.children[0]->GetColumnBindings();
-	auto dedup_child_bindings = dedup.children[0]->GetColumnBindings();
-	std::vector<ColumnBinding> candidate_delim_columns;
-	for (auto &group : dedup.groups) {
-		if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-			return false;
-		}
-		auto &colref = group->Cast<BoundColumnRefExpression>();
-		if (colref.Depth() != 0) {
-			return false;
-		}
-		auto source_idx = FindBindingIndex(dedup_child_bindings, colref.Binding());
-		if (!source_idx.IsValid() || source_idx.GetIndex() >= source_bindings.size()) {
-			return false;
-		}
-		candidate_delim_columns.push_back(source_bindings[source_idx.GetIndex()]);
-	}
-	if (candidate_delim_columns.empty() || candidate_delim_columns.size() != dedup_cte.column_count) {
-		return false;
-	}
-
-	if (CountCTERefs(*candidate, domain_cte.table_index) != 2 || CountCTERefs(*candidate, dedup_cte.table_index) != 1) {
-		return false;
-	}
-
-	auto &topmost_op = *dedup_cte.children[1];
-	if (!IsSupportedUnnestTop(topmost_op.type) || topmost_op.children.size() != 1 ||
-	    topmost_op.children[0]->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-		return false;
-	}
-	auto &join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
-	if (join.join_type != JoinType::INNER || join.conditions.size() != 1 || join.children.size() != 2) {
-		return false;
-	}
-
-	auto domain_side = FindCTERefSide(join, domain_cte.table_index);
-	if (!domain_side.IsValid()) {
-		return false;
-	}
-	idx_t other_side = 1 - domain_side.GetIndex();
-
-	if (join.children[other_side]->type == LogicalOperatorType::LOGICAL_GET &&
-	    !ConvertCTETableInOutUnnest(root, join.children[other_side], dedup_cte.table_index)) {
-		return false;
-	}
-
-	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
-	std::reference_wrapper<std::unique_ptr<LogicalOperator>> current_op = join.children[other_side];
-	while (current_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		if (current_op.get()->children.size() != 1) {
-			return false;
-		}
-		path_to_unnest.push_back(current_op);
-		current_op = current_op.get()->children[0];
-	}
-	if (path_to_unnest.empty() || current_op.get()->type != LogicalOperatorType::LOGICAL_UNNEST) {
-		return false;
-	}
-	auto &unnest = current_op.get()->Cast<LogicalUnnest>();
-	if (unnest.children.size() != 1 || !IsCTERef(*unnest.children[0], dedup_cte.table_index)) {
-		return false;
-	}
-	auto &dedup_ref = unnest.children[0]->Cast<LogicalCTERef>();
-	if (dedup_ref.chunk_types.size() != candidate_delim_columns.size()) {
-		return false;
-	}
-
-	delim_columns = std::move(candidate_delim_columns);
-	GetLHSExpressions(*domain_cte.children[0]);
-	overwritten_tbl_idx = dedup_ref.table_index;
-	distinct_unnest_count = dedup_ref.chunk_types.size();
-
-	unnest.children[0] = std::move(domain_cte.children[0]);
-	topmost_op.children[0] = std::move(path_to_unnest.front().get());
-
-	updater.overwritten_tbl_idx = overwritten_tbl_idx;
-	UpdateBoundUnnestBindings(updater, dedup_cte.children[1]);
-	UpdateRHSBindings(root, dedup_cte.children[1], updater);
-
-	auto replacement = std::move(domain_cte.children[1]);
-	auto &replacement_projection = replacement->Cast<LogicalProjection>();
-	auto &replacement_dedup_cte = replacement_projection.children[0]->Cast<LogicalMaterializedCTE>();
-	replacement_projection.children[0] = std::move(replacement_dedup_cte.children[1]);
-	candidate = std::move(replacement);
-
-	delim_columns.clear();
-	lhs_bindings.clear();
-	return true;
-}
-
-bool UnnestRewriter::RewriteCandidate(std::unique_ptr<LogicalOperator> &candidate) {
-	auto &topmost_op = *candidate;
-	if (!IsSupportedUnnestTop(topmost_op.type)) {
-		return false;
-	}
-
-	// get the LOGICAL_DELIM_JOIN, which is a child of the candidate
-	D_ASSERT(topmost_op.children.size() == 1);
-	auto &delim_join = topmost_op.children[0]->Cast<LogicalComparisonJoin>();
-	D_ASSERT(delim_join.type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
-	GetDelimColumns(delim_join);
-
-	// LHS of the LOGICAL_DELIM_JOIN is a LOGICAL_WINDOW that contains a LOGICAL_PROJECTION/LOGICAL_CROSS_JOIN
-	// this lhs_proj later becomes the child of the UNNEST
-
-	idx_t delim_idx = delim_join.delim_flipped ? 1 : 0;
-	idx_t other_idx = 1 - delim_idx;
-	auto &window = *delim_join.children[delim_idx];
-	auto &lhs_op = window.children[0];
-	GetLHSExpressions(*lhs_op);
-
-	// find the LOGICAL_UNNEST
-	// and get the path down to the LOGICAL_UNNEST
-	std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path_to_unnest;
-	std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op = delim_join.children[other_idx];
-	while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-		path_to_unnest.push_back(curr_op);
-		curr_op = curr_op.get()->children[0];
-	}
-
-	// store the table index of the child of the LOGICAL_UNNEST
-	// then update the plan by making the lhs_proj the child of the LOGICAL_UNNEST
-	D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_UNNEST);
-	auto &unnest = curr_op.get()->Cast<LogicalUnnest>();
-	D_ASSERT(unnest.children[0]->type == LogicalOperatorType::LOGICAL_DELIM_GET);
-	overwritten_tbl_idx = unnest.children[0]->Cast<LogicalDelimGet>().table_index;
-
-	D_ASSERT(!unnest.children.empty());
-	auto &delim_get = unnest.children[0]->Cast<LogicalDelimGet>();
-	D_ASSERT(delim_get.chunk_types.size() > 1);
-	distinct_unnest_count = delim_get.chunk_types.size();
-	unnest.children[0] = std::move(lhs_op);
-
-	// replace the LOGICAL_DELIM_JOIN with its RHS child operator
-	topmost_op.children[0] = std::move(path_to_unnest.front().get());
 	return true;
 }
 
@@ -686,46 +376,61 @@ void UnnestRewriter::UpdateRHSBindings(std::unique_ptr<LogicalOperator> &plan, s
 	std::reference_wrapper<std::unique_ptr<LogicalOperator>> curr_op = topmost_op.children[0];
 	while (curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION) {
 		path_to_unnest.push_back(curr_op);
-		D_ASSERT(curr_op.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
-		auto &proj = curr_op.get()->Cast<LogicalProjection>();
-		D_ASSERT(proj.expressions.size() > distinct_unnest_count);
-		auto tbl_idx = proj.table_index;
-		auto payload_count = proj.expressions.size() - distinct_unnest_count;
+		curr_op = curr_op.get()->children[0];
+	}
 
-		// The trailing columns are duplicate-eliminated delimiter columns. References to those slots should
-		// point at the prepended LHS columns after the rewrite, not at shifted payload columns.
+	// The trailing columns are the domain columns. References to those slots should point at the prepended LHS columns
+	// after the rewrite, not at shifted payload columns.
+	// Upper projections in the path reference the trailing slots of the projection below them,
+	// so resolve bottom-up through the chain of trailing slots.
+	column_binding_map_t<idx_t> trailing_slot_to_lhs;
+	for (idx_t path_idx = path_to_unnest.size(); path_idx > 0; path_idx--) {
+		auto &proj = path_to_unnest[path_idx - 1].get()->Cast<LogicalProjection>();
+		D_ASSERT(proj.expressions.size() > distinct_unnest_count);
+		auto payload_count = proj.expressions.size() - distinct_unnest_count;
 		for (idx_t i = payload_count; i < proj.expressions.size(); i++) {
 			auto &expr = proj.expressions[i];
 			if (expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
 				continue;
 			}
-			auto &colref = expr->Cast<BoundColumnRefExpression>();
-			auto removed_binding = colref.Binding();
-			if (removed_binding.table_index == overwritten_tbl_idx &&
-			    removed_binding.column_index.GetIndex() < delim_columns.size()) {
-				// CTE-based rewrites can still reference the deduplicated input here; translate it back to the
-				// corresponding domain producer column before finding the new LHS projection slot.
-				removed_binding = delim_columns[removed_binding.column_index.GetIndex()];
-			}
-			for (idx_t lhs_idx = 0; lhs_idx < lhs_bindings.size(); lhs_idx++) {
-				if (removed_binding == lhs_bindings[lhs_idx].binding) {
-					ColumnBinding source_binding(tbl_idx, ProjectionIndex(i));
-					ColumnBinding target_binding(tbl_idx, ProjectionIndex(lhs_idx));
-					updater.replace_bindings.emplace_back(source_binding, target_binding);
-					break;
+			auto removed_binding = expr->Cast<BoundColumnRefExpression>().Binding();
+			optional_idx found_lhs_idx;
+			auto chained = trailing_slot_to_lhs.find(removed_binding);
+			if (chained != trailing_slot_to_lhs.end()) {
+				found_lhs_idx = chained->second;
+			} else {
+				if (removed_binding.table_index == overwritten_tbl_idx &&
+				    removed_binding.column_index.GetIndex() < domain_columns.size()) {
+					// The deduplicated input can still be referenced here; translate it back to the
+					// corresponding domain producer column before finding the new LHS projection slot.
+					removed_binding = domain_columns[removed_binding.column_index.GetIndex()];
+				}
+				for (idx_t lhs_idx = 0; lhs_idx < lhs_bindings.size(); lhs_idx++) {
+					if (removed_binding == lhs_bindings[lhs_idx].binding) {
+						found_lhs_idx = lhs_idx;
+						break;
+					}
 				}
 			}
+			if (found_lhs_idx.IsValid()) {
+				ColumnBinding source_binding(proj.table_index, ProjectionIndex(i));
+				ColumnBinding target_binding(proj.table_index, ProjectionIndex(found_lhs_idx.GetIndex()));
+				updater.replace_bindings.emplace_back(source_binding, target_binding);
+				trailing_slot_to_lhs[source_binding] = found_lhs_idx.GetIndex();
+			}
 		}
-		proj.expressions.resize(payload_count);
+	}
 
-		// store all shifted current bindings
+	// drop the trailing domain columns and store all shifted payload bindings
+	for (auto &path_op : path_to_unnest) {
+		auto &proj = path_op.get()->Cast<LogicalProjection>();
+		auto payload_count = proj.expressions.size() - distinct_unnest_count;
+		proj.expressions.resize(payload_count);
 		for (idx_t i = 0; i < proj.expressions.size(); i++) {
-			ColumnBinding source_binding(tbl_idx, ProjectionIndex(i));
-			ColumnBinding target_binding(tbl_idx, ProjectionIndex(i + shift));
+			ColumnBinding source_binding(proj.table_index, ProjectionIndex(i));
+			ColumnBinding target_binding(proj.table_index, ProjectionIndex(i + shift));
 			updater.replace_bindings.emplace_back(source_binding, target_binding);
 		}
-
-		curr_op = curr_op.get()->children[0];
 	}
 
 	// update all bindings by shifting them
@@ -809,17 +514,17 @@ void UnnestRewriter::UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater &update
 	D_ASSERT(unnest.children.size() == 1);
 	auto unnest_cols = unnest.children[0]->GetColumnBindings();
 
-	for (idx_t i = 0; i < delim_columns.size(); i++) {
-		auto delim_binding = delim_columns[i];
+	for (idx_t i = 0; i < domain_columns.size(); i++) {
+		auto domain_binding = domain_columns[i];
 
 		auto unnest_it = unnest_cols.begin();
 		while (unnest_it != unnest_cols.end()) {
 			auto unnest_binding = *unnest_it;
 
-			if (delim_binding.table_index == unnest_binding.table_index) {
+			if (domain_binding.table_index == unnest_binding.table_index) {
 				unnest_binding.table_index = overwritten_tbl_idx;
 				unnest_binding.column_index = ProjectionIndex(i);
-				updater.replace_bindings.emplace_back(unnest_binding, delim_binding);
+				updater.replace_bindings.emplace_back(unnest_binding, domain_binding);
 				unnest_cols.erase(unnest_it);
 				break;
 			}
@@ -832,17 +537,6 @@ void UnnestRewriter::UpdateBoundUnnestBindings(UnnestRewriterPlanUpdater &update
 		updater.VisitExpression(&unnest_expr);
 	}
 	updater.replace_bindings.clear();
-}
-
-void UnnestRewriter::GetDelimColumns(LogicalOperator &op) {
-	D_ASSERT(op.type == LogicalOperatorType::LOGICAL_DELIM_JOIN);
-	auto &delim_join = op.Cast<LogicalComparisonJoin>();
-	for (idx_t i = 0; i < delim_join.duplicate_eliminated_columns.size(); i++) {
-		auto &expr = *delim_join.duplicate_eliminated_columns[i];
-		D_ASSERT(expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF);
-		auto &bound_colref_expr = expr.Cast<BoundColumnRefExpression>();
-		delim_columns.push_back(bound_colref_expr.Binding());
-	}
 }
 
 void UnnestRewriter::GetLHSExpressions(LogicalOperator &op) {

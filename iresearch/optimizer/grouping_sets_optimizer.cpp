@@ -62,8 +62,11 @@ static bool CanRewriteAggregate(const BoundAggregateExpression &aggregate) {
 		// the aggregate already exports its state
 		return false;
 	}
-	// mirror the requirements of ExportAggregateFunction::Bind so that binding the export cannot fail
 	auto &function = aggregate.Function();
+	if (function.IsHolistic()) {
+		return false;
+	}
+	// mirror the requirements of ExportAggregateFunction::Bind so that binding the export cannot fail
 	if (!function.HasStateCombineCallback() || function.HasStateDestructorCallback() ||
 	    !function.HasStateSizeCallback() || !function.HasStateFinalizeCallback() ||
 	    !function.HasGetStateTypeCallback()) {
@@ -100,8 +103,12 @@ static bool FindCascade(const std::vector<GroupingSet> &grouping_sets, std::vect
 		for (idx_t source_idx = level_idx; source_idx > 0; source_idx--) {
 			auto &source_set = grouping_sets[levels[source_idx - 1].grouping_set_idx];
 			if (absl::c_includes(source_set, grouping_set)) {
-				levels[level_idx].source_level = source_idx - 1;
-				levels[source_idx - 1].materialized = true;
+				auto source_level = source_idx - 1;
+				if (source_set.size() == grouping_set.size() && levels[source_level].source_level.IsValid()) {
+					source_level = levels[source_level].source_level.GetIndex();
+				}
+				levels[level_idx].source_level = source_level;
+				levels[source_level].materialized = true;
 				break;
 			}
 		}
@@ -225,7 +232,9 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(std::unique_ptr<LogicalOperat
 		return false;
 	}
 	auto &aggr = op->Cast<LogicalAggregate>();
-	if (aggr.grouping_sets.size() < 2 || aggr.expressions.empty()) {
+	static constexpr idx_t MAX_REWRITE_GROUPING_SETS = 1024;
+	if (aggr.grouping_sets.size() < 2 || aggr.grouping_sets.size() > MAX_REWRITE_GROUPING_SETS ||
+	    aggr.expressions.empty()) {
 		// the rewrite is only beneficial when multiple grouping sets are computed
 		return false;
 	}
@@ -424,9 +433,11 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(std::unique_ptr<LogicalOperat
 			continue;
 		}
 		auto cte_name = Identifier(absl::StrCat("__grouping_sets_cte_", level.cte_index.index));
-		auto cte = std::make_unique<LogicalMaterializedCTE>(std::move(cte_name), level.cte_index, level.output_types.size(),
-		                                             std::move(level.aggregate), std::move(result),
-		                                             CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
+		auto definition =
+		    LogicalProjection::CreateIdentity(optimizer.binder.GenerateTableIndex(), std::move(level.aggregate));
+		auto cte = std::make_unique<LogicalMaterializedCTE>(std::move(cte_name), level.cte_index,
+		                                                    level.output_types.size(), std::move(definition),
+		                                                    std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
 		if (aggr.has_estimated_cardinality) {
 			cte->SetEstimatedCardinality(aggr.estimated_cardinality);
 		}

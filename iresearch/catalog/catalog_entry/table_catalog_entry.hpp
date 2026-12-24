@@ -125,9 +125,6 @@ public:
 	DUCKDB_API const std::vector<std::unique_ptr<Constraint>> &GetConstraints() const;
 	DUCKDB_API std::string ToSQL() const override;
 
-	//! Get statistics of a column (physical or virtual) within the table
-	virtual std::unique_ptr<BaseStatistics> GetStatistics(ClientContext &context, column_t column_id) = 0;
-
 	//! Returns the column index of the specified column name.
 	//! If the column does not exist:
 	//! If if_column_exists is true, returns DConstants::INVALID_INDEX

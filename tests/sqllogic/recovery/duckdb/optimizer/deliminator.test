@@ -34,7 +34,7 @@ logical_opt	<!REGEX>:.*SINGLE.*
 query
 explain SELECT sum(l_extendedprice) / 7.0 AS avg_yearly FROM lineitem, part WHERE p_partkey = l_partkey AND p_brand = 'Brand#23' AND p_container = 'MED BOX' AND l_quantity < ( SELECT 0.2 * avg(l_quantity) FROM lineitem WHERE l_partkey = p_partkey);
 ----
-logical_opt	<REGEX>:.*Groups: ([A-Za-z_]+\()?p_partkey( AS [A-Z]+)?\)?.*COMPARISON_JOIN.*(l_partkey = p_partkey|p_partkey = l_partkey).*(DELIM_GET|CTE_SCAN).*
+logical_opt	<REGEX>:.*Groups: ([A-Za-z_]+\()?p_partkey( AS [A-Z]+)?\)?.*COMPARISON_JOIN.*(l_partkey = p_partkey|p_partkey = l_partkey).*CTE_SCAN.*
 
 # Q 17: the generated delimiter CTE should not preserve unused columns from the lineitem input
 query
@@ -46,7 +46,7 @@ logical_opt	<!REGEX>:.*l_orderkey.*
 query
 explain SELECT sum(l_extendedprice) / 7.0 AS avg_yearly FROM lineitem, part WHERE p_partkey = l_partkey AND l_quantity < (SELECT 0.2 * avg(l_quantity) FROM lineitem WHERE l_partkey = p_partkey);
 ----
-logical_opt	<!REGEX>:(.*DELIM_JOIN.*)|(.*CTE Name:.*__duckdb_delim.*)
+logical_opt	<!REGEX>:.*CTE Name:.*__correlated.*
 
 # Q 20: join with JoinType::SINGLE (created when pushing down dependent joins) is converted to LEFT
 query
@@ -58,7 +58,7 @@ logical_opt	<!REGEX>:.*SINGLE.*
 query
 explain SELECT s_name, s_address FROM supplier, nation WHERE s_suppkey IN ( SELECT ps_suppkey FROM partsupp WHERE ps_partkey IN ( SELECT p_partkey FROM part WHERE p_name LIKE 'forest%') AND ps_availqty > ( SELECT 0.5 * sum(l_quantity) FROM lineitem WHERE l_partkey = ps_partkey AND l_suppkey = ps_suppkey AND l_shipdate >= CAST('1994-01-01' AS date) AND l_shipdate < CAST('1995-01-01' AS date))) AND s_nationkey = n_nationkey AND n_name = 'CANADA' ORDER BY s_name;
 ----
-logical_opt	<REGEX>:.*Groups: ([A-Za-z_]+\()?ps_suppkey( AS [A-Z]+)?\)?,[\s│]*([A-Za-z_]+\()?ps_partkey.*Join Type: SEMI.*l_partkey = ps_partkey.*l_suppkey = ps_suppkey.*(DELIM_GET|CTE_SCAN).*
+logical_opt	<REGEX>:.*Groups: ([A-Za-z_]+\()?ps_suppkey( AS [A-Z]+)?\)?,[\s│]*([A-Za-z_]+\()?ps_partkey.*Join Type: SEMI.*l_partkey = ps_partkey.*l_suppkey = ps_suppkey.*CTE_SCAN.*
 
 # Eliminating the generated domain join must not leave tautological filters on the lineitem scan
 query
@@ -314,7 +314,7 @@ INSERT INTO evidence_c_flag SELECT id, true FROM evidence_c;
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND (EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) OR EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = o.id));
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*Join Type: SEMI.*
 
 query
 SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND (EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) OR EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = o.id));
@@ -325,7 +325,7 @@ SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id =
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evidence_a_flag a WHERE a.id = o.id AND a.selected) AND (EXISTS (SELECT 1 FROM evidence_b_flag b WHERE b.id = o.id AND b.selected) OR EXISTS (SELECT 1 FROM evidence_c_flag c WHERE c.id = o.id AND c.selected));
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evidence_a_flag a WHERE a.id = o.id AND a.selected) AND (EXISTS (SELECT 1 FROM evidence_b_flag b WHERE b.id = o.id AND b.selected) OR EXISTS (SELECT 1 FROM evidence_c_flag c WHERE c.id = o.id AND c.selected));
@@ -336,12 +336,12 @@ SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evid
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o LEFT JOIN (SELECT * FROM selected_dim WHERE selected) d ON d.id = o.dim_id WHERE EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND (EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) OR EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = o.id));
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 EXPLAIN SELECT count(*), sum(payload) FROM (SELECT * FROM selected_dim WHERE selected) d RIGHT JOIN outer_fact o ON d.id = o.dim_id WHERE EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND (EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) OR EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = o.id));
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*), sum(payload) FROM outer_fact o LEFT JOIN (SELECT * FROM selected_dim WHERE selected) d ON d.id = o.dim_id WHERE EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND (EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) OR EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = o.id));
@@ -352,7 +352,7 @@ SELECT count(*), sum(payload) FROM outer_fact o LEFT JOIN (SELECT * FROM selecte
 query
 EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(10000000) b(x) WHERE b.x = q.key) OR EXISTS (SELECT 1 FROM range(10000000) c(x) WHERE c.x = q.key)) FROM (SELECT o.k AS key, count(*) n FROM range(1000000) o(k) LEFT JOIN (SELECT * FROM range(10000000) d(y) WHERE y < 10) d ON d.y = o.k GROUP BY o.k) q;
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.key) OR EXISTS (SELECT 1 FROM range(2, 3) c(x) WHERE c.x = q.key)) FROM (SELECT o.k AS key, count(*) n FROM range(6) o(k) LEFT JOIN (SELECT * FROM range(6) d(y) WHERE y < 3) d ON d.y = o.k GROUP BY o.k) q;
@@ -363,7 +363,7 @@ SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.
 query
 EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(10000000) b(x) WHERE b.x = q.key) OR EXISTS (SELECT 1 FROM range(10000000) c(x) WHERE c.x = q.key)) FROM (SELECT o.k, d.y AS key FROM range(1000000) o(k) LEFT JOIN (SELECT * FROM range(10000000) d(y) WHERE y < 10) d ON d.y = o.k) q;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
 
 query
 SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.key) OR EXISTS (SELECT 1 FROM range(2, 3) c(x) WHERE c.x = q.key)) FROM (SELECT o.k, d.y AS key FROM range(6) o(k) LEFT JOIN (SELECT * FROM range(6) d(y) WHERE y < 3) d ON d.y = o.k) q;
@@ -374,12 +374,12 @@ SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.
 query
 EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(10000000) b(x) WHERE b.x = q.k) OR EXISTS (SELECT 1 FROM range(10000000) c(x) WHERE c.x = q.k)) FROM (SELECT o.k, (SELECT e.x FROM range(10000000) e(x) WHERE e.x = o.k AND e.x < 10) v FROM range(1000000) o(k)) q;
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 EXPLAIN SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(10000000) b(x) WHERE b.x = q.v) OR EXISTS (SELECT 1 FROM range(10000000) c(x) WHERE c.x = q.v)) FROM (SELECT o.k, (SELECT e.x FROM range(10000000) e(x) WHERE e.x = o.k AND e.x < 10) v FROM range(1000000) o(k)) q;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
 
 query
 SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.v) OR EXISTS (SELECT 1 FROM range(2, 3) c(x) WHERE c.x = q.v)) FROM (SELECT o.k, (SELECT e.x FROM range(6) e(x) WHERE e.x = o.k AND e.x < 3) v FROM range(6) o(k)) q;
@@ -390,7 +390,7 @@ SELECT count(*) FILTER (WHERE EXISTS (SELECT 1 FROM range(2) b(x) WHERE b.x = q.
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id AND EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = a.id)) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id);
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id AND EXISTS (SELECT 1 FROM evidence_c c WHERE c.id = a.id)) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id);
@@ -401,7 +401,7 @@ SELECT count(*), sum(payload) FROM outer_fact o WHERE EXISTS (SELECT 1 FROM evid
 query
 EXPLAIN SELECT count(*) FROM range(1000000) o(k) LEFT JOIN (SELECT * FROM range(10000000) d(y) WHERE EXISTS (SELECT 1 FROM range(10000000) e(g) WHERE e.g = d.y)) d ON d.y = o.k WHERE o.k < 10 AND EXISTS (SELECT 1 FROM range(10000000) a(x) WHERE a.x = o.k) AND NOT EXISTS (SELECT 1 FROM range(10000000) b(x) WHERE b.x = o.k) AND NOT EXISTS (SELECT 1 FROM range(10000000) c(x) WHERE c.x = o.k);
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*) FROM range(6) o(k) LEFT JOIN (SELECT * FROM range(6) d(y) WHERE EXISTS (SELECT 1 FROM range(6) e(g) WHERE e.g = d.y)) d ON d.y = o.k WHERE o.k < 4 AND EXISTS (SELECT 1 FROM range(6) a(x) WHERE a.x = o.k) AND NOT EXISTS (SELECT 1 FROM range(1) b(x) WHERE b.x = o.k) AND NOT EXISTS (SELECT 1 FROM range(2, 3) c(x) WHERE c.x = o.k);
@@ -418,7 +418,7 @@ logical_opt	<REGEX>:.*Join Type: RIGHT_ANTI.*Join Type: RIGHT_ANTI.*Join Type: S
 query
 EXPLAIN SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_d e WHERE e.id = o.id);
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT count(*), sum(payload) FROM outer_fact o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM evidence_a a WHERE a.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_b b WHERE b.id = o.id) AND NOT EXISTS (SELECT 1 FROM evidence_d e WHERE e.id = o.id);
@@ -434,7 +434,7 @@ EXPLAIN SELECT count(*) FILTER (WHERE
 FROM range(1000000) o(x)
 WHERE x < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
 
 query
 EXPLAIN SELECT x,
@@ -443,7 +443,7 @@ EXPLAIN SELECT x,
 FROM range(1000000) o(x)
 WHERE x < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
 
 # A projected marker cannot use the simple filter conversion to SEMI or ANTI.
 query
@@ -451,14 +451,14 @@ EXPLAIN SELECT x, EXISTS (SELECT 1 FROM range(1000000000) a(y) WHERE y = o.x)
 FROM range(1000000) o(x)
 WHERE x < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*
 
 query
 EXPLAIN SELECT x, NOT EXISTS (SELECT 1 FROM range(1000000000) a(y) WHERE y = o.x)
 FROM range(1000000) o(x)
 WHERE x < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: SEMI.*
 
 # A projected marker with multiple equality keys cannot use a single-key delimiter domain
 query
@@ -467,7 +467,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 EXPLAIN SELECT x, z,
@@ -497,7 +497,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*CTE Name: __duckdb_delim.*Join Type: RIGHT_SEMI.*Join Type: RIGHT_SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Join Type: RIGHT_SEMI.*
 
 query
 EXPLAIN SELECT x, z,
@@ -520,7 +520,7 @@ WHERE x < 10 AND z < 10
 		OR EXISTS (SELECT 1 FROM range(1000000000) c(y) WHERE y = o.x)
 	);
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*CTE Name: __duckdb_delim.*Join Type: RIGHT_SEMI.*Join Type: RIGHT_SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: MARK.*Join Type: MARK.*Join Type: SEMI.*
 
 query
 EXPLAIN SELECT count(*)
@@ -552,7 +552,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
 
 query
 EXPLAIN SELECT x, z, coalesce(m, false)
@@ -562,7 +562,7 @@ FROM (
 	WHERE x < 10 AND z < 10
 ) q;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
 
 query
 EXPLAIN SELECT x, z, coalesce(m2, false)
@@ -575,7 +575,7 @@ FROM (
 	) q1
 ) q2;
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Conditions: x = y,.*z = y.*
 
 # A simple aliased marker with multiple equality keys stays on the ordinary MARK path
 query
@@ -586,7 +586,7 @@ FROM (
 	WHERE x < 10 AND z < 10
 ) q;
 ----
-logical_opt	<!REGEX>:.*CTE Name: __duckdb_delim.*
+logical_opt	<!REGEX>:.*CTE Name: __correlated.*
 
 query
 SELECT x, z,
@@ -660,7 +660,7 @@ INSERT INTO returned_orders VALUES (2), (2), (NULL);
 query
 EXPLAIN SELECT count(DISTINCT order_id), sum(cost) FROM selected_orders o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM other_sales s WHERE s.order_id = o.order_id AND s.warehouse <> o.warehouse) AND NOT EXISTS (SELECT 1 FROM returned_orders r WHERE r.order_id = o.order_id);
 ----
-logical_opt	<REGEX>:.*CTE Name: __duckdb_delim.*Join Type: MARK.*Join Type: SEMI.*order_id = order_id.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*Join Type: (SEMI|ANTI).*Join Type: (SEMI|ANTI).*Join Type: SEMI.*order_id = order_id.*
 
 query
 SELECT count(DISTINCT order_id), sum(cost) FROM selected_orders o, selected_dim d WHERE o.dim_id = d.id AND d.selected AND EXISTS (SELECT 1 FROM other_sales s WHERE s.order_id = o.order_id AND s.warehouse <> o.warehouse) AND NOT EXISTS (SELECT 1 FROM returned_orders r WHERE r.order_id = o.order_id);
@@ -795,11 +795,16 @@ SELECT count(DISTINCT order_id), sum(cost) FROM selected_orders o, selected_dim 
 statement ok
 SET disabled_optimizers='';
 
-# Q 22: the selected delimiter domain should still restrict the NOT EXISTS evidence side
+# Q 22: NOT EXISTS is one anti join, without a set of keys to restrict orders first
 query
 EXPLAIN SELECT cntrycode, count(*) AS numcust, sum(c_acctbal) AS totacctbal FROM (SELECT substring(c_phone FROM 1 FOR 2) AS cntrycode, c_acctbal FROM customer WHERE substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17') AND c_acctbal > (SELECT avg(c_acctbal) FROM customer WHERE c_acctbal > 0.00 AND substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17')) AND NOT EXISTS (SELECT * FROM orders WHERE o_custkey = c_custkey)) AS custsale GROUP BY cntrycode ORDER BY cntrycode;
 ----
-logical_opt	<REGEX>:.*__duckdb_delim.*Join Type: MARK.*Join Type: (SEMI|RIGHT_SEMI).*o_custkey = c_custkey.*
+logical_opt	<REGEX>:.*Join Type: (RIGHT_)?ANTI.*
+
+query
+EXPLAIN SELECT cntrycode, count(*) AS numcust, sum(c_acctbal) AS totacctbal FROM (SELECT substring(c_phone FROM 1 FOR 2) AS cntrycode, c_acctbal FROM customer WHERE substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17') AND c_acctbal > (SELECT avg(c_acctbal) FROM customer WHERE c_acctbal > 0.00 AND substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17')) AND NOT EXISTS (SELECT * FROM orders WHERE o_custkey = c_custkey)) AS custsale GROUP BY cntrycode ORDER BY cntrycode;
+----
+logical_opt	<!REGEX>:.*__correlated.*
 
 # Delimiter CTE fanout should stay runnable with grouped build-side consumers
 query

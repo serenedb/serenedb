@@ -1,0 +1,85 @@
+# Where filters go that another part of the query gives: the other side of a join, or the readers of a CTE.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE fp_dim(id INT NOT NULL, kind INT NOT NULL);
+
+
+statement ok
+INSERT INTO fp_dim SELECT i, i % 10 FROM range(100000) r(i);
+
+
+statement ok
+CREATE TABLE fp_fact(dim_id INT NOT NULL, qty INT NOT NULL);
+
+
+statement ok
+INSERT INTO fp_fact SELECT 40000 + i % 20000, i % 50 FROM range(200000) r(i);
+
+
+statement ok
+CREATE SEQUENCE fp_calls;
+
+
+# A scan without a filter of its own takes the bounds that the values on the other side of its join imply.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fp_dim d JOIN fp_fact f ON f.dim_id = d.id;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=200000) Join Type: INNER; Conditions: dim_id = id
+    IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: dim_id
+    IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: ((id >= 40000) AND (id <= 59999))
+
+
+# One that has a filter doesn't compare them for every row: they stay above it.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fp_dim d JOIN fp_fact f ON f.dim_id = d.id WHERE d.kind = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=20000) Join Type: INNER; Conditions: dim_id = id
+    IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: dim_id
+    FILTER (est=10000) Expression: (id BETWEEN 40000 AND 59999)
+      IRESEARCH_SCAN (est=10000) Table: fp_dim; Projections: id; Column Filter: (kind = 3)
+
+
+# What all readers of a CTE ask for reaches its definition, also when it calls random().
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT id, kind, random() AS r FROM fp_dim)
+SELECT count(*) FROM c a JOIN c b USING (id) WHERE a.kind = 3 AND b.kind = 3 AND a.r = b.r;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=10000) Projections: id, r
+    IRESEARCH_SCAN (est=10000) Table: fp_dim; Projections: id; Column Filter: (kind = 3)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=500) Join Type: INNER; Conditions: r = r, id = id
+      CTE_SCAN (est=10000) CTE Index: 0
+      CTE_SCAN (est=10000) CTE Index: 0
+
+
+# A definition that writes is computed in full.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT id, kind, nextval('fp_calls') AS r FROM fp_dim)
+SELECT count(*) FROM c a JOIN c b USING (id) WHERE a.kind = 3 AND b.kind = 3 AND a.r = b.r;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PROJECTION (est=100000) Projections: id, kind, r
+    IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, kind
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=100000) Join Type: INNER; Conditions: r = r, id = id
+      PROJECTION (est=100000) Projections: #0, #2
+        FILTER (est=100000) Expression: (kind = 3)
+          CTE_SCAN (est=100000) CTE Index: 0
+      PROJECTION (est=100000) Projections: #0, #2
+        FILTER (est=100000) Expression: (kind = 3)
+          CTE_SCAN (est=100000) CTE Index: 0

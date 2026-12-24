@@ -3,7 +3,17 @@
 namespace duckdb {
 
 LogicalDependentJoin::LogicalDependentJoin(JoinType join_type)
-    : LogicalJoin(join_type, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    : LogicalComparisonJoin(join_type, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+}
+
+std::unique_ptr<LogicalComparisonJoin>
+LogicalDependentJoin::ToComparisonJoin(std::unique_ptr<LogicalDependentJoin> join) {
+	auto result = std::make_unique<LogicalComparisonJoin>(join->join_type);
+	result->conditions = std::move(join->conditions);
+	result->mark_types = std::move(join->mark_types);
+	result->children = std::move(join->children);
+	LogicalJoin::MoveJoinState(*join, *result);
+	return result;
 }
 
 } // namespace duckdb

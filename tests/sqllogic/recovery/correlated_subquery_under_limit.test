@@ -1,0 +1,33 @@
+# The rows that a correlated subquery reads twice are read from memory the second time when the subquery has to finish
+# first, so that the LIMIT above ends the query as soon as it has its rows.
+
+statement ok
+CREATE TABLE cl AS SELECT i AS id, (i % 5000)::INT AS k, (i % 7)::INT AS v FROM range(200000) r(i);
+
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+
+query
+SELECT count(*) AS n FROM (
+  SELECT * FROM cl o WHERE (SELECT count(*) FROM cl i WHERE i.k = o.k AND i.v <= o.v) > 2 LIMIT 10) s;
+----
+n
+10
+
+
+statement ok
+CALL disable_logging();
+
+
+query
+SELECT count(*) > 0 AS waits_in_memory FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'PhysicalCTE' AND event = 'SelectConsumer' AND info.mode = 'MATERIALIZED' AND info.reason = 'GATED';
+----
+waits_in_memory
+t
+
+
+statement ok
+DROP TABLE cl;

@@ -10,7 +10,6 @@
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/join_hashtable.hpp"
-#include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -42,11 +41,12 @@ namespace duckdb {
 PhysicalHashJoin::PhysicalHashJoin(PhysicalPlan &physical_plan, LogicalOperator &op, PhysicalOperator &left,
                                    PhysicalOperator &right, std::vector<JoinCondition> conds, JoinType join_type,
                                    const std::vector<ProjectionIndex> &left_projection_map,
-                                   const std::vector<ProjectionIndex> &right_projection_map, std::vector<LogicalType> delim_types,
-                                   idx_t estimated_cardinality, std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
+                                   const std::vector<ProjectionIndex> &right_projection_map,
+                                   std::vector<LogicalType> mark_types, idx_t estimated_cardinality,
+                                   std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
     : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN, std::move(conds), join_type,
                              estimated_cardinality),
-      delim_types(std::move(delim_types)) {
+      mark_types(std::move(mark_types)) {
 	D_ASSERT(join_type != JoinType::MARK || !predicate);
 	filter_pushdown = std::move(pushdown_info_p);
 
@@ -277,10 +277,6 @@ static bool BuildSideHasMultipleSources(const PhysicalOperator &op) {
 		return true;
 	case PhysicalOperatorType::HASH_JOIN:
 		return op.Cast<PhysicalHashJoin>().HasMultipleSources();
-	case PhysicalOperatorType::LEFT_DELIM_JOIN:
-	case PhysicalOperatorType::RIGHT_DELIM_JOIN:
-		// The output flows out of the wrapped join, which is not among the children.
-		return BuildSideHasMultipleSources(op.Cast<PhysicalDelimJoin>().join);
 	default:
 		break;
 	}
@@ -671,9 +667,9 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientConte
 	                             rhs_output_columns.col_idxs, residual_info ? residual_info->Copy() : nullptr,
 	                             predicate ? predicate.get() : nullptr, lhs_output_in_probe);
 
-	if (!delim_types.empty() && join_type == JoinType::MARK) {
+	if (!mark_types.empty() && join_type == JoinType::MARK) {
 		// correlated MARK join
-		if (delim_types.size() + 1 == conditions.size()) {
+		if (mark_types.size() + 1 == conditions.size()) {
 			// the correlated MARK join has one more condition than the amount of correlated columns
 			// this is the case in a correlated ANY() expression
 			// in this case we need to keep track of additional entries, namely:
@@ -684,7 +680,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientConte
 			// - (2) the group containing a NULL value [in which case FALSE becomes NULL]
 			auto &info = result->mark_join_info;
 
-			std::vector<LogicalType> delim_payload_types;
+			std::vector<LogicalType> payload_types;
 			std::vector<AggregateObject> correlated_aggregates;
 			std::unique_ptr<BoundAggregateExpression> aggr;
 
@@ -695,7 +691,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientConte
 			aggr = function_binder.BindAggregateFunction(GetBuiltinAggregateFunction(context, CountStarFun::Name, {}),
 			                                             {}, nullptr, AggregateType::NON_DISTINCT);
 			correlated_aggregates.emplace_back(*aggr);
-			delim_payload_types.push_back(aggr->GetReturnType());
+			payload_types.push_back(aggr->GetReturnType());
 			info.correlated_aggregates.push_back(std::move(aggr));
 
 			auto count_fun = GetBuiltinAggregateFunction(context, CountFun::Name, {LogicalType::BIGINT});
@@ -705,21 +701,21 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(ClientConte
 			aggr = function_binder.BindAggregateFunction(std::move(count_fun), std::move(children), nullptr,
 			                                             AggregateType::NON_DISTINCT);
 			correlated_aggregates.emplace_back(*aggr);
-			delim_payload_types.push_back(aggr->GetReturnType());
+			payload_types.push_back(aggr->GetReturnType());
 			info.correlated_aggregates.push_back(std::move(aggr));
 
 			auto &allocator = BufferAllocator::Get(context);
 			info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(
-			    context, allocator, delim_types, delim_payload_types, std::move(correlated_aggregates));
-			info.correlated_types = delim_types;
-			info.group_chunk.InitializeEmpty(delim_types);
-			info.result_chunk.Initialize(allocator, delim_payload_types);
+			    context, allocator, mark_types, payload_types, std::move(correlated_aggregates));
+			info.correlated_types = mark_types;
+			info.group_chunk.InitializeEmpty(mark_types);
+			info.result_chunk.Initialize(allocator, payload_types);
 		}
 	}
 	const bool has_row_equality =
 	    conditions.size() > 1 ||
 	    (conditions.size() == 1 && conditions[0].GetLHS().GetReturnType().id() == LogicalTypeId::TUPLE);
-	if (delim_types.empty() && join_type == JoinType::MARK && has_row_equality) {
+	if (mark_types.empty() && join_type == JoinType::MARK && has_row_equality) {
 		bool all_equal = true;
 		for (auto &condition : conditions) {
 			all_equal = all_equal && condition.GetComparisonType() == ExpressionType::COMPARE_EQUAL;

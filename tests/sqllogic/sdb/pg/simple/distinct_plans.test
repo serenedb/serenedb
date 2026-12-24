@@ -1,0 +1,174 @@
+# SELECT DISTINCT is planned as a GROUP BY and gets everything that a GROUP BY gets.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE ev AS SELECT i AS id, (i / 1000)::INT AS day, (i % 7)::INT AS kind, 'n' || (i % 50000) AS name
+FROM range(500000) r(i);
+
+
+# A small range of keys needs no hashing.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+# A LIMIT ends the scan once it has its groups.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  LIMITED_DISTINCT Groups: #0; Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT kind FROM ev GROUP BY kind LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  LIMITED_DISTINCT Groups: #0; Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT name FROM ev LIMIT 3;
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 3
+  LIMITED_DISTINCT Groups: #0; Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: name
+
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT kind FROM ev LIMIT 3) s;
+----
+n
+3
+
+
+# The newest days need only the end of the table.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC LIMIT 3;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=500) Groups: #0; Top: 3; Order By: #0 DESC
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
+
+
+query
+SELECT DISTINCT day FROM ev ORDER BY day DESC LIMIT 3;
+----
+day
+499
+498
+497
+
+
+# A filter on a key reaches the other side of a join.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT kind FROM ev WHERE kind = 5) s JOIN ev e ON e.kind = s.kind;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=71429) Join Type: INNER; Conditions: kind = kind
+    IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+      IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
+
+
+# Rows that a join repeats do not matter under a DISTINCT or an aggregate that ignores them, so the join goes.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT e.day FROM ev e LEFT JOIN ev o ON o.kind = e.kind;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day
+
+
+query
+EXPLAIN (FORMAT compact) SELECT e.day, max(e.kind) AS kind FROM ev e LEFT JOIN ev o ON o.kind = e.kind GROUP BY e.day;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=500) Groups: #0; Aggregates: max(#1)
+  PROJECTION (est=500000) Projections: day, kind
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+
+
+query
+EXPLAIN (FORMAT compact) SELECT e.day, count(*) AS n FROM ev e LEFT JOIN ev o ON o.kind = e.kind GROUP BY e.day;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=500) Groups: #0; Aggregates: count_star()
+  PROJECTION (est=35714285714) Projections: day
+    HASH_JOIN (est=35714285714) Join Type: LEFT; Conditions: kind = kind
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
+
+
+# DISTINCT ON picks its rows with an aggregate.
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT ON (kind) kind, day, name FROM ev ORDER BY kind, id DESC;
+----
+QUERY PLAN
+ORDER_BY (est=7) Order By: kind ASC
+  HASH_GROUP_BY (est=7) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2), arg_max_nulls_last(#3, #2)
+    PROJECTION (est=500000) Projections: kind, #1, #3, #2
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day, name, id
+
+
+query
+SELECT DISTINCT ON (kind) kind, day, name FROM ev ORDER BY kind, id DESC;
+----
+kind	day	name
+0	499	n49996
+1	499	n49997
+2	499	n49998
+3	499	n49999
+4	499	n49993
+5	499	n49994
+6	499	n49995
+
+
+# Above a join, the keys are compressed where they have the fewest rows.
+
+statement ok
+CREATE TABLE ev_kind AS SELECT i::INT AS kind, 'number ' || i AS name FROM range(7) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT DISTINCT k.name, e.day FROM ev e JOIN ev_kind k ON k.kind = e.kind;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=3325) Groups: #0, #1
+  PROJECTION (est=500000) Projections: name, day
+    HASH_JOIN (est=500000) Join Type: INNER; Conditions: kind = kind
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+      IRESEARCH_SCAN (est=7) Table: ev_kind; Projections: kind, name
+
+
+query
+SELECT count(*) AS n, min(name) AS first, max(day) AS last FROM (SELECT DISTINCT k.name, e.day FROM ev e JOIN ev_kind k ON k.kind = e.kind) s;
+----
+n	first	last
+3500	number 0	499
+
+
+statement ok
+DROP TABLE ev_kind;
+
+
+statement ok
+DROP TABLE ev;

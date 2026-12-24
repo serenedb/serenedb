@@ -36,7 +36,6 @@ public:
 	std::vector<column_t> column_ids;
 
 	TableIndex cte_index;
-	optional_idx delim_index;
 
 public:
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;

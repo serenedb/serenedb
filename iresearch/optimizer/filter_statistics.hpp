@@ -23,7 +23,6 @@ public:
 
 private:
 	bool HasMultiBindingFilter(const LogicalOperator &op) const;
-	bool ContainsDelimJoin(const LogicalOperator &op) const;
 
 private:
 	Optimizer &optimizer;

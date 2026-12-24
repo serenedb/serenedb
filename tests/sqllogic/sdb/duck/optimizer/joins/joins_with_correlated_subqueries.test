@@ -8,8 +8,7 @@ CREATE TABLE df (x NUMERIC, y NUMERIC);
 statement ok
 INSERT INTO df VALUES (0, 2), (1, NULL), (2, 4), (3, 5), (4, NULL);
 
-# serened computes the subquery for every row, also where y is not NULL and COALESCE doesn't need it, and its division by zero fails: https://github.com/serenedb/serenedb/issues/1899
-statement error
+query rowsort
 SELECT
   x,
   COALESCE(
@@ -26,4 +25,8 @@ SELECT
 FROM
   df parent;
 ----
-db error: ERROR: Division by zero in expression (CAST(((y - y) * (x - x)) AS DOUBLE) // CAST((x - x) AS DOUBLE)). Use TRY(...) to return NULL for this expression.
+0.0000000000	2
+1.0000000000	3
+2.0000000000	4
+3.0000000000	5
+4.0000000000	NULL

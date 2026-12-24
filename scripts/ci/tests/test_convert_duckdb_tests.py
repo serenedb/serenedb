@@ -1094,13 +1094,24 @@ def test_a_file_of_nothing_but_test_settings_tests_them(conv, tmp_path):
                                                                      "PRAGMA disable_verify_parallelism"]
 
 
-@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads",
-                                 "SET debug_force_external=true", "RESET debug_force_external"])
-def test_a_thread_count_or_forced_spill_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
+@pytest.mark.parametrize("sql", ["PRAGMA threads=1", "SET threads TO 4", "SET worker_threads=2", "RESET threads"])
+def test_a_thread_count_the_test_sets_is_kept_and_a_verification_mode_dropped(conv, tmp_path, sql):
     out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nstatement ok\nPRAGMA verify_parallelism\n\n"
                                        "query I\nSELECT 1\n----\n1\n")
     assert [o.sql for o in out.records if o.kind == "statement"] == [sql]
     assert not out.isolated
+
+
+@pytest.mark.parametrize("sql,converted", [
+    ("SET debug_force_external=true", "SET sdb_faults = 'force_external'"),
+    ("PRAGMA debug_force_external='true';", "SET sdb_faults = 'force_external';"),
+    ("SET debug_force_external TO false", "RESET sdb_faults"),
+    ("RESET debug_force_external;", "RESET sdb_faults;"),
+])
+def test_a_forced_spill_arms_the_fault_point_on_a_server_of_its_own(conv, tmp_path, sql, converted):
+    out = convert_text(conv, tmp_path, f"statement ok\n{sql}\n\nquery I\nSELECT 1\n----\n1\n")
+    assert [o.sql for o in out.records if o.kind == "statement"] == [converted]
+    assert out.isolated
 
 
 def test_an_echoed_input_in_a_long_error_is_cut_to_its_ends(conv):

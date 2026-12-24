@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/find_nearest_words
     - /docs/sql/statements/create_text_search_dictionary/nearest-neighbors
-title: "find_nearest_words"
+title: "find_nearest_words: expand with related words"
+sidebar_label: find_nearest_words
 description: "Replace each word with its nearest words in a fastText model, so documents match related words they never contain. Choose how many with top_k."
 split: headings
 sidebar_position: 9
@@ -10,7 +11,7 @@ sidebar_position: 9
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# find_nearest_words
+# find_nearest_words: expand with related words
 
 The `find_nearest_words` template replaces each word of its input with the words whose vectors lie closest to it in a pre-trained [fastText](https://fasttext.cc/) model. A document indexed through this template can be found by related words it never literally contained — a recall-oriented complement to exact full-text matching. The document's own words are not indexed as such: fastText leaves a word out of its own neighbor list, and this template emits nothing but neighbors, so an input word reaches the index only where the model lists it as a neighbor of another word in the same value.
 

@@ -22,6 +22,8 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/table_binding.hpp"
 
+#include <absl/functional/function_ref.h>
+
 namespace duckdb {
 class Binder;
 class LogicalGet;
@@ -166,6 +168,7 @@ public:
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
+	optional_ptr<Binding> FindInScopes(absl::FunctionRef<optional_ptr<Binding>(BindContext &)> find);
 	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:

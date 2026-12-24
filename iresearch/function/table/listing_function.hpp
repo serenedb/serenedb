@@ -63,7 +63,7 @@ struct ListedCell {
 		if (!Value::StringIsValid(value)) {
 			throw ErrorManager::InvalidUnicodeError(value, "value construction");
 		}
-		FlatVector::GetDataMutable<string_t>(vector)[row] = StringVector::AddStringOrBlob(vector, string_t {value});
+		FlatVector::GetDataMutable<string_t>(vector)[row] = StringVector::AddStringOrBlob(vector, value);
 	}
 };
 

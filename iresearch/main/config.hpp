@@ -34,7 +34,6 @@
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/common/storage_compatibility.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
-#include "iresearch/common/enums/debug_order_verification.hpp"
 
 namespace duckdb {
 class BlockAllocator;
@@ -111,14 +110,10 @@ struct DBConfigOptions {
 	case_insensitive_map_t<Value> set_variable_defaults;
 	//! Debug setting - how to initialize  blocks in the storage layer when allocating
 	DebugInitialize debug_initialize = DebugInitialize::NO_INITIALIZE;
-	//! Debug setting - how to verify ORDER BY results (e.g. by rewriting ORDER BY into create_sort_key)
-	DebugOrderVerification debug_order_verification = DebugOrderVerification::NONE;
 	//! The set of user-provided options
 	identifier_map_t<Value> user_options;
 	//! If bulk deallocation larger than this occurs, flush outstanding allocations (1 << 30, ~1GB)
 	idx_t allocator_bulk_deallocation_flush_threshold = 536870912ULL;
-	//! Delta Only! - Fall back to recognizing Variant columns structurally
-	bool variant_legacy_encoding = false;
 	//! Metadata from DuckDB callers
 	std::string custom_user_agent;
 	std::string client_name;

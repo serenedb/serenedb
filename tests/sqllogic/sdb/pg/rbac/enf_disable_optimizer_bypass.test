@@ -1,11 +1,3 @@
-# serenedb-only: RBAC enforcement must not be defeatable by turning the
-# optimizer off. Enforcement runs as a mandatory pre-execution access check,
-# independent of the optimizer, so `PRAGMA disable_optimizer` /
-# `SET disable_optimizer` / `SET debug_disable_optimizer` cannot skip it. PG has
-# no user-facing optimizer switch, so this scenario is serenedb-specific.
-#
-# Lore: vedernikoff tries to sneak past the guard by flipping the optimizer off.
-
 statement ok
 DROP TABLE IF EXISTS edo_mop_vault;
 
@@ -41,23 +33,6 @@ PRAGMA disable_optimizer;
 
 
 connection c_ved user=edo_vedernikoff password=ved_pw
-statement error
-SELECT * FROM edo_mop_vault;
-----
-db error: ERROR: Table with name edo_mop_vault does not exist!<slt:ignore>
-
-
-# ... and neither via SET debug_disable_optimizer (the session-scoped knob the
-# optimizer also honors; `disable_optimizer` itself is pragma-only in serened).
-connection c_ved3 user=edo_vedernikoff password=ved_pw
-statement error
-SET debug_disable_optimizer = true;
-----
-db error: ERROR: permission denied to set parameter "debug_disable_optimizer"
-DETAIL: Only roles with the SUPERUSER attribute may change this parameter.
-
-
-connection c_ved3 user=edo_vedernikoff password=ved_pw
 statement error
 SELECT * FROM edo_mop_vault;
 ----

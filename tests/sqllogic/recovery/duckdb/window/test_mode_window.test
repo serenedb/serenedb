@@ -145,10 +145,18 @@ NULL	NULL	0
 # Compare implementations
 #
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 query
 WITH t(r) AS (VALUES (0), (1), (2), (3), (4), (5), (6), (7), (8), (9), (NULL), (NULL), (NULL))
@@ -191,10 +199,18 @@ FROM src;
 # (duckdb/duckdb#24826)
 #
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 # Sliding frame: tie-break must not use values that have left the frame
 query

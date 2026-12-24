@@ -7,6 +7,6 @@ create table all_types as
 	select * exclude(small_enum, medium_enum, large_enum) 
 	from test_all_types();
 
-statement error can't be cast because the value is out of range for the destination type INT32
+statement error (interval out of range|can't be cast because the value is out of range for the destination type INT32)
 SELECT multiply("interval", "bigint") 
 FROM all_types;

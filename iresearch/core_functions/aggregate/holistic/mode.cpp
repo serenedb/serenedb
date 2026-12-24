@@ -141,7 +141,7 @@ struct ModeString {
 
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Assign(Vector &result, INPUT_TYPE input) {
-		return StringVector::AddStringOrBlob(result, input);
+		return StringVector::CopyBlob(result, input);
 	}
 
 	static bool IsEqual(const string_t &left, const string_t &right) {

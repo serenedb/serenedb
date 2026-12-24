@@ -34,6 +34,7 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/main/attached_database.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/transaction/transaction.hpp>
 #include <iresearch/transaction/transaction_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -95,7 +96,8 @@ struct alignas(64) SessionSlot {
 
 class SessionTransaction final {
  public:
-  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot);
+  SessionTransaction(duckdb::transaction_t id, SessionSlot& slot,
+                     duckdb::MetaTransaction& meta);
 
   duckdb::transaction_t Id() const noexcept { return _id; }
 
@@ -161,10 +163,12 @@ class SessionTransaction final {
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
+  void FinishAttachments(duckdb::optional_ptr<duckdb::ClientContext> context);
   void Release() noexcept;
 
   duckdb::transaction_t _id;
   SessionSlot* _slot;
+  duckdb::MetaTransaction& _meta;
   std::atomic<duckdb::transaction_t> _snapshot;
   std::atomic<duckdb::idx_t> _catalog_epoch;
   std::optional<duckdb::transaction_t> _held;

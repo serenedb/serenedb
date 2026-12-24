@@ -4,6 +4,11 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shared.hpp"
+
+#include <utility>
 
 namespace duckdb {
 
@@ -22,13 +27,26 @@ double MultiplyOperator::Operation(double left, double right) {
 	return result;
 }
 
+namespace {
+
+[[noreturn]] IRS_NO_INLINE void ThrowIntervalOutOfRange() {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("interval out of range"));
+}
+
+} // namespace
+
 template <>
 interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
-	const auto right32 = Cast::Operation<int64_t, int32_t>(right);
-	left.months = MultiplyOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.months, right32);
-	left.days = MultiplyOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.days, right32);
-	left.micros = MultiplyOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.micros, right);
-	return left;
+	int64_t months;
+	int64_t days;
+	int64_t micros;
+	if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(left.months, right, months) ||
+	    !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(left.days, right, days) ||
+	    !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(left.micros, right, micros) ||
+	    !std::in_range<int32_t>(months) || !std::in_range<int32_t>(days)) {
+		ThrowIntervalOutOfRange();
+	}
+	return {static_cast<int32_t>(months), static_cast<int32_t>(days), micros};
 }
 
 template <>

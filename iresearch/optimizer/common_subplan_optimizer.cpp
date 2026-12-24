@@ -16,6 +16,7 @@
 #include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 #include <span>
+#include <string_view>
 
 namespace duckdb {
 

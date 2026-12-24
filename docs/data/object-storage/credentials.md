@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/configuration/aws_credentials
     - /docs/configuration/secrets_manager
-title: Credentials and secrets
+title: "Secrets manager: CREATE SECRET and S3 keys"
+sidebar_label: Credentials and secrets
 description: "Store credentials for object stores, databases and AI providers with CREATE SECRET, tie them to paths, and choose the right AWS credential."
 sidebar_position: 4
 split: headings
@@ -90,6 +91,8 @@ Different buckets can use different credentials in the same way, with one secret
 - Without `SCOPE`, a secret serves every path of its type. An `s3` secret then serves all `s3://`, `s3a://` and `s3n://` paths.
 - When two scopes are equal, a temporary secret wins over a [persistent](#persistent-secrets) one. Within the same kind, the first name in alphabetical order wins.
 - When no secret matches, the query reads the path without one, which works for public files. Requests to `s3://` paths can still carry [the server's own credentials](#the-servers-own-credentials).
+
+SereneDB sends separate S3 bulk deletes for paths served by different S3 secrets, even if the secrets have the same keys, because each secret can refresh independently. Paths whose HTTP secrets set different proxies or headers are deleted separately too. When an Iceberg catalog renews S3 credentials, the retried request uses the refreshed secret's proxy settings and extra HTTP headers.
 
 <a id="temporary-secrets"></a>
 

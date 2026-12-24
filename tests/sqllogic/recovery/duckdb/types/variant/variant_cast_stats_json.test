@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: statistics propagation for casts between JSON and VARIANT
 
 statement ok
-SET debug_verify_stats=true;
+SET sdb_faults = 'verify_stats';
 
 statement ok
 CREATE TABLE js(j JSON);

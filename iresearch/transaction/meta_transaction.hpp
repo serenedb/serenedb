@@ -16,6 +16,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/main/attached_database.hpp"
+#include "iresearch/main/external_resources_manager.hpp"
 
 namespace duckdb {
 class AttachedDatabase;
@@ -85,6 +86,8 @@ public:
 	optional_ptr<AttachedDatabase> GetReferencedDatabase(const Identifier &name);
 	AttachedDatabase &UseDatabase(std::shared_ptr<AttachedDatabase> &database);
 	void DetachDatabase(AttachedDatabase &database);
+	bool HoldsDatabase(AttachedDatabase &database);
+	void DestroyAtEnd(std::unique_ptr<ResourceDeleter> deleter);
 	std::vector<std::shared_ptr<AttachedDatabase>> &GetStatementDatabases(ClientContext &context);
 
 private:
@@ -112,6 +115,7 @@ private:
 	//! enumerations see one stable, pinned set even under concurrent ATTACH/DETACH.
 	//! Reset at each statement boundary in SetActiveQuery, lazy initialization.
 	std::vector<std::shared_ptr<AttachedDatabase>> statement_databases;
+	std::vector<std::unique_ptr<ResourceDeleter>> deleters;
 };
 
 } // namespace duckdb

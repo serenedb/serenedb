@@ -203,6 +203,12 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 
 	auto deleter = attached_db->ExtractDeleter();
 	attached_db->OnDetach(context);
+	if (deleter && context.transaction.HasActiveTransaction()) {
+		auto &transaction = MetaTransaction::Get(context);
+		if (transaction.HoldsDatabase(*attached_db)) {
+			transaction.DestroyAtEnd(std::move(deleter));
+		}
+	}
 
 	// DetachInternal removes the AttachedDatabase from the list of databases that can be referenced.
 	attached_db.reset();
@@ -212,11 +218,6 @@ void DatabaseManager::DetachDatabase(ClientContext &context, const Identifier &n
 	if (deleter) {
 		deleter->Delete();
 	}
-}
-
-void DatabaseManager::AddPendingTeardown(std::unique_ptr<ResourceDeleter> deleter) {
-	absl::MutexLock guard(pending_teardowns_lock);
-	pending_teardowns.push_back(std::move(deleter));
 }
 
 void DatabaseManager::DetachResourceBorrowers(ClientContext &context, const std::string &resource_name) {
@@ -305,21 +306,7 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifi
 		}
 		attached_db = std::move(entry->second);
 		databases.erase(entry);
-		if (default_database == name) {
-			// Fall back to the oldest remaining database (OIDs are assigned in attach order)
-			// Arguably, this should not be required - we should just leave the default database unset.
-			// The default used to be defined as the oldest attached database, so detaching the current default changed
-			// the new default to "unset". Keep the previous observable behavior rather than leave new connections
-			// without a default db, since SQL has no way to set the default database at the instance level.
-			default_database = Identifier();
-			idx_t oldest_oid = DConstants::INVALID_INDEX;
-			for (auto &other : databases) {
-				if (other.second->oid < oldest_oid) {
-					oldest_oid = other.second->oid;
-					default_database = other.first;
-				}
-			}
-		}
+		ReplaceDefaultDatabase(guard, name);
 	}
 	if (attached_db && attached_db->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
 		RemoveRemoteCatalog();
@@ -327,46 +314,79 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifi
 	return attached_db;
 }
 
+void DatabaseManager::ReplaceDefaultDatabase(const absl::MutexLock &, const Identifier &detached) {
+	if (default_database != detached || databases.contains(detached)) {
+		return;
+	}
+	// Fall back to the oldest remaining database (OIDs are assigned in attach order)
+	// Arguably, this should not be required - we should just leave the default database unset.
+	// The default used to be defined as the oldest attached database, so detaching the current default changed
+	// the new default to "unset". Keep the previous observable behavior rather than leave new connections
+	// without a default db, since SQL has no way to set the default database at the instance level.
+	default_database = Identifier();
+	idx_t oldest_oid = DConstants::INVALID_INDEX;
+	for (auto &other : databases) {
+		if (other.second->oid < oldest_oid) {
+			oldest_oid = other.second->oid;
+			default_database = other.first;
+		}
+	}
+}
+
 void DatabaseManager::ThrowRemoteCatalogUnderflow() {
 	throw InternalException("Removed more remote catalogs than were attached");
 }
 
-static void DetachAtTransactionEnd(DatabaseManager &manager, optional_ptr<ClientContext> context,
-                                   AttachedDatabase &database) {
-	auto deleter = database.ExtractDeleter();
+namespace {
+
+void DetachAtTransactionEnd(optional_ptr<ClientContext> context, MetaTransaction &transaction,
+                            AttachedDatabase &database) {
+	if (auto deleter = database.ExtractDeleter()) {
+		transaction.DestroyAtEnd(std::move(deleter));
+	}
 	if (context) {
 		database.OnDetach(*context);
 	}
-	if (deleter) {
-		manager.AddPendingTeardown(std::move(deleter));
-	}
 }
 
-void DatabaseManager::CommitAttach(optional_ptr<ClientContext> context, AttachedDatabase &db) {
+} // namespace
+
+void DatabaseManager::CommitAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction,
+                                   AttachedDatabase &db) {
 	if (auto replaced = db.TakeReplaced()) {
-		DetachAtTransactionEnd(*this, context, *replaced);
+		DetachAtTransactionEnd(context, transaction, *replaced);
 	}
 }
 
-void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, AttachedDatabase &db) {
+void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, MetaTransaction &transaction,
+                                     AttachedDatabase &db) {
 	auto replaced = db.TakeReplaced();
 	std::shared_ptr<AttachedDatabase> reverted;
-	if (!replaced) {
-		reverted = DetachInternal(db.GetName());
-	} else {
-		{
-			absl::MutexLock guard(databases_lock);
-			reverted = std::exchange(databases[replaced->GetName()], replaced);
+	bool restored = false;
+	{
+		absl::MutexLock guard(databases_lock);
+		const auto entry = databases.find(db.GetName());
+		if (entry != databases.end() && entry->second.get() == &db) {
+			reverted = std::move(entry->second);
+			databases.erase(entry);
 		}
-		if (reverted && reverted->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
-			RemoveRemoteCatalog();
-		}
-		if (replaced->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
-			remote_catalog_count.fetch_add(1, std::memory_order_acq_rel);
+		restored = replaced && databases.emplace(replaced->GetName(), replaced).second;
+		if (reverted) {
+			ReplaceDefaultDatabase(guard, db.GetName());
 		}
 	}
 	if (reverted) {
-		DetachAtTransactionEnd(*this, context, *reverted);
+		if (reverted->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
+			RemoveRemoteCatalog();
+		}
+		DetachAtTransactionEnd(context, transaction, *reverted);
+	}
+	if (restored) {
+		if (replaced->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
+			remote_catalog_count.fetch_add(1, std::memory_order_acq_rel);
+		}
+	} else if (replaced) {
+		DetachAtTransactionEnd(context, transaction, *replaced);
 	}
 }
 

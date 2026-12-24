@@ -28,7 +28,8 @@ NOT_BUILD_INPUTS = (
     ".github/*", ".claude/*", "packages/*", "serene-ui/*", "apps/*",
     "tests/drivers/*", "scripts/ci/testlib/*", "scripts/ci/skips/*",
     "tests/bench/*/bench.py", "tests/bench/*/*.sql", "scripts/ci/bench.sh", "scripts/ci/machine.sh",
-    "scripts/ci/build_base.sh",
+    "scripts/ci/build_base.sh", "scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py",
+    "scripts/ci/bench_cloud.sh", "scripts/ci/bench_trigger.py", "scripts/ci/aws/*", "scripts/ci/tests/*",
     "scripts/ci/test.py", "scripts/ci/ci.py", "scripts/ci/steps/*", "scripts/gtest-parallel/*",
     "scripts/ci/run_shard.sh", "scripts/ci/bugfix_check.sh", "scripts/ci/report.py",
     "scripts/ci/classify-changes.sh", "scripts/ci/config.sh",
@@ -670,7 +671,7 @@ def cmd_bench_results(args):
             src = tmp / f"{kind}.jsonl"
             src.write_text("".join(json.dumps(r) + "\n" for r in rows))
             store.jsonl_to_parquet(src, src.with_suffix(".parquet"))
-            name = f"bench/{day}/{args.run}-{who}-{meta['arch']}-{kind}.parquet"
+            name = f"{args.prefix}/{day}/{args.run}-{who}-{meta['arch']}-{kind}.parquet"
             store.put(name, src.with_suffix(".parquet"))
             print(name)
         if args.latest:
@@ -850,6 +851,7 @@ def main(argv):
     p = sub.add_parser("bench-results", help="store a benchmark run's cases and samples as Parquet")
     p.add_argument("--dir", required=True, help="the run's bench directory (out/test-<run>/bench)")
     p.add_argument("--run", required=True)
+    p.add_argument("--prefix", default="bench", help="where in the store: bench-history reads only bench/<day>")
     p.add_argument("--latest", action="store_true",
                    help="record the run's commit as the baseline of the next nightly")
     p.set_defaults(fn=cmd_bench_results)

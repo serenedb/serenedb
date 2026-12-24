@@ -435,8 +435,12 @@ scored	mostly_right
 #| SELECT id, body
 #| FROM reviews
 #| WHERE body IS NOT NULL
-#| ORDER BY ai_rerank('product stopped working', body, secret_name := 'local_chat') DESC
+#| ORDER BY ai_rerank('product stopped working', body, secret_name := 'local_chat') DESC, id
 #| LIMIT 2;
+#| ----
+#| id	body
+#| 2	Broke after two days, terrible.
+#| 1	Great value, works perfectly.
 
 # DOCS_TEST_BODY
 
@@ -451,6 +455,20 @@ FROM (
 ----
 ranked
 3
+
+query
+SELECT count(*) AS shown
+FROM (
+    SELECT id, body
+    FROM reviews
+    WHERE body IS NOT NULL
+    ORDER BY ai_rerank('product stopped working', body,
+                       secret_name := 'local_chat_${__DATABASE__}') DESC, id
+    LIMIT 2
+) t;
+----
+shown
+2
 
 # DOCS_TEST: agg
 

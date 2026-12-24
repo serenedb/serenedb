@@ -24,7 +24,7 @@ Table functions are still functions, and you should write parentheses after the 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_001" />
 
 
-Alternatively, you may execute table functions also using the `CALL`-syntax:
+Alternatively, you may execute table functions also using the [`CALL`](../sql/statements/call.md) syntax:
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_002" />
 

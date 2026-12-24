@@ -105,17 +105,6 @@ struct ColumnConstraintInfo {
 	bool unique = false;
 };
 
-static Value DefaultValue(const ColumnDefinition &def) {
-	if (def.Generated()) {
-		return Value(def.GeneratedExpression().ToString());
-	}
-	if (!def.HasDefaultValue()) {
-		return Value();
-	}
-	auto &value = def.DefaultValue();
-	return Value(value.ToString());
-}
-
 static ColumnConstraintInfo CheckConstraints(TableCatalogEntry &table, const ColumnDefinition &column) {
 	ColumnConstraintInfo result;
 	for (auto &constraint : table.GetConstraints()) {
@@ -159,7 +148,7 @@ static void DescribeTableColumn(TableCatalogEntry &table, const ColumnDefinition
 		key = Value(constraint_info.pk ? "PRI" : "UNI");
 	}
 	output.data[3].Append(key);
-	output.data[4].Append(DefaultValue(column));
+	output.data[4].Append(column.DefaultSQL());
 	output.data[5].Append(Value());
 }
 

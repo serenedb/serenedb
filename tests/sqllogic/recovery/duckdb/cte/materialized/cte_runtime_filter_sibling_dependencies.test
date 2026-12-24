@@ -76,7 +76,7 @@ JOIN (SELECT p.* FROM p JOIN c USING(g)) y ON x.g=y.g-400;
 endloop
 
 statement ok
-SET debug_force_external=true;
+SET sdb_faults = 'force_external';
 
 query
 EXECUTE consumers;
@@ -84,7 +84,7 @@ EXECUTE consumers;
 3879980000	4039980000
 
 statement ok
-RESET debug_force_external;
+SET sdb_faults = '-force_external';
 
 statement ok
 SET max_execution_time=0;

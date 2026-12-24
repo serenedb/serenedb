@@ -12,10 +12,10 @@ INSERT INTO composition_input VALUES (1,'a'),(2,'A'),(2,'b'),(NULL,NULL);
 
 foreach mode none explain_sql_strict
 
-foreach optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT upper(x) FROM (SELECT lower(s) x FROM composition_input) q;

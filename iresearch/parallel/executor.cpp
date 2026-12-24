@@ -10,7 +10,7 @@
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/client_data.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline_complete_event.hpp"
 #include "iresearch/parallel/pipeline_event.hpp"
@@ -293,10 +293,12 @@ void Executor::InitializeInternal(PhysicalOperator &plan) {
 		this->producer = scheduler.CreateProducer(driver_only ? scheduler.CreateAccount(SchedulerClass::DRIVER)
 		                                                      : context.GetSchedulerAccount());
 
-		auto verify_progress = Settings::Get<DebugVerifyProgressSetting>(context);
+		const auto verify_progress = SDB_FAILURE_ARMED("verify_progress")       ? DebugProgressVerification::ERROR
+		                             : SDB_FAILURE_ARMED("verify_progress_log") ? DebugProgressVerification::LOG
+		                                                                        : DebugProgressVerification::NONE;
 		if (verify_progress != DebugProgressVerification::NONE) {
-			progress_verifier = std::make_unique<ProgressVerifier>(context, verify_progress,
-			                                                Settings::Get<DebugVerifyProgressIgnoreSetting>(context));
+			progress_verifier = std::make_unique<ProgressVerifier>(
+			    context, verify_progress, SDB_FAILURE_VALUE("verify_progress_ignore").value_or(""));
 		}
 
 		// build and ready the pipelines

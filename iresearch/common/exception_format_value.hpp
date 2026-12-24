@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class String;
 class Identifier;
 
 enum class PhysicalType : uint8_t;
@@ -34,7 +33,6 @@ struct ExceptionFormatValue {
 	DUCKDB_API ExceptionFormatValue(int64_t int_val);       // NOLINT
 	DUCKDB_API ExceptionFormatValue(idx_t uint_val);        // NOLINT
 	DUCKDB_API ExceptionFormatValue(std::string str_val);        // NOLINT
-	DUCKDB_API ExceptionFormatValue(const String &str_val); // NOLINT
 	DUCKDB_API ExceptionFormatValue(hugeint_t hg_val);      // NOLINT
 	DUCKDB_API ExceptionFormatValue(uhugeint_t uhg_val);    // NOLINT
 

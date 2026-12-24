@@ -68,6 +68,18 @@ variable "runner_idle_minutes" {
   default     = 3
 }
 
+variable "bench_runners_maximum_count" {
+  description = "Benchmark VMs of one machine type of scripts/ci/bench_machines.json that may run at once."
+  type        = number
+  default     = 2
+}
+
+variable "bench_runner_boot_minutes" {
+  description = "How long a benchmark VM may take to register before it counts as an orphan: a metal one takes minutes to boot."
+  type        = number
+  default     = 15
+}
+
 variable "lambda_dir" {
   description = "Directory of the module's Lambda packages, which fetch-lambdas.sh downloads."
   type        = string

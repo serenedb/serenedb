@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 
 namespace duckdb {
@@ -38,7 +39,7 @@ public:
 	}
 
 public:
-	String name;
+	string_t name;
 };
 
 } // namespace duckdb

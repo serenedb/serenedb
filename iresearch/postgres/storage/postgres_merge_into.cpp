@@ -67,6 +67,7 @@ std::unique_ptr<MergeIntoOperator> PostgresPlanMergeIntoAction(PostgresCatalog &
 	case MergeActionType::MERGE_INSERT: {
 		LogicalInsert insert_op(op.table, TableIndex(0));
 		insert_op.bound_constraints = std::move(bound_constraints);
+		insert_op.columns = std::move(action.columns);
 		irs::containers::ReserveMore(insert_op.bound_defaults, op.bound_defaults.size());
 		for (auto &def : op.bound_defaults) {
 			insert_op.bound_defaults.push_back(def->Copy());

@@ -37,7 +37,6 @@
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/types/string.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/main/builtins.hpp>
@@ -865,8 +864,10 @@ constexpr std::pair<std::string_view, VariableDescription>
         kHiddenSetting,
         LogicalTypeId::VARCHAR,
         "Fault injection control. SET sdb_faults = 'name' to add a failure "
-        "point, SET sdb_faults = '-name' to remove one, RESET sdb_faults to "
-        "clear all and release parked threads. Superuser only: the "
+        "point, SET sdb_faults = 'name=value' to add one with a value in "
+        "place of its earlier value, SET sdb_faults = '-name' to remove one, "
+        "RESET sdb_faults to clear all and release parked threads. Superuser "
+        "only: the "
         "failure-point registry is "
         "process-global, so an armed point fires for every session.",
         [] { return duckdb::Value{""}; },

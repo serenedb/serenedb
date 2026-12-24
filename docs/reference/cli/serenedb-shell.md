@@ -175,16 +175,16 @@ SereneDB documentation
 Use .docs <section> to browse and .docs <name> to look up an object.
 Ask anything else, like .docs how do I highlight matches, to search every page.
 
-1. benchmarks (2)
-   .docs benchmarks
+1. analytics (87)
+   .docs analytics
 
-2. clients (31)
-   .docs clients
+2. data (276)
+   .docs data
 
 ...
 
-15. sql (1995)
-    .docs sql
+9. search (196)
+   .docs search
 
 Open one with .docs <number>.
 ```
@@ -198,19 +198,19 @@ The argument decides what happens:
 | Argument           | Example                        | Result                                                     |
 | :----------------- | :----------------------------- | :--------------------------------------------------------- |
 | none or `?`        | `.docs`                        | List the top-level sections                                |
-| a section          | `.docs cookbook`               | List its pages and subsections                             |
+| a section          | `.docs search`                 | List its pages and subsections                             |
 | an object name     | `.docs BM25`                   | Render the object, or list the matches when there are several |
 | a call             | `.docs date_trunc('day', ts)`  | The same as its name                                       |
 | a number           | `.docs 2`                      | Open that item of the last numbered list                   |
-| a page path        | `.docs sql/indexes/index.md`   | Render the page                                            |
-| a heading path     | `.docs sql/indexes/index.md#Indexes#Index_Types` | Render that section                       |
-| a docs link        | `.docs https://serenedb.com/docs/sql/indexes` | Render the page it points at                |
+| a page path        | `.docs search/inverted-index.md` | Render the page                                            |
+| a heading path     | `.docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types` | Render that section  |
+| a docs link        | `.docs https://serenedb.com/docs/search/inverted-index` | Render the page it points at                |
 | anything else      | `.docs how do I highlight matches` | Search every page and list the best matches            |
 | `--all NAME`       | `.docs --all date_trunc`       | Render every match in one pass                             |
 | `--kind KIND NAME` | `.docs --kind type uuid`       | Only the objects of that kind                              |
 | `--kind KIND`      | `.docs --kind setting`         | List every object of that kind                             |
 | `--search QUERY`   | `.docs --search bm25`          | Search even when the query is also a name                  |
-| `--list PREFIX`    | `.docs --list sql/functions/`  | Print matching paths, one per line                         |
+| `--list PREFIX`    | `.docs --list reference/sql/functions/`  | Print matching paths, one per line                         |
 
 The old path or docs link of a page that moved opens the page, and its header shows the current path.
 
@@ -267,23 +267,23 @@ Rendering a page ends with a `Sections` footer listing its immediate subsections
 number and as pasteable commands:
 
 ```sh
-serenedb shell -c ".docs sql/indexes/index.md"
+serenedb shell -c ".docs search/inverted-index.md"
 ```
 
 ```text
-path: sql/indexes/index.md#Indexes
+path: search/inverted-index.md#Index_types_and_CREATE_INDEX
 
-# Indexes
+# Index types and CREATE INDEX
 ...
 
 Sections
 
 1. CREATE INDEX and DROP INDEX
-   .docs sql/indexes/index.md#Indexes#CREATE_INDEX_and_DROP_INDEX
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#CREATE_INDEX_and_DROP_INDEX
 2. Index Types
-   .docs sql/indexes/index.md#Indexes#Index_Types
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types
 3. Persistence
-   .docs sql/indexes/index.md#Indexes#Persistence
+   .docs search/inverted-index.md#Index_types_and_CREATE_INDEX#Persistence
 ```
 
 Links are numbered the same way. A link's label carries its number and a `Links` footer

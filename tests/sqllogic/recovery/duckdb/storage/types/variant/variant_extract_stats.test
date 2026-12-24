@@ -11,9 +11,8 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'VARCHAR[]';
+SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 statement ok
 create table tbl(col VARIANT);
@@ -131,9 +130,8 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a VARCHAR, b INTEGER)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
 
 statement ok
 insert into tbl select {'a': 'test', 'b': false}
@@ -164,7 +162,7 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a VARCHAR, b INTEGER)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a VARCHAR, b INTEGER)';
 
 # Field 'a' is fully shredded
 # serened's stats() of a VARIANT object's field has no bounds on its tables:
@@ -285,9 +283,8 @@ select stats(col.c).shredding_state from tbl order by rowid offset 2 limit 1;
 statement ok
 delete from tbl;
 
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a STRUCT(b VARCHAR, c VARCHAR))';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a STRUCT(b VARCHAR, c VARCHAR))';
 
 statement ok
 insert into tbl select {'a': {'b': 'hello', 'c': 'world'}} from range(5)

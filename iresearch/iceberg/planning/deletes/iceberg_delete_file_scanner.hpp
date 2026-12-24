@@ -18,8 +18,6 @@ struct IcebergDeletePlan {
 struct IcebergDeleteExecutionContext {
 	ClientContext &context;
 	FileSystem &fs;
-	const std::string &table_path;
-	const IcebergOptions &options;
 	const IcebergTableMetadata &metadata;
 };
 

@@ -39,7 +39,6 @@
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/logging/log_manager.hpp"
-#include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 
 #include <absl/algorithm/container.h>
@@ -155,23 +154,6 @@ void AllocatorBulkDeallocationFlushThresholdSetting::ResetGlobal(DatabaseInstanc
 Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientContext &context) {
 	auto &config = DBConfig::GetConfig(context);
 	return Value(StringUtil::BytesToHumanReadableString(config.options.allocator_bulk_deallocation_flush_threshold));
-}
-
-//===----------------------------------------------------------------------===//
-// Delta Only Variant Legacy Encoding
-//===----------------------------------------------------------------------===//
-void DebugDeltaOnlyVariantEncodingEnabledSetting::SetGlobal(DatabaseInstance *db, DBConfig &config,
-                                                            const Value &input) {
-	throw InvalidInputException("This setting is not adjustable by a user");
-}
-
-void DebugDeltaOnlyVariantEncodingEnabledSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	throw InvalidInputException("This setting is not adjustable by a user");
-}
-
-Value DebugDeltaOnlyVariantEncodingEnabledSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.variant_legacy_encoding);
 }
 
 //===----------------------------------------------------------------------===//
@@ -717,14 +699,6 @@ void EnableLogging::SetGlobal(DatabaseInstance *db_p, DBConfig &config, const Va
 void EnableLogging::ResetGlobal(DatabaseInstance *db_p, DBConfig &config) {
 	auto &db = GetDB<EnableLogging>(db_p);
 	db.GetLogManager().SetEnableLogging(false);
-}
-
-//===----------------------------------------------------------------------===//
-// Force VARIANT Shredding
-//===----------------------------------------------------------------------===//
-
-void ForceVariantShredding::OnSet(SettingCallbackInfo &, Value &input) {
-	VariantShredding::ForcedShreddingType(input.ToString());
 }
 
 //===----------------------------------------------------------------------===//

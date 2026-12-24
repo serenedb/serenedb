@@ -1,5 +1,6 @@
 ---
-title: Observability
+title: "Observability: store and query telemetry"
+sidebar_label: Observability
 description: "Store OpenTelemetry logs, traces and metrics in SereneDB, search and query them with SQL, and move older telemetry to S3."
 split: page
 ---
@@ -9,6 +10,8 @@ SereneDB stores logs, traces and metrics in tables, and the same tables answer f
 - Applications send telemetry over OTLP/HTTP, directly or through an [OpenTelemetry Collector](./opentelemetry-collector.md), and SereneDB writes it to the [OpenTelemetry tables](./opentelemetry.md).
 - An inverted index on each table serves full-text search on log bodies and filters on columns such as `service_name`. The same tables answer SQL queries, such as those for latency percentiles and error rates.
 - [Grafana](../integrations/grafana.md) draws dashboards from the tables through its PostgreSQL data source.
+
+[Log analysis in SQL](https://serenedb.com/use-cases/log-analysis) shows how to search log messages and group them by their fields in one query.
 
 ## Tiers
 

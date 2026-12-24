@@ -3,7 +3,8 @@ redirect_from:
     - /docs/data_import_and_export/json/creating_json
     - /docs/data_import_and_export/json/json_functions
     - /docs/data_import_and_export/json/sql_to_and_from_json
-title: JSON functions
+title: "JSON functions: extract, build, export JSON"
+sidebar_label: JSON functions
 description: Read values out of JSON, build JSON from SQL values and rows, turn JSON into rows or nested types, and write query results as JSON files.
 sidebar_position: 14
 split: headings

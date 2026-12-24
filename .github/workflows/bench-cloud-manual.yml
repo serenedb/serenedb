@@ -1,0 +1,69 @@
+name: serenedb | benchmarks on AWS
+run-name: "serenedb | benchmarks on AWS: ${{ inputs.RUNS && format('the CI Triggers boxes of #{0}', inputs.PR_NUMBER) || format('{0} {1} of {2} on {3}', inputs.BENCHMARK, inputs.SCALE, inputs.TARGET, inputs.MACHINES || 'its first machine') }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      TARGET:
+        description: "What to benchmark: a branch, tag or commit of serenedb, or a PR as #N"
+        type: string
+        required: true
+        default: "main"
+      BENCHMARK:
+        description: "The benchmark of tests/bench"
+        type: choice
+        options:
+          - clickbench
+          - searchbench
+          - vectorbench
+          - search-benchmark-game
+          - tpch
+          - tpcds
+      MACHINES:
+        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
+        type: string
+        required: false
+        default: ""
+      SCALE:
+        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench and vectorbench a dataset by its rows such as 1b; clickbench and search-benchmark-game run all of their data"
+        type: string
+        required: false
+        default: "ci"
+      STORAGE:
+        description: "clickbench: entries of serenedb/ClickBench, separated by spaces, of the storages scripts/ci/bench_machines.json offers: serenedb, serenedb-parquet, serenedb-parquet-partitioned"
+        type: string
+        required: false
+        default: "serenedb"
+      BENCH_REF:
+        description: "clickbench, searchbench, vectorbench and search-benchmark-game: the branch of the benchmark's repository in serenedb; blank: its default branch"
+        type: string
+        required: false
+        default: ""
+      RUNS:
+        description: "Internal (set by the CI Triggers comment): instead of BENCHMARK, MACHINES, SCALE and STORAGE, a JSON list of runs measured on one build"
+        type: string
+        required: false
+        default: ""
+      PR_NUMBER:
+        description: "Internal (set by the CI Triggers comment): the PR of TARGET"
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  bench:
+    uses: ./.github/workflows/bench-cloud.yml
+    with:
+      TARGET: ${{ inputs.TARGET }}
+      BENCHMARK: ${{ inputs.BENCHMARK }}
+      MACHINES: ${{ inputs.MACHINES }}
+      SCALE: ${{ inputs.SCALE }}
+      STORAGE: ${{ inputs.BENCHMARK == 'clickbench' && inputs.STORAGE || '' }}
+      BENCH_REF: ${{ inputs.BENCH_REF }}
+      RUNS: ${{ inputs.RUNS }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
+    secrets: inherit

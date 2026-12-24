@@ -116,6 +116,7 @@ optional_ptr<CatalogEntry> PostgresSchemaEntry::CreateView(CatalogTransaction tr
 	}
 	auto &postgres_transaction = GetPostgresTransaction(transaction);
 	postgres_transaction.Query(PGGetCreateViewSQL(*this, info));
+	postgres_transaction.StageCatalogChange(tables);
 	return tables.ReloadEntry(postgres_transaction, info.GetViewName().GetIdentifierName());
 }
 

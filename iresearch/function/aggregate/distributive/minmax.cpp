@@ -201,7 +201,7 @@ struct StringMinMaxBase : public MinMaxBase {
 		if (!state.is_set) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 

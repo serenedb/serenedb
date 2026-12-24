@@ -169,6 +169,7 @@ void AzureStore::Prepare(const Call& call, std::string& url,
                          http::HeaderMap& headers, Attempts& attempts) {
   const auto config = Settings();
   attempts.prepared = config;
+  attempts.options = config->refreshed ? &config->options : nullptr;
   const auto scheme = config->base.find("://");
   const auto slash = config->base.find('/', scheme + 3);
   const std::string_view origin =
@@ -298,6 +299,10 @@ bool AzureStore::Refresh(const Config& failed, const void* used) {
   if (config.SameAuth(failed)) {
     return false;
   }
+  auto options = _options;
+  options.proxy = std::move(config.options.proxy);
+  config.options = std::move(options);
+  config.refreshed = true;
   absl::MutexLock lock{&_mutex};
   _config = std::make_shared<const Config>(std::move(config));
   return true;

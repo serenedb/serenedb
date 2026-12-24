@@ -75,9 +75,7 @@ struct IcebergTaskReader : public IcebergMultiFileReader {
 	                                      ClientContext &context, MultiFileGlobalState &gstate) override {
 		auto &info = function_info->Cast<IcebergTaskScanInfo>();
 		auto &execution = *info.execution;
-		IcebergDeleteExecutionContext delete_context {context, FileSystem::GetFileSystem(context),
-		                                              execution.metadata.location, execution.options,
-		                                              execution.metadata};
+		IcebergDeleteExecutionContext delete_context {context, FileSystem::GetFileSystem(context), execution.metadata};
 		auto deletes =
 		    execution.deletes.ProcessDeletes(delete_context, info.task.original_file_path, info.task.delete_files);
 		return InitializeTaskReader(reader_data, bind, columns, column_ids, filters, context, gstate,

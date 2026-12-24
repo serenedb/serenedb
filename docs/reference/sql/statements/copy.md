@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/copy
-title: COPY
+title: "COPY: load and export CSV, Parquet, JSON"
+sidebar_label: COPY
 description: "Load CSV, Parquet or JSON files into a table with COPY FROM, and write tables or query results to files with COPY TO. Stream rows over STDIN and STDOUT."
 split: headings
 sidebar_position: 9
@@ -31,7 +32,7 @@ Read a JSON file into the `lineitem` table, using auto-detected options:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_004" />
 
-Read a CSV file into the `lineitem` table, using double quotes:
+Read a CSV file into the `lineitem` table, naming the file in double quotes. SereneDB accepts a double-quoted file name in `COPY`; PostgreSQL reads it as an identifier and needs single quotes, so use those in scripts that also run on PostgreSQL:
 
 <SqlLogicTest id="reference/sql/statements/copy/example_005" />
 
@@ -297,7 +298,7 @@ The `text`, `csv` and `binary` formats take the options below, which include tho
 
 | Name                        | Formats                 | Description                                                                                                                                                                                                                                                                                                                    | Default                                          |
 | :-------------------------- | :---------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------- |
-| `HEADER`                    | `text`, `csv`           | `COPY ... TO` writes the column names as the first line. `COPY ... FROM` skips the first line, and with `MATCH` also checks the names in it; see [Header Line](#header-line). Without `HEADER`, `COPY ... TO` in the `csv` format writes no header, following the `copy_csv_header_default` setting. | `false`                                          |
+| `HEADER`                    | `text`, `csv`           | `COPY ... TO` writes the column names as the first line. `COPY ... FROM` skips the first line, and with `MATCH` also checks the names in it; see [Header Line](#header-line). Without `HEADER`, `COPY ... TO` in the `csv` format writes no header, as in PostgreSQL. | `false`                                          |
 | `DELIMITER`, `DELIM`, `SEP` | `text`, `csv`           | The one-byte character between two values of a row; see [Delimiter](#delimiter).                                                                                                                                                                                                                                              | a tab in `text`, `,` in `csv`                    |
 | `NULL`, `NULLSTR`           | `text`, `csv`           | The string that stands for `NULL`; see [`NULL` Values](#null-values).                                                                                                                                                                                                                                                          | `\N` in `text`, an unquoted empty value in `csv` |
 | `DEFAULT`                   | `text`, `csv`           | `COPY ... FROM` only: the string that stands for the default value of its column; see [Default Values](#default-values).                                                                                                                                                                                                       | none                                             |

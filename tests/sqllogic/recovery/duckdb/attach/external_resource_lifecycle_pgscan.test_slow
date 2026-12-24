@@ -1,0 +1,194 @@
+control substitution on
+
+# Memory storage lets the test inspect destroy callbacks on their own connections.
+statement ok
+CALL enable_logging('ExternalResource', storage := 'memory');
+
+include external_resource_pgscan.inc
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS beefy;
+
+statement error
+CREATE EXTERNAL RESOURCE 'postgres@local' AS beefy;
+----
+db error: ERROR: external resource "beefy" is already registered
+
+
+statement ok
+DESTROY EXTERNAL RESOURCE beefy;
+
+statement error
+DESTROY EXTERNAL RESOURCE beefy;
+----
+db error: ERROR: external resource "beefy" is not registered
+
+
+statement ok
+REGISTER EXTERNAL RESOURCE 'postgres@local' AS adopted FROM MAP {'id': 'r1'};
+
+statement ok
+DESTROY EXTERNAL RESOURCE adopted;
+
+query
+SELECT resource_name, outcome FROM sdb_logs_parsed('ExternalResource')
+WHERE operation = 'destroy' ORDER BY timestamp;
+----
+resource_name	outcome
+beefy	ok
+adopted	ok
+
+statement error
+CREATE EXTERNAL RESOURCE 'postgres@local';
+----
+db error: ERROR: EXTERNAL RESOURCE requires a name (AS <name>)
+
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS r1;
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS r2;
+
+# The fixture port is assigned per run, so compare the full URI here.
+query
+SELECT name, type, uri = 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS endpoint, attached_db_type
+FROM sdb_external_resources() ORDER BY name;
+----
+name	type	endpoint	attached_db_type
+r1	postgres@local	t	postgres
+r2	postgres@local	t	postgres
+
+statement ok
+DESTROY EXTERNAL RESOURCE r1;
+
+query
+SELECT name FROM sdb_external_resources() ORDER BY name;
+----
+name
+r2
+
+statement ok
+SHOW EXTERNAL RESOURCES;
+
+query
+SELECT name, type, managed FROM sdb_external_resources(discover := true) ORDER BY name;
+----
+name	type	managed
+r2	postgres@local	t
+
+statement ok
+DESTROY EXTERNAL RESOURCE r2;
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS shared;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE shared AS borrow1;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'borrow1';
+----
+count
+1
+
+statement ok
+DETACH borrow1;
+
+query
+SELECT count(*) FROM sdb_external_resources() WHERE name = 'shared';
+----
+count
+1
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE shared AS borrow2;
+
+statement ok
+DETACH borrow2;
+
+statement error
+ATTACH TO EXTERNAL RESOURCE ghost AS z;
+----
+db error: ERROR: no external resource named "ghost" is registered
+
+
+statement ok
+DESTROY EXTERNAL RESOURCE shared;
+
+query
+SELECT count(*) FROM sdb_external_resources() WHERE name = 'shared';
+----
+count
+0
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS busy;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE busy AS still_here1;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE busy AS still_here2;
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS bystander;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE bystander AS untouched;
+
+statement ok
+DESTROY EXTERNAL RESOURCE busy;
+
+query
+SELECT database_name FROM sdb_databases()
+WHERE database_name IN ('still_here1', 'still_here2', 'untouched') ORDER BY database_name;
+----
+database_name
+untouched
+
+statement ok
+DESTROY EXTERNAL RESOURCE bystander;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'untouched';
+----
+count
+0
+
+statement ok
+CREATE EXTERNAL RESOURCE 'postgres@local' AS pinned;
+
+statement ok
+ATTACH TO EXTERNAL RESOURCE pinned AS in_use;
+
+statement ok
+USE in_use;
+
+statement ok
+DESTROY EXTERNAL RESOURCE pinned;
+
+query
+SELECT count(*) FROM sdb_external_resources() WHERE name = 'pinned';
+----
+count
+0
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'in_use';
+----
+count
+1
+
+# The isolated local database remains available after its remote default is destroyed.
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+DETACH in_use;
+
+query
+SELECT count(*) FROM sdb_databases() WHERE database_name = 'in_use';
+----
+count
+0

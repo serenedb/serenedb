@@ -21,6 +21,7 @@
 #include "iresearch/clickhouse/storage/clickhouse_schema_entry.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/clickhouse/clickhouse_scanner.hpp"
@@ -193,6 +194,9 @@ std::string CreateViewSql(const Identifier& catalog, std::string_view database,
 }
 
 std::unique_ptr<ParsedExpression> ParseConstant(std::string_view text) {
+  if (absl::StrContains(text, '\\')) {
+    return nullptr;
+  }
   try {
     auto expressions =
       Parser::GetBuiltinParser().ParseExpressionList(std::string{text});
@@ -262,14 +266,19 @@ ClickHouseTableEntry& ClickHouseSchemaEntry::Table(ClientContext& context,
         const auto* kinds = FlatVector::GetData<string_t>(chunk.data[3]);
         const auto* defaults = FlatVector::GetData<string_t>(chunk.data[4]);
         for (idx_t row = 0; row < chunk.size(); ++row) {
-          columns.Add(std::string{names[row].AsView()},
-                      std::string{types[row].AsView()}, blob);
+          const auto type = types[row].AsView();
+          columns.Add(std::string{names[row].AsView()}, std::string{type},
+                      blob);
           ColumnDefinition column{Identifier{columns.names.back()},
                                   columns.types.back()};
-          if (kinds[row].AsView() == "DEFAULT") {
-            if (auto value = ParseConstant(defaults[row].AsView())) {
-              column.SetDefaultValue(std::move(value));
-            }
+          const auto kind = kinds[row].AsView();
+          const auto sql = defaults[row].AsView();
+          if (auto value = kind == "DEFAULT" ? ParseConstant(sql) : nullptr) {
+            column.SetDefaultValue(std::move(value));
+          } else if (!kind.empty() ||
+                     (!absl::StartsWith(type, "Nullable(") &&
+                      !absl::StartsWith(type, "LowCardinality(Nullable("))) {
+            column.SetRemoteDefault(std::string{sql});
           }
           info.columns.AddColumn(std::move(column));
           if (primary[row] != 0) {

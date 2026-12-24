@@ -153,7 +153,7 @@ SereneDB reads a Markdown file as one row per file, per section or per block. Th
 
 <SqlLogicTest id="data/index/markdown_sections" />
 
-The [Markdown page](formats/markdown.md) has the details.
+The [Markdown page](formats/markdown.md) has the details, and [Markdown functions](../reference/sql/functions/markdown.md) convert the text to HTML or plain text and extract its links and tables.
 
 <a id="returning-the-filename"></a>
 

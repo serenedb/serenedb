@@ -307,7 +307,7 @@ void ConvertFromFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
           [[fallthrough]];
         case pg::kUtf8Encoding:
           CheckEncoding(pg::kUtf8Encoding, bytes);
-          return duckdb::StringVector::AddString(result, data);
+          return duckdb::StringVector::CopyString(result, data);
         case pg::kLatin1Encoding: {
           CheckEncoding(encoding, bytes);
           auto text = duckdb::StringVector::EmptyString(
@@ -337,7 +337,7 @@ void ConvertToFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       switch (encoding) {
         case pg::kSqlAsciiEncoding:
         case pg::kUtf8Encoding:
-          return duckdb::StringVector::AddStringOrBlob(result, data);
+          return duckdb::StringVector::CopyBlob(result, data);
         case pg::kLatin1Encoding: {
           const auto text = data.AsView();
           auto bytes = duckdb::StringVector::EmptyString(
@@ -589,7 +589,7 @@ void NormalizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(),
     [&](const duckdb::string_t& input) -> duckdb::string_t {
-      return duckdb::StringVector::AddString(result, input);
+      return duckdb::StringVector::CopyString(result, input);
     });
 }
 

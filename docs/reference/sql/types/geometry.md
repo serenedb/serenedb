@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/geometry
-title: Geometry
+title: "GEOMETRY type: store spatial shapes"
+sidebar_label: Geometry
 description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 sidebar_position: 13

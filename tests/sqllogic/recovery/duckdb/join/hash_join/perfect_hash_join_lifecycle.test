@@ -5,13 +5,6 @@ control comparemode duckdb
 
 # Keep the operator logs across statements.
 statement ok
-SET VARIABLE check_perfect_activation =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer');
-
-statement ok
-SET VARIABLE initial_force_external=current_setting('debug_force_external');
-
-statement ok
 SET threads=4;
 
 statement ok
@@ -89,14 +82,14 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_perfect_activation') OR list_sort(list(info['backend'])) = ['bitmap','direct','direct','direct','hash','hash']
+SELECT list_sort(list(info['backend'])) = ['bitmap','direct','direct','direct','hash','hash']
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup';
 ----
 true
 
 query
-SELECT NOT getvariable('check_perfect_activation') OR count(*)=2
+SELECT count(*)=2
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Finalize' AND info['external']::INTEGER=1;
 ----

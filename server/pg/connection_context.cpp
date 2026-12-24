@@ -387,13 +387,14 @@ void ConnectionContext::RefreshCatalogEpoch() noexcept {
 
 std::shared_ptr<catalog::SessionTransaction>
 ConnectionContext::AcquireTransaction() {
-  const auto owner = duckdb::MetaTransaction::Get(*this).global_transaction_id;
+  auto& meta = duckdb::MetaTransaction::Get(*this);
+  const auto owner = meta.global_transaction_id;
   absl::MutexLock lock{&_transaction_mutex};
   if (!_transaction || _transaction_owner != owner) {
     SDB_PARK_ONCE_ON_FAILURE("session_transaction_before_snapshot");
     ReleaseSnapshot();
     _transaction = std::make_shared<catalog::SessionTransaction>(
-      catalog::Transactions::Get().NextId(), _slot);
+      catalog::Transactions::Get().NextId(), _slot, meta);
     _transaction_owner = owner;
   }
   return _transaction;

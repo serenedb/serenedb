@@ -10,6 +10,7 @@
 
 #include "iresearch/catalog/role_graph.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/parsed_data/vacuum_info.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -51,7 +52,7 @@ public:
 	static SetScope GetSettingScope(const ConfigurationOption &option, SetScope variable_scope);
 
 public:
-	String name;
+	string_t name;
 	const Value value;
 	const SetScope scope;
 };

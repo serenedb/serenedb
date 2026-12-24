@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -21,11 +18,13 @@ CREATE SCHEMA IF NOT EXISTS my_datalake.myschema123_${__DATABASE__};
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['namespace_id']);
 ----
+Success
 1
 
 query
 FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
 ----
+key	value
 
 query
 CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
@@ -36,11 +35,13 @@ CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
     }
 );
 ----
+Success
 4
 
 query
 FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
 ----
+key	value
 myprop1	1
 myprop2	2
 myprop3	3
@@ -48,18 +49,39 @@ myprop3	3
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop2']);
 ----
+Success
 3
 
 query
 FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
 ----
+key	value
 myprop1	1
 myprop3	3
 
 query
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['non_exisiting_prop']);
 ----
+Success
 3
+
+# A single removal request must apply every key, leaving only the catalog location.
+query
+CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop1', 'myprop3']);
+----
+Success
+1
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+query
+FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
+----
+key	value
 
 statement ok
 DROP SCHEMA my_datalake.myschema123_${__DATABASE__};

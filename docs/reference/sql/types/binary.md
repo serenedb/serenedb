@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types/blob
     - /docs/sql/data_types/bitstring
-title: "Binary and bit string types: BYTEA, BLOB and BIT"
+title: "SQL BLOB and BYTEA types, and BIT strings"
+sidebar_label: Binary and bit string types
 description: "BYTEA, also called BLOB, stores raw bytes such as files and hashes, written in hex or escape format. BIT stores a string of bits such as B'1011'."
 sidebar_position: 4
 split: headings

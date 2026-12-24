@@ -183,7 +183,7 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 		                               right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
 	}
-	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type.id() != right_sql_type.id() &&
+	if (input_type.id() == LogicalTypeId::ENUM && left_sql_type != right_sql_type &&
 	    (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
 	     comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
 		input_type = LogicalType::VARCHAR;

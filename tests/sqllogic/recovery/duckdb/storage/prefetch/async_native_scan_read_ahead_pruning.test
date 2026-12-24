@@ -41,10 +41,6 @@ SELECT count(*) FROM integers WHERE i BETWEEN 230000000000 AND 230010999999
 statement ok
 SET read_ahead_depth=0
 
-# the per-thread path only logs I/O it schedules, so override a forced-synchronous scan strategy
-statement ok
-SET debug_physical_table_scan_execution_strategy=DEFAULT
-
 statement ok
 CALL enable_logging('AsyncTaskSchedule', storage='memory')
 

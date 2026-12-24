@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: A trigger references and depends on what its body binds, not on the arguments a macro drops
 
 statement ok
-SET enable_macro_dependencies = false;
-
-statement ok
 CREATE DATABASE probe_other;
 
 statement ok
@@ -47,8 +44,14 @@ CREATE MACRO probe_mem.public.probe_callee2() AS probe_mem.public.probe_ignore(p
 statement ok
 CREATE TRIGGER probe_tr2 AFTER INSERT ON probe_mem.probe_t FOR EACH STATEMENT INSERT INTO probe_mem.probe_log VALUES (probe_mem.public.probe_callee2());
 
-statement ok
+statement error
 DROP MACRO probe_mem.public.probe_unused;
+----
+db error: ERROR: cannot drop macro function probe_unused because other objects depend on it
+DETAIL: macro function probe_callee2 depends on macro function probe_unused
+trigger probe_tr2 depends on macro function probe_callee2
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "probe_ignore" because there are entries that depend on it.*
 statement error

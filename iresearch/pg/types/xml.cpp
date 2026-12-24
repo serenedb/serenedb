@@ -412,7 +412,7 @@ bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
         converted = false;
         return std::nullopt;
       }
-      return heap.AddString(text);
+      return heap.CopyString(text);
     });
   return converted;
 }

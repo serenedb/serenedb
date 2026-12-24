@@ -32,6 +32,7 @@ def remote(tmp_path, monkeypatch):
                       "\tallowFilter = true\n")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.delenv("CI", raising=False)
     repo = tmp_path / "remote"
     git("init", "-q", str(repo), cwd=tmp_path)
     commit(repo, "old")
@@ -103,6 +104,24 @@ def test_a_full_checkout_stays_full(root):
 def test_a_submodule_without_directories_comes_whole(root):
     services.check_out(root, RESOURCES)
     assert files(root) == ["croaring/d.txt", "duckdb/a.csv", "iresearch/b/c.txt", "record.json"]
+
+
+def test_a_branch_with_older_code_finds_everything_after_a_ci_job(root, remote, monkeypatch):
+    monkeypatch.setenv("CI", "true")
+    services.check_out(root, RESOURCES, "iresearch")
+    git("switch", "-q", "v2026.12.09", cwd=remote)
+    pin(root, commit(remote, "duckdb/new.csv"))
+    git("submodule", "update", "-q", "--init", "--checkout", "--depth=1", RESOURCES, cwd=root)
+    git("checkout-index", "--all", "--force", "--quiet", cwd=root / RESOURCES)
+    assert files(root) == ["croaring/d.txt", "duckdb/a.csv", "duckdb/new.csv", "iresearch/b/c.txt", "record.json"]
+
+
+def test_ci_completes_a_partial_checkout_it_finds(root, monkeypatch):
+    services.check_out(root, RESOURCES, "iresearch")
+    monkeypatch.setenv("CI", "true")
+    services.check_out(root, RESOURCES, "iresearch")
+    assert files(root) == ["croaring/d.txt", "duckdb/a.csv", "iresearch/b/c.txt", "record.json"]
+    assert absent(root) == [] and git("status", "--porcelain", cwd=root) == ""
 
 
 def test_a_linked_worktree_has_a_checkout_of_its_own(root, tmp_path):

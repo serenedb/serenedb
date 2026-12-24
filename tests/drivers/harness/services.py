@@ -59,6 +59,7 @@ MAX_CPU_SHARES = 262144
 
 
 def check_out(root, submodule, directory=None):
+    partial = directory and not os.environ.get("CI")
     lock = Path(tempfile.gettempdir()) / f"sdb-checkout-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}.lock"
 
     def git(*args, cwd=root, **kwargs):
@@ -67,7 +68,7 @@ def check_out(root, submodule, directory=None):
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         path = Path(root) / submodule
-        if directory and not _cloned(git, submodule):
+        if partial and not _cloned(git, submodule):
             url = git("config", "-f", ".gitmodules", f"submodule.{submodule}.url", capture_output=True,
                       text=True).stdout.strip()
             git("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
@@ -76,7 +77,9 @@ def check_out(root, submodule, directory=None):
         git("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
         if directory:
             sparse = git("sparse-checkout", "list", cwd=path, check=False, capture_output=True, text=True)
-            if sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
+            if sparse.returncode == 0 and not partial:
+                git("sparse-checkout", "disable", cwd=path)
+            elif sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
                 git("sparse-checkout", "add", directory, cwd=path)
         git("checkout-index", "--all", "--force", "--quiet", cwd=path)
 

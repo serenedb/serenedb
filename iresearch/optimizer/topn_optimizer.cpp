@@ -16,6 +16,7 @@
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/table/scan_state.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -73,6 +74,42 @@ bool TopN::CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context)
 	return false;
 }
 
+SortKeySource TopN::FindSortKeySource(ClientContext &context, LogicalOperator &child, ColumnBinding key) {
+	auto binding = key;
+	for (auto op = &child; op->type == LogicalOperatorType::LOGICAL_PROJECTION; op = op->children[0].get()) {
+		auto &projection = op->Cast<LogicalProjection>();
+		if (binding.table_index != projection.table_index) {
+			break;
+		}
+		const auto &expr = *projection.expressions[binding.column_index];
+		if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+			binding = expr.Cast<BoundColumnRefExpression>().Binding();
+			continue;
+		}
+		if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
+		    expr.GetReturnType().id() != LogicalTypeId::TIMESTAMP) {
+			break;
+		}
+		const auto &function = expr.Cast<BoundFunctionExpression>();
+		if (!function.Function().HasBucketRewriteCallback()) {
+			break;
+		}
+		const auto rewrite = function.Function().GetBucketRewriteCallback()(context, function);
+		if (!rewrite) {
+			break;
+		}
+		const auto grid = rewrite->Grid();
+		const auto &input = *function.GetChildren()[rewrite->InputIndex()];
+		if (grid.family != BucketGrid::Family::NAIVE || grid.variant != 0 || grid.width <= 0 ||
+		    input.GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
+		    input.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			break;
+		}
+		return {*op->children[0], input.Cast<BoundColumnRefExpression>().Binding(), grid.width - 1};
+	}
+	return {child, key};
+}
+
 void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 	// pushdown dynamic filters through the Top-N operator
 	bool nulls_first = op.orders[0].null_order == OrderByNullType::NULLS_FIRST;
@@ -90,21 +127,24 @@ void TopN::PushdownDynamicFilters(LogicalTopN &op) {
 		return;
 	}
 	auto &colref = op.orders[0].expression->Cast<BoundColumnRefExpression>();
+	const auto source = FindSortKeySource(context, *op.children[0], colref.Binding());
+	const bool strict = op.orders.size() == 1 && source.slack == 0;
 	ExpressionType comparison_type;
 	if (op.orders[0].type == OrderType::ASCENDING) {
 		// for ascending order, we want the lowest N elements, so we filter on C <= [boundary]
 		// if we only have a single order clause, we can filter on C < boundary
-		comparison_type =
-		    op.orders.size() == 1 ? ExpressionType::COMPARE_LESSTHAN : ExpressionType::COMPARE_LESSTHANOREQUALTO;
+		comparison_type = strict ? ExpressionType::COMPARE_LESSTHAN : ExpressionType::COMPARE_LESSTHANOREQUALTO;
 	} else {
 		// for descending order, we want the highest N elements, so we filter on C >= [boundary]
 		// if we only have a single order clause, we can filter on C > boundary
-		comparison_type =
-		    op.orders.size() == 1 ? ExpressionType::COMPARE_GREATERTHAN : ExpressionType::COMPARE_GREATERTHANOREQUALTO;
+		comparison_type = strict ? ExpressionType::COMPARE_GREATERTHAN : ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 	}
 	// put the filter into the Top-N clause
-	const auto scans = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*op.children[0], colref.Binding());
+	const auto scans = JoinFilterPushdownOptimizer::GetPushdownFilterTargets(source.op, source.binding);
 	op.dynamic_filter = PushDynamicFilterIntoScans(scans, type, nulls_first, comparison_type);
+	if (op.dynamic_filter && op.orders[0].type == OrderType::ASCENDING) {
+		op.dynamic_filter->slack = source.slack;
+	}
 }
 
 static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {

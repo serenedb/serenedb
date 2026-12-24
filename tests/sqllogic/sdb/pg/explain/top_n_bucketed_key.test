@@ -1,0 +1,127 @@
+statement ok
+CREATE TABLE top_n_bucket_t (ts TIMESTAMP, n INT, id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO top_n_bucket_t SELECT TIMESTAMP '1969-12-31 23:59:00' + i * INTERVAL '250 microseconds', i % 3, i FROM generate_series(0, 299999) g(i);
+
+
+statement ok
+INSERT INTO top_n_bucket_t VALUES ('infinity', 1, 300000), ('-infinity', 1, 300001), (NULL, 1, 300002);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ts FROM top_n_bucket_t WHERE isfinite(ts) ORDER BY date_trunc('milliseconds', ts) DESC NULLS LAST, n LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: rowid
+  TOP_N (est=5) Top: 5; Order By: #1 DESC, #2 ASC
+    PROJECTION (est=60000) Projections: ts, date_trunc('milliseconds', ts), n, rowid
+      IRESEARCH_SCAN (est=60000) Table: top_n_bucket_t; Projections: ts, n, rowid; Column Filter: (isfinite(ts) AND optional: Dynamic Filter (ts >= ?))
+  IRESEARCH_SCAN (est=5) Index: top_n_bucket_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ts FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) DESC NULLS LAST, n, id LIMIT 5;
+----
+QUERY PLAN
+TOP_N (est=5) Top: 5; Order By: #2 DESC, #3 ASC, id ASC
+  PROJECTION (est=300003) Projections: id, ts, date_trunc('milliseconds', ts), n
+    IRESEARCH_SCAN (est=300003) Table: top_n_bucket_t; Projections: id, ts, n; Column Filter: optional: Dynamic Filter (ts >= ?)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ts FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) NULLS LAST, n, id LIMIT 5;
+----
+QUERY PLAN
+TOP_N (est=5) Top: 5; Order By: #2 ASC, #3 ASC, id ASC
+  PROJECTION (est=300003) Projections: id, ts, date_trunc('milliseconds', ts), n
+    IRESEARCH_SCAN (est=300003) Table: top_n_bucket_t; Projections: id, ts, n; Column Filter: optional: Dynamic Filter (ts <= ?)
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ts FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) NULLS FIRST LIMIT 5;
+----
+QUERY PLAN
+LOOKUP_JOIN (est=5) Key: rowid
+  TOP_N (est=5) Top: 5; Order By: #1 ASC
+    PROJECTION (est=300003) Projections: ts, date_trunc('milliseconds', ts), rowid
+      IRESEARCH_SCAN (est=300003) Table: top_n_bucket_t; Projections: ts, rowid; Column Filter: optional: ((ts IS NULL) OR Dynamic Filter (ts <= ?))
+  IRESEARCH_SCAN (est=5) Index: top_n_bucket_t; Projections: id
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id, ts FROM top_n_bucket_t ORDER BY date_trunc('month', ts) DESC NULLS LAST, id LIMIT 5;
+----
+QUERY PLAN
+TOP_N (est=5) Top: 5; Order By: #2 DESC, id ASC
+  PROJECTION (est=300003) Projections: id, ts, date_trunc('month', ts)
+    IRESEARCH_SCAN (est=300003) Table: top_n_bucket_t; Projections: id, ts
+
+
+query
+SELECT id, ts, n FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) DESC NULLS LAST, n, id LIMIT 7;
+----
+id	ts	n
+300000	infinity	1
+299997	1970-01-01 00:00:14.99925	0
+299998	1970-01-01 00:00:14.9995	1
+299996	1970-01-01 00:00:14.999	2
+299999	1970-01-01 00:00:14.99975	2
+299994	1970-01-01 00:00:14.9985	0
+299992	1970-01-01 00:00:14.998	1
+
+
+query
+SELECT id, ts, n FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) NULLS LAST, n DESC, id DESC LIMIT 7;
+----
+id	ts	n
+300001	-infinity	1
+2	1969-12-31 23:59:00.0005	2
+1	1969-12-31 23:59:00.00025	1
+3	1969-12-31 23:59:00.00075	0
+0	1969-12-31 23:59:00	0
+5	1969-12-31 23:59:00.00125	2
+7	1969-12-31 23:59:00.00175	1
+
+
+query
+SELECT id, ts, n FROM top_n_bucket_t ORDER BY date_trunc('milliseconds', ts) NULLS FIRST, n DESC, id DESC LIMIT 7;
+----
+id	ts	n
+300002	NULL	1
+300001	-infinity	1
+2	1969-12-31 23:59:00.0005	2
+1	1969-12-31 23:59:00.00025	1
+3	1969-12-31 23:59:00.00075	0
+0	1969-12-31 23:59:00	0
+5	1969-12-31 23:59:00.00125	2
+
+
+query
+SELECT id, ts, n FROM top_n_bucket_t WHERE ts < '1970-01-01' ORDER BY date_trunc('milliseconds', ts) DESC NULLS LAST, n, id LIMIT 5 OFFSET 3;
+----
+id	ts	n
+239999	1969-12-31 23:59:59.99975	2
+239994	1969-12-31 23:59:59.9985	0
+239992	1969-12-31 23:59:59.998	1
+239995	1969-12-31 23:59:59.99875	1
+239993	1969-12-31 23:59:59.99825	2
+
+
+query
+SELECT count(*) FROM (SELECT id FROM top_n_bucket_t ORDER BY date_trunc('second', ts) DESC NULLS LAST, id LIMIT 3000) a JOIN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY date_trunc('second', ts) DESC NULLS LAST, id) AS r FROM top_n_bucket_t) w WHERE r <= 3000) b USING (id);
+----
+count
+3000
+
+
+query
+SELECT count(*) FROM (SELECT id FROM top_n_bucket_t ORDER BY time_bucket(INTERVAL '10 milliseconds', ts) NULLS LAST, id DESC LIMIT 3000) a JOIN (SELECT id FROM (SELECT id, row_number() OVER (ORDER BY time_bucket(INTERVAL '10 milliseconds', ts) NULLS LAST, id DESC) AS r FROM top_n_bucket_t) w WHERE r <= 3000) b USING (id);
+----
+count
+3000
+
+
+statement ok
+DROP TABLE top_n_bucket_t;

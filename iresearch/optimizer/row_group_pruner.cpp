@@ -3,6 +3,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
+#include "iresearch/optimizer/topn_optimizer.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -74,9 +75,15 @@ bool RowGroupPruner::TryOptimize(LogicalOperator &op) const {
 
 	ColumnIndex column_index;
 	const auto &order_key = logical_order->orders[0].expression->Cast<BoundColumnRefExpression>();
+	const auto source = TopN::FindSortKeySource(context, *logical_order->children[0], order_key.Binding());
+	if (source.slack != 0) {
+		// Rows of one bucket tie wherever their row groups are: only the order of the row groups helps
+		row_limit.SetInvalid();
+		row_offset.SetInvalid();
+		push_limit = false;
+	}
 	auto logical_get = FindOrderedScan(
-	    JoinFilterPushdownOptimizer::GetPushdownFilterTargets(*logical_order->children[0], order_key.Binding(), true),
-	    column_index);
+	    JoinFilterPushdownOptimizer::GetPushdownFilterTargets(source.op, source.binding, true), column_index);
 	if (!logical_get) {
 		return false;
 	}

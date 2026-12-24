@@ -269,6 +269,8 @@ public:
 	ExpressionType comparison_type;
 	Value constant;
 	std::atomic<idx_t> version = {0};
+	//! Microseconds by which a column that has to pass may lie after the timestamps given to SetValue
+	int64_t slack = 0;
 
 	void SetValue(Value val);
 	void Reset();

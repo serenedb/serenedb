@@ -10,6 +10,7 @@
 #include <absl/strings/str_cat.h>
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -25,6 +26,13 @@ DynamicFilterData::DynamicFilterData(ExpressionType comparison_type_p, Value con
 void DynamicFilterData::SetValue(Value val) {
 	if (val.IsNull()) {
 		return;
+	}
+	if (slack != 0) {
+		auto bound = val.GetValue<timestamp_t>();
+		if (Value::IsFinite(bound) && !TryAddOperator::Operation(bound.value, slack, bound.value)) {
+			return;
+		}
+		val = Value::TIMESTAMP(bound);
 	}
 	absl::MutexLock l(lock);
 	constant = std::move(val);

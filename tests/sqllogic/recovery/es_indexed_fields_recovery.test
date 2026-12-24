@@ -35,7 +35,7 @@ query
 CALL sdb_es_field_types('esif');
 ----
 mappings
-{"dynamic":"true","properties":{"b":{"type":"boolean","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
+{"properties":{"b":{"type":"boolean","indexed":true},"i":{"type":"keyword","ignore_above":3,"indexed":true},"k":{"type":"keyword","indexed":true},"n":{"type":"long","indexed":true},"off":{"type":"keyword","index":false},"t":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"raw":{"type":"keyword","ignore_above":3,"indexed":true}}},"late":{"type":"text","indexed":true,"dictionary":"words_lowercase","fields":{"keyword":{"type":"keyword","ignore_above":256,"indexed":true}}}}}
 
 
 connection after_crash

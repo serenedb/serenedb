@@ -831,8 +831,17 @@ class LaneRun {
       std::swap(a_head, b_head);
     }
     const size_t reached = std::min(a_head.size() + gap, b_head.size());
-    return reached > gap && _kernel.ExceedsLimit(a_head.first(reached - gap),
-                                                 b_head.first(reached), at);
+    return reached > gap &&
+           _kernel.ExceedsLimit(a_head.first(reached - gap),
+                                b_head.first(reached), at,
+                                [&] { return LikelyNeedsCodes(a, b); });
+  }
+
+  bool LikelyNeedsCodes(std::string_view a, std::string_view b) const noexcept {
+    const auto starts_with_one = [](std::string_view text) {
+      return HasSupplementary(text.substr(0, 2 * kWordBits));
+    };
+    return starts_with_one(b) || (!_shared && starts_with_one(a));
   }
 
   bool AreValid(std::string_view a, std::string_view b) const noexcept {
@@ -894,6 +903,11 @@ class LaneRun {
       if (_kernel.AllowsFewEdits(a, b, a_units, b_units, bool{_shared}, at) &&
           AreValid(a, b)) {
         _kernel.FewEdits(a, b, a_units, b_units, at);
+        return true;
+      }
+      if (!_shared && _kernel.SparesCodes(shorter, at) &&
+          LikelyNeedsCodes(a, b)) {
+        _kernel.Pair(a, b, at);
         return true;
       }
     } else if (SettlesMiddle(a, b, at)) {

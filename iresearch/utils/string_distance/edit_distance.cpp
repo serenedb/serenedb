@@ -966,27 +966,37 @@ class PairRun {
     const auto load = [](std::string_view text, char32_t* out) {
       return LoadUnits(TextUnit::Character, text, out, UnitCodes<char32_t>{});
     };
-    const auto x = load(a, characters);
-    const auto y = load(b, characters + a_room);
-    const auto [shorter, longer] = std::minmax({x.size(), y.size()});
-    const uint64_t most = std::min(limit, Core::Largest(shorter, longer));
-    if (longer - shorter > most) {
+    auto x = load(a, characters);
+    auto y = load(b, characters + a_room);
+    if (x.size() > y.size()) {
+      std::swap(x, y);
+    }
+    const size_t gap = y.size() - x.size();
+    const uint64_t most = std::min(limit, Core::Largest(x.size(), y.size()));
+    if (gap > most) {
       return most + 1;
     }
+    const bool narrow = most <= kMostNarrow<uint64_t>;
     std::optional<Found> found;
-    if (shorter >= 2 * kWindowColumns) {
+    if (x.size() >= LeastSupplementary(most)) {
       if (most <= kFewEdits) {
-        return TryWaves<false>(x, y, std::ssize(y) - std::ssize(x), most,
-                               kNoLimit)
+        return TryWaves<false>(x, y, static_cast<int64_t>(gap), most, kNoLimit)
           .distance;
+      }
+      if (narrow && BlockExceeds(x, y, most)) {
+        return most + 1;
       }
       found = SearchBeforeBand(x, y, most);
       if (found->settled) {
         return found->distance;
       }
+      if (narrow) {
+        return RunBanded(x, y, most, most);
+      }
     }
     SupplementaryCodes codes;
     auto* const units = reinterpret_cast<char16_t*>(block.data() + decoded);
+    char16_t* const y_units = units + x.size() + kDecodeMargin;
     const auto map = [&](std::span<const char32_t> from, Side side,
                          char16_t* to) {
       for (size_t at = 0; at < from.size() && codes.complete;
@@ -1000,17 +1010,21 @@ class PairRun {
     if (!codes.complete) {
       return RunUnits(x, y, limit, _spare, found);
     }
-    map(y, Side::Text, units + a_room);
-    return WithFolded({units, x.size()}, {units + a_room, y.size()}, units,
-                      units + a_room, [&](const auto& s, const auto& t) {
+    map(y, Side::Text, y_units);
+    return WithFolded({units, x.size()}, {y_units, y.size()}, units, y_units,
+                      [&](const auto& s, const auto& t) {
                         return RunUnits(s, t, limit, _spare, found);
                       });
+  }
+
+  static size_t LeastSupplementary(uint64_t limit) noexcept {
+    return limit <= kMostNarrow<uint64_t> ? kWindowColumns : 2 * kWindowColumns;
   }
 
   IRS_NO_INLINE uint64_t RunStripped(TextUnit unit, std::string_view a,
                                      std::string_view b, uint64_t limit) {
     if (unit == TextUnit::Character &&
-        std::min(a.size(), b.size()) >= 2 * kWindowColumns &&
+        std::min(a.size(), b.size()) >= LeastSupplementary(limit) &&
         (HasSupplementary(a) || HasSupplementary(b))) {
       return RunSupplementary(a, b, limit);
     }
@@ -1469,6 +1483,7 @@ class EditKernel {
       _out{out},
       _check{check},
       _heads{TriesFor(batch.count)},
+      _guesses{_heads},
       _pair{batch.context, _heads} {}
 
   IRS_FORCE_INLINE bool IsTooWide(size_t gap, uint32_t at) noexcept {
@@ -1516,6 +1531,10 @@ class EditKernel {
     Store(at, found.distance);
   }
 
+  bool SparesCodes(size_t shorter, uint32_t at) const noexcept {
+    return shorter >= kLeastLong && LimitAt(at) < kWordBits - 1;
+  }
+
   size_t NextHead(size_t shorter, size_t head, uint32_t at) const noexcept {
     const uint64_t limit = LimitAt(at);
     if (_credit <= 0 || limit > shorter / 4) {
@@ -1534,18 +1553,24 @@ class EditKernel {
     return pays && head < longer ? longer : 0;
   }
 
-  template<typename Unit>
+  template<typename Unit, typename F>
   IRS_FORCE_INLINE bool ExceedsLimit(std::span<const Unit> pattern,
-                                     std::span<const Unit> text, uint32_t at) {
+                                     std::span<const Unit> text, uint32_t at,
+                                     const F& may_guess) {
     const uint64_t limit = LimitAt(at);
-    const bool is_first = pattern.size() <= PairRun<Core>::HeadUnits(limit);
-    if (limit > kFewEdits && is_first && !LookUnrelated(pattern, text)) {
+    const bool guesses = limit > kFewEdits &&
+                         pattern.size() <= PairRun<Core>::HeadUnits(limit) &&
+                         !LookUnrelated(pattern, text);
+    if (guesses && (_guesses <= 0 || !may_guess())) {
       _credit -= kHeadCost;
       return false;
     }
     const bool exceeds = limit < kWordBits
                            ? _pair.Exceeds(pattern, text, limit)
                            : _pair.RunUnits(pattern, text, limit) > limit;
+    if (guesses) {
+      _guesses += exceeds ? 1 : -kGuessFails;
+    }
     if (!exceeds) {
       _credit -= kHeadCost;
       return false;
@@ -1653,6 +1678,7 @@ class EditKernel {
   static constexpr int32_t kHeadCost = 5;
   static constexpr int32_t kSettledGain = 16;
   static constexpr int32_t kHeadFails = 4;
+  static constexpr int32_t kGuessFails = 3;
 
   static size_t LaneRows(size_t pattern) noexcept {
     return (pattern + kWordBits - 1) / kWordBits * kWordBits;
@@ -1682,7 +1708,8 @@ class EditKernel {
                                   uint32_t at) {
     const uint64_t limit = LimitAt(at);
     const bool few = limit <= kFewEdits;
-    if (few && _credit > 0 && ExceedsLimit(pattern, text, at)) {
+    if (few && _credit > 0 &&
+        ExceedsLimit(pattern, text, at, [] { return false; })) {
       return true;
     }
     if (text.size() <= kWordBits) {
@@ -1751,6 +1778,7 @@ class EditKernel {
   const DistanceCheck<int64_t> _check;
   int32_t _credit = kFirstCredit;
   int32_t _heads;
+  int32_t _guesses;
   PairRun<Core> _pair;
 };
 

@@ -2395,8 +2395,8 @@ def test_mget(conn, index):
 
     status, body = _request(conn, "POST", "/drv_es_missing/_mget",
                             {"ids": ["a"]})
-    assert status == 404
-    assert body["error"]["type"] == "index_not_found_exception"
+    assert status == 200
+    assert body["docs"][0]["error"]["type"] == "index_not_found_exception"
 
 
 def test_doc_exists_head(conn, index):
@@ -3061,3 +3061,115 @@ def test_search_after_refuses_scroll(conn, corpus):
                            "?scroll=1m")
     assert status == 400, body
     assert "scroll context" in body["error"]["reason"]
+
+
+# --- _msearch and _mget across indices ---------------------------------------
+
+
+def _msearch(conn, path, *lines):
+    conn.request("POST", path, body="".join(
+        (line if isinstance(line, str) else json.dumps(line)) + "\n"
+        for line in lines), headers={"Content-Type": "application/x-ndjson"})
+    response = conn.getresponse()
+    return response.status, json.loads(response.read())
+
+
+def test_msearch(conn, corpus):
+    status, body = _msearch(
+        conn, "/_msearch",
+        {"index": corpus, "preference": "x", "search_type": "query_then_fetch"},
+        {"query": {"match": {"title": "quick"}}, "_source": False},
+        {"index": "drv_es_missing"}, {},
+        {"index": [corpus]}, {"query": {"fuzzy": {"title": "x"}}},
+        {}, {},
+        {"index": corpus}, {"size": 1, "sort": ["year"]})
+    assert status == 200, body
+    match, missing, bad, nowhere, page = body["responses"]
+    assert match["status"] == 200
+    assert sorted(hit["_id"] for hit in match["hits"]["hits"]) == ["1", "3"]
+    assert missing["status"] == 404
+    assert missing["error"]["type"] == "index_not_found_exception"
+    assert bad["status"] == nowhere["status"] == 400
+    assert page["hits"]["hits"][0]["_id"] == "1"
+
+    status, body = _msearch(conn, f"/{corpus}/_msearch?rest_total_hits_as_int=true",
+                            "", {"size": 0}, {}, {})
+    assert status == 200, body
+    assert [r["hits"]["total"] for r in body["responses"]] == [3, 3]
+
+
+def test_msearch_client(client, corpus):
+    body = client.msearch(searches=[
+        {"index": corpus}, {"query": {"term": {"author": "verne"}}}])
+    assert body["responses"][0]["hits"]["hits"][0]["_id"] == "3"
+
+
+@pytest.mark.parametrize("payload", [
+    "", "{}", "{}\n", "{}\n{}", "{bad\n{}\n", "[]\n{}\n",
+    '{"bogus":1}\n{}\n', '{"index":1}\n{}\n', '{"routing":"1"}\n{}\n',
+    '{"search_type":"dfs_query_then_fetch"}\n{}\n',
+    '{"ignore_unavailable":true}\n{}\n',
+])
+def test_msearch_refuses(conn, corpus, payload):
+    status, raw = _raw(conn, "POST", f"/{corpus}/_msearch", payload)
+    assert status == 400, raw
+
+
+def test_msearch_refuses_unknown_parameters(conn, corpus):
+    status, body = _msearch(conn, f"/{corpus}/_msearch?bogus=1", {}, {})
+    assert status == 400, body
+
+
+def test_mget_across_indices(conn, corpus):
+    other = "drv_es_mget_other"
+    _request(conn, "DELETE", f"/{other}")
+    status, body = _request(conn, "PUT", f"/{other}", MAPPINGS)
+    assert status == 200, body
+    try:
+        _request(conn, "PUT", f"/{other}/_doc/7?refresh=true",
+                 {"title": "other", "year": 7})
+        docs = [{"_index": other, "_id": 7, "_source": ["year"]},
+                {"_index": corpus, "_id": "3", "_source": False},
+                {"_index": "drv_es_missing", "_id": "1"},
+                {"_index": corpus, "_id": "nope"},
+                {"_index": corpus, "_id": "1", "_source": {"includes": "y*"}},
+                {"_index": corpus, "_id": "1"}]
+        status, body = _request(conn, "POST", "/_mget?_source=author",
+                                {"docs": docs})
+        assert status == 200, body
+        got = body["docs"]
+        assert [doc["_index"] for doc in got] == [doc["_index"] for doc in docs]
+        assert got[0]["_source"] == {"year": 7}
+        assert got[1]["found"] and "_source" not in got[1]
+        assert got[2]["error"]["type"] == "index_not_found_exception"
+        assert "found" not in got[2]
+        assert got[3]["found"] is False
+        assert got[4]["_source"] == {"year": 1900}
+        assert got[5]["_source"] == {"author": "aesop"}
+
+        status, body = _request(conn, "POST", f"/{corpus}/_mget",
+                                {"ids": ["1"], "docs": [
+                                    {"_index": other, "_id": "7"}]})
+        assert [(d["_index"], d["_id"]) for d in body["docs"]] == [
+            (other, "7"), (corpus, "1")]
+    finally:
+        _request(conn, "DELETE", f"/{other}")
+
+
+@pytest.mark.parametrize("body, reason", [
+    (None, "body or source parameter is required"),
+    ({}, "no documents to get"),
+    ({"ids": []}, "no documents to get"),
+    ({"ids": ["1"]}, "1: index is missing for doc 0;"),
+    ({"docs": [{}]}, "1: index is missing for doc 0; 2: id is missing for doc 0;"),
+    ({"docs": [{"_index": "a", "_id": None}]}, "id is missing for doc 0"),
+    ({"docs": [{"_index": "a", "_id": "1", "routing": "x"}]}, "[routing]"),
+    ({"docs": [{"_index": "a", "_id": "1", "stored_fields": ["x"]}]},
+     "[stored_fields]"),
+    ({"ids": [[1]]}, "[ids]"),
+    ({"bogus": 1}, "[bogus]"),
+])
+def test_mget_refuses(conn, body, reason):
+    status, response = _request(conn, "POST", "/_mget", body)
+    assert status == 400, response
+    assert reason in response["error"]["reason"]

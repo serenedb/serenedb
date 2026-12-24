@@ -22,6 +22,7 @@
 
 #include <iresearch/common/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -112,6 +113,26 @@ bool TranslateStoredQuery(std::string_view query_json, const FieldTypes& fields,
 // where/uses_match. On failure writes the error envelope and returns false.
 bool ParseCountBody(std::string_view body, const FieldTypes& fields,
                     SearchRequest& out, HttpResponseWriter& writer);
+
+struct MsearchItem {
+  std::string index;
+  std::string_view body;
+};
+
+// Parses the header and body lines of _msearch; index is the default.
+bool ParseMsearchBody(std::string_view body, std::string_view index,
+                      std::vector<MsearchItem>& out,
+                      HttpResponseWriter& writer);
+
+struct MgetDoc {
+  std::string index;
+  std::string id;
+  std::optional<SourceFilter> source;
+};
+
+// Parses the docs and ids of _mget; index is the default.
+bool ParseMgetBody(std::string_view body, std::string_view index,
+                   std::vector<MgetDoc>& out, HttpResponseWriter& writer);
 
 bool ParseExplainBody(std::string_view body, const FieldTypes& fields,
                       SearchRequest& out, HttpResponseWriter& writer);

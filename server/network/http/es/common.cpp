@@ -33,14 +33,21 @@
 
 namespace sdb::network::http::es {
 
-void WriteError(HttpResponseWriter& writer, HttpStatus status,
-                std::string_view type, std::string_view reason) {
-  sdb::utils::JsonBuilder sb;
-  sb.AppendRaw(R"({"error":{"type":)");
+void AppendError(sdb::utils::JsonBuilder& sb, std::string_view type,
+                 std::string_view reason) {
+  sb.AppendRaw(R"({"type":)");
   sb.AppendQuoted(type);
   sb.AppendRaw(R"(,"reason":)");
   sb.AppendQuoted(reason);
-  sb.AppendRaw(R"(},"status":)");
+  sb.AppendRaw("}");
+}
+
+void WriteError(HttpResponseWriter& writer, HttpStatus status,
+                std::string_view type, std::string_view reason) {
+  sdb::utils::JsonBuilder sb;
+  sb.AppendRaw(R"({"error":)");
+  AppendError(sb, type, reason);
+  sb.AppendRaw(R"(,"status":)");
   sb.Append(static_cast<int64_t>(std::to_underlying(status)));
   sb.AppendRaw("}");
   WriteJson(writer, status, std::string_view{sb.View()});

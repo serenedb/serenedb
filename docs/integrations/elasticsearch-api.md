@@ -274,7 +274,7 @@ The rest of the statement sees the indices as they were before the function ran.
 | `GET /<index>/_doc/<id>` | the document under `_source`, with `"found": true`; a missing ID answers `404` with `"found": false` |
 | `HEAD /<index>/_doc/<id>` | `200` if the document exists, `404` if not |
 | `GET /<index>/_source/<id>` | the document alone; a missing ID answers `404` |
-| `POST /<index>/_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_id": ...}]}`, in request order, each with its own `found`; `GET` works too |
+| `POST /<index>/_mget`, `POST /_mget` | the documents for `{"ids": [...]}` or `{"docs": [{"_index": ..., "_id": ...}]}`, in request order, each with its own `found`, or with an `error` if its index does not exist; `_index` is optional when the URL names one, and `GET` works too |
 
 `_source` is the document as sent for an index or create request and the full merged document after an update. The fields `_version` and `_seq_no` are fixed at `1` and `0`. Do not use them for concurrency control.
 
@@ -543,6 +543,25 @@ The response carries a `_scroll_id`. Post it to `/_search/scroll`, as `{"scroll_
 
 The Python client's `helpers.scan` pages through a scroll this way.
 
+### Several searches at once
+
+`POST /_msearch` and `POST /<index>/_msearch` run several searches in one request. Each takes two lines, a header that names the index and the body of the search, and the last line ends with a newline.
+
+```bash
+curl -s -u postgres: http://127.0.0.1:9200/_msearch \
+  -H 'Content-Type: application/x-ndjson' --data-binary '{"index": "articles"}
+{"query": {"match": {"title": "search"}}, "size": 1}
+{"index": "nosuch"}
+{}
+'
+```
+
+`responses` holds the answers in the order of the searches, each with its `status`. One that fails has an `error` and leaves the others alone.
+
+- An empty header, `{}` or an empty line, takes the index of the URL.
+- A header key other than `index` fails the whole request with `400` if it is unknown or asks for something else than the default, such as `routing` and `"ignore_unavailable": true`.
+- The searches run one after another.
+
 ## Visibility
 
 Every read sees a document as soon as its write returns: `GET /<index>/_doc/<id>`, `_source`, `_mget` and searches, full-text ones included, with their counts and aggregations.
@@ -602,7 +621,7 @@ None of them reflects the real state of the server.
 - Scripted updates, `_update_by_query`, `_delete_by_query` and conditional writes.
 - Creating an index on first write, dynamic mapping and mapping changes.
 - `object` and `nested` fields, arrays, other field types, analyzers and multi-fields.
-- Searches across several indices, index patterns, aliases, index templates, `_msearch` and `_analyze`.
+- Searches across several indices, index patterns, aliases, index templates and `_analyze`.
 - The `q` URL parameter and query clauses or parameters beyond the ones listed above.
 - `highlight`, `fields`, `collapse` and other search body keys beyond the ones listed above.
 - Sub-aggregations and other aggregation types.

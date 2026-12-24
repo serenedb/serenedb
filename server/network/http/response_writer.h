@@ -46,6 +46,11 @@ class ResponseSink {
   virtual bool Broken() const noexcept = 0;
 };
 
+struct CapturedResponse {
+  HttpStatus status;
+  std::string body;
+};
+
 // The ONLY way a handler produces output: head + body written straight into
 // the session's send buffer (zero copy -- the one memcpy is into the wire
 // buffer itself). Bodies are either known-length (ContentLength head) or
@@ -77,6 +82,9 @@ class HttpResponseWriter {
     _coding = coding;
     _level = level;
   }
+
+  // While set, Fixed() fills it instead of answering the request.
+  void Capture(CapturedResponse* captured) noexcept { _captured = captured; }
 
   // --- one-shot responses -------------------------------------------------
   void Json(HttpStatus status, std::string_view body);
@@ -149,6 +157,7 @@ class HttpResponseWriter {
   ContentCoding _coding = ContentCoding::Identity;
   int _level = kNoLevel;
   std::optional<ContentEncoder> _encoder;
+  CapturedResponse* _captured = nullptr;
   // The in-progress chunk's Writer (live between BeginChunk and EndChunk).
   std::optional<message::Writer> _chunk;
   uint8_t* _chunk_header = nullptr;

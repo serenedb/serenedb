@@ -56,6 +56,7 @@ enum class Endpoint : uint8_t {
   Count,
   Explain,
   Search,
+  Msearch,
   Scroll,
   ClearScroll,
 };

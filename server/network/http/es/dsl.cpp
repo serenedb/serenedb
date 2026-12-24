@@ -1269,6 +1269,9 @@ bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
         Fail("request body must be a JSON object", "parsing_exception");
       }
       fill(object);
+      if (!json.Document().at_end()) {
+        Fail("unexpected text after the request body", "parsing_exception");
+      }
     }
     return true;
   } catch (const DslError& e) {
@@ -1312,7 +1315,175 @@ bool ParseQueryBody(std::string_view body, const FieldTypes& fields,
   return true;
 }
 
+std::string ReadIndexNames(JsonValue value) {
+  if (Type(value, "index") == simdjson::ondemand::json_type::string) {
+    return String(value, "index");
+  }
+  std::vector<std::string> names;
+  ForEachElement(value, "index", [&](JsonValue name) {
+    names.push_back(String(name, "index"));
+  });
+  return absl::StrJoin(names, ",");
+}
+
+// Parameters that change nothing here, and the value that alone keeps it so.
+void CheckMsearchParameter(std::string_view key, JsonValue value) {
+  constexpr std::string_view kAny;
+  static constexpr std::pair<std::string_view, std::string_view> kHints[] = {
+    {"preference", kAny},
+    {"request_cache", kAny},
+    {"allow_partial_search_results", kAny},
+    {"ccs_minimize_roundtrips", kAny},
+    {"expand_wildcards", kAny},
+    {"search_type", "query_then_fetch"},
+    {"ignore_unavailable", "false"},
+    {"allow_no_indices", "true"},
+  };
+  const auto* const hint = absl::c_find_if(
+    kHints, [&](const auto& entry) { return entry.first == key; });
+  if (hint == std::end(kHints)) {
+    Fail(
+      absl::StrCat("key [", key, "] is not supported in the metadata section"));
+  }
+  if (hint->second != kAny && Text(value, key) != hint->second) {
+    Fail(absl::StrCat("only [", hint->second, "] is supported for [", key,
+                      "] yet"));
+  }
+}
+
+MgetDoc ReadMgetDoc(JsonValue value, std::string_view index) {
+  MgetDoc doc{.index = std::string{index}};
+  for (auto entry : Object(value, "docs")) {
+    const auto key = Key(entry);
+    auto param = Value(entry);
+    if (key == "_index") {
+      doc.index = String(param, key);
+    } else if (key == "_id") {
+      if (Type(param, key) != simdjson::ondemand::json_type::null) {
+        doc.id = Text(param, key);
+      }
+    } else if (key == "_source") {
+      ReadSourceFilter(param, doc.source.emplace());
+    } else {
+      Fail(absl::StrCat("[_mget] document parameter [", key,
+                        "] is not supported yet"),
+           "parse_exception");
+    }
+  }
+  return doc;
+}
+
 }  // namespace
+
+bool ParseMsearchBody(std::string_view body, std::string_view index,
+                      std::vector<MsearchItem>& out,
+                      HttpResponseWriter& writer) {
+  if (body.empty()) {
+    WriteError(writer, HttpStatus::BadRequest, "parse_exception",
+               "request body or source parameter is required");
+    return false;
+  }
+  if (!body.ends_with('\n')) {
+    WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
+               "The msearch request must be terminated by a newline [\n]");
+    return false;
+  }
+  const auto next_line = [&] {
+    const auto end = body.find('\n');
+    const auto line = absl::StripAsciiWhitespace(body.substr(0, end));
+    body.remove_prefix(end + 1);
+    return line;
+  };
+  while (!body.empty()) {
+    const auto header = next_line();
+    if (body.empty()) {
+      break;
+    }
+    MsearchItem item{.index = std::string{index}};
+    const bool ok = ParseBody(header, writer, [&](JsonObject& object) {
+      for (auto entry : object) {
+        const auto key = Key(entry);
+        if (key == "index") {
+          item.index = ReadIndexNames(Value(entry));
+        } else {
+          CheckMsearchParameter(key, Value(entry));
+        }
+      }
+    });
+    if (!ok) {
+      return false;
+    }
+    item.body = next_line();
+    if (item.body.empty()) {
+      WriteError(writer, HttpStatus::BadRequest, "parsing_exception",
+                 "a search body must be a JSON object, not an empty line");
+      return false;
+    }
+    out.push_back(std::move(item));
+  }
+  if (out.empty()) {
+    WriteError(writer, HttpStatus::BadRequest,
+               "action_request_validation_exception",
+               "Validation Failed: 1: no requests added;");
+    return false;
+  }
+  return true;
+}
+
+bool ParseMgetBody(std::string_view body, std::string_view index,
+                   std::vector<MgetDoc>& out, HttpResponseWriter& writer) {
+  if (body.empty()) {
+    WriteError(writer, HttpStatus::BadRequest, "parse_exception",
+               "request body or source parameter is required");
+    return false;
+  }
+  std::vector<MgetDoc> ids;
+  const bool ok = ParseBody(body, writer, [&](JsonObject& object) {
+    for (auto entry : object) {
+      const auto key = Key(entry);
+      if (key == "docs") {
+        ForEachElement(Value(entry), key, [&](JsonValue doc) {
+          out.push_back(ReadMgetDoc(doc, index));
+        });
+      } else if (key == "ids") {
+        ForEachElement(Value(entry), key, [&](JsonValue id) {
+          ids.push_back({.index = std::string{index}, .id = Text(id, key)});
+        });
+      } else {
+        Fail(absl::StrCat("[_mget] parameter [", key, "] is not supported yet"),
+             "parse_exception");
+      }
+    }
+  });
+  if (!ok) {
+    return false;
+  }
+  absl::c_move(ids, std::back_inserter(out));
+  std::string failures;
+  size_t count = 0;
+  const auto fail = [&](std::string_view what, size_t doc) {
+    absl::StrAppend(&failures, " ", ++count, ": ", what, " is missing for doc ",
+                    doc, ";");
+  };
+  for (size_t i = 0; i < out.size(); ++i) {
+    if (out[i].index.empty()) {
+      fail("index", i);
+    }
+    if (out[i].id.empty()) {
+      fail("id", i);
+    }
+  }
+  if (out.empty()) {
+    failures = " 1: no documents to get;";
+  }
+  if (!failures.empty()) {
+    WriteError(writer, HttpStatus::BadRequest,
+               "action_request_validation_exception",
+               absl::StrCat("Validation Failed:", failures));
+    return false;
+  }
+  return true;
+}
 
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out) {
   try {

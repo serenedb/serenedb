@@ -18,6 +18,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -347,7 +348,11 @@ std::unique_ptr<DummyBinding> MacroFunction::CreateDummyBinding(
 		names.emplace_back(macro_def.parameters[i]->Cast<ColumnRefExpression>().GetColumnName());
 	}
 	for (auto &kv : named_arguments) {
-		names.emplace_back(kv.first);
+		const auto parameter =
+		    absl::c_find_if(macro_def.parameters, [&](const std::unique_ptr<ParsedExpression> &candidate) {
+			    return candidate->Cast<ColumnRefExpression>().GetColumnName() == kv.first;
+		    });
+		names.emplace_back((*parameter)->Cast<ColumnRefExpression>().GetColumnName());
 		positional_arguments.push_back(std::move(kv.second)); // push defaults into positionals
 	}
 

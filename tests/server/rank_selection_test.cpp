@@ -139,7 +139,7 @@ TEST_F(RankSelectionTest, ASampleThatMisleads) {
   const size_t step = values.size() / kSamples;
   std::minstd_rand random;
   for (size_t i = 0; i != kSamples; ++i) {
-    values[i * step + random() % step] = 0;
+    values[i * step + random() % step] = i < 2 ? 0 : int64_t{1} << 40;
   }
   Check(values);
 }

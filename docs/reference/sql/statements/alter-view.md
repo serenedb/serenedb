@@ -22,7 +22,7 @@ Move a view to another schema:
 
 <SqlLogicTest id="reference/sql/statements/alter-view/example_002" />
 
-`SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a relation of that name. A view that another view or a function uses can't be moved, the same as for `RENAME TO`. A name without a schema in the view's query is looked up in the view's own schema first, so a view that names a table of its old schema without the schema stops finding it once the view moves.
+`SET SCHEMA` needs the `CREATE` privilege on the target schema, which must not already hold a relation of that name. The view's [indexes](../../../search/views.md) move along with it, and so do the jobs that refresh them. Views and functions that use the view or read one of its indexes follow it to its new schema, as they follow `RENAME TO` to its new name. A name without a schema in the view's query is looked up in the view's own schema first, so a view that names a table of its old schema without the schema stops finding it once the view moves.
 
 <DocCallout type="tip">
     `ALTER VIEW` changes the schema of an existing view.

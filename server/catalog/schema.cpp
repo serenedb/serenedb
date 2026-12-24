@@ -71,6 +71,7 @@
 
 #include "catalog/base_catalog.h"
 #include "catalog/dependency.h"
+#include "catalog/entry/inverted_index.h"
 #include "catalog/entry/job.h"
 #include "catalog/entry/search_table.h"
 #include "catalog/entry/tokenizer.h"
@@ -1158,11 +1159,20 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
     duckdb::CatalogEntry& entry;
   };
   std::vector<Moving> moving;
-  if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
+  const bool logs_each_entry = entry.type == duckdb::CatalogType::VIEW_ENTRY;
+  if (entry.type == duckdb::CatalogType::TABLE_ENTRY ||
+      (logs_each_entry && !replay)) {
     auto& indexes = Set(duckdb::CatalogType::INDEX_ENTRY);
     indexes.Scan(transaction, [&](duckdb::CatalogEntry& index) {
-      if (index.Cast<duckdb::IndexCatalogEntry>().table_oid == entry.oid) {
-        moving.push_back({indexes, duckdb::CatalogType::INDEX_ENTRY, index});
+      if (index.Cast<duckdb::IndexCatalogEntry>().table_oid != entry.oid) {
+        return;
+      }
+      moving.push_back({indexes, duckdb::CatalogType::INDEX_ENTRY, index});
+      for (auto& owned : OwnedEntries(transaction, index)) {
+        if (owned.get().type == duckdb::CatalogType::JOB_ENTRY) {
+          moving.push_back({Set(duckdb::CatalogType::JOB_ENTRY),
+                            duckdb::CatalogType::JOB_ENTRY, owned});
+        }
       }
     });
   }
@@ -1201,9 +1211,18 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
     moved->oid = item.entry.oid;
     moved->permissions = item.entry.permissions;
     result = moved.get();
+    std::string record;
+    if (&item.entry == &entry) {
+      record = SerializeAlter(info);
+    } else if (logs_each_entry) {
+      record = SerializeAlter(duckdb::SetSchemaInfo{
+        item.type,
+        duckdb::AlterEntryData{GetQualifiedName(item.entry.name),
+                               duckdb::OnEntryNotFound::THROW_EXCEPTION},
+        target.name});
+    }
     if (!item.set.Move(transaction, item.entry.name, target.Set(item.type),
-                       std::move(moved),
-                       &item.entry == &entry ? SerializeAlter(info) : "")) {
+                       std::move(moved), std::move(record))) {
       ThrowEntryExists(item.entry.type, item.entry.name);
     }
     result->SetAsRoot(&transaction, &item.entry);
@@ -1214,6 +1233,15 @@ void Schema::Move(duckdb::CatalogTransaction transaction, EntrySet& set,
   if (!replay) {
     SetDefaults(transaction, catalog, defaults);
     FollowReferences(transaction, *result, name, entry.name);
+    for (const auto& item : moving) {
+      if (item.type == duckdb::CatalogType::INDEX_ENTRY &&
+          IsInvertedIndex(item.entry.Cast<duckdb::IndexCatalogEntry>())) {
+        auto index =
+          catalog.Cast<BaseCatalog>().LookupOid(transaction, item.entry.oid);
+        index->Cast<InvertedIndexEntry>().RetargetReindexJob(transaction,
+                                                             index->name);
+      }
+    }
   }
 }
 

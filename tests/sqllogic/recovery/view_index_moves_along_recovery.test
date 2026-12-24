@@ -1,0 +1,138 @@
+control substitution on
+show-column-names false
+
+system ok
+mkdir -p $__TEST_DIR__/vimr $__TEST_DIR__/vimr_pending
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'pudge goes mid' AS body) TO '${__TEST_DIR__}/vimr/f1.parquet' (FORMAT parquet);
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'arrives while down' AS body) TO '${__TEST_DIR__}/vimr_pending/f2.parquet' (FORMAT parquet);
+
+
+statement ok
+CREATE SCHEMA vimr_a;
+
+
+statement ok
+CREATE SCHEMA vimr_b;
+
+
+statement ok
+CREATE VIEW vimr_a.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/vimr/f*.parquet');
+
+
+statement ok
+CREATE INDEX vimr_idx ON vimr_a.v USING inverted(id, body) WITH (reindex_interval = 100);
+
+
+statement ok
+CREATE VIEW vimr_a.quiet AS SELECT * FROM read_parquet('${__TEST_DIR__}/vimr/f1.parquet');
+
+
+statement ok
+CREATE INDEX vimr_quiet_idx ON vimr_a.quiet USING inverted(id, body);
+
+
+statement ok
+ALTER VIEW vimr_a.v SET SCHEMA vimr_b;
+
+
+statement ok
+ALTER VIEW vimr_a.quiet SET SCHEMA vimr_b;
+
+
+statement ok
+ALTER INDEX vimr_b.vimr_quiet_idx RENAME TO vimr_calm_idx;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+system ok
+mv $__TEST_DIR__/vimr_pending/f2.parquet $__TEST_DIR__/vimr/f2.parquet
+
+
+connection after_replay
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM vimr_b.vimr_idx;
+----
+2
+
+
+connection after_replay
+query
+SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname IN ('vimr_a', 'vimr_b') ORDER BY 1, 2;
+----
+vimr_b	quiet
+vimr_b	v
+vimr_b	vimr_calm_idx
+vimr_b	vimr_idx
+
+
+connection after_replay
+query
+SELECT schema_name, job_name, body FROM sdb_jobs() WHERE database_name = current_database();
+----
+vimr_b	vimr_idx	REINDEX INDEX vimr_b.vimr_idx;
+
+
+connection after_replay
+statement ok
+DROP SCHEMA vimr_a;
+
+
+connection after_replay
+statement ok
+FORCE CHECKPOINT;
+
+
+connection after_replay
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_replay
+statement error connection closed
+SELECT 1;
+
+
+connection after_checkpoint
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM vimr_b.vimr_idx WHERE body = 'arrives while down';
+----
+2
+
+
+connection after_checkpoint
+query
+SELECT id FROM vimr_b.vimr_calm_idx WHERE body = 'pudge goes mid';
+----
+1
+
+
+connection after_checkpoint
+query
+SELECT schema_name, job_name, body FROM sdb_jobs() WHERE database_name = current_database();
+----
+vimr_b	vimr_idx	REINDEX INDEX vimr_b.vimr_idx;
+
+
+connection after_checkpoint
+statement ok
+DROP SCHEMA vimr_b CASCADE;
+
+
+connection after_checkpoint
+query
+SELECT count(*) FROM sdb_jobs() WHERE database_name = current_database();
+----
+0

@@ -364,6 +364,7 @@ std::optional<Kind> KindOf(duckdb::CatalogType type) {
   switch (type) {
     case duckdb::CatalogType::TABLE_ENTRY:
     case duckdb::CatalogType::VIEW_ENTRY:
+    case duckdb::CatalogType::INDEX_ENTRY:
       return Kind::Relation;
     case duckdb::CatalogType::SEQUENCE_ENTRY:
       return Kind::Sequence;
